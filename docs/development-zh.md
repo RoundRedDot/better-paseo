@@ -100,6 +100,6 @@ paseo.sh/plugins 上的公开列表安装的是 getpaseo/plugins 中钉住的提
 
 ## 插件市场版本与发布信息
 
-「版本」选项卡以插件市场审核过的 Git 提交为基准。它从 `RoundRedDot/better-paseo-assets` 读取 `versions.json`，获取完整的 Git hash、版本号及 12 位构建号映射。版本更新日志保存在各 `changelogs/v<version>.json` 文件中，每个文件包含按构建号索引的双语 `versionNotes` 快照。当为同一版本新增构建时，保留先前的 hash 映射与快照，并将面向用户的新变动追加到该版本的现有说明中。新版本号则从新条目开始。设置页面会选择不晚于市场构建号的最新快照，并最多显示 3 个版本。在提交市场注册表 PR 之前，插件更新还需发布同名的 GitHub Release。
+「版本」选项卡以插件市场审核过的 Git 提交为基准。它从 `RoundRedDot/better-paseo-assets` 读取 `versions.json`，获取完整的 Git hash、版本号及 12 位构建号映射。版本更新日志保存在各 `changelogs/v<version>.json` 文件中，每个文件包含按构建号索引的双语 `versionNotes` 快照。当为同一版本新增构建时，保留先前的 hash 映射与快照，并将面向用户的新变动追加到该版本的现有说明中。新版本号则从新条目开始。快照可以另带 `markdown: { zh, en }`，内容是对应语言的 GitHub Release 正文 Markdown（小标题、段落、行内代码、链接）。设置页按版本号分组，用 Markdown 渲染这一字段；没有这一字段的快照把 `zh` / `en` 纯文本行显示为列表。两种情况都保留纯文本行，旧版插件只读取它们。设置页面会选择不晚于市场构建号的最新快照，并最多显示 3 个版本。在提交市场注册表 PR 之前，插件更新还需发布同名的 GitHub Release。
 
 每次发布前，在版本提交前将 `package.json` 中的 `build` 设置为新加坡时间（格式为 `YYYYMMDDHHmm`）。提交后，将该精确的 commit hash 映射到 `versions.json` 中的同一版本与构建号，并在部署插件提交之前发布该 JSON。部署并钉住该完全相同的 hash。切勿部署其父提交，也不得用父提交替代其写入映射表。版本比对优先按三段式版本号判断，仅在版本号相同时才比较构建号。一分钟内发布的相同版本号构建号相同，在此机制下无法分出先后。若已安装的 hash 未在 `versions.json` 中登记，则视作缺失版本信息，设置页面将无法判断市场提交是否更新。

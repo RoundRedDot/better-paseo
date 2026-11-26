@@ -9,3 +9,41 @@ export function releaseNoteLine(item: string): { kind: "heading" | "bullet"; tex
   if (RELEASE_NOTE_GROUP_TITLES.has(text)) return { kind: "heading", text };
   return { kind: "bullet", text: item };
 }
+
+/** Plain release-note text as literal Markdown: every ASCII punctuation mark escaped. */
+function literal(text: string): string {
+  return text.trim().replace(/[!-/:-@[-`{-~]/g, (mark) => `\\${mark}`);
+}
+
+export interface ReleaseNotes {
+  version: string;
+  zh: string[];
+  en: string[];
+  /** The release body in Markdown, per language. Older snapshots carry only the plain lines. */
+  markdown?: { zh: string; en: string };
+}
+
+/**
+ * One version's notes as Markdown under a `## <version>` heading. The
+ * published Markdown is used as written; a snapshot without it turns its
+ * plain lines into a bullet list with `###` group titles.
+ */
+export function releaseNotesMarkdown(release: ReleaseNotes, language: "zh" | "en"): string {
+  const heading = `## ${release.version}`;
+  const body = release.markdown?.[language]?.trim();
+  if (body) return `${heading}\n\n${body}`;
+  const blocks: string[] = [];
+  let list: string[] = [];
+  for (const item of release[language]) {
+    const line = releaseNoteLine(item);
+    if (line.kind === "bullet") {
+      list.push(`- ${literal(line.text)}`);
+      continue;
+    }
+    if (list.length > 0) blocks.push(list.join("\n"));
+    list = [];
+    blocks.push(`### ${literal(line.text)}`);
+  }
+  if (list.length > 0) blocks.push(list.join("\n"));
+  return [heading, ...blocks].join("\n\n");
+}
