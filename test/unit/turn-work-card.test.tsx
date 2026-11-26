@@ -267,10 +267,11 @@ describe("turn work card", () => {
     const right = StyleSheet.flatten(host("hover-preview-body").props.style).paddingRight;
     expect(right).toBe(4);
     const paragraph = StyleSheet.flatten(host("work-intent-paragraph").props.style);
-    expect(paragraph).toMatchObject({ backgroundColor: tokens.v2.surface2, borderRadius: radiusV2.block, paddingBottom: 4 });
+    expect(paragraph).toMatchObject({ backgroundColor: tokens.v2.surface2, borderRadius: radiusV2.block,
+      paddingLeft: 10, paddingRight: 10, paddingTop: 6, paddingBottom: 6 });
     expect(StyleSheet.flatten(host("work-intent").props.style).marginBottom).toBe(-4);
-    expect(paragraph.marginLeft + paragraph.paddingLeft).toBe(16);
-    expect(paragraph.marginRight + paragraph.paddingRight + right).toBe(16);
+    expect(paragraph.marginLeft + paragraph.paddingLeft).toBe(18);
+    expect(paragraph.marginRight + paragraph.paddingRight + right).toBe(18);
     expect(paragraph.marginTop + paragraph.paddingTop).toBe(12);
     const cell = StyleSheet.flatten(host("work-step-cell").props.style);
     expect(cell.paddingLeft).toBe(16);

@@ -781,6 +781,8 @@ function useCardStyles(tokens: ExtendedThemeTokens) {
 
 function createCardStyles(tokens: ExtendedThemeTokens) {
   const block = tokens.typography.block;
+  const intentCardPaddingX = space.sm + 2;
+  const intentCardPaddingY = space.xs + 2;
   const row = { minHeight: block.rowHeight.desktop, flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm };
   // The card stays inside the reply's column: no hover fill marks the bleed on touch screens, where
   // a bleeding border reads as wider than the reply. A list row bleeds into the card's padding for its own fill.
@@ -800,8 +802,8 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     intentSidebar: { marginBottom: -space.xs },
     intentSidebarCard: {
       marginLeft: WORK_SIDE_CELL_INSETS.left - space.sm, marginRight: WORK_SIDE_CELL_INSETS.right - space.sm,
-      marginTop: space.md - space.sm, paddingLeft: space.sm, paddingRight: space.sm,
-      paddingTop: space.sm, paddingBottom: space.xs,
+      marginTop: space.md - intentCardPaddingY, paddingLeft: intentCardPaddingX, paddingRight: intentCardPaddingX,
+      paddingTop: intentCardPaddingY, paddingBottom: intentCardPaddingY,
       backgroundColor: tokens.v2.surface2, borderRadius: tokens.v2.radius.block,
     },
     intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
