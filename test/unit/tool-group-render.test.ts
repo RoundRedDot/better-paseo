@@ -69,6 +69,18 @@ describe("grouped tool card presentation", () => {
     expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(form === "side" ? 0 : 12);
     act(() => renderer.unmount());
   });
+  it("insets an expanded question in the side work panel", () => {
+    const data = classifyTool({ name: "request_user_input", status: "completed", detail: { type: "unknown" },
+      questionData: { questions: [{ question: "Choose?", options: [{ label: "Yes" }] }] } });
+    const shell = { form: "side" } as React.ComponentProps<typeof DetailsShellContext.Provider>["value"];
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(DetailsShellContext.Provider, { value: shell },
+      React.createElement(StickyStepContext.Provider, { value: {} }, React.createElement(ToolCallout, { data, tokens, expanded: true })))); });
+    const inner = renderer.root.findByType(FadeIn).findByType("View" as never);
+    expect(inner.findByProps({ testID: "user-question" })).toBeTruthy();
+    expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(12);
+    act(() => renderer.unmount());
+  });
   it("starts an expanded shell command at the top with a smaller right inset inside the quote", () => {
     const data = classifyTool({
       name: "Bash", status: "completed",
