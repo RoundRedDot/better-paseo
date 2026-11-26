@@ -403,7 +403,8 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   fill, so the meta never moves, and their tips open above. On touch the actions show at the row's
   end only while it is open; a collapsed row opens its menu on a long press (500 ms; a 10 pt move
   cancels), which the web's context menu also opens. Menu rows use a half-height radius for
-  hover and press feedback.
+  hover and press feedback. An address row's copy and open buttons have no extra gap between
+  their target boxes; the query copy uses the `Copy` icon.
 
 ### Thoughts, todos and messages
 

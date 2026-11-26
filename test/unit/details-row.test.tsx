@@ -248,6 +248,9 @@ const fixtures: Array<[string, ToolCallView, string[]]> = [
   } }), ["Copy result", "Copy arguments"]],
 ];
 describe("tool menu copy order", () => {
+  it("uses the copy icon for a search query", () => {
+    expect(toolRowCopyItems(fixtures[3]![1], (path) => path)[0]).toMatchObject({ id: "query", icon: "Copy" });
+  });
   it("keeps a step number in the same hover and press area as the tool row", () => {
     const data = fixtures[0]![1];
     render(<ToolCallout data={data} tokens={tokens} leading={{ width: 24, content: <React.Fragment>12</React.Fragment> }} />, false);
