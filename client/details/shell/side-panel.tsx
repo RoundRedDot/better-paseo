@@ -73,7 +73,7 @@ export function SidePanel(props: {
   useResizeLine(tokens.foreground);
   const [nativeDragging, setNativeDragging] = useState(false);
   const width = sideWidth(props.stage, props.wide);
-  const liveWidth = useRef(new Animated.Value(width)).current;
+  const guideOffset = useRef(new Animated.Value(0)).current;
   const progress = useRef(new Animated.Value(props.entrance === "slide" && !reduced ? 0 : 1)).current;
   const moves = props.entrance === "slide" && !reduced;
   const shift = useRef(new Animated.Value(moves ? DETAILS_MOTION.sideShift : 0)).current;
@@ -155,25 +155,26 @@ export function SidePanel(props: {
       onPanResponderGrant: () => {
         startWidth = sideWidth(latest.current.stage, latest.current.wide);
         moved = false;
-        liveWidth.setValue(startWidth);
+        guideOffset.setValue(0);
         releaseGestures.current = holdHostGestures(edge.current);
         setNativeDragging(true);
       },
       onPanResponderMove: (event) => {
         if (event.nativeEvent.pageX === touchX && !moved) return;
         moved = true;
-        liveWidth.setValue(widthAt(event));
+        guideOffset.setValue(startWidth - widthAt(event));
       },
       onPanResponderRelease: (event) => {
         if (moved || event.nativeEvent.pageX !== touchX) {
           sessionWidth = widthAt(event);
           latest.current.onResizeStart?.();
+          setDragged((count) => count + 1);
         }
         release();
       },
       onPanResponderTerminate: release,
     });
-  }, [liveWidth]);
+  }, [guideOffset]);
   useLayoutEffect(() => {
     if (!props.resizable || Platform.OS !== "web") return;
     const node = panel.current as unknown as HTMLElement | null;
@@ -201,7 +202,7 @@ export function SidePanel(props: {
           styles.panel,
           {
             top: props.insets.top,
-            width: nativeDragging ? liveWidth : width,
+            width,
             ...sidebarSurface(tokens.surface0, tokens.isDark),
             ...(Platform.OS !== "web" ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
             opacity,
@@ -229,6 +230,11 @@ export function SidePanel(props: {
           </View>
         ) : null}
       </Animated.View>
+      {nativeDragging && !props.leaving ? (
+        <Animated.View testID="details-side-resize-guide" pointerEvents="none"
+          style={[styles.resizeGuide, { top: props.insets.top, right: width - 1,
+            backgroundColor: tokens.accent, transform: [{ translateX: guideOffset }] }] as never} />
+      ) : null}
     </>
   );
 }
@@ -308,5 +314,6 @@ const styles = StyleSheet.create({
   content: { flex: 1, minHeight: 0 },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: SIDE.edge },
   edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2 },
+  resizeGuide: { position: "absolute", bottom: 0, width: 2 },
   edgeCursor: { cursor: "col-resize", touchAction: "none" } as unknown as ViewStyle,
 });
