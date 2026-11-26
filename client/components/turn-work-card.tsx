@@ -787,7 +787,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
   // The card stays inside the reply's column: no hover fill marks the bleed on touch screens, where
   // a bleeding border reads as wider than the reply. A list row bleeds into the card's padding for its own fill.
   const inset = space.sm - 1;
-  const listRow = { ...row, minHeight: block.rowHeight.desktop - space.xs, marginHorizontal: -space.xs,
+  const listRow = { ...row, marginHorizontal: -space.xs,
     paddingLeft: DISCLOSURE_HEADER.textColumn + space.xs, paddingRight: space.xs, borderRadius: 6 };
   return StyleSheet.create({
     card: { marginTop: 6, marginBottom: space.sm + 6 },
