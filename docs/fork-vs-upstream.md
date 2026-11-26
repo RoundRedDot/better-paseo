@@ -34,7 +34,7 @@ Beautiful Chat 是 [ABorakati/beautiful-chat](https://github.com/ABorakati/beaut
 
 ## 性能
 
-最新的三方比较是 2026-10-15 在 rrd-mac-studio（Apple M5 Max，18 核，64 GB，macOS 27.0.1）完成的。三种模式共用宿主行探针：不开插件（Paseo 0.11.2）、Beautiful Chat `42b61d8`、Better Paseo `37bfb60`。11 个场景每种模式均测量；Web 每格 3 次，iOS 多数 2 次，`history-100` 和 `shell-log-large` 各 6 次。四版本方法、身份核验和原始数据见[基准文档](bench/native-vs-fork/README.md) §10；这里不把更早机器或不同探针口径的数据混入当前表。
+最新的三方比较是 2026-10-15 在一台 Apple M5 Max 机器（18 核，64 GB，macOS 27.0.1）上完成的。三种模式共用宿主行探针：不开插件（Paseo 0.11.2）、Beautiful Chat `42b61d8`、Better Paseo `37bfb60`。11 个场景每种模式均测量；Web 每格 3 次，iOS 多数 2 次，`history-100` 和 `shell-log-large` 各 6 次。四版本方法、身份核验和原始数据见[基准文档](bench/native-vs-fork/README.md) §10；这里不把更早机器或不同探针口径的数据混入当前表。
 
 ### Web：整段回放主线程时间（2026-10-15）
 
