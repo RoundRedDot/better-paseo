@@ -74,7 +74,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
             <Text style={meta}>{label(question.options.length === 0 ? "Free text" : question.multiSelect ? "Select multiple" : "Select one")}</Text>
           </View>
           <SelectableText style={[prose, styles.title]}>{translated("question", question.question)}</SelectableText>
-          <View style={styles.options}>
+          {question.options.length > 0 ? <View style={styles.options}>
             {question.options.map((option, i) => {
               const selected = question.selected ? question.selected.includes(option.label) :
                 question.answer === option.label || (question.multiSelect && question.answer?.split(", ").includes(option.label)) === true;
@@ -92,7 +92,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
                 </View>
               </View>;
             })}
-          </View>
+          </View> : null}
           <View style={[styles.answer, { borderTopColor: tokens.v2.borderSubtle }]}>
             <Text style={meta}>{label("Answer")}</Text>
             <SelectableText style={question.answer !== undefined ? prose : meta}>
