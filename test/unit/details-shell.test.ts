@@ -665,14 +665,24 @@ describe("form", () => {
       expect(byTestId(renderer, "content-a")).not.toBeNull();
     },
   );
-  it("exposes the resize handle on an iPad side panel but not on an iPhone", () => {
-    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
     open("a");
-    expect(byTestId(renderer, "details-side-native-edge")).not.toBeNull();
-    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
+    const handle = byTestId(renderer, "details-side-native-edge")!.props;
+    expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
+    act(() => {
+      handle.onStartShouldSetPanResponderCapture(event(800, 400));
+      handle.onPanResponderGrant(event(800, 400));
+    });
+    act(() => handle.onPanResponderMove(event(700, 400)));
+    act(() => handle.onPanResponderRelease(event(700, 400)));
+    expect(flat(byTestId(renderer, "details-side")!.props.style).width).toBe(initial + 100);
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;

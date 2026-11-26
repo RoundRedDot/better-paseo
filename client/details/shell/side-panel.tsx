@@ -10,7 +10,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent, type ViewStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { DETAILS_BREAKPOINTS, sidePanelWidth } from "../layout-model";
+import { sidePanelWidth } from "../layout-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_MOTION, animate } from "./motion";
@@ -58,7 +58,7 @@ export function SidePanel(props: {
   onExited(): void;
   /** The full-screen toggle: a wider panel. */
   wide: boolean;
-  /** Desktop web or iPad: the left edge drags the width. */
+  /** Desktop web or tablet: the left edge drags the width. */
   resizable: boolean;
   onResizeStart?(): void;
   onWidthChange?(width: number): void;
@@ -202,8 +202,7 @@ export function SidePanel(props: {
           {
             top: props.insets.top,
             width: nativeDragging ? liveWidth : width,
-            ...(Platform.OS !== "web" && Math.min(props.stage.width, props.stage.height) >= DETAILS_BREAKPOINTS.drawerEnter
-              ? { backgroundColor: tokens.surface0 } : sidebarSurface(tokens.surface0, tokens.isDark)),
+            ...sidebarSurface(tokens.surface0, tokens.isDark),
             ...(Platform.OS !== "web" ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
             opacity,
             transform: [{ translateX: Platform.OS === "web" ? progress.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }) : shift }],
@@ -223,7 +222,7 @@ export function SidePanel(props: {
           >
             <ResizeLine indicator={indicator} inset />
           </View>
-        ) : props.resizable && Platform.OS === "ios" && Platform.isPad ? (
+        ) : props.resizable && Platform.OS !== "web" ? (
           <View ref={edge} collapsable={false} {...pan.panHandlers} testID="details-side-native-edge"
             accessibilityRole="adjustable" accessibilityLabel={toolbarLabel("Resize details panel", language)} style={styles.edge}>
             <View pointerEvents="none" testID="details-side-grabber" style={[styles.edgeIndicator, { backgroundColor: tokens.foregroundMuted }]} />

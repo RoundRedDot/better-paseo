@@ -499,7 +499,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
       leaving={leaving}
       onExited={onExited}
       wide={fullscreen}
-      resizable={pointer && Platform.OS === "web" || Platform.OS === "ios" && Platform.isPad}
+      resizable={pointer && Platform.OS === "web" || Platform.OS === "ios" && Platform.isPad
+        || Platform.OS === "android" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter}
       onResizeStart={() => { if (fullscreen) detailsApi.setFullscreen(agentId, false); }}
       onWidthChange={(width) => timelineSpace.current?.setWidth(width)}
       onOutside={close}
