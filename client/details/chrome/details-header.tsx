@@ -6,7 +6,7 @@
  * moves the drawer, a horizontal swipe steps.
  */
 import { type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
 import { unselectable } from "../../components/selection";
@@ -17,6 +17,7 @@ import { SpokenLabelsContext, ToolbarButton, ToolbarMetricsContext, TooltipAlign
 import type { BlockEntry, DetailsShellValue } from "../contracts";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
+import { DETAILS_BREAKPOINTS } from "../layout-model";
 
 /** Header height and its buttons: touch, then pointer. */
 export const DETAILS_HEADER = { touch: 52, pointer: 44 } as const;
@@ -48,6 +49,9 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const navigable = shell.index > 0 && shell.count > 0;
   const subtitle = subtitleParts(entry, navigable ? `${shell.index} / ${shell.count}` : null);
   const desktopSide = Platform.OS === "web" && pointer && shell.form === "side";
+  const window = useWindowDimensions();
+  const tabletSide = Platform.OS !== "web" && shell.form === "side"
+    && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
   const titleStyle = [
     styles.title,
     unselectable,
@@ -62,8 +66,8 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       testID="details-header"
       {...(shell.headerHandlers ?? {})}
       style={[styles.header, { paddingLeft: horizontalInset, paddingRight: horizontalInset,
-        minHeight: desktopSide ? 36 : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
-        desktopSide && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
+        minHeight: desktopSide ? 36 : tabletSide ? 44 : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
+        (desktopSide || tabletSide) && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
       <View testID="details-header-icon" style={styles.tile}>
         {entry.icon ? <TileIcon name={entry.icon} color={entry.iconColor ?? tokens.foregroundMuted} />

@@ -10,7 +10,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent, type ViewStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { sidePanelWidth } from "../layout-model";
+import { DETAILS_BREAKPOINTS, sidePanelWidth } from "../layout-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_MOTION, animate } from "./motion";
@@ -202,7 +202,8 @@ export function SidePanel(props: {
           {
             top: props.insets.top,
             width: nativeDragging ? liveWidth : width,
-            ...sidebarSurface(tokens.surface0, tokens.isDark),
+            ...(Platform.OS !== "web" && Math.min(props.stage.width, props.stage.height) >= DETAILS_BREAKPOINTS.drawerEnter
+              ? { backgroundColor: tokens.surface0 } : sidebarSurface(tokens.surface0, tokens.isDark)),
             ...(Platform.OS !== "web" ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
             opacity,
             transform: [{ translateX: Platform.OS === "web" ? progress.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }) : shift }],

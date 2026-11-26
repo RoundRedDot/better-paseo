@@ -222,6 +222,16 @@ describe("details header", () => {
     expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
   });
 
+  it.each(["ios", "android"])("aligns the %s tablet side header with the host while keeping touch controls", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const root = mount(details(rowPreview(callout(bash)), shell({ form: "side" })));
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({
+      minHeight: 44, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(44);
+    expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
+  });
+
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };

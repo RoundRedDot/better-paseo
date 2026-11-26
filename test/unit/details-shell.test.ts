@@ -672,6 +672,7 @@ describe("form", () => {
     const renderer = render(slot());
     open("a");
     expect(byTestId(renderer, "details-side-native-edge")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;
@@ -679,6 +680,7 @@ describe("form", () => {
     const phone = render(slot());
     open("a");
     expect(byTestId(phone, "details-side")).not.toBeNull();
+    expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
   });
   it.each([1280, 1400, 1560, 1799, 1800, 1920])("starts in empty space and widens on request at %i px", async (width) => {
