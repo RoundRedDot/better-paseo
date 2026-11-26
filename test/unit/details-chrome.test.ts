@@ -232,6 +232,16 @@ describe("details header", () => {
     expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
   });
 
+  it.each(["ios", "android"])("uses host screen-title typography and color for a %s tablet side title", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const sizedTokens = { ...tokens, foreground: "#123456", fontUi: "custom-ui",
+      typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size: 18 } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", entry: entry({ titleMono: false }) }), tokens: sizedTokens }));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 18, fontWeight: "300", color: "#123456", fontFamily: undefined });
+    expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
+  });
+
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };

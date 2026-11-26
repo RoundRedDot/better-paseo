@@ -174,7 +174,7 @@ import { useLineSelection } from "../../client/ui/line-selection";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { DiffPreview, ToolOutput } from "../../client/components/tool-output";
-import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
+import { sidebarShadow, sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -674,7 +674,13 @@ describe("form", () => {
     open("a");
     const handle = byTestId(renderer, "details-side-native-edge")!.props;
     expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
-    expect(flat(byTestId(renderer, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
+    expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
+    expect(panelStyle.boxShadow).toBeUndefined();
+    const shadow = byTestId(renderer, "details-side-shadow")!;
+    expect(shadow.props.pointerEvents).toBe("none");
+    expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: -32, bottom: -32, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
     const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
     act(() => {
       handle.onStartShouldSetPanResponderCapture(event(800, 400));
@@ -683,6 +689,7 @@ describe("form", () => {
     act(() => handle.onPanResponderMove(event(700, 400)));
     act(() => handle.onPanResponderRelease(event(700, 400)));
     expect(flat(byTestId(renderer, "details-side")!.props.style).width).toBe(initial + 100);
+    expect(flat(byTestId(renderer, "details-side-shadow")!.props.style).right).toBe(initial + 99);
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;
@@ -691,7 +698,17 @@ describe("form", () => {
     open("a");
     expect(byTestId(phone, "details-side")).not.toBeNull();
     expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    expect(byTestId(phone, "details-side-shadow")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
+  });
+  it("clips the side shadow in a short iPad window", () => {
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+    screen.width = 1194;
+    screen.height = 480;
+    const renderer = render(slot());
+    open("a");
+    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
+    expect(byTestId(renderer, "details-side-shadow")).not.toBeNull();
   });
   it.each([1280, 1400, 1560, 1799, 1800, 1920])("starts in empty space and widens on request at %i px", async (width) => {
     webDesktop();

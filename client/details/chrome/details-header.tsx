@@ -50,13 +50,15 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const subtitle = subtitleParts(entry, navigable ? `${shell.index} / ${shell.count}` : null);
   const desktopSide = Platform.OS === "web" && pointer && shell.form === "side";
   const window = useWindowDimensions();
-  const tabletSide = Platform.OS !== "web" && shell.form === "side"
-    && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
+  const tabletSide = shell.form === "side" && (Platform.OS === "ios" && Platform.isPad
+    || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter);
   const titleStyle = [
     styles.title,
     unselectable,
-    { fontFamily: entry.titleMono ? tokens.fontMono : tokens.fontUi },
-    desktopSide
+    { fontFamily: entry.titleMono ? tokens.fontMono : tabletSide ? undefined : tokens.fontUi },
+    tabletSide
+      ? { fontSize: tokens.typography.ui.size, fontWeight: "300" as const }
+      : desktopSide
       ? { fontSize: tokens.typography.ui.size, fontWeight: "400" as const }
       : entry.titleMono ? { fontSize: 13, lineHeight: 18 } : { fontSize: 14, lineHeight: 20 },
     { color: tokens.foreground },

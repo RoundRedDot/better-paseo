@@ -8,9 +8,9 @@
  * once, on release, so the details do not draw again on every move.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, PanResponder, Platform, StyleSheet, View, type GestureResponderEvent, type ViewStyle } from "react-native";
+import { Animated, PanResponder, Platform, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { sidePanelWidth } from "../layout-model";
+import { DETAILS_BREAKPOINTS, sidePanelWidth } from "../layout-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_MOTION, animate } from "./motion";
@@ -20,14 +20,16 @@ import type { Insets } from "./safe-area";
 import { keepOffWindowDrag } from "./web-layer";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
-import { sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
 
 export const SIDE = {
   /** A phone in landscape (height under 500). */
   phone: 400,
   min: 360,
+  nativeMin: 200,
   max: 0.6,
   edge: 12,
+  shadow: 32,
 } as const;
 
 // The width the reader dragged the panel to, for the rest of the session.
@@ -38,7 +40,7 @@ export function sideWidth(stage: { width: number; height: number; sideSpace?: nu
   if (stage.height < 500 && stage.sideSpace === undefined && !(Platform.OS === "ios" && Platform.isPad)) return Math.min(SIDE.phone, stage.width);
   const base = sessionWidth === null
     ? Math.min(stage.sideSpace ?? stage.width, Math.round(sidePanelWidth(stage.width)))
-    : Math.min(stage.width, Math.round(Math.max(SIDE.min, Math.min(stage.width * SIDE.max, sessionWidth))));
+    : Math.min(stage.width, Math.round(Math.max(Platform.OS === "web" ? SIDE.min : SIDE.nativeMin, Math.min(stage.width * SIDE.max, sessionWidth))));
   const expanded = Math.round(stage.width * SIDE.max);
   return wide ? Math.max(base, expanded) : base;
 }
@@ -73,6 +75,9 @@ export function SidePanel(props: {
   useResizeLine(tokens.foreground);
   const [nativeDragging, setNativeDragging] = useState(false);
   const width = sideWidth(props.stage, props.wide);
+  const window = useWindowDimensions();
+  const tablet = Platform.OS === "ios" && Platform.isPad
+    || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
   const guideOffset = useRef(new Animated.Value(0)).current;
   const progress = useRef(new Animated.Value(props.entrance === "slide" && !reduced ? 0 : 1)).current;
   const moves = props.entrance === "slide" && !reduced;
@@ -142,7 +147,7 @@ export function SidePanel(props: {
     let touchX = 0;
     let startWidth = 0;
     let moved = false;
-    const widthAt = (event: GestureResponderEvent) => Math.round(Math.max(SIDE.min, Math.min(latest.current.stage.width * SIDE.max, startWidth + touchX - event.nativeEvent.pageX)));
+    const widthAt = (event: GestureResponderEvent) => Math.round(Math.max(SIDE.nativeMin, Math.min(latest.current.stage.width * SIDE.max, startWidth + touchX - event.nativeEvent.pageX)));
     const release = () => {
       releaseGestures.current?.();
       releaseGestures.current = null;
@@ -190,6 +195,14 @@ export function SidePanel(props: {
   return (
     <>
       {Platform.OS === "web" ? null : <OutsideCatcher onPress={props.onOutside} />}
+      {/* Clip the shadow to the panel's left edge; extending the source avoids a top or bottom halo. */}
+      {tablet ? (
+        <Animated.View testID="details-side-shadow" pointerEvents="none"
+          style={[styles.shadowClip, { top: props.insets.top, right: width - 1, opacity, transform: [{ translateX: shift }] }] as never}>
+          <View testID="details-side-shadow-source" style={[styles.shadowSource,
+            { backgroundColor: tokens.surface0, boxShadow: sidebarShadow(tokens.isDark) }]} />
+        </Animated.View>
+      ) : null}
       <Animated.View
         ref={panel}
         testID="details-side"
@@ -203,7 +216,7 @@ export function SidePanel(props: {
           {
             top: props.insets.top,
             width,
-            ...sidebarSurface(tokens.surface0, tokens.isDark),
+            ...(tablet ? { backgroundColor: tokens.surface0 } : sidebarSurface(tokens.surface0, tokens.isDark)),
             ...(Platform.OS !== "web" ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
             opacity,
             transform: [{ translateX: Platform.OS === "web" ? progress.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }) : shift }],
@@ -311,6 +324,8 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
 
 const styles = StyleSheet.create({
   panel: { position: "absolute", right: 0, bottom: 0, overflow: "hidden" },
+  shadowClip: { position: "absolute", bottom: 0, width: SIDE.shadow, overflow: "hidden" },
+  shadowSource: { position: "absolute", top: -SIDE.shadow, bottom: -SIDE.shadow, left: SIDE.shadow - 1, width: SIDE.shadow },
   content: { flex: 1, minHeight: 0 },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: SIDE.edge },
   edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2 },

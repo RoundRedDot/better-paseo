@@ -155,8 +155,13 @@ it.each(["ios", "android"])("moves only the %s tablet guide during a drag and co
   act(() => renderer!.update(<React.Fragment key="again">{panel}</React.Fragment>));
   expect(width()).toBe(720);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
+  act(() => edge().props.onPanResponderMove(event(1600)));
+  expect(width()).toBe(720);
+  expect(offset()).toBe(520);
   act(() => edge().props.onPanResponderRelease(event(1600)));
-  expect(width()).toBe(360);
+  expect(width()).toBe(200);
+  act(() => renderer!.update(<React.Fragment key="minimum">{panel}</React.Fragment>));
+  expect(width()).toBe(200);
 });
 
 it("keeps landscape phone sizing while allowing an iPad in a short window to resize", () => {
