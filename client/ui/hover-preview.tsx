@@ -829,11 +829,12 @@ function detailsWrap(actions: PreviewActions | null, kind: DetailsShellValue["en
  * scrolled down from its top, so a bar above it can cast an edge over the
  * content it now covers.
  */
-export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, stickySteps = false, onScrolledChange, scrollToTopRef }: {
+export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, rightInset, stickySteps = false, onScrolledChange, scrollToTopRef }: {
   children: ReactNode;
   streaming?: boolean;
   follow?: PreviewFollowBand;
   fullBleed?: boolean;
+  rightInset?: number;
   stickySteps?: boolean;
   onScrolledChange?(scrolled: boolean): void;
   scrollToTopRef?: React.RefObject<(() => void) | null>;
@@ -969,12 +970,13 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   ) : null;
   if (details) {
     const horizontalInset = fullBleed ? styles.fullBleed : shell?.form === "drawer" ? styles.drawerInset : undefined;
+    const rightPadding = rightInset === undefined ? undefined : { paddingRight: rightInset };
     // The drawer's and the floating panel's pull, on the body alone.
     const pan = shell && shell.form !== "side" ? report?.panHandlers() : undefined;
     return (
       <View testID="details-body" ref={pinch.body} collapsable={false} {...pan} {...pinch.handlers} style={styles.detailsBody}>
         {Platform.OS !== "web" ? (
-          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset]}
+          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset, rightPadding]}
             scrollEnabled={!scroller.held && !(pulls && bodyTop)} scrollEventThrottle={16} {...detailsScroll} onScroll={detailsOnScroll}
             bounces={!(pulls && bodyTop)} disableScrollViewPanResponder={pulls && bodyTop}>
             <PreviewScrollerContext.Provider value={scroller.value}>
@@ -989,7 +991,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
             </PreviewScrollerContext.Provider>
           </Animated.ScrollView>
         ) : (
-          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && styles.sideScroll, horizontalInset]}>
+          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && styles.sideScroll, horizontalInset, rightPadding]}>
             <DetailsStickySourceContext.Provider value={webSticky}>{content}</DetailsStickySourceContext.Provider>
           </View>
         )}

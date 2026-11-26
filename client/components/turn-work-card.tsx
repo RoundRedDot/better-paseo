@@ -293,7 +293,7 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
     <HoverPreviewHeader tokens={tokens} />
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
       under={under} scrollToTop={scrollToTop} /> : null}
-    <HoverPreviewBody fullBleed stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
+    <HoverPreviewBody fullBleed rightInset={space.xs} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
       {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} /> : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
         tokens={tokens} compact={compact} />

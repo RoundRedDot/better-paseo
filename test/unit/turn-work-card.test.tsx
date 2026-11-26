@@ -261,7 +261,7 @@ describe("turn work card", () => {
     act(() => panel.unmount());
   });
 
-  it.each([["web", true], ["web", false], ["ios", true], ["ios", false]] as const)(
+  it.each([["web", true], ["web", false], ["ios", true], ["ios", false], ["android", true], ["android", false]] as const)(
     "fills the %s details body while keeping cell and intent insets (wrap %s)", (platform, wrap) => {
       (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
       pressText("工作过程 · 7 步 · 7 次工具调用");
@@ -275,6 +275,7 @@ describe("turn work card", () => {
       const body = panel.root.findAll((node) => typeof node.type === "string" && node.props.testID === "hover-preview-body")[0]!;
       const bodyStyle = StyleSheet.flatten(platform === "web" ? body.props.style : body.props.contentContainerStyle);
       expect(bodyStyle.paddingHorizontal).toBe(0);
+      expect(bodyStyle.paddingRight).toBe(4);
       const cells = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-cell");
       expect(cells).toHaveLength(7);
       expect(cells.every((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal === 12)).toBe(true);
