@@ -395,6 +395,7 @@ const FilterChip = memo(function FilterChip({ label, kind, selected, onPress, to
 
 // The intent's right gutter, which the translate button sits in, as beside a reply's block.
 const INTENT_TRANSLATE_GUTTER = 32;
+const INTENT_WEB_TRANSLATE_SIZE = 24;
 
 /**
  * The turn's first thought atop the opened steps, translatable in place as a
@@ -424,22 +425,24 @@ function IntentBlock({ agentId, text, inline, tokens, compact }: {
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
   const loading = inline.active && selectionViewLoading(inline.view);
   const visible = hovered || input.touch || inline.active;
+  const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
   // The slot is placed in the text's own box, so a notice above does not move it.
   const top = space.xs / 2 + line / 2 - INTENT_TRANSLATE_GUTTER / 2;
+  const statusStyle = { opacity: visible ? 1 : 0 };
+  const translate = enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
+    style={[web ? [styles.intentWebTranslate, { marginTop: (line - INTENT_WEB_TRANSLATE_SIZE) / 2 }]
+      : { position: "absolute", right: inset - 4, top }, statusStyle]}>
+    <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline
+      size={web ? INTENT_WEB_TRANSLATE_SIZE : INTENT_TRANSLATE_GUTTER} />
+  </View> : null;
+  const paragraph = <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
+    <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, loading && { opacity: 0.55 }]} />
+  </SelectionTranslationScope>;
   return <View testID="work-intent" onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
     <View style={{ paddingHorizontal: inset - 6 }}><InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /></View>
-    <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_GUTTER : 0 }}>
-      <View style={loading ? { opacity: 0.55 } : undefined}>
-        <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
-          <IntentText text={shown} style={[styles.intent, { paddingHorizontal: inset }]} />
-        </SelectionTranslationScope>
-      </View>
-      {enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
-        style={{ position: "absolute", right: inset - 4, top, opacity: visible ? 1 : 0 }}>
-        <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline />
-      </View> : null}
-    </View>
+    {web ? <View testID="work-intent-paragraph" style={styles.intentWebParagraph}>{translate}{paragraph}</View>
+      : <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_GUTTER : 0 }}>{paragraph}{translate}</View>}
   </View>;
 }
 
@@ -777,6 +780,10 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     slot: { width: DISCLOSURE_HEADER.iconSlot, marginRight: DISCLOSURE_HEADER.slotTrim, alignItems: "center", justifyContent: "center" },
     intent: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.label.size,
       lineHeight: block.label.lineHeight, paddingVertical: space.xs / 2 },
+    // A float only narrows the lines beside the button, even while it is hidden.
+    intentWebParagraph: { display: "flow-root", paddingHorizontal: space.md, paddingVertical: space.xs / 2 } as unknown as ViewStyle,
+    intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
+    intentWebText: { paddingVertical: 0 },
     current: { ...row },
     verb: { color: tokens.row.targetActive, fontFamily: tokens.fontUi, fontSize: block.label.size, lineHeight: block.label.lineHeight },
     verbDone: { color: tokens.row.target, fontFamily: tokens.fontUi, fontSize: block.label.size, lineHeight: block.label.lineHeight },

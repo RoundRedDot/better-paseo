@@ -280,7 +280,16 @@ describe("turn work card", () => {
       expect(cells).toHaveLength(7);
       expect(cells.every((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal === 12)).toBe(true);
       const intent = panel.root.findAll((node) => (node.type as unknown) === "Text" && node.children.includes("Check the root first, then fix the path."))[0]!;
-      expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(12);
+      if (platform === "web") {
+        const paragraph = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-paragraph");
+        const translate = paragraph.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
+        expect(StyleSheet.flatten(paragraph.props.style)).toMatchObject({ display: "flow-root", paddingHorizontal: 12 });
+        expect(StyleSheet.flatten(paragraph.props.style).paddingRight).toBeUndefined();
+        expect(StyleSheet.flatten(translate.props.style).float).toBe("right");
+        expect(paragraph.findAll((node) => node === intent)).toHaveLength(1);
+      } else {
+        expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(12);
+      }
       // Each step may pin its opened row to this body, behind its own stripe.
       const rows = panel.root.findAll((node) => (node.type as unknown) === "ToolCallout");
       expect(rows.every((row) => row.props.stickySource !== null)).toBe(true);
