@@ -386,6 +386,7 @@ export function ToolCallout({
       tokens={tokens}
       compact={compact}
       leading={leading}
+      cellPaddingY={stickyStep ? space.xs : undefined}
       tone={tone}
       inert={!hasDetail}
       icon={statusIcon}

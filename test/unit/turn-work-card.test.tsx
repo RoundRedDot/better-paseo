@@ -224,7 +224,7 @@ describe("turn work card", () => {
       return parent === list[0];
     })).toBe(true);
     expect(list[0]!.props.style?.gap ?? 0).toBe(0);
-    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(4));
+    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(undefined));
     expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal)).toEqual(Array(7).fill(form === "drawer" ? 8 : 12));
     expect(panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number")
       .map((number) => number.children.join("")))

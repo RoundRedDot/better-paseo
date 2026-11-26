@@ -161,6 +161,8 @@ export interface DisclosureHeaderProps {
   compact?: boolean;
   /** A fixed-width prefix inside the row's hover and press area. */
   leading?: { content: ReactNode; width: number };
+  /** Vertical space included in a work step's painted and interactive header. */
+  cellPaddingY?: number;
   /** The status slot: a muted tool icon, a `RunningDot`, a failure mark. */
   icon?: ReactNode;
   /**
@@ -285,6 +287,7 @@ export function DisclosureHeader({
   tokens,
   compact = false,
   leading,
+  cellPaddingY = 0,
   icon,
   iconIsStatus = false,
   verb,
@@ -373,7 +376,7 @@ export function DisclosureHeader({
   const showIcon = rowLabelStyle !== "label" || iconIsStatus;
   const block = tokens.typography.block;
   const height = compact ? block.rowHeight.compact : block.rowHeight.desktop;
-  const slop = capabilities.touch ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
+  const slop = capabilities.touch && !cellPaddingY ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
   const targetType = block.target;
   const textSelect = inert && !detailsEnabled ? selectableTextStyle : unselectable;
 
@@ -560,7 +563,7 @@ export function DisclosureHeader({
                 style={({ pressed: pressedState }) => [
                   styles.row,
                   leading && { marginHorizontal: -space.md, paddingHorizontal: space.md },
-                  { height, borderRadius: radiusV2.block },
+                  { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   hovered && { backgroundColor: tokens.row.hover },
                   (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },
                 ]}

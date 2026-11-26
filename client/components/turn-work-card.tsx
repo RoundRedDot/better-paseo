@@ -532,7 +532,7 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
 const STICKY_STEP = {};
 
 const stepStyles = StyleSheet.create({
-  cell: { paddingVertical: space.xs, paddingHorizontal: space.md },
+  cell: { paddingHorizontal: space.md },
   drawerInset: { paddingHorizontal: SHEET_BODY_INSET },
   hidden: { display: "none" },
 });

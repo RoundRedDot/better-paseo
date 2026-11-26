@@ -6,6 +6,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
+import { Pressable, StyleSheet } from "react-native";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -255,10 +256,30 @@ describe("a work step's tool row", () => {
     name: "Bash", status: "completed", callId: "step-1", error: null,
     detail: { type: "shell", command: "npm test", output: "line\n".repeat(40), exitCode: 0, durationMs: 1200 },
   });
-  const row = (expanded: boolean, step: { stripe?: string } | null, source: DetailsStickySource | null) =>
+  const row = (expanded: boolean, step: { stripe?: string } | null, source: DetailsStickySource | null, compact = true) =>
     React.createElement(DetailsStickySourceContext.Provider, { value: source },
       React.createElement(StickyStepContext.Provider, { value: step },
-        React.createElement(ToolCallout, { data, tokens, compact: true, expanded, onExpandedChange: () => {} })));
+        React.createElement(ToolCallout, { data, tokens, compact, expanded, onExpandedChange: () => {} })));
+
+  it.each([false, true])("paints the full header height for hover and press (compact: %s)", (compact) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    const { source } = fakeSource();
+    const header = (renderer: ReactTestRenderer) => renderer.root.findAllByType(Pressable)
+      .find((node) => node.props.accessibilityState?.expanded !== undefined)!;
+    const key = compact ? "compact" : "desktop";
+    const height = tokens.typography.block.rowHeight[key] + 8;
+    for (const expanded of [false, true]) {
+      const renderer = mount(row(expanded, {}, source, compact));
+      expect(StyleSheet.flatten(header(renderer).props.style({ pressed: true }))).toMatchObject({
+        height, borderRadius: 0, backgroundColor: tokens.row.hover,
+      });
+      expect(header(renderer).props.hitSlop).toBeUndefined();
+      act(() => header(renderer).props.onHoverIn());
+      expect(StyleSheet.flatten(header(renderer).props.style({ pressed: false }))).toMatchObject({
+        height, borderRadius: 0, backgroundColor: tokens.row.hover,
+      });
+    }
+  });
 
   it("pins only while opened, in the details body, inside the work steps list", () => {
     const { source } = fakeSource();
