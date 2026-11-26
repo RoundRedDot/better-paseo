@@ -829,13 +829,14 @@ function detailsWrap(actions: PreviewActions | null, kind: DetailsShellValue["en
  * scrolled down from its top, so a bar above it can cast an edge over the
  * content it now covers.
  */
-export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, stickySteps = false, onScrolledChange }: {
+export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, stickySteps = false, onScrolledChange, scrollToTopRef }: {
   children: ReactNode;
   streaming?: boolean;
   follow?: PreviewFollowBand;
   fullBleed?: boolean;
   stickySteps?: boolean;
   onScrolledChange?(scrolled: boolean): void;
+  scrollToTopRef?: React.RefObject<(() => void) | null>;
 }) {
   const actions = useContext(PreviewActionsContext);
   const details = useContext(PreviewChromeContext) === "details";
@@ -918,6 +919,16 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   // The toolbar's text size buttons (`zoom-controls.ts`).
   usePublishZoomControls(zoom ? shell?.zoomControls : undefined, pinch);
   const webBody = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (!scrollToTopRef) return;
+    scrollToTopRef.current = () => {
+      if (Platform.OS === "web") {
+        const node = webBody.current as unknown as HTMLElement | null;
+        if (node) node.scrollTop = 0;
+      } else scroller.ref.current?.scrollTo({ y: 0, animated: false });
+    };
+    return () => { scrollToTopRef.current = null; };
+  }, [scrollToTopRef, scroller.ref]);
   const selectionScope = useContext(SelectionTranslationContext);
   const scopeData = Platform.OS === "web" ? selectionScopeDataSet(selectionScope) : null;
   const bindWebBody = useCallback((node: View | null) => {

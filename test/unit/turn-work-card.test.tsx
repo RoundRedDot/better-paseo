@@ -581,6 +581,24 @@ describe("work details filter", () => {
     .map((cell) => cell.findAll((node) => (node.type as unknown) === "ToolCallout")[0]!.props.data.callId);
   const chip = (panel: TestRenderer.ReactTestRenderer, kind: string) => panel.root.findByProps({ testID: `work-filter:${kind}` });
 
+  it.each(["web", "ios", "android"])("returns the %s body to the top on a group change", (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    pressText("工作过程 · 7 步 · 9 次工具调用");
+    const scrollTo = vi.fn();
+    const body = { scrollTop: 240, scrollTo };
+    let panel!: TestRenderer.ReactTestRenderer;
+    act(() => { panel = TestRenderer.create(<PreviewChromeContext.Provider value="details">{getBlock("agent", openId!)!.render()}</PreviewChromeContext.Provider>, {
+      createNodeMock: (element) => (element.props as { testID?: string }).testID === "hover-preview-body" ? body : null,
+    }); });
+    act(() => chip(panel, "all").props.onPress());
+    expect(body.scrollTop).toBe(240);
+    expect(scrollTo).not.toHaveBeenCalled();
+    act(() => chip(panel, "edit").props.onPress());
+    if (platform === "web") expect(body.scrollTop).toBe(0);
+    else expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+    act(() => panel.unmount());
+  });
+
   it("groups every tool call, adding up to the card's count", () => {
     const panel = openPanel();
     const chipLabels = panel.root.findByProps({ testID: "work-filter" }).findAll((node) => (node.type as unknown) === "Text")

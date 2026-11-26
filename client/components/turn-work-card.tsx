@@ -288,11 +288,12 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   const kinds = useMemo(() => countKinds(callKindList), [callKindList]);
   // Whether steps have scrolled up under the bar; only the bar redraws when it flips.
   const [under] = useState(createFlag);
+  const scrollToTop = useRef<(() => void) | null>(null);
   return <>
     <HoverPreviewHeader tokens={tokens} />
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
-      under={under} /> : null}
-    <HoverPreviewBody fullBleed stickySteps onScrolledChange={under.set}>
+      under={under} scrollToTop={scrollToTop} /> : null}
+    <HoverPreviewBody fullBleed stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
       {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} /> : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
         tokens={tokens} compact={compact} />
@@ -344,9 +345,10 @@ function useShownFilter(filterKey: string, kinds: ReadonlyArray<{ kind: CallKind
   return [kinds.some(({ kind }) => kind === chosen) ? chosen : "all", choose];
 }
 
-const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, under }: {
+const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, under, scrollToTop }: {
   filterKey: string; kinds: ReadonlyArray<{ kind: CallKind; count: number }>; total: number; text: typeof STRINGS.en;
   tokens: ExtendedThemeTokens; compact: boolean; under: Flag;
+  scrollToTop: React.RefObject<(() => void) | null>;
 }) {
   const styles = useCardStyles(tokens);
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
@@ -366,7 +368,7 @@ const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, token
         style={styles.filterScroll} contentContainerStyle={[styles.filterBar, drawer && stepStyles.drawerInset]}>
         {groups.map(({ kind, count }) => (
           <FilterChip key={kind} label={`${text.kinds[kind]} ${count}`} kind={kind} selected={filter === kind}
-            onPress={choose} tokens={tokens} compact={compact} />
+            onPress={(next) => { if (next === filter) return; scrollToTop.current?.(); choose(next); }} tokens={tokens} compact={compact} />
         ))}
       </ScrollView>
     </View>
