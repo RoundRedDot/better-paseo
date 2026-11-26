@@ -68,6 +68,19 @@ describe("grouped tool card presentation", () => {
     expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(form === "side" ? 0 : 12);
     act(() => renderer.unmount());
   });
+  it("starts an expanded shell command at the top of its output cell", () => {
+    const data = classifyTool({
+      name: "Bash", status: "completed",
+      detail: { type: "shell", command: "echo hello", output: "hello" },
+    });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true })); });
+    const inner = renderer.root.findByType(FadeIn).findAllByType("View" as never)[0]!;
+    const style = StyleSheet.flatten(inner.props.style);
+    act(() => renderer.unmount());
+    expect(style.paddingTop ?? style.paddingVertical).toBe(0);
+    expect(style.paddingBottom ?? style.paddingVertical).toBe(8);
+  });
   it("binds other selectable preview text to the conversation", () => {
     vi.stubGlobal("__rnMockOS", "web");
     const scope = { agentId: "agent-1", kind: "tool_output" as const, streaming: false };

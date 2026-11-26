@@ -429,11 +429,13 @@ export function ToolCallout({
       )}
     />
   );
+  const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
+    && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
     <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
-        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, sideWorkStep && { paddingHorizontal: 0 }]}>
+        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && { paddingHorizontal: 0 }]}>
         {groupCalls ? (
           <GroupedToolDetails calls={groupCalls} tokens={tokens} compact={compact} imageFile={imageFile}
             revealFile={revealFile} displayPath={displayPath} />
@@ -851,19 +853,20 @@ const styles = StyleSheet.create({
     ...selectableSurface,
   },
   // An opened call: one surface1 slab under the row, full width, no frame.
-  // Nothing clips it: the padding keeps its content off the rounded corners,
-  // and a path's hover tooltip has to rise out over the row above.
+  // Nothing clips it: a path's hover tooltip has to rise out over the row above.
   body: {
     marginTop: 2,
     marginBottom: 6,
     borderRadius: radiusV2.block,
   },
   bodyInner: {
-    paddingVertical: space.sm,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
     paddingHorizontal: space.md,
     gap: space.sm,
     ...selectableSurface,
   },
+  commandBodyInner: { paddingTop: 0 },
 });
 
 /* ------------------------------------------------------------------ bodies */
