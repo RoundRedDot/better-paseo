@@ -283,7 +283,9 @@ describe("turn work card", () => {
       if (platform === "web") {
         const paragraph = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-paragraph");
         const translate = paragraph.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
-        expect(StyleSheet.flatten(paragraph.props.style)).toMatchObject({ display: "flow-root", paddingLeft: 20, paddingRight: 12 });
+        const paragraphStyle = StyleSheet.flatten(paragraph.props.style);
+        expect(paragraphStyle).toMatchObject({ display: "flow-root", paddingLeft: 16, paddingTop: 12 });
+        expect(paragraphStyle.paddingRight + bodyStyle.paddingRight).toBe(16);
         expect(StyleSheet.flatten(translate.props.style).float).toBe("right");
         expect(paragraph.findAll((node) => node === intent)).toHaveLength(1);
       } else {
