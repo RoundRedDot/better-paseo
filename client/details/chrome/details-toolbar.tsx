@@ -70,7 +70,7 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, children }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontalInset }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The line-wrap toggle; absent for content without lines (a picture). */
@@ -79,6 +79,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children }: {
   left?: ReactNode;
   /** The content's copy buttons. */
   children?: ReactNode;
+  horizontalInset?: number;
 }) {
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
   const desktopSide = Platform.OS === "web" && shell.pointer && shell.form === "side";
@@ -91,7 +92,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children }: {
     ? null : fullscreenButton(shell);
   const fullscreenWidth = fullscreen ? metrics.button + GAP : 0;
   const drawer = shell.form === "drawer";
-  const inset = drawer ? SHEET_TOOLBAR_INSET : PADDING;
+  const inset = horizontalInset ?? (drawer ? SHEET_TOOLBAR_INSET : PADDING);
   const startGap = drawer ? 0 : GAP;
   const insets = 2 * inset;
   const free = width === null ? null

@@ -245,6 +245,40 @@ describe("turn work card", () => {
     act(() => panel.unmount());
   });
 
+  it("aligns desktop sidebar chrome, prose and both widths of step numbers to the same content edges", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const extra = [edit("e5", "e.ts"), edit("e6", "f.ts"), edit("e7", "g.ts")];
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn(extra)} store={store} tokens={tokens} compact={false} /></>); });
+    pressText("工作过程 · 10 步 · 10 次工具调用");
+    const block = getBlock("agent", openId!)!;
+    const shell: DetailsShellValue = {
+      agentId: "agent", entry: block, form: "side", detent: "fit", fullscreen: false, pointer: true,
+      index: 0, count: 0, canStep: { previous: false, next: false }, step() {}, close() {},
+    };
+    let panel!: TestRenderer.ReactTestRenderer;
+    act(() => { panel = TestRenderer.create(<DetailsShellContext.Provider value={shell}>
+      <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
+    </DetailsShellContext.Provider>); });
+    const host = (id: string) => panel.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0]!;
+    expect(StyleSheet.flatten(host("details-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
+    expect(StyleSheet.flatten(host("details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 16 });
+    expect(StyleSheet.flatten(host("work-filter").props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 16 });
+    const right = StyleSheet.flatten(host("hover-preview-body").props.style).paddingRight;
+    expect(right).toBe(4);
+    for (const id of ["work-intent-paragraph", "work-step-cell"]) {
+      const style = StyleSheet.flatten(host(id).props.style);
+      expect(style.paddingLeft).toBe(16);
+      expect(style.paddingRight + right).toBe(16);
+    }
+    const numbers = panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number");
+    expect(numbers.map((number) => number.children.join("")).filter((number) => number === "1" || number === "10")).toEqual(["1", "10"]);
+    expect(numbers.every((number) => StyleSheet.flatten(number.props.style).textAlign === "left")).toBe(true);
+    const rows = panel.root.findAll((node) => (node.type as unknown) === "ToolCallout");
+    expect(new Set(rows.map((row) => row.props.leading.width)).size).toBe(1);
+    act(() => panel.unmount());
+  });
+
   it("keeps an opened step open when the details body mounts again (iOS text size step)", () => {
     pressText("工作过程 · 7 步 · 7 次工具调用");
     const block = getBlock("agent", openId!)!;

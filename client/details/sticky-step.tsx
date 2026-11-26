@@ -38,8 +38,8 @@ export interface DetailsStickySource {
 
 export const DetailsStickySourceContext = createContext<DetailsStickySource | null>(null);
 
-/** Set by the work steps list around each step: the step's stripe, drawn behind its pinned row. */
-export const StickyStepContext = createContext<{ stripe?: string } | null>(null);
+/** Set by the work steps list around each step. Insets describe the parent cell, including its stripe. */
+export const StickyStepContext = createContext<{ stripe?: string; cellInsets?: { left: number; right: number } } | null>(null);
 
 /**
  * The step's stripe as the list draws it now, read by the opened step's card
@@ -102,6 +102,7 @@ export function DetailsStickyCard({ source, tokens, stripe: stripeProp, header, 
   children: ReactNode;
 }) {
   const stripe = useContext(StickyStripeContext) ?? stripeProp;
+  const cellInsets = useContext(StickyStepContext)?.cellInsets;
   const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_BODY_INSET : space.md;
   const card = useRef<View>(null);
   const height = useRef(0);
@@ -179,7 +180,7 @@ export function DetailsStickyCard({ source, tokens, stripe: stripeProp, header, 
       <Animated.View testID="work-step-sticky-row" onLayout={onHeaderLayout}
         style={[styles.header, rowMotion]}>
         <Animated.View ref={fillNode} pointerEvents="none" testID="work-step-sticky-fill"
-          style={[styles.fill, { left: -inset, right: -inset, backgroundColor: tokens.surface0 }, fillMotion]}>
+          style={[styles.fill, { left: -(cellInsets?.left ?? inset), right: -(cellInsets?.right ?? inset), backgroundColor: tokens.surface0 }, fillMotion]}>
           {stripe ? <View style={[StyleSheet.absoluteFill, { backgroundColor: stripe }]} /> : null}
           <View style={[styles.rule, hairline(tokens.platform, "bottom"), { backgroundColor: tokens.v2.border }]} />
         </Animated.View>

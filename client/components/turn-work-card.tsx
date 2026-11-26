@@ -283,6 +283,8 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   agentId: string; at: number; workKey: string; calls: readonly ToolCallTimelineItem[]; intent: string | null; text: typeof STRINGS.en;
   tokens: ExtendedThemeTokens; compact: boolean;
 }) {
+  const shell = useContext(DetailsShellContext);
+  const desktopSide = Platform.OS === "web" && shell?.form === "side" && shell.pointer;
   const filterKey = workFilterKey(agentId, { key: workKey, calls });
   const callKindList = useMemo(() => calls.map(callKind), [calls]);
   const kinds = useMemo(() => countKinds(callKindList), [callKindList]);
@@ -290,13 +292,13 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   const [under] = useState(createFlag);
   const scrollToTop = useRef<(() => void) | null>(null);
   return <>
-    <HoverPreviewHeader tokens={tokens} />
+    <HoverPreviewHeader tokens={tokens} detailsInset={desktopSide ? WORK_SIDE_INSET : undefined} />
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
-      under={under} scrollToTop={scrollToTop} /> : null}
+      desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
     <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
       {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} /> : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
-        tokens={tokens} compact={compact} />
+        tokens={tokens} compact={compact} desktopSide={desktopSide} />
     </HoverPreviewBody>
   </>;
 }
@@ -345,9 +347,9 @@ function useShownFilter(filterKey: string, kinds: ReadonlyArray<{ kind: CallKind
   return [kinds.some(({ kind }) => kind === chosen) ? chosen : "all", choose];
 }
 
-const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, under, scrollToTop }: {
+const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, desktopSide, under, scrollToTop }: {
   filterKey: string; kinds: ReadonlyArray<{ kind: CallKind; count: number }>; total: number; text: typeof STRINGS.en;
-  tokens: ExtendedThemeTokens; compact: boolean; under: Flag;
+  tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean; under: Flag;
   scrollToTop: React.RefObject<(() => void) | null>;
 }) {
   const styles = useCardStyles(tokens);
@@ -365,7 +367,7 @@ const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, token
   return (
     <View testID="work-filter-edge" style={[styles.filterEdge, edge as ViewStyle]}>
       <ScrollView testID="work-filter" accessibilityRole="tablist" horizontal showsHorizontalScrollIndicator={false}
-        style={styles.filterScroll} contentContainerStyle={[styles.filterBar, drawer && stepStyles.drawerInset]}>
+        style={styles.filterScroll} contentContainerStyle={[styles.filterBar, desktopSide && styles.filterSideInset, drawer && stepStyles.drawerInset]}>
         {groups.map(({ kind, count }) => (
           <FilterChip key={kind} label={`${text.kinds[kind]} ${count}`} kind={kind} selected={filter === kind}
             onPress={(next) => { if (next === filter) return; scrollToTop.current?.(); choose(next); }} tokens={tokens} compact={compact} />
@@ -397,7 +399,8 @@ const FilterChip = memo(function FilterChip({ label, kind, selected, onPress, to
 const INTENT_TRANSLATE_GUTTER = 32;
 const INTENT_WEB_TRANSLATE_SIZE = 24;
 const WORK_DETAILS_SCROLLBAR_INSET = space.xs;
-const INTENT_WEB_INSET = space.lg;
+const WORK_SIDE_INSET = space.lg;
+const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - WORK_DETAILS_SCROLLBAR_INSET };
 
 /**
  * The turn's first thought atop the opened steps, translatable in place as a
@@ -442,7 +445,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact }: {
     <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, loading && { opacity: 0.55 }]} />
   </SelectionTranslationScope>;
   return <View testID="work-intent" onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
-    <View style={{ paddingLeft: (web ? INTENT_WEB_INSET : inset) - 6, paddingRight: inset - 6 }}>
+    <View style={{ paddingLeft: (web ? WORK_SIDE_INSET : inset) - 6, paddingRight: inset - 6 }}>
       <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
     </View>
     {web ? <View testID="work-intent-paragraph" style={styles.intentWebParagraph}>{translate}{paragraph}</View>
@@ -477,9 +480,9 @@ const StepNumbersContext = createContext<ReadonlyMap<string, number>>(new Map())
  * of which redraws a row. The list follows the bar in a deferred render, so
  * the chosen chip lights in the frame of the press even when rows mount.
  */
-function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, tokens, compact }: {
+function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, tokens, compact, desktopSide }: {
   agentId: string; at: number; calls: readonly ToolCallTimelineItem[]; callKinds: readonly CallKind[];
-  kinds: ReadonlyArray<{ kind: CallKind }>; filterKey: string; tokens: ExtendedThemeTokens; compact: boolean;
+  kinds: ReadonlyArray<{ kind: CallKind }>; filterKey: string; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
   const [chosen] = useShownFilter(filterKey, kinds);
@@ -519,9 +522,10 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
               const shown = visible(index);
               const striped = shown && shownIndex++ % 2 === 1;
               return <View key={item.callId} testID="work-step-cell"
-                style={[stepStyles.cell, drawer && stepStyles.drawerInset, striped && { backgroundColor: stripe }, !shown && stepStyles.hidden]}>
+                style={[desktopSide ? stepStyles.sideCell : stepStyles.cell, drawer && stepStyles.drawerInset,
+                  striped && { backgroundColor: stripe }, !shown && stepStyles.hidden]}>
                 {/* An opened step pins its row under the toolbar while its output scrolls past. */}
-                <StickyStepContext.Provider value={STICKY_STEP}>
+                <StickyStepContext.Provider value={desktopSide ? SIDE_STICKY_STEP : STICKY_STEP}>
                   <StickyStripeContext.Provider value={striped ? stripe : undefined}>
                     <WorkStepRow agentId={agentId} item={item} total={calls.length} tokens={tokens} compact={compact} />
                   </StickyStripeContext.Provider>
@@ -537,9 +541,11 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
 
 /** One constant for every step: the row reads it, so a stripe of its own here would redraw it at each switch. */
 const STICKY_STEP = {};
+const SIDE_STICKY_STEP = { cellInsets: WORK_SIDE_CELL_INSETS };
 
 const stepStyles = StyleSheet.create({
   cell: { paddingHorizontal: space.md },
+  sideCell: { paddingLeft: WORK_SIDE_CELL_INSETS.left, paddingRight: WORK_SIDE_CELL_INSETS.right },
   drawerInset: { paddingHorizontal: SHEET_BODY_INSET },
   hidden: { display: "none" },
 });
@@ -557,13 +563,14 @@ const WorkStepRow = memo(function WorkStepRow({ agentId, item, total, tokens, co
   const [expanded, setExpanded] = useDisclosure(`${agentId}:work:${item.callId}:step`, false);
   // As wide as the whole list's numbers, so the column holds still across a group switch.
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
+  const desktopSide = Boolean(useContext(StickyStepContext)?.cellInsets);
   const numberSize = tokens.typography.mono.size - 2;
   const width = drawer ? lineNumberWidth(total, numberSize, 1) : lineNumberWidth(total, tokens.typography.mono.size);
   const leading = useMemo(() => ({ width, content: <StepNumber callId={item.callId} style={{
     color: tokens.syntax.comment, fontFamily: tokens.fontMono, fontSize: numberSize,
     lineHeight: compact ? DISCLOSURE_HEADER.height.compact : DISCLOSURE_HEADER.height.desktop,
-    textAlign: "right", paddingRight: space.sm, fontVariant: ["tabular-nums"],
-  }} /> }), [width, item.callId, tokens, compact, numberSize]);
+    textAlign: desktopSide ? "left" : "right", paddingRight: space.sm, fontVariant: ["tabular-nums"],
+  }} /> }), [width, item.callId, tokens, compact, desktopSide, numberSize]);
   return <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={item.status === "running"}>
     <ToolCallout data={view} previewKey={`${agentId}:work:${item.callId}:preview`} tokens={tokens} compact={compact} leading={leading}
       expanded={expanded} onExpandedChange={setExpanded} />
@@ -785,8 +792,8 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     intent: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.label.size,
       lineHeight: block.label.lineHeight, paddingVertical: space.xs / 2 },
     // A float only narrows the lines beside the button, even while it is hidden.
-    intentWebParagraph: { display: "flow-root", paddingLeft: INTENT_WEB_INSET,
-      paddingRight: INTENT_WEB_INSET - WORK_DETAILS_SCROLLBAR_INSET, paddingTop: space.md,
+    intentWebParagraph: { display: "flow-root", paddingLeft: WORK_SIDE_CELL_INSETS.left,
+      paddingRight: WORK_SIDE_CELL_INSETS.right, paddingTop: space.md,
       paddingBottom: space.xs / 2 } as unknown as ViewStyle,
     intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
     intentWebText: { paddingVertical: 0 },
@@ -824,6 +831,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filterEdge: { position: "relative", zIndex: 1 },
     // 6 points between the pills and the bar's edges.
     filterBar: { flexDirection: "row", alignItems: "center", gap: space.xs, padding: space.xs + 2 },
+    filterSideInset: { paddingHorizontal: WORK_SIDE_INSET },
     // The border comes out of the padding.
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,
       paddingHorizontal: space.sm + 2 - StyleSheet.hairlineWidth, borderRadius: 999,

@@ -27,6 +27,7 @@ import { toolbarLabel } from "../i18n/toolbar-strings";
 import { SelectionTranslationContext } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { selectionColorProps } from "../components/text-selection";
+import { StickyStepContext } from "../details/sticky-step";
 
 /**
  * Row geometry (S7 design spec §2.5, F0 "Row heights and hit areas").
@@ -322,6 +323,11 @@ export function DisclosureHeader({
   detailsMarker,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
+  const cellInsets = useContext(StickyStepContext)?.cellInsets;
+  const leadingInsets = cellInsets ? {
+    marginLeft: -cellInsets.left, marginRight: -cellInsets.right,
+    paddingLeft: cellInsets.left, paddingRight: cellInsets.right,
+  } : styles.leadingInsets;
   const placement = useContext(BlockPlacementContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const previewOwner = useContext(HoverPreviewContext);
@@ -562,7 +568,7 @@ export function DisclosureHeader({
                 {...(pointerProps as object)}
                 style={({ pressed: pressedState }) => [
                   styles.row,
-                  leading && { marginHorizontal: -space.md, paddingHorizontal: space.md },
+                  leading ? leadingInsets : styles.rowInsets,
                   { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   hovered && { backgroundColor: tokens.row.hover },
                   (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },
@@ -629,7 +635,7 @@ export function DisclosureHeader({
                     onLongPress={openMenu} delayLongPress={500}
                     onPress={(event) => { event.stopPropagation(); toggle(); }}
                     hitSlop={slop > 0 ? { top: slop, bottom: slop } : undefined}
-                    style={{ position: "absolute", left: leading ? space.md + leading.width - DISCLOSURE_HEADER.bleed : 0,
+                    style={{ position: "absolute", left: leading ? (cellInsets?.left ?? space.md) + leading.width - DISCLOSURE_HEADER.bleed : 0,
                       top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
                 ) : null}
               </Pressable>
@@ -670,9 +676,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: DISCLOSURE_HEADER.gap,
+  },
+  rowInsets: {
     paddingHorizontal: DISCLOSURE_HEADER.paddingX,
     marginHorizontal: -DISCLOSURE_HEADER.bleed,
   },
+  leadingInsets: { marginHorizontal: -space.md, paddingHorizontal: space.md },
   slot: {
     width: DISCLOSURE_HEADER.iconSlot,
     paddingRight: DISCLOSURE_HEADER.iconSlotPad,

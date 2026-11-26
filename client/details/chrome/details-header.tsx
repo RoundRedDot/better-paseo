@@ -27,7 +27,7 @@ export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics
 const ICON_TILE = 20;
 const TILE_ICON = 16;
 
-export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false }: {
+export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false, horizontalInset = space.sm }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The content's own icon, drawn when the block names none. */
@@ -39,6 +39,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   /** Facts appended to the subtitle, such as a picture's size. */
   meta?: ReactNode;
   streaming?: boolean;
+  horizontalInset?: number;
 }) {
   const { entry, pointer } = shell;
   const { language } = useEnhancerPreferences();
@@ -60,7 +61,8 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
     <View
       testID="details-header"
       {...(shell.headerHandlers ?? {})}
-      style={[styles.header, { minHeight: desktopSide ? 36 : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
+      style={[styles.header, { paddingLeft: horizontalInset, paddingRight: horizontalInset,
+        minHeight: desktopSide ? 36 : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
         desktopSide && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
       <View testID="details-header-icon" style={styles.tile}>
@@ -143,8 +145,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingLeft: space.sm,
-    paddingRight: space.sm,
     paddingVertical: space.xs,
     flexShrink: 0,
   },

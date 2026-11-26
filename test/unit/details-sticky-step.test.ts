@@ -76,9 +76,9 @@ function fakeSource(options: { top?: number; offset?: number } = {}) {
 }
 
 const mounted: ReactTestRenderer[] = [];
-function mount(element: React.ReactElement): ReactTestRenderer {
+function mount(element: React.ReactElement, createNodeMock: () => object | null = () => ({})): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
-  act(() => { renderer = TestRenderer.create(element, { createNodeMock: () => ({}) }); });
+  act(() => { renderer = TestRenderer.create(element, { createNodeMock }); });
   mounted.push(renderer);
   return renderer;
 }
@@ -289,6 +289,19 @@ describe("a work step's tool row", () => {
     // Outside the work steps list, or outside the details body, an opened row scrolls as before.
     expect(sticky(row(true, null, source))).toBe(false);
     expect(sticky(row(true, {}, null))).toBe(false);
+  });
+
+  it("bleeds both the desktop row highlight and pinned fill out to the cell edges", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const { source } = fakeSource();
+    const renderer = mount(React.createElement(DetailsStickySourceContext.Provider, { value: source },
+      React.createElement(StickyStepContext.Provider, { value: { cellInsets: { left: 16, right: 12 } } },
+        React.createElement(ToolCallout, { data, tokens, expanded: true, leading: { width: 24, content: "1" } }))), () => null);
+    const pressed = renderer.root.findAllByType(Pressable).find((node) => node.props.accessibilityState?.expanded === true)!;
+    expect(StyleSheet.flatten(pressed.props.style({ pressed: true }))).toMatchObject({
+      marginLeft: -16, marginRight: -12, paddingLeft: 16, paddingRight: 12, backgroundColor: tokens.row.hover,
+    });
+    expect(StyleSheet.flatten(host(renderer, "work-step-sticky-fill")!.props.style)).toMatchObject({ left: -16, right: -12 });
   });
 
   it.each([
