@@ -385,6 +385,22 @@ function fnv1a(str: string): string {
   return (hash >>> 0).toString(16);
 }
 
+/**
+ * Shiki's limit for one line, in milliseconds. A line that runs past it stops
+ * early and its rest keeps the last colour; Shiki reports nothing. The limit
+ * stays: it bounds a grammar's regex backtracking on hostile input. But the
+ * JavaScript engine compiles each rule's pattern on first use, so the first
+ * block a fresh daemon highlights can run past it on a busy machine.
+ */
+const TOKENIZE_TIME_LIMIT_MS = 500;
+
+/** Tokenises once; `complete` is false when the whole call took long enough for a line to have stopped early. */
+function tokenizeOnce(highlighter: Highlighter, code: string, lang: string, theme: string): { lines: HighlightLine[]; complete: boolean } {
+  const started = performance.now();
+  const { tokens } = highlighter.codeToTokens(code, { lang, theme, tokenizeTimeLimit: TOKENIZE_TIME_LIMIT_MS });
+  return { lines: toLines(tokens), complete: performance.now() - started <= TOKENIZE_TIME_LIMIT_MS };
+}
+
 function tokenize(
   highlighter: Highlighter,
   code: string,
@@ -408,9 +424,13 @@ function tokenize(
   if (cached !== undefined) return cached;
 
   try {
-    const lines = toLines(highlighter.codeToTokens(code, { lang, theme }).tokens);
-    cachePut(key, lines);
-    return lines;
+    // A result that may have stopped early runs again, now with the patterns
+    // compiled, and is cached only once a run finishes inside the limit:
+    // otherwise a cold start's partial colours would stay for the daemon's life.
+    let result = tokenizeOnce(highlighter, code, lang, theme);
+    if (!result.complete) result = tokenizeOnce(highlighter, code, lang, theme);
+    if (result.complete) cachePut(key, result.lines);
+    return result.lines;
   } catch {
     return plainLines(code);
   }
