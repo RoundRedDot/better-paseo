@@ -2,7 +2,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
-import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type TasksHandle } from "../../client/tasks/data";
+import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskChild } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
@@ -5014,6 +5014,104 @@ describe("Tasks data store", () => {
     }
   });
 
+  it.each([true, false])("rejects a delayed previous turn's tokens when an autonomous turn ends (start known: %s)", async (knowStart) => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
+    const loader = vi.fn<LastTurnLoader>(async () => []);
+    loader.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    setLastTurnLoader(loader);
+    const agent = activeAgent("task", { provider: "antigravity", status: "idle", lastUserMessageAt: iso(now - 60_000), updatedAt: iso(now - 40_000) });
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "running", updatedAt: iso(now - 20_000),
+          activeTurn: knowStart ? { turnId: "autonomous", startedAt: iso(now - 20_000) } : null });
+      });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, updatedAt: iso(now - 10_000) });
+      });
+      await act(async () => {
+        release([{ agentId: "task", endedAt: now - 40_000, tokens: { outputTokens: 20 } }]);
+      });
+      expect(mounted.current.byId.get("task")?.timing.lastTurnEndedAt).toBe(iso(now - 10_000));
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it("restores tokens when only the delayed end read succeeds", async () => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    const agent = activeAgent("task", { provider: "antigravity", status: "running",
+      updatedAt: iso(now - 30_000), lastUserMessageAt: iso(now - 30_000),
+      activeTurn: { turnId: "t1", startedAt: iso(now - 30_000) } });
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("disconnected"))
+      .mockResolvedValue([{ agentId: "task", startedAt: now - 30_000, endedAt: now, tokens: { outputTokens: 90 } }]);
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "idle", activeTurn: null, updatedAt: iso(now) });
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(loader).toHaveBeenCalledTimes(2);
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(90);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("rereads recorded tokens on refresh after a delayed end read fails", async () => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    const agent = activeAgent("task", { provider: "antigravity", status: "running",
+      updatedAt: iso(now - 30_000), lastUserMessageAt: iso(now - 60_000),
+      activeTurn: { turnId: "autonomous", startedAt: iso(now - 30_000) } });
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ agentId: "task", endedAt: now - 40_000, tokens: { outputTokens: 12 } }])
+      .mockRejectedValueOnce(new Error("disconnected"))
+      .mockResolvedValue([{ agentId: "task", startedAt: now - 30_000, endedAt: now, tokens: { outputTokens: 90 } }]);
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "idle", activeTurn: null, updatedAt: iso(now) });
+        await vi.advanceTimersByTimeAsync(1_520);
+      });
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+      vi.useRealTimers();
+      await act(async () => { await mounted.current.refresh(); });
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(90);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+      vi.useRealTimers();
+    }
+  });
+
   it("fails a task whose last turn ended on an error, until it is prompted again", async () => {
     const prompt = Date.now() - 10 * 60_000;
     const iso = (ms: number) => new Date(ms).toISOString();
@@ -5402,6 +5500,66 @@ describe("Tasks data store, archived lane", () => {
   }
 
   const ids = (lane: LaneModel) => lane.cards.map((card) => card.id);
+
+  it("restores recorded tokens on an archived task only when they match its latest prompt", async () => {
+    const prompt = Date.now() - 60_000;
+    const tokens = { inputTokens: 750, cachedInputTokens: 5_000, outputTokens: 85 };
+    const archivedAt = recentIso(10_000);
+    const loader = vi.fn(async (agentIds: string[]) => agentIds.map((agentId) => ({
+      agentId, endedAt: prompt + 10_000, tokens,
+    })));
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({
+      agents: [
+        activeAgent("archived", { provider: "antigravity", status: "closed", archivedAt, lastUserMessageAt: new Date(prompt).toISOString() }),
+        activeAgent("other-provider", { status: "closed", archivedAt, lastUserMessageAt: new Date(prompt).toISOString() }),
+        activeAgent("newer-prompt", { provider: "antigravity", status: "closed", archivedAt, lastUserMessageAt: recentIso(30_000) }),
+        activeAgent("live-usage", { provider: "antigravity", status: "idle", archivedAt, lastUserMessageAt: new Date(prompt).toISOString(),
+          lastUsage: { outputTokens: 42 } }),
+      ],
+      workspaces: [workspace()],
+    });
+    const mounted = await mountArchived(fake, true);
+    try {
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("archived")?.usage).toEqual({ ...tokens, totalCostUsd: null });
+      expect(mounted.current.byId.get("newer-prompt")?.usage).toBeNull();
+      expect(mounted.current.byId.get("other-provider")?.usage).toBeNull();
+      expect(mounted.current.byId.get("live-usage")?.usage).toEqual({
+        inputTokens: null, cachedInputTokens: null, outputTokens: 42, totalCostUsd: null,
+      });
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it.each(["reconnect", "refresh"])("rereads recorded tokens after a missed autonomous turn (%s)", async (reason) => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    let record = { endedAt: now - 40_000, tokens: { outputTokens: 10 } };
+    const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, ...record })));
+    setLastTurnLoader(loader);
+    const agent = activeAgent("task", { provider: "antigravity", status: "idle", updatedAt: iso(now - 40_000), lastUserMessageAt: iso(now - 60_000) });
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, true);
+    try {
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(10);
+      record = { endedAt: now - 20_000, tokens: { outputTokens: 30 } };
+      fake.setAgentSilently({ ...agent, updatedAt: iso(now - 10_000), archivedAt: iso(now - 10_000) });
+      await act(async () => {
+        if (reason === "refresh") await mounted.current.refresh();
+        else fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+      });
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.lane).toBe("archived");
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(30);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
 
   it("finds a recently archived task and an old failure after an old page tail", async () => {
     const old = 3 * 86_400_000;

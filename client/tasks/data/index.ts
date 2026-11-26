@@ -485,6 +485,12 @@ interface TurnSpan {
   endedAt: number;
 }
 
+interface TurnTokenLookup {
+  updatedAt: string;
+  turn?: LastTurn;
+  failed?: boolean;
+}
+
 interface TurnError {
   endedAt: number;
   message: string;
@@ -794,6 +800,29 @@ export function withLastTurn(timing: TaskTiming, turn: TurnSpan | undefined, wor
   const startedAt = turn.startedAt ?? (prompted <= turn.endedAt ? prompted : null);
   if (startedAt === null || startedAt > turn.endedAt) return timing;
   return { ...timing, lastTurnMs: turn.endedAt - startedAt, lastTurnEndedAt: new Date(turn.endedAt).toISOString() };
+}
+
+function hasTokenCounts(usage: TaskUsage | PaseoAgent["lastUsage"] | null): boolean {
+  return usage?.inputTokens != null || usage?.cachedInputTokens != null || usage?.outputTokens != null;
+}
+
+/** Restore the last finished turn's tokens when the daemon has no live counts. */
+function withRecordedTokens(
+  card: TaskCard,
+  recorded: LastTurn | undefined,
+  turn: TurnSpan | undefined,
+): TaskUsage | null {
+  const usage = card.usage;
+  if (!recorded?.tokens || card.timing.turnStartedAt || card.status === "running" || card.status === "needs_input") return usage;
+  if (hasTokenCounts(usage) || recorded.endedAt < Date.parse(card.timing.lastUserMessageAt ?? "")) return usage;
+  if (turn?.startedAt != null && (recorded.startedAt ?? recorded.endedAt) < turn.startedAt) return usage;
+  if (turn?.startedAt === null && recorded.endedAt < turn.endedAt) return usage;
+  return {
+    inputTokens: recorded.tokens.inputTokens ?? null,
+    cachedInputTokens: recorded.tokens.cachedInputTokens ?? null,
+    outputTokens: recorded.tokens.outputTokens ?? null,
+    totalCostUsd: usage?.totalCostUsd ?? null,
+  };
 }
 
 /**
@@ -1152,6 +1181,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** Icons asked of the server's loader in this task, sent together as one `tasks.project-icons` call. */
   let iconBatch: Map<string, Array<(icon: ProjectIconData | null) => void>> | null = null;
   const lastTurns = new Map<string, TurnSpan>();
+  const turnTokenLookups = new Map<string, TurnTokenLookup>();
   /** The plugin server's error for each agent's latest recorded turn, when it had one. */
   const turnErrors = new Map<string, TurnError>();
   /** The cost each agent's latest costed turn ended on, as the plugin server recorded it. */
@@ -1638,10 +1668,13 @@ function createStore(api: PaseoApi): TaskStore {
         : resolvedParents.get(parentAgentId)?.archived ? "agent" : null;
     const childIds = childrenByParent.get(id);
     const readAt = readMarks.get(id);
+    const turn = lastTurns.get(id);
+    const lookup = turnTokenLookups.get(id);
+    const usage = withRecordedTokens(base, lookup?.updatedAt === base.timing.updatedAt ? lookup.turn : undefined, turn);
     const next: TaskCard = withArchived(withActiveSubtasks(withUnreadMark(withReadMark(withSubagents({
       ...withTurnError(base, turnErrors.get(id)),
-      usage: withRecordedCost(base.usage, turnCosts.get(id)),
-      timing: withLastTurn({ ...base.timing, archivedAt }, lastTurns.get(id), base.lane === "running" || base.lane === "needs_input"),
+      usage: withRecordedCost(usage, turnCosts.get(id)),
+      timing: withLastTurn({ ...base.timing, archivedAt }, turn, base.lane === "running" || base.lane === "needs_input"),
       parent: parentAgentId
         ? {
             id: parentAgentId,
@@ -1833,6 +1866,7 @@ function createStore(api: PaseoApi): TaskStore {
     const existed = entries.has(id);
     if (!existed) return;
     entries.delete(id);
+    turnTokenLookups.delete(id);
     const oldParent = replaceParentLink(id, null);
     replaceOriginLink(id, null);
     const affected = new Set<string>([id]);
@@ -2719,10 +2753,22 @@ function createStore(api: PaseoApi): TaskStore {
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
-    if (known && (working || !(known.endedAt < Date.parse(prompt)))) return;
+    // A changed settled snapshot can follow an autonomous turn the board missed.
+    // Request its ledger entry even if the prompt and the last observed turn stayed the same.
+    // Antigravity ACP maps all three token fields on the completion event.
+    // Other adapters can leave earlier fields in the daemon's merged lastUsage.
+    const needsTokens = agent.provider === "antigravity" && isDone(agent) && !hasTokenCounts(agent.lastUsage);
+    const lookup = turnTokenLookups.get(agent.id);
+    const newLookup = needsTokens && lookup?.updatedAt !== agent.updatedAt;
+    const retryLookup = needsTokens && lookup?.failed === true;
+    if (newLookup) turnTokenLookups.set(agent.id, { updatedAt: agent.updatedAt });
+    if (!needsTokens) turnTokenLookups.delete(agent.id);
+    else if (retryLookup) lookup.failed = false;
+    const needsLookup = newLookup || retryLookup;
+    if (!needsLookup && known && (working || !(known.endedAt < Date.parse(prompt)))) return;
     // Asked while the agent worked, the answer was the turn before: ask again once it is done.
     const ask = working ? `${prompt} running` : prompt;
-    if (lastTurnAsked.get(agent.id) === ask) return;
+    if (!needsLookup && lastTurnAsked.get(agent.id) === ask) return;
     lastTurnAsked.set(agent.id, ask);
     if (lastTurnQueue.size === 0) {
       const run = generation;
@@ -2752,11 +2798,21 @@ function createStore(api: PaseoApi): TaskStore {
     lastTurnQueue = new Set();
     if (!loader) return;
     for (let start = 0; start < ids.length; start += LAST_TURN_BATCH) {
-      void loader(ids.slice(start, start + LAST_TURN_BATCH)).then((turns) => {
+      const batch = ids.slice(start, start + LAST_TURN_BATCH);
+      const lookups = new Map(batch.map((id) => [id, turnTokenLookups.get(id)]));
+      void loader(batch).then((turns) => {
         if (run !== generation) return;
         batchUpdates(() => {
           let changed = false;
           for (const turn of turns) {
+            const lookup = lookups.get(turn.agentId);
+            let tokensChanged = false;
+            if (lookup && turnTokenLookups.get(turn.agentId) === lookup &&
+                (!lookup.turn || lookup.turn.endedAt < turn.endedAt)) {
+              tokensChanged = turn.tokens !== undefined || lookup.turn?.tokens !== undefined;
+              lookup.turn = turn;
+              lookup.failed = false;
+            }
             const knownError = turnErrors.get(turn.agentId);
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
@@ -2770,7 +2826,7 @@ function createStore(api: PaseoApi): TaskStore {
             const known = lastTurns.get(turn.agentId);
             const newer = !known || known.endedAt < turn.endedAt;
             if (newer) lastTurns.set(turn.agentId, { startedAt: turn.startedAt ?? null, endedAt: turn.endedAt });
-            if (!newer && !errorChanged && !costChanged) continue;
+            if (!newer && !errorChanged && !costChanged && !tokensChanged) continue;
             if (refreshFinalCard(turn.agentId)) changed = true;
             const parent = parentByChild.get(turn.agentId);
             if (parent && refreshFinalCard(parent)) changed = true;
@@ -2779,6 +2835,10 @@ function createStore(api: PaseoApi): TaskStore {
           if (changed) notify();
         });
       }).catch(() => {
+        if (run !== generation) return;
+        for (const [id, lookup] of lookups) {
+          if (lookup && turnTokenLookups.get(id) === lookup) lookup.failed = true;
+        }
         // An older server without `turns.last`, or a failed read: the cards say "—".
       });
     }
@@ -3876,6 +3936,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function stopBoard() {
     boardRun += 1;
+    turnTokenLookups.clear();
     stopSubscription("labels");
     for (const unsubscribe of projectUnsubscribes.splice(0)) unsubscribe();
     for (const unsubscribe of providerUnsubscribes.splice(0)) unsubscribe();
@@ -3936,6 +3997,7 @@ function createStore(api: PaseoApi): TaskStore {
     projectIcons.clear();
     iconRequests.clear();
     lastTurns.clear();
+    turnTokenLookups.clear();
     turnErrors.clear();
     turnCosts.clear();
     lastTurnAsked.clear();
