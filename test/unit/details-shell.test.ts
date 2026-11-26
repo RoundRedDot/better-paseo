@@ -789,6 +789,7 @@ describe("form", () => {
     const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
     const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
     expect(stage()).toMatchObject({ left: 260, width: 574 });
+    expect(stage().overflow).toBeUndefined();
     expect(frame()).toMatchObject({ left: 16, width: 542 });
     act(() => seen.shell!.toggleFullscreen!());
     expect(stage()).toMatchObject({ left: 260, width: 574 });
@@ -804,7 +805,8 @@ describe("form", () => {
     pane.width = 934;
     await act(async () => renderer.update(element()));
     act(() => { vi.advanceTimersByTime(200); });
-    expect(stage()).toMatchObject({ left: 260, width: 934 });
+    // The side panel slides in from the pane's right edge, never over a pane beside it.
+    expect(stage()).toMatchObject({ left: 260, width: 934, overflow: "hidden" });
     const panel = flat(byTestId(renderer, "details-side")!.props.style);
     expect(Number(panel.width)).toBeLessThanOrEqual(934);
   });
