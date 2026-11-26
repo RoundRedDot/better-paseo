@@ -40,6 +40,7 @@ const { UserMessage } = await import("../../client/components/user-message");
 const { DetailsShellContext } = await import("../../client/details/contracts");
 const { StickyStepContext } = await import("../../client/details/sticky-step");
 const { FadeIn } = await import("../../client/ui/fade-in");
+const { CommandBand } = await import("../../client/ui/command-band");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 
@@ -68,7 +69,7 @@ describe("grouped tool card presentation", () => {
     expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(form === "side" ? 0 : 12);
     act(() => renderer.unmount());
   });
-  it("starts an expanded shell command at the top of its output cell", () => {
+  it("starts an expanded shell command at the top with a smaller right inset inside the quote", () => {
     const data = classifyTool({
       name: "Bash", status: "completed",
       detail: { type: "shell", command: "echo hello", output: "hello" },
@@ -77,9 +78,12 @@ describe("grouped tool card presentation", () => {
     act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true })); });
     const inner = renderer.root.findByType(FadeIn).findAllByType("View" as never)[0]!;
     const style = StyleSheet.flatten(inner.props.style);
+    const band = StyleSheet.flatten(inner.findByType(CommandBand).findByType("View" as never).props.style);
     act(() => renderer.unmount());
     expect(style.paddingTop ?? style.paddingVertical).toBe(0);
     expect(style.paddingBottom ?? style.paddingVertical).toBe(8);
+    expect(band.paddingLeft ?? band.paddingHorizontal).toBe(8);
+    expect(band.paddingRight ?? band.paddingHorizontal).toBe(4);
   });
   it("binds other selectable preview text to the conversation", () => {
     vi.stubGlobal("__rnMockOS", "web");

@@ -1404,7 +1404,7 @@ function useBodyStyles(tokens: ExtendedThemeTokens, compact: boolean): BodyStyle
           lineHeight: tokens.typography.mono.lineHeight,
           color: tokens.row.outputText,
         },
-        commandBand: { marginBottom: space.xs },
+        commandBand: { marginBottom: space.xs, paddingRight: space.xs },
         // A UITextView paints its own white unless told otherwise.
         clear: { backgroundColor: "transparent" },
         silentText: {
