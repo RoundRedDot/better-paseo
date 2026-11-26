@@ -10,6 +10,7 @@ export interface ClientBuild {
 }
 export const HOST_EXTERNALS: string[];
 export function buildClient(options?: { root?: string }): Promise<ClientBuild>;
+export function buildHighlightDependencies(root?: string, extraInputs?: Iterable<string>): Promise<{ code: string; notices: string }>;
 export function clientEntry(main: string): string;
 export function chunkModule(chunkId: string, chunk: string): string;
 export function sharedNames(code: string): Map<string, ReadonlySet<string> | "*">;

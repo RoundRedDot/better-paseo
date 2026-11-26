@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
+import { build } from "esbuild";
 import { TASKS_CHUNK } from "../../server/tasks-chunk";
 
 // The install-time build (`scripts/build-client.mjs`): the bundle without the
@@ -11,6 +12,26 @@ import { TASKS_CHUNK } from "../../server/tasks-chunk";
 const root = path.resolve(__dirname, "../..");
 
 describe("install build", () => {
+  it("bundles the server highlighter without runtime package dependencies", async () => {
+    const { buildHighlightDependencies } = await import("../../scripts/build-client.mjs");
+    const highlight = await buildHighlightDependencies(root, ["node_modules/remend/dist/index.js"]);
+    expect(highlight.notices).toContain("@shikijs/core@");
+    expect(highlight.notices).toContain("remend@");
+    const result = await build({
+      absWorkingDir: root, entryPoints: ["index.server.ts"], bundle: true,
+      platform: "node", format: "cjs", write: false, metafile: true,
+      external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"],
+      plugins: [{ name: "installed-highlight", setup(b) {
+        b.onLoad({ filter: /highlight-dependencies\.ts$/ }, () => ({ contents: highlight.code, loader: "js" }));
+      } }],
+    });
+    expect(Object.keys(result.metafile.inputs).filter((input) => input.includes("node_modules/"))).toEqual([]);
+    const { buildEngine } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(highlight.code).toString("base64")}`);
+    const engine = await buildEngine();
+    expect(engine.loaded.has("typescript")).toBe(true);
+    const output = engine.highlighter.codeToTokens("const x = 1", { lang: "typescript", theme: "github-dark-default" });
+    expect(output.tokens.flat().some((token: { color?: string }) => token.color)).toBe(true);
+  });
   it("leaves no build in the checkout: index.client.ts would shadow the source, and the server chunk stays null", () => {
     expect(existsSync(path.join(root, "index.client.ts"))).toBe(false);
     expect(TASKS_CHUNK).toBeNull();

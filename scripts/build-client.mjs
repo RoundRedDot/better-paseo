@@ -32,7 +32,7 @@
 // all. Sharing a name keeps its code in the bundle, which can pull in more,
 // so the two builds repeat until the shared names hold still.
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -316,12 +316,40 @@ export function chunkModule(chunkId, chunk) {
   ].join("\n");
 }
 
+/** Bundle only the server's highlighter dependencies for managed installs. */
+export async function buildHighlightDependencies(root = ROOT, extraInputs = []) {
+  const result = await loadEsbuild(root).build({
+    absWorkingDir: root,
+    entryPoints: ["server/highlight-dependencies.ts"],
+    bundle: true, platform: "node", format: "esm", target: "es2022",
+    minify: true, write: false, metafile: true, legalComments: "inline",
+  });
+  const packages = new Set();
+  for (const input of [...Object.keys(result.metafile.inputs), ...extraInputs]) {
+    const match = /^node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input);
+    if (match) packages.add(match[1]);
+  }
+  const notices = [...packages].sort().map((name) => {
+    const dir = path.join(root, "node_modules", name);
+    const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    const filename = readdirSync(dir).find((file) => /^licen[sc]e(?:\.|$)/i.test(file));
+    if (!filename) throw new Error(`build-client: missing license for ${name}`);
+    const license = readFileSync(path.join(dir, filename), "utf8");
+    return `${name}@${pkg.version}\n${license}`;
+  }).join("\n\n");
+  return { code: result.outputFiles[0].text, notices };
+}
+
 const kb = (text) => `${(Buffer.byteLength(text) / 1024).toFixed(0)} KB`;
 
 async function main() {
   const args = process.argv.slice(2);
   const outIndex = args.indexOf("--out");
   const install = args.includes("--install");
+  const staging = ROOT.split(path.sep).join("/").includes("/plugins/.staging/");
+  if (install && !staging && !args.includes("--force")) {
+    throw new Error(`build-client: --install writes index.client.ts, which shadows index.client.tsx; ${ROOT} is not a Paseo install (use --out <dir>, or --force)`);
+  }
   const built = await buildClient();
   const entry = clientEntry(built.main);
   const server = chunkModule(built.chunkId, built.chunk);
@@ -329,11 +357,12 @@ async function main() {
   if (install) {
     // Paseo runs its build steps in `$PASEO_HOME/plugins/.staging/<id>/...`. Anywhere else (a
     // checkout, a directory install) the generated entry would shadow the source from then on.
-    if (!ROOT.split(path.sep).join("/").includes("/plugins/.staging/") && !args.includes("--force")) {
-      throw new Error(`build-client: --install writes index.client.ts, which shadows index.client.tsx; ${ROOT} is not a Paseo install (use --out <dir>, or --force)`);
-    }
+    const highlight = await buildHighlightDependencies(ROOT, [...built.mainInputs, ...built.chunkInputs]);
     writeFileSync(path.join(ROOT, "index.client.ts"), entry);
     writeFileSync(path.join(ROOT, "server", "tasks-chunk.ts"), server);
+    writeFileSync(path.join(ROOT, "server", "highlight-dependencies.ts"), highlight.code);
+    writeFileSync(path.join(ROOT, "THIRD-PARTY-NOTICES.txt"), highlight.notices);
+    if (staging) rmSync(path.join(ROOT, "node_modules"), { recursive: true, force: true });
   } else if (outIndex >= 0) {
     const out = path.resolve(args[outIndex + 1] ?? "");
     mkdirSync(out, { recursive: true });
