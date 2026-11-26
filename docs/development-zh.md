@@ -71,7 +71,9 @@ paseo.sh/plugins 上的公开列表安装的是 getpaseo/plugins 中钉住的提
 - `server/highlight-dependencies.ts`：替换为它自己的 bundle（Shiki 及其语法和主题）。打包之后服务端不再需要插件自己的任何包，脚本随即删除占安装体积大头的 `node_modules`。因此在安装后的服务端代码里，除了这个文件，只能导入宿主提供的模块：Node 内置模块、`@getpaseo/plugin*`、`zod`，以及仅作类型导入的 `@getpaseo/protocol/*`。Paseo 编译时连类型导入也会解析，导入其他包会让每一次安装和更新都失败；`test/unit/install-server-imports.test.ts` 负责检查这一点。
 - `THIRD-PARTY-NOTICES.txt`：客户端 bundle、Tasks chunk 和高亮 bundle 中每个第三方包的版本与许可证，以及语法和主题的上游许可证。找不到许可证，或无法判断某个被打包的文件属于哪个包时，构建直接失败。语法和主题的上游许可证来自 `tm-grammars` 和 `tm-themes` 的 NOTICE；这两个包是 devDependency，安装时不存在，所以所需章节保存在仓库的 `licenses/highlight-grammars-themes.txt` 中，由 `node scripts/highlight-notices.mjs` 生成。增删语法或主题、升级 Shiki 之后要重新生成，单测会检查它是否最新。
 
-两部分共用的模块保留在主 bundle 中，并通过 ID（`bc-tasks-shared`）注入到 chunk 中，确保全局只有一份启用状态存储、一个看板会话和一套语言配置。在源码检出目录、测试环境以及本地目录安装中，`chunk/source.ts` 直接导入 chunk，不生成多余文件。运行 `node scripts/build-client.mjs` 会打印各文件大小；`--out <dir>` 可将文件输出至指定目录。`--install` 拒绝在 Paseo 的暂存目录（staging directory，即 `.staging/<uuid>/checkout` 或 `.staging/<uuid>/node_modules/<包名>`）之外运行：若在源码检出目录留下 `index.client.ts` 会遮蔽源码。加 `--force` 时只写入前两个文件，不替换高亮源码，也不删除 `node_modules`。若要在私有 daemon 上测试安装构建，请先提交，然后执行：
+最后，安装构建会删除运行时用不到的内容（`scripts/build-client.mjs` 中的 `INSTALL_PRUNE`）：已打进 `index.client.ts` 的客户端源码、测试、文档和构建工具。Paseo 会克隆整个仓库，且无法排除路径，所以这一步只节省磁盘，克隆本身不变。保留的是 manifest、图标、`tsconfig.json`（Paseo 做 import 检查时会读）以及 Paseo 每次启动都要编译的服务端源码。每个顶层条目都必须归入删除或保留（`INSTALL_KEEP`）其中一边，单测会在出现未归类的条目、或服务端代码引用了被删路径时失败。
+
+两部分共用的模块保留在主 bundle 中，并通过 ID（`bc-tasks-shared`）注入到 chunk 中，确保全局只有一份启用状态存储、一个看板会话和一套语言配置。在源码检出目录、测试环境以及本地目录安装中，`chunk/source.ts` 直接导入 chunk，不生成多余文件。运行 `node scripts/build-client.mjs` 会打印各文件大小；`--out <dir>` 可将文件输出至指定目录。`--install` 拒绝在 Paseo 的暂存目录（staging directory，即 `.staging/<uuid>/checkout` 或 `.staging/<uuid>/node_modules/<包名>`）之外运行：若在源码检出目录留下 `index.client.ts` 会遮蔽源码。加 `--force` 时只写入前两个文件，不替换高亮源码，也不删除任何内容。若要在私有 daemon 上测试安装构建，请先提交，然后执行：
 `paseo --home <home> plugin install git:file://<checkout> --ref <full sha>`。
 
 ## Hermes 检查

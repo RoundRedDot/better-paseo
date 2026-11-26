@@ -25,12 +25,15 @@ export function coveredFiles(text: string): Set<string>;
 export function highlightAssets(root: string, inputs: Iterable<string>): Promise<HighlightBundle["assets"]>;
 export function bundleHighlight(root?: string): Promise<HighlightBundle>;
 export function buildHighlightDependencies(root?: string, extraInputs?: Iterable<string>): Promise<HighlightBundle & { notices: string }>;
+export const INSTALL_PRUNE: string[];
+export const INSTALL_KEEP: string[];
 export function installOutputs(root?: string, options?: { staging?: boolean; built?: ClientBuild }): Promise<{
   built: ClientBuild;
   /** Install-relative path (with `/`) to contents. */
   files: Map<string, string>;
   highlight: (HighlightBundle & { notices: string }) | null;
-  removeDependencies: boolean;
+  /** Top-level paths removed after writing, relative to the root. */
+  remove: string[];
 }>;
 export function clientEntry(main: string): string;
 export function chunkModule(chunkId: string, chunk: string): string;

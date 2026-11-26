@@ -48,7 +48,7 @@ describe("install build", () => {
   it("bundles the server highlighter in staging: no package left to resolve, the same grammars and tokens, every license", async () => {
     const { installOutputs, coveredFiles } = await import("../../scripts/build-client.mjs");
     const install = await installOutputs(root, { staging: true, built: await clientBuild() });
-    expect(install.removeDependencies).toBe(true);
+    expect(install.remove).toContain("node_modules");
     expect([...install.files.keys()].sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.client.ts", "server/highlight-dependencies.ts", "server/tasks-chunk.ts"]);
     const highlight = install.highlight!;
     // The client bundle's packages come from the real build inputs, not a list kept here.
@@ -92,7 +92,7 @@ describe("install build", () => {
     const install = await installOutputs(root, { staging: false, built: await clientBuild() });
     expect([...install.files.keys()].sort()).toEqual(["index.client.ts", "server/tasks-chunk.ts"]);
     expect(install.highlight).toBeNull();
-    expect(install.removeDependencies).toBe(false);
+    expect(install.remove).toEqual([]);
   }, 120_000);
 
   it("keeps the grammar and theme licenses in step with what the highlighter bundles", async () => {
@@ -100,6 +100,22 @@ describe("install build", () => {
     const { renderGrammarNotices } = await import("../../scripts/highlight-notices.mjs");
     expect(readFileSync(path.join(root, GRAMMAR_NOTICES), "utf8")).toBe(await renderGrammarNotices(root));
   }, 120_000);
+
+  it("keeps or removes every top-level entry of the repository on install, and keeps what Paseo reads", async () => {
+    const { INSTALL_KEEP, INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
+    const listed = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
+    expect(listed.status).toBe(0);
+    const tracked = new Set(listed.stdout.split("\0").filter(Boolean).map((file) => file.split("/")[0]!));
+    // A new top-level entry has to be put on one side.
+    expect([...tracked].filter((entry) => !INSTALL_KEEP.includes(entry) && !INSTALL_PRUNE.includes(entry))).toEqual([]);
+    expect(INSTALL_KEEP.filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
+    // What Paseo reads at runtime, and what the install writes.
+    for (const entry of [".git", "paseo-plugin.json", "package.json", "tsconfig.json", "index.server.ts", "index.client.ts", "server", "shared", "assets", "THIRD-PARTY-NOTICES.txt"]) {
+      expect(INSTALL_KEEP).toContain(entry);
+    }
+    const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string };
+    expect(INSTALL_KEEP).toContain(manifest.icon!.split("/")[0]);
+  });
 
   it("knows Paseo's staging directories and nothing else", async () => {
     const { isStagingRoot } = await import("../../scripts/build-client.mjs");

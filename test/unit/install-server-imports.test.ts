@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 // there, and it resolves type-only imports too ("Could not resolve type
 // dependency"), so the server may import only what the host provides. A
 // package import anywhere else on the server would compile in a checkout and
-// fail every install and update.
+// fail every install and update. The install also removes the client source,
+// tests and build tools (`INSTALL_PRUNE`), so the server may not reach them.
 
 const root = path.resolve(__dirname, "../..");
 /** Replaced by its own bundle at install, so its imports never reach Paseo. */
@@ -60,8 +61,8 @@ function importsOf(file: string): { specifier: string; typeOnly: boolean }[] {
   return found;
 }
 
-/** Package imports the server reaches outside the bundled highlighter, with their importer. */
-function serverPackageImports(entry: string): string[] {
+/** Package imports the server reaches outside the bundled highlighter, with their importer, and every local file it reaches. */
+function serverImports(entry: string): { packages: string[]; files: string[] } {
   const seen = new Set<string>();
   const offending: string[] = [];
   const walk = (file: string) => {
@@ -75,12 +76,19 @@ function serverPackageImports(entry: string): string[] {
   };
   walk(entry);
   expect(seen.has(BUNDLED)).toBe(true);
-  return offending;
+  return { packages: offending, files: [...seen].map((file) => path.relative(root, file)) };
 }
 
 describe("installed server imports", () => {
   it("reach no package of the plugin's own outside the bundled highlighter", () => {
-    expect(serverPackageImports(path.join(root, "index.server.ts"))).toEqual([]);
+    expect(serverImports(path.join(root, "index.server.ts")).packages).toEqual([]);
+  });
+
+  it("reach no file the install removes", async () => {
+    const { INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
+    const { files } = serverImports(path.join(root, "index.server.ts"));
+    expect(files.length).toBeGreaterThan(10);
+    expect(files.filter((file) => INSTALL_PRUNE.includes(file.split(path.sep)[0]!))).toEqual([]);
   });
 
   it("would catch a type-only package import", () => {

@@ -25,8 +25,9 @@
 //    replaced by its own bundle (Shiki, its grammars and themes), and
 //    `THIRD-PARTY-NOTICES.txt` with the license of every package the client
 //    bundle, the chunk and that bundle hold, plus the grammar and theme
-//    licenses in `licenses/`. Then `node_modules` goes: the server needs no
-//    package of its own once Shiki is bundled, and it was most of the install.
+//    licenses in `licenses/`. Then `node_modules` goes, as does everything
+//    else the install does not read at runtime (`INSTALL_PRUNE`): the
+//    client source and the tests, docs and build tools.
 //
 // The chunk must not hold copies of modules the bundle holds (one enabled
 // store, one board session, one language), so every module both would
@@ -438,12 +439,33 @@ export async function buildHighlightDependencies(root = ROOT, extraInputs = []) 
 const kb = (text) => `${(Buffer.byteLength(text) / 1024).toFixed(0)} KB`;
 
 /**
- * What `--install` writes, relative to `root`, and whether it then removes
- * `node_modules`. Paseo runs its build steps in `$PASEO_HOME/plugins/.staging/<uuid>/...`;
+ * What a managed install drops once the build is done, relative to its root.
+ * Paseo clones the whole repository, but at runtime it reads only the
+ * manifest, the icon, `tsconfig.json` (for its import checks) and the server
+ * source it compiles (`index.server.ts`, `server/`, `shared/`), plus the
+ * generated `index.client.ts`. The client source is inside that bundle; the
+ * server may not import it (Paseo's module boundary). Every top-level entry of
+ * the repository is in this list or in `INSTALL_KEEP`; a unit test holds it.
+ */
+export const INSTALL_PRUNE = [
+  ".github", "client", "docs", "index.client.tsx", "licenses", "node_modules", "package-lock.json",
+  "scripts", "test", "tools", "vitest.config.ts", "vitest.integration.config.ts", "vitest.markdown.config.ts",
+];
+
+/** What a managed install keeps: what Paseo reads, the build's outputs, and the license and read-me files. */
+export const INSTALL_KEEP = [
+  ".git", ".gitignore", "LICENSE", "OVERVIEW.md", "README-zh.md", "README.md", "THIRD-PARTY-NOTICES.txt",
+  "assets", "index.client.ts", "index.server.ts", "package.json", "paseo-plugin.json", "server", "shared", "tsconfig.json",
+];
+
+/**
+ * What `--install` writes, relative to `root`, and what it then removes.
+ * Paseo runs its build steps in `$PASEO_HOME/plugins/.staging/<uuid>/...`;
  * anywhere else (a checkout, a directory install, `--force`) the generated entry
  * would shadow the source from then on. The highlighter bundle replaces a source
- * file and the install drops `node_modules`, so both happen only in staging:
- * `--force` elsewhere keeps the checkout's source and dependencies.
+ * file and the install drops `node_modules` and every other path in
+ * `INSTALL_PRUNE`, so both happen only in staging: `--force` elsewhere keeps the
+ * checkout's source and dependencies.
  */
 export async function installOutputs(root = ROOT, { staging = isStagingRoot(root), built } = {}) {
   built ??= await buildClient({ root });
@@ -456,7 +478,7 @@ export async function installOutputs(root = ROOT, { staging = isStagingRoot(root
     files.set("server/highlight-dependencies.ts", highlight.code);
     files.set("THIRD-PARTY-NOTICES.txt", highlight.notices);
   }
-  return { built, files, highlight, removeDependencies: staging };
+  return { built, files, highlight, remove: staging ? INSTALL_PRUNE : [] };
 }
 
 async function main() {
@@ -472,14 +494,16 @@ async function main() {
   const server = chunkModule(built.chunkId, built.chunk);
   console.log(`build-client: bundle ${kb(entry)}, Tasks chunk ${kb(built.chunk)} (${built.chunkId}), ${built.shared.size} shared modules`);
   if (install) {
-    const { files, highlight, removeDependencies } = await installOutputs(ROOT, { staging, built });
+    const { files, highlight, remove } = await installOutputs(ROOT, { staging, built });
     for (const [file, text] of files) writeFileSync(path.join(ROOT, ...file.split("/")), text);
     if (highlight) {
       console.log(`build-client: highlighter ${kb(highlight.code)}, ${highlight.assets.grammars.length} grammars, ${highlight.assets.themes.length} themes`);
     } else {
       console.log("build-client: not a Paseo staging directory, so the highlighter stays unbundled and node_modules stays");
     }
-    if (removeDependencies) rmSync(path.join(ROOT, "node_modules"), { recursive: true, force: true });
+    // Last, once everything is written: this removes the script itself too.
+    for (const entry of remove) rmSync(path.join(ROOT, entry), { recursive: true, force: true });
+    if (remove.length > 0) console.log(`build-client: removed ${remove.join(", ")}`);
   } else if (outIndex >= 0) {
     const out = path.resolve(args[outIndex + 1] ?? "");
     mkdirSync(out, { recursive: true });

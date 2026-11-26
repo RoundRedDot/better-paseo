@@ -102,6 +102,15 @@ writes these into the install:
   `node scripts/highlight-notices.mjs`. Rerun it after adding or dropping a
   grammar or theme, or updating Shiki; a unit test fails while it is stale.
 
+Last, the install removes what it does not read at runtime (`INSTALL_PRUNE` in
+`scripts/build-client.mjs`): the client source, already inside `index.client.ts`,
+the tests, the docs and the build tools. Paseo clones the whole repository and
+has no way to leave paths out, so this only saves disk; the clone itself is
+unchanged. It keeps the manifest, the icon, `tsconfig.json` (Paseo reads it for
+its import checks) and the server source Paseo compiles at every start. Every
+top-level entry is on one of the two lists (`INSTALL_KEEP`), and a unit test
+fails on one that is not, or on server code that reaches a removed path.
+
 Modules both halves need stay in the bundle and reach the chunk by id
 (`bc-tasks-shared`), so there is one enabled store, one board session and one
 language. In a checkout, in tests and for a directory install, `chunk/source.ts`
@@ -110,7 +119,7 @@ prints the sizes; `--out <dir>` writes the files elsewhere. `--install` refuses
 to run outside Paseo's staging directory (`.staging/<uuid>/checkout`, or
 `.staging/<uuid>/node_modules/<package>`): an `index.client.ts` left in a
 checkout would shadow the source. With `--force` it writes only the first two
-files, and keeps the highlighter source and `node_modules`. To try an install build on a private daemon,
+files, and keeps the highlighter source and removes nothing. To try an install build on a private daemon,
 commit, then `paseo --home <home> plugin install git:file://<checkout> --ref <full sha>`.
 
 ## Hermes check
