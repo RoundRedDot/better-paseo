@@ -231,7 +231,7 @@ describe("details header", () => {
     const titleStyle = StyleSheet.flatten(title.props.style);
     const subtitleStyle = StyleSheet.flatten(subtitle.props.style);
     expect(header).toMatchObject({ minHeight: 36, paddingVertical: 0, borderBottomWidth: 1 });
-    expect(titleStyle.lineHeight).toBe(18);
+    expect(titleStyle).toMatchObject({ fontSize: 12, lineHeight: 18, fontWeight: "400" });
     expect(subtitleStyle.lineHeight).toBe(16);
     expect(title.props.numberOfLines).toBe(1);
   });

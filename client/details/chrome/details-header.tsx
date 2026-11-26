@@ -54,7 +54,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       ? { fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 }
       : { fontFamily: tokens.fontUi, fontSize: 14, lineHeight: 20 },
     { color: tokens.foreground },
-    desktopSide && { lineHeight: 18 },
+    desktopSide && { fontSize: 12, lineHeight: 18, fontWeight: "400" as const },
   ];
   return (
     <View
