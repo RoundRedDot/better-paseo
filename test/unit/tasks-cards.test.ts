@@ -3877,21 +3877,22 @@ describe("TaskDetailCards", () => {
       const node = wide.findAll((node) => String(node.type) === "Text" && node.props.children === value)[0]!;
       expect(flat(node.props.style).fontFamily).toBe(TASK_MONO);
     }
-    expect(flat(wide.props.style)).toMatchObject({ justifyContent: "space-between", flexWrap: "wrap", rowGap: 4 });
+    const wideFrames = measureHostTree(wide, { width: 536, wrapText: true });
+    expect(hostChildren(wide).map((cluster) => wideFrames.get(cluster)?.width)).toEqual([178, 178, 178]);
+    const wideRules = wide.findAll((node) => typeof node.type === "string" && node.props.testID === "detail-summary-rule");
+    expect(wideRules.map((rule) => wideFrames.get(rule)!.left + wideFrames.get(rule)!.width)).toEqual([179, 357]);
     // The strip's flex children are the three clusters and nothing else.
     expect(wide.children.filter((child): child is ReactTestInstance => typeof child !== "string").map((child) => child.props.testID)).toEqual([
       "detail-summary-turn",
       "detail-summary-cost",
       "detail-summary-tokens",
     ]);
-    // Each rule sits inside the cluster it follows, so space-between divides clusters, not rules.
-    expect(flat(hostByTestId(hostByTestId(wide, "detail-summary-turn"), "detail-summary-rule").props.style)).toMatchObject({ width: 1, height: 12, marginLeft: 16, alignSelf: "center", backgroundColor: tokens.border });
+    expect(flat(wideRules[0]!.props.style)).toMatchObject({ width: 1, height: 12, backgroundColor: tokens.border });
     expect(hostByTestId(hostByTestId(wide, "detail-summary-cost"), "detail-summary-rule").props.testID).toBe("detail-summary-rule");
     expect(hostByTestId(wide, "detail-summary-tokens").findAll((node) => typeof node.type === "string" && node.props.testID === "detail-summary-rule")).toHaveLength(0);
-    // No margin between clusters when wide: the hairlines do the dividing.
     for (const key of ["turn", "cost", "tokens"]) {
       const node = hostByTestId(wide, `detail-summary-${key}`);
-      expect(flat(node.props.style).marginRight).toBe(0);
+      expect(flat(node.props.style).marginRight).toBeUndefined();
       expect(node.props.accessible).toBe(true);
     }
 
@@ -3949,14 +3950,17 @@ describe("TaskDetailCards", () => {
     }
   });
 
-  it("shows tokens and a single divider when cost is missing from a wide summary", async () => {
+  it("centers the divider between two equal columns when cost is missing", async () => {
     const card = sample("sample-done");
     const tree = await render(details({ ...card, usage: { ...card.usage!, totalCostUsd: null } }, {}, "en"));
     const summary = hostByTestId(tree.root, "detail-summary");
     await act(async () => summary.props.onLayout({ nativeEvent: { layout: { width: 536, height: 40 } } }));
     expect(texts(summary)).toEqual(["18m", "Last turn · Ended 2m ago", "316k", "Token · 38% cached"]);
     expect(summary.findAll((node) => node.props.testID === "detail-summary-cost")).toHaveLength(0);
-    expect(summary.findAll((node) => typeof node.type === "string" && node.props.testID === "detail-summary-rule")).toHaveLength(1);
+    const frames = measureHostTree(summary, { width: 536, wrapText: true });
+    expect(hostChildren(summary).map((cluster) => frames.get(cluster)?.width)).toEqual([267, 267]);
+    const divider = hostByTestId(summary, "detail-summary-rule");
+    expect(frames.get(divider)!.left + frames.get(divider)!.width).toBe(268);
   });
 
   it("omits the cost line in usage details when it was not reported", async () => {
