@@ -268,7 +268,7 @@ describe("Codex thread reader", () => {
   });
 
   it("keeps the app-server's output and the provider's error text out of its failures", async () => {
-    const SECRET = "sk-SENTINEL-4f9a";
+    const SECRET = "sk-SENTINEL-4f9a"; // gitleaks:allow -- fake key
     // stderr, an RPC error's text and a spawn error's text can all echo configuration.
     const server = fakeAppServer({ a: { model: "m" } }, { hold: true });
     const reader = createCodexThreadReader({ spawn: server.spawn });

@@ -219,17 +219,17 @@ describe("unavailable task operations", () => {
   });
 
   it("names a home folder as ~ in the hint and keeps the task's own path and copies unchanged", async () => {
-    daemonHome.value = "/Users/luke";
-    const raw = "/Users/luke/workspace/rrd/beautiful-chat/.worktrees/bench-013";
+    daemonHome.value = "/Users/alice";
+    const raw = "/Users/alice/workspace/org/beautiful-chat/.worktrees/bench-013";
     const card = { ...sampleCards(NOW)[0]!, availability: unavailableTask({ code: "workspace_unavailable", detail: raw }) };
     const tree = await render(cardElement(card));
     await act(async () => hostByTestId(tree.root, "task-availability-corner-hit").props.onPress({ stopPropagation() {} }));
     expect(texts(hostByTestId(tree.root, "task-availability-hint-title"))).toEqual(["工作区已不可用"]);
     const path = hostByTestId(tree.root, "task-availability-hint-path");
-    expect(texts(path)).toEqual(["~/workspace/rrd/beautiful-chat/.worktrees/bench-013"]);
+    expect(texts(path)).toEqual(["~/workspace/org/beautiful-chat/.worktrees/bench-013"]);
     // It may wrap after each slash, so a narrow card breaks between folders.
-    expect(path.children.join("")).toContain("/\u200bworkspace/\u200brrd/");
-    expect(hostByTestId(tree.root, "task-availability-corner-hit").props.accessibilityLabel).toContain("~/workspace/rrd/beautiful-chat/.worktrees/bench-013");
+    expect(path.children.join("")).toContain("/\u200bworkspace/\u200borg/");
+    expect(hostByTestId(tree.root, "task-availability-corner-hit").props.accessibilityLabel).toContain("~/workspace/org/beautiful-chat/.worktrees/bench-013");
     expect(card.availability.issue?.detail).toBe(raw);
     const copied: string[] = [];
     const healthy = sampleCards(NOW)[0]!;
@@ -4773,7 +4773,7 @@ describe("TaskDetailCards", () => {
   it("folds a long path's middle, keeping its head and as much tail as fits", () => {
     expect(foldPath("~/code/app", 10)).toBe("~/code/app");
     // Two lines of 26 that break only after "/": the space a break leaves counts.
-    expect(foldPath("~/workspace/rrd/ideashell-system/ideashell-android/.worktrees/align-206-integration", 26)).toBe(
+    expect(foldPath("~/workspace/org/acmeshell-system/acmeshell-android/.worktrees/align-206-integration", 26)).toBe(
       "~/workspace/…/.worktrees/align-206-integration",
     );
     // A segment longer than a line runs on from the "/" before it, so "a/bbbbbbbbbb" wraps as one run.
@@ -5233,8 +5233,8 @@ describe("formatters", () => {
     expect(tildePath("/Users/dev/code/app", "/Users/dev")).toBe("~/code/app");
     expect(tildePath("/Users/dev", "/Users/dev")).toBe("~");
     expect(tildePath("/Users/devs-shared/x", "/Users/dev")).toBe("/Users/devs-shared/x");
-    expect(tildePath("/home/luke/src", "/home/luke")).toBe("~/src");
-    expect(tildePath("C:\\Users\\Luke\\code\\app", "c:/users/luke")).toBe("~\\code\\app");
+    expect(tildePath("/home/alice/src", "/home/alice")).toBe("~/src");
+    expect(tildePath("C:\\Users\\Alice\\code\\app", "c:/users/alice")).toBe("~\\code\\app");
     expect(tildePath("/Users/dev/code/app")).toBe("/Users/dev/code/app");
   });
 

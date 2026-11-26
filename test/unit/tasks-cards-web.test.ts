@@ -1,4 +1,4 @@
-vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/luke" }));
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/alice" }));
 /**
  * On web, React Native Web draws `role="button"` as a `<button>`, and a
  * button inside another is invalid HTML that the host turns into an error
@@ -1210,7 +1210,7 @@ describe("TaskCardView hover hints", () => {
   }
 
   it.each([
-    ["zh", "/Users/luke/work/project", "工作目录：~/work/project"],
+    ["zh", "/Users/alice/work/project", "工作目录：~/work/project"],
     ["en", "/srv/project", "Directory: /srv/project"],
     ["zh", "", ""],
   ] as const)("shows the working directory in the location hint (%s, %s)", async (language, cwd, expected) => {
