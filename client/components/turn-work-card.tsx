@@ -296,7 +296,7 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
       desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
     <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
-      {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} /> : null}
+      {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} desktopSide={desktopSide} /> : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
         tokens={tokens} compact={compact} desktopSide={desktopSide} />
     </HoverPreviewBody>
@@ -410,16 +410,16 @@ const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - 
  * Selectable, and on web a selection surface scoped as the turn's
  * reasoning, so the selection bar offers Copy and Translate too.
  */
-const WorkIntent = memo(function WorkIntent({ agentId, text, tokens, compact }: {
-  agentId: string; text: string; tokens: ExtendedThemeTokens; compact: boolean;
+const WorkIntent = memo(function WorkIntent({ agentId, text, tokens, compact, desktopSide }: {
+  agentId: string; text: string; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   return <InlineTranslation agentId={agentId} kind="reasoning" text={text} streaming={false}>
-    {(inline) => <IntentBlock agentId={agentId} text={text} inline={inline} tokens={tokens} compact={compact} />}
+    {(inline) => <IntentBlock agentId={agentId} text={text} inline={inline} tokens={tokens} compact={compact} desktopSide={desktopSide} />}
   </InlineTranslation>;
 });
 
-function IntentBlock({ agentId, text, inline, tokens, compact }: {
-  agentId: string; text: string; inline: InlineTranslationState; tokens: ExtendedThemeTokens; compact: boolean;
+function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
+  agentId: string; text: string; inline: InlineTranslationState; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   const styles = useCardStyles(tokens);
   const { hovered, hoverProps } = useHover();
@@ -448,7 +448,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact }: {
     <View style={{ paddingLeft: (web ? WORK_SIDE_INSET : inset) - 6, paddingRight: inset - 6 }}>
       <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
     </View>
-    {web ? <View testID="work-intent-paragraph" style={styles.intentWebParagraph}>{translate}{paragraph}</View>
+    {web ? <View testID="work-intent-paragraph" style={[styles.intentWebParagraph, desktopSide && styles.intentSidebarCard]}>{translate}{paragraph}</View>
       : <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_GUTTER : 0 }}>{paragraph}{translate}</View>}
   </View>;
 }
@@ -795,6 +795,12 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     intentWebParagraph: { display: "flow-root", paddingLeft: WORK_SIDE_CELL_INSETS.left,
       paddingRight: WORK_SIDE_CELL_INSETS.right, paddingTop: space.md,
       paddingBottom: space.xs / 2 } as unknown as ViewStyle,
+    intentSidebarCard: {
+      marginLeft: WORK_SIDE_CELL_INSETS.left - space.sm, marginRight: WORK_SIDE_CELL_INSETS.right - space.sm,
+      marginTop: space.md - space.sm, paddingLeft: space.sm, paddingRight: space.sm,
+      paddingTop: space.sm, paddingBottom: space.sm,
+      backgroundColor: tokens.row.outputBg, borderRadius: tokens.v2.radius.block,
+    },
     intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
     intentWebText: { paddingVertical: 0 },
     current: { ...row },

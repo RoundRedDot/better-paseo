@@ -266,11 +266,14 @@ describe("turn work card", () => {
     expect(StyleSheet.flatten(host("work-filter").props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 16 });
     const right = StyleSheet.flatten(host("hover-preview-body").props.style).paddingRight;
     expect(right).toBe(4);
-    for (const id of ["work-intent-paragraph", "work-step-cell"]) {
-      const style = StyleSheet.flatten(host(id).props.style);
-      expect(style.paddingLeft).toBe(16);
-      expect(style.paddingRight + right).toBe(16);
-    }
+    const paragraph = StyleSheet.flatten(host("work-intent-paragraph").props.style);
+    expect(paragraph).toMatchObject({ backgroundColor: tokens.row.outputBg, borderRadius: radiusV2.block });
+    expect(paragraph.marginLeft + paragraph.paddingLeft).toBe(16);
+    expect(paragraph.marginRight + paragraph.paddingRight + right).toBe(16);
+    expect(paragraph.marginTop + paragraph.paddingTop).toBe(12);
+    const cell = StyleSheet.flatten(host("work-step-cell").props.style);
+    expect(cell.paddingLeft).toBe(16);
+    expect(cell.paddingRight + right).toBe(16);
     const numbers = panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number");
     expect(numbers.map((number) => number.children.join("")).filter((number) => number === "1" || number === "10")).toEqual(["1", "10"]);
     expect(numbers.every((number) => StyleSheet.flatten(number.props.style).textAlign === "left")).toBe(true);
