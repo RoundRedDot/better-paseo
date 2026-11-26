@@ -3933,14 +3933,13 @@ describe("TaskDetailCards", () => {
     }
   });
 
-  it("keeps a missing turn, cost or token as an em dash slot with its own missing caption", async () => {
+  it("omits an unreported cost while keeping the turn and token slots", async () => {
     const done = sample("sample-done");
     const bare = { ...done, usage: null, timing: { ...done.timing, lastTurnMs: null, lastTurnEndedAt: null } };
     const tree = await render(details(bare, {}, "en"));
-    // The slots do not collapse: a later number cannot reflow the row.
-    expect(texts(hostByTestId(tree.root, "detail-summary"))).toEqual(["—", "Last turn not reported", "—", "Cost not reported", "—", "Token not reported"]);
+    expect(texts(hostByTestId(tree.root, "detail-summary"))).toEqual(["—", "Last turn not reported", "—", "Token not reported"]);
     const tokens = taskTokens(LIGHT);
-    for (const [key, tip] of [["turn", "Last turn not reported"], ["cost", "Cost not reported"], ["tokens", "Token not reported"]] as const) {
+    for (const [key, tip] of [["turn", "Last turn not reported"], ["tokens", "Token not reported"]] as const) {
       const cluster = hostByTestId(tree.root, `detail-summary-${key}`);
       expect(cluster.props.accessible).toBe(true);
       expect(cluster.props.accessibilityLabel).toBe(tip);
@@ -3948,6 +3947,24 @@ describe("TaskDetailCards", () => {
       expect(value.props.children).toBe("—");
       expect(flat(value.props.style)).toMatchObject({ fontWeight: "500", color: tokens.foregroundMuted });
     }
+  });
+
+  it("shows tokens and a single divider when cost is missing from a wide summary", async () => {
+    const card = sample("sample-done");
+    const tree = await render(details({ ...card, usage: { ...card.usage!, totalCostUsd: null } }, {}, "en"));
+    const summary = hostByTestId(tree.root, "detail-summary");
+    await act(async () => summary.props.onLayout({ nativeEvent: { layout: { width: 536, height: 40 } } }));
+    expect(texts(summary)).toEqual(["18m", "Last turn · Ended 2m ago", "316k", "Token · 38% cached"]);
+    expect(summary.findAll((node) => node.props.testID === "detail-summary-cost")).toHaveLength(0);
+    expect(summary.findAll((node) => typeof node.type === "string" && node.props.testID === "detail-summary-rule")).toHaveLength(1);
+  });
+
+  it("omits the cost line in usage details when it was not reported", async () => {
+    const card = sample("sample-running");
+    const tree = await render(details({ ...card, usage: { ...card.usage!, totalCostUsd: null } }));
+    const usage = hostByTestId(tree.root, "detail-usage");
+    expect(usage.findAll((node) => node.props.testID === "detail-usage-cost")).toHaveLength(0);
+    expect(texts(hostByTestId(usage, "detail-usage-turn"))).toEqual(["上一轮耗时", "18m"]);
   });
 
   it("lists the subtasks most urgent first, each with its status, time and meta line, a press showing one", async () => {
