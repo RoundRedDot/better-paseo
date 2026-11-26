@@ -444,7 +444,8 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const paragraph = <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
     <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, loading && { opacity: 0.55 }]} />
   </SelectionTranslationScope>;
-  return <View testID="work-intent" onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
+  return <View testID="work-intent" style={desktopSide ? styles.intentSidebar : undefined}
+    onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
     <View style={{ paddingLeft: (web ? WORK_SIDE_INSET : inset) - 6, paddingRight: inset - 6 }}>
       <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
     </View>
@@ -795,11 +796,13 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     intentWebParagraph: { display: "flow-root", paddingLeft: WORK_SIDE_CELL_INSETS.left,
       paddingRight: WORK_SIDE_CELL_INSETS.right, paddingTop: space.md,
       paddingBottom: space.xs / 2 } as unknown as ViewStyle,
+    // Leave half the preview body's gap between the card and the steps.
+    intentSidebar: { marginBottom: -space.xs },
     intentSidebarCard: {
       marginLeft: WORK_SIDE_CELL_INSETS.left - space.sm, marginRight: WORK_SIDE_CELL_INSETS.right - space.sm,
       marginTop: space.md - space.sm, paddingLeft: space.sm, paddingRight: space.sm,
-      paddingTop: space.sm, paddingBottom: space.sm,
-      backgroundColor: tokens.row.outputBg, borderRadius: tokens.v2.radius.block,
+      paddingTop: space.sm, paddingBottom: space.xs,
+      backgroundColor: tokens.v2.surface2, borderRadius: tokens.v2.radius.block,
     },
     intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
     intentWebText: { paddingVertical: 0 },
