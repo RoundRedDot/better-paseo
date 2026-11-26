@@ -3780,7 +3780,11 @@ describe("Tasks board, desktop", () => {
       });
       const max = Math.min(800, viewport - 12 - 612);
       expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
-      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style).opacity).toBe(0.5);
+      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
+      expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).boxShadow).toBeUndefined();
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-shadow")[0]!.props.style)).toMatchObject({ left: -31, width: 32, overflow: "hidden" });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule")[0]!.props.style).experimental_backgroundImage)
+        .toContain("transparent 0%");
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).paddingLeft).toBeGreaterThan(StyleSheet.flatten(handle().props.style).width);
       const panelStyle = StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style);
       expect(panelStyle.right + panelStyle.paddingRight).toBe(panelStyle.paddingLeft);
@@ -3830,6 +3834,10 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(hostsById("floating-sidebar-resize")[0]!.props.style).width).toBe(12);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14 * 0.9));
     expect(hostsById("floating-sidebar-grabber")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).boxShadow).toBeUndefined();
+    expect(hostsById("tasks-sidebar-shadow")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule")[0]!.props.style).experimental_backgroundImage).toContain("transparent 100%");
     layOut(1600);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14));

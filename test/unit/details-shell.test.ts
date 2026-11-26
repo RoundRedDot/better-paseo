@@ -678,6 +678,11 @@ describe("form", () => {
     const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
     expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
     expect(panelStyle.boxShadow).toBeUndefined();
+    expect(panelStyle.borderLeftWidth ?? 0).toBe(0);
+    const rule = byTestId(renderer, "details-side-rule")!;
+    expect(rule.props.pointerEvents).toBe("none");
+    expect(flat(rule.props.style)).toMatchObject({ width: 1,
+      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 4%, ${tokens.v2.border} 96%, transparent 100%)` });
     const shadow = byTestId(renderer, "details-side-shadow")!;
     expect(shadow.props.pointerEvents).toBe("none");
     expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
@@ -700,6 +705,7 @@ describe("form", () => {
     expect(byTestId(phone, "details-side")).not.toBeNull();
     expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
     expect(byTestId(phone, "details-side-shadow")).toBeNull();
+    expect(byTestId(phone, "details-side-rule")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
   });
   it("clips the side shadow in a short iPad window", () => {

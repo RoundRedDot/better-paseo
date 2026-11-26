@@ -54,6 +54,7 @@ import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-
 import { focusedTaskCardId, focusTaskBoard } from "../../web";
 import { tasksSettingsOpener } from "./enabled";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -1178,7 +1179,7 @@ function SidebarColumn(props: {
       testID="sidebar-resize"
       style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
     >
-      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
     </View>
   );
   if (!props.open && (!mounted || reduced)) return null;
@@ -1201,7 +1202,7 @@ function SidebarColumn(props: {
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,
-        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0, boxShadow: sidebarShadow(taskTokens(props.theme).isDark) }),
+        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
         ...(Platform.OS === "web" ? {
           opacity: 1,
@@ -1209,6 +1210,8 @@ function SidebarColumn(props: {
         } : null),
       }}
     >
+      {Platform.OS !== "web" ? <TabletSidebarEdge border={props.theme.colors.border} surface={props.theme.colors.surface0}
+        isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
       {props.children}
     </Animated.View>
@@ -1329,10 +1332,12 @@ function FloatingSidebar(props: {
           borderWidth: props.flushRight ? 0 : HAIRLINE,
           borderColor: chrome.border,
           backgroundColor: props.flushRight ? props.theme.colors.surface0 : boardPalette(props.theme).panel,
-          boxShadow: sidebarShadow(taskTokens(props.theme).isDark),
+          ...(!props.flushRight ? { boxShadow: sidebarShadow(taskTokens(props.theme).isDark) } : null),
           zIndex: 20,
         } as object}
       >
+        {props.flushRight ? <TabletSidebarEdge border={props.theme.colors.border} surface={props.theme.colors.surface0}
+          isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
         {props.resize ? (
           <View
             ref={handleRef}
@@ -1352,7 +1357,7 @@ function FloatingSidebar(props: {
             testID="floating-sidebar-resize"
             style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
           >
-            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
         ) : null}
         {props.children}

@@ -21,6 +21,7 @@ import { keepOffWindowDrag } from "./web-layer";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
 
 export const SIDE = {
   /** A phone in landscape (height under 500). */
@@ -217,13 +218,14 @@ export function SidePanel(props: {
             top: props.insets.top,
             width,
             ...(tablet ? { backgroundColor: tokens.surface0 } : sidebarSurface(tokens.surface0, tokens.isDark)),
-            ...(Platform.OS !== "web" ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
+            ...(Platform.OS !== "web" && !tablet ? { borderLeftWidth: 1, borderLeftColor: tokens.v2.border } : null),
             opacity,
             transform: [{ translateX: Platform.OS === "web" ? progress.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }) : shift }],
           },
         ] as never}
       >
         <View style={styles.content}>{props.children}</View>
+        {tablet ? <TabletSidebarEdge border={tokens.v2.border} surface={tokens.surface0} isDark={tokens.isDark} shadow={false} testID="details-side" /> : null}
         {props.resizable && Platform.OS === "web" ? (
           <View
             ref={edge}
