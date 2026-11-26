@@ -33,7 +33,7 @@ const claudeAgent = (cwd = "/Users/dev/app") => ({ provider: "claude", cwd, crea
 
 describe("session tokens", () => {
   it("names a Claude project folder after its working directory", () => {
-    expect(claudeProjectName("/Users/dev/workspace/rrd/beautiful-chat")).toBe("-Users-dev-workspace-rrd-beautiful-chat");
+    expect(claudeProjectName("/Users/dev/workspace/org/beautiful-chat")).toBe("-Users-dev-workspace-org-beautiful-chat");
     expect(claudeProjectName("/repo/.worktrees/card-b3")).toBe("-repo--worktrees-card-b3");
   });
 

@@ -1582,7 +1582,7 @@ function PropertyRow(props: {
   strong?: boolean;
   muted?: boolean;
   mono?: "branch" | "path";
-  /** A name ("ideashell-android") that may break after its hyphens, as a branch does. */
+  /** A name ("acmeshell-android") that may break after its hyphens, as a branch does. */
   hyphens?: boolean;
   lines: number;
   notes?: Note[];

@@ -204,13 +204,13 @@ describe("card search rendering", () => {
     const root = await mount(
       <TaskCardView
         {...props}
-        card={{ ...card, location: { ...card.location, cwd: "/workspace/rrd/one/two/duo-r12-sched/ios/App" } }}
+        card={{ ...card, location: { ...card.location, cwd: "/workspace/org/one/two/app-r12-sched/ios/App" } }}
         fields={{ ...props.fields, path: true }}
         searchQuery="sche"
       />,
     );
     expect(text(host(root, "pill-path"))).toContain("/…/");
-    expect(text(host(root, "pill-path"))).toContain("duo-r12-sched/ios/App");
+    expect(text(host(root, "pill-path"))).toContain("app-r12-sched/ios/App");
     expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-search-summary")).toHaveLength(0);
   });
 

@@ -1709,7 +1709,7 @@ describe("Tasks data store", () => {
 
   // The card names a plan by its first line; the whole plan opens from "View plan".
   it.each([
-    ["# 把左右键同按新规则同步到 luoph-mini\n\n## Context\n本机已改好", "把左右键同按新规则同步到 luoph-mini"],
+    ["# 把左右键同按新规则同步到 build-mini\n\n## Context\n本机已改好", "把左右键同按新规则同步到 build-mini"],
     ["\n\n## **Ship** the `layout` ##\nsteps", "Ship the layout"],
     ["- Section every request\n- Test it", "Section every request"],
     ["2) Test it", "Test it"],

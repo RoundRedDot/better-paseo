@@ -359,7 +359,7 @@ function handle(): TasksHandle {
     counts: { needsInput: 1, running: 2, review: 2, done: 1, archived: 0 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [
-      { id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo", projectPath: "/Users/luke/better-paseo" },
+      { id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo", projectPath: "/Users/alice/better-paseo" },
       { id: "wks_other", name: "main", projectId: "prj_other", projectName: "paseo" },
     ],
     providers: [
@@ -439,7 +439,7 @@ describe("filter options", () => {
     // Five active cards plus the done card in this workspace, and the archived copy in the other.
     expect(options.workspaceGroups[0]!.items[0]).toMatchObject({ id: "wks_sample", count: 6, on: false });
     expect(options.workspaceGroups[1]!.items[0]).toMatchObject({ id: "wks_other", count: 1, on: false });
-    expect(options.workspaceGroups[0]!.projectPath).toBe("/Users/luke/better-paseo");
+    expect(options.workspaceGroups[0]!.projectPath).toBe("/Users/alice/better-paseo");
     expect(options.agents).toEqual([
       { id: "claude", label: "Claude", count: 5, on: false },
       { id: "codex", label: "Codex", count: 2, on: true },

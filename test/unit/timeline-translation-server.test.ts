@@ -19,7 +19,7 @@ import { createCredentialStore } from "../../server/translation/credential";
 import { MAX_RESPONSE_BYTES, readCompletionText } from "../../server/translation/direct";
 import { createTranslationEnv, removeTranslationDirs, translationTempDir } from "./helpers/translation-env";
 
-const KEY = "sk-test-SECRET-0123456789";
+const KEY = "sk-test-SECRET-0123456789"; // gitleaks:allow -- fake key
 const SOURCE = "First paragraph with a secret phrase.\n\nSecond paragraph:\n- item one\n- item two";
 
 afterEach(() => {
@@ -70,9 +70,9 @@ describe("translation endpoint", () => {
 
   it.each([
     ["http://api.example.com/v1", "insecure_remote"],
-    ["http://192.168.1.20:8080/v1", "insecure_remote"],
+    ["http://192.168.1.20:8080/v1", "insecure_remote"], // privacy:allow -- LAN fixture for the classifier
     ["http://0.0.0.0:8080/v1", "insecure_remote"],
-    ["http://10.0.0.1/v1", "insecure_remote"],
+    ["http://10.0.0.1/v1", "insecure_remote"], // privacy:allow -- LAN fixture for the classifier
     ["http://localhost.example.com/v1", "insecure_remote"],
     ["http://127.0.0.1.nip.io/v1", "insecure_remote"],
     ["ftp://api.example.com/v1", "unsupported_protocol"],

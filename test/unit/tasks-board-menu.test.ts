@@ -154,12 +154,12 @@ describe("menu geometry and keys", () => {
       return { id, label: id, count: 0, on: false, group };
     };
     const projects = [
-      project("beautiful-chat", "/Users/luke/workspace/rrd/beautiful-chat"),
+      project("beautiful-chat", "/Users/alice/workspace/org/beautiful-chat"),
       project("srv", "/srv/app"),
-      project("deep", "/Users/luke/workspace/clients/acme/services/billing"),
+      project("deep", "/Users/alice/workspace/clients/acme/services/billing"),
       project("none", null),
     ];
-    const [section] = projectMenuSections({ workspaceGroups: [], projects, agents: [], labels: [] }, BOARD_STRINGS.en, "host", () => {}, "/Users/luke");
+    const [section] = projectMenuSections({ workspaceGroups: [], projects, agents: [], labels: [] }, BOARD_STRINGS.en, "host", () => {}, "/Users/alice");
     expect(section!.items.map((item) => item.detail)).toEqual(["~/workspace/…/beautiful-chat", "/srv/app", "~/workspace/…/billing", undefined]);
   });
 
@@ -173,7 +173,7 @@ describe("menu geometry and keys", () => {
           { key: "fix", label: "fix/menu-search" },
         ],
       },
-      { key: "ide", title: "ideashell", items: [{ key: "ios", label: "ideashell_ios", detail: "~/workspace/…/ideashell_ios" }] },
+      { key: "ide", title: "acmeshell", items: [{ key: "ios", label: "acmeshell_ios", detail: "~/workspace/…/acmeshell_ios" }] },
     ];
     const keys = (query: string) => filterMenuSections(groups, query).map((section) => `${section.key}:${section.items.map((item) => item.key).join(",")}`);
     expect(keys("")).toEqual(["bc:main,fix", "ide:ios"]);
@@ -779,7 +779,7 @@ describe("CascadeMenu", () => {
     const projects = (): MenuSection[] => [
       {
         key: "projects",
-        items: ["beautiful-chat", "ideashell-agent", "ideashell-ios", "html-video"].map((label) => ({ key: label, label, checked: false, keepOpen: true, onSelect: () => picked(label) })),
+        items: ["beautiful-chat", "acmeshell-agent", "acmeshell-ios", "html-video"].map((label) => ({ key: label, label, checked: false, keepOpen: true, onSelect: () => picked(label) })),
       },
     ];
     function renderSearch(sections: MenuSection[]) {
@@ -798,8 +798,8 @@ describe("CascadeMenu", () => {
       renderSearch(projects());
       expect(input().props.placeholder).toBe(labels.placeholder);
       expect(clearButton()).toHaveLength(0);
-      type("ideashell");
-      expect(rows()).toEqual(["ideashell-agent", "ideashell-ios"]);
+      type("acmeshell");
+      expect(rows()).toEqual(["acmeshell-agent", "acmeshell-ios"]);
       type("zzz");
       expect(rows()).toEqual([labels.empty]);
       expect(clearButton()).toHaveLength(1);

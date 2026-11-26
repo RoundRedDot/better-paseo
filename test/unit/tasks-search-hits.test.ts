@@ -23,13 +23,13 @@ const base: TaskCard = {
   children: [],
   location: {
     ...sampleCards()[0]!.location,
-    projectName: "ideashell-system",
+    projectName: "acmeshell-system",
     workspaceName: "duo",
     workspaceTitle: "duo",
     branch: "main",
     folder: "App",
     folderName: "App",
-    cwd: "~/workspace/rrd/duo/ios/App",
+    cwd: "~/workspace/org/app/ios/App",
     pullRequest: null,
   },
 };
@@ -66,8 +66,8 @@ describe("search hit design examples", () => {
   });
   it("reveals the matching breadcrumb and shortens the other segment", () => {
     const workspace = "iPhone Duo Linear 工单并行修复 schedule 引导页";
-    const shown = searchBreadcrumb("ideashell-system", workspace, "sche", 32);
-    expect(shown).toContain("ideashel… › …");
+    const shown = searchBreadcrumb("acmeshell-system", workspace, "sche", 32);
+    expect(shown).toContain("acmeshel… › …");
     expect(shown).toContain("schedule 引导页");
     expect(hits({ ...base, location: { ...base.location, workspaceName: workspace, workspaceTitle: workspace } })).toMatchObject([
       { field: "workspace", visible: true },
@@ -82,10 +82,10 @@ describe("search hit design examples", () => {
     expect(hits({ ...base, location: { ...base.location, branch } })).toMatchObject([{ field: "branch", visible: true }]);
   });
   it("summarizes a path and folds middle directories while preserving its match", () => {
-    const card = { ...base, location: { ...base.location, cwd: "~/workspace/rrd/duo-r12-sched/ios/App" } };
+    const card = { ...base, location: { ...base.location, cwd: "~/workspace/org/app-r12-sched/ios/App" } };
     expect(hidden(card)).toMatchObject([{ field: "path", mono: true }]);
     expect(hidden(card)[0]!.snippet).toContain("/…/");
-    expect(hidden(card)[0]!.snippet).toContain("duo-r12-sched/ios/App");
+    expect(hidden(card)[0]!.snippet).toContain("app-r12-sched/ios/App");
   });
   it("promotes a folded label without changing the visible count or +N", () => {
     const labels = ["发版", "iOS", "scheduler", "QA"].map((name) => ({ name, color: null }));
@@ -126,7 +126,7 @@ describe("search hit design examples", () => {
     const card = {
       ...base,
       title: "修复 DuoSchedule",
-      location: { ...base.location, branch: "fix/schedule", cwd: "~/workspace/duo-r12-sched/ios/App" },
+      location: { ...base.location, branch: "fix/schedule", cwd: "~/workspace/app-r12-sched/ios/App" },
     };
     const all = hits(card, "SCHE", "排查 Schedule 推送");
     expect(all.filter((hit) => !hit.visible).map((hit) => hit.field)).toEqual(["prompt", "path"]);
@@ -161,7 +161,7 @@ describe("search model boundaries", () => {
     expect(preview).toHaveLength(106);
   });
   it.each([
-    ["path", "~/workspace/rrd/duo-r12-sched/ios/App", "sche"],
+    ["path", "~/workspace/org/app-r12-sched/ios/App", "sche"],
     ["id", "a91c03e7-5b2d-4f2a-9c61-0e8d7b3f12aa", "4f2a"],
     ["branch", "fix/rrd-11847-duo-guide-bubble-scheduled-task", "sche"],
     ["model", "gpt-6.1-sol-schema-0915", "sche"],
