@@ -131,4 +131,67 @@ describe("task card todo summary", () => {
     expect(f.timeline.refetch).toHaveBeenCalledTimes(26);
     stop();
   });
+
+  it("shares cold cards' live subscription and stops backfilling when their details close", async () => {
+    const f = fixture();
+    let finish!: (page: unknown) => void;
+    f.timeline.refetch.mockResolvedValueOnce({ entries: [{ item: todo(1, 2) }], hasOlder: false })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const closeCard = f.store.watch("parent", false);
+    await Promise.resolve();
+    expect(f.timeline.refetch).not.toHaveBeenCalled();
+    const closeDetails = f.store.watch("parent", true);
+    await Promise.resolve();
+    expect(f.store.read("parent")).toMatchObject({ completed: 1, total: 2 });
+    f.emit({ type: "replacement" });
+    expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+    closeDetails();
+    finish({ entries: [], hasOlder: true, startCursor: { epoch: "e", seq: 40 } });
+    await Promise.resolve();
+    f.emit({ type: "replacement" });
+    expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+    expect(f.timeline.subscribe).toHaveBeenCalledOnce();
+    expect(f.release).not.toHaveBeenCalled();
+    f.emit({ type: "timeline", item: todo(2, 2) });
+    expect(f.store.read("parent")).toMatchObject({ completed: 2, total: 2 });
+    closeCard();
+    expect(f.release).toHaveBeenCalledOnce();
+  });
+
+  it.each(["card", "details"] as const)("shares live Todo between mounted card and details (first: %s)", async (first) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const f = fixture();
+    let finish!: (page: unknown) => void;
+    f.timeline.refetch.mockResolvedValueOnce({ entries: [{ item: todo(1, 2) }], hasOlder: false })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const Reader = ({ history }: { history: boolean }) => React.createElement("value", { summary: useTodoSummary(f.api as never, "parent", true, true, history) });
+    const tree = (card: boolean, details: boolean) => React.createElement(React.Fragment, null,
+      card ? React.createElement(Reader, { key: "card", history: false }) : null,
+      details ? React.createElement(Reader, { key: "details", history: true }) : null,
+    );
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(first === "card", first === "details")); });
+    try {
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(first === "card" ? 0 : 1);
+      await act(async () => renderer.update(tree(true, true)));
+      expect(f.timeline.refetch).toHaveBeenCalledOnce();
+      expect(f.timeline.subscribe).toHaveBeenCalledOnce();
+      const values = () => renderer.root.findAll((node) => (node.type as unknown) === "value").map((node) => node.props.summary?.completed);
+      expect(values()).toEqual([1, 1]);
+      await act(async () => f.emit({ type: "replacement" }));
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+      await act(async () => renderer.update(tree(true, false)));
+      await act(async () => {
+        finish({ entries: [], hasOlder: true, startCursor: { epoch: "e", seq: 40 } });
+        f.emit({ type: "replacement" });
+      });
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+      expect(f.release).not.toHaveBeenCalled();
+      await act(async () => f.emit({ type: "timeline", item: todo(2, 2) }));
+      expect(values()).toEqual([2]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+    expect(f.release).toHaveBeenCalledOnce();
+  });
 });

@@ -14,7 +14,7 @@ import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
-import { CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
 import { CollapsedArrivalMarker, createCollapsedArrivals, useCollapsedArrivals, type CollapsedArrivals } from "./collapsed-arrivals";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards } from "./new-cards";
 import { useFlash } from "./breathing";
@@ -860,6 +860,7 @@ export function DesktopBoard(props: {
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
         />
       ) : null}
+      {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + sheetRoom} /> : null}
       <BoardTips root={rootRef} theme={theme} color={colors.foreground} />
     </View>
   );

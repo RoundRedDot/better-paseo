@@ -1,9 +1,10 @@
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_EDGE, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
+import { radiusV2 } from "../../components/theme-tokens";
 import { useHomeDirectory } from "../../state/home-directory";
 import { shortenHome } from "../../paths/format-path";
 import { TextUpdateDot } from "../../ui/text-update-dot";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Platform, Pressable, View, type LayoutChangeEvent, type ScrollView as NativeScrollView } from "react-native";
+import { Animated, LayoutAnimation, Platform, Pressable, View, type LayoutChangeEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { LANE_WIDTHS, type LaneWidth } from "../../../shared/tasks-settings";
@@ -64,7 +65,8 @@ export function FilterSheetBody(props: {
 }) {
   const { board, theme, options } = props;
   useLaneScrollbar(theme);
-  const inset = props.phone ? SHEET_BODY_INSET : 16;
+  // Phones line the sections up with the host sheet's title; row highlights bleed ROW_BLEED past it.
+  const inset = props.phone ? SHEET_EDGE : 16;
   const sortFirst = props.focus === "sort";
   const colors = theme.colors;
   const strings = board.strings;
@@ -332,6 +334,11 @@ function SheetSearch(props: { value: string; onChange(text: string): void; place
   );
 }
 
+/** How far a row's hover and press fill reaches past the content edge, padded back so the text stays put. */
+const ROW_BLEED = 8;
+/** Full-width rows light up as the shared rounded rectangle (`radiusV2.block`), not an edge-to-edge band. */
+const ROW_HIGHLIGHT = { marginHorizontal: -ROW_BLEED, paddingHorizontal: ROW_BLEED, borderRadius: radiusV2.block } as const;
+
 function SectionTitle({ text, icon, theme }: { text: string; icon: string; theme: PluginTheme }) {
   return (
     <View style={{ paddingTop: 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -348,9 +355,14 @@ function SectionTitle({ text, icon, theme }: { text: string; icon: string; theme
  */
 function CollapsibleGroup({ title, icon, theme, testID, first, initiallyOpen = false, children }: { title: string; icon: string; theme: PluginTheme; testID: string; first?: boolean; initiallyOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(initiallyOpen);
+  const reduced = useReducedMotion();
+  const toggle = () => {
+    if (!reduced) prepareFold(!open);
+    setOpen(!open);
+  };
   return (
     <>
-      <CollapsibleTitle text={title} icon={icon} theme={theme} open={open} onPress={() => setOpen((value) => !value)} testID={`${testID}-toggle`} first={first} />
+      <CollapsibleTitle text={title} icon={icon} theme={theme} open={open} onPress={toggle} testID={`${testID}-toggle`} first={first} />
       <CollapsibleContent open={open} testID={`${testID}-content`}>
         {children}
       </CollapsibleContent>
@@ -358,7 +370,53 @@ function CollapsibleGroup({ title, icon, theme, testID, first, initiallyOpen = f
   );
 }
 
-function CollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
+const FOLD_OPEN_MS = 180;
+const FOLD_CLOSE_MS = 140;
+
+/**
+ * Native folds run as a Fabric layout transaction configured in the press,
+ * before the state update: the sheet's rows below slide on the UI thread and
+ * JS writes no height per frame (a JS-driven height relaid the whole sheet
+ * every frame and stalled whenever the board behind it was busy).
+ */
+function prepareFold(opening: boolean): void {
+  if (Platform.OS === "web") return;
+  LayoutAnimation.configureNext({ duration: opening ? FOLD_OPEN_MS : FOLD_CLOSE_MS, update: { type: "easeOut" } });
+}
+
+function CollapsibleContent(props: { open: boolean; children: ReactNode; testID: string }) {
+  return Platform.OS === "web" ? <WebCollapsibleContent {...props} /> : <NativeCollapsibleContent {...props} />;
+}
+
+/** The content stays mounted; the layout transaction resizes the clip and a native-driver fade covers the content. */
+function NativeCollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
+  const reduced = useReducedMotion();
+  const opacity = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) {
+      opacity.setValue(open ? 1 : 0);
+      return;
+    }
+    const animation = Animated.timing(opacity, { toValue: open ? 1 : 0, duration: open ? FOLD_OPEN_MS : FOLD_CLOSE_MS, easing: easing.out, useNativeDriver: true, isInteraction: false });
+    animation.start();
+    return () => animation.stop();
+  }, [open, opacity, reduced]);
+  return (
+    <Animated.View
+      testID={testID}
+      collapsable={false}
+      pointerEvents={open ? "auto" : "none"}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      style={{ overflow: "hidden", marginHorizontal: -ROW_BLEED, height: open ? undefined : 0, opacity }}
+    >
+      {/* The clip widens by the bleed so a row's highlight inside it is not cut. */}
+      <View style={{ paddingHorizontal: ROW_BLEED }}>{children}</View>
+    </Animated.View>
+  );
+}
+
+function WebCollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
   const reduced = useReducedMotion();
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
   const [height, setHeight] = useState<number | null>(null);
@@ -367,7 +425,7 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
       progress.setValue(open ? 1 : 0);
       return;
     }
-    const animation = Animated.timing(progress, { toValue: open ? 1 : 0, duration: open ? 180 : 140, easing: easing.out, useNativeDriver: false, isInteraction: false });
+    const animation = Animated.timing(progress, { toValue: open ? 1 : 0, duration: open ? FOLD_OPEN_MS : FOLD_CLOSE_MS, easing: easing.out, useNativeDriver: false, isInteraction: false });
     animation.start();
     return () => animation.stop();
   }, [open, progress, reduced]);
@@ -378,9 +436,9 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
       accessibilityElementsHidden={!open}
       aria-hidden={!open || undefined}
       importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      style={{ overflow: "hidden", height: height === null ? (open ? undefined : 0) : progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }}
+      style={{ overflow: "hidden", marginHorizontal: -ROW_BLEED, height: height === null ? (open ? undefined : 0) : progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }}
     >
-      <View onLayout={(event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height)} style={height === null ? undefined : { position: "absolute", top: 0, left: 0, right: 0 }}>
+      <View onLayout={(event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height)} style={height === null ? { paddingHorizontal: ROW_BLEED } : { position: "absolute", top: 0, left: 0, right: 0, paddingHorizontal: ROW_BLEED }}>
         {children}
       </View>
     </Animated.View>
@@ -389,7 +447,7 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
 
 function CollapsibleTitle(props: { text: string; icon: string; theme: PluginTheme; open: boolean; onPress(): void; testID: string; first?: boolean }) {
   return (
-    <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} accessibilityRole="button" accessibilityLabel={props.text} accessibilityState={{ expanded: props.open }} onPress={props.onPress} testID={props.testID} style={{ paddingTop: props.first ? 0 : 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} accessibilityRole="button" accessibilityLabel={props.text} accessibilityState={{ expanded: props.open }} onPress={props.onPress} testID={props.testID} style={{ ...ROW_HIGHLIGHT, marginTop: props.first ? 0 : 8, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={props.icon} size={16} color={props.theme.colors.foregroundMuted} />
       <Text style={{ flex: 1, fontSize: F.sm, fontWeight: "500", color: props.theme.colors.foregroundMuted }}>{props.text}</Text>
       <Icon name={props.open ? "ChevronUp" : "ChevronDown"} size={16} color={props.theme.colors.foregroundMuted} />
@@ -452,7 +510,7 @@ function ToggleRow(props: { icon: string; label: string; hint?: string; on: bool
       onPress={props.onPress}
       {...spaceKeys}
       testID={props.testID}
-      style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}
+      style={{ ...ROW_HIGHLIGHT, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}
     >
       <Icon name={props.icon} size={18} color={colors.foregroundMuted} />
       <View style={{ flex: 1, paddingVertical: 6 }}>
@@ -533,7 +591,7 @@ function SortRow(props: { icon: string; label: string; hint?: string; checked?: 
       accessibilityRole="menuitem"
       accessibilityState={{ checked: props.checked }}
       onPress={props.onPress}
-      style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
+      style={{ ...ROW_HIGHLIGHT, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
     >
       <Icon name={props.icon} size={18} color={colors.foregroundMuted} />
       <Text style={{ flex: 1, fontSize: F.base, color: colors.foreground }}>{props.label}</Text>

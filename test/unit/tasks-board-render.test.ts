@@ -563,9 +563,12 @@ describe("a real ExitPlanMode request on the board", () => {
       const reject = mounted.answers.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Reject");
       await act(async () => { reject.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
       expect(respond).toHaveBeenCalledExactlyOnceWith({ requestId: mounted.plan.permission!.requestId, response: { behavior: "deny", selectedActionId: "reject", message: "Denied by user" } });
-      // A phone says it in the board's own notice, not the host toast over its header.
+      // Touch boards (phone and tablet) show messages in the board's bottom notice, not the host toast over the header.
       if (surface.startsWith("phone")) expect(textOf(hostsById("phone-board-notice")[0]!)).toBe(BOARD_STRINGS.en.answerFailed("daemon offline"));
-      else expect(host.toast).toHaveBeenLastCalledWith(BOARD_STRINGS.en.answerFailed("daemon offline"));
+      else if (surface.startsWith("tablet")) {
+        expect(host.toast).not.toHaveBeenCalled();
+        expect(textOf(hostsById("tablet-board-notice")[0]!)).toBe(BOARD_STRINGS.en.answerFailed("daemon offline"));
+      } else expect(host.toast).toHaveBeenLastCalledWith(BOARD_STRINGS.en.answerFailed("daemon offline"));
     } finally {
       mounted.restore();
     }
@@ -694,7 +697,7 @@ describe("search coverage render isolation", () => {
   it.each([false, true])("updates counts without redrawing lane rows (phone=%s)", async (phone) => {
     const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
     const saved = { lanes: handle.lanes, byId: handle.byId };
-    const task = { ...handle.lanes.needs_input!.cards[0]!, id: `coverage-render-${phone}`, title: "coverage probe", closed: false };
+    const task = { ...handle.lanes.needs_input!.cards[0]!, id: `coverage-render-${phone}`, title: "coverage probe", closed: false, autoReadTimeline: true };
     handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input!, cards: [task] } };
     handle.byId = new Map(handle.byId).set(task.id, task);
     let finish!: () => void;
@@ -819,7 +822,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
     const saved = { lanes: handle.lanes, byId: handle.byId };
-    const task = { ...handle.lanes.needs_input!.cards[0]!, id: "coverage-in-field", title: "badge probe", closed: false };
+    const task = { ...handle.lanes.needs_input!.cards[0]!, id: "coverage-in-field", title: "badge probe", closed: false, autoReadTimeline: true };
     handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input!, cards: [task] } };
     handle.byId = new Map(handle.byId).set(task.id, task);
     let finish!: () => void;

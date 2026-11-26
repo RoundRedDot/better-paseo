@@ -1184,9 +1184,16 @@ A card that waits on a request names the request, then gives its answers.
 - The filter sheet opens in the host `Modal` on phones and narrow web boards. Tablets use a toolbar
   popover with width `menuWidth(320, scale, board.width - 24)` and height `max(0, board.height - 18)`,
   leaving room around the popover while using the available board height. Phone sections and the
-  footer use the shared 8 pt body inset. The tablet popover and narrow desktop panel use 16 pt.
-  Sections have muted `sm` titles. Chips are 32 high (radius 4, accent border and `accentSoft` when on), toggle
-  rows 48, sort rows 44, and the footer pins Reset and an accent Show pill, both 44.
+  footer start on the sheet's 16 pt content line (`SHEET_EDGE`), as do the tablet popover and
+  narrow desktop panel. Sections have muted `sm` titles. Chips are 32 high (radius 4,
+  accent border and `accentSoft` when on), toggle rows 48, sort rows 44, and the footer pins Reset
+  (a `surface2` pill) and an accent Show pill, both 44.
+- Section titles, switch rows and sort rows light up on hover and press as a rounded rectangle:
+  the fill bleeds 8 pt past the content edge on each side, padded 8 back, radius 6
+  (`radiusV2.block`). A fold's clip widens by the same 8 so the rows inside keep their corners.
+- On iOS and Android a section folds through a Fabric layout transaction configured in the press,
+  before the state update (180 ms open, 140 ms close, ease-out), with the content's fade on the
+  native driver; JS writes no height per frame. Web keeps the measured height animation.
 - While the desktop/tablet filter panel is open, its controls update immediately and lane
   rendering waits 180 ms (`SWITCH_MS + 40`) so the switch's 140 ms slide can finish. Closing the
   panel releases the latest lane state immediately; preferences still save on the control change.

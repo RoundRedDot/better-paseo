@@ -1,4 +1,5 @@
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
+import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
 import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import type {
@@ -214,6 +215,28 @@ function isBackgroundWorkspacesGate(caught: unknown): boolean {
   return (caught instanceof Error ? caught.message : String(caught)) === BACKGROUND_WORKSPACES_GATE;
 }
 
+/**
+ * Transient transport disconnect while the daemon client reconnects: the
+ * host already shows connection state, and the board's subscriptions and
+ * retries recover automatically once the socket is back.
+ */
+function isTransientConnectionLoss(caught: unknown): boolean {
+  if (caught && typeof caught === "object") {
+    const record = caught as { code?: unknown; name?: unknown };
+    if (record.code === "DAEMON_CONNECTION_LOST" || record.name === "DaemonConnectionError") {
+      return record.code !== "DAEMON_REQUEST_TIMEOUT";
+    }
+  }
+  const message = caught instanceof Error ? caught.message : String(caught);
+  return (
+    /^Transport closed(?:\s*\(code \d+\))?$/.test(message) ||
+    /^Transport not connected(?:\s*\([^)]+\))?$/.test(message) ||
+    message === "Connection lost" ||
+    message === "Connection lost before message could be sent" ||
+    message === "Daemon client closed" ||
+    message === "Subscription released"
+  );
+}
 function withoutBackground<T extends { includeBackground?: boolean }>(filter: T): Omit<T, "includeBackground"> {
   const { includeBackground: _includeBackground, ...rest } = filter;
   return rest;
@@ -485,6 +508,19 @@ interface TurnSpan {
   endedAt: number;
 }
 
+interface TurnTokenLookup {
+  updatedAt: string;
+  turn?: LastTurn;
+  failed?: boolean;
+}
+
+interface ColdClaudeTurn {
+  endedAt: number;
+  attempted: boolean;
+  zeroResponses: number;
+  retryAfter?: number;
+}
+
 interface TurnError {
   endedAt: number;
   message: string;
@@ -748,6 +784,7 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         children: [],
         openTab: false,
         stoppable: false,
+        autoReadTimeline: parent.autoReadTimeline,
         subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null },
       };
     });
@@ -794,6 +831,29 @@ export function withLastTurn(timing: TaskTiming, turn: TurnSpan | undefined, wor
   const startedAt = turn.startedAt ?? (prompted <= turn.endedAt ? prompted : null);
   if (startedAt === null || startedAt > turn.endedAt) return timing;
   return { ...timing, lastTurnMs: turn.endedAt - startedAt, lastTurnEndedAt: new Date(turn.endedAt).toISOString() };
+}
+
+function hasTokenCounts(usage: TaskUsage | PaseoAgent["lastUsage"] | null): boolean {
+  return usage?.inputTokens != null || usage?.cachedInputTokens != null || usage?.outputTokens != null;
+}
+
+/** Restore the last finished turn's tokens when the daemon has no live counts. */
+function withRecordedTokens(
+  card: TaskCard,
+  recorded: LastTurn | undefined,
+  turn: TurnSpan | undefined,
+): TaskUsage | null {
+  const usage = card.usage;
+  if (!recorded?.tokens || card.timing.turnStartedAt || card.status === "running" || card.status === "needs_input") return usage;
+  if (hasTokenCounts(usage) || recorded.endedAt < Date.parse(card.timing.lastUserMessageAt ?? "")) return usage;
+  if (turn?.startedAt != null && (recorded.startedAt ?? recorded.endedAt) < turn.startedAt) return usage;
+  if (turn?.startedAt === null && recorded.endedAt < turn.endedAt) return usage;
+  return {
+    inputTokens: recorded.tokens.inputTokens ?? null,
+    cachedInputTokens: recorded.tokens.cachedInputTokens ?? null,
+    outputTokens: recorded.tokens.outputTokens ?? null,
+    totalCostUsd: usage?.totalCostUsd ?? null,
+  };
 }
 
 /**
@@ -1017,6 +1077,7 @@ function buildBaseCard(
     // working, so it gets no Stop to flash in Mark read's place.
     stoppable: agent.status === "running" || (agent.status === "initializing" && classification.lane === "running") || pendingPermissions.length > 0,
     closed: agent.status === "closed",
+    autoReadTimeline: canAutoReadTimeline(agent),
   };
 }
 
@@ -1152,6 +1213,9 @@ function createStore(api: PaseoApi): TaskStore {
   /** Icons asked of the server's loader in this task, sent together as one `tasks.project-icons` call. */
   let iconBatch: Map<string, Array<(icon: ProjectIconData | null) => void>> | null = null;
   const lastTurns = new Map<string, TurnSpan>();
+  const turnTokenLookups = new Map<string, TurnTokenLookup>();
+  /** A cold zero-token ledger entry can get one error backfill when its session loads. */
+  const coldClaudeTurns = new Map<string, ColdClaudeTurn>();
   /** The plugin server's error for each agent's latest recorded turn, when it had one. */
   const turnErrors = new Map<string, TurnError>();
   /** The cost each agent's latest costed turn ended on, as the plugin server recorded it. */
@@ -1638,10 +1702,13 @@ function createStore(api: PaseoApi): TaskStore {
         : resolvedParents.get(parentAgentId)?.archived ? "agent" : null;
     const childIds = childrenByParent.get(id);
     const readAt = readMarks.get(id);
+    const turn = lastTurns.get(id);
+    const lookup = turnTokenLookups.get(id);
+    const usage = withRecordedTokens(base, lookup?.updatedAt === base.timing.updatedAt ? lookup.turn : undefined, turn);
     const next: TaskCard = withArchived(withActiveSubtasks(withUnreadMark(withReadMark(withSubagents({
       ...withTurnError(base, turnErrors.get(id)),
-      usage: withRecordedCost(base.usage, turnCosts.get(id)),
-      timing: withLastTurn({ ...base.timing, archivedAt }, lastTurns.get(id), base.lane === "running" || base.lane === "needs_input"),
+      usage: withRecordedCost(usage, turnCosts.get(id)),
+      timing: withLastTurn({ ...base.timing, archivedAt }, turn, base.lane === "running" || base.lane === "needs_input"),
       parent: parentAgentId
         ? {
             id: parentAgentId,
@@ -1833,6 +1900,7 @@ function createStore(api: PaseoApi): TaskStore {
     const existed = entries.has(id);
     if (!existed) return;
     entries.delete(id);
+    turnTokenLookups.delete(id);
     const oldParent = replaceParentLink(id, null);
     replaceOriginLink(id, null);
     const affected = new Set<string>([id]);
@@ -2360,8 +2428,8 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function subscriptionError(caught: unknown) {
-    // The gate is handled where the list is opened. Reporting it here toasts on every retry.
-    if (isBackgroundWorkspacesGate(caught)) return;
+    // The gate and transient socket disconnects are recovered automatically; reporting them toasts on every reconnect.
+    if (isBackgroundWorkspacesGate(caught) || isTransientConnectionLoss(caught)) return;
     error = caught instanceof Error ? caught.message : String(caught);
     notify();
   }
@@ -2475,6 +2543,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** A list whose later pages could not be read: the board says so until a later snapshot of it reads them all. */
   function pageError(key: string, caught: unknown) {
+    if (isTransientConnectionLoss(caught)) return;
     if (key !== historyScanKey && isBackgroundWorkspacesGate(caught)) return;
     const message = caught instanceof Error ? caught.message : String(caught);
     pageErrors.set(key, message);
@@ -2580,6 +2649,10 @@ function createStore(api: PaseoApi): TaskStore {
       // does not land over a newer one still reading its pages. A newer one
       // whose subscription was let go (a refresh that timed out) no longer counts.
       const landable = () => live() && newestServingArrival(key) === arrived;
+      const waitForLanding = (waiters: Set<() => void>) => new Promise<void>((resolve) => {
+        const done = () => { waiters.delete(done); resolve(); };
+        waiters.add(done);
+      });
       const gate: LandingGate = {
         landable,
         // Wait until it may land, or can no longer: woken by any landing of
@@ -2590,10 +2663,7 @@ function createStore(api: PaseoApi): TaskStore {
             if (!live()) return false;
             const waiters = landingWaiters.get(key) ?? new Set<() => void>();
             landingWaiters.set(key, waiters);
-            await new Promise<void>((resolve) => {
-              const done = () => { waiters.delete(done); resolve(); };
-              waiters.add(done);
-            });
+            await waitForLanding(waiters);
           }
         },
       };
@@ -2719,10 +2789,27 @@ function createStore(api: PaseoApi): TaskStore {
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
-    if (known && (working || !(known.endedAt < Date.parse(prompt)))) return;
+    // A changed settled snapshot can follow an autonomous turn the board missed.
+    // Request its ledger entry even if the prompt and the last observed turn stayed the same.
+    // Antigravity ACP maps all three token fields on the completion event.
+    // Other adapters can leave earlier fields in the daemon's merged lastUsage.
+    const needsTokens = agent.provider === "antigravity" && isDone(agent) && !hasTokenCounts(agent.lastUsage);
+    const lookup = turnTokenLookups.get(agent.id);
+    const newLookup = needsTokens && lookup?.updatedAt !== agent.updatedAt;
+    const retryLookup = needsTokens && lookup?.failed === true;
+    if (newLookup) turnTokenLookups.set(agent.id, { updatedAt: agent.updatedAt });
+    if (!needsTokens) turnTokenLookups.delete(agent.id);
+    else if (retryLookup) lookup.failed = false;
+    const needsLookup = newLookup || retryLookup;
+    const coldTurn = coldClaudeTurns.get(agent.id);
+    const canBackfill = coldTurn !== undefined && !coldTurn.attempted && known?.endedAt === coldTurn.endedAt &&
+      turnErrors.get(agent.id)?.endedAt !== coldTurn.endedAt &&
+      coldTurn.retryAfter !== (recordStamps.get(agent.id) ?? 0) &&
+      !(Date.parse(prompt) > coldTurn.endedAt) && canAutoReadTimeline(agent);
+    if (!needsLookup && !canBackfill && known && (working || !(known.endedAt < Date.parse(prompt)))) return;
     // Asked while the agent worked, the answer was the turn before: ask again once it is done.
-    const ask = working ? `${prompt} running` : prompt;
-    if (lastTurnAsked.get(agent.id) === ask) return;
+    const ask = `${prompt}${working ? " running" : ""}${canBackfill ? ` backfill ${coldTurn.endedAt}` : ""}`;
+    if (!needsLookup && !canBackfill && lastTurnAsked.get(agent.id) === ask) return;
     lastTurnAsked.set(agent.id, ask);
     if (lastTurnQueue.size === 0) {
       const run = generation;
@@ -2751,26 +2838,67 @@ function createStore(api: PaseoApi): TaskStore {
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
-    for (let start = 0; start < ids.length; start += LAST_TURN_BATCH) {
-      void loader(ids.slice(start, start + LAST_TURN_BATCH)).then((turns) => {
+    const loadBatch = (batch: string[]) => {
+      const lookups = new Map(batch.map((id) => [id, turnTokenLookups.get(id)]));
+      const backfills = new Map<string, ColdClaudeTurn>();
+      const coldClaude = new Set(batch.filter((id) => {
+        const agent = entries.get(id)?.agent;
+        if (agent?.provider !== "claude") return false;
+        if (!canAutoReadTimeline(agent)) return true;
+        const coldTurn = coldClaudeTurns.get(id);
+        if (coldTurn && !coldTurn.attempted) {
+          coldTurn.attempted = true;
+          backfills.set(id, coldTurn);
+        }
+        return false;
+      }));
+      const retryBackfill = (id: string, backfill: ColdClaudeTurn, receivedZero = false) => {
+        if (coldClaudeTurns.get(id) !== backfill) return;
+        // One retry covers the cold race without polling legitimate zero-token turns.
+        if (receivedZero && ++backfill.zeroResponses > 1) return;
+        backfill.attempted = false;
+        // Require another accepted snapshot, including when the daemon read the agent as cold.
+        backfill.retryAfter = recordStamps.get(id) ?? 0;
+      };
+      void loader(batch).then((turns) => {
         if (run !== generation) return;
         batchUpdates(() => {
           let changed = false;
           for (const turn of turns) {
+            const agent = entries.get(turn.agentId)?.agent;
+            const known = lastTurns.get(turn.agentId);
+            const newer = !known || known.endedAt < turn.endedAt;
+            const lookup = lookups.get(turn.agentId);
+            let tokensChanged = false;
+            if (lookup && turnTokenLookups.get(turn.agentId) === lookup &&
+                (!lookup.turn || lookup.turn.endedAt < turn.endedAt)) {
+              tokensChanged = turn.tokens !== undefined || lookup.turn?.tokens !== undefined;
+              lookup.turn = turn;
+              lookup.failed = false;
+            }
             const knownError = turnErrors.get(turn.agentId);
+            const zero = !turn.error && turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0;
+            const coldZero = coldClaude.has(turn.agentId) && zero;
+            const backfill = backfills.get(turn.agentId);
+            const unconfirmed = zero && backfill?.endedAt === turn.endedAt;
+            if (unconfirmed) retryBackfill(turn.agentId, backfill, true);
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
-              : knownError !== undefined && knownError.endedAt <= turn.endedAt;
+              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && !unconfirmed && knownError.endedAt === turn.endedAt);
             if (errorChanged) {
               if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error });
               else turnErrors.delete(turn.agentId);
             }
             const costChanged = turn.totalCostUsd !== undefined && turnCosts.get(turn.agentId) !== turn.totalCostUsd;
             if (costChanged) turnCosts.set(turn.agentId, turn.totalCostUsd!);
-            const known = lastTurns.get(turn.agentId);
-            const newer = !known || known.endedAt < turn.endedAt;
             if (newer) lastTurns.set(turn.agentId, { startedAt: turn.startedAt ?? null, endedAt: turn.endedAt });
-            if (!newer && !errorChanged && !costChanged) continue;
+            if (agent && coldZero && (newer || known.endedAt === turn.endedAt) && knownError?.endedAt !== turn.endedAt &&
+                coldClaudeTurns.get(turn.agentId)?.endedAt !== turn.endedAt) {
+              coldClaudeTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false, zeroResponses: 0 });
+              // The positive snapshot may have arrived while the cold lookup was pending.
+              if (canAutoReadTimeline(agent)) requestLastTurnFor(agent);
+            }
+            if (!newer && !errorChanged && !costChanged && !tokensChanged) continue;
             if (refreshFinalCard(turn.agentId)) changed = true;
             const parent = parentByChild.get(turn.agentId);
             if (parent && refreshFinalCard(parent)) changed = true;
@@ -2779,8 +2907,16 @@ function createStore(api: PaseoApi): TaskStore {
           if (changed) notify();
         });
       }).catch(() => {
+        if (run !== generation) return;
+        for (const [id, backfill] of backfills) retryBackfill(id, backfill);
+        for (const [id, lookup] of lookups) {
+          if (lookup && turnTokenLookups.get(id) === lookup) lookup.failed = true;
+        }
         // An older server without `turns.last`, or a failed read: the cards say "—".
       });
+    };
+    for (let start = 0; start < ids.length; start += LAST_TURN_BATCH) {
+      loadBatch(ids.slice(start, start + LAST_TURN_BATCH));
     }
   }
 
@@ -3744,11 +3880,15 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function waitForHistoryScan(token: RefreshToken): Promise<Landing> {
-    while (!token.cancelled && currentHistoryScan) {
-      const current = currentHistoryScan;
+    const watchScanChange = () => {
       let wake!: () => void;
       const changed = new Promise<null>((resolve) => { wake = () => resolve(null); });
       historyScanWaiters.add(wake);
+      return { changed, wake };
+    };
+    while (!token.cancelled && currentHistoryScan) {
+      const current = currentHistoryScan;
+      const { changed, wake } = watchScanChange();
       const result = await Promise.race([current, changed]);
       historyScanWaiters.delete(wake);
       if (current !== currentHistoryScan || result === null) continue;
@@ -3876,6 +4016,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function stopBoard() {
     boardRun += 1;
+    turnTokenLookups.clear();
     stopSubscription("labels");
     for (const unsubscribe of projectUnsubscribes.splice(0)) unsubscribe();
     for (const unsubscribe of providerUnsubscribes.splice(0)) unsubscribe();
@@ -3936,6 +4077,8 @@ function createStore(api: PaseoApi): TaskStore {
     projectIcons.clear();
     iconRequests.clear();
     lastTurns.clear();
+    turnTokenLookups.clear();
+    coldClaudeTurns.clear();
     turnErrors.clear();
     turnCosts.clear();
     lastTurnAsked.clear();
@@ -4054,7 +4197,7 @@ function createStore(api: PaseoApi): TaskStore {
       }
     }
     const lanes = {} as Record<LaneId, LaneModel>;
-    for (const lane of LANE_ORDER) {
+    LANE_ORDER.forEach((lane) => {
       const laneCards = filteredCards.filter((card) => card.lane === lane);
       laneCards.sort(laneCompare(lane));
       const tailOld = cutoff !== null && doneTailAt !== null && Number.isFinite(Date.parse(doneTailAt)) && now - Date.parse(doneTailAt) > cutoff;
@@ -4068,7 +4211,7 @@ function createStore(api: PaseoApi): TaskStore {
         initialLoading,
         loading: initialLoading || (paged && loadingDone),
       };
-    }
+    });
     // Every enabled provider, then any other a card was run with (one disabled since).
     const providersById = new Map<string, string>(enabledProviders);
     // Every label Paseo defines or a live workspace carries, then any other on a card.
@@ -4257,8 +4400,8 @@ function createStore(api: PaseoApi): TaskStore {
     }).catch((caught: unknown) => {
       // A page of the old first page's chain failing says nothing about the list now.
       if (!isCurrent(run) || doneSnapshots !== snapshotAsked) return;
-      // The client's hello flag went away for a moment: the page is asked again on the next scroll, no notice.
-      if (isBackgroundWorkspacesGate(caught)) return;
+      // The client's hello flag or socket went away for a moment: the page is asked again on the next scroll, no notice.
+      if (isBackgroundWorkspacesGate(caught) || isTransientConnectionLoss(caught)) return;
       if (!current) { subscriptionError(caught); return; }
       if (!current()) return;
       historyError = caught instanceof Error ? caught.message : String(caught);
@@ -4790,6 +4933,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   };
   const byId = new Map<string, TaskCard>();
   if (filters.hideSubtasks) for (const id of LANE_ORDER) for (const card of lanes[id].cards) byId.set(card.id, card);
+  const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
   // Whether the card has a place of its own, before history folds into it.
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
@@ -4798,7 +4942,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
     const parent = byId.get(card.parent.id);
-    if (!parent || !matches(parent) || !parent.children.some((child) => child.id === card.id)) return true;
+    if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
     return card.status === "running" ? false : parent.lane !== card.lane;
   };
   // Historical links are used only for display when both cards are archived,
@@ -4826,7 +4970,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (matches(card) && !hosts.has(card.id) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
       foldedHistory.add(card.id);
       hosts.add(parentId);
-      if (!parent.children.some((child) => child.id === card.id)) {
+      if (!hasChild(parent, card.id)) {
         const rows = historicalRows.get(parentId) ?? [];
         rows.push({ id: card.id, title: card.title, status: card.status, provider: card.provider, modelLabel: card.modelLabel, thinkingLabel: card.thinkingLabel, modeLabel: card.modeLabel, context: card.context, lane: card.lane, timing: card.timing });
         historicalRows.set(parentId, rows);

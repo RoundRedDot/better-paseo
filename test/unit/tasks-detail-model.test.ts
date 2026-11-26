@@ -292,15 +292,20 @@ describe("details card model", () => {
     ]);
   });
 
-  it("keeps a missing usage value as a slot, with the noun in the caption", () => {
+  it("omits missing cost and keeps captions for missing turn and tokens", () => {
     const done = sample("sample-done");
     const bare = { ...done, usage: null, timing: { ...done.timing, lastTurnMs: null, lastTurnEndedAt: null } };
     expect(summaryTiles(bare, NOW, "en").map((tile) => [tile.value, tile.short, tile.wide, tile.tip])).toEqual([
       [null, "Last turn not reported", "Last turn · Not reported", "Last turn not reported"],
-      [null, "Cost not reported", "Cost · Not reported", "Cost not reported"],
       [null, "Token not reported", "Token · Not reported", "Token not reported"],
     ]);
-    expect(summaryTiles(bare, NOW, "zh").map((tile) => tile.short)).toEqual(["上一轮未上报", "费用未上报", "Token 未上报"]);
+    expect(summaryTiles(bare, NOW, "zh").map((tile) => tile.short)).toEqual(["上一轮未上报", "Token 未上报"]);
+  });
+
+  it("keeps explicitly reported zero cost", () => {
+    const card = sample("sample-done");
+    const free = { ...card, usage: { ...card.usage!, totalCostUsd: 0 } };
+    expect(summaryTiles(free, NOW, "en").find((tile) => tile.key === "cost")?.value).toBe("$0.00");
   });
 
   it("says a turn whose end was not recorded was not reported, keeping its length", () => {

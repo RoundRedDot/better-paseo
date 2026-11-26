@@ -406,7 +406,7 @@ export function registerTasksServer(
     }
   });
   const availability = createTaskAvailability(titleSettings, host.available, async () => (await resolveCli()) !== null, host.connect);
-  server.handle(tasksAvailabilityRpc, (input, { paseo }) => availability(paseo, input.agentIds));
+  server.handle(tasksAvailabilityRpc, (input, { paseo }) => availability(paseo, input.agentIds, input.roundId));
   server.handle(conversationSearchRpc, (input, { paseo }) => searchConversationPage(paseo, host, input));
   // A new turn means a new prompt: the agent is no longer "stopped manually", nor read.
   onHookEvent(server, "agent.turn.before", async ({ agent }, context) => {

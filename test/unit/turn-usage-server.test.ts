@@ -28,7 +28,7 @@ function register(lastUsage: () => unknown) {
   } as unknown as PluginServerContext;
   let clock = 1000;
   registerTurnUsageServer(server, ledger, () => clock);
-  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", lastUsage: lastUsage() } }));
+  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: true }, lastUsage: lastUsage() } }));
   const refetch = vi.fn(async (): Promise<{ entries: Array<{ turnId: string; item: unknown }>; error: null }> => ({ entries: [], error: null }));
   const paseo = { agents: { ref: () => ({ refresh, timeline: { refetch } }) } };
   return {
@@ -63,7 +63,7 @@ describe("turn usage ledger", () => {
     expect((await server.read({ agentId: "agent-a", since: 1500 })).turns).toHaveLength(1);
   });
 
-  it("skips failed, canceled and unnamed turns, a stale repeat, and missing usage", async () => {
+  it("retains ends and skips figures for failed, canceled, unnamed, stale and unreported turns", async () => {
     let usage: unknown = { outputTokens: 2 };
     const server = register(() => usage);
     await server.end("t1", "failed");
@@ -74,7 +74,11 @@ describe("turn usage ledger", () => {
     usage = undefined;
     await server.end("t5");
     expect((await server.read({ agentId: "agent-a" })).turns).toEqual([
+      { turnId: "t1", endedAt: 1000 },
+      { turnId: "t2", endedAt: 1000 },
       { turnId: "t3", endedAt: 1000, usage: { outputTokens: 2 } },
+      { turnId: "t4", endedAt: 1000 },
+      { turnId: "t5", endedAt: 1000 },
     ]);
   });
 
@@ -85,6 +89,15 @@ describe("turn usage ledger", () => {
     expect((await server.read({ agentId: "../agent-a" })).turns).toEqual([]);
     await writeFile(join(dir, "agent-b.json"), "{not json");
     expect((await server.read({ agentId: "agent-b" })).turns).toEqual([]);
+  });
+
+  it("preserves unreadable history when recording an end with no start or usage", async () => {
+    const path = join(dir, "agent-a.json");
+    const original = '[{"turnId":"old","endedAt":500,"usage":{"outputTokens":12}},{"turnId":"invalid"}]';
+    await writeFile(path, original);
+    const server = register(() => undefined);
+    await server.end("next", "canceled", 1000, "agent-a", { provider: "antigravity" });
+    expect(await readFile(path, "utf8")).toBe(original);
   });
 
   it("keeps the newest turns and writes concurrent turns in order", async () => {
@@ -144,6 +157,60 @@ describe("turn timing ledger", () => {
     ]);
   });
 
+  it("reads the latest turn's recorded tokens after restart, including zero cached tokens", async () => {
+    const tokens = { inputTokens: 12, cachedInputTokens: 0, outputTokens: 3 };
+    const server = register(() => ({ ...tokens, contextWindowUsedTokens: 20 }));
+    server.start("agy-turn", 1000);
+    await server.end("agy-turn", "completed", 2000, "agent-a", { provider: "antigravity" });
+
+    const restarted = register(() => undefined);
+    expect((await restarted.last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 1000, endedAt: 2000, tokens },
+    ]);
+    expect(restarted.refresh).not.toHaveBeenCalled();
+
+    restarted.start("next-turn", 3000);
+    await restarted.end("next-turn", "completed", 4000);
+    expect((await restarted.last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 3000, endedAt: 4000 },
+    ]);
+  });
+
+  it("answers the latest end even when an older completed turn was written late", async () => {
+    const server = register(() => undefined);
+    let release!: (snapshot: unknown) => void;
+    server.refresh.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    server.start("slow-turn", 1000);
+    const slow = server.end("slow-turn", "completed", 2000, "agent-a", { provider: "antigravity" });
+    server.start("next-turn", 3000);
+    await server.end("next-turn", "canceled", 4000);
+    release({ agent: { lastUsage: { outputTokens: 20 } } });
+    await slow;
+
+    expect((await register(() => undefined).last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 3000, endedAt: 4000 },
+    ]);
+  });
+
+  it("keeps an end without a start or usage so the previous turn does not resurface", async () => {
+    const server = register(() => ({ outputTokens: 12 }));
+    server.start("reported-turn", 1000);
+    await server.end("reported-turn", "completed", 2000, "agent-a", { provider: "antigravity" });
+    await server.end("unobserved-turn", "canceled", 3000, "agent-a", { provider: "antigravity" });
+    expect((await register(() => undefined).last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", endedAt: 3000 },
+    ]);
+  });
+
+  it("takes the most recent recorded cost even when an older cost arrives late", async () => {
+    const ledger = createTurnUsageLedger(dir);
+    await ledger.record("agent-a", { turnId: "newer", endedAt: 3000, usage: { totalCostUsd: 2 } });
+    await ledger.record("agent-a", { turnId: "older", endedAt: 2000, usage: { totalCostUsd: 1 } });
+    expect((await register(() => undefined).last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", endedAt: 3000, totalCostUsd: 2 },
+    ]);
+  });
+
   it("answers the cost the latest costed turn ended on", async () => {
     let usage: unknown = { outputTokens: 5, totalCostUsd: 0.25 };
     const server = register(() => usage);
@@ -155,7 +222,7 @@ describe("turn timing ledger", () => {
     expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", startedAt: 2000, endedAt: 3000, totalCostUsd: 0.25 }]);
     usage = { outputTokens: 9, totalCostUsd: 0.4 };
     await server.end("turn-3", "completed", 4000);
-    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 4000, totalCostUsd: 0.4 }]);
+    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 4000, totalCostUsd: 0.4, tokens: { outputTokens: 9 } }]);
   });
 });
 
@@ -237,5 +304,21 @@ describe("turn errors", () => {
     release();
     await ending;
     expect((await asked).turns).toEqual([{ agentId: "agent-a", endedAt: 1000, error: limit }]);
+  });
+
+  it("returns recorded times, tokens, cost and errors without reading a cold Claude tail", async () => {
+    const server = register(() => ({ inputTokens: 0, outputTokens: 0, totalCostUsd: 0.02 }));
+    server.start("turn-1", 900);
+    await server.end("turn-1", "completed", 1000);
+    await server.end("turn-2", "failed", 1100, "agent-b", { error: "recorded failure" });
+    server.refetch.mockClear().mockResolvedValue({ entries: [{ turnId: "turn-1", item: reply(limit) }], error: null });
+    server.refresh.mockResolvedValueOnce({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: false } } });
+    expect((await server.last(["agent-a", "agent-b"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 900, endedAt: 1000, tokens: { inputTokens: 0, outputTokens: 0 }, totalCostUsd: 0.02 },
+      { agentId: "agent-b", endedAt: 1100, error: "recorded failure" },
+    ]);
+    expect(server.refetch).not.toHaveBeenCalled();
+    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", startedAt: 900, endedAt: 1000, totalCostUsd: 0.02, error: limit }]);
+    expect(server.refetch).toHaveBeenCalledOnce();
   });
 });

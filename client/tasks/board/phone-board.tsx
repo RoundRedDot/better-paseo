@@ -20,7 +20,6 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskControlHeight } from "../typography";
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
-import { panelChrome } from "../cards/panel";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
 import { LANE_STATUS, isHistoryLane, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
@@ -30,7 +29,7 @@ import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
 import { BoardEmptyState } from "./empty-state";
-import { CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards, useUnseenLanes } from "./new-cards";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -584,37 +583,7 @@ export function PhoneBoard(props: {
           <LaneMotionLayer store={motion} renderCard={renderCopy} />
         </LaneMotionProvider>
       </View>
-      {board.notice ? (
-        // The board's messages sit at its bottom: the host's toast, at the
-        // top, covered the header's task count for seconds.
-        <View pointerEvents="box-none" style={{ position: "absolute", left: 12, right: 12, bottom: 16, alignItems: "center", zIndex: 30 }}>
-          <Pressable
-            key={board.notice.id}
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            onPress={board.dismissNotice}
-            testID="phone-board-notice"
-            style={{
-              ...panelChrome(theme),
-              elevation: 6,
-              maxWidth: 480,
-              minHeight: 44,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Icon
-              name={board.notice.tone === "error" ? "CircleAlert" : "Info"}
-              size={16}
-              color={board.notice.tone === "error" ? taskTokens(theme).danger : colors.foregroundMuted}
-            />
-            <Text style={{ flexShrink: 1, fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{board.notice.message}</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <BoardNoticeBanner notice={board.notice} theme={theme} onDismiss={board.dismissNotice} testID="phone-board-notice" />
       {/* The host draws a sheet in its own portal, outside the board's type scale: each sheet carries its own. */}
       <Modal title={strings.more} open={sheet?.kind === "filters"} onOpenChange={(open) => !open && setSheet(null)}>
         <Modal.Content contentContainerStyle={SHEET_FILTER_BODY} scrollable={false}>

@@ -279,6 +279,12 @@ export function createCodexSubagentFacts(options: CodexSubagentFactsOptions = {}
         }
         return;
       }
+      if (!settings.model && !settings.reasoningEffort && !final) {
+        // A newly stored thread can precede its persisted turn settings.
+        if (entry.finished) enqueue(entry);
+        else if (!retry(entry)) entry.busy = false;
+        return;
+      }
       entry.busy = false;
       entry.attempts = 0;
       if (final) entry.finalRead = true;

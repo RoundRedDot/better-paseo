@@ -477,13 +477,7 @@ export function TimelineChart(props: { timeline: Timeline; liveColor: string; to
 
 // ---- Review and done -------------------------------------------------------
 
-/**
- * One baseline row: each number with its caption beside it, in the sunk box.
- * The row is measured, not the card: from 480 the captions name the whole fact
- * and hairlines divide the clusters; from 300 they stay short and packed;
- * below that they wrap between clusters, never inside one, so a number or a
- * price does not ellipsize. Until a width arrives the short row is used.
- */
+/** Wide summaries divide the row equally among visible tiles. Compact tiles wrap as a group. */
 export function SummaryTiles(props: { tiles: SummaryReadout[]; tokens: TaskTokens; touch: boolean }) {
   const { tokens } = props;
   const colors = detailColors(tokens);
@@ -495,18 +489,18 @@ export function SummaryTiles(props: { tiles: SummaryReadout[]; tokens: TaskToken
       onLayout={onLayout}
       style={{
         flexDirection: "row",
-        alignItems: "baseline",
-        flexWrap: "wrap",
+        alignItems: wide ? "stretch" : "baseline",
+        flexWrap: wide ? "nowrap" : "wrap",
         // Wrapped rows space by row only; a wrapped cluster keeps its own line.
         rowGap: 4,
         columnGap: 0,
-        justifyContent: wide ? "space-between" : "flex-start",
+        justifyContent: "flex-start",
         borderWidth: 1,
         borderColor: tokens.border,
         borderRadius: 10,
         backgroundColor: colors.sunk,
         paddingVertical: 7,
-        paddingHorizontal: 12,
+        paddingHorizontal: wide ? 0 : 12,
       }}
     >
       {props.tiles.map((tile, index) => (
@@ -522,7 +516,9 @@ export function SummaryTiles(props: { tiles: SummaryReadout[]; tokens: TaskToken
             gap: 6,
             flexShrink: 0,
             maxWidth: "100%",
-            marginRight: wide || index === props.tiles.length - 1 ? 0 : 14,
+            ...(wide
+              ? { flexBasis: 0, flexGrow: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: "center" }
+              : { marginRight: index === props.tiles.length - 1 ? 0 : 14 }),
           }}
         >
           <Text
@@ -539,11 +535,10 @@ export function SummaryTiles(props: { tiles: SummaryReadout[]; tokens: TaskToken
           <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.sm, color: tokens.foregroundMuted, flexShrink: 1 }}>
             {monoFigures(wide ? tile.wide : tile.short)}
           </Text>
-          {/* The rule belongs to the cluster it follows, so space-between divides clusters, not rules. */}
           {wide && index < props.tiles.length - 1 ? (
             <View
               testID="detail-summary-rule"
-              style={{ width: 1, height: 12, marginLeft: 16, alignSelf: "center", backgroundColor: tokens.border }}
+              style={{ position: "absolute", right: 0, top: "50%", marginTop: -6, width: 1, height: 12, backgroundColor: tokens.border }}
             />
           ) : null}
         </View>
