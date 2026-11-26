@@ -174,7 +174,7 @@ import { useLineSelection } from "../../client/ui/line-selection";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { DiffPreview, ToolOutput } from "../../client/components/tool-output";
-import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
+import { sidebarShadow, sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -291,7 +291,8 @@ function fakeElement(testID?: string): unknown {
     },
     showPopover() {}, hidePopover() {}, getClientRects: () => (web.hidden ? [] : [1]), contains: () => false,
     querySelector: () => null, addEventListener() {}, removeEventListener() {},
-    measureInWindow: (done: (...box: number[]) => void) => done(0, 300, 390, 28),
+    measureInWindow: (done: (...box: number[]) => void) => testID === "details-pane-probe"
+      ? done(nativePane.current?.left ?? 0, 300, nativePane.current?.width ?? screen.width, 0) : done(0, 300, 390, 28),
     // A phone body's place: 300 tall from 400 down, as the gutter in it.
     measure: (done: (...box: number[]) => void) => done(0, 0, 390, 300, 0, 400),
     scrollTo: (to: { y: number; animated?: boolean }) => { (to.animated ? web.glides : web.scrolls).push(to.y); },
@@ -301,6 +302,7 @@ function fakeElement(testID?: string): unknown {
   };
 }
 
+const nativePane: { current: { left: number; width: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
 function render(element: React.ReactElement): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
@@ -665,13 +667,40 @@ describe("form", () => {
       expect(byTestId(renderer, "content-a")).not.toBeNull();
     },
   );
-  it("exposes the resize handle on an iPad side panel but not on an iPhone", () => {
-    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
     open("a");
-    expect(byTestId(renderer, "details-side-native-edge")).not.toBeNull();
+    const handle = byTestId(renderer, "details-side-native-edge")!.props;
+    expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
+    const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
+    expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
+    expect(panelStyle.boxShadow).toBeUndefined();
+    expect(panelStyle.borderLeftWidth ?? 0).toBe(0);
+    const rule = byTestId(renderer, "details-side-rule")!;
+    expect(rule.props.pointerEvents).toBe("none");
+    expect(flat(rule.props.style)).toMatchObject({ width: 1 });
+    expect(flat(byTestId(renderer, "details-side-rule-top")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 100%)` });
+    expect(flat(byTestId(renderer, "details-side-rule-bottom")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, ${tokens.v2.border} 0%, transparent 100%)` });
+    const shadow = byTestId(renderer, "details-side-shadow")!;
+    expect(shadow.props.pointerEvents).toBe("none");
+    expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 20, bottom: 20, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
+    const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
+    act(() => {
+      handle.onStartShouldSetPanResponderCapture(event(800, 400));
+      handle.onPanResponderGrant(event(800, 400));
+    });
+    act(() => handle.onPanResponderMove(event(700, 400)));
+    act(() => handle.onPanResponderRelease(event(700, 400)));
+    expect(flat(byTestId(renderer, "details-side")!.props.style).width).toBe(initial + 100);
+    expect(flat(byTestId(renderer, "details-side-shadow")!.props.style).right).toBe(initial + 99);
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;
@@ -679,7 +708,19 @@ describe("form", () => {
     const phone = render(slot());
     open("a");
     expect(byTestId(phone, "details-side")).not.toBeNull();
+    expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    expect(byTestId(phone, "details-side-shadow")).toBeNull();
+    expect(byTestId(phone, "details-side-rule")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
+  });
+  it("clips the side shadow in a short iPad window", () => {
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+    screen.width = 1194;
+    screen.height = 480;
+    const renderer = render(slot());
+    open("a");
+    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
+    expect(byTestId(renderer, "details-side-shadow")).not.toBeNull();
   });
   it.each([1280, 1400, 1560, 1799, 1800, 1920])("starts in empty space and widens on request at %i px", async (width) => {
     webDesktop();
@@ -732,6 +773,41 @@ describe("form", () => {
     }
   });
 
+  it.each(["ios", "android"])("keeps the phone drawer full width despite timeline insets on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 390;
+    screen.height = 844;
+    nativePane.current = { left: 20, width: 350 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 390 });
+      expect(flat(byTestId(renderer, "details-drawer-frame")!.props.style)).toMatchObject({ left: 0, width: 390 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
+  it("keeps the native panel inside the measured row without a host viewport", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    screen.width = 834;
+    screen.height = 900;
+    nativePane.current = { left: 260, width: 574 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 260, width: 574 });
+      // The probe already sits inside the timeline's padding: no second gutter.
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 0, width: 574 });
+      nativePane.current = { left: 0, width: 834 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 834 });
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 37, width: 760 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
   it.each(["ios", "android"])("keeps the panel inside the timeline as its sidebar and window change on %s", async (os) => {
     vi.useFakeTimers();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
@@ -765,7 +841,8 @@ describe("form", () => {
     pane.width = 934;
     await act(async () => renderer.update(element()));
     act(() => { vi.advanceTimersByTime(200); });
-    expect(stage()).toMatchObject({ left: 260, width: 934 });
+    // The side panel slides in from the pane's right edge, never over a pane beside it.
+    expect(stage()).toMatchObject({ left: 260, width: 934, overflow: "hidden" });
     const panel = flat(byTestId(renderer, "details-side")!.props.style);
     expect(Number(panel.width)).toBeLessThanOrEqual(934);
   });

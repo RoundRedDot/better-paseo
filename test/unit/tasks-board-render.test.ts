@@ -211,6 +211,7 @@ const theme = {
     statusDanger: "#d92d20",
   },
 } as never;
+const sidebarThemeColors = (theme as { colors: { accent: string; border: string } }).colors;
 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const openAgent = vi.fn();
@@ -3783,12 +3784,20 @@ describe("Tasks board, desktop", () => {
       });
       const max = Math.min(800, viewport - 12 - 612);
       expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
-      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style).opacity).toBe(0.5);
+      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
+      expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).boxShadow).toBeUndefined();
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-shadow")[0]!.props.style)).toMatchObject({ left: -31, width: 32, overflow: "hidden" });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style)).toMatchObject({ height: 44,
+        experimental_backgroundImage: expect.stringContaining("transparent 0%") });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-bottom")[0]!.props.style)).toMatchObject({ height: 44,
+        experimental_backgroundImage: expect.stringContaining("transparent 100%") });
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).paddingLeft).toBeGreaterThan(StyleSheet.flatten(handle().props.style).width);
       const panelStyle = StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style);
       expect(panelStyle.right + panelStyle.paddingRight).toBe(panelStyle.paddingLeft);
-      expect(handle().props.accessibilityValue).toEqual({ min: 260, max, now: 380 });
+      expect(handle().props.accessibilityValue).toEqual({ min: 240, max, now: 380 });
       start();
+      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ opacity: 1, backgroundColor: sidebarThemeColors.accent });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.accent);
       if (os === "ios") {
         expect(handleSetJSResponder).toHaveBeenCalledWith(expect.any(Number), true);
         expect(flushOperations).toHaveBeenCalledTimes(1);
@@ -3797,10 +3806,11 @@ describe("Tasks board, desktop", () => {
       act(() => handle().props.onPanResponderMove(event(0)));
       expect(width()).toBe(max);
       act(() => handle().props.onPanResponderMove(event(1000)));
-      expect(width()).toBe(260);
+      expect(width()).toBe(240);
       expect(readSidebarPreference().width).toBe(380);
       act(() => handle().props.onPanResponderTerminate());
       expect(width()).toBe(380);
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.border);
       start();
       act(() => handle().props.onPanResponderMove(event(660)));
       expect(width()).toBe(420);
@@ -3812,6 +3822,14 @@ describe("Tasks board, desktop", () => {
       act(() => { renderer!.unmount(); renderer = TestRenderer.create(screen(false)); });
       layOut(viewport);
       expect(width()).toBe(450);
+      start();
+      act(() => handle().props.onPanResponderRelease(event(1000)));
+      expect(width()).toBe(240);
+      act(() => { renderer!.unmount(); renderer = TestRenderer.create(screen(false)); });
+      layOut(viewport);
+      expect(width()).toBe(240);
+      act(() => handle().props.onAccessibilityAction({ nativeEvent: { actionName: "decrement" } }));
+      expect(width()).toBe(240);
     } finally {
       module.mockRestore();
     }
@@ -3833,6 +3851,11 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(hostsById("floating-sidebar-resize")[0]!.props.style).width).toBe(12);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14 * 0.9));
     expect(hostsById("floating-sidebar-grabber")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).boxShadow).toBeUndefined();
+    expect(hostsById("tasks-sidebar-shadow")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-bottom")[0]!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: expect.stringContaining("transparent 100%") });
     layOut(1600);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14));
@@ -3867,6 +3890,8 @@ describe("Tasks board, desktop", () => {
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
         handle().props.onPanResponderGrant();
       });
+      expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ opacity: 1, backgroundColor: sidebarThemeColors.accent });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.accent);
       expect(handleSetJSResponder).toHaveBeenCalledWith(expect.any(Number), true);
       expect(flushOperations).toHaveBeenCalledTimes(1);
       expect(width()).toBe(340);
@@ -3878,7 +3903,7 @@ describe("Tasks board, desktop", () => {
         expect(width()).toBe(340 - (x - 560));
         expect(hostsById("tasks-board-area")[0]!.props).toBe(board);
       }
-      for (const [x, expected] of [[600, 300], [660, 240], [700, 210], [740, 210], [680, 220]] as const) {
+      for (const [x, expected] of [[600, 300], [660, 240], [700, 240], [740, 240], [680, 240]] as const) {
         act(() => handle().props.onPanResponderMove(event(x)));
         expect(width()).toBe(expected);
         expect(panel()).toBe(mountedPanel);
@@ -3889,8 +3914,9 @@ describe("Tasks board, desktop", () => {
         if (finish === "release") handle().props.onPanResponderRelease(event(680));
         else handle().props.onPanResponderTerminate();
       });
-      const saved = finish === "release" ? 220 : 340;
+      const saved = finish === "release" ? 240 : 340;
       expect(width()).toBe(saved);
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.border);
       act(() => {
         handle().props.onStartShouldSetPanResponderCapture(event(900 - saved));
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
@@ -3921,7 +3947,7 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(panel.props.style)).not.toHaveProperty("transform");
     expect(StyleSheet.flatten(motion.props.style)).not.toHaveProperty("width");
     const event = (pageX: number) => ({ nativeEvent: { pageX } });
-    expect(handle().props.accessibilityValue.min).toBe(210);
+    expect(handle().props.accessibilityValue.min).toBe(240);
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 3, dy: 0 })).toBe(false);
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 20 })).toBe(false);
     expect(handle().props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 0 })).toBe(true);
@@ -3932,7 +3958,7 @@ describe("Tasks board, desktop", () => {
     act(() => handle().props.onPanResponderMove(event(0)));
     expect(width()).toBe(480);
     act(() => handle().props.onPanResponderMove(event(800)));
-    expect(width()).toBe(210);
+    expect(width()).toBe(240);
     act(() => handle().props.onPanResponderRelease(event(450)));
     expect(width()).toBe(390);
     expect(readSidebarPreference()).toMatchObject({ width: 380, floatingWidth: 390 });
@@ -3953,6 +3979,17 @@ describe("Tasks board, desktop", () => {
     layOut(900);
     toggleSidebarControl();
     expect(width()).toBe(410);
+    act(() => {
+      handle().props.onStartShouldSetPanResponderCapture(event(500));
+      handle().props.onPanResponderGrant();
+    });
+    act(() => handle().props.onPanResponderRelease(event(800)));
+    expect(width()).toBe(240);
+    expect(readSidebarPreference().floatingWidth).toBe(240);
+    act(() => { renderer!.unmount(); renderer = TestRenderer.create(screen(false)); });
+    layOut(900);
+    toggleSidebarControl();
+    expect(width()).toBe(240);
   });
 
   it("uses the desktop handle for the web floating sidebar", () => {

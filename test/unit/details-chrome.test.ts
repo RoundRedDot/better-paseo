@@ -148,7 +148,7 @@ describe("details header", () => {
     const title = byId(root, "details-header-title").findByType("Text" as never);
     expect(textOf(title)).toBe("npm run build");
     expect(title.props.numberOfLines).toBe(1);
-    expect(title.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: tokens.fontMono, fontSize: 13 })]));
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontFamily: tokens.fontMono, fontSize: 13 });
     const subtitle = byId(root, "details-header-subtitle");
     expect(textOf(subtitle)).toBe("Exit code 1 · 2.1s · 6 / 15");
     const status = subtitle.findAll((node) => (node.type as unknown) === "Text" && textOf(node) === "Exit code 1");
@@ -222,16 +222,38 @@ describe("details header", () => {
     expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
   });
 
-  it.each([true, false])("fits a desktop side header with titleMono=%s into the host's 36-point header", (titleMono) => {
+  it.each(["ios", "android"])("aligns the %s tablet side header with the host while keeping touch controls", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const root = mount(details(rowPreview(callout(bash)), shell({ form: "side" })));
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({
+      minHeight: 44, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(44);
+    expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
+  });
+
+  it.each(["ios", "android"])("uses host screen-title typography and color for a %s tablet side title", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const sizedTokens = { ...tokens, foreground: "#123456", fontUi: "custom-ui",
+      typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size: 18 } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", entry: entry({ titleMono: false }) }), tokens: sizedTokens }));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 18, fontWeight: "300", color: "#123456", fontFamily: undefined });
+    expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
+  });
+
+  it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true, entry: entry({ titleMono }) }), tokens }));
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true, entry: entry({ titleMono }) }), tokens: sizedTokens }));
     const header = StyleSheet.flatten(byId(root, "details-header").props.style);
     const title = byId(root, "details-header-title").findByType("Text" as never);
     const subtitle = byId(root, "details-header-subtitle").findAllByType("Text" as never)[0]!;
     const titleStyle = StyleSheet.flatten(title.props.style);
     const subtitleStyle = StyleSheet.flatten(subtitle.props.style);
     expect(header).toMatchObject({ minHeight: 36, paddingVertical: 0, borderBottomWidth: 1 });
-    expect(titleStyle.lineHeight).toBe(18);
+    expect(titleStyle).toMatchObject({ fontSize: size, fontWeight: "400", fontFamily: titleMono ? tokens.fontMono : tokens.fontUi });
+    expect(titleStyle.lineHeight).toBeUndefined();
     expect(subtitleStyle.lineHeight).toBe(16);
     expect(title.props.numberOfLines).toBe(1);
   });
