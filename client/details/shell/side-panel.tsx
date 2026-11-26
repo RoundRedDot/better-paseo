@@ -21,7 +21,7 @@ import { keepOffWindowDrag } from "./web-layer";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
-import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
+import { TABLET_SHADOW_INSET, TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
 
 export const SIDE = {
   /** A phone in landscape (height under 500). */
@@ -241,14 +241,17 @@ export function SidePanel(props: {
         ) : props.resizable && Platform.OS !== "web" ? (
           <View ref={edge} collapsable={false} {...pan.panHandlers} testID="details-side-native-edge"
             accessibilityRole="adjustable" accessibilityLabel={toolbarLabel("Resize details panel", language)} style={styles.edge}>
-            <View pointerEvents="none" testID="details-side-grabber" style={[styles.edgeIndicator, { backgroundColor: tokens.foregroundMuted }]} />
+            <View pointerEvents="none" testID="details-side-grabber" style={[styles.edgeIndicator,
+              { backgroundColor: nativeDragging ? tokens.accent : tokens.foregroundMuted, opacity: nativeDragging ? 1 : 0.45 }]} />
           </View>
         ) : null}
       </Animated.View>
       {nativeDragging && !props.leaving ? (
         <Animated.View testID="details-side-resize-guide" pointerEvents="none"
           style={[styles.resizeGuide, { top: props.insets.top, right: width - 1,
-            backgroundColor: tokens.accent, transform: [{ translateX: guideOffset }] }] as never} />
+            transform: [{ translateX: guideOffset }] }] as never}>
+          <TabletSidebarEdge border={tokens.accent} surface={tokens.surface0} isDark={tokens.isDark} shadow={false} testID="details-side-active" />
+        </Animated.View>
       ) : null}
     </>
   );
@@ -327,10 +330,10 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
 const styles = StyleSheet.create({
   panel: { position: "absolute", right: 0, bottom: 0, overflow: "hidden" },
   shadowClip: { position: "absolute", bottom: 0, width: SIDE.shadow, overflow: "hidden" },
-  shadowSource: { position: "absolute", top: 12, bottom: 12, left: SIDE.shadow - 1, width: SIDE.shadow },
+  shadowSource: { position: "absolute", top: TABLET_SHADOW_INSET, bottom: TABLET_SHADOW_INSET, left: SIDE.shadow - 1, width: SIDE.shadow },
   content: { flex: 1, minHeight: 0 },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: SIDE.edge },
-  edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2, opacity: 0.45 },
+  edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2 },
   resizeGuide: { position: "absolute", bottom: 0, width: 2 },
   edgeCursor: { cursor: "col-resize", touchAction: "none" } as unknown as ViewStyle,
 });

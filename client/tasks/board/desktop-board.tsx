@@ -1210,7 +1210,7 @@ function SidebarColumn(props: {
         } : null),
       }}
     >
-      {Platform.OS !== "web" ? <TabletSidebarEdge border={props.theme.colors.border} surface={props.theme.colors.surface0}
+      {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
         isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
       {props.children}
@@ -1336,7 +1336,7 @@ function FloatingSidebar(props: {
           zIndex: 20,
         } as object}
       >
-        {props.flushRight ? <TabletSidebarEdge border={props.theme.colors.border} surface={props.theme.colors.surface0}
+        {props.flushRight ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
           isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
         {props.resize ? (
           <View

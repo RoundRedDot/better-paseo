@@ -681,12 +681,15 @@ describe("form", () => {
     expect(panelStyle.borderLeftWidth ?? 0).toBe(0);
     const rule = byTestId(renderer, "details-side-rule")!;
     expect(rule.props.pointerEvents).toBe("none");
-    expect(flat(rule.props.style)).toMatchObject({ width: 1,
-      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 4%, ${tokens.v2.border} 96%, transparent 100%)` });
+    expect(flat(rule.props.style)).toMatchObject({ width: 1 });
+    expect(flat(byTestId(renderer, "details-side-rule-top")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 100%)` });
+    expect(flat(byTestId(renderer, "details-side-rule-bottom")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, ${tokens.v2.border} 0%, transparent 100%)` });
     const shadow = byTestId(renderer, "details-side-shadow")!;
     expect(shadow.props.pointerEvents).toBe("none");
     expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
-    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 12, bottom: 12, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 20, bottom: 20, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
     const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
     act(() => {
       handle.onStartShouldSetPanResponderCapture(event(800, 400));

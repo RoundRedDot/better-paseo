@@ -211,6 +211,7 @@ const theme = {
     statusDanger: "#d92d20",
   },
 } as never;
+const sidebarThemeColors = (theme as { colors: { accent: string; border: string } }).colors;
 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const openAgent = vi.fn();
@@ -3783,13 +3784,17 @@ describe("Tasks board, desktop", () => {
       expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).boxShadow).toBeUndefined();
       expect(StyleSheet.flatten(hostsById("tasks-sidebar-shadow")[0]!.props.style)).toMatchObject({ left: -31, width: 32, overflow: "hidden" });
-      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule")[0]!.props.style).experimental_backgroundImage)
-        .toContain("transparent 0%");
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style)).toMatchObject({ height: 44,
+        experimental_backgroundImage: expect.stringContaining("transparent 0%") });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-bottom")[0]!.props.style)).toMatchObject({ height: 44,
+        experimental_backgroundImage: expect.stringContaining("transparent 100%") });
       expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).paddingLeft).toBeGreaterThan(StyleSheet.flatten(handle().props.style).width);
       const panelStyle = StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style);
       expect(panelStyle.right + panelStyle.paddingRight).toBe(panelStyle.paddingLeft);
       expect(handle().props.accessibilityValue).toEqual({ min: 260, max, now: 380 });
       start();
+      expect(StyleSheet.flatten(hostsById("sidebar-resize-grabber")[0]!.props.style)).toMatchObject({ opacity: 1, backgroundColor: sidebarThemeColors.accent });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.accent);
       if (os === "ios") {
         expect(handleSetJSResponder).toHaveBeenCalledWith(expect.any(Number), true);
         expect(flushOperations).toHaveBeenCalledTimes(1);
@@ -3802,6 +3807,7 @@ describe("Tasks board, desktop", () => {
       expect(readSidebarPreference().width).toBe(380);
       act(() => handle().props.onPanResponderTerminate());
       expect(width()).toBe(380);
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.border);
       start();
       act(() => handle().props.onPanResponderMove(event(660)));
       expect(width()).toBe(420);
@@ -3837,7 +3843,8 @@ describe("Tasks board, desktop", () => {
     expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ width: 3, height: 36, opacity: 0.45 });
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).boxShadow).toBeUndefined();
     expect(hostsById("tasks-sidebar-shadow")).toHaveLength(1);
-    expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule")[0]!.props.style).experimental_backgroundImage).toContain("transparent 100%");
+    expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-bottom")[0]!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: expect.stringContaining("transparent 100%") });
     layOut(1600);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
     expect(StyleSheet.flatten(hostsById("sidebar-stat-label-running")[0]!.props.style).fontSize).toBe(Math.round(12 * base / 14));
@@ -3872,6 +3879,8 @@ describe("Tasks board, desktop", () => {
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);
         handle().props.onPanResponderGrant();
       });
+      expect(StyleSheet.flatten(hostsById("floating-sidebar-grabber")[0]!.props.style)).toMatchObject({ opacity: 1, backgroundColor: sidebarThemeColors.accent });
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.accent);
       expect(handleSetJSResponder).toHaveBeenCalledWith(expect.any(Number), true);
       expect(flushOperations).toHaveBeenCalledTimes(1);
       expect(width()).toBe(340);
@@ -3896,6 +3905,7 @@ describe("Tasks board, desktop", () => {
       });
       const saved = finish === "release" ? 220 : 340;
       expect(width()).toBe(saved);
+      expect(StyleSheet.flatten(hostsById("tasks-sidebar-rule-top")[0]!.props.style).experimental_backgroundImage).toContain(sidebarThemeColors.border);
       act(() => {
         handle().props.onStartShouldSetPanResponderCapture(event(900 - saved));
         expect(handle().props.onStartShouldSetPanResponder()).toBe(true);

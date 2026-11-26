@@ -136,6 +136,10 @@ it.each(["ios", "android"])("moves only the %s tablet guide during a drag and co
   expect(width()).toBe(432);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   expect(guide()).toHaveLength(1);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 1, backgroundColor: tokens.accent });
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-active-rule-top").props.style))
+    .toMatchObject({ height: 44, experimental_backgroundImage: expect.stringContaining(tokens.accent) });
   act(() => edge().props.onPanResponderMove(event(600)));
   expect(width()).toBe(432);
   expect(offset()).toBe(-200);
@@ -143,6 +147,8 @@ it.each(["ios", "android"])("moves only the %s tablet guide during a drag and co
   act(() => edge().props.onPanResponderTerminate());
   expect(width()).toBe(432);
   expect(guide()).toHaveLength(0);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   act(() => edge().props.onPanResponderMove(event(0)));
