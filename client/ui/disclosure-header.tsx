@@ -27,6 +27,7 @@ import { toolbarLabel } from "../i18n/toolbar-strings";
 import { SelectionTranslationContext } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { selectionColorProps } from "../components/text-selection";
+import { StickyStepContext } from "../details/sticky-step";
 
 /**
  * Row geometry (S7 design spec §2.5, F0 "Row heights and hit areas").
@@ -161,6 +162,8 @@ export interface DisclosureHeaderProps {
   compact?: boolean;
   /** A fixed-width prefix inside the row's hover and press area. */
   leading?: { content: ReactNode; width: number };
+  /** Vertical space included in a work step's painted and interactive header. */
+  cellPaddingY?: number;
   /** The status slot: a muted tool icon, a `RunningDot`, a failure mark. */
   icon?: ReactNode;
   /**
@@ -285,6 +288,7 @@ export function DisclosureHeader({
   tokens,
   compact = false,
   leading,
+  cellPaddingY = 0,
   icon,
   iconIsStatus = false,
   verb,
@@ -319,6 +323,11 @@ export function DisclosureHeader({
   detailsMarker,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
+  const cellInsets = useContext(StickyStepContext)?.cellInsets;
+  const leadingInsets = cellInsets ? {
+    marginLeft: -cellInsets.left, marginRight: -cellInsets.right,
+    paddingLeft: cellInsets.left, paddingRight: cellInsets.right,
+  } : styles.leadingInsets;
   const placement = useContext(BlockPlacementContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const previewOwner = useContext(HoverPreviewContext);
@@ -373,7 +382,7 @@ export function DisclosureHeader({
   const showIcon = rowLabelStyle !== "label" || iconIsStatus;
   const block = tokens.typography.block;
   const height = compact ? block.rowHeight.compact : block.rowHeight.desktop;
-  const slop = capabilities.touch ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
+  const slop = capabilities.touch && !cellPaddingY ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
   const targetType = block.target;
   const textSelect = inert && !detailsEnabled ? selectableTextStyle : unselectable;
 
@@ -559,8 +568,8 @@ export function DisclosureHeader({
                 {...(pointerProps as object)}
                 style={({ pressed: pressedState }) => [
                   styles.row,
-                  leading && { marginHorizontal: -space.md, paddingHorizontal: space.md },
-                  { height, borderRadius: radiusV2.block },
+                  leading ? leadingInsets : styles.rowInsets,
+                  { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   hovered && { backgroundColor: tokens.row.hover },
                   (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },
                 ]}
@@ -626,7 +635,7 @@ export function DisclosureHeader({
                     onLongPress={openMenu} delayLongPress={500}
                     onPress={(event) => { event.stopPropagation(); toggle(); }}
                     hitSlop={slop > 0 ? { top: slop, bottom: slop } : undefined}
-                    style={{ position: "absolute", left: leading ? space.md + leading.width - DISCLOSURE_HEADER.bleed : 0,
+                    style={{ position: "absolute", left: leading ? (cellInsets?.left ?? space.md) + leading.width - DISCLOSURE_HEADER.bleed : 0,
                       top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
                 ) : null}
               </Pressable>
@@ -667,9 +676,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: DISCLOSURE_HEADER.gap,
+  },
+  rowInsets: {
     paddingHorizontal: DISCLOSURE_HEADER.paddingX,
     marginHorizontal: -DISCLOSURE_HEADER.bleed,
   },
+  leadingInsets: { marginHorizontal: -space.md, paddingHorizontal: space.md },
   slot: {
     width: DISCLOSURE_HEADER.iconSlot,
     paddingRight: DISCLOSURE_HEADER.iconSlotPad,

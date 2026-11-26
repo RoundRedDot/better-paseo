@@ -53,7 +53,7 @@ import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
-import { BlockPlacementContext, type CopyItem } from "../details/contracts";
+import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { TranslationGroup, translationGroupState } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
@@ -211,6 +211,8 @@ export function ToolCallout({
   const placement = useContext(BlockPlacementContext);
   // A work step in the details panel pins its opened row under the toolbar.
   const stickyStep = useContext(StickyStepContext);
+  const shell = useContext(DetailsShellContext);
+  const sideWorkStep = Boolean(stickyStep) && shell?.form === "side";
   const stickySource = useContext(DetailsStickySourceContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const scopeData = Platform.OS === "web" ? selectionScopeDataSet(selectionScope) : null;
@@ -384,6 +386,7 @@ export function ToolCallout({
       tokens={tokens}
       compact={compact}
       leading={leading}
+      cellPaddingY={stickyStep ? space.xs : undefined}
       tone={tone}
       inert={!hasDetail}
       icon={statusIcon}
@@ -426,8 +429,10 @@ export function ToolCallout({
       )}
     />
   );
+  const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
+    && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
-    <FadeIn style={[styles.body, leading && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
+    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
         {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={styles.bodyInner}>
@@ -848,19 +853,20 @@ const styles = StyleSheet.create({
     ...selectableSurface,
   },
   // An opened call: one surface1 slab under the row, full width, no frame.
-  // Nothing clips it: the padding keeps its content off the rounded corners,
-  // and a path's hover tooltip has to rise out over the row above.
+  // Nothing clips it: a path's hover tooltip has to rise out over the row above.
   body: {
     marginTop: 2,
     marginBottom: 6,
     borderRadius: radiusV2.block,
   },
   bodyInner: {
-    paddingVertical: space.sm,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
     paddingHorizontal: space.md,
     gap: space.sm,
     ...selectableSurface,
   },
+  commandBodyInner: { paddingTop: 0 },
 });
 
 /* ------------------------------------------------------------------ bodies */
@@ -1398,7 +1404,7 @@ function useBodyStyles(tokens: ExtendedThemeTokens, compact: boolean): BodyStyle
           lineHeight: tokens.typography.mono.lineHeight,
           color: tokens.row.outputText,
         },
-        commandBand: { marginBottom: space.xs },
+        commandBand: { marginBottom: space.xs, paddingRight: space.xs },
         // A UITextView paints its own white unless told otherwise.
         clear: { backgroundColor: "transparent" },
         silentText: {

@@ -70,7 +70,7 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, children }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontalInset }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The line-wrap toggle; absent for content without lines (a picture). */
@@ -79,6 +79,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children }: {
   left?: ReactNode;
   /** The content's copy buttons. */
   children?: ReactNode;
+  horizontalInset?: number;
 }) {
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
   const desktopSide = Platform.OS === "web" && shell.pointer && shell.form === "side";

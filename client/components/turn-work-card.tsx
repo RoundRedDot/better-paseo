@@ -2,7 +2,7 @@
  * The standard level's card for one turn's folded work (`state/turn-work.ts`):
  *
  *   ▸ 工作过程 · 9 步 · 12 次工具调用   opens the work details and steps
- *   ✎ 已编辑 4 个文件  查看变更       +33 −4
+ *   ✎ 已编辑 4 个文件       查看变更  +33 −4
  *     client/paths/format-path.ts       +5 −2      only once the file card
  *     …three paths, then 再显示 N 个文件            is opened
  *
@@ -12,7 +12,8 @@
  * details off it opens under the card. Line counts are the turn's edit events
  * added up, not the file's net change, and are measured once per call.
  */
-import { SHEET_BODY_INSET } from "../ui/tokens/sheet";
+import { SHEET_EDGE } from "../ui/tokens/sheet";
+import { TOOLBAR_METRICS } from "../ui/toolbar-button";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -21,11 +22,12 @@ import { mix, space, withAlpha } from "./theme-tokens";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { useHover } from "../ui/use-hover";
 import { hairline } from "../ui/tokens/platform";
+import { scrollEdgeShadow } from "../ui/tokens/float";
 import { RunningDot } from "../ui/running-dot";
 import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
 import { PathContext, usePathContextValue } from "../ui/path-text";
-import { formatPath } from "../paths/format-path";
+import { formatPath, shortenHome } from "../paths/format-path";
 import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -53,6 +55,7 @@ import type { TurnWork, WorkFile, WorkStep } from "../state/turn-work";
 import type { WorkVerb } from "../tools/standard-fold";
 import { useWorkFilter, type CallKind, type WorkFilter } from "../state/work-filter-store";
 import { selectionColorProps } from "./text-selection";
+import { codeSurface } from "./host-font-escape";
 
 const STRINGS: Record<SettingsLanguage, {
   work: string; read: string; edited: string; ran: string; files: (count: number) => string;
@@ -178,9 +181,14 @@ interface CardProps {
   store: TurnFooterStore;
   tokens: ExtendedThemeTokens;
   compact: boolean;
+  /**
+   * The reply footer below is a single line of metadata over Paseo 0.17.5's
+   * own turn footer: its 8pt top margin alone separates the two.
+   */
+  flushBottom?: boolean;
 }
 
-export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact }: CardProps) {
+export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
   const registration = useRef<{ id: string; handle: BlockRegistration } | null>(null);
@@ -229,7 +237,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     detailsApi.open(agentId, entry.id, { independent: true, navigable: false });
   };
   return (
-    <View style={styles.card}>
+    <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
           <DisclosureHeader expanded={false} onToggle={toggleSteps}
@@ -260,7 +268,8 @@ function ActivityLine({ work, text, tokens }: { work: TurnWork; text: (typeof ST
     <View style={styles.current} accessibilityLabel={target ? `${verb} ${target}` : verb}>
       <View style={styles.slot}>{live ? <RunningDot color={tokens.accent} /> : null}</View>
       <Text style={live ? styles.verb : styles.verbDone} numberOfLines={1}>{verb}</Text>
-      {target ? <Text style={live ? styles.command : styles.commandDone} numberOfLines={1}>{target}</Text> : null}
+      {/* A code surface, as the file paths: the host's UI font rule would replace the monospace family on web. */}
+      {target ? <Text {...(codeSurface as object)} style={live ? styles.command : styles.commandDone} numberOfLines={1}>{target}</Text> : null}
     </View>
   );
 }
@@ -283,19 +292,22 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   agentId: string; at: number; workKey: string; calls: readonly ToolCallTimelineItem[]; intent: string | null; text: typeof STRINGS.en;
   tokens: ExtendedThemeTokens; compact: boolean;
 }) {
+  const shell = useContext(DetailsShellContext);
+  const desktopSide = Platform.OS === "web" && shell?.form === "side" && shell.pointer;
   const filterKey = workFilterKey(agentId, { key: workKey, calls });
   const callKindList = useMemo(() => calls.map(callKind), [calls]);
   const kinds = useMemo(() => countKinds(callKindList), [callKindList]);
   // Whether steps have scrolled up under the bar; only the bar redraws when it flips.
   const [under] = useState(createFlag);
+  const scrollToTop = useRef<(() => void) | null>(null);
   return <>
-    <HoverPreviewHeader tokens={tokens} />
+    <HoverPreviewHeader tokens={tokens} detailsInset={desktopSide ? WORK_SIDE_INSET : undefined} />
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
-      under={under} /> : null}
-    <HoverPreviewBody fullBleed stickySteps onScrolledChange={under.set}>
-      {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} /> : null}
+      desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
+    <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
+      {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} desktopSide={desktopSide} /> : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
-        tokens={tokens} compact={compact} />
+        tokens={tokens} compact={compact} desktopSide={desktopSide} />
     </HoverPreviewBody>
   </>;
 }
@@ -324,10 +336,6 @@ function createFlag(): Flag {
   };
 }
 
-/** The bar's edge while steps lie under it, as the task details' tab bar casts one. */
-function underShadow(tokens: ExtendedThemeTokens): string {
-  return `0px 5px 8px -4px rgba(0, 0, 0, ${tokens.isDark ? 0.36 : 0.14})`;
-}
 
 /** The rule under the bar: 0.5 pt. Chrome draws a border under 1 CSS px a whole pixel, so the web insets a shadow. */
 const BAR_RULE = 0.5;
@@ -344,9 +352,10 @@ function useShownFilter(filterKey: string, kinds: ReadonlyArray<{ kind: CallKind
   return [kinds.some(({ kind }) => kind === chosen) ? chosen : "all", choose];
 }
 
-const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, under }: {
+const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, tokens, compact, desktopSide, under, scrollToTop }: {
   filterKey: string; kinds: ReadonlyArray<{ kind: CallKind; count: number }>; total: number; text: typeof STRINGS.en;
-  tokens: ExtendedThemeTokens; compact: boolean; under: Flag;
+  tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean; under: Flag;
+  scrollToTop: React.RefObject<(() => void) | null>;
 }) {
   const styles = useCardStyles(tokens);
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
@@ -354,7 +363,7 @@ const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, token
   const groups = useMemo(() => [{ kind: "all" as const, count: total }, ...kinds], [kinds, total]);
   const covering = useSyncExternalStore(under.subscribe, under.get);
   const rule = tokens.v2.borderSubtle;
-  const shadow = covering ? underShadow(tokens) : null;
+  const shadow = covering ? scrollEdgeShadow(tokens.isDark) : null;
   // Raised over the body, so its edge falls across the steps that scroll under it.
   const edge = tokens.platform === "web"
     ? { boxShadow: [`inset 0 -${BAR_RULE}px 0 0 ${rule}`, ...(shadow ? [shadow] : [])].join(", ") }
@@ -363,10 +372,10 @@ const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, token
   return (
     <View testID="work-filter-edge" style={[styles.filterEdge, edge as ViewStyle]}>
       <ScrollView testID="work-filter" accessibilityRole="tablist" horizontal showsHorizontalScrollIndicator={false}
-        style={styles.filterScroll} contentContainerStyle={[styles.filterBar, drawer && stepStyles.drawerInset]}>
+        style={styles.filterScroll} contentContainerStyle={[styles.filterBar, desktopSide && styles.filterSideInset, drawer && stepStyles.drawerInset]}>
         {groups.map(({ kind, count }) => (
           <FilterChip key={kind} label={`${text.kinds[kind]} ${count}`} kind={kind} selected={filter === kind}
-            onPress={choose} tokens={tokens} compact={compact} />
+            onPress={(next) => { if (next === filter) return; scrollToTop.current?.(); choose(next); }} tokens={tokens} compact={compact} />
         ))}
       </ScrollView>
     </View>
@@ -393,6 +402,18 @@ const FilterChip = memo(function FilterChip({ label, kind, selected, onPress, to
 
 // The intent's right gutter, which the translate button sits in, as beside a reply's block.
 const INTENT_TRANSLATE_GUTTER = 32;
+/**
+ * Off the web the translate slot is wider than the 14 icon it centres. The slot
+ * is placed so the icon, not the slot, ends on the intent text's right edge,
+ * which the details body already pulls in by its scrollbar inset; the text
+ * leaves the icon and 8 beside it.
+ */
+const INTENT_TRANSLATE_ICON_INSET = (INTENT_TRANSLATE_GUTTER - TOOLBAR_METRICS.icon) / 2;
+const INTENT_WEB_TRANSLATE_SIZE = 24;
+const WORK_DETAILS_SCROLLBAR_INSET = space.xs;
+const INTENT_TRANSLATE_ROOM = TOOLBAR_METRICS.icon + space.sm - WORK_DETAILS_SCROLLBAR_INSET;
+const WORK_SIDE_INSET = space.lg;
+const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - WORK_DETAILS_SCROLLBAR_INSET };
 
 /**
  * The turn's first thought atop the opened steps, translatable in place as a
@@ -402,42 +423,48 @@ const INTENT_TRANSLATE_GUTTER = 32;
  * Selectable, and on web a selection surface scoped as the turn's
  * reasoning, so the selection bar offers Copy and Translate too.
  */
-const WorkIntent = memo(function WorkIntent({ agentId, text, tokens, compact }: {
-  agentId: string; text: string; tokens: ExtendedThemeTokens; compact: boolean;
+const WorkIntent = memo(function WorkIntent({ agentId, text, tokens, compact, desktopSide }: {
+  agentId: string; text: string; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   return <InlineTranslation agentId={agentId} kind="reasoning" text={text} streaming={false}>
-    {(inline) => <IntentBlock agentId={agentId} text={text} inline={inline} tokens={tokens} compact={compact} />}
+    {(inline) => <IntentBlock agentId={agentId} text={text} inline={inline} tokens={tokens} compact={compact} desktopSide={desktopSide} />}
   </InlineTranslation>;
 });
 
-function IntentBlock({ agentId, text, inline, tokens, compact }: {
-  agentId: string; text: string; inline: InlineTranslationState; tokens: ExtendedThemeTokens; compact: boolean;
+function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
+  agentId: string; text: string; inline: InlineTranslationState; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   const styles = useCardStyles(tokens);
   const { hovered, hoverProps } = useHover();
   const input = useInputCapabilities(compact);
-  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_BODY_INSET : space.md;
+  // On the phone drawer the intent starts on the sheet's content line, as the steps do.
+  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_EDGE : space.md;
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
   const loading = inline.active && selectionViewLoading(inline.view);
   const visible = hovered || input.touch || inline.active;
+  const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
   // The slot is placed in the text's own box, so a notice above does not move it.
   const top = space.xs / 2 + line / 2 - INTENT_TRANSLATE_GUTTER / 2;
-  return <View testID="work-intent" onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
-    <View style={{ paddingHorizontal: inset - 6 }}><InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /></View>
-    <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_GUTTER : 0 }}>
-      <View style={loading ? { opacity: 0.55 } : undefined}>
-        <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
-          <IntentText text={shown} style={[styles.intent, { paddingHorizontal: inset }]} />
-        </SelectionTranslationScope>
-      </View>
-      {enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
-        style={{ position: "absolute", right: inset - 4, top, opacity: visible ? 1 : 0 }}>
-        <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline />
-      </View> : null}
+  const statusStyle = { opacity: visible ? 1 : 0 };
+  const translate = enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
+    style={[web ? [styles.intentWebTranslate, { marginTop: (line - INTENT_WEB_TRANSLATE_SIZE) / 2 }]
+      : { position: "absolute", right: inset - WORK_DETAILS_SCROLLBAR_INSET - INTENT_TRANSLATE_ICON_INSET, top }, statusStyle]}>
+    <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline
+      size={web ? INTENT_WEB_TRANSLATE_SIZE : INTENT_TRANSLATE_GUTTER} />
+  </View> : null;
+  const paragraph = <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
+    <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, loading && { opacity: 0.55 }]} />
+  </SelectionTranslationScope>;
+  return <View testID="work-intent" style={desktopSide ? styles.intentSidebar : undefined}
+    onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>
+    <View style={{ paddingLeft: (web ? WORK_SIDE_INSET : inset) - 6, paddingRight: inset - 6 }}>
+      <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
     </View>
+    {web ? <View testID="work-intent-paragraph" style={[styles.intentWebParagraph, desktopSide && styles.intentSidebarCard]}>{translate}{paragraph}</View>
+      : <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_ROOM : 0 }}>{paragraph}{translate}</View>}
   </View>;
 }
 
@@ -468,9 +495,9 @@ const StepNumbersContext = createContext<ReadonlyMap<string, number>>(new Map())
  * of which redraws a row. The list follows the bar in a deferred render, so
  * the chosen chip lights in the frame of the press even when rows mount.
  */
-function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, tokens, compact }: {
+function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, tokens, compact, desktopSide }: {
   agentId: string; at: number; calls: readonly ToolCallTimelineItem[]; callKinds: readonly CallKind[];
-  kinds: ReadonlyArray<{ kind: CallKind }>; filterKey: string; tokens: ExtendedThemeTokens; compact: boolean;
+  kinds: ReadonlyArray<{ kind: CallKind }>; filterKey: string; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
 }) {
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
   const [chosen] = useShownFilter(filterKey, kinds);
@@ -510,9 +537,10 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
               const shown = visible(index);
               const striped = shown && shownIndex++ % 2 === 1;
               return <View key={item.callId} testID="work-step-cell"
-                style={[stepStyles.cell, drawer && stepStyles.drawerInset, striped && { backgroundColor: stripe }, !shown && stepStyles.hidden]}>
+                style={[desktopSide ? stepStyles.sideCell : stepStyles.cell, drawer && stepStyles.drawerInset,
+                  striped && { backgroundColor: stripe }, !shown && stepStyles.hidden]}>
                 {/* An opened step pins its row under the toolbar while its output scrolls past. */}
-                <StickyStepContext.Provider value={STICKY_STEP}>
+                <StickyStepContext.Provider value={desktopSide ? SIDE_STICKY_STEP : STICKY_STEP}>
                   <StickyStripeContext.Provider value={striped ? stripe : undefined}>
                     <WorkStepRow agentId={agentId} item={item} total={calls.length} tokens={tokens} compact={compact} />
                   </StickyStripeContext.Provider>
@@ -528,10 +556,12 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
 
 /** One constant for every step: the row reads it, so a stripe of its own here would redraw it at each switch. */
 const STICKY_STEP = {};
+const SIDE_STICKY_STEP = { cellInsets: WORK_SIDE_CELL_INSETS };
 
 const stepStyles = StyleSheet.create({
-  cell: { paddingVertical: space.xs, paddingHorizontal: space.md },
-  drawerInset: { paddingHorizontal: SHEET_BODY_INSET },
+  cell: { paddingHorizontal: space.md },
+  sideCell: { paddingLeft: WORK_SIDE_CELL_INSETS.left, paddingRight: WORK_SIDE_CELL_INSETS.right },
+  drawerInset: { paddingHorizontal: SHEET_EDGE },
   hidden: { display: "none" },
 });
 
@@ -548,13 +578,14 @@ const WorkStepRow = memo(function WorkStepRow({ agentId, item, total, tokens, co
   const [expanded, setExpanded] = useDisclosure(`${agentId}:work:${item.callId}:step`, false);
   // As wide as the whole list's numbers, so the column holds still across a group switch.
   const drawer = useContext(DetailsShellContext)?.form === "drawer";
+  const desktopSide = Boolean(useContext(StickyStepContext)?.cellInsets);
   const numberSize = tokens.typography.mono.size - 2;
   const width = drawer ? lineNumberWidth(total, numberSize, 1) : lineNumberWidth(total, tokens.typography.mono.size);
   const leading = useMemo(() => ({ width, content: <StepNumber callId={item.callId} style={{
     color: tokens.syntax.comment, fontFamily: tokens.fontMono, fontSize: numberSize,
     lineHeight: compact ? DISCLOSURE_HEADER.height.compact : DISCLOSURE_HEADER.height.desktop,
-    textAlign: "right", paddingRight: space.sm, fontVariant: ["tabular-nums"],
-  }} /> }), [width, item.callId, tokens, compact, numberSize]);
+    textAlign: desktopSide ? "left" : "right", paddingRight: space.sm, fontVariant: ["tabular-nums"],
+  }} /> }), [width, item.callId, tokens, compact, desktopSide, numberSize]);
   return <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={item.status === "running"}>
     <ToolCallout data={view} previewKey={`${agentId}:work:${item.callId}:preview`} tokens={tokens} compact={compact} leading={leading}
       expanded={expanded} onExpandedChange={setExpanded} />
@@ -600,7 +631,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
     const count = fileCount(file, items, store);
     const entry: BlockEntry = {
       id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
-      title: file.path, titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
+      title: shortenHome(file.path, pathContext.home), titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
       // As the step list: a desktop side panel beside the timeline, not the drawer.
       icon: "Pencil", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
       render: () => <FileChanges agentId={agentId} calls={calls} tokens={tokens} compact={compact} />,
@@ -610,7 +641,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
     if (existing) existing.update(entry);
     else registrations.current.set(file.path, registerBlock(entry));
     detailsApi.open(agentId, id, { navigable: false });
-  }, [agentId, at, blockDetails, compact, items, setOpen, store, tokens, work.key]);
+  }, [agentId, at, blockDetails, compact, items, pathContext.home, setOpen, store, tokens, work.key]);
 
   const firstViewable = work.files.find((_, index) => counts[index]?.viewable);
   const inlineFile = inlinePath ? work.files.find((file) => file.path === inlinePath) : undefined;
@@ -625,9 +656,10 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
             color={headerHovered ? tokens.foreground : tokens.row.icon} />
         </View>
         <Text style={styles.filesTitle} numberOfLines={1}>{work.complete ? text.files(work.files.length) : text.someFiles}</Text>
+        <View style={styles.spacer} />
+        {/* At the row's end beside the total, out of the title's way. */}
         {firstViewable ? <ViewChanges label={text.view} onPress={() => openFile(firstViewable)} tokens={tokens} /> : null}
         {/* The total ends where each row's count ends, so the counts read as one column. */}
-        <View style={styles.spacer} />
         {total ? <Stat count={total} tokens={tokens} /> : null}
       </Pressable>
       {open ? (
@@ -699,7 +731,9 @@ function FileRow({ agentId, file, shown, count, onOpen, current, tokens }: {
   const { hovered, hoverProps } = useHover();
   const body = (
     <>
-      <Text style={[styles.path, (current || hovered) && { color: tokens.foreground }]} numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
+      {/* Marked as a code surface so the host's UI font rule leaves the monospace family alone on web. */}
+      <Text {...(codeSurface as object)} style={[styles.path, (current || hovered) && { color: tokens.foreground }]}
+        numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
       {count ? <Stat count={count} tokens={tokens} /> : null}
     </>
   );
@@ -764,17 +798,34 @@ function useCardStyles(tokens: ExtendedThemeTokens) {
 
 function createCardStyles(tokens: ExtendedThemeTokens) {
   const block = tokens.typography.block;
+  const intentCardPaddingX = space.sm + 2;
+  const intentCardPaddingY = space.xs + 2;
   const row = { minHeight: block.rowHeight.desktop, flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm };
   // The card stays inside the reply's column: no hover fill marks the bleed on touch screens, where
   // a bleeding border reads as wider than the reply. A list row bleeds into the card's padding for its own fill.
   const inset = space.sm - 1;
-  const listRow = { ...row, minHeight: block.rowHeight.desktop - space.xs, marginHorizontal: -space.xs,
+  const listRow = { ...row, minHeight: block.rowHeight.desktop + space.xs, marginHorizontal: -space.xs,
     paddingLeft: DISCLOSURE_HEADER.textColumn + space.xs, paddingRight: space.xs, borderRadius: 6 };
   return StyleSheet.create({
     card: { marginTop: 6, marginBottom: space.sm + 6 },
+    flushBottom: { marginBottom: 0 },
     slot: { width: DISCLOSURE_HEADER.iconSlot, marginRight: DISCLOSURE_HEADER.slotTrim, alignItems: "center", justifyContent: "center" },
     intent: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.label.size,
       lineHeight: block.label.lineHeight, paddingVertical: space.xs / 2 },
+    // A float only narrows the lines beside the button, even while it is hidden.
+    intentWebParagraph: { display: "flow-root", paddingLeft: WORK_SIDE_CELL_INSETS.left,
+      paddingRight: WORK_SIDE_CELL_INSETS.right, paddingTop: space.md,
+      paddingBottom: space.xs / 2 } as unknown as ViewStyle,
+    // Leave half the preview body's gap between the card and the steps.
+    intentSidebar: { marginBottom: -space.xs },
+    intentSidebarCard: {
+      marginLeft: WORK_SIDE_CELL_INSETS.left - space.sm, marginRight: WORK_SIDE_CELL_INSETS.right - space.sm,
+      marginTop: space.md - intentCardPaddingY, paddingLeft: intentCardPaddingX, paddingRight: intentCardPaddingX,
+      paddingTop: intentCardPaddingY, paddingBottom: intentCardPaddingY,
+      backgroundColor: tokens.v2.surface2, borderRadius: tokens.v2.radius.block,
+    },
+    intentWebTranslate: { float: "right", marginLeft: space.xs } as ViewStyle,
+    intentWebText: { paddingVertical: 0 },
     current: { ...row },
     verb: { color: tokens.row.targetActive, fontFamily: tokens.fontUi, fontSize: block.label.size, lineHeight: block.label.lineHeight },
     verbDone: { color: tokens.row.target, fontFamily: tokens.fontUi, fontSize: block.label.size, lineHeight: block.label.lineHeight },
@@ -809,6 +860,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filterEdge: { position: "relative", zIndex: 1 },
     // 6 points between the pills and the bar's edges.
     filterBar: { flexDirection: "row", alignItems: "center", gap: space.xs, padding: space.xs + 2 },
+    filterSideInset: { paddingHorizontal: WORK_SIDE_INSET },
     // The border comes out of the padding.
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,
       paddingHorizontal: space.sm + 2 - StyleSheet.hairlineWidth, borderRadius: 999,
