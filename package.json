@@ -12,6 +12,8 @@
     "test:markdown": "node scripts/test.mjs markdown",
     "test:integration": "vitest run -c vitest.integration.config.ts",
     "check:hermes": "node scripts/check-hermes.mjs && node scripts/check-hermes.mjs --built",
+    "check:privacy": "node scripts/check-privacy.mjs --tree",
+    "hooks:install": "node scripts/install-git-hooks.mjs",
     "build:client": "node scripts/build-client.mjs",
     "test:local": "node scripts/test.mjs"
   },
