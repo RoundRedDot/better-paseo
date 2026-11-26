@@ -50,11 +50,11 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const titleStyle = [
     styles.title,
     unselectable,
-    entry.titleMono
-      ? { fontFamily: tokens.fontMono, fontSize: 13, lineHeight: 18 }
-      : { fontFamily: tokens.fontUi, fontSize: 14, lineHeight: 20 },
+    { fontFamily: entry.titleMono ? tokens.fontMono : tokens.fontUi },
+    desktopSide
+      ? { fontSize: tokens.typography.ui.size, fontWeight: "400" as const }
+      : entry.titleMono ? { fontSize: 13, lineHeight: 18 } : { fontSize: 14, lineHeight: 20 },
     { color: tokens.foreground },
-    desktopSide && { fontSize: 12, lineHeight: 18, fontWeight: "400" as const },
   ];
   return (
     <View
