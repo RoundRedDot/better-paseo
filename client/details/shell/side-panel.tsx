@@ -27,7 +27,7 @@ export const SIDE = {
   /** A phone in landscape (height under 500). */
   phone: 400,
   min: 360,
-  nativeMin: 200,
+  nativeMin: 240,
   max: 0.6,
   edge: 12,
   shadow: 32,

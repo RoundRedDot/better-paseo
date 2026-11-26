@@ -31,7 +31,7 @@ export const SIDEBAR = {
 export type SidebarMode = "inline" | "floating" | "sheet";
 
 /** The iPad floating panel has its own width, independent of the desktop column. */
-export const TABLET_SIDEBAR = { width: 340, min: 210, max: 480, fontScale: 0.9 } as const;
+export const TABLET_SIDEBAR = { width: 340, min: 240, max: 480, fontScale: 0.9 } as const;
 
 export function tabletSidebarWidth(boardWidth: number, preferred: number = TABLET_SIDEBAR.width): number {
   return Math.round(Math.max(TABLET_SIDEBAR.min, Math.min(TABLET_SIDEBAR.max, boardWidth - 2 * SIDEBAR.gap, preferred)));
@@ -71,14 +71,14 @@ export function sheetRelease(detent: SheetDetent, dy: number, vy: number): Sheet
 }
 
 /** The sidebar's width: the user's, made narrower (down to the minimum) when an inline one would squeeze the lanes. */
-export function sidebarWidth(boardWidth: number, preferred: number, mode: SidebarMode): number {
-  const wanted = clampWidth(preferred);
-  if (mode === "floating") return Math.min(wanted, Math.max(SIDEBAR.min, boardWidth - 2 * SIDEBAR.gap));
-  return Math.max(SIDEBAR.min, Math.min(wanted, boardWidth - SIDEBAR.gap - SIDEBAR.lanesMin));
+export function sidebarWidth(boardWidth: number, preferred: number, mode: SidebarMode, min: number = SIDEBAR.min): number {
+  const wanted = clampWidth(preferred, min);
+  if (mode === "floating") return Math.min(wanted, Math.max(min, boardWidth - 2 * SIDEBAR.gap));
+  return Math.max(min, Math.min(wanted, boardWidth - SIDEBAR.gap - SIDEBAR.lanesMin));
 }
 
-export function clampWidth(width: number): number {
-  return Math.round(Math.max(SIDEBAR.min, Math.min(SIDEBAR.max, width)));
+export function clampWidth(width: number, min: number = SIDEBAR.min): number {
+  return Math.round(Math.max(min, Math.min(SIDEBAR.max, width)));
 }
 
 /** Which card the sidebar shows, and the cards to go back to. */
@@ -164,7 +164,8 @@ export function parseSidebarPreference(raw: unknown): SidebarPreference | null {
   const parsed = raw as Partial<SidebarPreference>;
   return {
     open: typeof parsed.open === "boolean" ? parsed.open : DEFAULT_PREFERENCE.open,
-    width: typeof parsed.width === "number" && Number.isFinite(parsed.width) ? clampWidth(parsed.width) : DEFAULT_PREFERENCE.width,
+    width: typeof parsed.width === "number" && Number.isFinite(parsed.width)
+      ? clampWidth(parsed.width, Platform.OS === "web" ? SIDEBAR.min : TABLET_SIDEBAR.min) : DEFAULT_PREFERENCE.width,
     ...(typeof parsed.floatingWidth === "number" && Number.isFinite(parsed.floatingWidth)
       ? { floatingWidth: tabletSidebarWidth(Number.POSITIVE_INFINITY, parsed.floatingWidth) }
       : {}),
