@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
   // The weight a result row gives its domain, so both read as one style.
   host: { flexShrink: 0, maxWidth: "60%", fontWeight: "500" },
   path: { flexShrink: 1, minWidth: 0 },
-  open: { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginLeft: 4 },
+  open: { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginLeft: -DISCLOSURE_HEADER.gap },
   openCompact: { width: 28, height: 28 },
   result: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, borderRadius: 6 },
   resultIcon: { paddingTop: 2 },

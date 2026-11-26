@@ -674,7 +674,7 @@ const COPY_ICON: Record<CopyActionId, string> = {
   url: "Link",
   command: "SquareTerminal",
   "command-output": "ClipboardCopy",
-  query: "Search",
+  query: "Copy",
   summary: "MessageSquareText",
   files: "List",
   patch: "FileDiff",
