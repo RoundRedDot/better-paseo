@@ -132,6 +132,10 @@ describe("turn work card", () => {
     expect(shown.some((text) => text.includes("撤销"))).toBe(false);
     expect(shown).not.toContain("d.ts");
     expect(shown.filter((text) => ["a.ts", "b.ts", "c.ts"].includes(text))).toHaveLength(3);
+    // Paths are monospace: on web only a code-surface mark keeps the host's UI font rule off them.
+    const path = renderer.root.findAll((node) => (node.type as unknown) === "Text" && node.children.join("") === "a.ts")[0]!;
+    expect(StyleSheet.flatten(path.props.style).fontFamily).toBe(tokens.fontMono);
+    expect(path.props.dataSet).toMatchObject({ pmono: "" });
     // Summed edit events, per file: a.ts was edited twice (+2 −1 each).
     expect(shown).toContain("+4");
     expect(byType("ToolCallout")).toHaveLength(0);

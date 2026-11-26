@@ -53,6 +53,7 @@ import type { TurnWork, WorkFile, WorkStep } from "../state/turn-work";
 import type { WorkVerb } from "../tools/standard-fold";
 import { useWorkFilter, type CallKind, type WorkFilter } from "../state/work-filter-store";
 import { selectionColorProps } from "./text-selection";
+import { codeSurface } from "./host-font-escape";
 
 const STRINGS: Record<SettingsLanguage, {
   work: string; read: string; edited: string; ran: string; files: (count: number) => string;
@@ -716,7 +717,9 @@ function FileRow({ agentId, file, shown, count, onOpen, current, tokens }: {
   const { hovered, hoverProps } = useHover();
   const body = (
     <>
-      <Text style={[styles.path, (current || hovered) && { color: tokens.foreground }]} numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
+      {/* Marked as a code surface so the host's UI font rule leaves the monospace family alone on web. */}
+      <Text {...(codeSurface as object)} style={[styles.path, (current || hovered) && { color: tokens.foreground }]}
+        numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
       {count ? <Stat count={count} tokens={tokens} /> : null}
     </>
   );
