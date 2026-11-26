@@ -36,6 +36,7 @@ import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../clien
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { ToolCallout } from "../../client/components/tool-callouts";
+import { AgentDivider, AgentIdentityStrip } from "../../client/components/agent-card-content";
 import { defaultToolExpanded } from "../../client/tools/disclosure";
 import { AGENT_STATUS_LABEL, AGENT_STATUS_ICON, type AgentStatus } from "../../client/tools/agent-status";
 import * as web from "../../client/web";
@@ -366,6 +367,16 @@ function preview(data: ReturnType<typeof classifyTool>, theme = tokens) {
 }
 
 describe("agent status card presentation", () => {
+  it.each([false, true])("only separates a visible sender from an expanded message (sender known: %s)", (knownSender) => {
+    const data = knownSender ? statusView("message") : classifyTool({ name: "agent_message", status: "completed",
+      detail: { type: "plain_text", text: statusBody } });
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true })); });
+    const root = renderer!.root;
+    expect(root.findByType(MarkdownView).props.text).toBe(statusBody);
+    expect(root.findAllByType(AgentIdentityStrip)).toHaveLength(knownSender ? 1 : 0);
+    expect(root.findAllByType(AgentDivider)).toHaveLength(knownSender ? 1 : 0);
+  });
+
   it.each(["web", "ios", "android"])("shows status, full title, ID and response in both modes on %s", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     for (const status of Object.keys(AGENT_STATUS_LABEL) as AgentStatus[]) {
