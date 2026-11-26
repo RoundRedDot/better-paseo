@@ -261,7 +261,8 @@ function ActivityLine({ work, text, tokens }: { work: TurnWork; text: (typeof ST
     <View style={styles.current} accessibilityLabel={target ? `${verb} ${target}` : verb}>
       <View style={styles.slot}>{live ? <RunningDot color={tokens.accent} /> : null}</View>
       <Text style={live ? styles.verb : styles.verbDone} numberOfLines={1}>{verb}</Text>
-      {target ? <Text style={live ? styles.command : styles.commandDone} numberOfLines={1}>{target}</Text> : null}
+      {/* A code surface, as the file paths: the host's UI font rule would replace the monospace family on web. */}
+      {target ? <Text {...(codeSurface as object)} style={live ? styles.command : styles.commandDone} numberOfLines={1}>{target}</Text> : null}
     </View>
   );
 }

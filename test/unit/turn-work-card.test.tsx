@@ -501,6 +501,10 @@ describe("turn work card", () => {
     draw(running);
     expect(texts()).toContain("\u5de5\u4f5c\u8fc7\u7a0b \u00b7 1 \u6b65");
     expect(lines()).toEqual(["\u6b63\u5728\u8fd0\u884c\u547d\u4ee4 npm test"]);
+    // The command is monospace: on web only a code-surface mark keeps the host's UI font rule off it.
+    const command = renderer.root.findAll((node) => (node.type as unknown) === "Text" && node.children.join("") === "npm test")[0]!;
+    expect(StyleSheet.flatten(command.props.style).fontFamily).toBe(tokens.fontMono);
+    expect(command.props.dataSet).toMatchObject({ pmono: "" });
     pressText("工作过程 · 1 步");
     expect(getBlock("agent", "agent:work:live:steps")?.title).toBe("工作过程 · 1 步 · 编辑了文件");
     expect(lines()).toEqual(["正在运行命令 npm test"]);
