@@ -418,7 +418,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact }: {
   const styles = useCardStyles(tokens);
   const { hovered, hoverProps } = useHover();
   const input = useInputCapabilities(compact);
-  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_BODY_INSET : space.md;
+  const inset = space.md;
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;

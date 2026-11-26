@@ -217,6 +217,10 @@ describe("turn work card", () => {
     expect(callouts.map((row) => row.props.leading.width)).toEqual(Array(7).fill(numberWidth + 8));
     const cells = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-cell");
     const list = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-list");
+    const intent = panel.root.find((node) => (node.type as unknown) === "Text" && node.children.includes("Check the root first, then fix the path."));
+    const translateSlot = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
+    expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(12);
+    expect(StyleSheet.flatten(translateSlot.props.style).right).toBe(8);
     expect(list).toHaveLength(1);
     expect(cells.every((cell) => {
       let parent = cell.parent;
