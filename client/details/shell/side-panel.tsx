@@ -195,7 +195,7 @@ export function SidePanel(props: {
   return (
     <>
       {Platform.OS === "web" ? null : <OutsideCatcher onPress={props.onOutside} />}
-      {/* Clip the shadow to the panel's left edge; extending the source avoids a top or bottom halo. */}
+      {/* Clip the shadow to the left edge and let its blur fade out at both ends. */}
       {tablet ? (
         <Animated.View testID="details-side-shadow" pointerEvents="none"
           style={[styles.shadowClip, { top: props.insets.top, right: width - 1, opacity, transform: [{ translateX: shift }] }] as never}>
@@ -325,10 +325,10 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
 const styles = StyleSheet.create({
   panel: { position: "absolute", right: 0, bottom: 0, overflow: "hidden" },
   shadowClip: { position: "absolute", bottom: 0, width: SIDE.shadow, overflow: "hidden" },
-  shadowSource: { position: "absolute", top: -SIDE.shadow, bottom: -SIDE.shadow, left: SIDE.shadow - 1, width: SIDE.shadow },
+  shadowSource: { position: "absolute", top: 12, bottom: 12, left: SIDE.shadow - 1, width: SIDE.shadow },
   content: { flex: 1, minHeight: 0 },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: SIDE.edge },
-  edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2 },
+  edgeIndicator: { position: "absolute", left: 4, top: "50%", marginTop: -18, width: 3, height: 36, borderRadius: 2, opacity: 0.45 },
   resizeGuide: { position: "absolute", bottom: 0, width: 2 },
   edgeCursor: { cursor: "col-resize", touchAction: "none" } as unknown as ViewStyle,
 });

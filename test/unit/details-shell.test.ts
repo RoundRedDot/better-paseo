@@ -674,13 +674,14 @@ describe("form", () => {
     open("a");
     const handle = byTestId(renderer, "details-side-native-edge")!.props;
     expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
     const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
     expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
     expect(panelStyle.boxShadow).toBeUndefined();
     const shadow = byTestId(renderer, "details-side-shadow")!;
     expect(shadow.props.pointerEvents).toBe("none");
     expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
-    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: -32, bottom: -32, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 12, bottom: 12, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
     const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
     act(() => {
       handle.onStartShouldSetPanResponderCapture(event(800, 400));
