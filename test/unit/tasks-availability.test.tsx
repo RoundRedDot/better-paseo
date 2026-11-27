@@ -24,6 +24,13 @@ function fixture() {
   } satisfies TasksHandle;
 }
 
+function sizedFixture(count: number) {
+  const tasks = fixture();
+  const card = [...tasks.byId.values()][0]!;
+  const cards = Array.from({ length: count }, (_, index) => ({ ...card, id: `agent-${index}` }));
+  return { ...tasks, byId: new Map(cards.map((entry) => [entry.id, entry])), lanes: Object.fromEntries(LANE_ORDER.map((id) => [id, { ...tasks.lanes[id], cards: tasks.lanes[id].cards.slice(0, 0) }])) as typeof tasks.lanes };
+}
+
 let tree: ReactTestRenderer;
 let state: ReturnType<typeof useTaskAvailability>;
 function Harness(props: { tasks: TasksHandle; visible: boolean; hostId?: string }) {
@@ -41,6 +48,60 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => tree?.unmount()); vi.useRealTimers(); });
 
 describe("board availability checks", () => {
+  it("uses fresh id reads for initial and small periodic checks, and lists only larger periodic rounds", async () => {
+    const small = sizedFixture(49);
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={small} visible />); });
+    expect(rpc.load.mock.calls[0]![0].roundId).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
+    expect(rpc.load.mock.calls[1]![0].roundId).toBeUndefined();
+    await act(async () => tree.unmount());
+    rpc.load.mockClear();
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(50)} visible />); });
+    expect(rpc.load.mock.calls[0]![0].roundId).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
+    expect(rpc.load.mock.calls[1]![0].roundId).toEqual(expect.any(String));
+  });
+
+  it("reads a card added during a periodic list by id without reusing the old snapshot", async () => {
+    const initial = sizedFixture(50);
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={initial} visible />); });
+    let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
+    rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
+    expect(rpc.load.mock.calls[1]![0].roundId).toEqual(expect.any(String));
+    await act(async () => tree.update(<Harness tasks={sizedFixture(51)} visible />));
+    await act(async () => finish({ entries: [] }));
+    expect(rpc.load.mock.calls[2]![0]).toEqual({ agentIds: ["agent-50"] });
+  });
+
+  it("discards an old periodic batch when card fields change", async () => {
+    const initial = sizedFixture(50);
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={initial} visible />); });
+    let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
+    rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
+    states.set("agent-0", unavailableTask({ code: "directory_missing", detail: "/new" }));
+    const changed = sizedFixture(50);
+    changed.byId.set("agent-0", { ...changed.byId.get("agent-0")!, provider: "other" });
+    await act(async () => tree.update(<Harness tasks={changed} visible />));
+    expect(rpc.load.mock.calls[2]![0].roundId).toBeUndefined();
+    await act(async () => finish({ entries: [{ agentId: "agent-0", availability: { issue: null, blocked: {} } }] }));
+    expect(state.tasks.byId.get("agent-0")?.availability?.issue?.detail).toBe("/new");
+  });
+
+  it("runs a due periodic check after an added card finishes", async () => {
+    const initial = sizedFixture(1);
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={initial} visible />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS - 1); });
+    let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
+    rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => tree.update(<Harness tasks={sizedFixture(2)} visible />));
+    expect(rpc.load.mock.calls[1]![0].roundId).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(rpc.load).toHaveBeenCalledTimes(2);
+    await act(async () => finish({ entries: [] }));
+    expect(rpc.load.mock.calls[2]![0].agentIds).toEqual(["agent-0", "agent-1"]);
+  });
   it("requests only added cards when membership grows during a batch", async () => {
     const all = fixture();
     const cards = [...all.byId.values()];
@@ -56,7 +117,7 @@ describe("board availability checks", () => {
     expect(rpc.load.mock.calls[1]![0].roundId).toBe(rpc.load.mock.calls[0]![0].roundId);
     await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
     expect(rpc.load.mock.calls[2]![0].agentIds).toContain(cards[0]!.id);
-    expect(rpc.load.mock.calls[2]![0].roundId).not.toBe(rpc.load.mock.calls[0]![0].roundId);
+    expect(rpc.load.mock.calls[2]![0].roundId).toBeUndefined();
   });
 
   it("keeps a check made before a later batch that shares the older round", async () => {
@@ -93,7 +154,7 @@ describe("board availability checks", () => {
     let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
     rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await act(async () => { tree = TestRenderer.create(<Harness tasks={tasks} visible />); });
-    expect(rpc.load.mock.calls[0]![0].roundId).toEqual(expect.any(String));
+    expect(rpc.load.mock.calls[0]![0].roundId).toBeUndefined();
     await act(async () => tree.update(<Harness tasks={tasks} visible={false} />));
     await act(async () => finish({ entries: [{ agentId: first, availability: { issue: null, blocked: {} } }] }));
     expect(state.tasks.byId.get(first)?.availability?.issue?.code).toBe("checking");
@@ -127,7 +188,7 @@ describe("board availability checks", () => {
     let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
     rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await act(async () => { tree = TestRenderer.create(<Harness tasks={tasks} visible hostId="host-a" />); });
-    expect(rpc.load.mock.calls[0]![0].roundId).toEqual(expect.any(String));
+    expect(rpc.load.mock.calls[0]![0].roundId).toBeUndefined();
     const first = [...tasks.byId.keys()][0]!;
     states.set(first, unavailableTask({ code: "directory_missing", detail: "/host-b/removed" }));
     await act(async () => tree.update(<Harness tasks={tasks} visible hostId="host-b" />));

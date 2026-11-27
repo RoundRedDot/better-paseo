@@ -96,35 +96,62 @@ async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<R
 }
 
 export function createTaskAvailability(settings: PluginSettings<typeof titleGenerationSettingsSchema>, canRename: () => boolean, canUnarchive: () => Promise<boolean>, connect: () => Promise<RecoveryDaemon | null>) {
-  const hosts = new WeakMap<PaseoApi, Map<string, { expires: number; read: Promise<Map<string, PaseoAgentRefetchResult>>; timer: NodeJS.Timeout }>>();
-  const agentsForRound = (paseo: PaseoApi, roundId: string) => {
+  type Round = { expires: number; read: Promise<Map<string, PaseoAgentRefetchResult>>; timer: NodeJS.Timeout; users: number };
+  const hosts = new WeakMap<PaseoApi, Map<string, Round>>();
+  const agentsForRound = async (paseo: PaseoApi, roundId: string) => {
     let rounds = hosts.get(paseo);
     if (!rounds) hosts.set(paseo, rounds = new Map());
     const now = Date.now();
     for (const [id, round] of rounds) if (round.expires <= now) { clearNodeTimeout(round.timer); rounds.delete(id); }
-    const existing = rounds.get(roundId);
-    if (existing) return existing.read;
-    while (rounds.size >= 16) {
-      const oldest = rounds.keys().next().value!;
-      clearNodeTimeout(rounds.get(oldest)!.timer);
-      rounds.delete(oldest);
+    let round = rounds.get(roundId);
+    if (!round) {
+      while (rounds.size >= 16) {
+        const oldest = rounds.keys().next().value!;
+        clearNodeTimeout(rounds.get(oldest)!.timer);
+        rounds.delete(oldest);
+      }
+      const read = (async () => {
+        const agents = new Map<string, PaseoAgentRefetchResult>();
+        const cursors = new Set<string>();
+        let cursor: string | undefined;
+        for (let count = 0; count < 1000; count++) {
+          const page = await paseo.agents.list({ filter: { includeBackground: true }, page: { limit: 200, ...(cursor ? { cursor } : {}) } });
+          for (const entry of page.entries) agents.set(entry.agent.id, entry);
+          cursor = page.pageInfo.nextCursor ?? undefined;
+          if (!cursor) return agents;
+          if (cursors.has(cursor)) throw new Error("Agent availability list repeated cursor");
+          cursors.add(cursor);
+        }
+        throw new Error("Agent availability list exceeded page limit");
+      })();
+      const timer = setNodeTimeout(() => { if (rounds.get(roundId) === round) rounds.delete(roundId); }, 30_000) as unknown as NodeJS.Timeout;
+      timer.unref();
+      round = { expires: now + 30_000, read, timer, users: 0 };
+      rounds.set(roundId, round);
     }
-    const read = (async () => {
-      const agents = new Map<string, PaseoAgentRefetchResult>();
-      let cursor: string | undefined;
-      do {
-        const page = await paseo.agents.list({ filter: { includeBackground: true }, page: { limit: 200, ...(cursor ? { cursor } : {}) } });
-        for (const entry of page.entries) agents.set(entry.agent.id, entry);
-        cursor = page.pageInfo.nextCursor ?? undefined;
-      } while (cursor);
-      return agents;
-    })();
-    const timer = setNodeTimeout(() => rounds.delete(roundId), 30_000) as unknown as NodeJS.Timeout;
-    timer.unref();
-    const round = { expires: now + 30_000, read, timer };
-    rounds.set(roundId, round);
-    void read.catch(() => { if (rounds.get(roundId) === round) { clearNodeTimeout(timer); rounds.delete(roundId); } });
-    return read;
+    const active = round;
+    if (!active.users) {
+      clearNodeTimeout(active.timer);
+      active.expires = Date.now() + 30_000;
+      active.timer = setNodeTimeout(() => { if (rounds.get(roundId) === active) rounds.delete(roundId); }, 30_000) as unknown as NodeJS.Timeout;
+      active.timer.unref();
+    }
+    active.users++;
+    const release = () => {
+      active.users--;
+      if (active.users || rounds.get(roundId) !== active) return;
+      clearNodeTimeout(active.timer);
+      active.expires = Date.now() + 3_000;
+      active.timer = setNodeTimeout(() => { if (rounds.get(roundId) === active) rounds.delete(roundId); }, 3_000) as unknown as NodeJS.Timeout;
+      active.timer.unref();
+    };
+    try {
+      return { agents: await active.read, release };
+    } catch (error) {
+      if (rounds.get(roundId) === active) { clearNodeTimeout(active.timer); rounds.delete(roundId); }
+      active.users--;
+      throw error;
+    }
   };
   return async (paseo: PaseoApi, agentIds: string[], roundId?: string) => {
     const [config, providers, unarchive] = await Promise.all([settings.read(), paseo.providers.snapshot(), canUnarchive()]);
@@ -134,9 +161,13 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     // list entries are read by id, including agents archived during paging.
     const listed = roundId ? await agentsForRound(paseo, roundId) : null;
     const placements = [];
-    for (const agentId of [...new Set(agentIds)]) {
-      const source = listed?.get(agentId) ?? await paseo.agents.ref(agentId).refresh();
-      placements.push({ agentId, source, placement: await taskPlacementState(source) });
+    try {
+      for (const agentId of [...new Set(agentIds)]) {
+        const source = listed?.agents.get(agentId) ?? await paseo.agents.ref(agentId).refresh();
+        placements.push({ agentId, source, placement: await taskPlacementState(source) });
+      }
+    } finally {
+      listed?.release();
     }
     const workspaceIds = new Set(placements.flatMap(({ placement }) => placement.workspaceId ? [placement.workspaceId] : []));
     const workspaces = await listTaskWorkspaces(paseo, workspaceIds);

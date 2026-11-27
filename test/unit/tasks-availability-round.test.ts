@@ -12,6 +12,58 @@ function fixture() {
 }
 
 describe("availability round agent pages", () => {
+  it("shares an in-flight list between batches and expires it after short idle", async () => {
+    const { fake, agents, read } = fixture();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      const release = fake.holdPages();
+      const first = read(fake.paseo, [agents[0]!.id], "concurrent");
+      await vi.waitFor(() => expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2));
+      const second = read(fake.paseo, [agents[1]!.id], "concurrent");
+      release();
+      await Promise.all([first, second]);
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2);
+      now.mockReturnValue(5_001);
+      await read(fake.paseo, [agents[2]!.id], "concurrent");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+    } finally { now.mockRestore(); }
+  });
+
+  it("evicts the oldest of 16 rounds and expires reused rounds after short idle", async () => {
+    const { fake, agents, read } = fixture();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      for (let index = 0; index < 17; index++) await read(fake.paseo, [agents[0]!.id], `round-${index}`);
+      await read(fake.paseo, [agents[0]!.id], "round-0");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(36);
+      now.mockReturnValue(5_001);
+      await read(fake.paseo, [agents[0]!.id], "round-0");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(38);
+    } finally { now.mockRestore(); }
+  });
+
+  it("rejects repeated cursors without consuming a partial list", async () => {
+    const { fake, agents, read } = fixture();
+    const page = await fake.paseo.agents.list({ page: { limit: 200 } });
+    let calls = 0;
+    vi.spyOn(fake.paseo.agents, "list").mockImplementation(async () => {
+      if (++calls > 3) throw new Error("test overflow");
+      return { ...page, pageInfo: { ...page.pageInfo, nextCursor: "repeat" } };
+    });
+    await expect(read(fake.paseo, [agents[0]!.id], "repeat")).rejects.toThrow("repeated cursor");
+    expect(fake.calls.some((call) => call.method === "workspaces.list")).toBe(false);
+  });
+
+  it("rejects a list exceeding 1000 pages", async () => {
+    const { fake, agents, read } = fixture();
+    let calls = 0;
+    vi.spyOn(fake.paseo.agents, "list").mockImplementation(async () => {
+      if (++calls > 1001) throw new Error("test overflow");
+      return { requestId: "page", entries: [], pageInfo: { nextCursor: `cursor-${calls}`, prevCursor: null, hasMore: true } };
+    });
+    await expect(read(fake.paseo, [agents[0]!.id], "too-many")).rejects.toThrow("page limit");
+    expect(fake.calls.some((call) => call.method === "workspaces.list")).toBe(false);
+  });
   it("shares two daemon pages across 207 cards and reads no listed agent by id", async () => {
     const { fake, agents, read } = fixture();
     const ids = agents.map((agent) => agent.id);

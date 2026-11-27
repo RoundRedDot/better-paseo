@@ -8,6 +8,8 @@ import { LANE_ORDER, type TaskCard } from "./model";
 const CHECKING = unavailableTask({ code: "checking", detail: null });
 const UNREACHABLE = unavailableTask({ code: "host_unavailable", detail: null });
 export const TASK_AVAILABILITY_REFRESH_MS = 30_000;
+// The measured first batch held 50 cards; smaller boards avoid a full daemon scan.
+export const TASK_AVAILABILITY_LIST_MIN = 50;
 
 /** The card and menu share the same reason, including operation-specific failures. */
 export function taskOperationIssue(card: TaskCard, operation: TaskOperation): TaskIssue | undefined {
@@ -99,19 +101,31 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
     let cancelled = false;
     let generation = 0;
     let current = new Map<string, string>();
-    let pending: string[] = [];
+    let pending: Array<{ id: string; roundId: string | undefined; stamp: number }> = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let refreshDue = false;
-    let roundId = "";
-    let roundStamp = 0;
-    const newRound = () => { roundId = `${Date.now()}-${Math.random().toString(36).slice(2)}`; roundStamp = store.stamp(); };
+    const enqueue = (ids: string[], roundId?: string) => {
+      const stamp = store.stamp();
+      pending.push(...ids.map((id) => ({ id, roundId, stamp })));
+    };
+    const periodic = () => {
+      const ids = [...current.keys()];
+      const roundId = ids.length >= TASK_AVAILABILITY_LIST_MIN ? `${Date.now()}-${Math.random().toString(36).slice(2)}` : undefined;
+      enqueue(ids, roundId);
+      running = true;
+      void drain(generation);
+    };
     const drain = async (run: number) => {
       while (pending.length && !cancelled && generation === run) {
-        const batch = pending.splice(0, 100);
-        const stamp = roundStamp;
+        const first = pending[0]!;
+        let size = 0;
+        while (size < 100 && size < pending.length && pending[size]!.roundId === first.roundId && pending[size]!.stamp === first.stamp) size++;
+        const selected = pending.splice(0, size);
+        const batch = selected.map((entry) => entry.id);
+        const stamp = first.stamp;
         try {
-          const result = await latest.current({ agentIds: batch, roundId });
+          const result = await latest.current(first.roundId ? { agentIds: batch, roundId: first.roundId } : { agentIds: batch });
           if (!cancelled && generation === run) apply(result.entries.filter(({ agentId }) => store.version(hostId, agentId) <= stamp));
         } catch (error) {
           if (!cancelled && generation === run) {
@@ -124,19 +138,13 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       running = false;
       if (refreshDue) {
         refreshDue = false;
-        newRound();
-        pending = [...current.keys()];
-        running = true;
-        void drain(generation);
+        periodic();
         return;
       }
       if (current.size && !timer) timer = setTimeout(() => {
         timer = undefined;
         if (running) { refreshDue = true; return; }
-        newRound();
-        pending = [...current.keys()];
-        running = true;
-        void drain(generation);
+        periodic();
       }, TASK_AVAILABILITY_REFRESH_MS);
     };
     polling.current = { update(nextKey) {
@@ -146,15 +154,14 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       current = next;
       if (!onlyAdded) {
         generation += 1;
-        pending = [...next.keys()];
+        pending = [];
         running = false;
         refreshDue = false;
         clearTimeout(timer);
         timer = undefined;
-        newRound();
+        enqueue([...next.keys()]);
       } else if (added.length) {
-        pending.push(...added);
-        if (!running) newRound();
+        enqueue(added);
       } else return;
       if (!running && pending.length) {
         running = true;
