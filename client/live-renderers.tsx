@@ -503,11 +503,11 @@ function LiveTodoRendererBody({
       {/* The panel's anchor: the checklist's header, or the row it folds to, in the same place. */}
       <View ref={panel.anchorRef} pointerEvents="none" style={[todoStyles.anchor, { height: rowHeight }]} />
       {role === "full" ? (
-        <TaskList data={taskListData} tokens={tokens} compact={layout.compact} panel={panel} />
+        <TaskList data={taskListData} tokens={tokens} compact={layout.compact} panel={panel} translationAgentId={agentId} />
       ) : (
-        <TaskActivityRow activities={activities} data={taskListData} tokens={tokens} compact={layout.compact} />
+        <TaskActivityRow activities={activities} data={taskListData} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
       )}
-      <TaskListPanel panel={panel} data={panelData} tokens={tokens} compact={layout.compact} />
+      <TaskListPanel panel={panel} data={panelData} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
       <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="tool" />
     </View>
@@ -958,7 +958,7 @@ function LiveNoticeRendererBody({
     <View ref={rootRef} {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}>
       {probe.node}
       <PreferenceSyncSlot />
-      <NoticeCallout data={noticeData} tokens={tokens} at={timestamp} compact={layout.compact} />
+      <NoticeCallout data={noticeData} tokens={tokens} at={timestamp} compact={layout.compact} translationAgentId={agentId} />
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
     </View>
   );

@@ -15,6 +15,7 @@ import { useSelectionActions } from "../../components/selection-actions";
 import { SyncedLoader } from "../../ui/synced-loader";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../../translation/inline";
+import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../../translation/group";
 import { variantMetrics } from "../../components/markdown/render/styles";
 import { mix, useThemeTokens } from "../../components/theme-tokens";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../preferences";
@@ -1217,6 +1218,17 @@ type SectionProps = Inner & { section: DetailSection; replyStreaming: boolean; w
 
 function Section(props: SectionProps) {
   const read = props.section === "prompt" ? props.firstPrompt : props.section === "human" ? props.humanMessage : props.section === "message" ? props.lastMessage : null;
+  if (props.section === "plan" && props.translationAgentId && props.todo?.items.length) {
+    const fields: TranslationField[] = [];
+    props.todo.items.forEach((item, index) => {
+      if (item.text.trim()) fields.push({ id: item.id ?? String(index), text: item.text, kind: "tool_output" });
+    });
+    if (fields.length) {
+      return <TranslationGroup agentId={props.translationAgentId} fields={fields}>
+        {(states) => <SectionContent {...props} translation={translationGroupState(states)} translationFields={states} />}
+      </TranslationGroup>;
+    }
+  }
   if (!props.translationAgentId || read?.prompt.state !== "ready") return <SectionContent {...props} />;
   return <InlineTranslation agentId={props.translationAgentId} kind={props.section === "message" ? "assistant_message" : "user_message"}
     text={read.prompt.text} streaming={props.section === "message" && props.replyStreaming}>
@@ -1224,7 +1236,7 @@ function Section(props: SectionProps) {
   </InlineTranslation>;
 }
 
-function SectionContent(props: SectionProps & { translation?: InlineTranslationState }) {
+function SectionContent(props: SectionProps & { translation?: InlineTranslationState; translationFields?: TranslationFields }) {
   const { card, m, tokens, section, gutter = 0 } = props;
   const words = cardStrings(props.language).details;
   const reducedMotion = useReducedMotion();
@@ -1288,7 +1300,10 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
             </View>
           </HoverControl>
         ) : (
-          <SectionHeading m={m} tokens={tokens} title={title} summary={summary} summaryTip={messageTime ? formatFullStamp(new Date(at)) : undefined} trailing={heading?.check ? <Icon name="CircleCheck" size={14} color={tokens.success} /> : undefined} closed={props.closed} language={props.language} onPress={toggle} />
+          <SectionHeading m={m} tokens={tokens} title={title} summary={summary} summaryTip={messageTime ? formatFullStamp(new Date(at)) : undefined}
+            trailing={section === "plan" && translateButton ? translateButton : heading?.check ? <Icon name="CircleCheck" size={14} color={tokens.success} /> : undefined}
+            hasAction={section === "plan" && Boolean(translateButton)}
+            closed={props.closed} language={props.language} onPress={toggle} />
         )}
         <SubtaskPanel expanded={!props.closed} testID={`${testID}-panel`}>
           {props.translation ? <InlineTranslationNotice state={props.translation} theme={props.theme} /> : null}
@@ -1302,7 +1317,10 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
             <Properties {...props} />
           ) : section === "plan" && props.todo ? (
             <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
-              {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={props.compact === true} theme={props.theme} tokens={tokens} background={tokens.card.background} fullText />)}
+              {props.todo.items.map((item, index) => {
+                const text = props.translationFields ? translatedField(props.translationFields, item.id ?? String(index), item.text) : item.text;
+                return <TodoRow key={item.id ?? index} item={text === item.text ? item : { ...item, text }} last={index === props.todo!.items.length - 1} compact={props.compact === true} theme={props.theme} tokens={tokens} background={tokens.card.background} fullText />;
+              })}
             </View>
           ) : section === "subtasks" ? (
             <Subtasks {...props} />
@@ -1336,16 +1354,17 @@ function SubtaskSummaryText(props: { parts: SubtaskSummaryPart[]; tokens: TaskTo
   );
 }
 
-function SectionHeading(props: { m: Metrics; tokens: TaskTokens; title: string; summary: React.ReactNode; summaryTip?: string; trailing?: React.ReactNode; closed: boolean; language: TasksLanguage; onPress(): void }) {
+function SectionHeading(props: { m: Metrics; tokens: TaskTokens; title: string; summary: React.ReactNode; summaryTip?: string; trailing?: React.ReactNode; hasAction?: boolean; closed: boolean; language: TasksLanguage; onPress(): void }) {
   const { m, tokens } = props;
   const scale = useTasksFontScale();
   const { hovered, hoverProps } = useHover();
   const words = cardStrings(props.language).details;
   const color = hovered ? tokens.foreground : tokens.foregroundMuted;
   const font = F.sm;
+  const roleProps = props.hasAction ? ROW_ROLE : { accessibilityRole: "button" as const };
   return (
     <Pressable
-      accessibilityRole="button"
+      {...roleProps}
       accessibilityLabel={props.closed ? words.expand(props.title) : words.collapse(props.title)}
       {...tipProps(props.closed ? words.expand(props.title) : words.collapse(props.title))}
       accessibilityState={{ expanded: !props.closed }}

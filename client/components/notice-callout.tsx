@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Pressable, View, Text, StyleSheet } from "react-native";
+import React, { useMemo, useRef, useState } from "react";
+import { Platform, Pressable, View, Text, StyleSheet } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { radiusV2, space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -7,10 +7,21 @@ import { renderTerminalOutput } from "./syntax-highlight";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionCodeText, selectionSurface } from "./selection-actions";
 import { DISCLOSURE_HEADER } from "../ui/disclosure-header";
+import { useContainerButton } from "../ui/container-button";
 import { FadeIn } from "../ui/fade-in";
+import { useHover } from "../ui/use-hover";
+import { useInputCapabilities } from "../ui/use-input-capabilities";
+import { ToolbarHoverColorContext } from "../ui/toolbar-button";
 import { formatStamp } from "../ui/time";
 import type { NoticeCalloutData } from "../../shared/contracts";
 import { selectionColorProps } from "./text-selection";
+import {
+  InlineTranslation,
+  InlineTranslateButtonWithTokens,
+  InlineTranslationNoticeWithTokens,
+  type InlineTranslationState,
+} from "../translation/inline";
+import { selectionViewLoading } from "../translation/selection";
 
 interface NoticeCalloutProps {
   data: NoticeCalloutData;
@@ -19,6 +30,8 @@ interface NoticeCalloutProps {
   at?: Date;
   /** `layout.compact`: 32pt rows. */
   compact?: boolean;
+  /** Conversation owning this notice, enabling inline translation. */
+  translationAgentId?: string;
 }
 
 /** One level, resolved to its mark and its rule. */
@@ -69,12 +82,37 @@ const TECHNICAL =
  *
  * Four views (five with a time): the row, the slot, the icon, the message.
  */
-export function NoticeCallout({ data, tokens, at, compact = false }: NoticeCalloutProps): React.ReactElement {
+export function NoticeCallout(props: NoticeCalloutProps): React.ReactElement {
+  const message = props.data.message.trim();
+  if (!props.translationAgentId || !message) return <NoticeCalloutContent {...props} message={message} />;
+  return (
+    <InlineTranslation agentId={props.translationAgentId} kind="tool_output" text={message} streaming={false}>
+      {(inline) => <NoticeCalloutContent {...props} message={message} inline={inline} />}
+    </InlineTranslation>
+  );
+}
+
+function NoticeCalloutContent({
+  data,
+  tokens,
+  at,
+  compact = false,
+  message,
+  inline,
+}: NoticeCalloutProps & { message: string; inline?: InlineTranslationState }): React.ReactElement {
   const look = levelLook(data, tokens);
-  const message = data.message.trim();
+  const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation.trim() : null;
+  const loading = Boolean(inline?.active && selectionViewLoading(inline.view));
+  const shown = translated ?? message;
   const job = /^Background job ([^\s()]+) \(([\s\S]+)$/.exec(message);
   const asData = Boolean(job) || message.includes("\n") || message.length > INLINE_LIMIT || TECHNICAL.test(message);
   const [open, setOpen] = useState(false);
+  const rowRef = useRef<View | null>(null);
+  const button = useContainerButton(true, rowRef);
+  const capabilities = useInputCapabilities(compact);
+  const { hovered, hoverProps } = useHover(rowRef);
+  const pointerProps = Platform.OS === "web" ? {} : hoverProps;
+  const showTranslate = Boolean(inline) && (!capabilities.hover || hovered || Boolean(inline?.active));
   const height = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
   const block = tokens.typography.block;
 
@@ -140,6 +178,11 @@ export function NoticeCallout({ data, tokens, at, compact = false }: NoticeCallo
           fontSize: block.meta.size,
           color: tokens.foregroundMuted,
         },
+        actions: {
+          flexDirection: "row",
+          alignItems: "center",
+          flexShrink: 0,
+        },
         time: {
           fontFamily: tokens.fontMono,
           fontSize: block.meta.size,
@@ -147,6 +190,9 @@ export function NoticeCallout({ data, tokens, at, compact = false }: NoticeCallo
           fontVariant: ["tabular-nums"],
           color: tokens.foregroundMuted,
           ...unselectable,
+        },
+        noticeWrap: {
+          marginLeft: DISCLOSURE_HEADER.textColumn - 6,
         },
         dataBlock: {
           marginLeft: DISCLOSURE_HEADER.textColumn,
@@ -162,6 +208,12 @@ export function NoticeCallout({ data, tokens, at, compact = false }: NoticeCallo
           lineHeight: tokens.typography.mono.lineHeight,
           color: tokens.foregroundMuted,
         },
+        proseTranslation: {
+          fontFamily: tokens.fontUi,
+          fontSize: block.label.size,
+          lineHeight: block.label.lineHeight,
+          color: tokens.foreground,
+        },
       }),
     [tokens, height, open],
   );
@@ -169,44 +221,65 @@ export function NoticeCallout({ data, tokens, at, compact = false }: NoticeCallo
   return (
     <>
       <Pressable
+        ref={button.ref}
         {...selectionSurface}
-        accessibilityRole="button"
-        accessibilityLabel={`${look.label}: ${message}`}
+        accessibilityRole={button.accessibilityRole}
+        accessibilityLabel={`${look.label}: ${shown}`}
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
         onPress={() => setOpen((value) => !value)}
+        {...(pointerProps as object)}
         style={({ pressed }) => [
           styles.row,
           look.rule ? [styles.ruled, { borderLeftColor: look.rule }] : null,
+          hovered && { backgroundColor: tokens.row.hover },
           pressed && { backgroundColor: tokens.v2.surface2 },
         ]}
       >
         <View style={styles.slot}>
           <Icon name={look.icon} size={DISCLOSURE_HEADER.icon} color={look.mark} />
         </View>
-        {job ? (
+        {job && !translated ? (
           <>
-            <Text numberOfLines={1} style={styles.jobLabel}>Background job</Text>
-            <Text numberOfLines={1} style={styles.jobId}>{job[1]}</Text>
-            <Text numberOfLines={1} style={styles.jobCommand}>{compact ? "" : job[2]}</Text>
+            <Text numberOfLines={1} style={[styles.jobLabel, loading && { opacity: 0.55 }]}>Background job</Text>
+            <Text numberOfLines={1} style={[styles.jobId, loading && { opacity: 0.55 }]}>{job[1]}</Text>
+            <Text numberOfLines={1} style={[styles.jobCommand, loading && { opacity: 0.55 }]}>{compact ? "" : job[2]}</Text>
           </>
         ) : (
           <Text
             selectable={open} {...selectionColorProps()}
             numberOfLines={open && !asData ? undefined : 1}
-            style={[styles.message, { fontWeight: look.weight }]}
+            style={[styles.message, { fontWeight: look.weight }, loading && { opacity: 0.55 }]}
           >
-            {message}
+            {shown}
           </Text>
         )}
+        {showTranslate && inline ? (
+          <View style={styles.actions}>
+            <ToolbarHoverColorContext.Provider value={tokens.surface2}>
+              <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="notice-translate" timeline size={capabilities.hover ? 24 : 28} />
+            </ToolbarHoverColorContext.Provider>
+          </View>
+        ) : null}
         {at ? <Text style={styles.time}>{formatStamp(at)}</Text> : null}
         {job ? <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={tokens.foregroundMuted} /> : null}
       </Pressable>
+      {inline ? (
+        <View style={styles.noticeWrap}>
+          <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
+        </View>
+      ) : null}
       {asData && open ? (
         <FadeIn style={styles.dataBlock}>
-          <Text selectable {...selectionColorProps()} {...selectionCodeText} style={styles.dataText}>
-            {renderTerminalOutput(message, tokens)}
-          </Text>
+          {translated ? (
+            <Text selectable {...selectionColorProps()} style={styles.proseTranslation}>
+              {shown}
+            </Text>
+          ) : (
+            <Text selectable {...selectionColorProps()} {...selectionCodeText} style={[styles.dataText, loading && { opacity: 0.55 }]}>
+              {renderTerminalOutput(message, tokens)}
+            </Text>
+          )}
         </FadeIn>
       ) : null}
     </>

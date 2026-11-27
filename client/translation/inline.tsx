@@ -51,13 +51,14 @@ function InlineTranslationSession({ agentId, kind, text, streaming, initialActiv
   return <>{children({ view, active, toggle })}</>;
 }
 
-export function InlineTranslateButton({ state, theme, testID, base, timeline = false, alignRight = false, size = 32 }: { state: InlineTranslationState; theme: PluginTheme; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number }) {
+/** `action`: the hint's verb when there is nothing to retry or restore, "Translate" by default. */
+export function InlineTranslateButton({ state, theme, testID, base, timeline = false, alignRight = false, size = 32, action }: { state: InlineTranslationState; theme: PluginTheme; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number; action?: string }) {
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences);
-  return <InlineTranslateButtonWithTokens state={state} tokens={tokens} testID={testID} base={base} timeline={timeline} alignRight={alignRight} size={size} />;
+  return <InlineTranslateButtonWithTokens state={state} tokens={tokens} testID={testID} base={base} timeline={timeline} alignRight={alignRight} size={size} action={action} />;
 }
 
-export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, timeline = false, alignRight = false, size = 32 }: { state: InlineTranslationState; tokens: ExtendedThemeTokens; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number }) {
+export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, timeline = false, alignRight = false, size = 32, action = "Translate" }: { state: InlineTranslationState; tokens: ExtendedThemeTokens; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number; action?: string }) {
   const settings = useTranslationSettingsState();
   const preferences = useEnhancerPreferences();
   const { hovered, hoverProps } = useHover();

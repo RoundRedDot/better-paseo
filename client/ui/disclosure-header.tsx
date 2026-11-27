@@ -201,7 +201,7 @@ export interface DisclosureHeaderProps {
    * absent when it is collapsed, where `onLongPress` is the entry instead.
    */
   actions?: ReactNode;
-  /** Show `actions` regardless of hover and expansion. */
+  /** Show `actions` at the trailing edge regardless of hover and expansion. */
   actionsAlwaysVisible?: boolean;
   /** Keep hover actions shown without the pointer, e.g. while a menu of theirs is open. */
   actionsActive?: boolean;
@@ -625,7 +625,7 @@ export function DisclosureHeader({
                 {metaLead}
                 {metaText}
                 {persistentActions ? (
-                  <View style={styles.inlineActions}>
+                  <View style={[styles.inlineActions, actionsAlwaysVisible && styles.edgeActions]}>
                     <RowTooltips>{actions}</RowTooltips>
                   </View>
                 ) : null}
@@ -738,4 +738,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: ACTION_GAP,
   },
+  edgeActions: { marginRight: -DISCLOSURE_HEADER.paddingX },
 });

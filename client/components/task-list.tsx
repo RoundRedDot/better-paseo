@@ -25,7 +25,17 @@ import { useEnhancerPreferences } from "../preferences";
 import { detailsApi } from "../details/details-store";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
-
+import { toolbarLabel } from "../i18n/toolbar-strings";
+import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../translation/group";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import {
+  SelectionTranslationContext,
+  bindSelectionScopeElement,
+  selectionScopeDataSet,
+  selectionViewLoading,
+} from "../translation/selection";
+import { SelectionTranslationScope } from "../translation/ui";
+import { surfaceProps } from "./view-props";
 /** The checklist's floating panel: the row preview's own (`useHoverPreview`). */
 export type TaskListPanelControl = ReturnType<typeof useHoverPreview>;
 
@@ -49,9 +59,15 @@ interface TaskListProps {
    * line wrap off each title stays on one line and the body scrolls sideways.
    */
   full?: boolean;
+  /** Conversation owning this checklist, enabling inline and selection translation. */
+  translationAgentId?: string;
+  /** Shared translated fields provided by an outer wrapper (such as `TaskListPreview`). */
+  translations?: TranslationFields;
+  /** Group translation state shared by `translations`. */
+  translationGroup?: InlineTranslationState;
 }
 
-/** The static progress ring in the header: as wide as the status icons. */
+/** The static progress ring at the header's end: as wide as the status icons. */
 const PROGRESS_SIZE = DISCLOSURE_HEADER.icon;
 const PROGRESS_STROKE = 2;
 /** The pending ring. */
@@ -66,13 +82,43 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
   blocked: "pending",
 };
 
+/** Build per-task translation fields so each item stays aligned with its status row. */
+function taskListTranslationFields(data: TaskListData): TranslationField[] {
+  const fields: TranslationField[] = [];
+  const phase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
+  if (phase?.trim()) fields.push({ id: "phase", text: phase, kind: "tool_output" });
+  data.tasks.forEach((task) => {
+    if (task.title.trim()) fields.push({ id: `task:${task.id}`, text: task.title, kind: "tool_output" });
+    if (task.blockerReason?.trim()) fields.push({ id: `blocker:${task.id}`, text: task.blockerReason, kind: "tool_output" });
+  });
+  return fields;
+}
+
+function taskListTranslated(data: TaskListData, states: TranslationFields | undefined): TaskListData {
+  if (!states) return data;
+  const phase = data.phaseName && data.phaseName !== "Checklist Progress"
+    ? translatedField(states, "phase", data.phaseName)
+    : data.phaseName;
+  return {
+    ...data,
+    phaseName: phase,
+    tasks: data.tasks.map((task) => ({
+      ...task,
+      title: translatedField(states, `task:${task.id}`, task.title),
+      blockerReason: task.blockerReason ? translatedField(states, `blocker:${task.id}`, task.blockerReason) : task.blockerReason,
+    })),
+  };
+}
+
 /**
  * The agent's checklist as rows (S7 design spec §3.3): a header row —
- * `Tasks 1/4` and a static progress ring — then one row per task in the
- * same status slot as a tool's icon, so a checklist lines up with the calls
- * around it. No frame, no fill. The only motion is the `RunningDot` of the
- * task in progress; the progress ring jumps to its value, and a finished
- * list trades it for a checked circle.
+ * `Tasks` and, at the row's end, `1/4` beside a static progress ring — then one row
+ * per task in the same status slot as a tool's icon, so a checklist lines up
+ * with the calls around it. No frame, no fill. The only motion is the
+ * `RunningDot` of the task in progress; the ring jumps to its value, and a
+ * finished list trades it for a checked circle and adds "All done" after the
+ * count. The header keeps its "Tasks" label even when the reader
+ * chose icon-only rows: a bare `6/6` reads as nothing.
  *
  * A title is one line until it is tapped, then wraps in full; another tap
  * folds it again. The whole list opens in the row preview's floating panel:
@@ -84,11 +130,59 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
  * Four views per task: the row, its status button, the status mark and the
  * title.
  */
-export function TaskList({ data, tokens, compact = false, onToggleTask, panel: shared, full = false }: TaskListProps) {
+export function TaskList(props: TaskListProps) {
+  const placement = useContext(BlockPlacementContext);
+  const agentId = props.translationAgentId ?? placement?.agentId;
+  if (props.translations || !agentId) return <TaskListContent {...props} translationAgentId={agentId} />;
+  const fields = taskListTranslationFields(props.data);
+  const content = (
+    <TranslationGroup agentId={agentId} fields={fields}>
+      {(states) => (
+        <TaskListContent
+          {...props}
+          translationAgentId={agentId}
+          translations={states}
+          translationGroup={translationGroupState(states)}
+        />
+      )}
+    </TranslationGroup>
+  );
+  return (
+    <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={false}>
+      {content}
+    </SelectionTranslationScope>
+  );
+}
+
+function TaskListContent({
+  data,
+  tokens,
+  compact = false,
+  onToggleTask,
+  panel: shared,
+  full = false,
+  translationAgentId,
+  translations,
+  translationGroup,
+}: TaskListProps) {
   // The host's list is the source of truth and is re-read on every update; a
   // tap only overrides a task until the host reports a new status for it.
   const placement = useContext(BlockPlacementContext);
-  const detailsEnabled = useEnhancerPreferences().blockDetails && placement !== null && !full;
+  const scope = useContext(SelectionTranslationContext);
+  const web = Platform.OS === "web";
+  const scopeData = web ? selectionScopeDataSet(scope) : null;
+  const bindContainer = useCallback(
+    (node: View | null) => {
+      if (!web || !scope) return;
+      if (node) bindSelectionScopeElement(node, scope);
+      return () => {
+        if (node) bindSelectionScopeElement(node, null);
+      };
+    },
+    [scope, web],
+  );
+  const { blockDetails, language } = useEnhancerPreferences();
+  const detailsEnabled = blockDetails && placement !== null && !full;
   const [listExpanded, setListExpanded] = useState(true);
   const [overrides, setOverrides] = useState<TaskOverrides>(NO_OVERRIDES);
   const tasks = useMemo(() => applyTaskOverrides(data.tasks, overrides), [data.tasks, overrides]);
@@ -193,6 +287,10 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
           ...unselectable,
         },
         spacer: { flex: 1 },
+        allDone: {
+          color: tokens.success,
+          flexShrink: 1,
+        },
         ring: {
           width: RING,
           height: RING,
@@ -287,8 +385,25 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
 
   // A live checklist always arrives as "Checklist Progress"; only a named
   // phase says something the header does not.
-  const phase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
-  const progress = allDone ? (
+  const rawPhase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
+  const phase = rawPhase && translations ? translatedField(translations, "phase", rawPhase) : rawPhase;
+  const loading = Boolean(translationGroup?.active && selectionViewLoading(translationGroup.view));
+  const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
+  const allDoneLabel = toolbarLabel("All done", language);
+  const progress = (
+    <>
+      <Text selectable={false} style={styles.headerCount}>
+        {`${completedCount}/${totalCount}`}
+      </Text>
+      {allDone ? (
+        <Text selectable={false} numberOfLines={1} style={[styles.headerCount, styles.allDone]}>
+          {allDoneLabel}
+        </Text>
+      ) : null}
+    </>
+  );
+  // At the row's end: a ring while tasks remain, a checked circle once done.
+  const mark = allDone ? (
     <Icon name="CircleCheck" size={PROGRESS_SIZE} color={tokens.success} />
   ) : (
     <ProgressRing
@@ -313,9 +428,6 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
       <Text selectable={false} style={styles.headerTitle}>
         Tasks
       </Text>
-      <Text selectable={false} style={styles.headerCount}>
-        {`${completedCount}/${totalCount}`}
-      </Text>
       {phase ? (
         <Text selectable={false} numberOfLines={1} style={styles.phase}>
           {phase}
@@ -324,6 +436,10 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
         <View style={styles.spacer} />
       )}
       {progress}
+      {mark}
+      {translationGroup ? (
+        <InlineTranslateButtonWithTokens state={translationGroup} tokens={tokens} timeline size={24} testID="task-list-translate" />
+      ) : null}
       {panel.pop ? (
         // At the row's end, in the timeline: its name opens above and leftwards.
         <TooltipSideContext.Provider value="auto">
@@ -335,8 +451,10 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
     </>
   );
 
+  const containerDataProps = scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface;
+
   return (
-    <View {...selectionSurface} style={styles.container}
+    <View ref={scopeData ? bindContainer : undefined} {...(containerDataProps as object)} style={styles.container}
       {...(detailsEnabled ? {
         onTouchStart: (event: GestureResponderEvent) => {
           touchStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false;
@@ -350,12 +468,26 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
         <BlockPlacementContext.Provider value={{ ...placement!, kind: "todo" }}>
           <View ref={setHeader}>
             <DisclosureHeader expanded={listExpanded} onToggle={() => setListExpanded((value) => !value)}
-            tokens={tokens} compact={compact} verb="Tasks" target={`${completedCount}/${totalCount}`}
+            tokens={tokens} compact={compact} verb="Tasks" keepVerb
+            accessibilityLabel={`Tasks ${completedCount}/${totalCount}${allDone ? `, ${allDoneLabel}` : ""}`}
             icon={<RowIcon name="ListChecks" />} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
-            metaLead={progress}
-            detailsIcon="ListChecks" previewKey={detailsKey} actionsActive={menuAnchor !== null}
-            previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} />}
-            copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(data) }]} />
+            metaLead={<><View style={styles.spacer} />{progress}{mark}</>}
+            actions={translationGroup ? (
+              <InlineTranslateButtonWithTokens
+                state={!listExpanded && !translationGroup.active
+                  ? { ...translationGroup, toggle: () => { setListExpanded(true); translationGroup.toggle(); } }
+                  : translationGroup}
+                tokens={tokens}
+                timeline
+                size={24}
+                testID="task-list-translate"
+              />
+            ) : undefined}
+            actionsAlwaysVisible={Boolean(translationGroup)}
+            actionsActive={menuAnchor !== null || Boolean(translationGroup?.active)}
+            detailsIcon="ListChecks" previewKey={detailsKey}
+            previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
+            copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]} />
           </View>
         </BlockPlacementContext.Provider>
       ) : full ? null : longPress ? (
@@ -368,6 +500,7 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
         </View>
       )}
 
+      {!full && translationGroup ? <InlineTranslationNoticeWithTokens state={translationGroup} tokens={tokens} /> : null}
       {(!detailsEnabled || listExpanded ? tasks : []).map((task, index) => {
         const isDone = task.status === "completed";
         const isActive = task.status === "in_progress";
@@ -417,9 +550,9 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
                       onLongPress: longPress,
                       delayLongPress: detailsEnabled ? 500 : undefined,
                     })}
-                style={[styles.title, unwrapped ? styles.titleUnwrapped : styles.titleFill, isDone && styles.titleDone]}
+                style={[styles.title, unwrapped ? styles.titleUnwrapped : styles.titleFill, isDone && styles.titleDone, loading && { opacity: 0.55 }]}
               >
-                {`${index + 1}. ${task.title}`}
+                {`${index + 1}. ${translations ? translatedField(translations, `task:${task.id}`, task.title) : task.title}`}
               </Text>
               {isBlocked ? (
                 <Text
@@ -440,8 +573,8 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
             </View>
             {isBlocked && isBlockedOpen && task.blockerReason ? (
               <FadeIn style={styles.reason}>
-                <Text selectable {...selectionColorProps()} style={styles.reasonText}>
-                  {task.blockerReason}
+                <Text selectable {...selectionColorProps()} style={[styles.reasonText, loading && { opacity: 0.55 }]}>
+                  {translations ? translatedField(translations, `blocker:${task.id}`, task.blockerReason) : task.blockerReason}
                 </Text>
               </FadeIn>
             ) : null}
@@ -449,10 +582,10 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
         );
       })}
       {detailsEnabled && menuAnchor ? <RowMenu anchor={menuAnchor} title="Tasks" hasBody
-        copyItems={[{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(data) }]}
+        copyItems={[{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]}
         expanded={listExpanded} tokens={tokens} onOpen={(form) => detailsApi.open(placement!.agentId, detailsKey, { form })}
         onToggle={() => setListExpanded((value) => !value)} onClose={closeMenu} /> : null}
-      {shared || full ? null : <TaskListPanel panel={own} data={data} tokens={tokens} compact={compact} />}
+      {shared || full ? null : <TaskListPanel panel={own} data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
     </View>
   );
 }
@@ -470,16 +603,17 @@ export function useTaskListPanel(enabled = true): TaskListPanelControl {
 }
 
 /** The panel while it is open: `TaskListPreview` on the row preview's layer. */
-export function TaskListPanel({ panel, data, tokens, compact = false }: {
+export function TaskListPanel({ panel, data, tokens, compact = false, translationAgentId }: {
   panel: TaskListPanelControl;
   data: TaskListData;
   tokens: ExtendedThemeTokens;
   compact?: boolean;
+  translationAgentId?: string;
 }) {
   if (!panel.open) return null;
   return (
     <HoverPreview preview={panel} tokens={tokens}>
-      <TaskListPreview data={data} tokens={tokens} compact={compact} />
+      <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />
     </HoverPreview>
   );
 }
@@ -488,18 +622,56 @@ export function TaskListPanel({ panel, data, tokens, compact = false }: {
  * The whole list as a preview draws it: "Tasks 3/5" in the title bar, then
  * every task with its title in full. The body scrolls when it is long.
  */
-export function TaskListPreview({ data, tokens, compact = false }: {
+export function TaskListPreview({ data, tokens, compact = false, translationAgentId }: {
   data: TaskListData;
   tokens: ExtendedThemeTokens;
   compact?: boolean;
+  translationAgentId?: string;
+}) {
+  const scope = useContext(SelectionTranslationContext);
+  const agentId = translationAgentId ?? scope?.agentId;
+  const fields = taskListTranslationFields(data);
+  const body = (
+    <TranslationGroup agentId={agentId} fields={fields}>
+      {(states) => (
+        <TaskListPreviewContent
+          data={data}
+          tokens={tokens}
+          compact={compact}
+          translationAgentId={agentId}
+          translations={agentId ? states : undefined}
+          translationGroup={agentId ? translationGroupState(states) : undefined}
+        />
+      )}
+    </TranslationGroup>
+  );
+  if (!agentId) return body;
+  return (
+    <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={false}>
+      {body}
+    </SelectionTranslationScope>
+  );
+}
+
+function TaskListPreviewContent({ data, tokens, compact = false, translationAgentId, translations, translationGroup }: {
+  data: TaskListData;
+  tokens: ExtendedThemeTokens;
+  compact?: boolean;
+  translationAgentId?: string;
+  translations?: TranslationFields;
+  translationGroup?: InlineTranslationState;
 }) {
   const detailsEnabled = useEnhancerPreferences().blockDetails;
   const done = data.tasks.filter((task) => task.status === "completed").length;
+  const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
   return (
     <>
       <HoverPreviewHeader
         tokens={tokens}
         icon={<Icon name="ListChecks" size={14} color={tokens.foregroundMuted} />}
+        left={translationGroup ? (
+          <InlineTranslateButtonWithTokens state={translationGroup} tokens={tokens} timeline testID="task-list-preview-translate" />
+        ) : null}
         center={
           <Text
             testID="task-list-preview-title"
@@ -511,10 +683,19 @@ export function TaskListPreview({ data, tokens, compact = false }: {
           </Text>
         }
       >
-        {detailsEnabled ? <ToolbarCopyButton text={taskListCopyText(data)} label="Copy" tokens={tokens} /> : null}
+        {detailsEnabled ? <ToolbarCopyButton text={taskListCopyText(copyData)} label="Copy" tokens={tokens} /> : null}
       </HoverPreviewHeader>
       <HoverPreviewBody>
-        <TaskList data={data} tokens={tokens} compact={compact} full />
+        {translationGroup ? <InlineTranslationNoticeWithTokens state={translationGroup} tokens={tokens} /> : null}
+        <TaskList
+          data={data}
+          tokens={tokens}
+          compact={compact}
+          full
+          translationAgentId={translationAgentId}
+          translations={translations}
+          translationGroup={translationGroup}
+        />
       </HoverPreviewBody>
     </>
   );
