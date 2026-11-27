@@ -34,29 +34,70 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** A tag longer than this is not one a title lives in; it is passed over unread. */
+/** A <meta> longer than this is not one a title lives in; its attributes are not read. */
 const MAX_TAG = 2048;
 
-/** An attribute's value, quoted or not; `name` must start the attribute, so `data-name` is not `name`. */
-function attribute(tag: string, name: string): string | null {
-  const match = new RegExp(`(?:^|[\\s"'/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, "i").exec(tag);
-  return match ? match[1] ?? match[2] ?? match[3] ?? null : null;
+function space(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
 }
 
-/** Where the tag opening at `at` ends: its ">" outside quotes; -1 when the page ends first. */
-function tagEnd(text: string, at: number): number {
-  let quote = "";
-  for (let i = at + 1; i < text.length; i += 1) {
-    const c = text[i]!;
-    if (quote) {
-      if (c === quote) quote = "";
-    } else if (c === "\"" || c === "'") {
-      quote = c;
-    } else if (c === ">") {
-      return i;
+interface Tag {
+  /** Offset of the tag's ">"; -1 when the page ends first. */
+  end: number;
+  /** Ends in "/>" outside any attribute value. */
+  selfClosing: boolean;
+  /** Each attribute's first value, by lower-case name, when asked for. */
+  attributes: Map<string, string> | null;
+}
+
+/**
+ * Reads the attributes of the tag whose name ends at `at`, as a browser does:
+ * one name at a time, each value consumed whole (quoted, or up to white space
+ * or ">"), so text inside a value is never taken for an attribute and a "/" in
+ * an unquoted value does not close the tag. Looks at each character once.
+ */
+function readTag(head: string, lower: string, at: number, collect: boolean): Tag {
+  const attributes = collect ? new Map<string, string>() : null;
+  let i = at;
+  const done = (end: number, selfClosing: boolean): Tag => ({ end, selfClosing, attributes });
+  for (;;) {
+    while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
+    if (i >= lower.length) return done(-1, false);
+    const c = lower[i];
+    if (c === ">") return done(i, false);
+    if (c === "/") {
+      if (lower[i + 1] === ">") return done(i + 1, true);
+      i += 1;
+      continue;
     }
+    // A name runs to white space, "/", ">" or "="; a leading "=" belongs to it.
+    const start = i;
+    i += 1;
+    while (i < lower.length) {
+      const n = lower.charCodeAt(i);
+      if (space(n) || n === 47 || n === 62 || n === 61) break;
+      i += 1;
+    }
+    const name = lower.slice(start, i);
+    while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
+    let value = "";
+    if (lower[i] === "=") {
+      i += 1;
+      while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
+      const q = lower[i];
+      if (q === "\"" || q === "'") {
+        const close = lower.indexOf(q, i + 1);
+        if (close === -1) return done(-1, false);
+        value = head.slice(i + 1, close);
+        i = close + 1;
+      } else {
+        const from = i;
+        while (i < lower.length && !space(lower.charCodeAt(i)) && lower[i] !== ">") i += 1;
+        value = head.slice(from, i);
+      }
+    }
+    if (attributes && !attributes.has(name)) attributes.set(name, value);
   }
-  return -1;
 }
 
 /** Whether `c` ends a tag name: white space, "/" or ">". */
@@ -89,11 +130,10 @@ function closingTag(lower: string, name: string, from: number): number {
 /**
  * The page's own title: `og:title`, then `twitter:title`, then `<title>`; null
  * when blank. One forward pass, as a browser reads the markup: a comment is
- * recognised only between tags, a tag runs to its ">" outside quotes (one
- * longer than MAX_TAG is passed over unread), a tag is known by its whole name,
- * and the contents of <script>, <style> and <title> are not markup unless the
- * tag closes itself ("/>"). Every character is looked at
- * about once, so a page of unclosed tags, quotes or comments costs the same as
+ * recognised only between tags, a tag is read attribute by attribute to its
+ * ">" (a <meta> longer than MAX_TAG is not read), a tag is known by its whole
+ * name, and the contents of <script>, <style> and <title> are not markup unless
+ * the tag closes itself ("/>"). Every character is looked at about once, so a page of unclosed tags, quotes or comments costs the same as
  * an ordinary one.
  */
 export function extractTitle(html: string): string | null {
@@ -116,22 +156,19 @@ export function extractTitle(html: string): string | null {
       at = lower.indexOf("<", at + 1);
       continue;
     }
-    const end = tagEnd(lower, at);
+    const tag = readTag(head, lower, at + 1 + name.length, name === "meta");
+    const end = tag.end;
     if (end === -1) break;
     let next = end + 1;
-    if (end - at > MAX_TAG) {
-      at = lower.indexOf("<", next);
-      continue;
-    }
-    if (name === "meta") {
-      const tag = head.slice(at, end + 1);
-      const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
+    if (name === "meta" && end - at <= MAX_TAG) {
+      const attributes = tag.attributes!;
+      const key = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
       if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
-        const content = attribute(tag, "content");
+        const content = attributes.get("content");
         if (content) found[key] = content;
       }
-    } else if ((name === "title" || name === "script" || name === "style") && lower[end - 1] !== "/") {
-      // Text, not markup, up to the closing tag.
+    } else if ((name === "title" || name === "script" || name === "style") && !tag.selfClosing) {
+      // Text, not markup, up to the closing tag, however long the opening tag.
       const close = closingTag(lower, name, end + 1);
       if (close === -1) break;
       if (name === "title" && titleText === null) titleText = head.slice(end + 1, close);

@@ -312,6 +312,15 @@ function createCard(): Card {
   let showingOriginal = false;
   let copiedTimer = 0;
   let copyAttempt = 0;
+  /** The last copy's result while its check or failure still shows. */
+  let copied: { target: string; ok: boolean } | null = null;
+  /** Draws the copy button as copied (true), failed (false) or ready (null). */
+  const showCopied = (copy: HTMLElement, ok: boolean | null) => {
+    copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], "", 2));
+    copy.dataset.tip = ok === null ? label("Copy link")
+      : ok ? copiedToast("Copy link", getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
+    copy.toggleAttribute("data-done", ok === true);
+  };
 
   const endTranslation = () => {
     if (!translation) return;
@@ -457,23 +466,25 @@ function createCard(): Card {
       actions.appendChild(translateButton);
     }
     // Copy, as the translation panel's Copy translation: a check and "Copied" for
-    // a moment, once the copy went through; a failure says so instead.
+    // a moment, once the copy went through; a failure says so instead. The
+    // result outlives a redraw of the card (a title arriving meanwhile).
     const copy = button("Copy link", ICON.copy, () => {
       if (!stillShowing(target)) return;
       const attempt = ++copyAttempt;
       Promise.resolve().then(() => copyText(target)).then(() => true, () => false).then((ok) => {
-        if (attempt !== copyAttempt || !copy.isConnected) return;
-        copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], "", 2));
-        copy.dataset.tip = ok ? copiedToast("Copy link", getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
-        copy.toggleAttribute("data-done", ok);
+        if (attempt !== copyAttempt || !stillShowing(target)) return;
+        copied = { target, ok };
         window.clearTimeout(copiedTimer);
         copiedTimer = window.setTimeout(() => {
-          copy.replaceChildren(svg([...ICON.copy], "", 2));
-          copy.dataset.tip = label("Copy link");
-          copy.removeAttribute("data-done");
+          copied = null;
+          const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
+          if (current) showCopied(current, null);
         }, COPIED_MS);
+        const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
+        if (current) showCopied(current, ok);
       });
     });
+    if (copied && copied.target === target) showCopied(copy, copied.ok);
     copy.dataset.slot = "copy";
     actions.appendChild(copy);
     const open = button("Open in browser", ICON.open, () => {
@@ -580,6 +591,7 @@ function createCard(): Card {
     watchIcon(null);
     window.clearInterval(watching);
     window.clearTimeout(copiedTimer);
+    copied = null;
     head.replaceChildren();
     body.replaceChildren();
     icon = null;

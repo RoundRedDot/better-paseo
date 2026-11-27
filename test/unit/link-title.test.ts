@@ -265,3 +265,27 @@ describe("tags known by their whole name", () => {
     }
   });
 });
+
+describe("attributes read one at a time", () => {
+  it("does not take text inside a value for an attribute", () => {
+    expect(extractTitle(`<meta data-config='property="og:title" content="Fake"'><title>Real</title>`)).toBe("Real");
+  });
+
+  it("still skips the text of a script whose opening tag is long", () => {
+    expect(extractTitle(`<script data-config="${"x".repeat(3000)}">\`<meta property="og:title" content="Fake">\`</script><title>Real</title>`)).toBe("Real");
+  });
+
+  it("does not close a tag on a / that ends an unquoted value", () => {
+    expect(extractTitle(`<script data-base=https://cdn.example/assets/>var t = "<title>Fake</title>";</script><title>Real</title>`)).toBe("Real");
+  });
+
+  it("stays linear on many attributes and values", () => {
+    const pages: Array<(n: number) => string> = [
+      (n) => `<meta ${"a ".repeat(4 * n)}>`, (n) => `<meta ${"a=b ".repeat(n)}`, (n) => `<meta a='${"x".repeat(4 * n)}`, (n) => "<meta /".repeat(n),
+    ];
+    for (const make of pages) {
+      expect(extractTitle(make(15_000))).toBeNull();
+      expect(growth(make, 7_000)).toBeLessThan(8);
+    }
+  });
+});
