@@ -10,7 +10,7 @@ import { DISCLOSURE_HEADER } from "../ui/disclosure-header";
 import { formatFooterStamp, formatFullStamp, formatDuration } from "../ui/time";
 import { TYPE } from "../ui/tokens/typography";
 import { ProviderLogo } from "./provider-logo";
-import { CenteredToolbarDetails, ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
+import { AnchoredToolbarDetails, ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { useScrollDismiss } from "../ui/scroll-anchor";
@@ -87,7 +87,12 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const showDetails = useCallback((anchor: RefObject<View | null>) => setPressedAnchor(anchor), []);
   const closeDetails = useCallback(() => setPressedAnchor(null), []);
   useScrollDismiss(pressedAnchor !== null, closeDetails);
-  const longPress = capabilities.touch ? showDetails : undefined;
+  // On touch a tap on the model, the time or the elapsed time drops the turn's
+  // details down from that item; the panel carries the copy actions a tap
+  // used to run. A long press anywhere on the row still opens them.
+  const touch = capabilities.touch;
+  const longPress = touch ? showDetails : undefined;
+  const tapDetails = useCallback((_event: unknown, anchor: RefObject<View | null>) => showDetails(anchor), [showDetails]);
   const detailsWidth = useFooterDetailsWidth();
   // Grok and Cursor history replays stamp every item with the load time, so a
   // replayed turn spans a millisecond or two. Their live turns time normally.
@@ -205,11 +210,11 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         {modelName && fit.model ? (
           <ToolbarItem
             onLayout={compact ? measure.model : undefined}
-            label={modelCopy.copied ? "Copied" : "Copy model name"}
+            label={touch ? "Turn details" : modelCopy.copied ? "Copied" : "Copy model name"}
             tokens={tokens}
             align="start"
-            accessibilityLabel={modelCopy.copied ? "Model name copied" : "Copy model name"}
-            onPress={copyModel}
+            accessibilityLabel={touch ? "Turn details" : modelCopy.copied ? "Model name copied" : "Copy model name"}
+            onPress={touch ? tapDetails : copyModel}
             onLongPress={longPress}
             hitSlop={compact ? (44 - FOOTER_HEIGHT) / 2 : 0}
             buttonStyle={[styles.metadata, styles.modelButton]}
@@ -241,23 +246,23 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           </ToolbarItem>
         ) : null}
         {fit.clock && (!hosted || startedAt != null) ? (
-          <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onLongPress={longPress}>
+          <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onPress={touch ? tapDetails : undefined} onLongPress={longPress}>
             {/* The host row shows the end time; above it the prompt's send time, with the send glyph. */}
             <Icon name={hosted ? "Send" : "Clock"} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time} testID="footer-clock">{formatFooterStamp(hosted && startedAt != null ? new Date(startedAt) : at)}</Text>
           </ToolbarItem>
         ) : null}
         {visibleDurationMs != null && !hosted ? (
-          <ToolbarItem onLayout={compact ? measure.duration : undefined} label={`${toolbarLabel("Elapsed time", language)}${hintLanguage === "zh" ? "：" : ":"} ${formatDuration(visibleDurationMs, hintLanguage, true)}`} accessibilityLabel={`Elapsed time: ${formatDuration(visibleDurationMs, "en")}`} tokens={tokens} align="end" buttonStyle={styles.metadata} onLongPress={longPress}>
+          <ToolbarItem onLayout={compact ? measure.duration : undefined} label={`${toolbarLabel("Elapsed time", language)}${hintLanguage === "zh" ? "：" : ":"} ${formatDuration(visibleDurationMs, hintLanguage, true)}`} accessibilityLabel={`Elapsed time: ${formatDuration(visibleDurationMs, "en")}`} tokens={tokens} align="end" buttonStyle={styles.metadata} onPress={touch ? tapDetails : undefined} onLongPress={longPress}>
             <Icon name="Hourglass" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time}>{formatDuration(visibleDurationMs, hintLanguage)}</Text>
           </ToolbarItem>
         ) : null}
       </Pressable>
       {pressedAnchor ? (
-        <CenteredToolbarDetails close={closeDetails} width={detailsWidth} tokens={tokens}>
+        <AnchoredToolbarDetails anchor={pressedAnchor} close={closeDetails} width={detailsWidth} tokens={tokens}>
           {details}
-        </CenteredToolbarDetails>
+        </AnchoredToolbarDetails>
       ) : null}
     </TooltipSideContext.Provider>
     </ToolbarHoverTintContext.Provider>

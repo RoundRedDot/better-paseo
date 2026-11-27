@@ -119,7 +119,9 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(clock.findAllByType("Text" as never).map((node) => node.props.children))
         .toEqual([formatFooterStamp(new Date(endedAt))]);
       expect(footer.props.modelName).toBe("GPT-6.1-Sol");
-      await act(async () => footer.findByProps({ accessibilityLabel: "Copy model name" }).props.onPress());
+      // A tap on the model opens the turn's details; their model row copies the configured name.
+      act(() => { footer.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Turn details")[0]!.props.onPress({}); });
+      await act(async () => footer.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Copy model name")[0]!.props.onPress());
       expect(runtime.copyText).toHaveBeenCalledExactlyOnceWith("sol");
       expect(refetch).toHaveBeenCalledTimes(1);
       expect(refetch).toHaveBeenCalledWith({ direction: "tail", projection: "projected", limit: 50 });

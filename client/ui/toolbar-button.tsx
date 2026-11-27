@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle, type StyleProp, type ViewProps, type GestureResponderEvent } from "react-native";
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle, type StyleProp, type ViewProps, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { radiusV2, space } from "../components/theme-tokens";
@@ -14,7 +14,7 @@ import { edgeTone, floatEdge } from "./edge";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { anchoredTooltipOrigin, liftStackingRow, placeTooltipNear, type DomBox, type TooltipPlacement, type WindowBox } from "./tooltip-placement";
-import { bindDetailsEscape, bindPreviewFrame, bindRowHover, bindTouchDismiss, openToolbarDetailsLayer, pinTooltipLayer, suppressTouchCallout } from "../web";
+import { bindPreviewFrame, bindRowHover, bindTouchDismiss, openToolbarDetailsLayer, pinTooltipLayer, suppressTouchCallout } from "../web";
 import type { PreviewBox } from "./preview-frame";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { SafeInset } from "./safe-inset";
@@ -158,7 +158,8 @@ export function ToolbarItem({
 }: Omit<ToolbarButtonProps, "icon" | "color" | "onPress"> & {
   /** Or drawn from the hover state, for an icon that brightens under the pointer. */
   children: ReactNode | ((state: { hovered: boolean }) => ReactNode);
-  onPress?: (event: GestureResponderEvent) => void;
+  /** The second argument is the item itself, for a panel opened from the press. */
+  onPress?: (event: GestureResponderEvent, anchor: RefObject<View | null>) => void;
   testID?: string;
   iconSize?: number;
   iconBackground?: string;
@@ -268,7 +269,7 @@ export function ToolbarItem({
         focusable={onPress ? undefined : false}
         disabled={disabled}
         hitSlop={hitSlop}
-        onPress={disabled ? undefined : onPress}
+        onPress={disabled || !onPress ? undefined : (event) => onPress(event, anchorRef)}
         onLongPress={!disabled && (details || onLongPress) ? () => {
           if (onLongPress) return onLongPress(anchorRef);
           setSide(sideMode === "auto" ? placeTooltipNear(anchorRef.current, Platform.OS, 320) : "below");
@@ -324,37 +325,6 @@ export function ToolbarItem({
       ) : null}
     </View>
   );
-}
-
-/** A centered reading surface for long-press details. */
-export function CenteredToolbarDetails({ close, children, tokens, width = TOOLTIP_SLOT }: {
-  close(): void;
-  children: ReactNode;
-  width?: number;
-  tokens: ExtendedThemeTokens;
-}) {
-  const window = useWindowDimensions();
-  const panelRef = useRef<View>(null);
-  const [shown, setShown] = useState(Platform.OS === "web");
-  const [laidOut, setLaidOut] = useState(false);
-  useEffect(() => bindDetailsEscape(panelRef.current, close), [close]);
-  // SafeInset owns the status-bar spacing, matching the other native previews.
-  return <Modal visible transparent animationType="none" onShow={() => setShown(true)} onRequestClose={close} statusBarTranslucent>
-    <Pressable accessibilityRole="button" accessibilityLabel="Close preview"
-      onPress={close} style={StyleSheet.absoluteFill} />
-    <SafeInset pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      <View testID="footer-details-center" pointerEvents="box-none"
-        style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 8 }}>
-        <View ref={panelRef} testID="toolbar-details-panel" accessibilityViewIsModal
-          onLayout={({ nativeEvent: { layout } }) => {
-            if (layout.width > 0 && layout.height > 0) setLaidOut(true);
-          }}
-          style={{ width: Math.min(width, window.width - 16), maxWidth: "100%" }}>
-          <ToolbarDetailsFrame tokens={tokens} ready={shown && laidOut}>{children}</ToolbarDetailsFrame>
-        </View>
-      </View>
-    </SafeInset>
-  </Modal>;
 }
 
 /** The modal avoids clipping by native timeline rows; its panel stays by the pressed control. */

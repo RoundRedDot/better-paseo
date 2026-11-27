@@ -13,6 +13,16 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   useToast: () => ({ show: clipboard.show, error: clipboard.error }),
 }));
 vi.mock("../../client/ui/disclosure-header", () => ({ DISCLOSURE_HEADER: { icon: 14 } }));
+// The renderer has no media queries, so the real hook reports touch. `pointer`
+// switches a test to a mouse that hovers and cannot long-press.
+const input = vi.hoisted(() => ({ pointer: false }));
+vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/ui/use-input-capabilities")>();
+  return { ...actual, useInputCapabilities: (compact?: boolean) => {
+    const real = actual.useInputCapabilities(compact);
+    return input.pointer ? { ...real, hover: true, touch: false } : real;
+  } };
+});
 
 import { AssistantFooter, fitOneLine } from "../../client/components/turn-footer";
 import { ProviderLogo } from "../../client/components/provider-logo";
@@ -31,6 +41,12 @@ const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: 
   statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
 const at = new Date("2026-10-14T14:44:00Z");
 const text = "Reply with **Markdown** and a second line.\nFull reply.";
+/** Window boxes for the dropped-down panel: a 400×800 stage, every pressed item near its foot. */
+const placed = { createNodeMock: (element: React.ReactElement) => ({
+  style: { setProperty() {}, removeProperty() {} },
+  measureInWindow: (report: (x: number, y: number, width: number, height: number) => void) =>
+    (element.props as { testID?: string }).testID === "toolbar-details-stage" ? report(0, 0, 400, 800) : report(16, 600, 120, 24),
+}) };
 const footer = (compact: boolean) => React.createElement(AssistantFooter, { text, at, tokens, compact });
 
 beforeEach(() => {
@@ -41,6 +57,7 @@ beforeEach(() => {
   seedMarkBitmaps({ "lobe:codex": "data:image/png;base64,codex" });
 });
 afterEach(() => {
+  input.pointer = false;
   vi.useRealTimers();
   updateEnhancerPreferences({ language: "system" });
 });
@@ -102,7 +119,7 @@ describe("assistant footer", () => {
 
   it.each(["ios", "android", "web"].flatMap((platform) =>
     ["toolbar", "reply", "model", "time", "duration"].map((target) => [platform, target] as const)))
-  ("opens complete turn details by long-pressing %s %s without copying", (platform, target) => {
+  ("opens complete turn details by long-pressing %s %s without copying, and by tapping the metadata", (platform, target) => {
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
     globals.__rnMockOS = platform;
@@ -112,7 +129,7 @@ describe("assistant footer", () => {
       startedAt: 1000, durationMs: 3000,
     })); });
     try {
-      const labels = { toolbar: undefined, reply: "Copy reply", model: "Copy model name",
+      const labels = { toolbar: undefined, reply: "Copy reply", model: "Turn details",
         time: `Start time ${formatFullStamp(new Date(1000))}`, duration: "Elapsed time: 3s" };
       const trigger = renderer.root.findAllByType("Pressable" as never).find((node) => target === "toolbar"
         ? node.props.testID === "footer-toolbar" : node.props.accessibilityLabel === labels[target as keyof typeof labels])!;
@@ -123,9 +140,15 @@ describe("assistant footer", () => {
       const close = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.accessibilityLabel === "Close preview")!;
       act(() => { close.props.onPress(); });
       expect(renderer.root.findAllByType("Modal" as never)).toHaveLength(0);
-      if (target === "reply" || target === "model") {
+      if (target === "reply") {
         act(() => { trigger.props.onPress(); });
-        expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith(target === "reply" ? text : "gpt-6.1-sol");
+        expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith(text);
+        expect(renderer.root.findAllByType("Modal" as never)).toHaveLength(0);
+      } else if (target !== "toolbar") {
+        // A tap on the model, the time or the elapsed time opens the same details; the panel copies.
+        act(() => { trigger.props.onPress({}); });
+        expect(clipboard.copyText).not.toHaveBeenCalled();
+        expect(renderer.root.findAllByProps({ testID: "footer-details-table" }).length).toBeGreaterThan(0);
       }
     } finally {
       act(() => renderer.unmount());
@@ -230,7 +253,7 @@ describe("assistant footer", () => {
 
   it.each(["ios", "android", "web"].flatMap((platform) =>
     [0, 28].map((statusBarHeight) => ({ platform, statusBarHeight }))))
-  ("centers long-press details with one safe-area inset on $platform (status bar=$statusBarHeight)", ({ platform, statusBarHeight }) => {
+  ("drops tapped details down from the model, inside one safe-area inset, on $platform (status bar=$statusBarHeight)", ({ platform, statusBarHeight }) => {
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
     const previousStatusBarHeight = StatusBar.currentHeight;
@@ -239,21 +262,21 @@ describe("assistant footer", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
       text, at, tokens, compact: true, modelId: "opus", modelName: "Opus 5.5", thinkingLabel: "High",
-    })); });
+    }), placed); });
     try {
       const trigger = renderer.root.findAllByType("Pressable" as never)
-        .find((node) => node.props.accessibilityLabel === "Copy model name")!;
-      act(() => { trigger.props.onLongPress(); });
-      const center = renderer.root.findAllByType("View" as never)
-        .find((node) => node.props.testID === "footer-details-center")!;
-      expect(StyleSheet.flatten(center.props.style)).toMatchObject({ alignItems: "center", justifyContent: "center" });
+        .find((node) => node.props.accessibilityLabel === "Turn details")!;
+      act(() => { trigger.props.onPress({}); });
+      expect(renderer.root.findAllByProps({ testID: "footer-details-center" })).toHaveLength(0);
+      const stage = renderer.root.findAllByType("View" as never)
+        .find((node) => node.props.testID === "toolbar-details-stage")!;
       const modal = renderer.root.findByType("Modal" as never);
       expect(modal.props.animationType).toBe("none");
       if (platform === "android") {
         // SafeInset owns the status-bar spacing; the native dialog must not add it again.
         expect(modal.props.statusBarTranslucent).toBe(true);
       }
-      let safe = center.parent!;
+      let safe = stage.parent!;
       while (typeof safe.type !== "string") safe = safe.parent!;
       if (platform === "ios") {
         expect(safe.type).toBe("SafeAreaView");
@@ -263,10 +286,12 @@ describe("assistant footer", () => {
         expect(StyleSheet.flatten(safe.props.style).paddingTop ?? 0)
           .toBe(platform === "android" ? statusBarHeight : 0);
       }
-      const panel = renderer.root.findAllByType("View" as never)
+      const panel = () => renderer.root.findAllByType("View" as never)
         .find((node) => node.props.testID === "toolbar-details-panel")!;
-      expect(StyleSheet.flatten(panel.props.style)).not.toHaveProperty("top");
-      expect(StyleSheet.flatten(panel.props.style)).not.toHaveProperty("left");
+      act(() => { panel().props.onLayout({ nativeEvent: { layout: { width: 324, height: 180 } } }); });
+      act(() => { modal.props.onShow(); });
+      // Above the model (y 600), 4pt clear of it, with its left edge.
+      expect(StyleSheet.flatten(panel().props.style)).toMatchObject({ position: "absolute", left: 16, top: 600 - 180 - 4, opacity: 1 });
       expect(clipboard.copyText).not.toHaveBeenCalled();
     } finally {
       act(() => renderer.unmount());
@@ -275,7 +300,7 @@ describe("assistant footer", () => {
     }
   });
 
-  it.each(["ios", "android", "web"])("reveals model details on long press and copies from the panel on %s", async (platform) => {
+  it.each(["ios", "android", "web"])("reveals model details on a tap and copies from the panel on %s", async (platform) => {
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
     globals.__rnMockOS = platform;
@@ -289,9 +314,9 @@ describe("assistant footer", () => {
     try {
       expect(details()).toHaveLength(0);
       const trigger = renderer.root.findAllByType("Pressable" as never)
-        .find((node) => node.props.accessibilityLabel === "Copy model name")!;
+        .find((node) => node.props.accessibilityLabel === "Turn details")!;
       expect(trigger.props.onFocus).toBeUndefined();
-      act(() => { trigger.props.onLongPress(); });
+      act(() => { trigger.props.onPress({}); });
       expect(clipboard.copyText).not.toHaveBeenCalled();
       expect(details()).toHaveLength(1);
       const title = renderer.root.findAllByType("Text" as never)
@@ -327,7 +352,7 @@ describe("assistant footer", () => {
         const modal = renderer.root.findByType("Modal" as never);
         act(() => { modal.props.onRequestClose(); });
         expect(details()).toHaveLength(0);
-        act(() => { trigger.props.onLongPress(); });
+        act(() => { trigger.props.onPress({}); });
         const close = renderer.root.findAllByType("Pressable" as never)
           .find((node) => node.props.accessibilityLabel === "Close preview")!;
         act(() => { close.props.onPress(); });
@@ -340,6 +365,7 @@ describe("assistant footer", () => {
   });
 
   it("keeps hover details clickable while crossing from the model and closes after leaving", async () => {
+    input.pointer = true;
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     let renderer!: ReturnType<typeof TestRenderer.create>;
@@ -387,6 +413,7 @@ describe("assistant footer", () => {
     [null, new Date(2026, 9, 14, 17, 50, 13).getTime(), 0].map((startedAt) =>
       ({ platform, language, durationHint, startedAt }))))(
     "shows passive metadata hints on $platform in $language (startedAt=$startedAt)", ({ platform, language, durationHint, startedAt }) => {
+    input.pointer = true;
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
     globals.__rnMockOS = platform;
@@ -430,6 +457,7 @@ describe("assistant footer", () => {
     ["en", "Copy reply", "Copy model name", "Copied"],
     ["zh", "复制回复", "复制模型名称", "已复制"],
   ] as const)("shows delayed copy hints in %s and clears them on exit", async (language, replyHint, modelHint, copiedHint) => {
+    input.pointer = true;
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     updateEnhancerPreferences({ language });
@@ -525,6 +553,7 @@ describe("assistant footer", () => {
     }
   });
   it.each([false, true])("copies the raw model name independently of the reply (compact=%s)", async (compact) => {
+    input.pointer = true;
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     updateEnhancerPreferences({ language: "zh" });
@@ -556,6 +585,7 @@ describe("assistant footer", () => {
   });
 
   it("reports a failed model copy without showing success", async () => {
+    input.pointer = true;
     clipboard.copyText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
@@ -663,7 +693,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(hosted(false, 20, { thinkingLabel: "High" })); });
     try {
-      const model = renderer.root.findAll((node) => node.props.accessibilityLabel === "Copy model name" && node.type === ("Pressable" as never))[0]!;
+      const model = renderer.root.findAll((node) => node.props.accessibilityLabel === "Turn details" && node.type === ("Pressable" as never))[0]!;
       expect(model.findAllByType("Text" as never).map((node) => [node.props.children].flat().join(""))).toEqual(["GPT-6.1-Sol", "·", "High"]);
       expect(model.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Brain"]);
       // An older host's full row keeps the model alone.
@@ -718,14 +748,14 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     try {
       const row = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
       layout(item(renderer, "Copy reply"), 52);
-      layout(item(renderer, "Copy model name"), 100);
+      layout(item(renderer, "Turn details"), 100);
       layout(item(renderer, "Start time"), 54);
       layout(item(renderer, "Elapsed time:"), 60);
       layout(row, 170);
-      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy model name" })).toHaveLength(0);
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Turn details" })).toHaveLength(0);
       // The host turns out to draw its own row: Copy's stale width no longer counts.
       act(() => renderer.update(React.createElement(AssistantFooter, { ...plain.props, hostFooter: { spaceAbove: 20 } })));
-      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy model name" }).length).toBeGreaterThan(0);
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Turn details" }).length).toBeGreaterThan(0);
       expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
     } finally {
       act(() => renderer.unmount());
@@ -735,6 +765,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
 
 describe("assistant footer hover, as the host's turn footer", () => {
   it.each([null, { spaceAbove: 20 }])("brightens the glyph and text without a fill (host footer %o)", (hostFooter) => {
+    input.pointer = true;
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
       text, at, tokens, hostFooter, agentName: "codex", modelId: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", thinkingLabel: "High",
@@ -759,9 +790,9 @@ describe("assistant footer hover, as the host's turn footer", () => {
 
 describe("assistant footer details motion", () => {
   it.each([
-    { platform: "ios", entry: "longPress" },
-    { platform: "android", entry: "longPress" },
-    { platform: "web", entry: "longPress" },
+    { platform: "ios", entry: "tap" },
+    { platform: "android", entry: "tap" },
+    { platform: "web", entry: "tap" },
     { platform: "web", entry: "hover" },
   ].flatMap((scenario) => [false, true].map((reduced) => ({ ...scenario, reduced }))))
   ("gently reveals details on $platform $entry and respects reduced motion ($reduced)", ({ platform, entry, reduced }) => {
@@ -769,16 +800,17 @@ describe("assistant footer details motion", () => {
     const previousPlatform = globals.__rnMockOS;
     globals.__rnMockOS = platform;
     motion.reduced = reduced;
+    input.pointer = entry === "hover";
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const timing = vi.spyOn(Animated, "timing");
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
       text, at, tokens, modelId: "opus", modelName: "Opus 5.5",
-    })); });
+    }), entry === "hover" ? undefined : placed); });
     try {
       const trigger = renderer.root.findAllByType("Pressable" as never)
-        .find((node) => node.props.accessibilityLabel === "Copy model name")!;
+        .find((node) => node.props.accessibilityLabel === (entry === "hover" ? "Copy model name" : "Turn details"))!;
       expect(timing).not.toHaveBeenCalled();
       const open = () => {
         const previousAnimations = timing.mock.calls.length;
@@ -786,7 +818,7 @@ describe("assistant footer details motion", () => {
           act(() => { trigger.props.onHoverIn(); });
           act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
         } else {
-          act(() => { trigger.props.onLongPress(); });
+          act(() => { trigger.props.onPress({}); });
           expect(StyleSheet.flatten(renderer.root.findByType("Animated.View" as never).props.style).opacity).toBe(0);
           const modal = renderer.root.findByType("Modal" as never);
           const panel = renderer.root.findAllByType("View" as never)
@@ -847,7 +879,7 @@ describe("compact footer on one line", () => {
     node.type === ("View" as never) && typeof node.props.onLayout === "function" &&
     node.findAll((child) => typeof child.props.accessibilityLabel === "string" &&
       child.props.accessibilityLabel.startsWith(label)).length > 0)[0]!;
-  const shown = (renderer: TestRenderer.ReactTestRenderer) => ["Copy reply", "Copy model name", "Start time", "Elapsed time:"]
+  const shown = (renderer: TestRenderer.ReactTestRenderer) => ["Copy reply", "Turn details", "Start time", "Elapsed time:"]
     .filter((label) => renderer.root.findAll((node) => typeof node.props.accessibilityLabel === "string" &&
       node.props.accessibilityLabel.startsWith(label)).length > 0);
 
@@ -856,16 +888,16 @@ describe("compact footer on one line", () => {
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, { ...props, compact: true })); });
     try {
       const row = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
-      expect(shown(renderer)).toEqual(["Copy reply", "Copy model name", "Start time", "Elapsed time:"]);
+      expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Start time", "Elapsed time:"]);
       layout(item(renderer, "Copy reply"), 52);
-      layout(item(renderer, "Copy model name"), 84);
+      layout(item(renderer, "Turn details"), 84);
       layout(item(renderer, "Start time"), 54);
       layout(item(renderer, "Elapsed time:"), 46);
       // 52 + 84 + 54 + 46 + 3 gaps of 8 = 260.
       layout(row, 260);
-      expect(shown(renderer)).toEqual(["Copy reply", "Copy model name", "Start time", "Elapsed time:"]);
+      expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Start time", "Elapsed time:"]);
       layout(row, 240);
-      expect(shown(renderer)).toEqual(["Copy reply", "Copy model name", "Elapsed time:"]);
+      expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Elapsed time:"]);
       layout(row, 150);
       expect(shown(renderer)).toEqual(["Copy reply", "Elapsed time:"]);
       // The details still carry what the row dropped.
@@ -875,7 +907,7 @@ describe("compact footer on one line", () => {
       }
       act(() => { renderer.root.findByProps({ accessibilityLabel: "Close preview" }).props.onPress(); });
       layout(row, 393);
-      expect(shown(renderer)).toEqual(["Copy reply", "Copy model name", "Start time", "Elapsed time:"]);
+      expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Start time", "Elapsed time:"]);
     } finally { act(() => renderer.unmount()); }
   });
 
@@ -886,7 +918,7 @@ describe("compact footer on one line", () => {
       const row = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
       expect(StyleSheet.flatten(row.props.style).flexWrap).toBe("wrap");
       expect(row.props.onLayout).toBeUndefined();
-      expect(shown(renderer)).toEqual(["Copy reply", "Copy model name", "Start time", "Elapsed time:"]);
+      expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Start time", "Elapsed time:"]);
     } finally { act(() => renderer.unmount()); }
   });
 
