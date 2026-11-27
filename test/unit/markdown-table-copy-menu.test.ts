@@ -262,6 +262,40 @@ describe("Markdown table copy menu", () => {
     expect(renderer!.root.findAllByType(webTranslation)).toHaveLength(0);
   });
 
+  const tableTranslate = () => renderer!.root.findAll((node) => String(node.type) === "Pressable"
+    && node.props.accessibilityLabel === "Translate table");
+
+  it("translates the whole table from the hover menu in the same popup", async () => {
+    translationSettingsSync.report({
+      status: "ready", revision: "enabled",
+      values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://example.com/v1", endpointModel: "test" },
+    });
+    render(SOURCE, undefined, true);
+    const button = tableTranslate()[0]!;
+    // The fourth entry, after Quote: out of reach until the menu opens.
+    expect(button.props["aria-hidden"]).toBe(true);
+    act(() => { entry("Copy as Markdown").props.onHoverIn(); });
+    expect(button.props["aria-hidden"]).toBe(false);
+    expect(button.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["翻译"]);
+    expect(button.findAll((node) => String(node.type) === "Icon")[0]!.props.icon).toBeDefined();
+    await act(async () => tableTranslate()[0]!.props.onPress());
+    expect(translate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "start", agentId: "table-agent", sourceKind: "assistant_message", text: SOURCE,
+    }));
+    expect(webTranslation.mock.lastCall?.[0]).toMatchObject({ original: SOURCE, view: { status: "done" } });
+    act(() => webTranslation.mock.lastCall?.[0].close());
+    expect(renderer!.root.findAllByType(webTranslation)).toHaveLength(0);
+  });
+
+  it.each([false, true])("offers no whole-table translation outside a reply or with translation off (scoped: %s)", (scoped) => {
+    translationSettingsSync.report(scoped ? {
+      status: "ready", revision: "disabled", values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false },
+    } : { status: "loading" });
+    render(SOURCE, undefined, scoped);
+    expect(tableTranslate()).toHaveLength(0);
+    expect(entry("Copy as Markdown")).toBeDefined();
+  });
+
   it.each([false, true])("keeps copy available without translation (scoped: %s)", (scoped) => {
     translationSettingsSync.report(scoped ? {
       status: "ready", revision: "disabled", values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false },

@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import type { PluginIcon } from "@getpaseo/plugin/client";
 import { radiusV2, type ExtendedThemeTokens } from "../../theme-tokens";
 import { unselectable } from "../../selection";
 import { useCopy } from "../../../ui/use-copy";
@@ -35,6 +36,7 @@ export interface TableSelected {
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
 export const QUOTE_LABEL = "Quote";
+export const TRANSLATE_TABLE_LABEL = "Translate table";
 const ENTRY_INSET = 1;
 
 /**
@@ -55,10 +57,10 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
   selected?: TableSelected;
 }) {
   const { hover } = useInputCapabilities();
-  const control = Platform.OS === "web" && canCopyImage()
-    ? <ExpandingMenu source={source} frame={frame} tokens={tokens} trigger={hover ? "hover" : "longPress"} />
+  const control = (translate?: () => void) => Platform.OS === "web" && canCopyImage()
+    ? <ExpandingMenu source={source} frame={frame} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
     : <ToolbarCopyButton text={source} tokens={tokens} label="Copy Markdown table" align="start" outlined />;
-  return <SelectionCopyMenu selected={selected} tokens={tokens} frame={frame}>{control}</SelectionCopyMenu>;
+  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control} />;
 }
 
 /** Memoised: a streamed chunk redraws the table, not its closed corner. */
@@ -71,16 +73,25 @@ export const TableCopyMenu = memo(TableCopyMenuBody);
  * selected. The menu mounts with the first selection and stays through its
  * exit, which a new selection can interrupt.
  */
-function SelectionCopyMenu({ children, selected, tokens, frame }: {
-  children: ReactNode;
+function SelectionCopyMenu({ control, selected, source, tokens, frame }: {
+  /** The closed control, handed the whole table's Translate where a reply offers it. */
+  control(translate?: () => void): ReactNode;
   selected?: TableSelected;
+  source: () => string;
   tokens: ExtendedThemeTokens;
   frame: RefObject<View | null>;
 }) {
   const scope = useContext(SelectionTranslationContext);
+  const settings = useTranslationSettingsState();
   const [held, setHeld] = useState(false);
   const [translation, setTranslation] = useState<{ agentId: string; kind: SelectionTranslationScopeValue["kind"]; text: string } | null>(null);
   const close = () => setTranslation(null);
+  // The whole table, in the same panel as selected cells: its Markdown, read when pressed.
+  const translateTable = scope && !(settings.status === "ready" && !settings.values.enabled) ? () => {
+    const text = source();
+    if (text) setTranslation({ agentId: scope.agentId, kind: scope.kind, text });
+  } : undefined;
+  const children = control(translateTable);
   if (selected !== undefined && !held) setHeld(true);
   return <>
     {held || selected ? <SelectionMenu selected={selected} tokens={tokens} onHidden={() => setHeld(false)}
@@ -251,10 +262,12 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
   );
 }
 
-function ExpandingMenu({ source, frame, tokens, trigger }: {
+function ExpandingMenu({ source, frame, tokens, trigger, onTranslate }: {
   source: () => string;
   frame: RefObject<View | null>;
   tokens: ExtendedThemeTokens;
+  /** The whole table's translation; absent where the table is not in a reply or translation is off. */
+  onTranslate?: () => void;
   /** A pointer opens it by resting on it; touch by a long press, and a scroll or a touch elsewhere closes it. */
   trigger: "hover" | "longPress";
 }) {
@@ -360,6 +373,20 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
           focus={focus}
           tokens={tokens}
         />
+        {onTranslate ? (
+          <Entry
+            icon={TRANSLATE_ICON}
+            label={TRANSLATE_TABLE_LABEL}
+            name="Translate"
+            copied={false}
+            open={open}
+            motion={motion}
+            onPress={onTranslate}
+            onHoverIn={hoverProps.onHoverIn}
+            focus={focus}
+            tokens={tokens}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -371,9 +398,12 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
  * left, and the second entry, clipped away, is out of the tab order and
  * hidden from assistive tech.
  */
-function Entry({ icon, label, copied, open, first = false, motion, onPress, onLongPress, onHoverIn, focus, tokens }: {
-  icon: string;
+function Entry({ icon, label, name: shownName, copied, open, first = false, motion, onPress, onLongPress, onHoverIn, focus, tokens }: {
+  /** A Lucide name, or a plugin icon (translation's mark). */
+  icon: string | PluginIcon;
   label: string;
+  /** The name drawn, when it is shorter than the accessible label ("Translate" for "Translate table"). */
+  name?: string;
   copied: boolean;
   open: boolean;
   /** The entry under the closed square: the only one reachable while closed. */
@@ -394,7 +424,7 @@ function Entry({ icon, label, copied, open, first = false, motion, onPress, onLo
       numberOfLines={1}
       style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}
     >
-      {toolbarLabel(label, preferences.language)}
+      {toolbarLabel(shownName ?? label, preferences.language)}
     </Text>
   );
   return (
@@ -424,7 +454,9 @@ function Entry({ icon, label, copied, open, first = false, motion, onPress, onLo
       ]}
     >
       {/* The check is the result, so it alone takes a colour; the icons stay muted like the preview toolbar's. */}
-      <Icon name={copied ? "Check" : icon} size={FLOAT.iconSize} color={copied ? tokens.success : tokens.foregroundMuted} />
+      {copied || typeof icon === "string"
+        ? <Icon name={copied ? "Check" : icon as string} size={FLOAT.iconSize} color={copied ? tokens.success : tokens.foregroundMuted} />
+        : <Icon icon={icon} size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
       {first ? <View style={[motion.reveal, revealed(open)]}>{name}</View> : name}
     </Pressable>
   );
