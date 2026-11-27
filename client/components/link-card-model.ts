@@ -43,6 +43,12 @@ export type TitleLookup = (url: string) => Promise<{ title: string | null; retry
 /** A page's title as the card knows it: still being read, or read (a string, or null for none). */
 export type CardTitle = { loading: true } | { loading: false; title: string | null };
 
+/** How long a read title is kept, as the daemon keeps it: an hour found, ten minutes none. */
+const FOUND_TTL_MS = 60 * 60 * 1000;
+const MISSING_TTL_MS = 10 * 60 * 1000;
+/** When each read title was read, so it can expire (the entry objects themselves are shared state). */
+const readAt = new WeakMap<CardTitle, number>();
+
 /** Addresses remembered per pane; the oldest go first past this. */
 const MAX_TITLES = 256;
 
@@ -78,7 +84,14 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
   if (!known) titles.set(pane, known = new Map());
   const key = titleKey(url);
   const cached = known.get(key);
-  if (cached) return cached;
+  if (cached && !cached.loading) {
+    const age = Date.now() - (readAt.get(cached) ?? 0);
+    if (age < (cached.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return cached;
+    // Expired: a page that had no title may have one now.
+    known.delete(key);
+  } else if (cached) {
+    return cached;
+  }
   // This request's own loading state: an answer lands only while it is still the entry.
   const loading: CardTitle = { loading: true };
   known.set(key, loading);
@@ -87,6 +100,7 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
     const current = titles.get(pane);
     if (current?.get(key) !== loading) return;
     const read: CardTitle = { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null };
+    readAt.set(read, Date.now());
     current.set(key, read);
     for (const listener of listeners) listener(pane, key);
     if (retry && current.get(key) === read) current.delete(key);

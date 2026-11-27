@@ -42,6 +42,26 @@ function attribute(tag: string, name: string): string | null {
   return match ? match[1] ?? match[2] ?? null : null;
 }
 
+/**
+ * Where the tag opening at `at` ends: its ">" outside quotes; null when it runs
+ * past MAX_TAG; -1 when the page ends first.
+ */
+function tagEnd(text: string, at: number): number | null {
+  let quote = "";
+  const limit = Math.min(text.length, at + MAX_TAG);
+  for (let i = at + 1; i < limit; i += 1) {
+    const c = text[i]!;
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === "\"" || c === "'") {
+      quote = c;
+    } else if (c === ">") {
+      return i;
+    }
+  }
+  return limit === text.length ? -1 : null;
+}
+
 /** Whether `<name` at `at` opens that tag (not `<metadata` or `<titles`). */
 function opensTag(lower: string, at: number, name: string): boolean {
   const next = lower.charAt(at + name.length + 1);
@@ -60,14 +80,20 @@ export function extractTitle(html: string): string | null {
   // dotted I), and offsets found here cut the original.
   const lower = head.replace(/[A-Z]+/g, (run) => run.toLowerCase());
   const found: Record<string, string> = {};
-  // The next ">" at or after the cursor, found once and reused while the
-  // cursor has not passed it: many "<meta" sharing one far ">" scan to it once.
-  let end = -2;
-  for (let at = lower.indexOf("<meta"); at !== -1; at = lower.indexOf("<meta", at + 5)) {
-    if (!opensTag(lower, at, "meta")) continue;
-    if (end < at) end = lower.indexOf(">", at);
+  // A forward cursor: each tag is read up to its closing ">" outside quotes
+  // (a title may say "v2 > v1"), at most MAX_TAG long, and the search goes on
+  // after it, so every character is looked at once.
+  for (let at = lower.indexOf("<meta"); at !== -1; ) {
+    if (!opensTag(lower, at, "meta")) {
+      at = lower.indexOf("<meta", at + 5);
+      continue;
+    }
+    const end = tagEnd(lower, at);
     if (end === -1) break;
-    if (end - at > MAX_TAG) continue;
+    if (end === null) {
+      at = lower.indexOf("<meta", at + MAX_TAG);
+      continue;
+    }
     const tag = head.slice(at, end + 1);
     const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
     if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
@@ -75,6 +101,7 @@ export function extractTitle(html: string): string | null {
       if (content) found[key] = content;
     }
     if ("og:title" in found) break;
+    at = lower.indexOf("<meta", end + 1);
   }
   let raw: string | null = found["og:title"] ?? found["twitter:title"] ?? null;
   if (raw === null) {

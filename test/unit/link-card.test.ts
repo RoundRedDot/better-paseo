@@ -89,3 +89,23 @@ describe("link card text and titles", () => {
     expect(askB).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("titles expire like the daemon's", () => {
+  it("asks again after ten minutes for none and an hour for a title", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const pane = "pane-ttl";
+    const none = vi.fn(async () => ({ title: null, retry: false }));
+    const some = vi.fn(async () => ({ title: "Title", retry: false }));
+    cardTitle(pane, "https://none.example.org/", none);
+    cardTitle(pane, "https://some.example.org/", some);
+    await Promise.resolve(); await Promise.resolve();
+    now.mockReturnValue(1_000_000 + 10 * 60 * 1000 + 1);
+    expect(cardTitle(pane, "https://none.example.org/", none)).toEqual({ loading: true });
+    expect(cardTitle(pane, "https://some.example.org/", some)).toEqual({ loading: false, title: "Title" });
+    now.mockReturnValue(1_000_000 + 60 * 60 * 1000 + 1);
+    expect(cardTitle(pane, "https://some.example.org/", some)).toEqual({ loading: true });
+    expect(none).toHaveBeenCalledTimes(2);
+    expect(some).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+});

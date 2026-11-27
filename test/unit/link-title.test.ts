@@ -167,3 +167,18 @@ describe("more pages built to be slow, and offsets kept", () => {
     expect(extractTitle("<p>İİİİ</p><title>Başlık</title>")).toBe("Başlık");
   });
 });
+
+describe("quotes in tags", () => {
+  it("reads a title that holds a >", () => {
+    expect(extractTitle(`<meta property="og:title" content="v2 > v1"><title>Fallback</title>`)).toBe("v2 > v1");
+    expect(extractTitle(`<meta name='twitter:title' content='a > b'>`)).toBe("a > b");
+  });
+
+  it("stays linear on many tags with an unclosed quote", () => {
+    const evil = `<meta content="`.repeat(16_000);
+    extractTitle("<meta >");
+    const started = performance.now();
+    expect(extractTitle(evil)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(45);
+  });
+});

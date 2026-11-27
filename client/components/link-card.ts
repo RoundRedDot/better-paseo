@@ -178,21 +178,22 @@ function registry(): Registry {
  * so a link of an older build finds no settings here rather than another
  * pane's.
  */
-interface PaneIds { ids: WeakMap<object, string>; next: number }
+interface PaneIds { ids: WeakMap<object, string>; next: number; prefix: string }
 function paneIds(): PaneIds {
   const scope = globalThis as unknown as { __betterPaseoLinkPaneIds2?: PaneIds };
-  return scope.__betterPaseoLinkPaneIds2 ??= { ids: new WeakMap(), next: 0 };
+  return scope.__betterPaseoLinkPaneIds2 ??= {
+    ids: new WeakMap(), next: 0,
+    // Random per id space: another build keeping its ids elsewhere draws its
+    // own prefix, so two builds on one page never name two panes alike.
+    prefix: Math.random().toString(36).slice(2, 8),
+  };
 }
 
-/**
- * A stable id for a pane (its `usePaseo()`), the same in every copy of this
- * module. The `lp-` prefix is new with this id space: no earlier build handed
- * out ids like it, so its links can never name a pane of this one.
- */
+/** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
 export function paneIdFor(pane: object): string {
   const space = paneIds();
   let id = space.ids.get(pane);
-  if (!id) space.ids.set(pane, id = `lp-${++space.next}`);
+  if (!id) space.ids.set(pane, id = `lp-${space.prefix}-${++space.next}`);
   return id;
 }
 
