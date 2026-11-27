@@ -656,6 +656,22 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     }
   });
 
+  it("follows the model with a dot, the Brain icon and the thinking level", () => {
+    updateEnhancerPreferences({ language: "zh" });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(hosted(false, 20, { thinkingLabel: "High" })); });
+    try {
+      const model = renderer.root.findAll((node) => node.props.accessibilityLabel === "Copy model name" && node.type === ("Pressable" as never))[0]!;
+      expect(model.findAllByType("Text" as never).map((node) => [node.props.children].flat().join(""))).toEqual(["GPT-6.1-Sol", "·", "High"]);
+      expect(model.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Brain"]);
+      // An older host's full row keeps the model alone.
+      act(() => renderer.update(React.createElement(AssistantFooter, { ...hosted(false, 20, { thinkingLabel: "High" }).props, hostFooter: null })));
+      expect(renderer.root.findAllByProps({ testID: "footer-thinking" })).toHaveLength(0);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("draws nothing when the host row already says everything", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(hosted(false, 20, { modelName: null })); });

@@ -46,14 +46,22 @@ describe("completed turn footers", () => {
   it("excludes system envelopes and still uses the turn's final event for timing", () => {
     const rows = [prompt(1), reply(2, "answer"), entry({ type: "reasoning", text: "later" }, 3),
       reply(4, "<system-notice>Job finished</system-notice>")];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000 }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
+  });
+
+  it("marks the reply that is its turn's last item, where the host footer hangs", () => {
+    const rows = [prompt(1), reply(2, "ends"), prompt(3), reply(4, "then a call"),
+      entry({ type: "tool_call", callId: "c2", name: "read", status: "completed", error: null,
+        detail: { type: "plain_text", label: "Read", text: "file" } }, 5)];
+    expect(completedTurnFooters(rows, false, null).map((row) => [row.text, row.endsTurn]))
+      .toEqual([["ends", true], ["then a call", false]]);
   });
 
   it("treats omp's single-dot filler as no reply of its own", () => {
     const rows = [prompt(1), reply(2, "answer"), reply(3, "."),
       entry({ type: "tool_call", callId: "c1", name: "read", status: "completed", error: null,
         detail: { type: "plain_text", label: "Read", text: "file" } }, 4)];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000 }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
   });
 
   it("retains prompt boundaries when canonical turn IDs are unavailable", () => {

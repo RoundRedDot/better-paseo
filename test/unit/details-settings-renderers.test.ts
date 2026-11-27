@@ -58,7 +58,7 @@ vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView:
 vi.mock("../../client/timeline-tail", () => ({ useTextItemTailKey: () => ({ key: "reply-key", previous: null }),
   useNoteTimelineItem: () => {}, useIsTimelineTail: () => false, useTimelineTailAt: () => null }));
 vi.mock("../../client/timeline-order", () => ({
-  useHasEntryAfter: () => false, useNextEntryIsRow: () => false, useNextEntryIsPrompt: () => true, useTimelineEntry() {},
+  useHasEntryAfter: () => false, useNextEntryIsRow: () => false, useTimelineEntry() {},
   useTimelineToolGroup: () => ({ group: null, anythingBelow: false, rowBelow: false, copiesBelow: 0, copiesBelowHeight: 0 }),
 }));
 vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false }));

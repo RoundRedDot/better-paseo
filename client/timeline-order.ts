@@ -952,22 +952,6 @@ export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryK
 }
 
 /**
- * True when nothing the plugin draws sits between this item and the next
- * prompt: the next place in the timeline is a prompt, or there is none. A
- * reply that ends its turn this way has the host's turn footer right under it;
- * any row in between carries the footer under itself instead.
- */
-export function nextEntryIsPrompt(agentId: string, at: number, kind: TimelineEntryKind): boolean {
-  const timeline = timelines.get(agentId);
-  if (!timeline) return true;
-  const { positions } = timelineLookup(timeline);
-  const self = { at, order: KIND_ORDER[kind] };
-  const index = lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0);
-  const next = positions[index];
-  return next === undefined || next.order === KIND_ORDER.prompt;
-}
-
-/**
  * True when anything of this agent's sits below this item. A row's bottom gap
  * is only spare with something below it; the newest row sits on the list's own
  * padding, and taking 12 from there puts its last line under the composer.
@@ -1044,13 +1028,6 @@ export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEnt
   const subscribeAgent = useCallback((listener: () => void) => subscribe(agentId, listener), [agentId]);
   const snapshot = follow ? getSnapshot : notFollowed;
   return useSyncExternalStore(subscribeAgent, snapshot, snapshot);
-}
-
-/** `nextEntryIsPrompt`, kept current as items mount and unmount. */
-export function useNextEntryIsPrompt(agentId: string, at: number, kind: TimelineEntryKind): boolean {
-  const getSnapshot = useCallback(() => nextEntryIsPrompt(agentId, at, kind), [agentId, at, kind]);
-  const subscribeAgent = useCallback((listener: () => void) => subscribe(agentId, listener), [agentId]);
-  return useSyncExternalStore(subscribeAgent, getSnapshot, getSnapshot);
 }
 
 /** `hasEntryAfter`, kept current as items mount and unmount. */

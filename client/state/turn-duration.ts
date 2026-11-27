@@ -71,6 +71,11 @@ export interface CompletedTurnFooter {
   completedAt: number;
   startedAt: number | null;
   durationMs: number | null;
+  /**
+   * The reply is the turn's last item, so the host's own turn footer (Paseo
+   * 0.17.5+) hangs right under it rather than under a later row of the turn.
+   */
+  endsTurn: boolean;
 }
 
 export interface TurnFooterOptions {
@@ -108,10 +113,14 @@ export function completedTurnFooters(
     const active = running && (activeTurnId && turnId ? activeTurnId === turnId : end === entries.length - 1);
     if (active) return;
     let reply: Entry | undefined;
+    let replyIndex = -1;
     for (let index = start; index <= end; index++) {
       const entry = entries[index]!;
       if (entry.item.type === "assistant_message" && entry.item.text.trim() &&
-        !isAssistantPlaceholder(entry.item.text) && !parseSystemEnvelope(entry.item.text)) reply = entry;
+        !isAssistantPlaceholder(entry.item.text) && !parseSystemEnvelope(entry.item.text)) {
+        reply = entry;
+        replyIndex = index;
+      }
     }
     if (!reply || reply.item.type !== "assistant_message") return;
     const at = Date.parse(reply.timestamp);
@@ -130,7 +139,7 @@ export function completedTurnFooters(
     const duration = completedAt - startedAt;
     result.push({ ...(turnId ? { turnId } : {}), at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
-      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null });
+      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: replyIndex === end });
   };
   for (let index = 1; index < entries.length; index++) {
     if (startsTurn(entries[index - 1]!, entries[index]!, marks)) {

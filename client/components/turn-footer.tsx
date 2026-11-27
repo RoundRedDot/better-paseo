@@ -19,6 +19,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { WholeReplyTranslateButton } from "../translation/reply-whole";
+import { THINKING_ICON } from "../tasks/cards/mode-icons";
 import { useTranslationSettingsState } from "../translation/settings-store";
 
 /**
@@ -142,6 +143,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         // The 24pt translate box centres its glyph; the host's Copy glyph sits
         // flush with the content edge (`copyButton` in host `message.tsx`).
         leadingTranslate: { marginLeft: -(FOOTER_HEIGHT - DISCLOSURE_HEADER.icon) / 2 },
+        // The glyph brings its own side bearings: closer than the item gap.
+        dot: { marginHorizontal: -1 },
         time: {
           fontFamily: tokens.fontUi,
           fontSize: TYPE.button.size,
@@ -208,6 +211,14 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
               <Icon name="Copy" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             )}
             <Text style={styles.time}>{modelName}</Text>
+            {hosted && thinkingLabel ? (
+              <>
+                {/* As on a task card's model pill: a middle dot, then the Brain icon and the level. */}
+                <Text style={[styles.time, styles.dot]} testID="footer-thinking-dot">·</Text>
+                <Icon name={THINKING_ICON} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
+                <Text style={styles.time} testID="footer-thinking">{thinkingLabel}</Text>
+              </>
+            ) : null}
           </ToolbarItem>
         ) : null}
         {fit.clock && !hosted ? (

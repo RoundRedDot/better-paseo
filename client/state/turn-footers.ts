@@ -238,7 +238,7 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       else footer.usage ??= record;
       const previous = get(footer.at, footer.text);
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
-        previous.durationMs === footer.durationMs && previous.turnId === footer.turnId &&
+        previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
         previous.usage === footer.usage ? previous : footer;
       let at = next.get(footer.at);
       if (!at) next.set(footer.at, at = new Map());

@@ -51,7 +51,7 @@ import { AssistantFooter } from "./components/turn-footer";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
-import { useHasEntryAfter, useNextEntryIsPrompt, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup } from "./timeline-order";
+import { useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup } from "./timeline-order";
 import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
@@ -703,10 +703,8 @@ function LiveAssistantMessageRenderer({
     [cwd, revealPath, toast],
   );
 
-  // The host hangs its turn footer under the turn's last item. Only a reply
-  // with nothing of its turn below it has that footer right under it.
-  const endsTurn = useNextEntryIsPrompt(agentId, timestamp.getTime(), "reply");
-  const hostFooter = useHostDrawsTurnFooter() && endsTurn;
+  // Above a 0.17.5+ host's turn footer the reply's own footer comes last.
+  const hostFooter = useHostDrawsTurnFooter();
   const footer = (
     <TurnFooter
       agentId={agentId}
@@ -716,7 +714,6 @@ function LiveAssistantMessageRenderer({
       tokens={tokens}
       compact={layout.compact}
       streaming={streaming}
-      hostFooterBelow={hostFooter}
     />
   );
 
@@ -891,7 +888,6 @@ const TurnFooter = memo(function TurnFooter({
   tokens,
   compact,
   streaming,
-  hostFooterBelow,
 }: {
   agentId: string;
   text: string;
@@ -900,15 +896,13 @@ const TurnFooter = memo(function TurnFooter({
   tokens: ReturnType<typeof useThemeTokens>;
   compact: boolean;
   streaming: boolean;
-  /** Nothing of the turn sits below this reply, so a 0.17.5+ host footer would be right under it. */
-  hostFooterBelow: boolean;
 }) {
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={hostFooterBelow} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={timing.endsTurn} />;
 });
 
 /**
@@ -933,6 +927,11 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  /**
+   * The reply is its turn's last item in the agent's timeline, so the host
+   * hangs its turn footer right under it. Read from the timeline, not from
+   * what is drawn: a prompt or row the plugin does not draw leaves no trace.
+   */
   hostFooterBelow: boolean;
 }) {
   const agentName = useAgent(agentId, (agent) => agent.provider);
