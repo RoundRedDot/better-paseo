@@ -1,7 +1,10 @@
 /**
  * Google's favicon service behind the `favicon.google` RPC: one request per
  * host, kept for a day when it found an icon and an hour when it did not.
+ * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
+ * at most four at a time; no redirect is followed.
  */
+import { createLimiter, createSafeGet, resolvesPublic, type SafeGet } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
 const TIMEOUT_MS = 5_000;
@@ -23,23 +26,26 @@ export function googleFaviconUrl(host: string): string {
   return `${SERVICE}?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${host}`)}&size=32`;
 }
 
-type Fetch = (url: string, init: { signal: AbortSignal; redirect: "follow" }) => Promise<Response>;
+/** At most this many Google requests at once, and this many waiting. */
+const CONCURRENCY = 4;
+const QUEUE = 64;
 
-export function createFaviconLookup(deps: { fetch: Fetch; now(): number } = { fetch, now: Date.now }) {
+export function createFaviconLookup(deps: { get: SafeGet; isPublic(host: string): Promise<boolean>; now(): number } = {
+  get: createSafeGet(), isPublic: (host) => resolvesPublic(host), now: Date.now,
+}) {
   const cache = new Map<string, { dataUri: string | null; at: number }>();
   const inflight = new Map<string, Promise<string | null>>();
+  const limit = createLimiter(CONCURRENCY, QUEUE);
 
   async function ask(host: string): Promise<string | null> {
-    try {
-      const response = await deps.fetch(googleFaviconUrl(host), { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "follow" });
-      const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
-      if (!response.ok || !type.startsWith("image/")) return null;
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length === 0 || bytes.length > MAX_BYTES) return null;
-      return `data:${type};base64,${bytes.toString("base64")}`;
-    } catch {
-      return null;
-    }
+    // A company name under a public suffix can still be internal: a name the
+    // daemon resolves to a private address is never sent to Google.
+    if (!(await deps.isPublic(host))) return null;
+    const response = await deps.get(new URL(googleFaviconUrl(host)), { timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+    const raw = response.headers["content-type"];
+    const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) return null;
+    return `data:${type};base64,${response.body.toString("base64")}`;
   }
 
   return async function lookup(rawHost: string): Promise<string | null> {
@@ -49,7 +55,7 @@ export function createFaviconLookup(deps: { fetch: Fetch; now(): number } = { fe
     if (known && deps.now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.dataUri;
     const running = inflight.get(host);
     if (running) return running;
-    const request = ask(host).then((dataUri) => {
+    const request = limit(() => ask(host), null).catch(() => null).then((dataUri) => {
       inflight.delete(host);
       cache.delete(host);
       cache.set(host, { dataUri, at: deps.now() });

@@ -5,7 +5,8 @@ vi.mock("react-native", async () => await import("./helpers/rn-mock"));
 const cache = await import("../../client/components/favicon-cache");
 afterEach(() => cache.resetFaviconCache());
 
-const png = (status = 200, type = "image/png") => new Response(new Uint8Array([137, 80, 78, 71]), { status, headers: { "content-type": type } });
+const png = (status = 200, type = "image/png", truncated = false) =>
+  ({ status, headers: { "content-type": type }, body: Buffer.from([137, 80, 78, 71]), truncated });
 
 describe("Google favicon lookup on the daemon", () => {
   it("never sends an intranet, IP or single-label host", () => {
@@ -18,8 +19,8 @@ describe("Google favicon lookup on the daemon", () => {
 
   it("returns the icon as a data URI, and null for Google's 404 globe", async () => {
     let now = 0;
-    const fetch = vi.fn(async (url: string) => (url.includes("notion.so") ? png() : png(404)));
-    const lookup = createFaviconLookup({ fetch, now: () => now });
+    const fetch = vi.fn(async (url: URL) => (url.href.includes("notion.so") ? png() : png(404)));
+    const lookup = createFaviconLookup({ get: fetch, isPublic: async () => true, now: () => now });
     expect(await lookup("Notion.so")).toBe("data:image/png;base64,iVBORw==");
     expect(await lookup("missing-site.com")).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -33,11 +34,20 @@ describe("Google favicon lookup on the daemon", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it("asks once for concurrent lookups and refuses what is not an image", async () => {
+  it("asks once for concurrent lookups and refuses what is not an image or ran past the size cap", async () => {
     const fetch = vi.fn(async () => png(200, "text/html"));
-    const lookup = createFaviconLookup({ fetch, now: () => 0 });
+    const lookup = createFaviconLookup({ get: fetch, isPublic: async () => true, now: () => 0 });
     expect(await Promise.all([lookup("platform.openai.com"), lookup("platform.openai.com")])).toEqual([null, null]);
     expect(fetch).toHaveBeenCalledTimes(1);
+    const big = createFaviconLookup({ get: async () => png(200, "image/png", true), isPublic: async () => true, now: () => 0 });
+    expect(await big("huge.example.org")).toBeNull();
+  });
+
+  it("never sends Google a name that resolves to a private address", async () => {
+    const fetch = vi.fn(async () => png());
+    const lookup = createFaviconLookup({ get: fetch, isPublic: async (host) => host !== "wiki.acme-corp.com", now: () => 0 });
+    expect(await lookup("wiki.acme-corp.com")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

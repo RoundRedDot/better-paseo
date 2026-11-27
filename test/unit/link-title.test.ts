@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLinkTitleLookup, extractTitle, pageCharset, privateAddress } from "../../server/link-title";
 
-const html = (body: string, headers: Record<string, string> = {}, status = 200) =>
-  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", ...headers } });
+type Page = { status?: number; headers?: Record<string, string>; body?: string };
+const html = (body: string, headers: Record<string, string> = {}, status = 200): Page =>
+  ({ status, headers: { "content-type": "text/html; charset=utf-8", ...headers }, body });
 
-function lookupWith(pages: Record<string, () => Response>, addresses: Record<string, string[]> = {}) {
-  const fetch = vi.fn(async (url: string) => (pages[url] ?? (() => html("", {}, 404)))());
-  const resolve = vi.fn(async (host: string) => addresses[host] ?? ["93.184.216.34"]);
+function lookupWith(pages: Record<string, () => Page>) {
+  const get = vi.fn(async (url: URL) => {
+    const page = (pages[url.href] ?? (() => html("", {}, 404)))();
+    return { status: page.status ?? 200, headers: page.headers ?? {}, body: Buffer.from(page.body ?? ""), truncated: false };
+  });
   let now = 0;
-  return { fetch, resolve, lookup: createLinkTitleLookup({ fetch, resolve, now: () => now }), tick: (ms: number) => { now += ms; } };
+  return { get, lookup: createLinkTitleLookup({ get, now: () => now }), tick: (ms: number) => { now += ms; } };
 }
 
 describe("page titles", () => {
@@ -37,37 +40,37 @@ describe("page titles", () => {
 
 describe("the daemon's title lookup", () => {
   it("returns a page's title once per address, kept an hour", async () => {
-    const { fetch, lookup, tick } = lookupWith({ "https://linear.app/rrd/issue/RRD-1": () => html("<title>Linear</title>") });
+    const { get, lookup, tick } = lookupWith({ "https://linear.app/rrd/issue/RRD-1": () => html("<title>Linear</title>") });
     expect(await lookup("https://linear.app/rrd/issue/RRD-1#comment")).toBe("Linear");
     expect(await Promise.all([lookup("https://linear.app/rrd/issue/RRD-1"), lookup("https://linear.app/rrd/issue/RRD-1")])).toEqual(["Linear", "Linear"]);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
     tick(61 * 60 * 1000);
     await lookup("https://linear.app/rrd/issue/RRD-1");
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it("never reads an intranet name, an IP, a private address behind a name, or another scheme", async () => {
-    const { fetch, lookup } = lookupWith({}, { "sneaky.example.com": ["10.0.0.8"] }); // privacy:allow -- synthetic private address
-    for (const url of ["http://localhost:3000/", "http://192.0.2.10/", "https://wiki.corp/page", "https://sneaky.example.com/", "file:///etc/hosts", "ftp://files.example.org/"]) {
+  it("never asks for an intranet name, an IP, credentials or another scheme", async () => {
+    const { get, lookup } = lookupWith({});
+    for (const url of ["http://localhost:3000/", "http://192.0.2.10/", "https://wiki.corp/page", "https://user:pw@docs.example.org/", "file:///etc/hosts", "ftp://files.example.org/"]) {
       expect(await lookup(url)).toBeNull();
     }
-    expect(fetch).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("checks every redirect again and stops at a private one", async () => {
-    const { fetch, lookup } = lookupWith({
-      "https://short.example.org/a": () => new Response(null, { status: 302, headers: { location: "https://docs.example.org/guide" } }),
+    const { get, lookup } = lookupWith({
+      "https://short.example.org/a": () => ({ status: 302, headers: { location: "https://docs.example.org/guide" } }),
       "https://docs.example.org/guide": () => html("<title>Guide</title>"),
-      "https://short.example.org/b": () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } }),
+      "https://short.example.org/b": () => ({ status: 302, headers: { location: "http://127.0.0.1/admin" } }),
     });
     expect(await lookup("https://short.example.org/a")).toBe("Guide");
     expect(await lookup("https://short.example.org/b")).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(get).toHaveBeenCalledTimes(3);
   });
 
   it("gives null for a page that is not HTML, failed, or has no title", async () => {
     const { lookup } = lookupWith({
-      "https://cdn.example.org/a.png": () => new Response("x", { headers: { "content-type": "image/png" } }),
+      "https://cdn.example.org/a.png": () => ({ headers: { "content-type": "image/png" }, body: "x" }),
       "https://docs.example.org/missing": () => html("<title>Not found</title>", {}, 404),
       "https://docs.example.org/blank": () => html("<p>hi</p>"),
     });

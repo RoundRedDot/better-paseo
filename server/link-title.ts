@@ -1,10 +1,11 @@
-import { lookup as dnsLookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { publicHost } from "./favicon";
+import { createLimiter, createSafeGet, type SafeGet } from "./safe-fetch";
 
 /**
  * Reads a web page's title for the link card (`link.title`): one request per
  * address, kept for an hour when it found a title and ten minutes when not.
+ * Requests go through `safe-fetch.ts` (the addresses behind a name are
+ * checked as the connection is made), at most four at a time.
  */
 
 const TIMEOUT_MS = 4_000;
@@ -14,19 +15,11 @@ const MAX_TITLE = 200;
 const FOUND_TTL_MS = 60 * 60 * 1000;
 const MISSING_TTL_MS = 10 * 60 * 1000;
 const MAX_ENTRIES = 256;
+/** At most this many pages read at once, and this many waiting. */
+const CONCURRENCY = 4;
+const QUEUE = 32;
 
-/** Loopback, private, link-local, carrier-grade NAT, unique-local and unspecified addresses. */
-export function privateAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
-  const ip = mapped ?? address;
-  if (isIP(ip) === 4) {
-    const [a = 0, b = 0] = ip.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
-  }
-  const lower = ip.toLowerCase();
-  return lower === "::" || lower === "::1" || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower);
-}
+export { privateAddress } from "./safe-fetch";
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
@@ -71,66 +64,42 @@ export function pageCharset(contentType: string | null, head: Uint8Array): strin
   return /<meta[^>]+charset=["']?([\w-]+)/i.exec(ascii)?.[1]?.toLowerCase() ?? "utf-8";
 }
 
-type Fetch = (url: string, init: { signal: AbortSignal; redirect: "manual"; headers: Record<string, string> }) => Promise<Response>;
-type Resolve = (host: string) => Promise<string[]>;
-
-const resolveAll: Resolve = async (host) => (await dnsLookup(host, { all: true })).map((entry) => entry.address);
-
-/** Whether the daemon may read this address: http(s), a public name, no private address behind it. */
-async function allowed(url: URL, resolve: Resolve): Promise<boolean> {
+/**
+ * Whether the daemon may ask for this address at all: http(s), no
+ * credentials, a public DNS name.
+ */
+function allowed(url: URL): boolean {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   if (url.username || url.password) return false;
-  const host = url.hostname.toLowerCase();
-  if (!publicHost(host)) return false;
-  try {
-    const addresses = await resolve(host);
-    return addresses.length > 0 && !addresses.some(privateAddress);
-  } catch {
-    return false;
-  }
+  return publicHost(url.hostname.toLowerCase());
 }
 
-async function readHead(response: Response): Promise<Uint8Array> {
-  const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (size < MAX_BYTES) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    chunks.push(value);
-    size += value.length;
-  }
-  void reader.cancel().catch(() => {});
-  return Buffer.concat(chunks).subarray(0, MAX_BYTES);
-}
-
-export function createLinkTitleLookup(deps: { fetch: Fetch; resolve: Resolve; now(): number } = { fetch, resolve: resolveAll, now: Date.now }) {
+export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { get: createSafeGet(), now: Date.now }) {
   const cache = new Map<string, { title: string | null; at: number }>();
   const inflight = new Map<string, Promise<string | null>>();
+  const limit = createLimiter(CONCURRENCY, QUEUE);
 
   async function read(start: URL): Promise<string | null> {
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    // One deadline for the whole chain, redirects included.
+    const deadline = deps.now() + TIMEOUT_MS;
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      if (!(await allowed(url, deps.resolve))) return null;
-      const response = await deps.fetch(url.href, { signal, redirect: "manual", headers: {
+      if (!allowed(url)) return null;
+      const left = deadline - deps.now();
+      if (left <= 0) return null;
+      const response = await deps.get(url, { timeoutMs: left, maxBytes: MAX_BYTES, headers: {
         accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "user-agent": "Mozilla/5.0 (compatible; link-preview)",
       } });
       if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        void response.body?.cancel().catch(() => {});
+        const location = response.headers.location;
         if (!location) return null;
         url = new URL(location, url);
         continue;
       }
-      const type = response.headers.get("content-type");
-      if (!response.ok || !/^\s*(text\/html|application\/xhtml\+xml)/i.test(type ?? "")) {
-        void response.body?.cancel().catch(() => {});
-        return null;
-      }
-      const head = await readHead(response);
+      const type = response.headers["content-type"] ?? null;
+      if (response.status < 200 || response.status >= 300 || !/^\s*(text\/html|application\/xhtml\+xml)/i.test(type ?? "")) return null;
+      const head = new Uint8Array(response.body);
       let html: string;
       try {
         html = new TextDecoder(pageCharset(type, head)).decode(head);
@@ -155,7 +124,7 @@ export function createLinkTitleLookup(deps: { fetch: Fetch; resolve: Resolve; no
     if (known && deps.now() - known.at < (known.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.title;
     const running = inflight.get(key);
     if (running) return running;
-    const request = read(url).catch(() => null).then((title) => {
+    const request = limit(() => read(url), null).catch(() => null).then((title) => {
       inflight.delete(key);
       cache.delete(key);
       cache.set(key, { title, at: deps.now() });
