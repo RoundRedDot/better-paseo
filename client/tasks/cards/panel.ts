@@ -5,7 +5,7 @@ import { floatEdge } from "../../ui/edge";
 
 /**
  * A floating panel in the board's Linear menu chrome (`board/menu-model.ts`):
- * radius 12, a hairline border and the menu's soft wide shadow, on the
+ * a hairline border and the menu's soft wide shadow, on the
  * menu's surface. Menus and the larger overlays use it. Hover tips use
  * `tipChrome`, the same surface with the card tips' corner.
  */

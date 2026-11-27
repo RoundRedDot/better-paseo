@@ -23,6 +23,11 @@ export function writeDevicePreference(key: string, value: string): void {
 
 export { PREVIEW_REVEAL } from "./ui/tokens/motion";
 
+/** The used CSS width, with the fractions React Native Web's onLayout rounds away. */
+export function webLayoutWidth(node: unknown): number {
+  return Number.parseFloat(getComputedStyle(node as HTMLElement).width);
+}
+
 /** Composite board navigation takes DOM focus off the previously clicked card. */
 export function focusTaskBoard(node: unknown): void {
   if (Platform.OS !== "web") return;

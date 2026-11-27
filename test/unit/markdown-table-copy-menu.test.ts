@@ -409,7 +409,7 @@ describe("Markdown table copy menu", () => {
       return [text.children.join(""), ...shown(text)];
     });
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 30, height: 30, borderRadius: 12,
+      width: 30, height: 30, borderRadius: 10,
       // A half-point edge in the shadow on web (`ui/edge.ts`).
       ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens, false), "web"),
       transitionProperty: "width, box-shadow",
@@ -418,16 +418,30 @@ describe("Markdown table copy menu", () => {
     expect(reachable()).toEqual(["Copy as Markdown"]);
     expect(names()).toEqual([["复制为 Markdown", 0, -4], ["复制为图片", 0, -4]]);
 
-    act(() => { row().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 247.4, height: 28 } } }); });
+    vi.stubGlobal("getComputedStyle", () => ({ width: "247.4px" }));
+    try {
+      act(() => { row().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 247, height: 30 } } }); });
+    } finally {
+      vi.unstubAllGlobals();
+    }
     act(() => { entry("Copy as Markdown").props.onHoverIn(); });
-    // Opening widens the frame to its row (no border on web to add) and lifts its shadow; the edge never darkens.
+    // Keep the measured width, including its fraction, so the right inset matches the left.
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 248, borderRadius: 12,
+      width: 247.4, borderRadius: 10,
       ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens), "web"),
       transitionDuration: "180ms, 180ms",
     });
     expect(reachable()).toEqual(["Copy as Markdown", "Copy as image"]);
     expect(names()).toEqual([["复制为 Markdown", 1, 0], ["复制为图片", 1, 0]]);
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ paddingHorizontal: 3 });
+    for (const label of ["Copy as Markdown", "Copy as image", "Quote"]) {
+      const button = frame().findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label)[0]!;
+      act(() => { button.props.onHoverIn(); });
+      expect(StyleSheet.flatten(button.props.style)).toMatchObject({
+        height: 24, borderRadius: 7, backgroundColor: tokens.v2.surface2,
+      });
+      act(() => { button.props.onHoverOut(); });
+    }
     expect(StyleSheet.flatten(entry("Copy as image").props.style)).toMatchObject({ transitionDelay: "40ms" });
   });
 

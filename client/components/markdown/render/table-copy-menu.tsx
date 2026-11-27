@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import type { ExtendedThemeTokens } from "../../theme-tokens";
+import { radiusV2, type ExtendedThemeTokens } from "../../theme-tokens";
 import { unselectable } from "../../selection";
 import { useCopy } from "../../../ui/use-copy";
 import { useHover } from "../../../ui/use-hover";
@@ -14,7 +14,7 @@ import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { UI_SCALE } from "../../../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
-import { bindTouchDismiss, suppressTouchCallout } from "../../../web";
+import { bindTouchDismiss, suppressTouchCallout, webLayoutWidth } from "../../../web";
 import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { insertIntoComposer } from "../../selection-actions";
 import { SelectionTranslationContext, useSelectionTranslation, type SelectionTranslationScopeValue } from "../../../translation/selection";
@@ -35,6 +35,7 @@ export interface TableSelected {
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
 export const QUOTE_LABEL = "Quote";
+const ENTRY_INSET = (FLOAT.control - FLOAT.item) / 2;
 
 /**
  * The copy control at a table's corner, a rounded square like the selection
@@ -258,6 +259,7 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
   trigger: "hover" | "longPress";
 }) {
   const anchorRef = useRef<View>(null);
+  const rowRef = useRef<View>(null);
   // Bound to the whole control, so the pointer moving between entries keeps it open.
   const { hovered, hoverProps } = useHover(anchorRef);
   // Keyboard focus opens it too, so Tab reaches the second entry. A tap also
@@ -319,8 +321,9 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
       ]}
     >
       <View
+        ref={rowRef}
         style={[styles.row, inner()]}
-        onLayout={(event) => setOpenWidth(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}
+        onLayout={() => { if (rowRef.current) setOpenWidth(webLayoutWidth(rowRef.current)); }}
       >
         <Entry
           icon="Copy"
@@ -484,35 +487,35 @@ function inner(): ViewStyle {
 
 const styles = StyleSheet.create({
   // At the table's corner, over its scroller; rounded like the control it backs.
-  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control, borderRadius: FLOAT.radius },
+  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control, borderRadius: radiusV2.menu },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
   selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
   selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },
   // A rounded square while closed; open, the same frame is a wider rounded rectangle.
   frame: {
     height: FLOAT.control,
-    borderRadius: FLOAT.radius,
+    borderRadius: radiusV2.menu,
     overflow: "hidden",
   },
   // Out of the frame's flow, so it keeps its full width while the frame clips it.
-  // The same inset and gap as the selection bar, so the two entries sit like its buttons.
+  // Match the vertical inset from centering the entries in the frame.
   row: {
     position: "absolute",
     top: 0,
     left: 0,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: FLOAT.inset,
+    paddingHorizontal: ENTRY_INSET,
     gap: FLOAT.inset,
   },
   entry: {
     height: FLOAT.item,
-    borderRadius: FLOAT.itemRadius,
+    borderRadius: radiusV2.menu - ENTRY_INSET,
     flexDirection: "row",
     alignItems: "center",
     gap: FLOAT.iconText,
   },
-  // Border 1 + row padding 2 + paddingLeft 5 puts the icon's centre at 15, the closed square's centre.
+  // The row inset and padding put the icon at the centre of the closed square.
   entryFirst: { paddingLeft: 5, paddingRight: 10 },
   entryLast: { paddingLeft: 8, paddingRight: 10 },
   label: { fontSize: UI_SCALE.base, lineHeight: 16, fontWeight: "500", whiteSpace: "nowrap" } as object,

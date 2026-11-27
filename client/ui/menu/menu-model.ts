@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { mix } from "../../components/theme-tokens";
+import { mix, radiusV2 } from "../../components/theme-tokens";
 import { edgeTone } from "../edge";
 import { themeKey } from "../tokens/theme-key";
 import { HOST_FONT } from "../../tasks/type-ramp";
@@ -9,7 +9,7 @@ import { matchesSearch, searchWords } from "../../tasks/board/search";
 
 /**
  * The board's menus, after Linear's (measured at 2x on its light theme):
- * a panel with a 12 pt corner, a hairline border and a soft wide shadow;
+ * a panel with a 10 pt corner, a hairline border and a soft wide shadow;
  * rows 32 high inset 10 from the panel's edges, a 6 pt rounded hover fill;
  * groups split by a full-width hairline with 6 above and below; a row is a
  * 16 icon, 8, a 14 label, then a muted hint and a small chevron for a
@@ -19,7 +19,7 @@ import { matchesSearch, searchWords } from "../../tasks/board/search";
  * component is `menu.tsx`.
  */
 export const MENU = {
-  radius: 10,
+  radius: radiusV2.menu,
   padV: 4,
   inset: 4,
   rowHeight: 30,
