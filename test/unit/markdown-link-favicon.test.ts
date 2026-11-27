@@ -90,7 +90,9 @@ describe("prose web links", () => {
     const link = links(renderer)[0]!;
     expect(link.props.dataSet).toEqual({ bclink: "" });
     expect(link.props.onPressIn).toBeUndefined();
-    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration: underline dotted;");
+    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { background-image: linear-gradient(to right, currentColor 50%, transparent 50%);");
+    expect(LINK_HOVER_RULE).toContain("background-size: 2px 0.5px;");
+    expect(LINK_HOVER_RULE).not.toContain("text-decoration");
     await act(async () => renderer.unmount());
   });
 
