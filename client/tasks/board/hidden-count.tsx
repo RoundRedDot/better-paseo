@@ -1,4 +1,5 @@
 import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { scrollEdgeShadow } from "../../ui/tokens/float";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -115,7 +116,7 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
     {open ? <Modal title={title} open onOpenChange={setOpen}>
       <Modal.Content scrollable={!onClearFilters} contentContainerStyle={onClearFilters ? { paddingHorizontal: 0, paddingTop: 0, paddingBottom: compact ? 16 : 24, gap: 0, flex: 1, minHeight: 0 } : { gap: 16, ...(touch && { paddingHorizontal: SHEET_BODY_INSET }) }}>
         {onClearFilters ? <ScrollView testID="hidden-tasks-scroll" onLayout={(event) => { scrollMetrics.current.viewport = event.nativeEvent.layout.height; updateShadow(); }} onContentSizeChange={(_width, height) => { scrollMetrics.current.content = height; updateShadow(); }} onScroll={(event) => { scrollMetrics.current.offset = event.nativeEvent.contentOffset.y; updateShadow(); }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: touch ? SHEET_BODY_INSET : 24, paddingTop: 20, paddingBottom: 16, gap: 16 }}>{body}</ScrollView> : body}
-        {onClearFilters ? <View testID="hidden-tasks-actions" style={{ paddingTop: 12, paddingHorizontal: touch ? SHEET_BODY_INSET : 24, borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0, boxShadow: hasMore ? `0px -5px 8px -4px rgba(0, 0, 0, ${taskTokens(theme).isDark ? 0.36 : 0.14})` : undefined, flexDirection: "row", ...(touch ? null : { justifyContent: "flex-end" }) }}>
+        {onClearFilters ? <View testID="hidden-tasks-actions" style={{ paddingTop: 12, paddingHorizontal: touch ? SHEET_BODY_INSET : 24, borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0, boxShadow: hasMore ? scrollEdgeShadow(taskTokens(theme).isDark, "up") : undefined, flexDirection: "row", ...(touch ? null : { justifyContent: "flex-end" }) }}>
           <Pressable testID="hidden-tasks-clear-filters" accessibilityRole="button" accessibilityLabel={clearLabel} onPress={() => { setOpen(false); onClearFilters(); }} style={touch ? { flex: 1, minHeight: taskControlHeight(44, scale), paddingHorizontal: 18, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: theme.colors.border } : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: theme.colors.accent }}>
             <Text style={{ fontSize: HOST_FONT.base, lineHeight: HOST_LINE.base, color: touch ? theme.colors.foreground : theme.colors.accentForeground }}>{clearLabel}</Text>
           </Pressable>

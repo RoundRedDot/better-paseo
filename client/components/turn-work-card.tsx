@@ -21,6 +21,7 @@ import { mix, space, withAlpha } from "./theme-tokens";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { useHover } from "../ui/use-hover";
 import { hairline } from "../ui/tokens/platform";
+import { scrollEdgeShadow } from "../ui/tokens/float";
 import { RunningDot } from "../ui/running-dot";
 import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
@@ -334,10 +335,6 @@ function createFlag(): Flag {
   };
 }
 
-/** The bar's edge while steps lie under it, as the task details' tab bar casts one. */
-function underShadow(tokens: ExtendedThemeTokens): string {
-  return `0px 5px 8px -4px rgba(0, 0, 0, ${tokens.isDark ? 0.36 : 0.14})`;
-}
 
 /** The rule under the bar: 0.5 pt. Chrome draws a border under 1 CSS px a whole pixel, so the web insets a shadow. */
 const BAR_RULE = 0.5;
@@ -365,7 +362,7 @@ const FilterBar = memo(function FilterBar({ filterKey, kinds, total, text, token
   const groups = useMemo(() => [{ kind: "all" as const, count: total }, ...kinds], [kinds, total]);
   const covering = useSyncExternalStore(under.subscribe, under.get);
   const rule = tokens.v2.borderSubtle;
-  const shadow = covering ? underShadow(tokens) : null;
+  const shadow = covering ? scrollEdgeShadow(tokens.isDark) : null;
   // Raised over the body, so its edge falls across the steps that scroll under it.
   const edge = tokens.platform === "web"
     ? { boxShadow: [`inset 0 -${BAR_RULE}px 0 0 ${rule}`, ...(shadow ? [shadow] : [])].join(", ") }

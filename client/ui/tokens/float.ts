@@ -69,6 +69,20 @@ export function previewHeaderLook(tokens: ExtendedThemeTokens): { backgroundColo
   return { backgroundColor: tokens.v2.surface1, borderBottomColor: tokens.v2.borderSubtle };
 }
 
+/**
+ * The soft edge a bar casts over content scrolled under it: down from a
+ * header while its body has left the top, up from a footer while more lies
+ * below. With nothing under it a bar has none, and its divider alone
+ * separates the two. The hover preview's header, the floating panels', the
+ * work card's and the task details' bars all use this one.
+ */
+export function scrollEdgeShadow(isDark: boolean, direction: "down" | "up" = "down"): string {
+  return `0px ${direction === "down" ? 5 : -5}px 8px -4px rgba(0, 0, 0, ${isDark ? 0.36 : 0.14})`;
+}
+
+/** A toolbar glyph's stroke: the host draws every Lucide icon at 1.5, which the preview's buttons use. */
+export const PREVIEW_ICON_STROKE = 1.5;
+
 /** A hovered item: the preview toolbar's hover fill. */
 export function floatHover(tokens: ExtendedThemeTokens): string {
   return tokens.v2.surface2;

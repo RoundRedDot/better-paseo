@@ -5,7 +5,8 @@ import type { TextProps, ViewProps } from "react-native";
 import { copyText } from "@getpaseo/plugin/client/ui";
 import { radiusV2 } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow, PREVIEW_HEADER, previewHeaderLook } from "../ui/tokens/float";
+import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE } from "../ui/tokens/float";
+import { previewPanelCss, previewPanelVars, watchPreviewScroll } from "../ui/preview-panel-dom";
 import { UI_SCALE } from "../ui/tokens/typography";
 import { CARD_RADIUS, CARD_SHADOW } from "../ui/tokens/card";
 import { getEnhancerPreferences } from "../preferences";
@@ -387,22 +388,18 @@ const BAR_CSS = `
   box-shadow: var(--bc-panel-shadow);
 }
 @media (hover: hover) { .bar.translating:hover { box-shadow: var(--bc-panel-shadow); } }
-.bar.translating .row {
-  gap: ${PREVIEW_HEADER.gap}px;
-  padding: ${PREVIEW_HEADER.paddingY}px ${PREVIEW_HEADER.paddingX}px;
-  border-bottom: ${PREVIEW_HEADER.border}px solid var(--bc-panel-head-border);
-  border-radius: ${FLOAT.radius - 1}px ${FLOAT.radius - 1}px 0 0;
-  background-color: var(--bc-panel-head-bg);
-}
-.bar.translating .row .btn { border-radius: ${FLOAT.itemRadius}px; }
+/* The hover preview's header, toolbar buttons and scroll body (\`ui/preview-panel-dom.ts\`). */
+${previewPanelCss({ head: ".bar.translating .row", button: ".bar.translating :is(.row, .panel-actions) .btn", body: ".panel-body", bodyBottom: 0 })}
 .panel {
   display: none;
   flex-direction: column;
   gap: 6px;
   /* The footer's buttons carry their own box around the icon, so the bottom
-     needs less inset than the sides to look even. */
-  padding: ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.footerInset}px;
+     needs less inset than the sides to look even. The top inset is the
+     body's own, inside its scroller, so text scrolls up under the header. */
+  padding: 0 ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.footerInset}px;
 }
+.panel > :first-child:not(.panel-body) { margin-top: ${PREVIEW_HEADER.bodyInset}px; }
 .bar.translating .panel { display: flex; }
 .panel-head {
   display: flex;
@@ -431,7 +428,7 @@ const BAR_CSS = `
 .row .panel-toggle span { display: none; }
 /* The preview's title: its glyph centred in a button's box, then the name, both muted. */
 .panel-heading { display: none; align-items: center; gap: ${PREVIEW_HEADER.gap}px; height: ${FLOAT.item}px; color: var(--bc-bar-icon); font-size: ${UI_SCALE.base}px; font-weight: 400; white-space: nowrap; }
-.panel-heading svg { width: ${FLOAT.iconSize}px; height: ${FLOAT.iconSize}px; margin: 0 ${(FLOAT.item - FLOAT.iconSize) / 2}px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.panel-heading svg { width: ${FLOAT.iconSize}px; height: ${FLOAT.iconSize}px; margin: 0 ${(FLOAT.item - FLOAT.iconSize) / 2}px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: ${PREVIEW_ICON_STROKE}; stroke-linecap: round; stroke-linejoin: round; }
 .bar.translating .panel-heading { display: flex; }
 .bar.translating .translate-action { display: none; }
 .row .panel-settings { margin-left: auto; padding: 0; width: ${FLOAT.item}px; height: ${FLOAT.item}px; justify-content: center; }
@@ -456,18 +453,11 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
   line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  overflow: auto;
+  /* Across the panel, so its scrollbar sits at the panel's edge as the preview's does. */
+  margin: 0 -${PREVIEW_HEADER.bodyInset}px;
   height: var(--bc-panel-height, auto);
-  overscroll-behavior: contain;
-  margin-right: -8px;
-  padding-right: 10px;
-  scrollbar-width: auto;
-  scrollbar-color: auto;
   max-height: var(--bc-panel-max, ${PANEL_BODY_MAX}px);
 }
-.panel-body::-webkit-scrollbar { width: 4px; height: 4px; }
-.panel-body::-webkit-scrollbar-track { background: transparent; }
-.panel-body::-webkit-scrollbar-thumb { border-radius: 2px; background: color-mix(in srgb, var(--bc-bar-subtle) 40%, transparent); }
 .panel-body.raw, .panel-body code { font-family: var(--bc-panel-mono); }
 .panel-body.markdown { white-space: normal; }
 .panel-body.markdown :is(p, ul, ol, blockquote, pre, hr, .markdown-table) { margin-top: 0; margin-bottom: 8px; }
@@ -477,13 +467,13 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
 .panel-body.markdown li > :last-child, .panel-body.markdown blockquote > :last-child { margin-bottom: 0; }
 .panel-body.markdown blockquote { margin-inline: 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--bc-bar-border); }
 .panel-body.markdown hr { border: 0; border-top: 1px solid var(--bc-bar-border); }
-.panel-body.markdown pre, .panel-body.markdown :not(pre) > code { background: var(--bc-panel-head-bg); border-radius: 4px; }
+.panel-body.markdown pre, .panel-body.markdown :not(pre) > code { background: var(--bc-preview-head-bg); border-radius: 4px; }
 .panel-body.markdown :not(pre) > code { padding: 1px 3px; }
 .panel-body.markdown pre { padding: 6px 8px; overflow: auto; white-space: pre; }
 .panel-body.markdown .markdown-table { overflow-x: auto; }
 .panel-body.markdown table { border-collapse: collapse; }
 .panel-body.markdown :is(th, td) { border: 1px solid var(--bc-bar-border); padding: 4px 8px; text-align: start; }
-.panel-body.markdown th { background: var(--bc-panel-head-bg); }
+.panel-body.markdown th { background: var(--bc-preview-head-bg); }
 .panel-body.markdown button[role="link"] { display: inline; padding: 0; border: 0; background: none; color: var(--bc-bar-accent); font: inherit; text-decoration: underline; cursor: pointer; user-select: text; }
 .panel-footer { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .panel-head { flex: 1 1 auto; }
@@ -834,8 +824,13 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     return image;
   };
 
+  /** Releases the header's watch on the current body's scroll. */
+  let releaseScroll: (() => void) | null = null;
+
   /** Rebuilds the panel for the current translation and display mode. */
   const renderPanel = () => {
+    releaseScroll?.();
+    releaseScroll = null;
     panel.replaceChildren();
     if (!view) return;
     const language = readLanguage();
@@ -874,6 +869,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       if (showingRaw) body.textContent = text;
       else renderMarkdownDom(body, text);
       panel.appendChild(body);
+      releaseScroll = watchPreviewScroll(body, row);
     }
     if (message) {
       const line = element("div", "panel-message");
@@ -979,9 +975,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       host.style.setProperty("--bc-bar-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest));
       host.style.setProperty("--bc-bar-shadow-hover", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].hover));
       host.style.setProperty("--bc-panel-shadow", edgeShadow(edge, floatShadow(tokens)));
-      const head = previewHeaderLook(tokens);
-      host.style.setProperty("--bc-panel-head-bg", head.backgroundColor);
-      host.style.setProperty("--bc-panel-head-border", head.borderBottomColor);
+      for (const [name, value] of previewPanelVars(tokens)) host.style.setProperty(name, value);
       host.style.setProperty("--bc-bar-text", tokens.foreground);
       // The page's selection rule stops at the shadow root; the panel's result text takes the same blue.
       host.style.setProperty("--bc-bar-selection", tokens.textSelection);

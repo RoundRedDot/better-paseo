@@ -13,6 +13,7 @@ import { MarkdownView } from "../../components/markdown/markdown-view";
 import { DETAILS_BREAKPOINTS } from "../../details/layout-model";
 import { useSelectionActions } from "../../components/selection-actions";
 import { SyncedLoader } from "../../ui/synced-loader";
+import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../../translation/inline";
 import { variantMetrics } from "../../components/markdown/render/styles";
@@ -639,10 +640,6 @@ function scrollEdgePatch(native: { contentOffset: { y: number }; layoutMeasureme
   };
 }
 
-/** The same soft edge on every detail scroller: down from the tabs, up from the action bar. */
-function scrollEdgeShadow(isDark: boolean, direction: "down" | "up"): string {
-  return `0px ${direction === "down" ? 5 : -5}px 8px -4px rgba(0, 0, 0, ${isDark ? 0.36 : 0.14})`;
-}
 
 /** `gutter`: the room a scroller's scrollbar takes from the right padding (0 outside one). */
 type Inner = TaskDetailCardsProps & { m: Metrics; tokens: TaskTokens; now: number; time: TimeSource; gutter?: number };

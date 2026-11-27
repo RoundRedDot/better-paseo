@@ -57,7 +57,7 @@ import { TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { StyleSheet, View } from "./helpers/rn-mock";
 import { getEnhancerPreferences, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { PREVIEW_HANDOVER_MS } from "../../client/ui/preview-memory";
-import { PREVIEW_HEADER } from "../../client/ui/tokens/float";
+import { PREVIEW_HEADER, scrollEdgeShadow } from "../../client/ui/tokens/float";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let preview!: ReturnType<typeof useHoverPreview>;
@@ -478,7 +478,8 @@ describe("line wrap in the desktop preview", () => {
     });
     expect(shadow()).toBeUndefined();
     scrollTo(60);
-    expect(shadow()).toBeDefined();
+    // The one scroll edge every popup's header casts (the DOM panels read it through `preview-panel-dom.ts`).
+    expect(shadow()).toBe(scrollEdgeShadow(tokens.isDark));
     scrollTo(0);
     expect(shadow()).toBeUndefined();
     scrollTo(60);

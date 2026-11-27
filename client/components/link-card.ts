@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { FLOAT, floatHover, floatPressed, floatShadow, previewHeaderLook } from "../ui/tokens/float";
+import { FLOAT, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE, previewHeaderLook } from "../ui/tokens/float";
+import { previewPanelCss, previewPanelVars } from "../ui/preview-panel-dom";
 import { SYNCED_LOADER_FRAMES } from "../ui/synced-loader";
 import { CARD_SHADOW } from "../ui/tokens/card";
 import { copiedToast, toolbarLabel } from "../i18n/toolbar-strings";
@@ -55,24 +56,19 @@ const CSS = `
   background: var(--bg); color: var(--fg); border: 0; border-radius: 12px;
   box-shadow: var(--shadow); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 /* The card's and the tips' half-point edge is the first ring of their shadows (ui/edge.ts). */
-/* Not clipped, so a button's tip can rise above the card; the strip keeps the corners. */
-.head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--head-bg);
-  border-bottom: 1px solid var(--head-border); border-radius: 12px 12px 0 0; }
-.icon { flex: none; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; }
-.globe { flex: none; width: 16px; height: 16px; color: var(--muted); }
+/* The hover preview's header and toolbar buttons (ui/preview-panel-dom.ts). */
+${previewPanelCss({ head: ".head", button: ".btn" })}
+/* As far from the site as a preview's title glyph from its name, in a button's box. */
+.icon { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; border-radius: 4px; object-fit: contain; }
+.globe { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; color: var(--muted); }
 .host { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The translation panel's header buttons (selection-actions.ts): icon only, pill feedback, a tip above. */
-.actions { display: flex; flex: none; gap: ${FLOAT.inset}px; }
-.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: ${FLOAT.item}px; height: ${FLOAT.item}px; padding: 0; margin: 0; border: 0; border-radius: ${FLOAT.itemRadius}px;
-  background: transparent; color: var(--muted); cursor: pointer; font: inherit; appearance: none;
-  transition: background-color 100ms cubic-bezier(0.33, 1, 0.68, 1); }
-.btn:hover { background-color: var(--btn-hover); }
-.btn:active { background-color: var(--btn-pressed); }
+/* The buttons sit as the preview toolbar's do, each with its tip above. */
+.actions { display: flex; flex: none; gap: ${PREVIEW_HEADER.gap}px; }
+.btn { position: relative; display: inline-flex; margin: 0; font: inherit; appearance: none; }
 .btn:focus { outline: none; }
 .btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
-.btn svg { width: ${FLOAT.iconSize}px; height: ${FLOAT.iconSize}px; flex: none; }
+.btn svg { flex: none; }
 .btn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
   padding: 4px 6px; border: 0; border-radius: 4px; background: var(--bg); color: var(--fg);
   box-shadow: var(--tip-shadow); font-size: 11.5px; line-height: 16px; font-weight: 400; white-space: nowrap;
@@ -80,7 +76,7 @@ const CSS = `
 .btn:hover::after, .btn:focus-visible::after { visibility: visible; opacity: 1; }
 .btn[data-active] { color: var(--fg); }
 .btn[data-done] { color: var(--done); }
-.body { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
+.body { display: flex; flex-direction: column; gap: 4px; padding: ${PREVIEW_HEADER.bodyInset}px; }
 .title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere;
   user-select: text; -webkit-user-select: text; }
 /* The title and the address open the page too; the dashes are the reply links' hover line. */
@@ -110,7 +106,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** How long Copy link shows its check, as the translation panel's Copy does. */
 const COPIED_MS = 1200;
 
-function svg(paths: string[], className: string, strokeWidth = 1.5): SVGSVGElement {
+function svg(paths: string[], className: string, strokeWidth = PREVIEW_ICON_STROKE): SVGSVGElement {
   const icon = document.createElementNS(SVG_NS, "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
   icon.setAttribute("fill", "none");
@@ -239,14 +235,14 @@ let card: Card | null = null;
 
 /** The CSS variables the card is drawn with, from a theme. */
 function themeVars(tokens: ExtendedThemeTokens): Array<[string, string]> {
-  const head = previewHeaderLook(tokens);
   const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
   return [
+    ...previewPanelVars(tokens),
     ["--bg", tokens.surface0], ["--fg", tokens.foreground], ["--muted", tokens.foregroundMuted],
-    ["--border", tokens.v2.border], ["--head-bg", head.backgroundColor], ["--head-border", head.borderBottomColor],
+    ["--border", tokens.v2.border], ["--head-bg", previewHeaderLook(tokens).backgroundColor],
     ["--shadow", edgeShadow(edge, floatShadow(tokens))], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
-    ["--btn-hover", floatHover(tokens)], ["--btn-pressed", floatPressed(tokens)], ["--ring", tokens.accent],
+    ["--ring", tokens.accent],
     ["--tip-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest)], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
 }
@@ -319,7 +315,7 @@ function createCard(): Card {
   let copied: { target: string; ok: boolean } | null = null;
   /** Draws the copy button as copied (true), failed (false) or ready (null). */
   const showCopied = (copy: HTMLElement, ok: boolean | null) => {
-    copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], "", 2));
+    copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], ""));
     copy.dataset.tip = ok === null ? label("Copy link")
       : ok ? copiedToast("Copy link", getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
     copy.toggleAttribute("data-done", ok === true);
@@ -353,7 +349,7 @@ function createCard(): Card {
     element.className = "btn";
     element.setAttribute("aria-label", english);
     element.dataset.tip = label(english);
-    element.appendChild(svg([...paths], "", 2));
+    element.appendChild(svg([...paths], ""));
     element.addEventListener("click", onPress);
     return element;
   };

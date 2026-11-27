@@ -12,7 +12,7 @@ import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationC
 import { bindPreviewMaximize, bindPreviewPointer, watchNextPointerMove, watchPointerOutside, dropSelectionIn, openPreviewLayer } from "../web";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { cssShadow } from "./tokens/css-shadow";
-import { floatShadow, PREVIEW_HEADER, previewHeaderLook } from "./tokens/float";
+import { floatShadow, PREVIEW_HEADER, previewHeaderLook, scrollEdgeShadow } from "./tokens/float";
 import { edgeTone, floatEdge } from "./edge";
 import { DEFAULT_PREFERENCES, useEnhancerPreferences } from "../preferences";
 import { SafeInset } from "./safe-inset";
@@ -719,9 +719,7 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, center: centerProp, m
   return (
     <View
       testID="hover-preview-header"
-      style={[styles.header, previewHeaderLook(tokens), actions?.bodyScrolled && {
-        boxShadow: `0px 5px 8px -4px rgba(0, 0, 0, ${tokens.isDark ? 0.36 : 0.14})`,
-      }]}
+      style={[styles.header, previewHeaderLook(tokens), actions?.bodyScrolled && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
     >
       <View ref={toolbarRef} testID="hover-preview-toolbar" {...(toolbarDrag ?? {})} style={[styles.toolbar, Platform.OS === "web" && styles.grab]}>
         <View testID="hover-preview-start" style={[styles.toolbarStart, fitControls && styles.toolbarControls]}>
