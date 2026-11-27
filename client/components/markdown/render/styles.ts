@@ -564,10 +564,12 @@ export function buildStyles(
     // Inside bold (a heading, `strong`) the span keeps the run's weight; the
     // medium above would make it lighter than the words around it.
     codeSpanBold: codeBase,
-    // No underline: the colour (and, for a web address, the site's favicon)
-    // marks a link; a pointer gets the underline on hover (`link-hover.ts`).
+    // No underline: the colour, the weight (and, for a web address, the
+    // site's favicon) mark a link; a pointer gets a dotted underline on hover
+    // (`link-hover.ts`).
     link: {
       color: tokens.link,
+      fontWeight: "600",
     },
     listItemBody: {
       flex: 1,

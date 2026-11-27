@@ -6,7 +6,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show() {}, error() {} }),
 }));
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }) }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");

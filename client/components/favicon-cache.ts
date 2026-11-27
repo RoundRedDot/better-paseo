@@ -9,7 +9,9 @@ import { faviconUrl } from "../tools/web-link";
  * - loaded: later favicons draw at once, from the platform's image cache
  *   (the browser's HTTP cache, Fresco on Android, the native prose cache on iOS);
  * - failed: later ones show the globe and send no request;
- * - pending: a prefetch already in flight is not sent again.
+ * - pending: a prefetch already in flight is not sent again;
+ * - Google's answer, when the user allows it and the site's own failed
+ *   (`googleFavicons`): asked once per host through the daemon.
  *
  * Plain module state: nothing here depends on a mount, and a link that
  * remounts must not ask again.
@@ -19,6 +21,13 @@ const loadedHosts = new Set<string>();
 const pendingHosts = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
+/** Google's answer per host: a data URI, null for none, "pending" while asked. */
+const google = new Map<string, string | null | "pending">();
+
+function bump(): void {
+  version += 1;
+  for (const listener of listeners) listener();
+}
 
 export function faviconFailed(host: string): boolean {
   return failedHosts.has(host);
@@ -34,8 +43,39 @@ export function settleFavicon(host: string, ok: boolean): void {
   pendingHosts.delete(host);
   if (loadedHosts.has(host) || failedHosts.has(host)) return;
   (ok ? loadedHosts : failedHosts).add(host);
-  version += 1;
-  for (const listener of listeners) listener();
+  bump();
+}
+
+/** Looks a host up in Google's favicon service; null when it has none. */
+export type FaviconLookup = (host: string) => Promise<string | null>;
+
+/**
+ * The address to draw for a host: the site's own favicon until it fails,
+ * then Google's (when allowed and found), else null for the globe. Asks
+ * Google once per host, the first time it is needed.
+ */
+export function faviconSource(host: string, lookup: FaviconLookup | null): string | null {
+  if (!failedHosts.has(host)) return faviconUrl(host);
+  if (!lookup) return null;
+  const known = google.get(host);
+  if (known === undefined) {
+    google.set(host, "pending");
+    lookup(host).then((dataUri) => settleGoogle(host, dataUri), () => settleGoogle(host, null));
+    return null;
+  }
+  return known === "pending" ? null : known;
+}
+
+function settleGoogle(host: string, dataUri: string | null): void {
+  google.set(host, typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null);
+  bump();
+}
+
+/** Google's icon for a host could not be drawn after all: show the globe. */
+export function dropGoogleFavicon(host: string): void {
+  if (google.get(host) === null) return;
+  google.set(host, null);
+  bump();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -69,5 +109,6 @@ export function resetFaviconCache(): void {
   failedHosts.clear();
   loadedHosts.clear();
   pendingHosts.clear();
+  google.clear();
   version += 1;
 }

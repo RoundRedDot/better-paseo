@@ -3,7 +3,7 @@ import type { Token, Tokens } from "../../../vendor/marked";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
-import { faviconUrl, parseWebLink } from "../../../tools/web-link";
+import { parseWebLink } from "../../../tools/web-link";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string };
 export interface NativeProseSource {
@@ -14,11 +14,11 @@ export interface NativeProseSource {
 }
 
 /**
- * Whether a host's favicon goes in front of its link. The native view draws
- * an image that never loads as an empty box, so the caller says yes only for
- * favicons known to load (`faviconLoaded`).
+ * The favicon to put in front of a host's link, or null for none. The native
+ * view draws an image that never loads as an empty box, so the caller gives
+ * only one known to load: the site's own, or Google's as a data URI.
  */
-export type FaviconPolicy = (host: string) => boolean;
+export type FaviconPolicy = (host: string) => string | null;
 
 /** Visible text cannot introduce new Markdown syntax in the native parser. */
 export function escapeProse(text: string): string {
@@ -41,33 +41,40 @@ function proseWriter(favicon?: FaviconPolicy) {
     const host = parseWebLink(href)?.host;
     if (!host) return "";
     if (!hosts.includes(host)) hosts.push(host);
-    return favicon?.(host) ? `![](${faviconUrl(host)}) ` : "";
+    // A word joiner first: the native view takes an image right after a line
+    // break (or at the very start) for a block image, full width, and a link
+    // that opens a paragraph would draw its favicon that way.
+    const source = favicon?.(host);
+    return source ? `\u2060![](${source}) ` : "";
   };
   const link = (label: string, kind: ProseLink["kind"], target: string) => {
     const index = links.push({ kind, target }) - 1;
     return `[${label}](bc-prose://${index})`;
   };
-  const walk = (runs: readonly Token[] = []): string => runs.map((token): string => {
+  // Links are bold (the native link style has no weight): a label is wrapped
+  // once, and `bold` drops the markers of a `strong` inside it.
+  const walk = (runs: readonly Token[] = [], bold = false): string => runs.map((token): string => {
     switch (token.type) {
-      case "text": return token.tokens ? walk(token.tokens) : escapeProse(softBreaks(decodeEntities(token.text)));
+      case "text": return token.tokens ? walk(token.tokens, bold) : escapeProse(softBreaks(decodeEntities(token.text)));
       case "escape": return escapeProse(token.text);
       case "br": return "\n";
       case "html": return escapeProse(token.raw);
       case "codespan": return isPathLike(token.text)
         ? link(code(token.text), "path", token.text) : code(token.text);
-      case "strong": return `**${walk(token.tokens)}**`;
-      case "em": return `_${walk(token.tokens)}_`;
-      case "del": return `~~${walk(token.tokens)}~~`;
+      case "strong": return bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
+      case "em": return `_${walk(token.tokens, bold)}_`;
+      case "del": return `~~${walk(token.tokens, bold)}~~`;
       case "link": {
         const path = localPath(token.href);
-        if (path !== null) return link(walk(token.tokens), "file", path);
-        return link(lead(token.href) + walk(token.tokens), "url", token.href);
+        const label = bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
+        if (path !== null) return link(label, "file", path);
+        return link(lead(token.href) + label, "url", token.href);
       }
       case "image": {
         const label = escapeProse(token.text || token.href);
         if (token.href === INCOMPLETE_IMAGE_PLACEHOLDER) return label;
         const path = localPath(token.href);
-        return link(label, path === null ? "url" : "file", path ?? token.href);
+        return link(bold ? label : `**${label}**`, path === null ? "url" : "file", path ?? token.href);
       }
       default: return escapeProse((token as Tokens.Generic).raw ?? "");
     }

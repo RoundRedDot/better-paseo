@@ -156,6 +156,12 @@ export interface EnhancerPreferences {
   assistantMarkdown: boolean;
   /** Leave replies containing UI fences to another renderer. */
   liveUiReplies: boolean;
+  /**
+   * When a site's own favicon fails, ask Google's favicon service (through
+   * the daemon) for it. Off by default: it sends every such link's domain to
+   * Google, and Google is out of reach on some networks.
+   */
+  googleFavicons: boolean;
   /** Which look the markdown renderer uses. */
   markdownVariant: MarkdownVariantPreference;
   /**
@@ -242,6 +248,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   selectionActions: true,
   assistantMarkdown: true,
   liveUiReplies: false,
+  googleFavicons: false,
   markdownVariant: "document",
   rowLabelStyle: "icon",
   compactRowSpacing: true,

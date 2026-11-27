@@ -62,6 +62,11 @@ describe("prose web links", () => {
       // The favicon comes first, then the label, in the link blue without an underline.
       expect(flat(web!.props.style)).toMatchObject({ color: tokens.link });
       expect(flat(web!.props.style).textDecorationLine).toBeUndefined();
+      expect(flat(web!.props.style).fontWeight).toBe("600");
+      // The gap to the label is in the favicon's own width (Android drops an inline view's margins).
+      const frame = flat((favicons(web!)[0] as Found).props.style);
+      expect(frame.width).toBe(14 + 5);
+      expect(frame.marginRight).toBeUndefined();
       expect(tokens.link).toBe("#2F5FB3");
       await act(async () => renderer.unmount());
     });
@@ -85,7 +90,7 @@ describe("prose web links", () => {
     const link = links(renderer)[0]!;
     expect(link.props.dataSet).toEqual({ bclink: "" });
     expect(link.props.onPressIn).toBeUndefined();
-    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration-line: underline; }");
+    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration: underline dotted;");
     await act(async () => renderer.unmount());
   });
 

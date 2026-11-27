@@ -1,57 +1,58 @@
-import React, { memo, useCallback, useState } from "react";
+import React, { memo } from "react";
 import { Image, Platform, StyleSheet, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { faviconUrl } from "../tools/web-link";
-import { faviconFailed, faviconLoaded, settleFavicon } from "./favicon-cache";
+import { dropGoogleFavicon, faviconLoaded, faviconSource, settleFavicon, useFaviconVersion, type FaviconLookup } from "./favicon-cache";
 
 /**
  * A site's favicon set in a line of prose, before a link's label (web and
  * Android, where a `Text` lays out a view inline). The globe stands in while
- * it loads and stays when the site has none; a host already known either way
- * (`favicon-cache.ts`) draws its final state at once and asks nothing.
+ * it loads and stays when there is none; what a host's favicon did once
+ * (`favicon-cache.ts`) every later link draws at once, asking nothing again.
  *
  * Kept apart from `web-favicon.tsx`: that module draws tool rows and pulls in
  * the row header, which itself renders Markdown, so the prose renderer must
  * not import it.
  */
-export const InlineFavicon = memo(function InlineFavicon({ host, size, tokens }: {
+export const InlineFavicon = memo(function InlineFavicon({ host, size, tokens, lookup }: {
   host: string; size: number; tokens: ExtendedThemeTokens;
+  /** Google's service through the daemon, when the user allows it. */
+  lookup: FaviconLookup | null;
 }) {
-  const [failed, setFailed] = useState(() => faviconFailed(host));
-  const [loaded, setLoaded] = useState(() => faviconLoaded(host));
-  const onError = useCallback(() => {
-    settleFavicon(host, false);
-    setFailed(true);
-  }, [host]);
-  const onLoad = useCallback(() => {
-    settleFavicon(host, true);
-    setLoaded(true);
-  }, [host]);
+  useFaviconVersion();
+  const uri = faviconSource(host, lookup);
+  const fallback = uri !== null && uri.startsWith("data:");
+  // A data URI draws at once; the site's own waits for its first load.
+  const loaded = fallback || faviconLoaded(host);
   const frame = { width: size, height: size };
+  // The gap to the label is part of the view's own width: Android lays an
+  // inline view out by its size alone and drops its margins.
   return (
     <View testID="inline-favicon" accessible={false} pointerEvents="none"
-      style={[styles.inline, frame, Platform.OS === "web"
+      style={[{ width: size + INLINE_FAVICON_GAP, height: size }, Platform.OS === "web"
         ? styles.inlineWeb
         // Android sets an inline view's bottom on the baseline; drop it to
         // the middle of the line as the web rule does.
         : { transform: [{ translateY: Math.round(size * 0.2) }] }]}>
-      {loaded ? null : (
+      {loaded && uri !== null ? null : (
         <View testID="inline-favicon-globe" style={[styles.globe, frame]}>
           <Icon name="Globe" size={size} color={tokens.foregroundMuted} />
         </View>
       )}
-      {failed ? null : (
-        <Image testID="inline-favicon-image" accessible={false} source={{ uri: faviconUrl(host) }}
-          onError={onError} onLoad={onLoad} resizeMode="contain"
+      {uri === null ? null : (
+        <Image key={uri} testID="inline-favicon-image" accessible={false} source={{ uri }}
+          onError={() => (fallback ? dropGoogleFavicon(host) : settleFavicon(host, false))}
+          onLoad={fallback ? undefined : () => settleFavicon(host, true)} resizeMode="contain"
           style={[frame, { borderRadius: Math.round(size * 0.2), opacity: loaded ? 1 : 0 }]} />
       )}
     </View>
   );
 });
 
+/** Between the favicon and the link's label. */
+export const INLINE_FAVICON_GAP = 5;
+
 const styles = StyleSheet.create({
-  inline: { marginRight: 4 },
   inlineWeb: { verticalAlign: "middle", position: "relative", top: -1 } as object,
   globe: { position: "absolute", left: 0, top: 0, alignItems: "center", justifyContent: "center" },
 });

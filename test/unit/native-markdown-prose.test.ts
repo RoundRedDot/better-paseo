@@ -66,12 +66,18 @@ describe("native prose source", () => {
     const plain = nativeProseSource(tokens);
     expect(plain.markdown).not.toContain("favicon");
     expect(plain.hosts).toEqual(["linear.app", "github.com"]);
-    const placed = nativeProseSource(tokens, (host) => host === "linear.app");
-    expect(placed.markdown).toContain("[![](https://linear.app/favicon.ico) RRD\\-1](bc-prose://0)");
-    expect(placed.markdown).toContain("[gh](bc-prose://1)");
+    const placed = nativeProseSource(tokens, (host) => host === "linear.app" ? "https://linear.app/favicon.ico" : null);
+    expect(placed.markdown).toContain("[\u2060![](https://linear.app/favicon.ico) **RRD\\-1**](bc-prose://0)");
+    expect(placed.markdown).toContain("[**gh**](bc-prose://1)");
     expect(placed.links[0]).toEqual({ kind: "url", target: "https://linear.app/x/issue/RRD-1" });
-    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), () => true).markdown)
-      .toBe("- [![](https://github.com/favicon.ico) gh](bc-prose://0)");
+    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (host) => `https://${host}/favicon.ico`).markdown)
+      .toBe("- [\u2060![](https://github.com/favicon.ico) **gh**](bc-prose://0)");
+  });
+  it("bolds a link's label once, even when the label is already bold", () => {
+    expect(nativeProseSource(inline("[**docs** and more](https://example.com)")).markdown)
+      .toBe("[**docs and more**](bc-prose://0)");
+    expect(nativeProseSource(inline("**see [docs](https://example.com)**")).markdown)
+      .toBe("**see [docs](bc-prose://0)**");
   });
   it("links a CJK path code span like an ASCII one", () => {
     const path = "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf";
@@ -89,9 +95,9 @@ describe("native prose source", () => {
   });
   it("preserves ordered starts, nesting and link indices across grouped paragraphs", () => {
     const source = nativeBlockSource(Lexer.lex("3. [first](https://example.com)\n4. second\n   - nested\n\nAfter [last](https://example.org)", { gfm: true }));
-    expect(source.markdown).toContain("3. [first](bc-prose://0)\n4. second");
+    expect(source.markdown).toContain("3. [**first**](bc-prose://0)\n4. second");
     expect(source.markdown).toContain("   - nested");
-    expect(source.markdown).toContain("After [last](bc-prose://1)");
+    expect(source.markdown).toContain("After [**last**](bc-prose://1)");
   });
   it("retains the existing renderer for custom list markers, loose items and checkboxes", () => {
     for (const source of ["- outer\n  - inner", "- first\n\n- second", "- [x] done", "- item\n  ```txt\n  code\n  ```"]) {
@@ -197,7 +203,7 @@ describe("iOS Markdown prose", () => {
     expect(prefetch).toHaveBeenCalledWith("https://loads.example.com/favicon.ico");
     expect(prefetch).toHaveBeenCalledWith("https://fails.example.com/favicon.ico");
     const props = native(renderer)[0]!.props;
-    expect(props.markdown).toBe("[![](https://loads.example.com/favicon.ico) a](bc-prose://0) and [b](bc-prose://1)");
+    expect(props.markdown).toBe("[\u2060![](https://loads.example.com/favicon.ico) **a**](bc-prose://0) and [**b**](bc-prose://1)");
     expect(props.markdownStyle.link).toMatchObject({ underline: false, color: tokens.link });
     expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
     await act(async () => renderer.unmount());

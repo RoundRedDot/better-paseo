@@ -15,7 +15,10 @@ import { renderInline } from "./inline";
 import { escapeProse, hasCodexInline, nativeBlockSource, nativeProseSource, type NativeProseSource } from "./native-prose-source";
 import { resolveLocalLink } from "./local-path";
 import { linkFaviconSize } from "./inline";
-import { faviconLoaded, prefetchFavicon, useFaviconVersion } from "../../favicon-cache";
+import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, useFaviconVersion } from "../../favicon-cache";
+import { useFaviconLookup } from "../../use-favicon-lookup";
+import { faviconUrl } from "../../../tools/web-link";
+import type { FaviconPolicy } from "./native-prose-source";
 
 // Paseo 0.12 registers this Fabric component and its view config before rendering plugins.
 // Use the host's native view without bundling a second Markdown runtime or native library.
@@ -89,9 +92,13 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
   // A favicon joins its link once it is known to load: the source is rebuilt
   // when one does, so a link gains its icon in place, never an empty box.
   const favicons = useFaviconVersion();
-  const source = useMemo<NativeProseSource>(() => blockTokens ? nativeBlockSource(blockTokens, faviconLoaded)
-    : text === undefined ? nativeProseSource(tokens ?? [], faviconLoaded) : { markdown: escapeProse(text), links: [], hosts: [] },
-  [tokens, text, blockTokens, favicons]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lookup = useFaviconLookup();
+  const source = useMemo<NativeProseSource>(() => {
+    const policy: FaviconPolicy = (host) => faviconLoaded(host) ? faviconUrl(host)
+      : faviconFailed(host) ? faviconSource(host, lookup) : null;
+    return blockTokens ? nativeBlockSource(blockTokens, policy)
+      : text === undefined ? nativeProseSource(tokens ?? [], policy) : { markdown: escapeProse(text), links: [], hosts: [] };
+  }, [tokens, text, blockTokens, favicons, lookup]); // eslint-disable-line react-hooks/exhaustive-deps
   const hostKey = source.hosts.join(" ");
   useEffect(() => {
     if (hostKey) for (const host of hostKey.split(" ")) prefetchFavicon(host);

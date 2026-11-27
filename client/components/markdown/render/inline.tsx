@@ -14,6 +14,7 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
 import { InlineFavicon } from "../../inline-favicon";
+import { useFaviconLookup } from "../../use-favicon-lookup";
 import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
@@ -217,11 +218,12 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  */
 function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
   const [pressed, setPressed] = useState(false);
+  const lookup = useFaviconLookup();
   const web = Platform.OS === "web";
   if (web) ensureLinkHoverStyle();
   const host = Platform.OS === "ios" ? null : parseWebLink(href)?.host ?? null;
   const favicon = host
-    ? <InlineFavicon key="favicon" host={host} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} />
+    ? <InlineFavicon key="favicon" host={host} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
   return (
     <ProseSpan

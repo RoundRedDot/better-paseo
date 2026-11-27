@@ -17,6 +17,8 @@ import { homeDirectoryRpc, installedEditorsRpc, revealPathRpc, type FileOpenErro
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
+import { faviconRpc } from "./shared/favicon-rpc";
+import { createFaviconLookup } from "./server/favicon";
 import { markBitmapsRpc } from "./shared/mark-rpc";
 import { isNetworkOrDevicePath } from "./shared/network-path";
 import { perfDumpRpc } from "./shared/perf-rpc";
@@ -500,6 +502,9 @@ export default function contribute(server: PluginServerContext) {
       return revealFailure(error, kind, app);
     }
   });
+
+  const lookupFavicon = createFaviconLookup();
+  server.handle(faviconRpc, async ({ host }) => ({ dataUri: await lookupFavicon(host) }));
 
   server.handle(imageRpc, async (input) => {
     const empty = { dataUri: null, mime: null, width: null, height: null, bytes: null };

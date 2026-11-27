@@ -744,7 +744,7 @@ it("hands each version's Markdown to the native renderer on phones", async () =>
   const latest = r.root.findByProps({ testID: "release-notes-1.7.0" });
   const older = r.root.findByProps({ testID: "release-notes-1.6.0" });
   expect(latest.findAll((node) => typeof node.props.markdown === "string").length).toBeGreaterThan(0);
-  for (const text of ["新增翻译。", "补充致谢", "感谢此前的贡献：", "#19](", "@HybridRbt]("]) expect(shownText(latest)).toContain(text);
+  for (const text of ["新增翻译。", "补充致谢", "感谢此前的贡献：", "#19**](", "@HybridRbt**]("]) expect(shownText(latest)).toContain(text);
   for (const text of ["时间线", "简洁：只保留对话和结果。"]) expect(shownText(older)).toContain(text);
   expect(shownText(latest)).not.toContain("纯文本说明");
   act(() => r.unmount());
