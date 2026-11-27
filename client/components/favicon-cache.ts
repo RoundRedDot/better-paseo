@@ -47,6 +47,9 @@ function capped<K>(store: Set<K> | Map<K, unknown>): void {
   const oldest = store.keys().next().value as K;
   if (store === google) setGoogle(oldest as string, undefined);
   else store.delete(oldest);
+  // Forgetting a site changes what is known about it: a block still showing
+  // it rebuilds without its icon, and must hear when it loads again.
+  notify(oldest as string);
 }
 
 /** Replaces (or, with undefined, drops) a site's Google record, cancelling the retry timer the old one held. */

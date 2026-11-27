@@ -103,7 +103,7 @@ function readTag(head: string, lower: string, tagStart: number, at: number, coll
       }
     }
     // Offsets first, text only for an attribute inside the cap: a long one is never copied.
-    if (attributes && i > collectUntil) attributes = null;
+    if (attributes && i >= collectUntil) attributes = null;
     if (attributes) {
       const name = lower.slice(start, nameEnd);
       if (!attributes.has(name)) attributes.set(name, from === -1 ? "" : head.slice(from, to));
@@ -146,7 +146,8 @@ const RAW_TEXT = new Set(["title", "script", "style", "textarea"]);
  * is recognised only between tags, a tag is read attribute by attribute to its
  * ">", a tag is known by its whole name, and the contents of <title>, <script>,
  * <style> and <textarea> are text, not markup, unless the tag closes itself
- * ("/>"). `meta` gets each <meta> within MAX_TAG with its attributes; `title`
+ * ("/>"); a <title> inside an inline <svg> is the drawing's, not the page's.
+ * `meta` gets each <meta> shorter than MAX_TAG with its attributes; `title`
  * gets the text of each <title>. Either returns true to stop. Every character
  * is looked at about once, so a page of unclosed tags, quotes or comments costs
  * the same as an ordinary one.
@@ -158,12 +159,19 @@ function scanMarkup(
   // ASCII letters only: a full toLowerCase can change the length (Turkish
   // dotted I), and offsets found here cut the original.
   const lower = head.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+  // Inside an inline <svg>, a <title> names a drawing (a logo), not the page.
+  let svgDepth = 0;
   let at = lower.indexOf("<");
   while (at !== -1) {
     if (lower.startsWith("<!--", at)) {
       const close = lower.indexOf("-->", at + 4);
       if (close === -1) return;
       at = lower.indexOf("<", close + 3);
+      continue;
+    }
+    if (svgDepth > 0 && lower.startsWith("</svg", at) && (at + 5 === lower.length || endsName(lower.charCodeAt(at + 5)))) {
+      svgDepth -= 1;
+      at = lower.indexOf("<", at + 5);
       continue;
     }
     const name = tagName(lower, at);
@@ -175,8 +183,12 @@ function scanMarkup(
     const end = tag.end;
     if (end === -1) return;
     let next = end + 1;
-    if (name === "meta") {
-      if (tag.attributes && end - at <= MAX_TAG && visit.meta(tag.attributes)) return;
+    if (name === "svg") {
+      if (!tag.selfClosing) svgDepth += 1;
+    } else if (name === "meta") {
+      if (tag.attributes && end - at < MAX_TAG && visit.meta(tag.attributes)) return;
+    } else if (name === "title" && svgDepth > 0) {
+      // Markup inside SVG: read on through it.
     } else if (RAW_TEXT.has(name) && !tag.selfClosing) {
       const close = closingTag(lower, name, next);
       if (close === -1) return;

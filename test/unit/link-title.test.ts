@@ -338,3 +338,23 @@ describe("the 2 KB cap at its edge", () => {
     }
   });
 });
+
+describe("a title inside an inline svg", () => {
+  it("is the drawing's, not the page's", () => {
+    expect(extractTitle(`<svg><title>公司标志</title><path d="M0"/></svg><p>no title</p>`)).toBeNull();
+    expect(extractTitle(`<svg><svg><title>Inner</title></svg><title>Logo</title></svg><title>页面标题</title>`)).toBe("页面标题");
+    expect(extractTitle(`<svg/><title>After a self-closed svg</title>`)).toBe("After a self-closed svg");
+  });
+});
+
+describe("the 2 KB cap, counted with both brackets", () => {
+  const meta = (length: number) => {
+    const shell = `<meta property="og:title" content="T" data-x="">`;
+    return shell.replace(`data-x=""`, `data-x="${"z".repeat(length - shell.length)}"`);
+  };
+  it("reads a <meta> of 2048 characters and none of 2049", () => {
+    expect(meta(2048)).toHaveLength(2048);
+    expect(extractTitle(meta(2048))).toBe("T");
+    expect(extractTitle(meta(2049))).toBeNull();
+  });
+});
