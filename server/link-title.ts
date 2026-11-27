@@ -34,22 +34,19 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** A tag longer than this is not one a title lives in; it is skipped unread. */
+/** A tag longer than this is not one a title lives in; it is passed over unread. */
 const MAX_TAG = 2048;
 
+/** An attribute's value, quoted or not; `name` must start the attribute, so `data-name` is not `name`. */
 function attribute(tag: string, name: string): string | null {
-  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
-  return match ? match[1] ?? match[2] ?? null : null;
+  const match = new RegExp(`(?:^|[\\s"'/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, "i").exec(tag);
+  return match ? match[1] ?? match[2] ?? match[3] ?? null : null;
 }
 
-/**
- * Where the tag opening at `at` ends: its ">" outside quotes; null when it runs
- * past MAX_TAG; -1 when the page ends first.
- */
-function tagEnd(text: string, at: number): number | null {
+/** Where the tag opening at `at` ends: its ">" outside quotes; -1 when the page ends first. */
+function tagEnd(text: string, at: number): number {
   let quote = "";
-  const limit = Math.min(text.length, at + MAX_TAG);
-  for (let i = at + 1; i < limit; i += 1) {
+  for (let i = at + 1; i < text.length; i += 1) {
     const c = text[i]!;
     if (quote) {
       if (c === quote) quote = "";
@@ -59,26 +56,43 @@ function tagEnd(text: string, at: number): number | null {
       return i;
     }
   }
-  return limit === text.length ? -1 : null;
+  return -1;
 }
 
-/** The name of the tag opening at `at` ("meta", "title", "script"...), lower case; "" when `<` opens none. */
+/** Whether `c` ends a tag name: white space, "/" or ">". */
+function endsName(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 12 || c === 13 || c === 47 || c === 62;
+}
+
+/**
+ * The whole name of the tag opening at `at` ("meta", "meta-data", "title"...),
+ * lower case; "" when `<` opens none.
+ */
 function tagName(lower: string, at: number): string {
-  let end = at + 1;
-  while (end < lower.length && end - at <= 16) {
-    const c = lower.charCodeAt(end);
-    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) break;
-    end += 1;
-  }
+  const first = lower.charCodeAt(at + 1);
+  if (!(first >= 97 && first <= 122)) return "";
+  let end = at + 2;
+  while (end < lower.length && !endsName(lower.charCodeAt(end))) end += 1;
   return lower.slice(at + 1, end);
+}
+
+/** Where `</name>` closes raw text from `from` on, the whole name only; -1 when it never does. */
+function closingTag(lower: string, name: string, from: number): number {
+  const open = `</${name}`;
+  for (let at = lower.indexOf(open, from); at !== -1; at = lower.indexOf(open, at + 1)) {
+    const after = at + open.length;
+    if (after === lower.length || endsName(lower.charCodeAt(after))) return at;
+  }
+  return -1;
 }
 
 /**
  * The page's own title: `og:title`, then `twitter:title`, then `<title>`; null
  * when blank. One forward pass, as a browser reads the markup: a comment is
- * recognised only between tags, a tag is read up to its ">" outside quotes (at
- * most MAX_TAG; a tag longer than that is skipped), and the contents of
- * <script>, <style> and <title> are not markup. Every character is looked at
+ * recognised only between tags, a tag runs to its ">" outside quotes (one
+ * longer than MAX_TAG is passed over unread), a tag is known by its whole name,
+ * and the contents of <script>, <style> and <title> are not markup unless the
+ * tag closes itself ("/>"). Every character is looked at
  * about once, so a page of unclosed tags, quotes or comments costs the same as
  * an ordinary one.
  */
@@ -104,11 +118,11 @@ export function extractTitle(html: string): string | null {
     }
     const end = tagEnd(lower, at);
     if (end === -1) break;
-    if (end === null) {
-      at = lower.indexOf("<", at + MAX_TAG);
+    let next = end + 1;
+    if (end - at > MAX_TAG) {
+      at = lower.indexOf("<", next);
       continue;
     }
-    let next = end + 1;
     if (name === "meta") {
       const tag = head.slice(at, end + 1);
       const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
@@ -116,9 +130,9 @@ export function extractTitle(html: string): string | null {
         const content = attribute(tag, "content");
         if (content) found[key] = content;
       }
-    } else if (name === "title" || name === "script" || name === "style") {
+    } else if ((name === "title" || name === "script" || name === "style") && lower[end - 1] !== "/") {
       // Text, not markup, up to the closing tag.
-      const close = lower.indexOf(`</${name}`, end + 1);
+      const close = closingTag(lower, name, end + 1);
       if (close === -1) break;
       if (name === "title" && titleText === null) titleText = head.slice(end + 1, close);
       next = close + name.length + 2;

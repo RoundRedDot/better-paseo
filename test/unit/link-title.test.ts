@@ -235,3 +235,33 @@ describe("one pass, as a browser reads it", () => {
     }
   });
 });
+
+describe("tags known by their whole name", () => {
+  it("does not take <meta-data> for <meta>, or </script-loader> for </script>", () => {
+    expect(extractTitle(`<meta-data property="og:title" content="Fake"><title>Real</title>`)).toBe("Real");
+    expect(extractTitle(`<script>a("</script-loader>"); var x = '<title>Fake</title>';</script><title>Real</title>`)).toBe("Real");
+  });
+
+  it("reads on after a tag that closes itself", () => {
+    expect(extractTitle(`<script src="app.js" /><meta property="og:title" content="Real">`)).toBe("Real");
+  });
+
+  it("keeps quotes across a tag longer than the cap", () => {
+    expect(extractTitle(`<a title="${"x".repeat(3000)} <!-- ">link</a><meta property="og:title" content="Real">`)).toBe("Real");
+  });
+
+  it("reads unquoted values, and only a whole attribute name", () => {
+    expect(extractTitle(`<meta property=og:title content=Real><title>Fallback</title>`)).toBe("Real");
+    expect(extractTitle(`<meta data-name="og:title" content="Fake"><title>Real</title>`)).toBe("Real");
+  });
+
+  it("stays linear on long names and names closed many times over", () => {
+    const pages: Array<(n: number) => string> = [
+      (n) => `<${"a".repeat(4 * n)}`, (n) => "<script>" + "</scripts".repeat(n), (n) => `<a title="${"x".repeat(3000)}">`.repeat(n / 100 | 0 || 1),
+    ];
+    for (const make of pages) {
+      expect(extractTitle(make(15_000))).toBeNull();
+      expect(growth(make, 7_000)).toBeLessThan(8);
+    }
+  });
+});

@@ -311,6 +311,7 @@ function createCard(): Card {
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
   let copiedTimer = 0;
+  let copyAttempt = 0;
 
   const endTranslation = () => {
     if (!translation) return;
@@ -455,19 +456,23 @@ function createCard(): Card {
       translateButton.dataset.slot = "translate";
       actions.appendChild(translateButton);
     }
-    // Copy, as the translation panel's Copy translation: a check and "Copied" for a moment.
+    // Copy, as the translation panel's Copy translation: a check and "Copied" for
+    // a moment, once the copy went through; a failure says so instead.
     const copy = button("Copy link", ICON.copy, () => {
       if (!stillShowing(target)) return;
-      void copyText(target);
-      copy.replaceChildren(svg([...ICON.check], "", 2));
-      copy.dataset.tip = copiedToast("Copy link", getEnhancerPreferences().language ?? "system");
-      copy.toggleAttribute("data-done", true);
-      window.clearTimeout(copiedTimer);
-      copiedTimer = window.setTimeout(() => {
-        copy.replaceChildren(svg([...ICON.copy], "", 2));
-        copy.dataset.tip = label("Copy link");
-        copy.removeAttribute("data-done");
-      }, COPIED_MS);
+      const attempt = ++copyAttempt;
+      Promise.resolve().then(() => copyText(target)).then(() => true, () => false).then((ok) => {
+        if (attempt !== copyAttempt || !copy.isConnected) return;
+        copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], "", 2));
+        copy.dataset.tip = ok ? copiedToast("Copy link", getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
+        copy.toggleAttribute("data-done", ok);
+        window.clearTimeout(copiedTimer);
+        copiedTimer = window.setTimeout(() => {
+          copy.replaceChildren(svg([...ICON.copy], "", 2));
+          copy.dataset.tip = label("Copy link");
+          copy.removeAttribute("data-done");
+        }, COPIED_MS);
+      });
     });
     copy.dataset.slot = "copy";
     actions.appendChild(copy);
