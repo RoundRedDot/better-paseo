@@ -34,11 +34,13 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show() {}, error() {}, success() {} }),
   };
 });
+// usePaseo is a context read in the SDK: one pane, one object.
+const stablePaseo = vi.hoisted(() => ({}));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined,
   useWorkspace: () => undefined,
   useRpc: () => () => Promise.resolve(null),
-  usePaseo: () => ({}),
+  usePaseo: () => stablePaseo,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
 

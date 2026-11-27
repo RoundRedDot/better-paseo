@@ -34,19 +34,12 @@ export interface LinkCardConfig {
   /** The pane's daemon title reader, or null when titles are turned off. */
   lookup: TitleLookup | null;
   zh: boolean;
-  /**
-   * The pane the links belong to (its `usePaseo()`), so a link asks its own
-   * daemon and two panes on two daemons never share titles.
-   */
-  pane: object;
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
-  /**
-   * The translation scope bound to a link's reply, read with the module copy
-   * that bound it: another copy of this module keeps its own bindings.
-   */
-  scopeFor(link: Element): SelectionTranslationScopeValue | null;
 }
+
+/** The data attribute a web link names its pane in (`paneIdFor`). */
+export const LINK_PANE_ATTRIBUTE = "data-bclinkpane";
 
 /** The data attribute a web link carries its address in. */
 export const LINK_HREF_ATTRIBUTE = "data-bclinkhref";
@@ -148,39 +141,62 @@ export function scopeForLink(link: Element): SelectionTranslationScopeValue | nu
   return marked ? selectionScopeForElement(marked) : null;
 }
 
-/** What a hovered link is shown with: its pane's settings and its reply's translation scope. */
-interface LinkContext { config: LinkCardConfig; scope: SelectionTranslationScopeValue | null }
+/**
+ * Page-wide, shared by every copy of this module (a plugin update or a lazy
+ * chunk can load another): pane ids, each pane's settings with how many
+ * replies hold them, and every copy's translation-scope reader. A link names
+ * its pane on its own element, so the card asks that pane's daemon whatever
+ * copy owns the card, and a pane's settings go when its last reply unmounts.
+ */
+interface Registry {
+  ids: WeakMap<object, string>;
+  next: number;
+  panes: Map<string, { config: LinkCardConfig; refs: number }>;
+  readers: Set<(link: Element) => SelectionTranslationScopeValue | null>;
+}
+function registry(): Registry {
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes?: Registry };
+  return scope.__betterPaseoLinkPanes ??= { ids: new WeakMap(), next: 0, panes: new Map(), readers: new Set() };
+}
+
+/** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
+export function paneIdFor(pane: object): string {
+  const shared = registry();
+  let id = shared.ids.get(pane);
+  if (!id) shared.ids.set(pane, id = `pane-${++shared.next}`);
+  return id;
+}
+
+/** What a link is shown with, read from the link each time: its pane's settings and its reply's scope. */
+interface LinkContext { pane: string; config: LinkCardConfig; scope: SelectionTranslationScopeValue | null }
+
+function contextFor(link: Element): LinkContext | null {
+  const shared = registry();
+  const pane = link.getAttribute(LINK_PANE_ATTRIBUTE);
+  const entry = pane ? shared.panes.get(pane) : undefined;
+  if (!pane || !entry) return null;
+  let scope: SelectionTranslationScopeValue | null = null;
+  for (const read of shared.readers) {
+    scope = read(link);
+    if (scope) break;
+  }
+  return { pane, config: entry.config, scope };
+}
 
 interface Card {
   host: HTMLElement;
   card: HTMLElement;
-  show(link: HTMLElement, url: string, context: LinkContext): void;
+  show(link: HTMLElement, url: string): void;
   hide(): void;
   shownFor(): HTMLElement | null;
-  refresh(): void;
+  /** Redraws an open card whose link belongs to this pane. */
+  refreshPane(pane: string): void;
   /** Focuses the card's first control; false when it has none. */
   focusFirst(): boolean;
   dispose(): void;
 }
 
-/** Settings per pane, as each pane's links last reported them. */
-const configs = new Map<object, LinkCardConfig>();
-let latest: LinkCardConfig | null = null;
 let card: Card | null = null;
-
-/**
- * The settings for a link: those of the pane its reply belongs to, found by
- * the reply's translation scope; the latest ones when no pane claims it.
- */
-function contextFor(link: Element): LinkContext | null {
-  for (const config of configs.values()) {
-    const scope = config.scopeFor(link);
-    if (!scope) continue;
-    const owner = scope.lent?.paseo ? configs.get(scope.lent.paseo) : undefined;
-    return { config: owner ?? config, scope };
-  }
-  return latest ? { config: latest, scope: null } : null;
-}
 
 function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
   const head = previewHeaderLook(tokens);
@@ -222,10 +238,12 @@ function createCard(): Card {
 
   let anchor: HTMLElement | null = null;
   let url = "";
+  /** Read again from the link on every draw, so a settings change reaches an open card. */
   let current: LinkContext | null = null;
   /** The favicon slot, kept across redraws while its source is the same, so it does not flash the globe. */
   let icon: { key: string; node: Element } | null = null;
   let placing = 0;
+  let themed = "";
   /** The title's translation, for the link the card is showing. */
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
@@ -319,12 +337,21 @@ function createCard(): Card {
    */
   const render = (later = false) => {
     const text = linkCardText(url);
+    current = anchor ? contextFor(anchor) : null;
     const config = current?.config;
-    if (!text || !config) return;
+    if (!text || !config) {
+      if (anchor) hide();
+      return;
+    }
     const focused = (shadow.activeElement as HTMLElement | null)?.dataset.slot;
+    const look = themeKey(config);
+    if (look !== themed) {
+      theme(host, config.tokens);
+      themed = look;
+    }
     box.setAttribute("aria-label", text.host);
     const target = url;
-    const state = config.lookup ? cardTitle(config.pane, url, config.lookup) : null;
+    const state = config.lookup ? cardTitle(current!.pane, url, config.lookup) : null;
     const title = state && !state.loading ? state.title : null;
     const view = translation && translation.title === title ? translation.job.view() : null;
     const translated = view?.status === "done" && !showingOriginal ? view.result.translation : null;
@@ -433,7 +460,7 @@ function createCard(): Card {
 
   // A title read for the link the card shows, whichever link asked for it.
   const releaseTitles = onCardTitle((pane, key) => {
-    if (anchor && current?.config.pane === pane && titleKey(url) === key) render(true);
+    if (anchor && current?.pane === pane && titleKey(url) === key) render(true);
   });
 
   const place = () => {
@@ -451,7 +478,10 @@ function createCard(): Card {
     anchor = null;
     endTranslation();
     // Focus inside the card goes back to its link rather than to the page.
-    returnTo?.focus?.();
+    if (returnTo) {
+      returningFocus = true;
+      try { returnTo.focus?.(); } finally { returningFocus = false; }
+    }
     host.style.setProperty("display", "none", "important");
     if (topLayer) (host as unknown as { hidePopover(): void }).hidePopover?.();
   };
@@ -459,11 +489,10 @@ function createCard(): Card {
   document.body.appendChild(host);
   return {
     host, card: box,
-    show(link, next, context) {
+    show(link, next) {
       if (next !== url || link !== anchor) endTranslation();
       anchor = link;
       url = next;
-      current = context;
       host.style.setProperty("display", "block", "important");
       if (topLayer) {
         try { (host as unknown as { showPopover(): void }).showPopover(); } catch { /* already open */ }
@@ -472,7 +501,7 @@ function createCard(): Card {
     },
     hide,
     shownFor: () => anchor,
-    refresh: () => { if (anchor) render(true); },
+    refreshPane: (pane) => { if (anchor && anchor.getAttribute(LINK_PANE_ATTRIBUTE) === pane) render(true); },
     focusFirst: () => {
       const first = shadow.querySelector<HTMLElement>(".btn, .go");
       first?.focus();
@@ -493,6 +522,8 @@ function linkFrom(target: EventTarget | null): HTMLElement | null {
 }
 
 let installed = false;
+/** Set while the card returns focus to its link, so that focus does not reopen it. */
+let returningFocus = false;
 
 /**
  * The page keeps one card. A plugin update swaps the bundle without reloading
@@ -502,8 +533,7 @@ let installed = false;
  * tears the previous one down.
  */
 const OWNER_KEY = "__betterPaseoLinkCard";
-type Owner = { dispose(): void; configure(next: LinkCardConfig): void };
-let retired = false;
+type Owner = { dispose(): void; paneChanged(pane: string): void };
 
 function install(): void {
   if (installed) return;
@@ -525,15 +555,14 @@ function install(): void {
 
   const showSoon = (link: HTMLElement) => {
     clearTimeout(hideTimer);
-    if (card?.shownFor() === link) return;
+    // A link pending before (A, then B, then back to A) must not open now.
     clearTimeout(showTimer);
+    if (card?.shownFor() === link) return;
     showTimer = setTimeout(() => {
       const href = link.getAttribute(LINK_HREF_ATTRIBUTE);
-      const context = href && link.isConnected ? contextFor(link) : null;
-      if (!href || !context) return;
+      if (!href || !link.isConnected || !contextFor(link)) return;
       card ??= createCard();
-      theme(card.host, context.config.tokens);
-      card.show(link, href, context);
+      card.show(link, href);
     }, LINK_CARD.showDelay);
   };
   const onOver = (event: Event) => {
@@ -545,6 +574,8 @@ function install(): void {
   // moves on into its buttons; focus leaving both puts it away.
   const onFocusIn = (event: Event) => {
     if (inCard(event.target)) { clearTimeout(hideTimer); return; }
+    // Focus the card hands back to its link on close does not open it again.
+    if (returningFocus) return;
     const link = linkFrom(event.target);
     if (link) showSoon(link);
   };
@@ -579,9 +610,8 @@ function install(): void {
   window.addEventListener("blur", now);
 
   const owner: Owner = {
-    configure: (next) => applyConfig(next),
+    paneChanged: (pane) => card?.refreshPane(pane),
     dispose() {
-      retired = true;
       clear();
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
       window.removeEventListener("blur", now);
@@ -593,37 +623,44 @@ function install(): void {
   scope[OWNER_KEY] = owner;
 }
 
-/** What a config changes on screen; a new tokens object with the same colours changes nothing. */
-function configKey(config: LinkCardConfig): string {
+/** What a config changes in the card's look; a new tokens object with the same colours changes nothing. */
+function themeKey(config: LinkCardConfig): string {
   const { tokens } = config;
   return [tokens.surface0, tokens.foreground, tokens.foregroundMuted, tokens.link, tokens.accent, tokens.v2.border,
-    tokens.fontUi, tokens.fontMono, tokens.isDark, config.zh, Boolean(config.lookup), config.googleAllowed].join("|");
-}
-const configKeys = new WeakMap<object, string>();
-
-function applyConfig(next: LinkCardConfig): void {
-  const previous = configs.get(next.pane);
-  configs.set(next.pane, next);
-  latest = next;
-  const key = configKey(next);
-  const changed = configKeys.get(next.pane) !== key;
-  configKeys.set(next.pane, key);
-  if (!previous || !changed || !card) return;
-  theme(card.host, next.tokens);
-  card.refresh();
+    tokens.fontUi, tokens.fontMono, tokens.isDark].join("|");
 }
 
 /**
- * Starts the card for the page, or brings it up to date (theme, language,
- * whether titles are read). Web only; called by every web link as it mounts.
- * A copy that another one took over hands its links' settings to the owner.
+ * Holds a pane's settings for the card while a reply of that pane is mounted,
+ * and starts the page's card (web only). Returns the release: the settings go
+ * when the pane's last reply releases them. An open card for that pane is
+ * redrawn with the new settings.
  */
-export function configureLinkCard(next: LinkCardConfig): void {
-  if (Platform.OS !== "web" || typeof document === "undefined" || !document.body) return;
+export function retainLinkPane(pane: string, config: LinkCardConfig): () => void {
+  if (Platform.OS !== "web" || typeof document === "undefined" || !document.body) return () => {};
   install();
-  if (retired) {
-    (globalThis as unknown as Record<string, Owner | undefined>)[OWNER_KEY]?.configure(next);
-    return;
+  const shared = registry();
+  shared.readers.add(scopeForLink);
+  const entry = shared.panes.get(pane);
+  if (entry) {
+    entry.refs += 1;
+    entry.config = config;
+  } else {
+    shared.panes.set(pane, { config, refs: 1 });
   }
-  applyConfig(next);
+  paneChanged(pane);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const held = shared.panes.get(pane);
+    if (!held) return;
+    held.refs -= 1;
+    if (held.refs <= 0) shared.panes.delete(pane);
+    paneChanged(pane);
+  };
+}
+
+function paneChanged(pane: string): void {
+  (globalThis as unknown as Record<string, Owner | undefined>)[OWNER_KEY]?.paneChanged(pane);
 }

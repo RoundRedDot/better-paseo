@@ -5,31 +5,37 @@ import { linkTitleRpc } from "../../shared/link-title-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { configureLinkCard, scopeForLink } from "./link-card";
+import { paneIdFor, retainLinkPane, type LinkCardConfig } from "./link-card";
 import type { TitleLookup } from "./link-card-model";
-import { useFaviconLookup } from "./use-favicon-lookup";
+import { useGoogleFaviconLookup } from "./use-favicon-lookup";
 import type { FaviconLookup } from "./favicon-cache";
 
 /** The pane of links rendered outside any host pane (no `usePaseo()`). */
 const NO_PANE = {};
 
+/** What a reply's web links need from their pane: handed down in the render context, not read per link. */
+export interface LinkServices {
+  /** Google's favicon service through the daemon, or null when off. */
+  favicon: FaviconLookup | null;
+  /** The pane a link names on its element, so the link card asks this pane's daemon. */
+  pane: string;
+}
+
 /**
- * What a web link needs from its pane, read once per link: Google's favicon
- * service (or null), and on web the page's link card kept on this pane's
- * theme, language, title setting and daemon (`link-card.ts`).
+ * Read once per Markdown view (a reply): its pane's favicon lookup and pane
+ * id, and on web its settings held for the page's link card while the view
+ * is mounted (`link-card.ts`).
  */
-export function useLinkServices(tokens: ExtendedThemeTokens): FaviconLookup | null {
+export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const { linkTitles, googleFavicons, language } = useEnhancerPreferences();
-  const favicon = useFaviconLookup(googleFavicons);
+  const favicon = useGoogleFaviconLookup(googleFavicons);
   const ask = useRpc(linkTitleRpc);
-  const paseo = usePaseo() as object | null;
+  const pane = paneIdFor((usePaseo() as object | null) ?? NO_PANE);
   const zh = resolveLanguage(language) === "zh";
-  const lookup = useMemo<TitleLookup | null>(() => linkTitles
-    ? (url) => ask({ url }).then((result) => result?.title ?? null)
-    : null, [linkTitles, ask]);
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    configureLinkCard({ tokens, lookup, zh, pane: paseo ?? NO_PANE, googleAllowed: googleFavicons, scopeFor: scopeForLink });
-  }, [tokens, lookup, zh, paseo, googleFavicons]);
-  return favicon;
+  const config = useMemo<LinkCardConfig>(() => ({
+    tokens, zh, googleAllowed: googleFavicons,
+    lookup: linkTitles ? (url) => ask({ url }).then((result) => result?.title ?? null) : null,
+  }), [tokens, zh, googleFavicons, linkTitles, ask]);
+  useEffect(() => (Platform.OS === "web" ? retainLinkPane(pane, config) : undefined), [pane, config]);
+  return useMemo(() => ({ favicon, pane }), [favicon, pane]);
 }

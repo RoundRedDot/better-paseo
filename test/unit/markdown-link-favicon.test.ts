@@ -18,7 +18,7 @@ const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
-const { LINK_HOVER_RULE, ensureLinkHoverStyle } = await import("../../client/components/markdown/render/link-hover");
+const { linkHoverRule, ensureLinkHoverStyle } = await import("../../client/components/markdown/render/link-hover");
 const { Linking, Image } = await import("react-native");
 const cache = await import("../../client/components/favicon-cache");
 
@@ -30,7 +30,8 @@ const colors = { surface0: "#ffffff", surface1: "#f5f5f5", surface2: "#eeeeee", 
   statusSuccess: "#00aa00", statusWarning: "#ffaa00", statusDanger: "#ff0000" };
 const tokens = buildThemeTokens(colors);
 const metrics = variantMetrics("document", 16);
-const context = { tokens, metrics, styles: buildStyles(tokens, "document", metrics), variant: "document" as const, collapseCode: false };
+const context = { tokens, metrics, styles: buildStyles(tokens, "document", metrics), variant: "document" as const, collapseCode: false,
+  links: { favicon: null, pane: "pane-test" } };
 const inline = (source: string) => Lexer.lexInline(source, { gfm: true });
 
 async function render(source: string) {
@@ -88,17 +89,22 @@ describe("prose web links", () => {
     os.__rnMockOS = "web";
     const renderer = await render("[docs](https://example.com/docs)");
     const link = links(renderer)[0]!;
-    expect(link.props.dataSet).toEqual({ bclink: "", bclinkhref: "https://example.com/docs" });
+    // The link names its pane, so the card asks this pane's daemon.
+    expect(link.props.dataSet).toEqual({ bclink: "", bclinkhref: "https://example.com/docs", bclinkpane: "pane-test" });
     const label = link.findAll((node) => typeof node.type === "string" && (node.props.dataSet as { bclinklabel?: string } | undefined)?.bclinklabel === "");
     expect(label).toHaveLength(1);
     expect(favicons(label[0]!)).toHaveLength(0);
     expect(favicons(link)).toHaveLength(1);
     expect(link.props.onPressIn).toBeUndefined();
     // The task card divider's dashes, in the link's own colour, on the label's span only.
-    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover [data-bclinklabel] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px);");
-    expect(LINK_HOVER_RULE).toContain("background-size: 5px 0.5px;");
-    expect(LINK_HOVER_RULE).toContain("background-position: 0 100%; padding-bottom: 1px;");
-    expect(LINK_HOVER_RULE).not.toContain("text-decoration");
+    const rule = linkHoverRule("#2F5FB3");
+    expect(rule).toContain("[data-bclink]:hover [data-bclinklabel] { background-image: linear-gradient(to right, #2F5FB3 0px, #2F5FB3 3px, transparent 3px, transparent 5px);");
+    expect(rule).toContain("background-size: 5px 0.5px;");
+    expect(rule).toContain("background-position: 0 100%; padding-bottom: 1px;");
+    // A code span inside the label draws the same dashes over its own fill, without padding.
+    expect(rule).toMatch(/\[data-bclinklabel\] \[data-pmono\] \{ background-image: linear-gradient\(to right, #2F5FB3[^}]*background-position: 0 100%; \}/);
+    expect(rule).not.toContain("[data-bclinklabel] *");
+    expect(rule).not.toContain("text-decoration");
     await act(async () => renderer.unmount());
   });
 
@@ -106,8 +112,11 @@ describe("prose web links", () => {
     const style = { id: "", textContent: "[data-bclink]:hover { text-decoration-line: underline; }" };
     const head = { appendChild: vi.fn() };
     vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
-    ensureLinkHoverStyle();
-    expect(style.textContent).toBe(LINK_HOVER_RULE);
+    ensureLinkHoverStyle("#2F5FB3");
+    expect(style.textContent).toBe(linkHoverRule("#2F5FB3"));
+    // A theme with another link colour rewrites it.
+    ensureLinkHoverStyle("#7AA7F5");
+    expect(style.textContent).toBe(linkHoverRule("#7AA7F5"));
     expect(head.appendChild).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

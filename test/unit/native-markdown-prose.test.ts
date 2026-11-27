@@ -15,7 +15,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");

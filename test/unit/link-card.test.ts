@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cardTitle, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
 // Each test asks for titles in its own pane, so no cache carries over.
-let pane: object = {};
-afterEach(() => { pane = {}; });
+let serial = 0;
+let pane = `pane-test-${serial}`;
+afterEach(() => { pane = `pane-test-${++serial}`; });
 const view = { width: 1280, height: 800 };
 const card = { width: 340, height: 96 };
 
@@ -62,7 +63,7 @@ describe("link card text and titles", () => {
   });
 
   it("never shows one pane's title in another pane", async () => {
-    const other = {};
+    const other = `${pane}-other`;
     cardTitle(pane, "https://docs.example.org/", async () => "From A");
     await Promise.resolve();
     const askB = vi.fn(async () => "From B");

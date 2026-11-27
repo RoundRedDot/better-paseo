@@ -14,8 +14,8 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
 import { InlineFavicon } from "../../inline-favicon";
-import { useLinkServices } from "../../use-link-card";
-import { LINK_HREF_ATTRIBUTE } from "../../link-card";
+
+import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
 import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
@@ -219,9 +219,9 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  */
 function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
   const [pressed, setPressed] = useState(false);
-  const lookup = useLinkServices(context.tokens);
+  const lookup = context.links?.favicon ?? null;
   const isWeb = Platform.OS === "web";
-  if (isWeb) ensureLinkHoverStyle();
+  if (isWeb) ensureLinkHoverStyle(context.tokens.link);
   const web = parseWebLink(href);
   const site = Platform.OS === "ios" ? null : web?.origin ?? null;
   const favicon = site
@@ -236,7 +236,11 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
       {...(isWeb
         // The page's link card reads the address from the link's own element;
         // only an http(s) link has a card (a mailto: link has none).
-        ? { dataSet: web ? { ...linkHoverProps.dataSet, [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href } : linkHoverProps.dataSet }
+        ? { dataSet: web && context.links ? {
+          ...linkHoverProps.dataSet,
+          [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
+          [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
+        } : linkHoverProps.dataSet }
         : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
       style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >

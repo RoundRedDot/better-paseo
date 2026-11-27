@@ -4,15 +4,15 @@ import { faviconRpc } from "../../shared/favicon-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import type { FaviconLookup } from "./favicon-cache";
 
-/**
- * Google's favicon service through the daemon, or null unless the user turned
- * it on. A caller that already reads the preferences passes the setting.
- */
-export function useFaviconLookup(enabled?: boolean): FaviconLookup | null {
-  const preferences = useEnhancerPreferences();
-  const googleFavicons = enabled ?? preferences.googleFavicons;
+/** Google's favicon service through the daemon, or null when `enabled` is off. */
+export function useGoogleFaviconLookup(enabled: boolean): FaviconLookup | null {
   const ask = useRpc(faviconRpc);
-  return useMemo(() => googleFavicons
+  return useMemo(() => enabled
     ? (host: string) => ask({ host }).then((result) => result?.dataUri ?? null)
-    : null, [googleFavicons, ask]);
+    : null, [enabled, ask]);
+}
+
+/** The same, following the user's `googleFavicons` setting. */
+export function useFaviconLookup(): FaviconLookup | null {
+  return useGoogleFaviconLookup(useEnhancerPreferences().googleFavicons);
 }

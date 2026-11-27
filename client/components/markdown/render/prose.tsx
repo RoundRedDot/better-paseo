@@ -17,7 +17,6 @@ import { resolveLocalLink } from "./local-path";
 import { useFilePreview } from "../../../details/file-preview";
 import { linkFaviconSize } from "./inline";
 import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, siteFaviconUrl, useFaviconSites } from "../../favicon-cache";
-import { useFaviconLookup } from "../../use-favicon-lookup";
 import { webLinkSites, type FaviconPolicy } from "./native-prose-source";
 
 // Paseo 0.12 registers this Fabric component and its view config before rendering plugins.
@@ -95,16 +94,17 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
   // links watches nothing and never rebuilds for a favicon.
   const sites = useMemo(() => webLinkSites(blockTokens ?? tokens), [blockTokens, tokens]);
   const favicons = useFaviconSites(sites);
-  const lookup = useFaviconLookup();
+  const lookup = context.links?.favicon ?? null;
   const source = useMemo<NativeProseSource>(() => {
     const policy: FaviconPolicy = (site) => faviconLoaded(site) ? siteFaviconUrl(site)
       : faviconFailed(site) ? faviconSource(site, lookup) : null;
     return blockTokens ? nativeBlockSource(blockTokens, policy)
       : text === undefined ? nativeProseSource(tokens ?? [], policy) : { markdown: escapeProse(text), links: [], hosts: [] };
   }, [tokens, text, blockTokens, favicons, lookup]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Again when a site's state changes: a failure that has expired asks once more.
   useEffect(() => {
     for (const site of sites) prefetchFavicon(site);
-  }, [sites]);
+  }, [sites, favicons]);
   const markdown = prefix ? escapeProse(prefix) + source.markdown : source.markdown;
   const unordered = blockTokens?.some((token) => token.type === "list" && !(token as Tokens.List).ordered) ?? false;
   const markdownStyle = useMemo(() => nativeStyle(style, context, gap, unordered), [style, context, gap, unordered]);

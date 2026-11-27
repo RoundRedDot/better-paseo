@@ -8,7 +8,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: clipboard,
   useToast: () => ({ show() {}, error() {} }),
 }));
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");

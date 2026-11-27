@@ -29,8 +29,12 @@ const MAX_SITES = 512;
 const loaded = new Set<string>();
 const failed = new Map<string, number>();
 const pending = new Set<string>();
-/** Google's answer per site: a data URI, null for none, "pending" while asked. */
+/**
+ * Google's answer per site: a data URI, null for none (asked again after ten
+ * minutes, like a failed site), "pending" while asked.
+ */
 const google = new Map<string, string | null | "pending">();
+const googleMissedAt = new Map<string, number>();
 const listeners = new Map<string, Set<() => void>>();
 
 function capped<K>(store: Set<K> | Map<K, unknown>): void {
@@ -97,7 +101,12 @@ export type FaviconLookup = (host: string) => Promise<string | null>;
 export function faviconSource(site: string, lookup: FaviconLookup | null): string | null {
   if (!faviconFailed(site)) return siteFaviconUrl(site);
   if (!lookup) return null;
-  const known = google.get(site);
+  let known = google.get(site);
+  if (known === null && Date.now() - (googleMissedAt.get(site) ?? 0) >= FAILED_TTL_MS) {
+    google.delete(site);
+    googleMissedAt.delete(site);
+    known = undefined;
+  }
   if (known === undefined) {
     google.set(site, "pending");
     capped(google);
@@ -108,7 +117,14 @@ export function faviconSource(site: string, lookup: FaviconLookup | null): strin
 }
 
 function settleGoogle(site: string, dataUri: string | null): void {
-  google.set(site, typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null);
+  // Evicted while asked (past the cap): the late answer is dropped, not added back.
+  if (google.get(site) !== "pending") return;
+  const found = typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null;
+  google.set(site, found);
+  if (found === null) {
+    googleMissedAt.set(site, Date.now());
+    capped(googleMissedAt);
+  }
   notify(site);
 }
 
@@ -128,6 +144,8 @@ export function knownFavicon(site: string, googleAllowed: boolean): string | nul
 export function dropGoogleFavicon(site: string): void {
   if (google.get(site) === null) return;
   google.set(site, null);
+  googleMissedAt.set(site, Date.now());
+  capped(googleMissedAt);
   notify(site);
 }
 
@@ -190,4 +208,5 @@ export function resetFaviconCache(): void {
   failed.clear();
   pending.clear();
   google.clear();
+  googleMissedAt.clear();
 }

@@ -9,6 +9,7 @@ import { createBlockCache, splitBlocks, type BlockCache } from "./blocks";
 import { blockKind, lexBlock, warmLexer } from "./lex";
 import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
+import { useLinkServices } from "../use-link-card";
 import { MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
@@ -153,6 +154,8 @@ export function MarkdownView({
   // iOS only: elsewhere prose is the same `Text` either way, and the context
   // must stay put when the reply settles so finished blocks are not redrawn.
   const plainProse = Platform.OS === "ios" && (streaming || renderText !== undefined);
+  // Read once per reply and handed to its links: a link holds no hooks of its own.
+  const links = useLinkServices(tokens);
   const context = useMemo<RenderContext>(
     () => ({
       styles,
@@ -165,8 +168,9 @@ export function MarkdownView({
       blockSelection,
       onRevealPath,
       renderText,
+      links,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, renderText],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, renderText, links],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it

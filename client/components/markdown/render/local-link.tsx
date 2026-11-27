@@ -34,7 +34,7 @@ export function LocalLink({
   const preview = useFilePreview(context);
   const copies = (capabilities.touch && !capabilities.hover) || !reveal;
   const web = Platform.OS === "web";
-  if (web) ensureLinkHoverStyle();
+  if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
   return (

@@ -48,8 +48,8 @@ const LOADING: CardTitle = { loading: true };
 const MAX_TITLES = 256;
 
 /** Titles per pane (the daemon a reply came from): one pane's answers never show in another. */
-const titles = new WeakMap<object, Map<string, CardTitle>>();
-const listeners = new Set<(pane: object, key: string) => void>();
+const titles = new Map<string, Map<string, CardTitle>>();
+const listeners = new Set<(pane: string, key: string) => void>();
 
 /** The address a title is kept under: the page without its fragment. */
 export function titleKey(url: string): string {
@@ -61,7 +61,7 @@ export function titleKey(url: string): string {
  * card showing that address hears the answer (`onCardTitle`), whichever link
  * asked first.
  */
-export function cardTitle(pane: object, url: string, lookup: TitleLookup): CardTitle {
+export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardTitle {
   let known = titles.get(pane);
   if (!known) titles.set(pane, known = new Map());
   const key = titleKey(url);
@@ -78,7 +78,7 @@ export function cardTitle(pane: object, url: string, lookup: TitleLookup): CardT
 }
 
 /** Hears every title that arrives, with its pane and address key. */
-export function onCardTitle(listener: (pane: object, key: string) => void): () => void {
+export function onCardTitle(listener: (pane: string, key: string) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
