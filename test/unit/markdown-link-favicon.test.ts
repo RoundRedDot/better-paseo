@@ -18,7 +18,7 @@ const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
-const { LINK_HOVER_RULE } = await import("../../client/components/markdown/render/link-hover");
+const { LINK_HOVER_RULE, ensureLinkHoverStyle } = await import("../../client/components/markdown/render/link-hover");
 const { Linking, Image } = await import("react-native");
 const cache = await import("../../client/components/favicon-cache");
 
@@ -92,6 +92,16 @@ describe("prose web links", () => {
     expect(link.props.onPressIn).toBeUndefined();
     expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration: underline dotted;");
     await act(async () => renderer.unmount());
+  });
+
+  it("replaces a hover rule an older build left on the page", () => {
+    const style = { id: "", textContent: "[data-bclink]:hover { text-decoration-line: underline; }" };
+    const head = { appendChild: vi.fn() };
+    vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
+    ensureLinkHoverStyle();
+    expect(style.textContent).toBe(LINK_HOVER_RULE);
+    expect(head.appendChild).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it("keeps the iOS plain-text fallback free of views inside the run", async () => {

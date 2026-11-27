@@ -14,11 +14,19 @@ export const LINK_HOVER_RULE =
 
 export const linkHoverProps = { dataSet: { bclink: "" } } as const;
 
+/**
+ * Writes the rule once per page, and rewrites one an older plugin build left:
+ * a plugin update swaps the bundle without reloading the page, so the old
+ * `<style>` element is still there under the same id.
+ */
 export function ensureLinkHoverStyle(): void {
   if (typeof document === "undefined" || !document.head) return;
-  if (document.getElementById(STYLE_ELEMENT_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ELEMENT_ID;
+  let style = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null;
+  if (style?.textContent === LINK_HOVER_RULE) return;
+  if (!style) {
+    style = document.createElement("style");
+    style.id = STYLE_ELEMENT_ID;
+    document.head.appendChild(style);
+  }
   style.textContent = LINK_HOVER_RULE;
-  document.head.appendChild(style);
 }
