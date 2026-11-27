@@ -1,6 +1,14 @@
 import { Platform } from "react-native";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { floatShadow, previewHeaderLook } from "../ui/tokens/float";
+import { FLOAT, floatHover, floatPressed, floatShadow, previewHeaderLook } from "../ui/tokens/float";
+import { SYNCED_LOADER_FRAMES } from "../ui/synced-loader";
+import { CARD_SHADOW } from "../ui/tokens/card";
+import { toolbarLabel } from "../i18n/toolbar-strings";
+import { getEnhancerPreferences } from "../preferences";
+import {
+  createSelectionTranslation, SELECTION_SCOPE_ATTRIBUTES, selectionScopeForElement, selectionViewMessage, selectionViewRetryable,
+  type SelectionTranslation,
+} from "../translation/selection";
 import { openLink } from "./open-link";
 import { knownFavicon } from "./favicon-cache";
 import { cardTitle, LINK_CARD, linkCardText, placeLinkCard, type TitleLookup } from "./link-card-model";
@@ -31,38 +39,58 @@ const CSS = `
 :host { all: initial; }
 .card { box-sizing: border-box; width: ${LINK_CARD.width}px; max-width: calc(100vw - ${LINK_CARD.margin * 2}px);
   background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: var(--shadow); overflow: hidden; font-family: var(--font); -webkit-font-smoothing: antialiased; }
-.head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; background: var(--head-bg);
-  border-bottom: 1px solid var(--head-border); }
+  box-shadow: var(--shadow); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+/* Not clipped, so a button's tip can rise above the card; the strip keeps the corners. */
+.head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--head-bg);
+  border-bottom: 1px solid var(--head-border); border-radius: 11px 11px 0 0; }
 .icon { flex: none; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; }
 .globe { flex: none; width: 16px; height: 16px; color: var(--muted); }
 .host { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.open { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 10px;
-  border: 0; border-radius: 12px; background: transparent; color: var(--fg); font: inherit; font-size: 12px;
-  line-height: 16px; font-weight: 500; cursor: pointer; }
-.open:hover { background: var(--hover); }
-.open:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+/* The translation panel's header buttons (selection-actions.ts): icon only, pill feedback, a tip above. */
+.actions { display: flex; flex: none; gap: ${FLOAT.inset}px; }
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: ${FLOAT.item}px; height: ${FLOAT.item}px; padding: 0; margin: 0; border: 0; border-radius: ${FLOAT.itemRadius}px;
+  background: transparent; color: var(--muted); cursor: pointer; font: inherit; appearance: none;
+  transition: background-color 100ms cubic-bezier(0.33, 1, 0.68, 1); }
+.btn:hover { background-color: var(--btn-hover); }
+.btn:active { background-color: var(--btn-pressed); }
+.btn:focus { outline: none; }
+.btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.btn svg { width: ${FLOAT.iconSize}px; height: ${FLOAT.iconSize}px; flex: none; }
+.btn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
+  padding: 4px 6px; border: 0.5px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg);
+  box-shadow: var(--tip-shadow); font-size: 11.5px; line-height: 16px; font-weight: 400; white-space: nowrap;
+  pointer-events: none; visibility: hidden; opacity: 0; }
+.btn:hover::after, .btn:focus-visible::after { visibility: visible; opacity: 1; }
+.btn[data-active] { color: var(--fg); }
 .body { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
 .title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  user-select: text; -webkit-user-select: text; }
+.message { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.message[data-tone="error"] { color: var(--danger); }
+.dots { display: grid; grid-template-columns: repeat(2, ${10 / 3}px); grid-template-rows: repeat(3, ${10 / 3}px); gap: 2px;
+  width: ${26 / 3}px; height: 14px; flex: none; }
+.dot { width: ${10 / 3}px; height: ${10 / 3}px; border-radius: 50%; background: var(--fg); animation-duration: 950ms;
+  animation-timing-function: steps(1, end); animation-iteration-count: infinite; animation-delay: var(--phase); }
+${SYNCED_LOADER_FRAMES[0]!.map((opacity, index) => `.dot:nth-child(${index + 1}) { opacity: ${opacity}; animation-name: d${index}; } @keyframes d${index} { ${SYNCED_LOADER_FRAMES.map((frame, step) => `${step * 100 / 6}% { opacity: ${frame[index]}; }`).join(" ")} 100% { opacity: ${opacity}; } }`).join("\n")}
 .skeleton { height: 14px; margin: 3px 0; width: 78%; border-radius: 4px;
   background: linear-gradient(90deg, var(--skeleton) 0%, var(--head-bg) 40%, var(--skeleton) 80%);
   background-size: 250% 100%; animation: sweep 1.4s linear infinite; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .skeleton, .dot { animation: none; } .btn { transition: none; } }
 .path { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-function svg(paths: string[], className: string): SVGSVGElement {
+function svg(paths: string[], className: string, strokeWidth = 1.5): SVGSVGElement {
   const icon = document.createElementNS(SVG_NS, "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
   icon.setAttribute("fill", "none");
   icon.setAttribute("stroke", "currentColor");
-  icon.setAttribute("stroke-width", "1.5");
+  icon.setAttribute("stroke-width", String(strokeWidth));
   icon.setAttribute("stroke-linecap", "round");
   icon.setAttribute("stroke-linejoin", "round");
   icon.setAttribute("aria-hidden", "true");
@@ -76,7 +104,21 @@ function svg(paths: string[], className: string): SVGSVGElement {
 }
 
 const GLOBE = ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M3 12h18", "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"];
-const ARROW = ["M7 17 17 7", "M8 7h9v9"];
+/** Lucide's shapes, as the translation panel draws them (`selection-actions.ts` ICONS). */
+const ICON = {
+  open: ["M7 7h10v10", "M7 17 17 7"],
+  translate: ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"],
+  retry: ["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5"],
+  original: ["M15.5 7.5V5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3", "M6.5 7h6", "M6.5 10.5h5", "M6.5 14h3.5", "m12 21 4.5-10 4.5 10", "M13.5 18h6"],
+} as const;
+
+const label = (english: string) => toolbarLabel(english, getEnhancerPreferences().language ?? "system");
+
+/** The translation scope bound to the reply holding the link, as the selection bar reads it. */
+function scopeFor(link: Element) {
+  const marked = link.closest(`[data-${SELECTION_SCOPE_ATTRIBUTES.agent}]`);
+  return marked ? selectionScopeForElement(marked) : null;
+}
 
 interface Card {
   host: HTMLElement;
@@ -97,6 +139,8 @@ function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
     ["--border", tokens.v2.border], ["--head-bg", head.backgroundColor], ["--head-border", head.borderBottomColor],
     ["--shadow", floatShadow(tokens)], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
+    ["--btn-hover", floatHover(tokens)], ["--btn-pressed", floatPressed(tokens)], ["--ring", tokens.accent],
+    ["--tip-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest], ["--danger", tokens.danger],
   ];
   for (const [name, value] of vars) host.style.setProperty(name, value);
 }
@@ -128,16 +172,39 @@ function createCard(): Card {
 
   let anchor: HTMLElement | null = null;
   let url = "";
+  /** The favicon slot, kept across redraws of the same site so it does not flash the globe. */
+  let icon: { host: string; node: Element } | null = null;
+  /** The title's translation, for the link the card is showing. */
+  let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
+  let showingOriginal = false;
 
-  const render = () => {
-    const text = linkCardText(url);
-    if (!text || !config) return;
-    box.setAttribute("aria-label", text.host);
-    head.replaceChildren();
+  const endTranslation = () => {
+    if (!translation) return;
+    translation.release();
+    translation.job.dispose();
+    translation = null;
+    showingOriginal = false;
+  };
+
+  const button = (english: string, paths: readonly string[], onPress: () => void) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.className = "btn";
+    element.setAttribute("aria-label", english);
+    element.dataset.tip = label(english);
+    element.appendChild(svg([...paths], "", 2));
+    element.addEventListener("click", onPress);
+    return element;
+  };
+
+  const siteIcon = (host: string): Element => {
+    if (icon?.host === host) return icon.node;
     // The globe holds the slot until the favicon has loaded, and stays when it fails.
+    const slot = document.createElement("span");
+    slot.style.display = "contents";
     const globe = svg(GLOBE, "globe");
-    head.appendChild(globe);
-    const favicon = knownFavicon(text.host);
+    slot.appendChild(globe);
+    const favicon = knownFavicon(host);
     if (favicon) {
       const image = document.createElement("img");
       image.className = "icon";
@@ -145,22 +212,61 @@ function createCard(): Card {
       image.addEventListener("load", () => { if (globe.isConnected) globe.replaceWith(image); }, { once: true });
       image.src = favicon;
     }
+    icon = { host, node: slot };
+    return slot;
+  };
+
+  const translate = (title: string) => {
+    if (translation?.title === title) {
+      const view = translation.job.view();
+      if (view?.status === "done") showingOriginal = !showingOriginal;
+      else if (view && selectionViewRetryable(view)) translation.job.start();
+      render();
+      return;
+    }
+    endTranslation();
+    const scope = anchor ? scopeFor(anchor) : null;
+    if (!scope) return;
+    const job = createSelectionTranslation({
+      agentId: scope.agentId, kind: scope.kind, text: title, streaming: false,
+      translator: scope.lent?.translator, host: scope.lent?.paseo,
+    });
+    const release = job.subscribe(() => { if (translation?.job === job) render(); });
+    translation = { title, job, release };
+    job.start();
+    render();
+  };
+
+  const render = () => {
+    const text = linkCardText(url);
+    if (!text || !config) return;
+    box.setAttribute("aria-label", text.host);
+    const target = url;
+    const title = config.lookup ? cardTitle(url, config.lookup, () => { if (url === target) render(); }) : null;
+    const view = translation && translation.title === title ? translation.job.view() : null;
+    const translated = view?.status === "done" && !showingOriginal ? view.result.translation : null;
+
+    head.replaceChildren();
     const site = document.createElement("span");
     site.className = "host";
     site.textContent = text.host;
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "open";
-    open.textContent = config.zh ? "打开" : "Open";
-    open.appendChild(svg(ARROW, "arrow"));
-    open.querySelector("svg")!.setAttribute("width", "14");
-    open.querySelector("svg")!.setAttribute("height", "14");
-    const target = url;
-    open.addEventListener("click", () => { hide(); openLink(target); });
-    head.append(site, open);
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    // Translate only where the reply lends a translator and there is a title to send.
+    if (typeof title === "string" && anchor && scopeFor(anchor)) {
+      const done = view?.status === "done";
+      const translateButton = done
+        ? button(showingOriginal ? "Show translation" : "Show original", showingOriginal ? ICON.translate : ICON.original, () => translate(title))
+        : view && selectionViewRetryable(view)
+          ? button("Retry", ICON.retry, () => translate(title))
+          : button("Translate", ICON.translate, () => translate(title));
+      if (translated) translateButton.toggleAttribute("data-active", true);
+      actions.appendChild(translateButton);
+    }
+    actions.appendChild(button("Open in browser", ICON.open, () => { hide(); openLink(target); }));
+    head.append(siteIcon(text.host), site, actions);
 
     body.replaceChildren();
-    const title = config.lookup ? cardTitle(url, config.lookup, () => { if (url === target) render(); }) : null;
     if (title === "pending") {
       const skeleton = document.createElement("div");
       skeleton.className = "skeleton";
@@ -169,7 +275,31 @@ function createCard(): Card {
     } else if (title) {
       const line = document.createElement("div");
       line.className = "title";
-      line.textContent = title;
+      line.textContent = translated ?? title;
+      if (translated) line.title = title;
+      body.appendChild(line);
+    }
+    const message = view && view.status !== "done" ? selectionViewMessage(view) : null;
+    if (view && message) {
+      const line = document.createElement("div");
+      line.className = "message";
+      if (view.status === "running" || view.status === "settings-loading") {
+        const dots = document.createElement("span");
+        dots.className = "dots";
+        dots.setAttribute("aria-hidden", "true");
+        dots.style.setProperty("--phase", `${-(Date.now() % 950)}ms`);
+        for (let index = 0; index < 6; index += 1) {
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dots.appendChild(dot);
+        }
+        line.appendChild(dots);
+      }
+      const words = document.createElement("span");
+      words.textContent = label(message) + (view.status === "error" ? `: ${view.error}` : "");
+      line.appendChild(words);
+      line.setAttribute("role", view.status === "error" ? "alert" : "status");
+      if (view.status === "error") line.dataset.tone = "error";
       body.appendChild(line);
     }
     const path = document.createElement("div");
@@ -192,6 +322,7 @@ function createCard(): Card {
   const hide = () => {
     if (!anchor) return;
     anchor = null;
+    endTranslation();
     host.style.setProperty("display", "none", "important");
     if (topLayer) (host as unknown as { hidePopover(): void }).hidePopover?.();
   };
@@ -200,6 +331,7 @@ function createCard(): Card {
   return {
     host, card: box,
     show(link, next) {
+      if (next !== url || link !== anchor) endTranslation();
       anchor = link;
       url = next;
       host.style.setProperty("display", "block", "important");
