@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Text, View } from "react-native";
 import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
 import { radiusV2, space } from "../../theme-tokens";
 import { TYPE } from "../../../ui/tokens/typography";
@@ -17,9 +17,11 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { SelectionTranslationContext } from "../../../translation/selection";
 import { SelectionTranslationScope } from "../../../translation/ui";
+import { FoldedText } from "../../../tasks/cards/folded-text";
+import { resolveLanguage } from "../../../i18n/settings-strings";
 
 const MARKDOWN_FENCES = new Set(["md", "markdown"]);
-/** A rendered block taller than this many body lines folds behind "Show more". */
+/** A rendered block over this many source lines folds, as a message body in the task details does. */
 export const MARKDOWN_FOLD_LINES = 10;
 const HEADING = /^ {0,3}#{1,6}[ \t]+\S/m;
 const OTHER_SIGNS = [
@@ -68,16 +70,7 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
   const [inlineChoice, setInlineChoice] = useState<boolean | null>(null);
   const rendered = inlineChoice ?? rendersMarkdownInline(language, code);
   const lines = useMemo(() => code.split("\n"), [code]);
-  const [bodyHeight, setBodyHeight] = useState(0);
   const [unfolded, setUnfolded] = useState(false);
-  const foldHeight = MARKDOWN_FOLD_LINES * metrics.bodyLineHeight;
-  // One line of slack, so the fold never hides a single trailing line.
-  const foldable = bodyHeight > foldHeight + metrics.bodyLineHeight;
-  const folded = foldable && !unfolded;
-  const onBodyLayout = (event: LayoutChangeEvent) => {
-    const { height } = event.nativeEvent.layout;
-    setBodyHeight(height);
-  };
   const renderContent = () => (
     <>
       <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed} left={
@@ -150,25 +143,15 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
               fontFamily: tokens.fontUi, color: tokens.foregroundMuted, ...unselectable }}>Markdown</Text>
             {actions}
           </View>
-          <View style={{ paddingHorizontal: space.md, paddingBottom: foldable ? 0 : space.sm }}>
-            <View style={folded ? { maxHeight: foldHeight, overflow: "hidden" } : undefined}>
-              <View onLayout={onBodyLayout}>
-                <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
-                  size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
-              </View>
-            </View>
+          <View style={{ paddingHorizontal: space.md, paddingBottom: lines.length > MARKDOWN_FOLD_LINES ? 0 : space.sm }}>
+            <FoldedText id={`${id}-fold`} language={resolveLanguage(preferences.language)} tokens={tokens}
+              line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={lines.length}
+              long={lines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
+              touch={capabilities.touch} onToggle={() => setUnfolded((was) => !was)}>
+              <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
+                size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
+            </FoldedText>
           </View>
-          {foldable ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={folded ? "Show more" : "Show less"}
-              onPress={() => setUnfolded(!unfolded)} hitSlop={6}
-              style={({ pressed }) => ({ height: 32, justifyContent: "center", paddingHorizontal: space.md,
-                borderTopWidth: 1, borderTopColor: tokens.v2.borderSubtle, opacity: pressed ? 0.7 : 1 })}>
-              <Text style={{ fontSize: TYPE.button.size, lineHeight: TYPE.button.lineHeight, fontFamily: tokens.fontUi,
-                color: tokens.foregroundMuted, ...unselectable }}>
-                {toolbarLabel(folded ? "Show more" : "Show less", preferences.language)}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       ) : (
         <SyntaxHighlightBlock code={code} language={language} tokens={tokens}

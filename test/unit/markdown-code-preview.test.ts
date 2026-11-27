@@ -27,6 +27,7 @@ import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { updateEnhancerPreferences, resetEnhancerPreferences } from "../../client/preferences";
 import { StyleSheet } from "./helpers/rn-mock";
 import { PreviewLines } from "../../client/ui/preview-lines";
+import { FoldedText } from "../../client/tasks/cards/folded-text";
 import { HoverPreviewContext } from "../../client/ui/hover-preview";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlockList } from "../../client/details/block-registry";
@@ -259,41 +260,33 @@ describe("Markdown code block inline", () => {
     expect(buttons("Copy code")).toHaveLength(0);
   });
 
-  it.each(["web", "ios", "android"])("folds a rendered block taller than ten body lines on %s", (os) => {
+  it.each(["web", "ios", "android"])("folds a block over ten source lines like a task message body on %s", (os) => {
     platform.__rnMockOS = os;
     render("md", source);
-    const body = () => inlineView()[0]!.parent!;
-    const clip = () => {
-      let node = body().parent!;
-      while (String(node.type) !== "View") node = node.parent!;
-      return StyleSheet.flatten(node.props.style) ?? {};
-    };
-    const layout = (height: number) => act(() => body().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } }));
-    expect(buttons("Show more")).toHaveLength(0);
-    layout(2000);
-    expect(buttons("Show more")).toHaveLength(1);
-    expect(clip().overflow).toBe("hidden");
-    const max = clip().maxHeight as number;
-    // Ten body lines; an eleventh line alone is not worth a fold.
-    expect(max).toBeGreaterThan(0);
-    layout(max * 1.1);
-    expect(buttons("Show more")).toHaveLength(0);
-    expect(clip().maxHeight).toBeUndefined();
-    layout(max * 1.1 + 1);
-    expect(clip().maxHeight).toBe(max);
-    press("Show more");
-    expect(clip().maxHeight).toBeUndefined();
-    expect(buttons("Show less")).toHaveLength(1);
-    press("Show less");
-    expect(clip().maxHeight).toBe(max);
+    const fold = () => renderer.root.findByType(FoldedText);
+    const more = () => renderer.root.findAll((node) => node.props.testID?.endsWith("-fold-more") && typeof node.props.onPress === "function")[0]!;
+    const label = () => more().findAll((node) => String(node.type) === "Text").map((node) => node.children.join(""));
+    expect(fold().props).toMatchObject({ limit: 10, total: 24, long: true, expanded: false, fadeColor: tokens.v2.surfaceCode });
+    expect(label()).toEqual(["Show all · 24 lines"]);
+    act(() => more().props.onPress());
+    expect(fold().props.expanded).toBe(true);
+    expect(label()).toEqual(["Show less"]);
+    act(() => more().props.onPress());
+    expect(fold().props.expanded).toBe(false);
+  });
+
+  it("leaves a block of ten lines open", () => {
+    platform.__rnMockOS = "web";
+    render("md", "# Title\n\n" + Array.from({ length: 8 }, (_, i) => `Line ${i}`).join("\n"));
+    expect(renderer.root.findByType(FoldedText).props.long).toBe(false);
+    expect(renderer.root.findAll((node) => node.props.testID?.endsWith("-fold-more"))).toHaveLength(0);
   });
 
   it("labels the fold in Chinese when the settings say so", () => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ language: "zh" });
     render("md", source);
-    act(() => inlineView()[0]!.parent!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 2000 } } }));
-    expect(buttons("Show more")[0]!.findAll((node) => String(node.type) === "Text" && node.children[0] === "显示更多")).toHaveLength(1);
+    expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.children.join("") === "展开全部 · 共 24 行").length).toBeGreaterThan(0);
   });
 
   it("leaves other languages to the code block", () => {

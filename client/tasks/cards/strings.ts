@@ -1,5 +1,6 @@
 import type { TasksLanguage } from "../i18n";
 import type { PermissionKind, StatusKind, TaskPermission, WorkspaceKind } from "../model";
+import { foldStrings } from "./fold-strings";
 
 /** The cards' own words; Chinese follows the prototype. */
 const en = {
@@ -217,8 +218,8 @@ const en = {
     moreRequests: (count: number) => `${count} more`,
     failedTitle: "Run failed",
     stoppedTitle: "Stopped manually",
-    showAll: (lines: number) => `Show all · ${lines} lines`,
-    showLess: "Show less",
+    showAll: foldStrings("en").showAll,
+    showLess: foldStrings("en").showLess,
     copyError: "Copy error",
     copy: "Copy",
     openLink: "Open link",
@@ -472,8 +473,8 @@ const zh: CardStrings = {
     moreRequests: (count) => `还有 ${count} 个请求`,
     failedTitle: "运行失败",
     stoppedTitle: "已手动停止",
-    showAll: (lines) => `展开全部 · 共 ${lines} 行`,
-    showLess: "收起",
+    showAll: foldStrings("zh").showAll,
+    showLess: foldStrings("zh").showLess,
     copyError: "复制错误",
     copy: "复制",
     openLink: "打开链接",

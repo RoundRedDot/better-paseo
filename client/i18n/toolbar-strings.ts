@@ -143,8 +143,6 @@ const ZH: Readonly<Record<string, string>> = {
   "Open Markdown in a window": "在窗口中打开 Markdown",
   "Render Markdown": "渲染 Markdown",
   "Show raw text": "显示原始文本",
-  "Show more": "显示更多",
-  "Show less": "收起",
   "Translate": "翻译",
   "Translating...": "翻译中…",
   "Copy translation": "复制译文",
