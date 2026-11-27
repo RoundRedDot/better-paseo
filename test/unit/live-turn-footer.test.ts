@@ -7,7 +7,9 @@ import "./helpers/quiet-renderer";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
 const runtime = vi.hoisted(() => ({
-  agent: { status: "idle", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium" },
+  agent: { status: "idle", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium", workspaceId: "ws-1" },
+  /** The workspace snapshot carries Paseo 0.17.5's `parentWorkspace`. */
+  hostFooter: false,
   listeners: new Set<() => void>(),
   api: {} as unknown,
   copyText: vi.fn(async (_text: string) => {}),
@@ -24,7 +26,8 @@ vi.mock("@getpaseo/plugin/client", () => ({
   ),
   usePaseo: () => runtime.api,
   useRpc: (rpc: unknown) => rpc === translateTimelineItemRpc ? runtime.translate : rpc === providerFamilyRpc ? runtime.family : () => Promise.resolve(null),
-  useWorkspace: () => null,
+  useWorkspace: (id: string, selector: (workspace: object) => unknown) =>
+    runtime.hostFooter && id ? selector({ id, parentWorkspace: null }) : null,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -51,6 +54,7 @@ import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
+import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -59,7 +63,10 @@ const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", 
 const catalog: PaseoProviderModelsResult = { provider: "codex", fetchedAt: "now", requestId: "r",
   models: [{ provider: "codex", id: "sol", label: "GPT-6.1-Sol", thinkingOptions: [{ id: "medium", label: "Medium" }] }] };
 
-beforeEach(() => { vi.clearAllMocks(); runtime.agent.status = "idle"; runtime.agent.provider = "codex"; resetTimelineTailsForTests(); });
+beforeEach(() => {
+  vi.clearAllMocks(); runtime.agent.status = "idle"; runtime.agent.provider = "codex"; resetTimelineTailsForTests();
+  runtime.hostFooter = false; resetHostTurnFooterForTests();
+});
 afterEach(() => {
   resetTranslationSettingsStoreForTests();
   expect(runtime.listeners.size).toBe(0);
@@ -114,6 +121,32 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(runtime.copyText).toHaveBeenCalledExactlyOnceWith("sol");
       expect(refetch).toHaveBeenCalledTimes(1);
       expect(refetch).toHaveBeenCalledWith({ direction: "tail", projection: "projected", limit: 50 });
+    } finally { act(() => renderer.unmount()); }
+  });
+
+  it.each([false, true])("hands Copy and the time to a 0.17.5 host footer and sits last above it (host footer=%s)", async (hostFooter) => {
+    runtime.hostFooter = hostFooter;
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: `host-footer-${hostFooter}`, theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      // The newest reply: the host's footer hangs under the list, 20pt below.
+      expect(footer.props.hostFooter).toEqual(hostFooter ? { spaceAbove: 20 } : null);
+      expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" }).length > 0).toBe(!hostFooter);
+      // Drawn last in the item, so taking back the host's room pulls up only the host row.
+      const root = renderer.root.findAll((node) => node.type === ("View" as never) && node.findAllByType(AssistantFooter).length > 0)[0]!;
+      const last = root.children.filter((child) => typeof child !== "string").at(-1) as TestRenderer.ReactTestInstance;
+      expect(last.findAllByType(AssistantFooter).length > 0 || last.type === AssistantFooter).toBe(hostFooter);
     } finally { act(() => renderer.unmount()); }
   });
 

@@ -33,6 +33,11 @@ import { useTranslationSettingsState } from "../translation/settings-store";
  * client and a timeline cursor (`hooks/use-fork-agent.ts`), and the plugin SDK
  * exposes neither. Turning "Assistant markdown" off in settings hands the reply
  * back to the host, which brings the full footer with it.
+ *
+ * Paseo 0.17.5 draws its footer under a plugin reply too (`hostFooter`). The
+ * host row then carries Copy, Fork, stats and the time, so this row keeps only
+ * what the host lacks — Translate, the model and the elapsed time — and sits
+ * right above the host row as one block.
  */
 interface AssistantFooterProps {
   /** The reply, copied verbatim — the same text the host would copy. */
@@ -51,9 +56,15 @@ interface AssistantFooterProps {
   translation?: { agentId: string; theme: PluginTheme; replyKey: string };
   /** `layout.compact`: a 44pt touch target for Copy. */
   compact?: boolean;
+  /**
+   * The host draws its own footer directly below this row (Paseo 0.17.5+):
+   * `spaceAbove` is the room the host leaves between this item and that row,
+   * which this row takes back. Null on older hosts and in previews.
+   */
+  hostFooter?: { spaceAbove: number } | null;
 }
 
-export function AssistantFooter({ text, at, agentName, modelId, modelName, thinkingLabel, durationMs, startedAt, usage, tokens, translation, compact = false }: AssistantFooterProps) {
+export function AssistantFooter({ text, at, agentName, modelId, modelName, thinkingLabel, durationMs, startedAt, usage, tokens, translation, compact = false, hostFooter = null }: AssistantFooterProps) {
   // The shared copy path (plan §3.8): a check for 1.2 s on success, a toast
   // on failure, and no timer left running after unmount.
   const { copied, copy } = useCopy();
@@ -76,7 +87,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     durationMs < REPLAY_COLLAPSE_MS ? null : durationMs;
   const settings = useTranslationSettingsState();
   const canTranslate = settings.status !== "ready" || settings.values.enabled;
-  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null, Boolean(translation && canTranslate));
+  const hosted = hostFooter !== null;
+  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null, Boolean(translation && canTranslate), hosted);
   const details = <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
     startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />;
   const copyModel = useCallback(() => {
@@ -91,7 +103,9 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           minHeight: FOOTER_HEIGHT,
           marginTop: space.sm,
           // Keep Copy clear of the composer in both desktop and compact layouts.
-          marginBottom: space.lg,
+          // Above the host's footer the row takes back the host's room instead,
+          // leaving the two rows `HOST_FOOTER_GAP` apart.
+          marginBottom: hostFooter ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg,
           flexDirection: "row",
           // A phone keeps one line and drops items instead (`fitOneLine`).
           flexWrap: compact ? "nowrap" : "wrap",
@@ -131,15 +145,17 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           ...unselectable,
         },
       }),
-    [tokens, compact],
+    [tokens, compact, hostFooter?.spaceAbove],
   );
+
+  if (hosted && !(translation && canTranslate) && !modelName && visibleDurationMs == null) return null;
 
   return (
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
         onLongPress={longPress ? () => longPress(footerRef) : undefined} style={styles.container}
         onLayout={compact ? measure.row : undefined}>
-        <ToolbarItem
+        {hosted ? null : <ToolbarItem
           onLayout={compact ? measure.copy : undefined}
           label={copied ? "Copied" : "Copy reply"}
           tokens={tokens}
@@ -155,7 +171,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             size={DISCLOSURE_HEADER.icon}
             color={copied ? tokens.success : tokens.foregroundMuted}
           />
-        </ToolbarItem>
+        </ToolbarItem>}
         {translation && canTranslate ? (
           <WholeReplyTranslateButton agentId={translation.agentId} replyKey={translation.replyKey} text={text} theme={translation.theme} />
         ) : null}
@@ -183,7 +199,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             <Text style={styles.time}>{modelName}</Text>
           </ToolbarItem>
         ) : null}
-        {fit.clock ? (
+        {fit.clock && !hosted ? (
           <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onLongPress={longPress}>
             <Icon name="Clock" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time}>{formatFooterStamp(at)}</Text>
@@ -211,6 +227,9 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
  * the compact layout keeps it to one line.
  */
 const FOOTER_HEIGHT = 24;
+
+/** Between this row and the host's footer below it, as between two toolbar lines. */
+const HOST_FOOTER_GAP = space.xs;
 
 /** A replayed Grok or Cursor turn spans under this; a live model turn never does. */
 const REPLAY_COLLAPSE_MS = 1_000;
@@ -241,7 +260,7 @@ const FIT_ALL: FooterFit = { model: true, clock: true };
  * Measures the compact row and its items. A dropped item keeps its last width,
  * so a wider row brings it back; an item not drawn at all counts for nothing.
  */
-function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean) {
+function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean) {
   const [widths, setWidths] = useState<Partial<Record<FooterSlot | "row", number>>>({});
   const measure = useMemo(() => {
     const slot = (name: FooterSlot | "row") => (event: LayoutChangeEvent) => {
@@ -250,7 +269,9 @@ function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean
     };
     return { row: slot("row"), copy: slot("copy"), model: slot("model"), clock: slot("clock"), duration: slot("duration") };
   }, []);
-  const { row, model, duration, ...rest } = widths;
+  const { row, model, duration, copy, clock } = widths;
+  // Copy and the clock are not drawn above the host's footer.
+  const rest = hosted ? {} : { copy, clock };
   const fit = compact && row ? fitOneLine({ ...rest, ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}), ...(hasModel ? { model } : {}), ...(hasDuration ? { duration } : {}) },
     row, space.sm) : FIT_ALL;
   return { fit, measure };

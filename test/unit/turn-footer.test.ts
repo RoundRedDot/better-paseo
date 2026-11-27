@@ -618,6 +618,79 @@ describe("assistant footer", () => {
   });
 });
 
+describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
+  const hosted = (compact: boolean, spaceAbove: number, extra: Record<string, unknown> = {}) => React.createElement(AssistantFooter, {
+    text, at: new Date(2026, 9, 15, 15, 5, 3), tokens, compact, hostFooter: { spaceAbove },
+    agentName: "codex", modelId: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", durationMs: 138000, ...extra,
+  });
+
+  it.each([false, true])("leaves Copy and the clock to the host row (compact=%s)", (compact) => {
+    updateEnhancerPreferences({ language: "zh" });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(hosted(compact, 20)); });
+    try {
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
+      expect(renderer.root.findAllByType("Text" as never).map((node) => [node.props.children].flat().join("")))
+        .toEqual(["GPT-6.1-Sol", "2分18秒"]);
+      expect(renderer.root.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Hourglass"]);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it.each([[20, -16], [36, -32]])("takes back the host's %ipt so the rows sit 4pt apart", (spaceAbove, marginBottom) => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(hosted(true, spaceAbove)); });
+    try {
+      const container = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
+      expect(StyleSheet.flatten(container.props.style).marginBottom).toBe(marginBottom);
+      act(() => renderer.update(footer(true)));
+      const plain = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
+      expect(StyleSheet.flatten(plain.props.style).marginBottom).toBe(16);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("draws nothing when the host row already says everything", () => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(hosted(false, 20, { modelName: null, durationMs: null })); });
+    try {
+      expect(renderer.toJSON()).toBeNull();
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("keeps the model on a narrow phone once Copy and the clock are gone, widths measured before included", () => {
+    const item = (renderer: TestRenderer.ReactTestRenderer, label: string) => renderer.root.findAll((node) =>
+      node.type === ("View" as never) && typeof node.props.onLayout === "function" &&
+      node.findAll((child) => typeof child.props.accessibilityLabel === "string" &&
+        child.props.accessibilityLabel.startsWith(label)).length > 0)[0]!;
+    const layout = (node: TestRenderer.ReactTestInstance, width: number) =>
+      act(() => { node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 24 } } }); });
+    const plain = React.createElement(AssistantFooter, { text, at, tokens, compact: true, agentName: "codex",
+      modelName: "GPT-6.1-Sol", startedAt: at.getTime() - 138000, durationMs: 138000 });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(plain); });
+    try {
+      const row = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
+      layout(item(renderer, "Copy reply"), 52);
+      layout(item(renderer, "Copy model name"), 100);
+      layout(item(renderer, "Start time"), 54);
+      layout(item(renderer, "Elapsed time:"), 60);
+      layout(row, 170);
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy model name" })).toHaveLength(0);
+      // The host turns out to draw its own row: Copy's stale width no longer counts.
+      act(() => renderer.update(React.createElement(AssistantFooter, { ...plain.props, hostFooter: { spaceAbove: 20 } })));
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy model name" }).length).toBeGreaterThan(0);
+      expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+});
+
 describe("assistant footer details motion", () => {
   it.each([
     { platform: "ios", entry: "longPress" },

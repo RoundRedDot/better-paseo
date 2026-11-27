@@ -35,6 +35,7 @@ import { setPromptUsage, usePromptUsage } from "./state/prompt-usage";
 import { useAgentMessageSender } from "./state/agent-message-senders";
 import { useTimelineLevelPill } from "./timeline-level-control";
 import { useFooterModel } from "./state/footer-model";
+import { useDetectHostTurnFooter, useHostDrawsTurnFooter } from "./state/host-turn-footer";
 import { type AssistantRowData } from "./assistant-transform";
 import { HOST_REWIND_MENU } from "./ui/host-rewind";
 import { publishHubSnapshot } from "./hub-activity";
@@ -702,6 +703,20 @@ function LiveAssistantMessageRenderer({
     [cwd, revealPath, toast],
   );
 
+  const hostFooter = useHostDrawsTurnFooter();
+  const footer = (
+    <TurnFooter
+      agentId={agentId}
+      text={messageText}
+      at={timestamp}
+      theme={theme}
+      tokens={tokens}
+      compact={layout.compact}
+      streaming={streaming}
+      newest={isTail}
+    />
+  );
+
   return (
     <View
       ref={rootRef}
@@ -737,20 +752,13 @@ function LiveAssistantMessageRenderer({
       ) : null}
       {/* A streaming row only observes completion usage; the visible footer
           still belongs exclusively to the final reply of a completed turn. */}
-      {!envelope ? (
-        <TurnFooter
-          agentId={agentId}
-          text={messageText}
-          at={timestamp}
-          theme={theme}
-          tokens={tokens}
-          compact={layout.compact}
-          streaming={streaming}
-        />
-      ) : null}
+      {!envelope && !hostFooter ? footer : null}
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
       <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="reply"
         drawWork={turnRunning} />
+      {/* Above the host's own footer the row comes last, so taking back the
+          host's room pulls that footer up to it and over nothing else. */}
+      {!envelope && hostFooter ? footer : null}
     </View>
   );
 }
@@ -880,6 +888,7 @@ const TurnFooter = memo(function TurnFooter({
   tokens,
   compact,
   streaming,
+  newest,
 }: {
   agentId: string;
   text: string;
@@ -888,16 +897,29 @@ const TurnFooter = memo(function TurnFooter({
   tokens: ReturnType<typeof useThemeTokens>;
   compact: boolean;
   streaming: boolean;
+  /** The agent's newest item: the host hangs the latest turn's footer under the list, not the row. */
+  newest: boolean;
 }) {
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} newest={newest} />;
 });
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage }: {
+/**
+ * The room Paseo 0.17.5+ leaves between a plugin reply and the turn footer it
+ * draws below (`agent-stream/turn-footer.tsx`, `agent-stream/view.tsx`): the
+ * footer row's 20pt top margin, plus, for a turn in history, the 16pt gap the
+ * row hangs under the item before the footer (`getGapBetweenStreamItems`). The
+ * newest turn's footer is the list's own, below an item with no gap under it.
+ */
+const HOST_FOOTER_MARGIN = 20;
+const HOST_FOOTER_NEWEST = { spaceAbove: HOST_FOOTER_MARGIN };
+const HOST_FOOTER_HISTORY = { spaceAbove: HOST_FOOTER_MARGIN + HOST_ITEM_GAP };
+
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, newest }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -909,8 +931,11 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  newest: boolean;
 }) {
   const agentName = useAgent(agentId, (agent) => agent.provider);
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  const hostDraws = useDetectHostTurnFooter(workspaceId);
   const modelId = useAgent(agentId, (agent) => agent.model);
   const thinkingOptionId = useAgent(agentId, (agent) => agent.thinkingOptionId);
   const cwd = useAgent(agentId, (agent) => agent.cwd);
@@ -919,7 +944,8 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   const translation = useMemo(() => ({ agentId, theme, replyKey: replyTranslationKey(agentId, replyAt) }), [agentId, theme, replyAt]);
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}
-    durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact} />;
+    durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact}
+    hostFooter={hostDraws ? (newest ? HOST_FOOTER_NEWEST : HOST_FOOTER_HISTORY) : null} />;
 }
 
 /**
