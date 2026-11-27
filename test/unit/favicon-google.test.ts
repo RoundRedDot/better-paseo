@@ -83,3 +83,39 @@ describe("Google favicons on the client", () => {
     expect(cache.faviconSource("b.com", async () => null)).toBeNull();
   });
 });
+
+describe("Google answers in the client cache", () => {
+  it("asks Google again ten minutes after it had nothing", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(5_000_000);
+    const lookup = vi.fn(async () => null);
+    cache.settleFavicon("https://quiet.example.org", false);
+    cache.faviconSource("https://quiet.example.org", lookup);
+    await Promise.resolve(); await Promise.resolve();
+    cache.faviconSource("https://quiet.example.org", lookup);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(5_000_000 + 10 * 60 * 1000 + 1);
+    // The site's own failure has expired too, so it is tried first again.
+    expect(cache.faviconSource("https://quiet.example.org", lookup)).toBe("https://quiet.example.org/favicon.ico");
+    cache.settleFavicon("https://quiet.example.org", false);
+    cache.faviconSource("https://quiet.example.org", lookup);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  it("drops a Google answer that arrives after its site left the cache", async () => {
+    const answers: Array<() => void> = [];
+    const lookup = (host: string) => new Promise<string | null>((resolve) => answers.push(() => resolve(`data:image/png;base64,${host}`)));
+    cache.settleFavicon("https://first.example.org", false);
+    cache.faviconSource("https://first.example.org", lookup);
+    // 512 more sites asked push the first one out while its answer is pending.
+    for (let i = 0; i < 512; i += 1) {
+      cache.settleFavicon(`https://s${i}.example.org`, false);
+      cache.faviconSource(`https://s${i}.example.org`, lookup);
+    }
+    answers[0]!();
+    await Promise.resolve(); await Promise.resolve();
+    // Its own failure left with it; failing again shows no Google icon: the late answer was dropped.
+    cache.settleFavicon("https://first.example.org", false);
+    expect(cache.knownFavicon("https://first.example.org", true)).toBeNull();
+  });
+});

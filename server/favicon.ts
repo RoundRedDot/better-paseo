@@ -4,7 +4,7 @@
  * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
  * at most four at a time; no redirect is followed.
  */
-import { createLimiter, createSafeGet, resolvesPublic, type SafeGet } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, resolvesPublicForThirdParty, type SafeGet } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
 const TIMEOUT_MS = 5_000;
@@ -31,7 +31,7 @@ const CONCURRENCY = 4;
 const QUEUE = 64;
 
 export function createFaviconLookup(deps: { get: SafeGet; isPublic(host: string): Promise<boolean>; now(): number } = {
-  get: createSafeGet(), isPublic: (host) => resolvesPublic(host), now: Date.now,
+  get: createSafeGet(), isPublic: (host) => resolvesPublicForThirdParty(host), now: Date.now,
 }) {
   const cache = new Map<string, { dataUri: string | null; at: number }>();
   const inflight = new Map<string, Promise<string | null>>();
@@ -39,9 +39,12 @@ export function createFaviconLookup(deps: { get: SafeGet; isPublic(host: string)
 
   async function ask(host: string): Promise<string | null> {
     // A company name under a public suffix can still be internal: a name the
-    // daemon resolves to a private address is never sent to Google.
+    // daemon resolves to a private address, or behind a fake-IP proxy where
+    // the answer cannot tell, is never sent to Google.
     if (!(await deps.isPublic(host))) return null;
-    const response = await deps.get(new URL(googleFaviconUrl(host)), { timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+    const response = await deps.get(new URL(googleFaviconUrl(host)), {
+      timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES, wantBody: (status) => status === 200,
+    });
     const raw = response.headers["content-type"];
     const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
     if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) return null;
@@ -55,8 +58,10 @@ export function createFaviconLookup(deps: { get: SafeGet; isPublic(host: string)
     if (known && deps.now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.dataUri;
     const running = inflight.get(host);
     if (running) return running;
-    const request = limit(() => ask(host), null).catch(() => null).then((dataUri) => {
+    const request = limit(() => ask(host)).catch(() => null).then((dataUri) => {
       inflight.delete(host);
+      // Turned away by a full queue: no answer, so nothing to remember.
+      if (dataUri === OVERLOADED) return null;
       cache.delete(host);
       cache.set(host, { dataUri, at: deps.now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);

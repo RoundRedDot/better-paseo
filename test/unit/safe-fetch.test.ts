@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLimiter, createSafeGet, privateAddress, publicOnlyLookup, resolvesPublic } from "../../server/safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, privateAddress, publicOnlyLookup, resolvesPublic } from "../../server/safe-fetch";
 
 // privacy:allow -- every address in this file is a synthetic test value for the private-range filter
 describe("private addresses", () => {
@@ -39,7 +39,7 @@ describe("the connection's own lookup", () => {
 });
 
 describe("the limiter", () => {
-  it("runs at most N at once and refuses past the queue", async () => {
+  it("runs at most N at once and turns tasks away past the queue", async () => {
     const limit = createLimiter(2, 1);
     let running = 0;
     let peak = 0;
@@ -49,11 +49,42 @@ describe("the limiter", () => {
       peak = Math.max(peak, running);
       release.push(() => { running -= 1; resolve("done"); });
     });
-    const results = [limit(task, "refused"), limit(task, "refused"), limit(task, "refused"), limit(task, "refused")];
+    const results = [limit(task), limit(task), limit(task), limit(task)];
     await Promise.resolve();
-    expect(await results[3]).toBe("refused");
+    expect(await results[3]).toBe(OVERLOADED);
     while (release.length) { release.shift()!(); await new Promise((r) => setTimeout(r, 0)); }
     expect(await Promise.all(results.slice(0, 3))).toEqual(["done", "done", "done"]);
     expect(peak).toBe(2);
+  });
+
+  it("hands a finished slot to the waiting task, not to one that arrives in between", async () => {
+    const limit = createLimiter(1, 4);
+    const order: string[] = [];
+    let finishFirst!: () => void;
+    const firstTask = new Promise<void>((resolve) => { finishFirst = resolve; }).then(() => { order.push("first"); });
+    const first = limit(() => firstTask);
+    const waiting = limit(async () => { order.push("waiting"); });
+    let late: Promise<unknown> | undefined;
+    // Registered after the limiter's own wait on the same promise: it runs
+    // right after the limiter releases the first slot, before the waiting
+    // task wakes. A caller arriving here must queue behind "waiting".
+    void firstTask.then(() => { late = limit(async () => { order.push("late"); }); });
+    finishFirst();
+    await first;
+    await waiting;
+    await late;
+    expect(order).toEqual(["first", "waiting", "late"]);
+  });
+});
+
+
+describe("what may be named to a third party", () => {
+  it("keeps a name behind a fake-IP proxy, or private, or an IP, from Google", async () => {
+    const { resolvesPublicForThirdParty } = await import("../../server/safe-fetch");
+    expect(await resolvesPublicForThirdParty("notion.so", async () => [{ address: "208.103.161.1", family: 4 }])).toBe(true);
+    expect(await resolvesPublicForThirdParty("wiki.acme-corp.com", async () => [{ address: "198.18.4.20", family: 4 }])).toBe(false);
+    expect(await resolvesPublicForThirdParty("wiki.acme-corp.com", async () => [{ address: "10.2.3.4", family: 4 }])).toBe(false); // privacy:allow -- synthetic
+    expect(await resolvesPublicForThirdParty("93.184.216.34")).toBe(false);
+    expect(await resolvesPublicForThirdParty("gone.example.org", async () => { throw new Error("ENOTFOUND"); })).toBe(false);
   });
 });

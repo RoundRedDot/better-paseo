@@ -1,5 +1,5 @@
 import { publicHost } from "./favicon";
-import { createLimiter, createSafeGet, type SafeGet } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, type SafeGet } from "./safe-fetch";
 
 /**
  * Reads a web page's title for the link card (`link.title`): one request per
@@ -18,6 +18,7 @@ const MAX_ENTRIES = 256;
 /** At most this many pages read at once, and this many waiting. */
 const CONCURRENCY = 4;
 const QUEUE = 32;
+const HTML = /^\s*(text\/html|application\/xhtml\+xml)/i;
 
 export { privateAddress } from "./safe-fetch";
 
@@ -90,7 +91,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
       const response = await deps.get(url, { timeoutMs: left, maxBytes: MAX_BYTES, headers: {
         accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "user-agent": "Mozilla/5.0 (compatible; link-preview)",
-      } });
+      }, wantBody: (status, headers) => status >= 200 && status < 300 && HTML.test(String(headers["content-type"] ?? "")) });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.location;
         if (!location) return null;
@@ -98,7 +99,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
         continue;
       }
       const type = response.headers["content-type"] ?? null;
-      if (response.status < 200 || response.status >= 300 || !/^\s*(text\/html|application\/xhtml\+xml)/i.test(type ?? "")) return null;
+      if (response.status < 200 || response.status >= 300 || !HTML.test(type ?? "")) return null;
       const head = new Uint8Array(response.body);
       let html: string;
       try {
@@ -124,8 +125,10 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
     if (known && deps.now() - known.at < (known.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.title;
     const running = inflight.get(key);
     if (running) return running;
-    const request = limit(() => read(url), null).catch(() => null).then((title) => {
+    const request = limit(() => read(url)).catch(() => null).then((title) => {
       inflight.delete(key);
+      // Turned away by a full queue: no answer, so nothing to remember.
+      if (title === OVERLOADED) return null;
       cache.delete(key);
       cache.set(key, { title, at: deps.now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);

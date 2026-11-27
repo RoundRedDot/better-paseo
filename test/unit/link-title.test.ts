@@ -5,10 +5,16 @@ type Page = { status?: number; headers?: Record<string, string>; body?: string }
 const html = (body: string, headers: Record<string, string> = {}, status = 200): Page =>
   ({ status, headers: { "content-type": "text/html; charset=utf-8", ...headers }, body });
 
+const bodiesRead: string[] = [];
 function lookupWith(pages: Record<string, () => Page>) {
-  const get = vi.fn(async (url: URL) => {
+  bodiesRead.length = 0;
+  const get = vi.fn(async (url: URL, options: { wantBody?(status: number, headers: Record<string, string>): boolean }) => {
     const page = (pages[url.href] ?? (() => html("", {}, 404)))();
-    return { status: page.status ?? 200, headers: page.headers ?? {}, body: Buffer.from(page.body ?? ""), truncated: false };
+    const status = page.status ?? 200;
+    const headers = page.headers ?? {};
+    const read = options.wantBody ? options.wantBody(status, headers) : true;
+    if (read) bodiesRead.push(url.href);
+    return { status, headers, body: Buffer.from(read ? page.body ?? "" : ""), truncated: false };
   });
   let now = 0;
   return { get, lookup: createLinkTitleLookup({ get, now: () => now }), tick: (ms: number) => { now += ms; } };
@@ -64,6 +70,8 @@ describe("the daemon's title lookup", () => {
       "https://short.example.org/b": () => ({ status: 302, headers: { location: "http://127.0.0.1/admin" } }),
     });
     expect(await lookup("https://short.example.org/a")).toBe("Guide");
+    // The redirect is decided from its headers; only the page itself is read.
+    expect(bodiesRead).toEqual(["https://docs.example.org/guide"]);
     expect(await lookup("https://short.example.org/b")).toBeNull();
     expect(get).toHaveBeenCalledTimes(3);
   });
@@ -77,5 +85,23 @@ describe("the daemon's title lookup", () => {
     expect(await lookup("https://cdn.example.org/a.png")).toBeNull();
     expect(await lookup("https://docs.example.org/missing")).toBeNull();
     expect(await lookup("https://docs.example.org/blank")).toBeNull();
+  });
+
+  it("does not remember a page it turned away while busy", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const get = vi.fn(async (url: URL) => {
+      await gate;
+      return { status: 200, headers: { "content-type": "text/html" }, body: Buffer.from(`<title>${url.pathname}</title>`), truncated: false };
+    });
+    const lookup = createLinkTitleLookup({ get, now: () => 0 });
+    const urls = Array.from({ length: 40 }, (_, i) => `https://docs.example.org/p${i}`);
+    const answers = urls.map((url) => lookup(url));
+    release();
+    const titles = await Promise.all(answers);
+    const turnedAway = urls.filter((_, i) => titles[i] === null);
+    expect(turnedAway.length).toBeGreaterThan(0);
+    // Asked again later, a page turned away is read, not answered from a "no title" cache.
+    expect(await lookup(turnedAway[0]!)).toBe(new URL(turnedAway[0]!).pathname);
   });
 });

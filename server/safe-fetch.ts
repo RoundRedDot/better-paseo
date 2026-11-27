@@ -58,8 +58,31 @@ export function privateAddress(address: string): boolean {
 
 type Resolve = (host: string) => Promise<Array<{ address: string; family: number }>>;
 
+/** System lookups still running, at most; past that a lookup fails at once. */
+const MAX_LOOKUPS = 2;
+const LOOKUP_TIMEOUT_MS = 3_000;
+let lookups = 0;
+
+/**
+ * The system resolver (it honours /etc/hosts and a proxy's fake-IP DNS), with
+ * a deadline. `getaddrinfo` runs on libuv's small thread pool and cannot be
+ * cancelled: a resolver that hangs would hold those threads and slow the
+ * daemon's file work. So at most two lookups run at a time, counted until the
+ * system really answers, and the caller stops waiting after three seconds.
+ */
 const resolveAll: Resolve = (host) => new Promise((resolve, reject) => {
-  dnsLookup(host, { all: true }, (error, addresses) => (error ? reject(error) : resolve(addresses)));
+  if (lookups >= MAX_LOOKUPS) {
+    reject(Object.assign(new Error("busy: too many DNS lookups running"), { code: "EBUSY" }));
+    return;
+  }
+  lookups += 1;
+  const timer = setTimeout(() => reject(Object.assign(new Error(`timeout: resolving ${host}`), { code: "ETIMEOUT" })), LOOKUP_TIMEOUT_MS);
+  dnsLookup(host, { all: true }, (error, addresses) => {
+    lookups -= 1;
+    clearTimeout(timer);
+    if (error) reject(error);
+    else resolve(addresses);
+  });
 });
 
 /**
@@ -79,7 +102,26 @@ export function publicOnlyLookup(resolve: Resolve = resolveAll): LookupFunction 
   }) as LookupFunction;
 }
 
-/** Whether every address a name resolves to is public; false when it does not resolve. */
+const FAKE_IP = new BlockList();
+FAKE_IP.addSubnet("198.18.0.0", 15, "ipv4");
+
+/**
+ * Whether a name may be named to a third party (Google's favicon service):
+ * every address public, and none a fake-IP proxy's stand-in. Behind such a
+ * proxy every name resolves into 198.18.0.0/15, an internal one included,
+ * so the answer says nothing and the name stays here.
+ */
+export async function resolvesPublicForThirdParty(host: string, resolve: Resolve = resolveAll): Promise<boolean> {
+  if (isIP(host)) return false;
+  try {
+    const addresses = await resolve(host);
+    return addresses.length > 0 && !addresses.some((entry) => privateAddress(entry.address) || (isIP(entry.address) === 4 && FAKE_IP.check(entry.address, "ipv4")));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether every address a name resolves to is public; false when it does not resolve in time. */
 export async function resolvesPublic(host: string, resolve: Resolve = resolveAll): Promise<boolean> {
   if (isIP(host)) return !privateAddress(host);
   try {
@@ -98,11 +140,22 @@ export interface SafeResponse {
   truncated: boolean;
 }
 
-export type SafeGet = (url: URL, options: { timeoutMs: number; maxBytes: number; headers?: Record<string, string> }) => Promise<SafeResponse>;
+export interface SafeGetOptions {
+  timeoutMs: number;
+  maxBytes: number;
+  headers?: Record<string, string>;
+  /**
+   * Whether the body is wanted, decided from the status and headers; a
+   * redirect or a page of the wrong type ends there, unread.
+   */
+  wantBody?(status: number, headers: IncomingHttpHeaders): boolean;
+}
+
+export type SafeGet = (url: URL, options: SafeGetOptions) => Promise<SafeResponse>;
 
 export function createSafeGet(resolve: Resolve = resolveAll): SafeGet {
   const lookup = publicOnlyLookup(resolve);
-  return (url, { timeoutMs, maxBytes, headers }) => new Promise<SafeResponse>((resolvePromise, reject) => {
+  return (url, { timeoutMs, maxBytes, headers, wantBody }) => new Promise<SafeResponse>((resolvePromise, reject) => {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       reject(new Error(`refused: ${url.protocol}`));
       return;
@@ -110,18 +163,31 @@ export function createSafeGet(resolve: Resolve = resolveAll): SafeGet {
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
       method: "GET", headers, lookup, signal: AbortSignal.timeout(timeoutMs),
     }, (response) => {
+      const status = response.statusCode ?? 0;
+      if (wantBody && !wantBody(status, response.headers)) {
+        resolvePromise({ status, headers: response.headers, body: Buffer.alloc(0), truncated: false });
+        response.destroy();
+        return;
+      }
       const chunks: Buffer[] = [];
       let size = 0;
       let truncated = false;
-      const finish = () => resolvePromise({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).subarray(0, maxBytes), truncated });
+      const finish = () => resolvePromise({ status, headers: response.headers, body: Buffer.concat(chunks), truncated });
       response.on("data", (chunk: Buffer) => {
+        // Keep no more than the cap: the rest of a chunk is dropped as it arrives.
+        const room = maxBytes - size;
+        if (chunk.length >= room) {
+          if (room > 0) chunks.push(chunk.subarray(0, room));
+          size = maxBytes;
+          truncated = chunk.length > room;
+          if (truncated) {
+            finish();
+            response.destroy();
+          }
+          return;
+        }
         chunks.push(chunk);
         size += chunk.length;
-        if (size > maxBytes) {
-          truncated = true;
-          finish();
-          response.destroy();
-        }
       });
       response.on("end", finish);
       response.on("error", (error) => (truncated ? undefined : reject(error)));
@@ -131,24 +197,32 @@ export function createSafeGet(resolve: Resolve = resolveAll): SafeGet {
   });
 }
 
+/** A task the limiter turned away: the queue was full. Not an answer, so never cached. */
+export const OVERLOADED = Symbol("overloaded");
+
 /**
  * At most `concurrency` tasks at once, at most `queue` waiting; past that a
- * task is refused (resolves to `fallback`) instead of piling up.
+ * task is refused (resolves to `OVERLOADED`) instead of piling up. A finishing
+ * task hands its slot straight to the next waiting one, so nothing arriving
+ * in between can take it.
  */
 export function createLimiter(concurrency: number, queue: number) {
   let running = 0;
   const waiting: Array<() => void> = [];
-  return async function limit<T>(task: () => Promise<T>, fallback: T): Promise<T> {
+  return async function limit<T>(task: () => Promise<T>): Promise<T | typeof OVERLOADED> {
     if (running >= concurrency) {
-      if (waiting.length >= queue) return fallback;
+      if (waiting.length >= queue) return OVERLOADED;
+      // The slot is handed over still counted: `running` stays as it was.
       await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+      running += 1;
     }
-    running += 1;
     try {
       return await task();
     } finally {
-      running -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
     }
   };
 }
