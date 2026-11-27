@@ -4,7 +4,7 @@ import { Animated, PanResponder, Platform, Pressable, View, type GestureResponde
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
-import { menuChrome } from "./menu-model";
+import { menuChrome } from "../../ui/menu/menu-model";
 import { sheetHeight, sheetRelease, type SheetDetent } from "./sidebar-model";
 import { createSheetMotion, SheetFrameContext, SheetMotionContext, type SheetFrame } from "../sheet-motion";
 import { androidContentBottomPad } from "../../details/shell/safe-area";

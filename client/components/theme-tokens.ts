@@ -80,6 +80,11 @@ export interface Elevation {
 }
 
 export interface ExtendedThemeTokens {
+  /**
+   * The host theme these tokens were built from, for the components that
+   * draw from the theme itself: the shared menu (`ui/menu/`).
+   */
+  hostTheme: PluginTheme;
   isDark: boolean;
   /**
    * The platform these tokens draw for: the running one, except in the
@@ -360,6 +365,7 @@ export function buildThemeTokens(
   const edge = isDark ? 0.22 : 0.18;
 
   return {
+    hostTheme: (options.theme as PluginTheme | undefined) ?? ({ colors } as unknown as PluginTheme),
     isDark,
     platform,
     fontMono: typography.mono.family,

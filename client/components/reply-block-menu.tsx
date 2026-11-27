@@ -7,9 +7,12 @@ import { lexBlock } from "./markdown/lex";
 import { selectionViewLoading, selectionViewRetryable } from "../translation/selection";
 import type { InlineTranslationState } from "../translation/inline";
 import { SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "../translation/ui";
-import { TimelineMenu, type TimelineMenuItem } from "../ui/timeline-menu";
+import { MENU, type MenuItem, type MenuSection } from "../ui/menu/cascade-menu";
+import { PointMenu } from "../ui/menu/point-menu";
+import { TasksTypography } from "../tasks/typography";
 import { useCopy } from "../ui/use-copy";
-import { useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import type { PluginIcon } from "@getpaseo/plugin/client";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import type { SettingsLanguagePreference } from "../i18n/settings-strings";
@@ -32,7 +35,7 @@ export function replyBlockCopy(markdown: string, codexDirectives: boolean): { te
 }
 
 /**
- * The groups of a reply block's right-click menu: Copy and Quote, then
+ * The sections of a reply block's right-click menu: Copy and Quote, then
  * Translate. Over a selection they act on the selection, as the selection
  * bar does; elsewhere on the whole block, and Translate is the block's own
  * translate button, sharing its state. Empty when there is nothing to act on.
@@ -46,43 +49,48 @@ export function replyBlockMenu(input: {
   codexDirectives: boolean;
   /** The block's translate button; null where it is not offered. */
   translation: InlineTranslationState | null;
+  /** The menu's icon colour, for the translate marks. */
+  iconColor: string;
   actions: ReplyBlockMenuActions;
-}): TimelineMenuItem[][] {
+}): MenuSection[] {
   const label = (text: string) => toolbarLabel(text, input.language);
+  const mark = (icon: PluginIcon) => <Icon icon={icon} size={MENU.icon} color={input.iconColor} />;
   const { selection, actions } = input;
+  const sections = (copy: MenuItem[], translate: MenuItem[]): MenuSection[] =>
+    [{ key: "copy", items: copy }, { key: "translate", items: translate }].filter((section) => section.items.length > 0);
   if (selection) {
     const quote = selection.quote;
-    return [[
-      { id: "block-menu-copy", icon: "Copy", label: label("Copy selected"), run: () => actions.copy(selection.text) },
-      ...(quote ? [{ id: "block-menu-quote", icon: "TextQuote", label: label("Quote selected"), run: () => {
+    return sections([
+      { key: "block-menu-copy", icon: "Copy", label: label("Copy selected"), onSelect: () => actions.copy(selection.text) },
+      ...(quote ? [{ key: "block-menu-quote", icon: "TextQuote", label: label("Quote selected"), onSelect: () => {
         if (quote()) actions.quoted(); else actions.quoteFallback(selection.text);
       } }] : []),
-    ], selection.translate ? [{ id: "block-menu-translate", icon: TRANSLATE_ICON, label: label("Translate selected"), run: selection.translate }] : []];
+    ], selection.translate ? [{ key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate selected"), onSelect: selection.translate }] : []);
   }
   const copy = replyBlockCopy(input.markdown, input.codexDirectives);
   if (!copy.text.trim()) return [];
   const state = input.translation;
-  const translate: TimelineMenuItem[] = [];
+  const translate: MenuItem[] = [];
   if (state) {
     const shown = state.active && state.view?.status === "done";
     const loading = state.active && selectionViewLoading(state.view);
     const retry = state.active && !!state.view && !shown && selectionViewRetryable(state.view);
-    translate.push(shown ? { id: "block-menu-translate", icon: SHOW_ORIGINAL_ICON, label: label("Show original"), run: state.toggle }
-      : loading ? { id: "block-menu-translate", icon: TRANSLATE_ICON, label: label("Translating..."), disabled: true, run: () => {} }
-        : retry ? { id: "block-menu-translate", icon: "RotateCw", label: label("Retry"), run: state.toggle }
-          : { id: "block-menu-translate", icon: TRANSLATE_ICON, label: label("Translate"), run: state.toggle });
+    translate.push(shown ? { key: "block-menu-translate", leading: mark(SHOW_ORIGINAL_ICON), label: label("Show original"), onSelect: state.toggle }
+      : loading ? { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translating..."), disabled: true }
+        : retry ? { key: "block-menu-translate", icon: "RotateCw", label: label("Retry"), onSelect: state.toggle }
+          : { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate"), onSelect: state.toggle });
   }
-  return [[
-    { id: "block-menu-copy", icon: "Copy", label: label("Copy"), run: () => actions.copy(copy.text) },
-    { id: "block-menu-quote", icon: "TextQuote", label: label("Quote"), run: () => {
+  return sections([
+    { key: "block-menu-copy", icon: "Copy", label: label("Copy"), onSelect: () => actions.copy(copy.text) },
+    { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), onSelect: () => {
       if (actions.quote(copy.quote)) actions.quoted(); else actions.quoteFallback(copy.text);
     } },
-  ], translate];
+  ], translate);
 }
 
 /**
- * Web: a reply block's right-click menu, in the timeline's menu
- * (`ui/timeline-menu.tsx`), as a tool row's is. Mounted only while open.
+ * Web: a reply block's right-click menu, the plugin's one menu
+ * (`ui/menu/point-menu.tsx`) at the pointer. Mounted only while open.
  */
 export function ReplyBlockMenu(props: {
   point: { x: number; y: number };
@@ -98,8 +106,10 @@ export function ReplyBlockMenu(props: {
   const { copy } = useCopy();
   const toast = useToast();
   const { language } = useEnhancerPreferences();
-  const groups = replyBlockMenu({
+  const theme = props.tokens.hostTheme;
+  const sections = replyBlockMenu({
     language, selection: props.selection, markdown: props.markdown, codexDirectives: props.codexDirectives, translation: props.translation,
+    iconColor: theme.colors.foregroundMuted,
     actions: {
       copy: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
       quote: (snippet) => insertIntoComposer(snippet, props.element),
@@ -107,5 +117,10 @@ export function ReplyBlockMenu(props: {
       quoted: () => toast.show(toolbarLabel("Quoted in the message box", language)),
     },
   });
-  return <TimelineMenu anchor={{ ...props.point, width: 0, height: 0 }} groups={groups} tokens={props.tokens} onClose={props.onClose} />;
+  return <TasksTypography theme={theme}>
+    <PointMenu point={props.point} sections={sections} theme={theme} width={REPLY_BLOCK_MENU_WIDTH}
+      closeLabel={toolbarLabel("Close menu", language)} testID="reply-block-menu" onClose={props.onClose} />
+  </TasksTypography>;
 }
+
+const REPLY_BLOCK_MENU_WIDTH = 240;

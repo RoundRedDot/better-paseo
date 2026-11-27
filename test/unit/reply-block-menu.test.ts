@@ -13,16 +13,20 @@ const actions = () => ({ copy: vi.fn(), quote: vi.fn(() => true), quoteFallback:
 const state = (active: boolean, view: Partial<View> | null): State => ({ active, view: view as View | null, toggle: vi.fn() });
 const menu = (input: Partial<Parameters<typeof replyBlockMenu>[0]> = {}) => replyBlockMenu({
   language: "zh", selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", codexDirectives: false,
-  translation: state(false, null), actions: actions(), ...input,
+  translation: state(false, null), iconColor: "#737373", actions: actions(), ...input,
 });
-const rows = (groups: ReturnType<typeof replyBlockMenu>) => groups.flat();
-const row = (groups: ReturnType<typeof replyBlockMenu>, id: string) => rows(groups).find((item) => item.id === id)!;
+const rows = (sections: ReturnType<typeof replyBlockMenu>) => sections.flatMap((section) => section.items);
+const row = (sections: ReturnType<typeof replyBlockMenu>, key: string) => {
+  const item = rows(sections).find((entry) => entry.key === key)!;
+  return { ...item, run: () => item.onSelect?.() };
+};
 
 describe("reply block menu", () => {
   it("offers Copy and Quote, then Translate, in the settings language and the timeline menu's icons", () => {
     const zh = menu();
-    expect(zh.map((group) => group.map((item) => item.label))).toEqual([["复制", "引用"], ["翻译"]]);
-    expect(rows(zh).map((item) => item.icon)).toEqual(["Copy", "TextQuote", TRANSLATE_ICON]);
+    expect(zh.map((section) => section.items.map((item) => item.label))).toEqual([["复制", "引用"], ["翻译"]]);
+    expect(rows(zh).map((item) => item.icon ?? "leading")).toEqual(["Copy", "TextQuote", "leading"]);
+    expect((row(zh, "block-menu-translate").leading as { props: { icon: unknown } }).props.icon).toBe(TRANSLATE_ICON);
     expect(rows(menu({ language: "en" })).map((item) => item.label)).toEqual(["Copy", "Quote", "Translate"]);
   });
 
@@ -56,14 +60,15 @@ describe("reply block menu", () => {
     expect(idle.toggle).toHaveBeenCalledTimes(1);
     expect(translate(state(true, { status: "running" } as Partial<View>))).toMatchObject({ label: "翻译中…", disabled: true });
     const done = state(true, { status: "done", result: { translation: "x" } } as unknown as Partial<View>);
-    expect(translate(done)).toMatchObject({ label: "显示原文", icon: SHOW_ORIGINAL_ICON });
+    expect(translate(done)).toMatchObject({ label: "显示原文" });
+    expect((translate(done).leading as { props: { icon: unknown } }).props.icon).toBe(SHOW_ORIGINAL_ICON);
     translate(done).run();
     expect(done.toggle).toHaveBeenCalled();
     expect(translate(state(true, { status: "error", error: "boom" } as Partial<View>))).toMatchObject({ label: "重试", icon: "RotateCw" });
   });
 
   it("leaves Translate out where the block's translate button is not offered", () => {
-    expect(rows(menu({ translation: null })).map((item) => item.id)).toEqual(["block-menu-copy", "block-menu-quote"]);
+    expect(rows(menu({ translation: null })).map((item) => item.key)).toEqual(["block-menu-copy", "block-menu-quote"]);
   });
 
   it("has nothing for a block with no text", () => {
@@ -75,7 +80,7 @@ describe("reply block menu", () => {
     const translate = vi.fn();
     const quote = vi.fn(() => true);
     const opened = menu({ actions: calls, selection: { text: "grok 进程", quote, translate } });
-    expect(opened.map((group) => group.map((item) => item.label))).toEqual([["复制选中", "引用选中"], ["翻译选中"]]);
+    expect(opened.map((section) => section.items.map((item) => item.label))).toEqual([["复制选中", "引用选中"], ["翻译选中"]]);
     row(opened, "block-menu-copy").run();
     expect(calls.copy).toHaveBeenCalledWith("grok 进程");
     row(opened, "block-menu-quote").run();
@@ -84,6 +89,6 @@ describe("reply block menu", () => {
     row(opened, "block-menu-translate").run();
     expect(translate).toHaveBeenCalled();
     // Without a composer or translation the rows go, not the menu.
-    expect(rows(menu({ selection: { text: "x", quote: null, translate: null } })).map((item) => item.id)).toEqual(["block-menu-copy"]);
+    expect(rows(menu({ selection: { text: "x", quote: null, translate: null } })).map((item) => item.key)).toEqual(["block-menu-copy"]);
   });
 });

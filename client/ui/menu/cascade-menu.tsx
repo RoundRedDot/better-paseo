@@ -2,12 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type TextInput as NativeTextInput, type ViewStyle } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { TaskText as Text, HOST_FONT as F, HOST_LINE, TASK_MONO, useTasksFontScale, taskControlHeight } from "../typography";
-import { HAIRLINE, devicePixel } from "./board-style";
-import { taskTokens } from "../cards/tokens";
-import { hoverFill } from "../hover-fill";
-import { useReducedMotion } from "../../ui/use-reduced-motion";
-import { DROPDOWN_REVEAL } from "../../ui/tokens/motion";
+import { TaskText as Text, HOST_FONT as F, HOST_LINE, TASK_MONO, useTasksFontScale, taskControlHeight } from "../../tasks/typography";
+import { HAIRLINE, devicePixel } from "../../tasks/board/board-style";
+import { taskTokens } from "../../tasks/cards/tokens";
+import { hoverFill } from "../../tasks/hover-fill";
+import { useReducedMotion } from "../use-reduced-motion";
+import { DROPDOWN_REVEAL } from "../tokens/motion";
 import {
   MENU,
   MENU_EDGE,
@@ -63,6 +63,12 @@ export interface CascadeMenuProps {
    * for Enter; its X or Escape empties it before Escape closes the menu.
    */
   search?: { placeholder: string; clear: string; empty: string };
+  /**
+   * A context menu opened over a focused field (the chat's message box):
+   * while it is open, its keys (arrows, Enter, Escape, shortcuts) are the
+   * menu's, not the field's. Escape there must not reach the host.
+   */
+  ownsKeys?: boolean;
 }
 
 /**
@@ -138,8 +144,9 @@ export function CascadeMenu(props: CascadeMenuProps) {
     setFocus({ ...MENU_FOCUS, top: text.trim() ? 0 : -1 });
   }, []);
 
-  const latest = useRef({ focus, topItems, subItems, onClose, query, searching: !!search });
-  latest.current = { focus, topItems, subItems, onClose, query, searching: !!search };
+  const ownsKeys = props.ownsKeys === true;
+  const latest = useRef({ focus, topItems, subItems, onClose, query, searching: !!search, ownsKeys });
+  latest.current = { focus, topItems, subItems, onClose, query, searching: !!search, ownsKeys };
   const choose = useCallback((level: 0 | 1, index: number) => {
     const { topItems: tops, subItems: subs, onClose: close } = latest.current;
     const item = level === 0 ? tops[index] : subs?.[index];
@@ -176,7 +183,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
       const now = latest.current;
       const target = event.target as HTMLElement | null;
       const typing = target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]');
-      if (typing && !now.searching) return;
+      if (typing && !now.searching && !now.ownsKeys) return;
       if (event.key === "Escape" && now.query && now.focus.open === null) {
         event.preventDefault();
         event.stopPropagation();
@@ -184,7 +191,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
         searchRef.current?.focus();
         return;
       }
-      const result = menuKeyReducer(now.focus, event.key, now.topItems, now.subItems, !now.searching && !typing);
+      const result = menuKeyReducer(now.focus, event.key, now.topItems, now.subItems, !now.searching && (!typing || now.ownsKeys));
       if (!result.handled) return;
       event.preventDefault();
       event.stopPropagation();
@@ -445,6 +452,9 @@ function MenuPanel(props: {
       <ScrollView
         style={{ maxHeight: (props.maxHeight ?? MENU.maxHeight) - headerHeight }}
         contentContainerStyle={{ paddingVertical: MENU.padV }}
+        // Scrolls only when taller than its room; Android drew a track beside it always.
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={props.onScroll ? (event) => props.onScroll?.(event.nativeEvent.contentOffset.y) : undefined}
       >

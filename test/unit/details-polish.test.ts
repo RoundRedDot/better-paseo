@@ -16,6 +16,7 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
 import { ANDROID_NAV_FALLBACK, androidBottomInset, androidContentBottomPad } from "../../client/details/shell/safe-area";
 import { TurboModuleRegistry } from "react-native";
 import { RowMenu } from "../../client/details/row-menu";
+import { CascadeMenu } from "../../client/ui/menu/cascade-menu";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { Dimensions } from "./helpers/rn-mock";
 
@@ -99,13 +100,13 @@ describe("row menu", () => {
     dimensions.mockRestore();
   });
 
-  it("draws no scroll track beside its items", () => {
+  it("draws no scroll track beside its items when the menu scrolls", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
+    const items = Array.from({ length: 30 }, (_, index) => ({ key: `copy-${index}`, label: `Copy ${index}`, icon: "Copy" }));
     act(() => {
-      renderer = TestRenderer.create(createElement(RowMenu, {
-        anchor: { x: 0, y: 300, width: 390, height: 28 }, title: "npm test", hasBody: true,
-        copyItems: [{ id: "output", label: "Copy output", icon: "Copy", text: "ok" }], tokens,
-        onOpen() {}, onToggle() {}, onClose() {},
+      renderer = TestRenderer.create(createElement(CascadeMenu, {
+        sections: [{ key: "copy", items }], theme: tokens.hostTheme, width: 240, maxHeight: 200, nativeScroll: true,
+        top: 0, align: "left", onClose() {},
       }));
     });
     const scroller = renderer.root.findAll((node) => (node.type as unknown) === "ScrollView")[0]!;

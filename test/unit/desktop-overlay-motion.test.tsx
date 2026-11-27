@@ -135,18 +135,12 @@ describe("desktop overlay entry", () => {
     expect(previewStyle().transform).toEqual([{ translateY: { inputRange: [0, 1], outputRange: [4, 0] } }]);
   });
 
-  it("opens a row menu with the shared dropdown motion and lets its action close it during entry", () => {
+  it("opens a row menu as the plugin's one menu and lets its action close it", () => {
     const close = vi.fn();
     const open = vi.fn();
     act(() => { tree = TestRenderer.create(<RowMenu anchor={{ x: 10, y: 20, width: 30, height: 24 }} title="Tool"
       hasBody copyItems={[]} tokens={tokens} onOpen={open} onToggle={vi.fn()} onClose={close} />); });
-    const style = host("details-row-menu").props.style;
-    expect(style.opacity.__value).toBe(0.9);
-    expect(style.transform).toEqual([
-      { translateY: { inputRange: [0.9, 1], outputRange: [-3, 0] } },
-      { scale: { inputRange: [0.9, 1], outputRange: [0.98, 1] } },
-    ]);
-    expect(timings[0]).toMatchObject({ duration: 100, easing: DROPDOWN_REVEAL.ease, useNativeDriver: false });
+    expect(tree.root.findAll((node) => node.props.testID === "details-row-menu").length).toBeGreaterThan(0);
     const item = tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Open details");
     act(() => item.props.onPress());
     expect(close).toHaveBeenCalledOnce();

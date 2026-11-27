@@ -17,8 +17,8 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 
 import { Dimensions, StyleSheet } from "react-native";
-import { CascadeMenu, MenuBoundsContext } from "../../client/tasks/board/menu";
-import { MENU, MENU_EDGE, MENU_FOCUS, filterMenuSections, layoutMenu, menuChrome, menuRowHeight, menuWidth, menuKeyReducer, panelMaxHeight, selectableItems, submenuPlacement, type MenuItem, type MenuSection } from "../../client/tasks/board/menu-model";
+import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
+import { MENU, MENU_EDGE, MENU_FOCUS, filterMenuSections, layoutMenu, menuChrome, menuRowHeight, menuWidth, menuKeyReducer, panelMaxHeight, selectableItems, submenuPlacement, type MenuItem, type MenuSection } from "../../client/ui/menu/menu-model";
 import { SORT_GROUPS, SORT_ICONS, projectMenuSections, sortMenuSections } from "../../client/tasks/board/board-menus";
 import { SORT_KEYS, type BoardSort } from "../../client/tasks/board/sort";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
@@ -614,6 +614,42 @@ describe("CascadeMenu", () => {
       expect(submenu()).toHaveLength(1);
       press("w");
       expect(picked).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("takes arrows, Enter and Escape from a focused message box when it owns the keys", () => {
+    const handlers: ((event: unknown) => void)[] = [];
+    vi.stubGlobal("document", {
+      addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "keydown") handlers.push(fn); },
+      removeEventListener() {},
+    });
+    vi.stubGlobal("__rnMockOS", "web");
+    close.mockClear();
+    picked.mockClear();
+    try {
+      act(() => {
+        renderer = TestRenderer.create(React.createElement(CascadeMenu, { sections: [{ key: "block", items: [
+          { key: "copy", label: "Copy", onSelect: vi.fn() },
+          { key: "quote", label: "Quote", onSelect: picked },
+        ] }], theme: theme(LIGHT), width: 240, top: 0, align: "left", ownsKeys: true, onClose: close }));
+      });
+      // The chat's composer keeps focus under a right-click menu.
+      const composer = { closest: () => ({}) };
+      const press = (key: string) => {
+        const event = { key, target: composer, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+        act(() => handlers.forEach((handler) => handler(event)));
+        return event;
+      };
+      expect(press("ArrowDown").stopPropagation).toHaveBeenCalled();
+      press("ArrowDown");
+      press("Enter");
+      expect(picked).toHaveBeenCalledOnce();
+      close.mockClear();
+      const escape = press("Escape");
+      expect(escape.stopPropagation).toHaveBeenCalled();
       expect(close).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();

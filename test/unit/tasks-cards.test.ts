@@ -145,7 +145,7 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { getEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { variantMetrics } from "../../client/components/markdown/render/styles";
 import { modeIcon } from "../../client/tasks/cards/mode-icons";
-import { menuChrome } from "../../client/tasks/board/menu";
+import { menuChrome } from "../../client/ui/menu/cascade-menu";
 import { CardContextMenu, cardMenuSections } from "../../client/tasks/cards/card-menu";
 import { HINT_DELAY_MS } from "../../client/tasks/cards/card-hints";
 import { cardStrings } from "../../client/tasks/cards/strings";

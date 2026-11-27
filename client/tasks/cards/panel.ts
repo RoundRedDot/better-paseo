@@ -1,6 +1,6 @@
 import { StyleSheet, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { MENU, menuChrome } from "../board/menu";
+import { MENU, menuChrome } from "../../ui/menu/cascade-menu";
 
 /**
  * A floating panel in the board's Linear menu chrome (`board/menu-model.ts`):

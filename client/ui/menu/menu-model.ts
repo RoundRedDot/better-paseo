@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { mix } from "../../components/theme-tokens";
-import { themeKey } from "../../ui/tokens/theme-key";
-import { HOST_FONT } from "../type-ramp";
-import { matchesSearch, searchWords } from "./search";
+import { themeKey } from "../tokens/theme-key";
+import { HOST_FONT } from "../../tasks/type-ramp";
+import { matchesSearch, searchWords } from "../../tasks/board/search";
 
 /**
  * The board's menus, after Linear's (measured at 2x on its light theme):

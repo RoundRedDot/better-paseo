@@ -10,9 +10,9 @@ vi.mock("@getpaseo/plugin/client/ui", async () => ({
 }));
 
 import { Dimensions, StyleSheet } from "react-native";
-import { CardMenuPopover } from "../../client/tasks/cards/card-menu-popover";
-import { MenuBoundsContext } from "../../client/tasks/board/menu";
-import { MENU } from "../../client/tasks/board/menu-model";
+import { MenuPopover } from "../../client/ui/menu/menu-popover";
+import { MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
+import { MENU } from "../../client/ui/menu/menu-model";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#fafafa", surface2: "#eee", border: "#ddd", foreground: "#111", foregroundMuted: "#777", accent: "#36f" } } as never;
@@ -34,7 +34,7 @@ describe("tablet long press menu scrolling", () => {
     const bounds = { current: { measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => callback(0, 150, 1200, 300) } } as unknown as React.RefObject<import("react-native").View>;
     act(() => {
       tree = TestRenderer.create(<MenuBoundsContext.Provider value={bounds}>
-        <CardMenuPopover point={{ x: 500, y: 200 }} theme={theme} closeLabel="Close menu" onClose={close} sections={[{
+        <MenuPopover point={{ x: 500, y: 200 }} theme={theme} closeLabel="Close menu" onClose={close} sections={[{
           key: "actions", items: Array.from({ length: 30 }, (_, index) => ({ key: String(index), label: `Row ${index}`, onSelect: () => select(index) })),
         }]} />
       </MenuBoundsContext.Provider>, {
@@ -62,7 +62,7 @@ describe("tablet long press menu scrolling", () => {
   it("gives a short menu its actual height rather than an invisible zero-height native ancestor", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
     act(() => {
-      tree = TestRenderer.create(<CardMenuPopover point={{ x: 100, y: 100 }} theme={theme} closeLabel="Close" onClose={() => {}} sections={[{ key: "one", items: [{ key: "one", label: "One action" }] }]} />, {
+      tree = TestRenderer.create(<MenuPopover point={{ x: 100, y: 100 }} theme={theme} closeLabel="Close" onClose={() => {}} sections={[{ key: "one", items: [{ key: "one", label: "One action" }] }]} />, {
         createNodeMock: (element) => (element.props as { testID?: string }).testID === "task-card-menu-stage"
           ? { measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => callback(0, 0, 1200, 800) }
           : null,

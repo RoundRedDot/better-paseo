@@ -10,8 +10,8 @@ import { CornerBadge, HoverPressable, RollingTotal, SlashMark } from "./board-pa
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { HAIRLINE, MOTION } from "./board-style";
 import { laneWidthMenuSections, sortMenuSections } from "./board-menus";
-import { CascadeMenu, type MenuSection } from "./menu";
-import { menuChrome, menuWidth } from "./menu-model";
+import { CascadeMenu, type MenuSection } from "../../ui/menu/cascade-menu";
+import { menuChrome, menuWidth } from "../../ui/menu/menu-model";
 import { activeFilterCount, resolveBoardParams } from "./params";
 import type { BoardController } from "./use-board";
 import { FullConversationSwitch, SearchCancelToggle, SearchInput, SearchStatusMark, useSearchStatusText } from "./search-loading";

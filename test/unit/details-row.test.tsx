@@ -50,6 +50,7 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
+import { MENU } from "../../client/ui/menu/menu-model";
 import { ToolbarCopyButton } from "../../client/ui/toolbar-button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,8 +69,9 @@ function render(element: React.ReactElement, placed = true) {
       if (!state.handlers.has(key)) state.handlers.set(key, new Set()); state.handlers.get(key)!.add(fn);
     },
     removeEventListener: (key: string, fn: (event: unknown) => void) => state.handlers.get(key)?.delete(fn),
-    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover,
-    ownerDocument: { addEventListener() {}, removeEventListener() {} },
+    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover, style: {}, matches: () => true,
+    contains: () => false,
+    ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: { addEventListener() {}, removeEventListener() {}, getSelection: () => null } },
   }) }); });
   return renderer!;
 }
@@ -199,11 +201,11 @@ describe("details row press zones and registration", () => {
     act(() => row().props.onLongPress()); expect(menuLabels()).toEqual([]);
     act(() => row().props.onTouchStart({ nativeEvent: { pageX: 50, pageY: 200 } }));
     act(() => row().props.onLongPress()); expect(menuLabels()).toHaveLength(3);
+    // The plugin's one menu (the task board's): 6 pt rounded rows, a fill under the hovered one.
     const item = buttons("Copy command")[0]!;
-    const itemStyle = StyleSheet.flatten(item.props.style);
-    expect(itemStyle.borderRadius).toBe(Number(itemStyle.height) / 2);
+    expect(StyleSheet.flatten(item.props.style).borderRadius).toBe(MENU.rowRadius);
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).not.toBe("transparent");
     expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(renderer!.root.findByType("Modal" as never).props.animationType).toBe("none");
     act(() => buttons("Close menu")[0]!.props.onPress());
@@ -215,8 +217,8 @@ describe("details row press zones and registration", () => {
     act(() => state.handlers.get("contextmenu")!.forEach((fn) => fn(event)));
     expect(event.preventDefault).toHaveBeenCalled(); expect(state.showPopover).toHaveBeenCalledOnce();
     expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
-    act(() => buttons("Close menu")[0]!.props.onPress()); expect(state.hidePopover).toHaveBeenCalledOnce();
     act(() => renderer!.unmount()); renderer = undefined;
+    expect(state.hidePopover).toHaveBeenCalledOnce();
     expect(state.handlers.get("contextmenu")!.size).toBe(0);
   });
   it("copies the requested item and expands a folded row or collapses an opened one", async () => {
