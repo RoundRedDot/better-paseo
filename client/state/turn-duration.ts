@@ -72,14 +72,17 @@ export interface CompletedTurnFooter {
   startedAt: number | null;
   durationMs: number | null;
   /**
-   * The reply is the turn's last item, so the host's own turn footer (Paseo
-   * 0.17.5+) hangs right under it rather than under a later row of the turn.
+   * Nothing the host lays out follows the reply in its turn, so the host's
+   * own turn footer (Paseo 0.17.5+) hangs right under it rather than under a
+   * later row of the turn.
    */
   endsTurn: boolean;
 }
 
 export interface TurnFooterOptions {
   marks?: TurnMarks;
+  /** An item the host never lays out (`hostDropsItem`): it does not end a turn below its reply. */
+  dropped?: (entry: Entry) => boolean;
   /** The entries begin at the agent's first item, so the first turn starts there. */
   fromStart?: boolean;
 }
@@ -95,7 +98,7 @@ export function completedTurnFooters(
   entries: readonly Entry[],
   running: boolean,
   activeTurnId: string | null,
-  { marks, fromStart = false }: TurnFooterOptions = {},
+  { marks, fromStart = false, dropped }: TurnFooterOptions = {},
 ): CompletedTurnFooter[] {
   const result: CompletedTurnFooter[] = [];
   const identities = new Map<number, Map<string, number>>();
@@ -139,7 +142,7 @@ export function completedTurnFooters(
     const duration = completedAt - startedAt;
     result.push({ ...(turnId ? { turnId } : {}), at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
-      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: replyIndex === end });
+      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: entries.slice(replyIndex + 1, end + 1).every((entry) => dropped?.(entry) ?? false) });
   };
   for (let index = 1; index < entries.length; index++) {
     if (startsTurn(entries[index - 1]!, entries[index]!, marks)) {

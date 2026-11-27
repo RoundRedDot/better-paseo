@@ -160,7 +160,11 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
 
   it.each([
     { case: "a later prompt drawn by anyone", after: [entry({ type: "user_message", text: "next" }, 3, 90000, "two")], below: true },
-    { case: "a later call of its turn", after: [entry({ type: "reasoning", text: "after the reply" }, 3, 62000, "one")], below: false },
+    { case: "a failed call of its turn, which keeps its row", after: [entry({ type: "tool_call", callId: "c-failed", name: "shell", status: "failed",
+      error: "boom", detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 62000, "one")], below: false },
+    { case: "a call the work card folds, which the host never lays out", after: [entry({ type: "tool_call", callId: "c-folded", name: "shell", status: "completed",
+      error: null, detail: { type: "shell", command: "true", exitCode: 0 } } as TimelineEntry["item"], 3, 62000, "one")], below: true },
+    { case: "reasoning the standard level hides", after: [entry({ type: "reasoning", text: "after the reply" }, 3, 62000, "one")], below: true },
   ])("pulls the host footer up only when the reply ends its turn: $case", async ({ after, below }) => {
     runtime.hostFooter = true;
     const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([

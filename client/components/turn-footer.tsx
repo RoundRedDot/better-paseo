@@ -233,8 +233,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         ) : null}
         {fit.clock && (!hosted || startedAt != null) ? (
           <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onLongPress={longPress}>
-            <Icon name="Clock" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
-            {/* The host row shows the end time; above it the clock shows the start. */}
+            {/* The host row shows the end time; above it the prompt's send time, with the send glyph. */}
+            <Icon name={hosted ? "Send" : "Clock"} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time} testID="footer-clock">{formatFooterStamp(hosted && startedAt != null ? new Date(startedAt) : at)}</Text>
           </ToolbarItem>
         ) : null}

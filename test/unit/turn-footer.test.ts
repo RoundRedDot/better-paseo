@@ -678,6 +678,8 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     act(() => { renderer = TestRenderer.create(hosted(false, 20, { startedAt })); });
     try {
       expect(renderer.root.findByProps({ testID: "footer-clock" }).props.children).toBe("14:47");
+      // The prompt's send time, with the send glyph.
+      expect(renderer.root.findAllByType("Icon" as never).map((node) => node.props.name)).toContain("Send");
       expect(renderer.root.findAllByProps({ accessibilityLabel: `Start time ${formatFullStamp(new Date(startedAt))}` }).length).toBeGreaterThan(0);
       // Without a known start the host row's end time is enough.
       act(() => renderer.update(hosted(false, 20, { startedAt: null })));

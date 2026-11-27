@@ -57,6 +57,15 @@ describe("completed turn footers", () => {
       .toEqual([["ends", true], ["then a call", false]]);
   });
 
+  it("skips the items the host never lays out when it marks the turn's end", () => {
+    const rows = [prompt(1), reply(2, "then a folded read"),
+      entry({ type: "tool_call", callId: "c3", name: "read", status: "completed", error: null,
+        detail: { type: "plain_text", label: "Read", text: "file" } }, 3)];
+    const dropped = (row: (typeof rows)[number]) => row.item.type === "tool_call";
+    expect(completedTurnFooters(rows, false, null, { dropped })[0]!.endsTurn).toBe(true);
+    expect(completedTurnFooters(rows, false, null)[0]!.endsTurn).toBe(false);
+  });
+
   it("treats omp's single-dot filler as no reply of its own", () => {
     const rows = [prompt(1), reply(2, "answer"), reply(3, "."),
       entry({ type: "tool_call", callId: "c1", name: "read", status: "completed", error: null,
