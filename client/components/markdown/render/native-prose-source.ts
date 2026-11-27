@@ -3,9 +3,22 @@ import type { Token, Tokens } from "../../../vendor/marked";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
+import { parseWebLink } from "../../../tools/web-link";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string };
-export interface NativeProseSource { markdown: string; links: ProseLink[] }
+export interface NativeProseSource {
+  markdown: string;
+  links: ProseLink[];
+  /** Hosts of the web links, in order, whether or not their favicon was placed. */
+  hosts: string[];
+}
+
+/**
+ * The favicon to put in front of a host's link, or null for none. The native
+ * view draws an image that never loads as an empty box, so the caller gives
+ * only one known to load: the site's own, or Google's as a data URI.
+ */
+export type FaviconPolicy = (host: string) => string | null;
 
 /** Visible text cannot introduce new Markdown syntax in the native parser. */
 export function escapeProse(text: string): string {
@@ -19,17 +32,26 @@ function code(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/**
- * Re-emit parsed runs, preserving our literal HTML, breaks, image labels and path actions.
- *
- * A web link carries no favicon here, unlike on web and Android: an image
- * inside a link makes UIKit's text drag throw on a long press
- * (`NSMutableRLEArray replaceObjectsInRange: Out of bounds` from
- * `_UITextStorageDraggableGeometry draggableObjectsForTextRange:`), which
- * quits the app.
- */
-function proseWriter() {
+/** Re-emit parsed runs, preserving our literal HTML, breaks, image labels and path actions. */
+function proseWriter(favicon?: FaviconPolicy) {
   const links: ProseLink[] = [];
+  const hosts: string[] = [];
+  /**
+   * The favicon in front of a web link, as the native view's inline image. It
+   * sits OUTSIDE the link: an image inside a link makes UIKit's text drag
+   * throw on a long press (`NSMutableRLEArray replaceObjectsInRange: Out of
+   * bounds` from `_UITextStorageDraggableGeometry draggableObjectsForTextRange:`),
+   * which quits the app. A word joiner goes first, because the native view
+   * takes an image right after a line break (or at the very start) for a
+   * full-width block image; a no-break space keeps the icon on the label's line.
+   */
+  const lead = (href: string): string => {
+    const host = parseWebLink(href)?.host;
+    if (!host) return "";
+    if (!hosts.includes(host)) hosts.push(host);
+    const source = favicon?.(host);
+    return source ? `\u2060![](${source})\u00a0` : "";
+  };
   const link = (label: string, kind: ProseLink["kind"], target: string) => {
     const index = links.push({ kind, target }) - 1;
     return `[${label}](bc-prose://${index})`;
@@ -51,7 +73,7 @@ function proseWriter() {
         const path = localPath(token.href);
         const label = bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
         if (path !== null) return link(label, "file", path);
-        return link(label, "url", token.href);
+        return lead(token.href) + link(label, "url", token.href);
       }
       case "image": {
         const label = escapeProse(token.text || token.href);
@@ -62,12 +84,12 @@ function proseWriter() {
       default: return escapeProse((token as Tokens.Generic).raw ?? "");
     }
   }).join("");
-  return { inline: walk, links };
+  return { inline: walk, links, hosts };
 }
 
-export function nativeProseSource(tokens: readonly Token[]): NativeProseSource {
-  const writer = proseWriter();
-  return { markdown: writer.inline(tokens), links: writer.links };
+export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const writer = proseWriter(favicon);
+  return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
 }
 
 /** Local images retain their existing preview UI. */
@@ -90,8 +112,8 @@ export function nativeList(token: Token): boolean {
     item.tokens.every((child) => child.type === "space" || nativeParagraphs([child])));
 }
 
-export function nativeBlockSource(tokens: readonly Token[]): NativeProseSource {
-  const writer = proseWriter();
+export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const writer = proseWriter(favicon);
   const blocks = (runs: readonly Token[]): string => runs.map((token): string => {
     if (token.type === "space") return "";
     if (token.type === "list") return (token as Tokens.List).items.map((item, index) => {
@@ -102,7 +124,7 @@ export function nativeBlockSource(tokens: readonly Token[]): NativeProseSource {
     }).join("\n");
     return writer.inline((token as Tokens.Paragraph).tokens ?? [token]);
   }).filter(Boolean).join("\n\n");
-  return { markdown: blocks(tokens), links: writer.links };
+  return { markdown: blocks(tokens), links: writer.links, hosts: writer.hosts };
 }
 
 /** Batch up to eight paragraphs / 8 KiB; an oversized single paragraph stays intact. */

@@ -147,4 +147,16 @@ describe("favicon cache", () => {
     await act(async () => { first.unmount(); later.unmount(); });
   });
 
+  it("sends one prefetch per host, and none once its outcome is known", async () => {
+    let finish!: (ok: boolean) => void;
+    const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch")
+      .mockImplementation(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    cache.prefetchFavicon("github.com");
+    cache.prefetchFavicon("github.com");
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(true); });
+    expect(cache.faviconLoaded("github.com")).toBe(true);
+    cache.prefetchFavicon("github.com");
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
 });
