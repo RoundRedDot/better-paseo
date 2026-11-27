@@ -77,32 +77,40 @@ function allowed(url: URL): boolean {
 
 /** A page's title, or none; `retry` when there was no answer this time (never cached). */
 export type LinkTitle = { title: string | null; retry: boolean };
+const NONE: LinkTitle = { title: null, retry: false };
+const RETRY: LinkTitle = { title: null, retry: true };
 
 export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { get: createSafeGet(), now: Date.now }) {
   const cache = new Map<string, { title: string | null; at: number }>();
   const inflight = new Map<string, Promise<LinkTitle>>();
   const limit = createLimiter(CONCURRENCY, QUEUE);
 
-  async function read(start: URL): Promise<string | null> {
+  /**
+   * The page's title, none, or no answer this time: the deadline ran out, or
+   * the site said it was busy or down (429, 5xx). Only a definite answer is
+   * cached.
+   */
+  async function read(start: URL): Promise<LinkTitle> {
     // One deadline for the whole chain, redirects included.
     const deadline = deps.now() + TIMEOUT_MS;
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      if (!allowed(url)) return null;
+      if (!allowed(url)) return NONE;
       const left = deadline - deps.now();
-      if (left <= 0) return null;
+      if (left <= 0) return RETRY;
       const response = await deps.get(url, { timeoutMs: left, maxBytes: MAX_BYTES, headers: {
         accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "user-agent": "Mozilla/5.0 (compatible; link-preview)",
       }, wantBody: (status, headers) => status >= 200 && status < 300 && HTML.test(String(headers["content-type"] ?? "")) });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.location;
-        if (!location) return null;
+        if (!location) return NONE;
         url = new URL(location, url);
         continue;
       }
+      if (response.status === 429 || response.status >= 500) return RETRY;
       const type = response.headers["content-type"] ?? null;
-      if (response.status < 200 || response.status >= 300 || !HTML.test(type ?? "")) return null;
+      if (response.status < 200 || response.status >= 300 || !HTML.test(type ?? "")) return NONE;
       const head = new Uint8Array(response.body);
       let html: string;
       try {
@@ -110,9 +118,10 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
       } catch {
         html = new TextDecoder("utf-8").decode(head);
       }
-      return extractTitle(html);
+      return { title: extractTitle(html), retry: false };
     }
-    return null;
+    // Too many redirects: a definite answer about this address.
+    return NONE;
   }
 
   return async function lookup(raw: string): Promise<LinkTitle> {
@@ -129,7 +138,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
     const running = inflight.get(key);
     if (running) return running;
     const request = limit(() => read(url)).then(
-      (title): LinkTitle => (title === OVERLOADED ? { title: null, retry: true } : { title, retry: false }),
+      (answer): LinkTitle => (answer === OVERLOADED ? RETRY : answer),
       (error: unknown): LinkTitle => ({ title: null, retry: transientError(error) }),
     ).then((answer) => {
       inflight.delete(key);

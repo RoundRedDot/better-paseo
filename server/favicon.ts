@@ -4,7 +4,7 @@
  * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
  * at most four at a time; no redirect is followed.
  */
-import { createLimiter, createSafeGet, OVERLOADED, thirdPartyVerdict, transientError, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, thirdPartyVerdict, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
 const TIMEOUT_MS = 5_000;
@@ -57,12 +57,15 @@ export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string):
       });
       const raw = response.headers["content-type"];
       const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
+      // Google busy or down says nothing about the site: ask again later.
+      if (response.status === 429 || response.status >= 500) return { dataUri: null, retry: true };
       if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) {
-        return { dataUri: null, retry: response.status >= 500 };
+        return { dataUri: null, retry: false };
       }
       return { dataUri: `data:${type};base64,${response.body.toString("base64")}`, retry: false };
-    } catch (error) {
-      return { dataUri: null, retry: transientError(error) };
+    } catch {
+      // Any failure reaching Google (its own DNS included) says nothing about the site.
+      return { dataUri: null, retry: true };
     }
   }
 

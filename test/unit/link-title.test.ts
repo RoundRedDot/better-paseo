@@ -121,3 +121,20 @@ describe("the daemon's title lookup", () => {
     expect(await refused("https://inside.example.org/")).toEqual({ title: null, retry: false });
   });
 });
+
+describe("answers that are not about the page", () => {
+  it("retries a page that was busy or down, or ran out of time between redirects, and caches none of it", async () => {
+    let now = 0;
+    const statuses = [503, 429, 200];
+    const get = vi.fn(async (url: URL) => {
+      if (url.pathname === "/slow") { now += 5_000; return { status: 302, headers: { location: "/next" }, body: Buffer.alloc(0), truncated: false }; }
+      const status = statuses.shift()!;
+      return { status, headers: { "content-type": "text/html" }, body: Buffer.from("<title>Back</title>"), truncated: false };
+    });
+    const lookup = createLinkTitleLookup({ get, now: () => now });
+    expect(await lookup("https://busy.example.org/")).toEqual({ title: null, retry: true });
+    expect(await lookup("https://busy.example.org/")).toEqual({ title: null, retry: true });
+    expect(await lookup("https://busy.example.org/")).toEqual({ title: "Back", retry: false });
+    expect(await lookup("https://redirects.example.org/slow")).toEqual({ title: null, retry: true });
+  });
+});

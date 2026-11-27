@@ -150,13 +150,41 @@ describe("Google answers in the client cache", () => {
     expect(cache.knownFavicon("https://first.example.org", true)).toBe("data:image/png;base64,NEW");
   });
 
-  it("drops an icon only for a load error of the icon it still holds", async () => {
+  it("drops an icon only for a load error of the icon it still holds, even after it was evicted", async () => {
     cache.settleFavicon("held.example.org", false);
     cache.faviconSource("held.example.org", async () => found("data:image/png;base64,KEEP"));
     await Promise.resolve(); await Promise.resolve();
     cache.dropGoogleFavicon("held.example.org", "data:image/png;base64,OTHER");
     expect(cache.knownFavicon("held.example.org", true)).toBe("data:image/png;base64,KEEP");
-    cache.dropGoogleFavicon("never-asked.example.org", "data:image/png;base64,X");
-    expect(cache.knownFavicon("never-asked.example.org", true)).toBe("https://never-asked.example.org/favicon.ico");
+    // Evict it with 512 other sites, then the old image reports its error late.
+    for (let i = 0; i < 512; i += 1) {
+      cache.settleFavicon(`e${i}.example.org`, false);
+      cache.faviconSource(`e${i}.example.org`, async () => none);
+    }
+    await Promise.resolve(); await Promise.resolve();
+    cache.dropGoogleFavicon("held.example.org", "data:image/png;base64,KEEP");
+    // Nothing was put back: failing again asks Google afresh and gets the new icon.
+    cache.settleFavicon("held.example.org", false);
+    const fresh = vi.fn(async () => found("data:image/png;base64,NEW"));
+    cache.faviconSource("held.example.org", fresh);
+    await Promise.resolve(); await Promise.resolve();
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(cache.knownFavicon("held.example.org", true)).toBe("data:image/png;base64,NEW");
+  });
+});
+
+describe("Google itself busy or unreachable", () => {
+  it("retries instead of caching no icon", async () => {
+    const replies: Array<() => Promise<ReturnType<typeof png>>> = [
+      async () => png(429), async () => png(503),
+      async () => { throw Object.assign(new Error("Google not found"), { code: "ENOTFOUND" }); },
+      async () => png(),
+    ];
+    const fetch = vi.fn(() => replies.shift()!());
+    const lookup = createFaviconLookup({ get: fetch, verdict: async () => "public", now: () => 0 });
+    expect(await lookup("notion.so")).toEqual(retry);
+    expect(await lookup("notion.so")).toEqual(retry);
+    expect(await lookup("notion.so")).toEqual(retry);
+    expect(await lookup("notion.so")).toEqual(found("data:image/png;base64,iVBORw=="));
   });
 });
