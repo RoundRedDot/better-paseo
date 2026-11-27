@@ -9,7 +9,7 @@ import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localPath } from "./local-path";
-import { LocalLink } from "./local-link";
+import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
@@ -234,7 +234,7 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
       {...(web ? linkHoverProps : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
       style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
-      {favicon ? [favicon, ...children] : children}
+      {favicon ? [favicon, labelled(children, web)] : labelled(children, web)}
     </ProseSpan>
   );
 }

@@ -6,7 +6,7 @@ import { PathContext } from "../../../ui/path-text";
 import { useCopy } from "../../../ui/use-copy";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
-import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
+import { ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 
 /**
  * A link in the prose that points at a file. It behaves as a path does
@@ -43,7 +43,12 @@ export function LocalLink({
       {...(web ? linkHoverProps : null)}
       style={context.styles.link}
     >
-      {children}
+      {labelled(children, web)}
     </ProseSpan>
   );
+}
+
+/** On web, a link's label in its own span, which carries the hover dots (`link-hover.ts`). */
+export function labelled(children: ReactNode, web: boolean): ReactNode {
+  return web ? <ProseSpan key="label" {...linkLabelProps}>{children}</ProseSpan> : children;
 }

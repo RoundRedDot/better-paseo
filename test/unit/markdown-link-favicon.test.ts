@@ -89,11 +89,15 @@ describe("prose web links", () => {
     const renderer = await render("[docs](https://example.com/docs)");
     const link = links(renderer)[0]!;
     expect(link.props.dataSet).toEqual({ bclink: "" });
+    const label = link.findAll((node) => typeof node.type === "string" && (node.props.dataSet as { bclinklabel?: string } | undefined)?.bclinklabel === "");
+    expect(label).toHaveLength(1);
+    expect(favicons(label[0]!)).toHaveLength(0);
+    expect(favicons(link)).toHaveLength(1);
     expect(link.props.onPressIn).toBeUndefined();
-    // A text decoration, not a background: it must skip the favicon.
-    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration-line: underline; text-decoration-style: dotted; " +
-      "text-decoration-thickness: 0.5px; text-underline-offset: 4px; }");
-    expect(LINK_HOVER_RULE).not.toContain("background");
+    // The dots are drawn on the label's span, never under the favicon.
+    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover [data-bclinklabel] { background-image:");
+    expect(LINK_HOVER_RULE).toContain("background-size: 1.5px 0.5px;");
+    expect(LINK_HOVER_RULE).not.toContain("text-decoration");
     await act(async () => renderer.unmount());
   });
 
