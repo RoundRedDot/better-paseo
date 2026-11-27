@@ -479,7 +479,7 @@ describe("unavailable task operations", () => {
       top: "100%",
       padding: 8,
       backgroundColor: chrome.background,
-      borderColor: chrome.border,
+      borderColor: chrome.edge,
       borderWidth: StyleSheet.hairlineWidth,
       borderRadius: 8,
       boxShadow: chrome.shadow,
@@ -511,7 +511,7 @@ describe("unavailable task operations", () => {
       paddingTop: 8,
       paddingBottom: 9,
       gap: 4,
-      borderColor: chrome.border,
+      borderColor: chrome.edge,
       borderWidth: StyleSheet.hairlineWidth,
       borderRadius: 8,
       boxShadow: chrome.shadow,
@@ -3413,7 +3413,7 @@ describe("TaskDetailCards", () => {
       expect(texts(tip)).toEqual(["上下文 · 86%", "172,000 / 200,000 tokens"]);
       expect(flat(tip.props.style)).toMatchObject({
         backgroundColor: chrome.background,
-        borderColor: chrome.border,
+        borderColor: chrome.edge,
         borderWidth: StyleSheet.hairlineWidth,
         borderRadius: 8,
         boxShadow: chrome.shadow,
@@ -3449,7 +3449,7 @@ describe("TaskDetailCards", () => {
         bottom: "100%",
         right: 0,
         backgroundColor: chrome.background,
-        borderColor: chrome.border,
+        borderColor: chrome.edge,
         borderWidth: StyleSheet.hairlineWidth,
         borderRadius: 8,
         boxShadow: chrome.shadow,
@@ -4879,7 +4879,7 @@ describe("TaskDetailCards", () => {
 describe("overlays in the board's menu chrome", () => {
   const chromeOf = (theme: typeof LIGHT) => {
     const chrome = menuChrome(theme);
-    return { backgroundColor: chrome.background, borderColor: chrome.border, borderWidth: 1, borderRadius: 10, boxShadow: chrome.shadow };
+    return { backgroundColor: chrome.background, borderColor: chrome.edge, borderWidth: 1, borderRadius: 10, boxShadow: chrome.shadow };
   };
 
   it("draws the stop menu with the shared Linear menu", async () => {

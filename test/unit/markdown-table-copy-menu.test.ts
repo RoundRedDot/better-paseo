@@ -54,6 +54,7 @@ const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await
 const { getEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const { StyleSheet, Animated } = await import("./helpers/rn-mock");
 const { floatShadow } = await import("../../client/ui/tokens/float");
+const { edgeTone, floatEdge } = await import("../../client/ui/edge");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mockOS = globalThis as { __rnMockOS?: string };
@@ -324,7 +325,8 @@ describe("Markdown table copy menu", () => {
     expect(selectedCells()[0]!.props.dataSet).toEqual(index === 0 ? { tableCellRow: 0, tableCellColumn: 0 }
       : { tableCellRow: 1, tableCellColumn: 0 });
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
-    expect(runs.at(-2)).toMatchObject({ toValue: 98, duration: 180 });
+    // As wide as its row: on web the frame's edge is a ring in its shadow, no border to add.
+    expect(runs.at(-2)).toMatchObject({ toValue: 96, duration: 180 });
     expect(runs.at(-1)).toMatchObject({ toValue: 1, duration: 140 });
     await act(async () => selectedCopy().props.onPress());
     expect(copyText).toHaveBeenCalledExactlyOnceWith(index === 0 ? "Header words" : "bold and code");
@@ -407,8 +409,9 @@ describe("Markdown table copy menu", () => {
       return [text.children.join(""), ...shown(text)];
     });
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 30, height: 30, borderRadius: 12, borderWidth: 1, borderColor: tokens.v2.border,
-      boxShadow: floatShadow(tokens, false),
+      width: 30, height: 30, borderRadius: 12,
+      // A half-point edge in the shadow on web (`ui/edge.ts`).
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens, false), "web"),
       transitionProperty: "width, box-shadow",
       transitionDuration: "160ms, 120ms",
     });
@@ -417,10 +420,10 @@ describe("Markdown table copy menu", () => {
 
     act(() => { row().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 247.4, height: 28 } } }); });
     act(() => { entry("Copy as Markdown").props.onHoverIn(); });
-    // Opening widens the frame and lifts its shadow; the edge never darkens.
+    // Opening widens the frame to its row (no border on web to add) and lifts its shadow; the edge never darkens.
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 250, borderRadius: 12, borderColor: tokens.v2.border,
-      boxShadow: floatShadow(tokens),
+      width: 248, borderRadius: 12,
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens), "web"),
       transitionDuration: "180ms, 180ms",
     });
     expect(reachable()).toEqual(["Copy as Markdown", "Copy as image"]);

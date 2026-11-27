@@ -26,6 +26,7 @@ import type { Insets } from "./safe-area";
 import type { BodyWatch } from "./body-handover";
 import { keepOffWindowDrag } from "./web-layer";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
+import { EDGE_WIDTH, edgeShadow, edgeTone } from "../../ui/edge";
 
 /** The handle's strip: a 36 × 5 grabber 8 below the panel's top, in a row a finger can take. */
 export const HANDLE = 28;
@@ -466,6 +467,13 @@ export function BottomPanel(props: BottomPanelProps) {
             cornerStyle,
             props.corners === "top" && styles.openBottom,
             { backgroundColor: tokens.surface0, borderColor: palette.border },
+            // Web: the edge is a half-point ring (`ui/edge.ts`), the drawer's along its top only.
+            Platform.OS === "web" && {
+              borderWidth: 0,
+              boxShadow: props.corners === "top"
+                ? `0px -${EDGE_WIDTH}px 0px 0px ${edgeTone(palette.border, tokens.foreground, tokens.isDark)}`
+                : edgeShadow(edgeTone(palette.border, tokens.foreground, tokens.isDark)),
+            },
             fixed ? { height } : { maxHeight: cap },
           ] as never}
         >

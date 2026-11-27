@@ -22,6 +22,7 @@ import { seedMarkBitmaps } from "../../client/components/marks";
 import { updateEnhancerPreferences } from "../../client/preferences";
 import { TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { FLOAT, floatShadow } from "../../client/ui/tokens/float";
+import { edgeTone, floatEdge } from "../../client/ui/edge";
 import { formatFullStamp } from "../../client/ui/time";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -300,8 +301,9 @@ describe("assistant footer", () => {
       const bubble = renderer.root.findAllByType("View" as never)
         .map((node) => StyleSheet.flatten(node.props.style))
         .find((style) => style.boxShadow);
-      expect(bubble).toMatchObject({ borderRadius: FLOAT.radius, borderWidth: 1,
-        backgroundColor: tokens.surface0, borderColor: tokens.v2.border, boxShadow: floatShadow(tokens) });
+      // A half-point edge: a ring in the shadow on web, a hairline border on native (`ui/edge.ts`).
+      expect(bubble).toMatchObject({ borderRadius: FLOAT.radius, backgroundColor: tokens.surface0,
+        ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens), platform) });
       expect(renderer.root.findAllByType("Text" as never).map((node) => node.props.children))
         .not.toContain("复制模型名称");
       expect(details()[0]!.findAllByType("Text" as never)

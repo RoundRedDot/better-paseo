@@ -28,6 +28,7 @@ import { openTranslationSettings } from "../translation/navigation";
 import { SYNCED_LOADER_FRAMES } from "../ui/synced-loader";
 import { readMark, requestMark, subscribeMarks } from "./marks";
 import { renderMarkdownDom } from "./markdown/render/dom";
+import { edgeShadow, edgeTone } from "../ui/edge";
 
 /**
  * A floating Copy / Add to chat bar for highlighted callout text.
@@ -357,8 +358,8 @@ const BAR_CSS = `
   align-items: stretch;
   box-sizing: border-box;
   padding: ${FLOAT.inset}px;
-  border-style: solid;
-  border-width: 1px;
+  /* The edge is a half-point ring in the shadows (\`ui/edge.ts\`): a border under 1 CSS px draws a whole pixel. */
+  border: 0;
   border-radius: ${CARD_RADIUS}px;
   box-shadow: var(--bc-bar-shadow);
   background-color: var(--bc-bar-bg);
@@ -501,7 +502,7 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
 .panel-actions .btn span { display: none; }
 .panel-actions .btn::after {
   content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
-  padding: 4px 6px; border: 0.5px solid var(--bc-bar-border); border-radius: 4px;
+  padding: 4px 6px; border: 0; border-radius: 4px;
   background: var(--bc-bar-bg); color: var(--bc-bar-text); box-shadow: var(--bc-bar-shadow);
   font-size: 11.5px; line-height: 16px; white-space: nowrap; pointer-events: none;
   visibility: hidden; opacity: 0;
@@ -982,9 +983,11 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       // The bar floats over text, so it needs the theme's one opaque surface;
       // the derived surfaces are translucent by design.
       host.style.setProperty("--bc-bar-bg", tokens.surface0);
-      host.style.setProperty("--bc-bar-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest);
-      host.style.setProperty("--bc-bar-shadow-hover", CARD_SHADOW[tokens.isDark ? "dark" : "light"].hover);
-      host.style.setProperty("--bc-panel-shadow", floatShadow(tokens));
+      // Each shadow carries the half-point edge as its first ring.
+      const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
+      host.style.setProperty("--bc-bar-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest));
+      host.style.setProperty("--bc-bar-shadow-hover", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].hover));
+      host.style.setProperty("--bc-panel-shadow", edgeShadow(edge, floatShadow(tokens)));
       const head = previewHeaderLook(tokens);
       host.style.setProperty("--bc-panel-head-bg", head.backgroundColor);
       host.style.setProperty("--bc-panel-head-border", head.borderBottomColor);
@@ -1001,7 +1004,6 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       host.style.setProperty("--bc-bar-border", tokens.v2.border);
       host.style.setProperty("--bc-panel-mono", tokens.fontMono);
       host.style.setProperty("--bc-bar-danger", tokens.danger);
-      bar.style.borderColor = tokens.v2.border;
       // The bar sits on document.body, outside the host's UI font rule, so
       // "Follow Paseo" reads the host's own font variable directly.
       bar.style.fontFamily = tokens.fontUi ?? "var(--paseo-ui-font, system-ui, sans-serif)";

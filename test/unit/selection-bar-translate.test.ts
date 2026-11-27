@@ -492,6 +492,7 @@ describe("selection bar Translate", () => {
   });
   it("draws the translation panel as the hover preview: corner, shadow, header strip and buttons", async () => {
     const { FLOAT, floatShadow, PREVIEW_HEADER, previewHeaderLook } = await import("../../client/ui/tokens/float");
+    const { edgeShadow, edgeTone } = await import("../../client/ui/edge");
     act(() => renderer?.unmount());
     renderer = undefined;
     const anchor = Object.assign(new ElementMock(), {
@@ -501,7 +502,8 @@ describe("selection bar Translate", () => {
     const popup = createMessageTranslationBar(anchor as unknown as HTMLElement, tokens, { close: vi.fn(), retry: vi.fn(), settings: vi.fn() }, "Original");
     popup.setView({ status: "done", result: done("译文") as never });
     const head = previewHeaderLook(tokens);
-    expect(host().style.getPropertyValue("--bc-panel-shadow")).toBe(floatShadow(tokens));
+    // The panel's shadow carries its half-point edge as the first ring (`ui/edge.ts`).
+    expect(host().style.getPropertyValue("--bc-panel-shadow")).toBe(edgeShadow(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)));
     expect(host().style.getPropertyValue("--bc-panel-head-bg")).toBe(head.backgroundColor);
     expect(host().style.getPropertyValue("--bc-panel-head-border")).toBe(head.borderBottomColor);
     const css = host().all((node) => node.textContent.includes(".bar.translating"))[0]!.textContent.replace(/\s+/g, " ");

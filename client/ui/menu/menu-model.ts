@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { mix } from "../../components/theme-tokens";
+import { edgeTone } from "../edge";
 import { themeKey } from "../tokens/theme-key";
 import { HOST_FONT } from "../../tasks/type-ramp";
 import { STATUS_DARK, STATUS_LIGHT } from "../../tasks/cards/tokens";
@@ -143,7 +144,7 @@ export function menuChrome(theme: PluginTheme): MenuChrome {
     chrome = {
       background: colors.surface0,
       border: colors.border,
-      edge: mix(colors.border, colors.foreground, dark ? 0.2 : 0.05),
+      edge: edgeTone(colors.border, colors.foreground, dark),
       hover: mix(colors.surface0, colors.foreground, dark ? 0.07 : 0.05),
       pressed: mix(colors.surface0, colors.foreground, dark ? 0.1 : 0.08),
       // The danger colour a destructive row draws in (the card's Stop), with its fallback.

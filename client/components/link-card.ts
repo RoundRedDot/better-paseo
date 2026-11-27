@@ -14,6 +14,7 @@ import { openLink } from "./open-link";
 import { knownFavicon, subscribeFaviconSite } from "./favicon-cache";
 import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
+import { edgeShadow, edgeTone } from "../ui/edge";
 import {
   cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
 } from "./link-card-model";
@@ -51,11 +52,12 @@ export const LINK_HREF_ATTRIBUTE = "data-bclinkhref";
 const CSS = `
 :host { all: initial; }
 .card { box-sizing: border-box; width: ${LINK_CARD.width}px; max-width: calc(100vw - ${LINK_CARD.margin * 2}px);
-  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg); color: var(--fg); border: 0; border-radius: 12px;
   box-shadow: var(--shadow); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+/* The card's and the tips' half-point edge is the first ring of their shadows (ui/edge.ts). */
 /* Not clipped, so a button's tip can rise above the card; the strip keeps the corners. */
 .head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--head-bg);
-  border-bottom: 1px solid var(--head-border); border-radius: 11px 11px 0 0; }
+  border-bottom: 1px solid var(--head-border); border-radius: 12px 12px 0 0; }
 .icon { flex: none; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; }
 .globe { flex: none; width: 16px; height: 16px; color: var(--muted); }
 .host { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted);
@@ -72,7 +74,7 @@ const CSS = `
 .btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .btn svg { width: ${FLOAT.iconSize}px; height: ${FLOAT.iconSize}px; flex: none; }
 .btn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
-  padding: 4px 6px; border: 0.5px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg);
+  padding: 4px 6px; border: 0; border-radius: 4px; background: var(--bg); color: var(--fg);
   box-shadow: var(--tip-shadow); font-size: 11.5px; line-height: 16px; font-weight: 400; white-space: nowrap;
   pointer-events: none; visibility: hidden; opacity: 0; }
 .btn:hover::after, .btn:focus-visible::after { visibility: visible; opacity: 1; }
@@ -238,13 +240,14 @@ let card: Card | null = null;
 /** The CSS variables the card is drawn with, from a theme. */
 function themeVars(tokens: ExtendedThemeTokens): Array<[string, string]> {
   const head = previewHeaderLook(tokens);
+  const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
   return [
     ["--bg", tokens.surface0], ["--fg", tokens.foreground], ["--muted", tokens.foregroundMuted],
     ["--border", tokens.v2.border], ["--head-bg", head.backgroundColor], ["--head-border", head.borderBottomColor],
-    ["--shadow", floatShadow(tokens)], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
+    ["--shadow", edgeShadow(edge, floatShadow(tokens))], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
     ["--btn-hover", floatHover(tokens)], ["--btn-pressed", floatPressed(tokens)], ["--ring", tokens.accent],
-    ["--tip-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest], ["--danger", tokens.danger], ["--done", tokens.success],
+    ["--tip-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest)], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
 }
 

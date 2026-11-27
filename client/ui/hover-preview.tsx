@@ -13,6 +13,7 @@ import { bindPreviewMaximize, bindPreviewPointer, watchNextPointerMove, watchPoi
 import { useInputCapabilities } from "./use-input-capabilities";
 import { cssShadow } from "./tokens/css-shadow";
 import { floatShadow, PREVIEW_HEADER, previewHeaderLook } from "./tokens/float";
+import { edgeTone, floatEdge } from "./edge";
 import { DEFAULT_PREFERENCES, useEnhancerPreferences } from "../preferences";
 import { SafeInset } from "./safe-inset";
 import { phoneChrome, PREVIEW_LIMIT, pressPreviewFrame, pressPreviewOrigin } from "./press-preview-placement";
@@ -416,7 +417,7 @@ export function PreviewPanelSample({ tokens, children }: { tokens: ExtendedTheme
         fill: false,
         wrap: { on: wrapOn, toggle: toggleWrap, tokens },
       }}>
-        <View {...selectionSurface} style={[styles.panel, panelLook(tokens), styles.sample]}>
+        <View {...selectionSurface} style={[styles.panel, panelLook(tokens, false), styles.sample]}>
           {children}
         </View>
       </PreviewActionsContext.Provider>
@@ -426,11 +427,11 @@ export function PreviewPanelSample({ tokens, children }: { tokens: ExtendedTheme
 
 function noop(): void {}
 
-function panelLook(tokens: ExtendedThemeTokens) {
+/** `floating` false: the settings sample, in the page with its edge but no shadow to float on. */
+function panelLook(tokens: ExtendedThemeTokens, floating = true) {
   return {
     backgroundColor: tokens.surface0,
-    borderColor: tokens.v2.border,
-    boxShadow: floatShadow(tokens),
+    ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floating ? floatShadow(tokens) : null),
   };
 }
 
@@ -443,14 +444,12 @@ function panelLook(tokens: ExtendedThemeTokens) {
 function pressLook(tokens: ExtendedThemeTokens) {
   return {
     backgroundColor: tokens.surface0,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: withAlpha(tokens.foreground, tokens.isDark ? 0.18 : 0.14),
-    boxShadow: cssShadow({
+    ...floatEdge(withAlpha(tokens.foreground, tokens.isDark ? 0.18 : 0.14), cssShadow({
       ...tokens.v2.elevation.overlay,
       shadowOffset: { width: 0, height: 4 },
       shadowRadius: 12,
       shadowOpacity: tokens.isDark ? 0.3 : 0.12,
-    }),
+    })),
   };
 }
 
@@ -1287,8 +1286,8 @@ function usePreviewScroller(
 
 const styles = StyleSheet.create({
   panel: { padding: 0, borderWidth: 1, borderRadius: radiusV2.overlay },
-  // In the page, not on the layer: clipped to its corners, with no shadow to float on.
-  sample: { overflow: "hidden", boxShadow: "none" } as ViewStyle,
+  // In the page, not on the layer: clipped to its corners, with no shadow to float on (`panelLook`).
+  sample: { overflow: "hidden" } as ViewStyle,
   toolbar: { flexDirection: "row", alignItems: "center", gap: PREVIEW_HEADER.gap },
   // The title and the empty stretches drag; buttons set their own pointer cursor.
   grab: { cursor: "grab", touchAction: "none" } as unknown as ViewStyle,

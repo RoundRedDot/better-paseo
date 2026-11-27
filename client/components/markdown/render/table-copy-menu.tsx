@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { unselectable } from "../../selection";
@@ -21,6 +21,7 @@ import { SelectionTranslationContext, useSelectionTranslation, type SelectionTra
 import { useTranslationSettingsState } from "../../../translation/settings-store";
 import { SelectionTranslationPanel, TranslationSheet, TRANSLATE_ICON } from "../../../translation/ui";
 import { WebMessageTranslation } from "../../../translation/message-button";
+import { edgeTone, floatEdge } from "../../../ui/edge";
 
 /** The selected cells' copy, how to drop them, and which outside presses keep them. */
 export interface TableSelected {
@@ -187,16 +188,16 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
       <Animated.View testID="table-selection-menu-animation" pointerEvents={open ? "auto" : "none"}
         accessibilityElementsHidden={!open}
         aria-hidden={!open}
-        style={[styles.frame, styles.nativeFrame, { width, backgroundColor: tokens.surface0, borderColor: tokens.v2.border }]}>
+        style={[styles.frame, styles.nativeFrame, { width, backgroundColor: tokens.surface0, ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark)) }]}>
         <View style={{ width: windowWidth }}>
           <View testID="table-selection-menu-row" style={styles.selectedRow}
-            onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + BORDER * 2)}>
+            onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
             <Pressable accessibilityRole="button" accessible={open} focusable={open} accessibilityLabel={open ? "Copy selected cell" : undefined}
               onPress={() => {
                 if (selected) void copy(selected.text, { feedback: "toast", label: "Copy selected" })
                   .then((ok) => { if (ok) selected.dismiss(); });
               }}
-              style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
+              style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
               <Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
               <Animated.View style={{ opacity: reveal,
                 transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
@@ -219,7 +220,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
                       : composer!.appendText(snippet);
                     if (added) selected.dismiss();
                   }}
-                  style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
+                  style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
                   <Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
@@ -232,7 +233,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
               <Animated.View style={{ opacity: reveal,
                 transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Translate selected cells" onPress={onTranslate}
-                  style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
+                  style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
                   <Icon icon={TRANSLATE_ICON} size={FLOAT.iconSize} color={tokens.foregroundMuted} />
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
@@ -301,14 +302,13 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
         {
           width: open ? openWidth ?? FLOAT.control : FLOAT.control,
           backgroundColor: tokens.surface0,
-          borderColor: tokens.v2.border,
-          boxShadow: floatShadow(tokens, open),
+          ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens, open)),
         },
       ]}
     >
       <View
-        style={styles.row}
-        onLayout={(event) => setOpenWidth(Math.ceil(event.nativeEvent.layout.width) + BORDER * 2)}
+        style={[styles.row, inner()]}
+        onLayout={(event) => setOpenWidth(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}
       >
         <Entry
           icon="Copy"
@@ -445,18 +445,29 @@ function revealed(open: boolean): object {
   return open ? { opacity: 1, transform: [{ translateX: 0 }] } : { opacity: 0, transform: [{ translateX: -4 }] };
 }
 
-const BORDER = 1;
+/**
+ * The frame's border: a native hairline. Web draws its half-point edge in the
+ * shadow instead (`ui/edge.ts`; a border under 1 CSS px draws a whole pixel),
+ * so there the frame has none to take from its size.
+ */
+function frameBorder(): number {
+  return Platform.OS === "web" ? 0 : StyleSheet.hairlineWidth;
+}
+
+/** What the frame's border leaves of its height inside: the row and the selected-cell entry. */
+function inner(): ViewStyle {
+  return { height: FLOAT.control - frameBorder() * 2 };
+}
 
 const styles = StyleSheet.create({
   // At the table's corner, over its scroller; rounded like the control it backs.
   nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control, borderRadius: FLOAT.radius },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
   selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
-  selected: { alignSelf: "flex-start", height: FLOAT.control - BORDER * 2, flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },
+  selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },
   // A rounded square while closed; open, the same frame is a wider rounded rectangle.
   frame: {
     height: FLOAT.control,
-    borderWidth: BORDER,
     borderRadius: FLOAT.radius,
     overflow: "hidden",
   },
@@ -466,7 +477,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     left: 0,
-    height: FLOAT.control - BORDER * 2,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: FLOAT.inset,

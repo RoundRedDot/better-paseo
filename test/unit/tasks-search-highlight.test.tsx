@@ -292,7 +292,8 @@ describe("card search rendering", () => {
     });
     const root = await mount(<TaskCardView {...props} searchQuery="sche" />);
     await act(async () => host(root, "task-search-summary-trigger").props.onPress({ stopPropagation() {} }));
-    expect(host(root, "task-search-popover-arrow").props.style).toMatchObject({ bottom: -6, borderBottomWidth: 1, borderRightWidth: 1 });
+    // Its two outer sides, half a point like the panel's edge: on web an inset shadow toward them.
+    expect(host(root, "task-search-popover-arrow").props.style).toMatchObject({ bottom: -6, boxShadow: expect.stringMatching(/^inset -0\.5px -0\.5px 0px 0px /) });
     expect(host(root, "task-search-popover-layer").props.style).toMatchObject({ paddingTop: 0, paddingBottom: 8 });
   });
   it("keeps the popover mounted when reopened during its exit", async () => {

@@ -7,6 +7,7 @@ import { HAIRLINE, devicePixel } from "../../tasks/board/board-style";
 import { taskTokens } from "../../tasks/cards/tokens";
 import { useReducedMotion } from "../use-reduced-motion";
 import { DROPDOWN_REVEAL } from "../tokens/motion";
+import { floatEdge } from "../edge";
 import {
   MENU,
   MENU_EDGE,
@@ -409,13 +410,8 @@ function MenuPanel(props: {
     width: props.width,
     paddingVertical: MENU.padV,
     borderRadius: MENU.radius,
-    // Half a point all round. Chrome draws any border under 1 CSS px a whole
-    // pixel wide (two device pixels at 2x), so on web the edge is a 0.5 px
-    // ring in the shadow, which paints one device pixel; native draws a true
-    // hairline border.
-    ...(Platform.OS === "web"
-      ? { borderWidth: 0, boxShadow: `0px 0px 0px 0.5px ${chrome.edge}, ${chrome.shadow}` }
-      : { borderWidth: HAIRLINE, borderColor: chrome.edge, boxShadow: chrome.shadow }),
+    // Half a point all round (`ui/edge.ts`).
+    ...floatEdge(chrome.edge, chrome.shadow),
     backgroundColor: chrome.background,
     elevation: 8,
   };
