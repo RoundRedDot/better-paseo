@@ -107,6 +107,12 @@ export interface PathTextProps {
   inline?: boolean;
   /** Overrides the context's `reveal`. */
   onReveal?(absolutePath: string): void;
+  /**
+   * Runs first on a press, on touch as well; returning true consumes it (a
+   * text file opening in the details panel). Otherwise the press reveals or
+   * copies as usual.
+   */
+  onOpen?(absolutePath: string): boolean;
   /** Characters before middle truncation; defaults to 40 compact / 72 desktop. */
   budget?: number;
   /**
@@ -148,6 +154,7 @@ export function PathText({
   verbatim = false,
   inline = false,
   onReveal,
+  onOpen,
   budget,
   copyOnHover = true,
   boldName = false,
@@ -155,7 +162,12 @@ export function PathText({
   fit = false,
   grow = false,
 }: PathTextProps) {
-  const context = useContext(PathContext);
+  const outerContext = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(!verbatim && outerContext.home === undefined);
+  const context = useMemo(
+    () => outerContext.home === undefined && fallbackHome !== undefined ? { ...outerContext, home: fallbackHome } : outerContext,
+    [outerContext, fallbackHome],
+  );
   const capabilities = useInputCapabilities(compact);
   const { copied, copy } = useCopy();
   const [tooltip, setTooltip] = useState<TooltipPlacement | null>(null);
@@ -208,6 +220,7 @@ export function PathText({
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
   const onPress = () => {
+    if (onOpen?.(formatted.absolutePath)) return;
     if (touchFirst || !reveal) copyAbsolute();
     else reveal(formatted.absolutePath);
   };

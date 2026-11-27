@@ -4,6 +4,7 @@ import { INCOMPLETE_IMAGE_PLACEHOLDER } from "remend";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
 import { PathText } from "../../../ui/path-text";
+import { useFilePreview } from "../../../details/file-preview";
 import { CHAR_RATIO_DIGIT, CHAR_RATIO_MONO, CODE_CHIP_PADDING } from "./styles";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
@@ -105,17 +106,7 @@ export function renderInline(
             out.push(<LocalLink key={key} path={token.text} context={context}><ProseSpan style={codeStyle}>{context.renderText(token.text)}</ProseSpan></LocalLink>);
             return;
           }
-          out.push(
-            <PathText
-              key={key}
-              path={token.text}
-              tokens={context.tokens}
-              verbatim
-              inline
-              onReveal={context.onRevealPath}
-              style={codeStyle}
-            />,
-          );
+          out.push(<CodePath key={key} path={token.text} context={context} style={codeStyle} />);
           return;
         }
         out.push(
@@ -187,6 +178,13 @@ export function renderInline(
     }
   });
   return out;
+}
+
+/** A path in inline code: a text file opens in the details panel, as a file link does. */
+function CodePath({ path, context, style }: { path: string; context: RenderContext; style: TextStyle }) {
+  const preview = useFilePreview(context);
+  return <PathText path={path} tokens={context.tokens} verbatim inline
+    onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
 }
 
 function renderLink(

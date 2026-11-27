@@ -13,10 +13,12 @@ import { createUpdateCheck, startAutomaticUpdateCheck } from "./server/update-ch
 import { pluginDataDir } from "./server/plugin-data";
 import { openSystemTerminal } from "./server/open-terminal";
 import { PREFERENCES_SETTINGS, type FileOpenApp } from "./shared/preferences-settings";
-import { homeDirectoryRpc, installedEditorsRpc, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
+import { homeDirectoryRpc, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
+import { textFileRpc } from "./shared/text-file-rpc";
+import { previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
 import { createFaviconLookup } from "./server/favicon";
 import { linkTitleRpc } from "./shared/link-title-rpc";
@@ -32,6 +34,7 @@ import { registerTasksServer } from "./server/tasks/register";
 import { registerTimelineTranslation } from "./server/translation/service";
 import { registerTurnUsageServer } from "./server/turn-usage";
 import { launches } from "./server/open-path";
+import { findBesideCwd } from "./server/beside-path";
 import { EditorUnavailableError, installedEditors } from "./server/editor-target";
 import { LaunchUnconfirmedError, openInEditor, openWithShell } from "./server/open-process";
 
@@ -133,6 +136,8 @@ function expandHome(path: string): string {
 /**
  * `stripSelector`, unless the whole string names a file: a path with a space,
  * `#` or `:` in it (`My Shots/a.png`) is a real name, not a path plus selector.
+ * The result is absolute. A path under `cwd` that is not there is looked for
+ * beside it (`findBesideCwd`), as written first and then without a selector.
  *
  * Network and device paths are refused before the first filesystem call; that
  * ordering is the fix for issue #25, so do not move the guard below `stat`.
@@ -142,15 +147,30 @@ async function resolveSelector(path: string, cwd: string): Promise<ResolvedSelec
   const whole = expandHome(trimmed);
   if (!whole) return { error: "No path" };
   if (isNetworkOrDevicePath(whole)) return { error: "Not a local path" };
-  try {
-    await stat(isAbsolute(whole) ? whole : resolve(cwd, whole));
-    return { path: whole };
-  } catch {
-    // Not a file as written; fall back to cutting the selector.
-  }
+  const wholeTarget = isAbsolute(whole) ? whole : resolve(cwd, whole);
+  if (await exists(wholeTarget)) return { path: wholeTarget };
   const stripped = expandHome(stripSelector(trimmed));
   if (!stripped) return { error: "No path" };
-  return isNetworkOrDevicePath(stripped) ? { error: "Not a local path" } : { path: stripped };
+  if (isNetworkOrDevicePath(stripped)) return { error: "Not a local path" };
+  const strippedTarget = isAbsolute(stripped) ? stripped : resolve(cwd, stripped);
+  if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
+  const beside = await findBesideCwd(wholeTarget, cwd, homedir())
+    ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir()) : null);
+  return { path: beside ?? strippedTarget };
+}
+
+function exists(target: string): Promise<boolean> {
+  return stat(target).then(() => true, () => false);
+}
+
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** `file.reveal` for a path that is not on the daemon host. */
+function missingPath(target: string) {
+  return { revealed: null, error: `${MISSING_PREFIX}${target}`, errorKind: "missing" as const };
 }
 
 /** A failed `file.reveal` reply; the kind and app let the client localize it. */
@@ -477,7 +497,7 @@ export default function contribute(server: PluginServerContext) {
       // `stat` follows links, so the link's own name says nothing about what opening it runs.
       realTarget = await realpath(target);
     } catch (error) {
-      return revealFailure(error);
+      return isMissing(error) ? missingPath(target) : revealFailure(error);
     }
     // Folders and anything that would run keep the platform's reveal, whatever the setting.
     let app: FileOpenApp = "system";
@@ -509,6 +529,18 @@ export default function contribute(server: PluginServerContext) {
   server.handle(faviconRpc, async ({ host }) => lookupFavicon(host));
   const lookupTitle = createLinkTitleLookup();
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
+
+  server.handle(textFileRpc, async (input) => {
+    const resolved = await resolveSelector(input.path, input.cwd);
+    if ("error" in resolved) {
+      return { path: null, text: null, bytes: null, error: resolved.error, errorKind: resolved.error === "No path" ? "no_path" as const : "not_local" as const };
+    }
+    const target = isAbsolute(resolved.path) ? resolved.path : resolve(input.cwd, resolved.path);
+    const result = await previewTextFile(target);
+    return "text" in result
+      ? { path: target, text: result.text, bytes: result.bytes, error: null }
+      : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
+  });
 
   server.handle(imageRpc, async (input) => {
     const empty = { dataUri: null, mime: null, width: null, height: null, bytes: null };

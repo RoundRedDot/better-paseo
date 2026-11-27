@@ -101,6 +101,7 @@ vi.mock("@getpaseo/plugin/client", async () => {
   return {
     HostContext,
     useAgent: () => undefined,
+    useWorkspace: () => undefined,
     usePaseo: () => ReactModule.useContext(HostContext)?.api ?? mocks.api,
     useRpc: (definition?: { name: string }) => {
       const rpc = ReactModule.useContext(HostContext)?.rpc ?? mocks.rpc;

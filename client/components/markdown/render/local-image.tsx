@@ -13,7 +13,8 @@ export function LocalImage({ path, context }: { path: string; context: RenderCon
   const file = useImageFile(path, null);
   const reveal = context.onRevealPath;
   const paths = useContext(PathContext);
-  const home = useHomeDirectory();
+  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
   return (
     <View style={styles.frame}>

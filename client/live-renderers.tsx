@@ -1163,11 +1163,19 @@ export function LiveTodoRenderer(props: PluginTimelineItemProps<LiveTodoPayload>
   </BlockPlacement>;
 }
 
+function AgentPaths({ agentId, children }: { agentId: string; children: React.ReactNode }) {
+  return <PathContext.Provider value={usePathContextValue(agentId)}>{children}</PathContext.Provider>;
+}
+
 export function LiveAssistantRenderer(props: PluginTimelineItemProps<LiveAssistantPayload>) {
   const held = useHeldRow({ compact: props.layout.compact });
   if (held) return held;
+  // The agent's directory, so a relative path in the reply (a link, or inline
+  // code) resolves to the file it names and can open in the details panel.
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="activity">
-    <ChatComposerContext.Provider value={props.composer}><AssistantMemo {...props} /></ChatComposerContext.Provider>
+    <AgentPaths agentId={props.agentId}>
+      <ChatComposerContext.Provider value={props.composer}><AssistantMemo {...props} /></ChatComposerContext.Provider>
+    </AgentPaths>
   </BlockPlacement>;
 }
 

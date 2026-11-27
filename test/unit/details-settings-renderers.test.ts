@@ -17,7 +17,8 @@ vi.mock("../../client/ui/chat-composer", async () => {
   const ReactModule = await import("react");
   return { ChatComposerContext: ReactModule.createContext(null) };
 });
-vi.mock("../../client/preferences", () => ({
+vi.mock("../../client/preferences", async (original) => ({
+  ...await original<object>(),
   useEnhancerPreferences: () => ({
     uiFont: "host", selectionActions: false, compactRowSpacing: true, compactReplySpacing: true,
     toolDetail: "collapsed", markdownVariant: "document", pathDisplay: "relative", previewWrap: true,

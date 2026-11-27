@@ -1,0 +1,151 @@
+import React, { useContext, useMemo, useState } from "react";
+import { Text, View } from "react-native";
+import { useRpc } from "@getpaseo/plugin/client";
+import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { BlockPlacementContext, type BlockEntry } from "./contracts";
+import { registerBlock } from "./block-registry";
+import { detailsApi } from "./details-store";
+import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
+import type { RenderContext } from "../components/markdown/render/context";
+import { MarkdownView } from "../components/markdown/markdown-view";
+import { HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
+import { ToolbarButton, ToolbarCopyButton } from "../ui/toolbar-button";
+import { PreviewLines } from "../ui/preview-lines";
+import { PathContext } from "../ui/path-text";
+import { shortenHome } from "../paths/format-path";
+import { useHomeDirectory } from "../state/home-directory";
+import { space } from "../components/theme-tokens";
+import { TYPE } from "../ui/tokens/typography";
+import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
+import { resolveLanguage } from "../i18n/settings-strings";
+
+export { isMarkdownPath, previewsAsText };
+
+const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
+  no_path: { en: "No path", zh: "没有路径" },
+  not_local: { en: "Not a local path", zh: "不是本地路径" },
+  unsupported: { en: "This file type does not open in the panel", zh: "这种文件不能在面板中打开" },
+  missing: { en: "The file does not exist on the daemon host", zh: "daemon 主机上没有这个文件" },
+  not_file: { en: "Not a file", zh: "不是文件" },
+  too_large: { en: "The file is larger than 1 MB; open it in the editor", zh: "文件超过 1 MB，请用编辑器打开" },
+  binary: { en: "Not a text file", zh: "不是文本文件" },
+  read_failed: { en: "Could not read the file", zh: "无法读取文件" },
+};
+
+const STRINGS = {
+  loading: { en: "Loading…", zh: "正在读取…" },
+};
+
+function say(text: { en: string; zh: string }, language = getEnhancerPreferences().language): string {
+  return resolveLanguage(language) === "zh" ? text.zh : text.en;
+}
+
+/** The panel's message for a failed read. */
+export function fileErrorText(errorKind: TextFileErrorKind | null, error: string, language = getEnhancerPreferences().language): string {
+  if (!errorKind) return error;
+  const message = say(FILE_ERRORS[errorKind], language);
+  return errorKind === "read_failed" ? `${message}: ${error}` : message;
+}
+
+interface PreviewTarget {
+  agentId: string;
+  at: number;
+  path: string;
+  context: RenderContext;
+  reveal: ((path: string) => void) | undefined;
+}
+
+/** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
+function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewTarget & { title: string }): void {
+  const id = `${agentId}:file:${path}`;
+  const copies = () => {
+    const file = getTextFile(path);
+    return [
+      { id: "path", label: "Copy path", icon: "Link", text: path },
+      ...(file?.status === "ready" ? [{ id: "content", label: "Copy file content", icon: "Copy", text: file.text }] : []),
+    ];
+  };
+  const entry: BlockEntry = {
+    id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
+    title, titleMono: true, subtitle: [],
+    // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
+    icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
+    render: () => <FilePreview path={path} context={context} reveal={reveal} />,
+    copies,
+  };
+  registerBlock(entry).release();
+  detailsApi.open(agentId, id, { navigable: false, detent: "full" });
+}
+
+/**
+ * A press on a file link, or a path in inline code, in a reply: text files
+ * open in the details panel.
+ * Null where there is no panel (block details off, or outside a timeline
+ * row); the caller then keeps the path press.
+ */
+export function useFilePreview(context: RenderContext): ((absolutePath: string) => boolean) | null {
+  const placement = useContext(BlockPlacementContext);
+  const paths = useContext(PathContext);
+  const { blockDetails } = useEnhancerPreferences();
+  const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
+  const read = useRpc(textFileRpc);
+  if (!placement || !blockDetails) return null;
+  const reveal = context.onRevealPath ?? paths.reveal;
+  const cwd = paths.cwd ?? "";
+  return (target) => {
+    // `index.ts:12` names the file; the panel shows it whole.
+    const absolutePath = target.replace(/(?::\d+){1,2}$/, "");
+    if (!previewsAsText(absolutePath)) return false;
+    // Unresolved until the agent's directory is known: the daemon would read it from its own.
+    if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(absolutePath)) return false;
+    loadTextFile(absolutePath, (path) => read({ cwd, path }));
+    openFilePreview({ agentId: placement.agentId, at: placement.at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
+    return true;
+  };
+}
+
+function folderOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
+}
+
+function FilePreview({ path, context, reveal }: { path: string; context: RenderContext; reveal: ((path: string) => void) | undefined }) {
+  const { tokens, metrics, variant } = context;
+  const { language } = useEnhancerPreferences();
+  // A relative link inside the file names a file beside it.
+  const outer = useContext(PathContext);
+  const paths = useMemo(() => ({ ...outer, cwd: folderOf(path), reveal: reveal ?? outer.reveal }), [outer, path, reveal]);
+  const file = useTextFile(path);
+  const markdown = isMarkdownPath(path);
+  const [raw, setRaw] = useState(false);
+  const text = file?.text ?? null;
+  const lines = useMemo(() => text?.split("\n") ?? [], [text]);
+  const mono = { color: tokens.foreground, fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight };
+  let body: React.ReactNode;
+  if (text !== null && markdown && !raw) {
+    body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
+  } else if (text !== null) {
+    body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
+  } else {
+    const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language) : say(STRINGS.loading, language);
+    body = <View style={{ paddingVertical: space.md }}>
+      <Text style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi,
+        fontSize: TYPE.label.size, lineHeight: TYPE.label.lineHeight }}>{message}</Text>
+    </View>;
+  }
+  return <>
+    <HoverPreviewHeader tokens={tokens} icon="FileText" left={markdown && text !== null ? (
+      <ToolbarButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+        onPress={() => setRaw((value) => !value)} tokens={tokens} />
+    ) : undefined}>
+      {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+      <>
+        {reveal ? <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(path)} tokens={tokens} /> : null}
+        {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
+      </>
+    </HoverPreviewHeader>
+    <HoverPreviewBody key={raw ? "raw" : "rendered"}><PathContext.Provider value={paths}>{body}</PathContext.Provider></HoverPreviewBody>
+  </>;
+}

@@ -14,6 +14,7 @@ import { BlockSelectionContext } from "./block-selection";
 import { renderInline } from "./inline";
 import { escapeProse, hasCodexInline, nativeBlockSource, nativeProseSource, type NativeProseSource } from "./native-prose-source";
 import { resolveLocalLink } from "./local-path";
+import { useFilePreview } from "../../../details/file-preview";
 import { linkFaviconSize } from "./inline";
 import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, siteFaviconUrl, useFaviconSites } from "../../favicon-cache";
 import { webLinkSites, type FaviconPolicy } from "./native-prose-source";
@@ -138,12 +139,15 @@ function IOSProseWithPaths({ component: Component, nativeProps, source, context 
   const paths = useContext(PathContext);
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
+  const preview = useFilePreview(context);
   return <Component {...nativeProps} onLinkPress={({ nativeEvent }: LinkEvent) => {
     selection?.cancel();
     const link = source.links[linkIndex(nativeEvent.url)];
     if (!link) return;
     if (link.kind === "url") { openLink(link.target); return; }
     const absolutePath = link.kind === "file" ? resolveLocalLink(link.target, paths.cwd) : formatPath(link.target, paths).absolutePath;
+    // A text file, linked or in code, opens in the details panel.
+    if (preview?.(absolutePath)) return;
     const reveal = context.onRevealPath ?? paths.reveal;
     if ((capabilities.touch && !capabilities.hover) || !reveal) {
       void copy(absolutePath, { feedback: "toast", label: "Copy path" });

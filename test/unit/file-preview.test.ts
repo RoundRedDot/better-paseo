@@ -1,0 +1,239 @@
+import React from "react";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import TestRenderer, { act } from "react-test-renderer";
+import "./helpers/quiet-renderer";
+
+vi.mock("react-native", () => import("./helpers/rn-mock"));
+const state = vi.hoisted(() => ({
+  read: vi.fn(async (_input: { cwd: string; path: string }) => ({ path: "", text: "# Plan\n\nBody text" as string | null, bytes: 18, error: null as string | null })),
+  copy: vi.fn(async (_text: string) => {}),
+}));
+vi.mock("@getpaseo/plugin/client/ui", async () => {
+  const rn = await import("./helpers/rn-mock");
+  return { Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
+    copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
+});
+const paseoHost = {};
+const readHome = vi.fn(async () => ({ home: "/home/alice" }));
+vi.mock("@getpaseo/plugin/client", () => ({
+  useAgent: () => undefined, useWorkspace: () => undefined,
+  useRpc: (rpc?: { name?: string }) => rpc?.name === "file.home" ? readHome : state.read,
+  usePaseo: () => paseoHost, useSettings: () => ({ status: "loading" }),
+}));
+import { MarkdownView } from "../../client/components/markdown/markdown-view";
+import { buildThemeTokens } from "../../client/components/theme-tokens";
+import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
+import { BlockPlacementContext } from "../../client/details/contracts";
+import { getBlock } from "../../client/details/block-registry";
+import { detailsApi, readDetails } from "../../client/details/details-store";
+import { previewsAsText } from "../../client/details/file-preview";
+import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
+import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
+import { PathContext } from "../../client/ui/path-text";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const platform = globalThis as { __rnMockOS?: string };
+const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
+  foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
+  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
+
+describe("readTextFile", () => {
+  let dir: string;
+  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), "bp-text-file-")); });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const file = (name: string, content: string | Buffer) => {
+    const path = join(dir, name);
+    writeFileSync(path, content);
+    return path;
+  };
+
+  it("reads UTF-8 text and drops a byte order mark", async () => {
+    expect(await readTextFile(file("plan.md", "# 计划\n"))).toEqual({ text: "# 计划\n", bytes: Buffer.byteLength("# 计划\n") });
+    expect(await readTextFile(file("bom.txt", "﻿hello"))).toMatchObject({ text: "hello" });
+  });
+  it("says why a path cannot be shown", async () => {
+    expect(await readTextFile(join(dir, "missing.md"))).toMatchObject({ errorKind: "missing" });
+    mkdirSync(join(dir, "folder.md"));
+    expect(await readTextFile(join(dir, "folder.md"))).toMatchObject({ errorKind: "not_file" });
+    expect(await readTextFile(file("nul.txt", Buffer.from([0x61, 0x00, 0x62])))).toMatchObject({ errorKind: "binary" });
+    expect(await readTextFile(file("latin1.txt", Buffer.from([0x61, 0xe9, 0x62])))).toMatchObject({ errorKind: "binary" });
+    expect(await readTextFile(file("big.log", "x".repeat(65)), 64)).toMatchObject({ errorKind: "too_large", bytes: 65 });
+    expect(MAX_TEXT_BYTES).toBe(1024 * 1024);
+  });
+  it("refuses types outside the list, judged by the link and by what it resolves to", async () => {
+    const key = file("id_ed25519", "-----BEGIN KEY-----");
+    expect(await previewTextFile(key)).toMatchObject({ errorKind: "unsupported" });
+    symlinkSync(key, join(dir, "notes.md"));
+    expect(await previewTextFile(join(dir, "notes.md"))).toMatchObject({ errorKind: "unsupported" });
+    symlinkSync(file("real.md", "# Real"), join(dir, "alias.md"));
+    expect(await previewTextFile(join(dir, "alias.md"))).toMatchObject({ text: "# Real" });
+    expect(await previewTextFile(join(dir, "gone.md"))).toMatchObject({ errorKind: "missing" });
+  });
+});
+
+describe("previewsAsText", () => {
+  it("opens text and code files, and leaves everything else to the path press", () => {
+    for (const path of ["/tmp/pr-action.md", "~/notes/plan.markdown", "/repo/a.json", "/repo/src/x.tsx", "/repo/run.sh", "/repo/README", "/repo/Dockerfile"]) {
+      expect(previewsAsText(path), path).toBe(true);
+    }
+    for (const path of ["/repo/shot.png", "/repo/doc.pdf", "/repo/app.zip", "/repo/src/", "/repo/src", "//server/share/a.md", "/repo/.env"]) {
+      expect(previewsAsText(path), path).toBe(false);
+    }
+  });
+});
+
+describe("text file store", () => {
+  afterEach(resetTextFiles);
+  it("drops a reply a later read has overtaken, and keeps the old text while reloading", async () => {
+    const replies: Array<(reply: TextFileReply) => void> = [];
+    const read = () => new Promise<TextFileReply>((resolve) => replies.push(resolve));
+    loadTextFile("/a.md", read);
+    loadTextFile("/a.md", read);
+    replies[1]!({ text: "new", bytes: 3, error: null });
+    await Promise.resolve(); await Promise.resolve();
+    replies[0]!({ text: "old", bytes: 3, error: null });
+    await Promise.resolve(); await Promise.resolve();
+    expect(getTextFile("/a.md")).toEqual({ status: "ready", text: "new", bytes: 3 });
+    loadTextFile("/a.md", read);
+    expect(getTextFile("/a.md")).toEqual({ status: "loading", text: "new" });
+    replies[2]!({ text: null, bytes: null, error: "ENOENT", errorKind: "missing" });
+    await Promise.resolve(); await Promise.resolve();
+    expect(getTextFile("/a.md")).toMatchObject({ status: "error", errorKind: "missing" });
+  });
+  it("keeps a file an open panel shows, however many others were opened since", async () => {
+    const read = async (path: string): Promise<TextFileReply> => ({ text: path, bytes: path.length, error: null });
+    let shown: ReturnType<typeof TestRenderer.create>;
+    const Watch = () => { useTextFile("/shown.md"); return null; };
+    act(() => { shown = TestRenderer.create(React.createElement(Watch)); });
+    loadTextFile("/shown.md", read);
+    for (let index = 0; index < 20; index += 1) loadTextFile(`/other-${index}.md`, read);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(getTextFile("/shown.md")).toMatchObject({ status: "ready", text: "/shown.md" });
+    expect(getTextFile("/other-0.md")).toBeNull();
+    expect(getTextFile("/other-19.md")).toMatchObject({ status: "ready" });
+    act(() => shown.unmount());
+  });
+});
+
+describe("file links in a reply", () => {
+  let renderer: ReturnType<typeof TestRenderer.create> | null = null;
+  const reveal = vi.fn();
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = null;
+    detailsApi.close("file-agent");
+    delete platform.__rnMockOS;
+    reveal.mockClear();
+    state.read.mockClear();
+    state.copy.mockClear();
+    resetTextFiles();
+    resetEnhancerPreferences();
+  });
+  const render = (text: string) => {
+    platform.__rnMockOS = "web";
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text, tokens, variant: "document", onRevealPath: reveal })));
+    });
+  };
+  const pressLink = async (path: string) => {
+    const link = renderer!.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.accessibilityLabel === path)[0]!;
+    await act(async () => { link.props.onPress(); });
+  };
+  const texts = (node: TestRenderer.ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : texts(child)).join("");
+
+  it.each(["web", "ios"])("opens a Markdown file in the details panel and renders it (%s)", async (os) => {
+    updateEnhancerPreferences({ blockDetails: true });
+    render("正文文件：[pr-action.md](/tmp/pr-action.md)");
+    platform.__rnMockOS = os;
+    await pressLink("/tmp/pr-action.md");
+    expect(state.read).toHaveBeenCalledWith({ cwd: "", path: "/tmp/pr-action.md" });
+    expect(reveal).not.toHaveBeenCalled();
+    const id = "file-agent:file:/tmp/pr-action.md";
+    expect(readDetails("file-agent").openId).toBe(id);
+    const entry = getBlock("file-agent", id)!;
+    expect(entry).toMatchObject({ title: "/tmp/pr-action.md", navigable: false });
+    expect(entry.copies().map((copy) => copy.label)).toEqual(["Copy path", "Copy file content"]);
+    platform.__rnMockOS = "web";
+    let panel!: ReturnType<typeof TestRenderer.create>;
+    act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
+    expect(texts(panel.root)).toContain("Plan");
+    expect(texts(panel.root)).toContain("Body text");
+    expect(texts(panel.root)).not.toContain("# Plan");
+    // Both buttons sit in the header's first row, not the copy under it.
+    const toolbar = panel.root.findAll((node) => node.props.testID === "hover-preview-toolbar")[0]!;
+    const buttons = toolbar.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    expect(buttons).toEqual(expect.arrayContaining(["Open file", "Copy file content"]));
+    const open =panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;
+    act(() => open.props.onPress());
+    expect(reveal).toHaveBeenCalledWith("/tmp/pr-action.md");
+    act(() => panel.unmount());
+  });
+
+  it("reads a relative link against the agent's directory, and not before it is known", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const tree = (cwd: string | undefined) => React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd, reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: "[plan](docs/plan.md)", tokens, variant: "document", onRevealPath: reveal })));
+    act(() => { renderer = TestRenderer.create(tree(undefined)); });
+    await pressLink("docs/plan.md");
+    expect(state.read).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBeNull();
+    act(() => renderer!.update(tree("/repo")));
+    await pressLink("/repo/docs/plan.md");
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/docs/plan.md" });
+    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/docs/plan.md");
+  });
+
+  it("shortens the daemon home directory in the details panel title while keeping copy path absolute", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: "[plan](/home/alice/notes/plan.md)", tokens, variant: "document", onRevealPath: reveal })));
+    });
+    await pressLink("/home/alice/notes/plan.md");
+    const entry = getBlock("file-agent", "file-agent:file:/home/alice/notes/plan.md")!;
+    expect(entry.title).toBe("~/notes/plan.md");
+    expect(entry.copies().find((item) => item.id === "path")?.text).toBe("/home/alice/notes/plan.md");
+  });
+
+  it("opens a text file named in inline code, as a link does", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/repo", reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: "改了 `claude-code/settings.json:12` 和 `docs/shot.png`", tokens, variant: "document", onRevealPath: reveal })));
+    act(() => { renderer = TestRenderer.create(tree); });
+    await pressLink("/repo/claude-code/settings.json");
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/claude-code/settings.json" });
+    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/claude-code/settings.json");
+    expect(reveal).not.toHaveBeenCalled();
+    expect(state.copy).not.toHaveBeenCalled();
+    // An image keeps the path press.
+    await pressLink("/repo/docs/shot.png");
+    expect(state.read).toHaveBeenCalledTimes(1);
+    expect([...reveal.mock.calls, ...state.copy.mock.calls].map((call) => call[0])).toEqual(["/repo/docs/shot.png"]);
+  });
+
+  it("keeps the path press for files the panel does not show and when block details are off", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    render("[report](/tmp/report.pdf)");
+    await pressLink("/tmp/report.pdf");
+    // The test renderer has no hover, so the path press copies, as on a phone.
+    const pressed = () => [...reveal.mock.calls.map((call) => call[0]), ...state.copy.mock.calls.map((call) => call[0])];
+    expect(pressed()).toEqual(["/tmp/report.pdf"]);
+    expect(state.read).not.toHaveBeenCalled();
+    act(() => renderer?.unmount());
+    updateEnhancerPreferences({ blockDetails: false });
+    render("[plan](/tmp/plan.md)");
+    await pressLink("/tmp/plan.md");
+    expect(pressed()).toEqual(["/tmp/report.pdf", "/tmp/plan.md"]);
+    expect(state.read).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+});

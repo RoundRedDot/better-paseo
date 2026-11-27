@@ -220,6 +220,31 @@ describe("iOS Markdown prose", () => {
     expect(copy).toHaveBeenCalledWith("/project/docs/Better Paseo Icon.html", expect.objectContaining({ label: "Copy path" }));
     await act(async () => renderer.unmount());
   });
+  it("opens a text file link in the details panel on a phone instead of copying it", async () => {
+    const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
+    const { BlockPlacementContext } = await import("../../client/details/contracts");
+    const { detailsApi, readDetails } = await import("../../client/details/details-store");
+    os.__rnMockOS = "ios";
+    updateEnhancerPreferences({ blockDetails: true });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project" } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "ios-file", at: 1, kind: "activity" } },
+        React.createElement(MarkdownProse, { context, tokens: inline("[plan](notes/plan.md) [shot](shot.pdf) `claude-code/settings.json:3`") }))));
+    });
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
+    expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/notes/plan.md");
+    expect(copy).not.toHaveBeenCalled();
+    // A path in inline code opens the same way, without its line number.
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://2" } }));
+    expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/claude-code/settings.json");
+    expect(copy).not.toHaveBeenCalled();
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://1" } }));
+    expect(copy).toHaveBeenCalledWith("/project/shot.pdf", expect.objectContaining({ label: "Copy path" }));
+    await act(async () => renderer.unmount());
+    detailsApi.close("ios-file");
+    resetEnhancerPreferences();
+  });
   it("opens the complete local Markdown destination on desktop", async () => {
     os.__rnMockOS = "web";
     input.hover = true;
