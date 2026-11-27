@@ -289,3 +289,18 @@ describe("attributes read one at a time", () => {
     }
   });
 });
+
+describe("the charset a page declares", () => {
+  it("is a real charset attribute or http-equiv, not the words in some other attribute", () => {
+    const page = (html: string) => new TextEncoder().encode(html);
+    expect(pageCharset(null, page(`<meta name="description" content="Migration from charset=windows-1252 to UTF-8"><meta charset="utf-8">`))).toBe("utf-8");
+    expect(pageCharset(null, page(`<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=GBK">`))).toBe("gbk");
+    expect(pageCharset(null, page(`<!-- <meta charset="big5"> --><meta charset=shift_jis>`))).toBe("shift_jis");
+  });
+
+  it("still reads a <meta> just under the cap, and stays linear on long ones", () => {
+    expect(extractTitle(`<meta property="og:title" content="Real" data-x="${"x".repeat(1900)}">`)).toBe("Real");
+    expect(extractTitle(`<meta property="og:title" content="Fake" data-x="${"x".repeat(3000)}"><title>Real</title>`)).toBe("Real");
+    expect(growth((n) => `<meta ${"a=b ".repeat(n)}>`, 7_000)).toBeLessThan(8);
+  });
+});

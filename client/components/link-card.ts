@@ -591,6 +591,7 @@ function createCard(): Card {
     watchIcon(null);
     window.clearInterval(watching);
     window.clearTimeout(copiedTimer);
+    copyAttempt += 1;
     copied = null;
     head.replaceChildren();
     body.replaceChildren();
@@ -609,7 +610,13 @@ function createCard(): Card {
   return {
     host, card: box,
     show(link, next) {
-      if (next !== url || link !== anchor) endTranslation();
+      if (next !== url || link !== anchor) {
+        endTranslation();
+        // A copy still pending for the link shown before answers nobody now.
+        copyAttempt += 1;
+        copied = null;
+        window.clearTimeout(copiedTimer);
+      }
       anchor = link;
       url = next;
       // While open, the link can go or change under the card with no event

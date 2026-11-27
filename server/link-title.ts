@@ -57,7 +57,9 @@ interface Tag {
  * an unquoted value does not close the tag. Looks at each character once.
  */
 function readTag(head: string, lower: string, at: number, collect: boolean): Tag {
-  const attributes = collect ? new Map<string, string>() : null;
+  let attributes = collect ? new Map<string, string>() : null;
+  // Past the cap the tag is not read, only passed over: collect nothing more.
+  const collectUntil = at + MAX_TAG;
   let i = at;
   const done = (end: number, selfClosing: boolean): Tag => ({ end, selfClosing, attributes });
   for (;;) {
@@ -78,7 +80,7 @@ function readTag(head: string, lower: string, at: number, collect: boolean): Tag
       if (space(n) || n === 47 || n === 62 || n === 61) break;
       i += 1;
     }
-    const name = lower.slice(start, i);
+    const name = attributes ? lower.slice(start, i) : "";
     while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
     let value = "";
     if (lower[i] === "=") {
@@ -88,14 +90,15 @@ function readTag(head: string, lower: string, at: number, collect: boolean): Tag
       if (q === "\"" || q === "'") {
         const close = lower.indexOf(q, i + 1);
         if (close === -1) return done(-1, false);
-        value = head.slice(i + 1, close);
+        if (attributes) value = head.slice(i + 1, close);
         i = close + 1;
       } else {
         const from = i;
         while (i < lower.length && !space(lower.charCodeAt(i)) && lower[i] !== ">") i += 1;
-        value = head.slice(from, i);
+        if (attributes) value = head.slice(from, i);
       }
     }
+    if (attributes && i > collectUntil) attributes = null;
     if (attributes && !attributes.has(name)) attributes.set(name, value);
   }
 }
@@ -160,8 +163,8 @@ export function extractTitle(html: string): string | null {
     const end = tag.end;
     if (end === -1) break;
     let next = end + 1;
-    if (name === "meta" && end - at <= MAX_TAG) {
-      const attributes = tag.attributes!;
+    if (name === "meta" && tag.attributes && end - at <= MAX_TAG) {
+      const attributes = tag.attributes;
       const key = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
       if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
         const content = attributes.get("content");
@@ -187,8 +190,42 @@ export function extractTitle(html: string): string | null {
 export function pageCharset(contentType: string | null, head: Uint8Array): string {
   const fromHeader = /charset=["']?([\w-]+)/i.exec(contentType ?? "")?.[1];
   if (fromHeader) return fromHeader.toLowerCase();
-  const ascii = Buffer.from(head.subarray(0, 2048)).toString("latin1");
-  return /<meta[^>]+charset=["']?([\w-]+)/i.exec(ascii)?.[1]?.toLowerCase() ?? "utf-8";
+  return metaCharset(Buffer.from(head.subarray(0, 2048)).toString("latin1")) ?? "utf-8";
+}
+
+/**
+ * The charset a page's own <meta> declares: its `charset` attribute, or the
+ * `content` of `http-equiv="content-type"`. Tags are read as the title is, so
+ * "charset=" inside some other attribute's text is not a declaration.
+ */
+function metaCharset(text: string): string | null {
+  const lower = text.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+  let at = lower.indexOf("<");
+  while (at !== -1) {
+    if (lower.startsWith("<!--", at)) {
+      const close = lower.indexOf("-->", at + 4);
+      if (close === -1) return null;
+      at = lower.indexOf("<", close + 3);
+      continue;
+    }
+    const name = tagName(lower, at);
+    if (!name) {
+      at = lower.indexOf("<", at + 1);
+      continue;
+    }
+    const tag = readTag(text, lower, at + 1 + name.length, name === "meta");
+    if (tag.end === -1) return null;
+    const attributes = name === "meta" ? tag.attributes : null;
+    if (attributes) {
+      const declared = attributes.get("charset")
+        ?? (attributes.get("http-equiv")?.toLowerCase() === "content-type"
+          ? /charset=["']?([\w-]+)/i.exec(attributes.get("content") ?? "")?.[1] : undefined);
+      const charset = declared?.trim().toLowerCase();
+      if (charset && /^[\w-]+$/.test(charset)) return charset;
+    }
+    at = lower.indexOf("<", tag.end + 1);
+  }
+  return null;
 }
 
 /**

@@ -28,13 +28,14 @@ export type FaviconPolicy = (host: string) => string | null;
  */
 export function webLinkSites(tokens: readonly Token[] | undefined): readonly string[] {
   const sites: string[] = [];
+  const seen = new Set<string>();
   const visit = (runs: readonly Token[] | undefined) => {
     for (const token of runs ?? []) {
       if (token.type === "link") {
         const origin = localPath(token.href) === null ? parseWebLink(token.href)?.origin : undefined;
         // Public sites only: drawing a link never requests this machine or the local network.
         const site = origin && publicHost(new URL(origin).hostname) ? origin : undefined;
-        if (site && !sites.includes(site)) sites.push(site);
+        if (site && !seen.has(site)) { seen.add(site); sites.push(site); }
       }
       visit((token as Tokens.Generic).tokens);
       if (token.type === "list") for (const item of (token as Tokens.List).items) visit(item.tokens);
@@ -61,6 +62,7 @@ function code(text: string): string {
 function proseWriter(favicon?: FaviconPolicy) {
   const links: ProseLink[] = [];
   const hosts: string[] = [];
+  const seenHosts = new Set<string>();
   /**
    * The favicon in front of a web link, as the native view's inline image. It
    * sits OUTSIDE the link: an image inside a link makes UIKit's text drag
@@ -73,7 +75,7 @@ function proseWriter(favicon?: FaviconPolicy) {
   const lead = (href: string): string => {
     const host = parseWebLink(href)?.origin;
     if (!host || !publicHost(new URL(host).hostname)) return "";
-    if (!hosts.includes(host)) hosts.push(host);
+    if (!seenHosts.has(host)) { seenHosts.add(host); hosts.push(host); }
     const source = favicon?.(host);
     return source ? `\u2060![](${source})\u00a0` : "";
   };
