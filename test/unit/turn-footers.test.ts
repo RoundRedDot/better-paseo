@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpaseo/client";
-import { completedTurnFooters, type CompletedTurnFooter } from "../../client/state/turn-duration";
+import { completedTurnFooters, hostFooterUnderReply, type CompletedTurnFooter } from "../../client/state/turn-duration";
 import { createTurnFooterStore } from "../../client/state/turn-footers";
 import type { RecordedTurn } from "../../shared/turn-usage-rpc";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
@@ -64,6 +64,36 @@ describe("completed turn footers", () => {
     const dropped = (row: (typeof rows)[number]) => row.item.type === "tool_call";
     expect(completedTurnFooters(rows, false, null, { dropped })[0]!.endsTurn).toBe(true);
     expect(completedTurnFooters(rows, false, null)[0]!.endsTurn).toBe(false);
+  });
+
+  describe("where the host hangs its turn footer (its own turn rule)", () => {
+    const call = (seq: number, extra: Record<string, unknown> = {}, turnId?: string) => entry({ type: "tool_call", callId: `c${seq}`,
+      name: "read", status: "completed", error: null, detail: { type: "plain_text", label: "Read", text: "file" }, ...extra } as TimelineEntry["item"], seq, seq * 1000, turnId);
+    it.each([
+      { case: "the newest item", rows: [prompt(1), reply(2, "a")], under: true },
+      { case: "a prompt next", rows: [prompt(1), reply(2, "a"), prompt(3)], under: true },
+      { case: "a call of the turn next, without turn ids", rows: [prompt(1), reply(2, "a"), call(3)], under: false },
+      { case: "an agent message next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "agent_message", agentMessage: { event: "message" } })], under: true },
+      { case: "a heartbeat next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "heartbeat" })], under: true },
+      { case: "another turn's id next", rows: [prompt(1, "t1"), reply(2, "a", "t1"), call(3, {}, "t2")], under: true },
+      { case: "the same turn's id next, even after a prompt-shaped row", rows: [prompt(1, "t1"), reply(2, "a", "t1"), prompt(3, "t1")], under: false },
+    ])("$case", ({ rows, under }) => {
+      expect(hostFooterUnderReply(rows, 1)).toBe(under);
+    });
+    it("skips what the host never lays out, and compares the reply with the next item it does", () => {
+      const rows = [prompt(1), reply(2, "a"), call(3), call(4), prompt(5)];
+      expect(hostFooterUnderReply(rows, 1)).toBe(false);
+      expect(hostFooterUnderReply(rows, 1, (row) => row.item.type === "tool_call")).toBe(true);
+    });
+    it("ignores the recorded marks that split the plugin's own turns", () => {
+      // The recorded end splits the plugin's turn after the reply; the host's list keeps the call in that turn.
+      const rows = [prompt(1), reply(2, "a"), call(10)];
+      const footers = completedTurnFooters(rows, false, null, { marks: { starts: [], ends: [3000] } });
+      // The plugin's turn did end at the reply…
+      expect(footers.find((footer) => footer.text === "a")?.completedAt).toBe(2000);
+      // …but the host's footer hangs under the call.
+      expect(footers.find((footer) => footer.text === "a")?.endsTurn).toBe(false);
+    });
   });
 
   it("treats omp's single-dot filler as no reply of its own", () => {

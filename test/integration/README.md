@@ -26,6 +26,7 @@ deletes it afterwards. They never touch `~/.paseo` or port 6767.
 | `steps-pill.test.ts` | The Agent steps pill's agent list (`watchAgentPills`): the daemon takes the request as sent, an existing agent gets its pill from the first page, a new one (also in a background workspace) while its first turn still runs. |
 | `translation-helper.test.ts` | Runs translation through an ordinary helper using a synthetic provider on a private daemon. Covers the conversation model, the configured model, the prompt sent to the provider, and helper cleanup. |
 | `lane-audit.test.ts` | The same oracle comparison on any daemon given by `BP_LANE_AUDIT_HOST`, for a copy of real data (below). Skipped without it. |
+| `footer-audit.test.ts` | On a copy of real data given by `BP_FOOTER_AUDIT_HOST`: for each provider (`BP_FOOTER_AUDIT_PROVIDERS`, `BP_FOOTER_AUDIT_AGENTS` per provider) and timeline level, what the host lays out right after each footered reply, which decides whether Paseo 0.17.5's turn footer is pulled up under it. Skipped without it. Copy `agents.providers` from `~/.paseo/config.json` into the private config, or custom providers (Grok, omp) list nothing. |
 
 `helpers/lane-oracle.ts` works out each agent's lane from the daemon's raw
 records only. Keep it independent of `client/tasks/data`: a test that compares

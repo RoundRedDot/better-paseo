@@ -705,6 +705,7 @@ function LiveAssistantMessageRenderer({
 
   // Above a 0.17.5+ host's turn footer the reply's own footer comes last.
   const hostFooter = useHostDrawsTurnFooter();
+  const compensated = preferences.compactReplySpacing && !streaming && rowBelow;
   const footer = (
     <TurnFooter
       agentId={agentId}
@@ -714,6 +715,7 @@ function LiveAssistantMessageRenderer({
       tokens={tokens}
       compact={layout.compact}
       streaming={streaming}
+      takenBack={compensated ? ROW_GAP_COMPENSATION : 0}
     />
   );
 
@@ -723,7 +725,7 @@ function LiveAssistantMessageRenderer({
       {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)}
       {...probe.viewProps}
       style={
-        preferences.compactReplySpacing && !streaming && rowBelow ? rowGapStyles.compensated : undefined
+        compensated ? rowGapStyles.compensated : undefined
       }
     >
       {probe.node}
@@ -889,6 +891,7 @@ const TurnFooter = memo(function TurnFooter({
   tokens,
   compact,
   streaming,
+  takenBack,
 }: {
   agentId: string;
   text: string;
@@ -897,13 +900,19 @@ const TurnFooter = memo(function TurnFooter({
   tokens: ReturnType<typeof useThemeTokens>;
   compact: boolean;
   streaming: boolean;
+  /**
+   * What the reply already takes back from the host's gap below it for a row
+   * next (`compactReplySpacing`). With the host's footer in between, that row
+   * is not next: the footer pulls up only the rest.
+   */
+  takenBack: number;
 }) {
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={timing.endsTurn} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
 });
 
 /**
@@ -912,11 +921,18 @@ const TurnFooter = memo(function TurnFooter({
  * `agent-stream/turn-footer.tsx`). Measured on the desktop app, the same for
  * the newest turn (the list's footer) and a turn in history (the row's own).
  */
-const HOST_FOOTER_BELOW = { spaceAbove: 20 };
+const HOST_FOOTER_SPACE = 20;
+const HOST_FOOTER_BELOW = new Map<number, { spaceAbove: number }>();
+/** One object per amount, so the footer's styles keep their identity. */
+function hostFooterSpace(takenBack: number): { spaceAbove: number } {
+  let space = HOST_FOOTER_BELOW.get(takenBack);
+  if (!space) HOST_FOOTER_BELOW.set(takenBack, space = { spaceAbove: HOST_FOOTER_SPACE - takenBack });
+  return space;
+}
 /** The host's footer hangs under a later row of the turn: nothing to take back. */
 const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, hostFooterBelow }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, hostFooterBelow, takenBack }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -934,6 +950,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
    * what is drawn: a prompt or row the plugin does not draw leaves no trace.
    */
   hostFooterBelow: boolean;
+  takenBack: number;
 }) {
   const agentName = useAgent(agentId, (agent) => agent.provider);
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
@@ -947,7 +964,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}
     durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact}
-    hostFooter={hostDraws ? hostFooterBelow ? HOST_FOOTER_BELOW : HOST_FOOTER_ELSEWHERE : null} />;
+    hostFooter={hostDraws ? hostFooterBelow ? hostFooterSpace(takenBack) : HOST_FOOTER_ELSEWHERE : null} />;
 }
 
 /**

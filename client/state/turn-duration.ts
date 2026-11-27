@@ -5,6 +5,32 @@ import { getAgentTimelinePageReader } from "./agent-timeline-page-reader";
 
 export type Entry = Awaited<ReturnType<PaseoAgentTimelineHandle["refetch"]>>["entries"][number];
 
+/**
+ * Paseo's own turn rule (`continuesTimelineTurn` and `isTimelineTurnTrigger`
+ * in `@getpaseo/protocol/timeline-turn`), which places the host's turn footer.
+ * Unlike `continuesTurn` it also opens a turn at an agent message or heartbeat
+ * call, and it never splits by the recorded marks.
+ */
+export function hostContinuesTurn(previous: Entry, next: Entry): boolean {
+  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  const item = next.item as { type: string; name?: string; agentMessage?: unknown };
+  const trigger = item.type === "user_message" ||
+    (item.type === "tool_call" && (item.agentMessage !== undefined || item.name === "heartbeat"));
+  return !trigger;
+}
+
+/**
+ * Whether the host hangs its turn footer right under the reply at `index`:
+ * the next item it lays out (`dropped` ones never reach it) opens another turn,
+ * or there is none. The host compares neighbours in its own list, so the items
+ * the plugin drops are skipped, not counted.
+ */
+export function hostFooterUnderReply(entries: readonly Entry[], index: number, dropped?: (entry: Entry) => boolean): boolean {
+  let next = index + 1;
+  while (next < entries.length && dropped?.(entries[next]!)) next++;
+  return next >= entries.length || !hostContinuesTurn(entries[index]!, entries[next]!);
+}
+
 export function continuesTurn(previous: Entry, next: Entry): boolean {
   if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
   return next.item.type !== "user_message";
@@ -72,9 +98,9 @@ export interface CompletedTurnFooter {
   startedAt: number | null;
   durationMs: number | null;
   /**
-   * Nothing the host lays out follows the reply in its turn, so the host's
-   * own turn footer (Paseo 0.17.5+) hangs right under it rather than under a
-   * later row of the turn.
+   * Nothing the host lays out follows the reply in its turn, by the host's own
+   * turn rule (`hostFooterUnderReply`), so the host's turn footer (Paseo
+   * 0.17.5+) hangs right under it rather than under a later row of the turn.
    */
   endsTurn: boolean;
 }
@@ -142,7 +168,7 @@ export function completedTurnFooters(
     const duration = completedAt - startedAt;
     result.push({ ...(turnId ? { turnId } : {}), at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
-      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: entries.slice(replyIndex + 1, end + 1).every((entry) => dropped?.(entry) ?? false) });
+      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: hostFooterUnderReply(entries, replyIndex, dropped) });
   };
   for (let index = 1; index < entries.length; index++) {
     if (startsTurn(entries[index - 1]!, entries[index]!, marks)) {

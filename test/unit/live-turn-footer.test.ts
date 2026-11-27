@@ -56,6 +56,7 @@ import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
 import { StyleSheet } from "./helpers/rn-mock";
+import { registerTimelineEntry } from "../../client/timeline-order";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -188,6 +189,33 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
       expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(below ? -16 : 16);
     } finally { act(() => renderer.unmount()); }
+  });
+
+  it("pulls the host footer up only by what the reply has not taken back for a row below", async () => {
+    runtime.hostFooter = true;
+    // The next turn opens with a call (a background job's run): the host's footer sits between it and the reply.
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+      entry({ type: "tool_call", callId: "c-next", name: "shell", status: "failed", error: "boom",
+        detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 90000, "two"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    const forget = registerTimelineEntry("taken-back", 90000, "tool");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "taken-back", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      // The reply takes 12 back for the row next; the footer takes the other 8, less the 4 between the rows.
+      expect(footer.props.hostFooter).toEqual({ spaceAbove: 8 });
+      const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
+      expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(-4);
+    } finally { act(() => renderer.unmount()); forget(); }
   });
 
   it("shows the footer and senderless agent_message stores reading sequential tails", async () => {
