@@ -4879,7 +4879,7 @@ describe("TaskDetailCards", () => {
 describe("overlays in the board's menu chrome", () => {
   const chromeOf = (theme: typeof LIGHT) => {
     const chrome = menuChrome(theme);
-    return { backgroundColor: chrome.background, borderColor: chrome.border, borderWidth: 1, borderRadius: 12, boxShadow: chrome.shadow };
+    return { backgroundColor: chrome.background, borderColor: chrome.border, borderWidth: 1, borderRadius: 10, boxShadow: chrome.shadow };
   };
 
   it("draws the stop menu with the shared Linear menu", async () => {
@@ -4894,7 +4894,7 @@ describe("overlays in the board's menu chrome", () => {
       expect(flat(panel.props.style)).toMatchObject(chromeOf(theme));
       const rows = menu.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "menuitem");
       expect(rows.map((row) => texts(row))).toEqual([["仅停止此任务"], ["连同子任务一起停止", "2"]]);
-      for (const row of rows) expect(flat(row.props.style)).toMatchObject({ height: 32, borderRadius: 6, marginHorizontal: 10 });
+      for (const row of rows) expect(flat(row.props.style)).toMatchObject({ height: 30, borderRadius: 6, marginHorizontal: 4 });
       // Leading marks: Stop's Power; the parent and child task hierarchy.
       expect(icons(rows[0]!)).toEqual(["Power"]);
       expect(icons(rows[1]!)).toEqual(["Network"]);

@@ -112,7 +112,7 @@ export const PROJECT_MENU_WIDTH = 280;
  * width less the row's insets and padding, the icon, the count, the check
  * and the gaps between them.
  */
-const PROJECT_PATH_COLUMNS = Math.floor((PROJECT_MENU_WIDTH - 2 * MENU.inset - 2 * 8 - 16 - 3 * 8 - 20 - 14) / 6);
+const PROJECT_PATH_COLUMNS = Math.floor((PROJECT_MENU_WIDTH - 2 * MENU.inset - 2 * 8 - 16 - 3 * MENU.gap - 20 - 14) / 6);
 
 /**
  * One row per project, its icon leading and its folder under its name, home

@@ -166,8 +166,8 @@ describe("timeline level pill", () => {
     const divider = children.find((node) => node.props.testID === "chat-switch-divider")!;
     expect(children.indexOf(divider)).toBeGreaterThan(children.indexOf(rows[2]!));
     expect(children.indexOf(toggle)).toBe(children.indexOf(divider) + 1);
-    if (compact) expect(children.indexOf(settings)).toBe(children.indexOf(toggle) + 1);
-    else expect(children.indexOf(settings)).toBeLessThan(children.indexOf(divider));
+    // Chat settings is the last row in both layouts, under the switch.
+    expect(children.indexOf(settings)).toBe(children.indexOf(toggle) + 1);
     act(() => renderer.unmount());
   });
 

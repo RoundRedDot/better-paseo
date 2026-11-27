@@ -2,10 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type TextInput as NativeTextInput, type ViewStyle } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { TaskText as Text, HOST_FONT as F, HOST_LINE, TASK_MONO, useTasksFontScale, taskControlHeight } from "../../tasks/typography";
+import { TaskText as Text, HOST_FONT as F, useTasksFontScale, taskControlHeight } from "../../tasks/typography";
 import { HAIRLINE, devicePixel } from "../../tasks/board/board-style";
 import { taskTokens } from "../../tasks/cards/tokens";
-import { hoverFill } from "../../tasks/hover-fill";
 import { useReducedMotion } from "../use-reduced-motion";
 import { DROPDOWN_REVEAL } from "../tokens/motion";
 import {
@@ -235,7 +234,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
       onLayout={measure}
       testID={props.testID}
       style={{ position: "absolute", top: props.top, ...(props.align === "right" ? { right: 0 } : { left: 0 }), width, zIndex: 30,
-        ...(fitContent ? { width: "max-content", maxWidth: Math.min(width, window.width - MENU_EDGE * 2) } as unknown as ViewStyle : null) }}
+        ...(fitContent ? { width: "max-content", minWidth: Math.min(Math.round(MENU.minWidth * Math.max(1, scale)), width), maxWidth: Math.min(width, window.width - MENU_EDGE * 2) } as unknown as ViewStyle : null) }}
     >
       <MenuPanel
         sections={sections}
@@ -536,6 +535,9 @@ function DragScroll(props: {
   );
 }
 
+/** A two-line row's mark, down from the row's top: centred on the label's 18 pt line. */
+const DETAIL_MARK_TOP = (MENU.detailRowHeight - (MENU.lineHeight + 2 + 16)) / 2 + (MENU.lineHeight - MENU.icon) / 2;
+
 /** A group's divider: a 1 pt box, as layoutMenu counts it, holding a one-device-pixel line at its top. */
 export function MenuSeparator({ color }: { color: string }) {
   return (
@@ -566,9 +568,13 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
   const colors = props.theme.colors;
   const danger = item.danger && !item.disabled ? taskTokens(props.theme).danger : null;
   const [pressed, setPressed] = useState(false);
-  const fill = hoverFill(chrome.background, colors.foreground, props.active && !item.disabled, pressed && !item.disabled);
+  const lit = !item.disabled && (props.active || pressed);
+  const fill = !lit ? chrome.background : danger ? chrome.dangerHover : pressed ? chrome.pressed : chrome.hover;
+  // A lit row's icon steps up from muted to the label's colour.
+  const iconColor = danger ?? (lit ? colors.foreground : colors.foregroundMuted);
   const leading: ReactNode =
-    typeof item.leading === "function" ? item.leading(fill) : item.leading ?? (item.icon ? <Icon name={item.icon} size={MENU.icon} color={danger ?? colors.foregroundMuted} /> : null);
+    typeof item.leading === "function" ? item.leading(fill) : item.leading ?? (item.icon ? <Icon name={item.icon} size={MENU.icon} color={iconColor} /> : null);
+  const labelColor = danger ?? colors.foreground;
   return (
     <Pressable
       accessibilityRole={item.accessibilityRole ?? "menuitem"}
@@ -589,13 +595,15 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
         flexDirection: "row",
         alignItems: "center",
         gap: MENU.gap,
-        backgroundColor: props.active || pressed ? fill : "transparent",
+        backgroundColor: lit ? fill : "transparent",
+        opacity: item.disabled ? 0.4 : 1,
       }}
     >
-      {leading}
+      {/* Beside a two-line row the mark sits on the label's line, as Linear's. */}
+      {item.detail && leading ? <View style={{ alignSelf: "flex-start", marginTop: Math.round(DETAIL_MARK_TOP * Math.max(1, scale)) }}>{leading}</View> : leading}
       {item.detail ? (
         <View style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={1} style={{ fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>
+          <Text numberOfLines={1} style={{ fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
             {item.label}
           </Text>
           <Text numberOfLines={1} style={{ fontSize: F.sm, color: colors.foregroundMuted }}>
@@ -604,20 +612,20 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
         </View>
       ) : item.trailing ? (
         <View style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>{item.label}</Text>
+          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>{item.label}</Text>
           {item.trailing}
         </View>
       ) : (
-        <Text numberOfLines={1} style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>
+        <Text numberOfLines={1} style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
           {item.label}
         </Text>
       )}
       {item.detail ? item.trailing : null}
       {item.hint ? <Text style={{ fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>{item.hint}</Text> : null}
-      {Platform.OS === "web" && item.shortcut ? <Text style={{ fontFamily: TASK_MONO, fontSize: F.sm, letterSpacing: 2, color: colors.foregroundMuted }}>{item.shortcut === "Enter" ? "↵" : item.shortcut.toUpperCase()}</Text> : null}
+      {Platform.OS === "web" && item.shortcut ? <Text style={{ minWidth: 14, textAlign: "right", fontSize: F.sm, color: chrome.subtle }}>{item.shortcut === "Enter" ? "↵" : item.shortcut.toUpperCase()}</Text> : null}
       {item.accessory}
-      {item.checked ? <Icon name="Check" size={14} color={colors.accent} /> : item.checked === false ? <View style={{ width: 14 }} /> : null}
-      {item.submenu ? <Icon name="ChevronRight" size={12} color={colors.foregroundMuted} /> : null}
+      {item.checked ? <Icon name="Check" size={MENU.icon} color={colors.foreground} /> : item.checked === false ? <View style={{ width: MENU.icon }} /> : null}
+      {item.submenu ? <Icon name="ChevronRight" size={14} color={chrome.subtle} /> : null}
     </Pressable>
   );
 }
