@@ -62,17 +62,25 @@ function tagEnd(text: string, at: number): number | null {
   return limit === text.length ? -1 : null;
 }
 
-/** Whether `<name` at `at` opens that tag (not `<metadata` or `<titles`). */
-function opensTag(lower: string, at: number, name: string): boolean {
-  const next = lower.charAt(at + name.length + 1);
-  return next === ">" || next === "/" || /\s/.test(next);
+/** The name of the tag opening at `at` ("meta", "title", "script"...), lower case; "" when `<` opens none. */
+function tagName(lower: string, at: number): string {
+  let end = at + 1;
+  while (end < lower.length && end - at <= 16) {
+    const c = lower.charCodeAt(end);
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) break;
+    end += 1;
+  }
+  return lower.slice(at + 1, end);
 }
 
 /**
  * The page's own title: `og:title`, then `twitter:title`, then `<title>`; null
- * when blank. One linear pass with `indexOf` over the lower-cased page: a page
- * of unclosed tags costs the same as a page of closed ones (a regex that
- * restarts at every `<meta` would scan the rest of the page each time).
+ * when blank. One forward pass, as a browser reads the markup: a comment is
+ * recognised only between tags, a tag is read up to its ">" outside quotes (at
+ * most MAX_TAG; a tag longer than that is skipped), and the contents of
+ * <script>, <style> and <title> are not markup. Every character is looked at
+ * about once, so a page of unclosed tags, quotes or comments costs the same as
+ * an ordinary one.
  */
 export function extractTitle(html: string): string | null {
   const head = html.slice(0, MAX_BYTES);
@@ -80,50 +88,44 @@ export function extractTitle(html: string): string | null {
   // dotted I), and offsets found here cut the original.
   const lower = head.replace(/[A-Z]+/g, (run) => run.toLowerCase());
   const found: Record<string, string> = {};
-  // A forward cursor: each tag is read up to its closing ">" outside quotes
-  // (a title may say "v2 > v1"), at most MAX_TAG long, and the search goes on
-  // after it, so every character is looked at once.
-  let comment = lower.indexOf("<!--");
-  for (let at = lower.indexOf("<meta"); at !== -1; ) {
-    // A <meta inside an HTML comment is not a tag: jump past the comment.
-    if (comment !== -1 && comment < at) {
-      const close = lower.indexOf("-->", comment + 4);
+  let titleText: string | null = null;
+  let at = lower.indexOf("<");
+  while (at !== -1 && !("og:title" in found)) {
+    if (lower.startsWith("<!--", at)) {
+      const close = lower.indexOf("-->", at + 4);
       if (close === -1) break;
-      if (close > at) {
-        at = lower.indexOf("<meta", close + 3);
-        comment = lower.indexOf("<!--", close + 3);
-        continue;
-      }
-      comment = lower.indexOf("<!--", close + 3);
+      at = lower.indexOf("<", close + 3);
       continue;
     }
-    if (!opensTag(lower, at, "meta")) {
-      at = lower.indexOf("<meta", at + 5);
+    const name = tagName(lower, at);
+    if (!name) {
+      at = lower.indexOf("<", at + 1);
       continue;
     }
     const end = tagEnd(lower, at);
     if (end === -1) break;
     if (end === null) {
-      at = lower.indexOf("<meta", at + MAX_TAG);
+      at = lower.indexOf("<", at + MAX_TAG);
       continue;
     }
-    const tag = head.slice(at, end + 1);
-    const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
-    if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
-      const content = attribute(tag, "content");
-      if (content) found[key] = content;
+    let next = end + 1;
+    if (name === "meta") {
+      const tag = head.slice(at, end + 1);
+      const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
+      if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
+        const content = attribute(tag, "content");
+        if (content) found[key] = content;
+      }
+    } else if (name === "title" || name === "script" || name === "style") {
+      // Text, not markup, up to the closing tag.
+      const close = lower.indexOf(`</${name}`, end + 1);
+      if (close === -1) break;
+      if (name === "title" && titleText === null) titleText = head.slice(end + 1, close);
+      next = close + name.length + 2;
     }
-    if ("og:title" in found) break;
-    at = lower.indexOf("<meta", end + 1);
+    at = lower.indexOf("<", next);
   }
-  let raw: string | null = found["og:title"] ?? found["twitter:title"] ?? null;
-  if (raw === null) {
-    let at = lower.indexOf("<title");
-    while (at !== -1 && !opensTag(lower, at, "title")) at = lower.indexOf("<title", at + 6);
-    const open = at === -1 ? -1 : lower.indexOf(">", at);
-    const close = open === -1 ? -1 : lower.indexOf("</title", open);
-    raw = close === -1 ? null : head.slice(open + 1, close);
-  }
+  const raw = found["og:title"] ?? found["twitter:title"] ?? titleText;
   if (raw === null) return null;
   const title = decodeEntities(raw).replace(/\s+/g, " ").trim();
   if (!title) return null;

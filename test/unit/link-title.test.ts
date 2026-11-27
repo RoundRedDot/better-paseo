@@ -5,6 +5,30 @@ type Page = { status?: number; headers?: Record<string, string>; body?: string }
 const html = (body: string, headers: Record<string, string> = {}, status = 200): Page =>
   ({ status, headers: { "content-type": "text/html; charset=utf-8", ...headers }, body });
 
+/**
+ * How parsing time grows from a page of n units to one of 4n: about 4 times
+ * for a linear scan, about 16 for a quadratic one. A ratio, the best of three
+ * runs each, so a loaded machine slows both sizes alike. The larger page under
+ * 20 ms counts as linear whatever the ratio: such small times are mostly noise
+ * when the suite runs in parallel, and a quadratic case here takes far longer
+ * (about 80 ms for the one at 40k tags).
+ */
+function growth(make: (n: number) => string, n: number): number {
+  const best = (page: string) => {
+    let fastest = Infinity;
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now();
+      extractTitle(page);
+      fastest = Math.min(fastest, performance.now() - started);
+    }
+    return fastest;
+  };
+  extractTitle(make(1));
+  const small = best(make(n));
+  const large = best(make(4 * n));
+  return large < 20 ? 1 : large / Math.max(small, 0.05);
+}
+
 const bodiesRead: string[] = [];
 function lookupWith(pages: Record<string, () => Page>) {
   bodiesRead.length = 0;
@@ -140,10 +164,8 @@ describe("answers that are not about the page", () => {
 
 describe("pages built to be slow to parse", () => {
   it("reads a page of unclosed tags in linear time", () => {
-    const evil = "<meta property".repeat(18_000) + "<title".repeat(10_000);
-    const started = performance.now();
-    expect(extractTitle(evil)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(extractTitle("<meta property".repeat(18_000) + "<title".repeat(10_000))).toBeNull();
+    expect(growth((n) => "<meta property".repeat(n) + "<title".repeat(n), 4_000)).toBeLessThan(8);
   });
 
   it("still reads ordinary tags, attribute order and quotes aside", () => {
@@ -155,12 +177,8 @@ describe("pages built to be slow to parse", () => {
 
 describe("more pages built to be slow, and offsets kept", () => {
   it("scans once for many unclosed tags that share one far closing bracket", () => {
-    // Measured: about 90 ms with a scan per tag, 2 ms with one scan.
-    const evil = "<meta ".repeat(42_000) + ">";
-    extractTitle("<meta >");
-    const started = performance.now();
-    expect(extractTitle(evil)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(45);
+    // Measured on 42k tags: about 90 ms with a scan per tag, 2 ms with one scan.
+    expect(growth((n) => "<meta ".repeat(n) + ">", 10_000)).toBeLessThan(8);
   });
 
   it("keeps the title whole after text whose lower case is longer", () => {
@@ -175,11 +193,8 @@ describe("quotes in tags", () => {
   });
 
   it("stays linear on many tags with an unclosed quote", () => {
-    const evil = `<meta content="`.repeat(16_000);
-    extractTitle("<meta >");
-    const started = performance.now();
-    expect(extractTitle(evil)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(45);
+    expect(extractTitle(`<meta content="`.repeat(16_000))).toBeNull();
+    expect(growth((n) => `<meta content="`.repeat(n), 4_000)).toBeLessThan(8);
   });
 });
 
@@ -196,5 +211,27 @@ describe("comments and cache ages", () => {
     expect(await lookup("https://quiet.example.org/")).toEqual({ title: null, retry: false, maxAgeMs: 10 * 60 * 1000 });
     now = 9 * 60 * 1000;
     expect(await lookup("https://quiet.example.org/")).toEqual({ title: null, retry: false, maxAgeMs: 60 * 1000 });
+  });
+});
+
+describe("one pass, as a browser reads it", () => {
+  it("does not take a comment marker inside an attribute for a comment", () => {
+    expect(extractTitle(`<meta name="description" content="see <!-- here"><meta property="og:title" content="Real">`)).toBe("Real");
+  });
+
+  it("does not read <meta or <title written inside a script or style", () => {
+    expect(extractTitle(`<script>var s = '<meta property="og:title" content="Fake">'; var t = "<title>Fake</title>";</script><title>Real</title>`)).toBe("Real");
+    expect(extractTitle(`<style>/* <meta property="og:title" content="Fake"> */</style><meta property="og:title" content="Real">`)).toBe("Real");
+  });
+
+  it("stays linear on unclosed comments, scripts and long tags", () => {
+    const pages: Array<(n: number) => string> = [
+      (n) => "<!--".repeat(n), (n) => "<script>".repeat(n), (n) => `<a href="${"x".repeat(4 * n)}`, (n) => "<".repeat(4 * n),
+      (n) => "<p>a</p>".repeat(n),
+    ];
+    for (const make of pages) {
+      expect(extractTitle(make(15_000))).toBeNull();
+      expect(growth(make, 7_000)).toBeLessThan(8);
+    }
   });
 });

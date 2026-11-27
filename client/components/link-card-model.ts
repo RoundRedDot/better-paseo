@@ -51,8 +51,7 @@ export type CardTitle = { loading: true } | { loading: false; title: string | nu
  */
 const FOUND_TTL_MS = 60 * 60 * 1000;
 const MISSING_TTL_MS = 10 * 60 * 1000;
-/** When each read title stops being good. */
-const expiresAt = new WeakMap<CardTitle, number>();
+
 
 /** Addresses remembered per pane; the oldest go first past this. */
 const MAX_TITLES = 256;
@@ -67,10 +66,13 @@ const MAX_TITLES = 256;
 interface TitleStore {
   titles: Map<string, Map<string, CardTitle>>;
   listeners: Set<(pane: string, key: string) => void>;
+  /** When each read title stops being good, shared with the titles so every copy reads the same age. */
+  expiresAt: WeakMap<CardTitle, number>;
 }
-const store: TitleStore = ((globalThis as unknown as { __betterPaseoLinkTitles?: TitleStore }).__betterPaseoLinkTitles ??=
-  { titles: new Map(), listeners: new Set() });
-const { titles, listeners } = store;
+// The key names the shape: a change of shape takes a new key.
+const store: TitleStore = ((globalThis as unknown as { __betterPaseoLinkTitles2?: TitleStore }).__betterPaseoLinkTitles2 ??=
+  { titles: new Map(), listeners: new Set(), expiresAt: new WeakMap() });
+const { titles, listeners, expiresAt } = store;
 
 /** The address a title is kept under: the page without its fragment. */
 export function titleKey(url: string): string {
@@ -100,11 +102,14 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
   const loading: CardTitle = { loading: true };
   known.set(key, loading);
   if (known.size > MAX_TITLES) known.delete(known.keys().next().value!);
+  // An age the daemon reports runs from when it answered; counting from the
+  // request keeps the trip there and back inside it, never added on top.
+  const askedAt = Date.now();
   const settle = (title: string | null, retry: boolean, maxAgeMs?: number) => {
     const current = titles.get(pane);
     if (current?.get(key) !== loading) return;
     const read: CardTitle = { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null };
-    expiresAt.set(read, Date.now() + (maxAgeMs ?? (read.title ? FOUND_TTL_MS : MISSING_TTL_MS)));
+    expiresAt.set(read, maxAgeMs !== undefined ? askedAt + maxAgeMs : Date.now() + (read.title ? FOUND_TTL_MS : MISSING_TTL_MS));
     current.set(key, read);
     for (const listener of listeners) listener(pane, key);
     if (retry && current.get(key) === read) current.delete(key);

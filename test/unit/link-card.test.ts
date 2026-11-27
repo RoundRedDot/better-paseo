@@ -123,3 +123,19 @@ describe("titles keep no longer than the daemon says", () => {
     now.mockRestore();
   });
 });
+
+describe("a daemon's age counts from the request", () => {
+  it("does not stretch an answer by the time the reply took", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(3_000_000);
+    const pane = "pane-trip";
+    let answer!: (value: { title: string | null; retry: boolean; maxAgeMs?: number }) => void;
+    const ask = vi.fn(() => new Promise<{ title: string | null; retry: boolean; maxAgeMs?: number }>((resolve) => { answer = resolve; }));
+    cardTitle(pane, "https://trip.example.org/", ask);
+    // The reply arrives 3 s after the request, saying 1 s was left.
+    now.mockReturnValue(3_003_000);
+    answer({ title: "Old", retry: false, maxAgeMs: 1000 });
+    await Promise.resolve(); await Promise.resolve();
+    expect(cardTitle(pane, "https://trip.example.org/", ask)).toEqual({ loading: true });
+    now.mockRestore();
+  });
+});
