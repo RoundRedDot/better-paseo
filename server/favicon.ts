@@ -4,6 +4,7 @@
  * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
  * at most four at a time; no redirect is followed.
  */
+import { publicHost } from "../shared/public-host";
 import { createLimiter, createSafeGet, OVERLOADED, thirdPartyVerdict, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
@@ -14,13 +15,7 @@ const MISSING_TTL_MS = 60 * 60 * 1000;
 const MAX_ENTRIES = 512;
 
 /** A public DNS name: no IP address, no single label, no local-only suffix. */
-const PUBLIC_HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
-const PRIVATE_SUFFIX = /\.(?:local|localhost|internal|intranet|lan|home|corp|test|invalid|example)$/;
-
-/** Whether a host may be sent to Google at all: an intranet name never is. */
-export function publicHost(host: string): boolean {
-  return PUBLIC_HOST.test(host) && !PRIVATE_SUFFIX.test(host);
-}
+export { publicHost } from "../shared/public-host";
 
 export function googleFaviconUrl(host: string): string {
   return `${SERVICE}?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${host}`)}&size=32`;

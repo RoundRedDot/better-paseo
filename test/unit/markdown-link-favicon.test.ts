@@ -267,3 +267,17 @@ describe("favicon updates reach only what shows that site", () => {
     }
   });
 });
+
+describe("links to this machine or the local network", () => {
+  it("draws no favicon request for them, on web or in iOS native prose", async () => {
+    os.__rnMockOS = "web";
+    const renderer = await render("[dev](http://localhost:3000/) [router](http://192.168.1.1/) [nas](http://nas.local/) [box](http://build-host:8080/) [ok](https://example.org/)"); // privacy:allow -- synthetic local addresses
+    const images = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "inline-favicon-image");
+    expect(images.map((image) => image.props.source.uri)).toEqual(["https://example.org/favicon.ico"]);
+    await act(async () => renderer.unmount());
+    const { nativeProseSource, webLinkSites } = await import("../../client/components/markdown/render/native-prose-source");
+    const tokens = Lexer.lexInline("[dev](http://localhost:3000/) [ok](https://example.org/)", { gfm: true });
+    expect(webLinkSites(tokens)).toEqual(["https://example.org"]);
+    expect(nativeProseSource(tokens, (site) => `${site}/favicon.ico`).markdown).not.toContain("localhost:3000/favicon");
+  });
+});

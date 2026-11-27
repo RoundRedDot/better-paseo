@@ -11,7 +11,8 @@ import {
   type SelectionTranslation, type SelectionTranslationScopeValue,
 } from "../translation/selection";
 import { openLink } from "./open-link";
-import { knownFavicon } from "./favicon-cache";
+import { knownFavicon, subscribeFaviconSite } from "./favicon-cache";
+import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
 import {
   cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
@@ -167,8 +168,8 @@ interface Registry {
 }
 /** Versioned with the shape of its entries: a build with another shape keeps its own. */
 function registry(): Registry {
-  const scope = globalThis as unknown as { __betterPaseoLinkPanes3?: Registry };
-  return scope.__betterPaseoLinkPanes3 ??= { panes: new Map() };
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes4?: Registry };
+  return scope.__betterPaseoLinkPanes4 ??= { panes: new Map() };
 }
 
 /**
@@ -183,11 +184,15 @@ function paneIds(): PaneIds {
   return scope.__betterPaseoLinkPaneIds ??= { ids: new WeakMap(), next: 0 };
 }
 
-/** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
+/**
+ * A stable id for a pane (its `usePaseo()`), the same in every copy of this
+ * module. The `lp-` prefix is new with this id space: no earlier build handed
+ * out ids like it, so its links can never name a pane of this one.
+ */
 export function paneIdFor(pane: object): string {
   const space = paneIds();
   let id = space.ids.get(pane);
-  if (!id) space.ids.set(pane, id = `pane-${++space.next}`);
+  if (!id) space.ids.set(pane, id = `lp-${++space.next}`);
   return id;
 }
 
@@ -266,6 +271,20 @@ function createCard(): Card {
   body.className = "body";
   box.append(head, body);
 
+  // The card sits at the end of the page: Tab past its last control (or
+  // Shift+Tab before its first) closes it and hands focus back to its link,
+  // so the next Tab carries on through the reply instead of the page's end.
+  box.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const controls = [...shadow.querySelectorAll<HTMLElement>(".btn, .go")];
+    const at = controls.indexOf(shadow.activeElement as HTMLElement);
+    if (at === -1) return;
+    if ((event.shiftKey && at === 0) || (!event.shiftKey && at === controls.length - 1)) {
+      event.preventDefault();
+      hide();
+    }
+  });
+
   let anchor: HTMLElement | null = null;
   let url = "";
   /** Read again from the link on every draw, so a settings change reaches an open card. */
@@ -275,6 +294,13 @@ function createCard(): Card {
   let placing = 0;
   let themed = "";
   let watching = 0;
+  /** The site whose favicon the open card follows: a Google icon arriving redraws it. */
+  let iconWatch: { site: string; stop(): void } | null = null;
+  const watchIcon = (site: string | null) => {
+    if (iconWatch?.site === site) return;
+    iconWatch?.stop();
+    iconWatch = site ? { site, stop: subscribeFaviconSite(site, () => { if (anchor) render(true); }) } : null;
+  };
   /** The title's translation, for the link the card is showing. */
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
@@ -286,6 +312,20 @@ function createCard(): Card {
     translation.job.dispose();
     translation = null;
     showingOriginal = false;
+  };
+
+  /**
+   * Whether the link still says what the card shows. A stream can rewrite it
+   * between two checks of the watch; acting then would open or copy the old
+   * address, so the card redraws (or closes) instead and the press does nothing.
+   */
+  const stillShowing = (target: string) => {
+    if (!anchor || !anchor.isConnected || !anchor.getAttribute(LINK_HREF_ATTRIBUTE)) { hide(); return false; }
+    if (anchor.getAttribute(LINK_HREF_ATTRIBUTE) === target && url === target) return true;
+    endTranslation();
+    url = anchor.getAttribute(LINK_HREF_ATTRIBUTE)!;
+    render(true);
+    return false;
   };
 
   const button = (english: string, paths: readonly string[], onPress: () => void) => {
@@ -309,12 +349,14 @@ function createCard(): Card {
     element.addEventListener("click", () => {
       const selected = (box.getRootNode() as ShadowRoot & { getSelection?(): Selection | null }).getSelection?.() ?? window.getSelection();
       if (selected && !selected.isCollapsed && selected.toString().trim()) return;
+      if (!stillShowing(target)) return;
       hide();
       openLink(target);
     });
     element.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
+      if (!stillShowing(target)) return;
       hide();
       openLink(target);
     });
@@ -408,6 +450,7 @@ function createCard(): Card {
     }
     // Copy, as the translation panel's Copy translation: a check and "Copied" for a moment.
     const copy = button("Copy link", ICON.copy, () => {
+      if (!stillShowing(target)) return;
       void copyText(target);
       copy.replaceChildren(svg([...ICON.check], "", 2));
       copy.dataset.tip = copiedToast("Copy link", getEnhancerPreferences().language ?? "system");
@@ -421,10 +464,18 @@ function createCard(): Card {
     });
     copy.dataset.slot = "copy";
     actions.appendChild(copy);
-    const open = button("Open in browser", ICON.open, () => { hide(); openLink(target); });
+    const open = button("Open in browser", ICON.open, () => {
+      if (!stillShowing(target)) return;
+      hide();
+      openLink(target);
+    });
     open.dataset.slot = "open";
     actions.appendChild(open);
-    head.append(siteIcon(parseWebLink(url)?.origin ?? text.host, config.googleAllowed), site, actions);
+    const origin = parseWebLink(url)?.origin;
+    // A favicon is asked of a public site only, never of this machine or the local network.
+    const iconSite = origin && publicHost(new URL(origin).hostname) ? origin : null;
+    watchIcon(iconSite);
+    head.append(iconSite ? siteIcon(iconSite, config.googleAllowed) : svg(GLOBE, "globe"), site, actions);
 
     body.replaceChildren();
     if (state?.loading) {
@@ -510,6 +561,7 @@ function createCard(): Card {
     anchor = null;
     // Let go of the pane's settings, translator and host API until the next showing.
     current = null;
+    watchIcon(null);
     window.clearInterval(watching);
     window.clearTimeout(copiedTimer);
     head.replaceChildren();

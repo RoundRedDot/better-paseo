@@ -137,3 +137,18 @@ describe("answers that are not about the page", () => {
     expect(await lookup("https://redirects.example.org/slow")).toEqual({ title: null, retry: true });
   });
 });
+
+describe("pages built to be slow to parse", () => {
+  it("reads a page of unclosed tags in linear time", () => {
+    const evil = "<meta property".repeat(18_000) + "<title".repeat(10_000);
+    const started = performance.now();
+    expect(extractTitle(evil)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("still reads ordinary tags, attribute order and quotes aside", () => {
+    expect(extractTitle(`<meta content='Single' name="twitter:title"><metadata x><title>T</title>`)).toBe("Single");
+    expect(extractTitle(`<meta name="description" content="x"><title lang="en">Plain &amp; simple</title>`)).toBe("Plain & simple");
+    expect(extractTitle(`<titles>no</titles><title>Yes</title>`)).toBe("Yes");
+  });
+});

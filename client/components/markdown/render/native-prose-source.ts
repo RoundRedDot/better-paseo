@@ -4,6 +4,7 @@ import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
 import { parseWebLink } from "../../../tools/web-link";
+import { publicHost } from "../../../../shared/public-host";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string };
 export interface NativeProseSource {
@@ -30,7 +31,9 @@ export function webLinkSites(tokens: readonly Token[] | undefined): readonly str
   const visit = (runs: readonly Token[] | undefined) => {
     for (const token of runs ?? []) {
       if (token.type === "link") {
-        const site = localPath(token.href) === null ? parseWebLink(token.href)?.origin : undefined;
+        const origin = localPath(token.href) === null ? parseWebLink(token.href)?.origin : undefined;
+        // Public sites only: drawing a link never requests this machine or the local network.
+        const site = origin && publicHost(new URL(origin).hostname) ? origin : undefined;
         if (site && !sites.includes(site)) sites.push(site);
       }
       visit((token as Tokens.Generic).tokens);
@@ -69,7 +72,7 @@ function proseWriter(favicon?: FaviconPolicy) {
    */
   const lead = (href: string): string => {
     const host = parseWebLink(href)?.origin;
-    if (!host) return "";
+    if (!host || !publicHost(new URL(host).hostname)) return "";
     if (!hosts.includes(host)) hosts.push(host);
     const source = favicon?.(host);
     return source ? `\u2060![](${source})\u00a0` : "";

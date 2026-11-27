@@ -1,4 +1,4 @@
-import { publicHost } from "./favicon";
+import { publicHost } from "../shared/public-host";
 import { createLimiter, createSafeGet, OVERLOADED, transientError, type SafeGet } from "./safe-fetch";
 
 /**
@@ -34,23 +34,51 @@ function decodeEntities(text: string): string {
   });
 }
 
-function metaContent(html: string, key: string): string | null {
-  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
-  for (const tag of tags) {
-    const name = /\b(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
-    if (name?.toLowerCase() !== key) continue;
-    const content = /\bcontent\s*=\s*"([^"]*)"|\bcontent\s*=\s*'([^']*)'/i.exec(tag);
-    const value = content?.[1] ?? content?.[2];
-    if (value) return value;
-  }
-  return null;
+/** A tag longer than this is not one a title lives in; it is skipped unread. */
+const MAX_TAG = 2048;
+
+function attribute(tag: string, name: string): string | null {
+  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
+  return match ? match[1] ?? match[2] ?? null : null;
 }
 
-/** The page's own title: `og:title`, then `twitter:title`, then `<title>`; null when blank. */
+/** Whether `<name` at `at` opens that tag (not `<metadata` or `<titles`). */
+function opensTag(lower: string, at: number, name: string): boolean {
+  const next = lower.charAt(at + name.length + 1);
+  return next === ">" || next === "/" || /\s/.test(next);
+}
+
+/**
+ * The page's own title: `og:title`, then `twitter:title`, then `<title>`; null
+ * when blank. One linear pass with `indexOf` over the lower-cased page: a page
+ * of unclosed tags costs the same as a page of closed ones (a regex that
+ * restarts at every `<meta` would scan the rest of the page each time).
+ */
 export function extractTitle(html: string): string | null {
   const head = html.slice(0, MAX_BYTES);
-  const raw = metaContent(head, "og:title") ?? metaContent(head, "twitter:title")
-    ?? /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? null;
+  const lower = head.toLowerCase();
+  const found: Record<string, string> = {};
+  for (let at = lower.indexOf("<meta"); at !== -1; at = lower.indexOf("<meta", at + 5)) {
+    if (!opensTag(lower, at, "meta")) continue;
+    const end = lower.indexOf(">", at);
+    if (end === -1) break;
+    if (end - at > MAX_TAG) continue;
+    const tag = head.slice(at, end + 1);
+    const key = (attribute(tag, "property") ?? attribute(tag, "name"))?.toLowerCase();
+    if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
+      const content = attribute(tag, "content");
+      if (content) found[key] = content;
+    }
+    if ("og:title" in found) break;
+  }
+  let raw: string | null = found["og:title"] ?? found["twitter:title"] ?? null;
+  if (raw === null) {
+    let at = lower.indexOf("<title");
+    while (at !== -1 && !opensTag(lower, at, "title")) at = lower.indexOf("<title", at + 6);
+    const open = at === -1 ? -1 : lower.indexOf(">", at);
+    const close = open === -1 ? -1 : lower.indexOf("</title", open);
+    raw = close === -1 ? null : head.slice(open + 1, close);
+  }
   if (raw === null) return null;
   const title = decodeEntities(raw).replace(/\s+/g, " ").trim();
   if (!title) return null;

@@ -189,6 +189,11 @@ function subscribeSites(sites: readonly string[], listener: () => void): () => v
   };
 }
 
+/** Hears a site's favicon state change (outside React: the link card). Returns the unsubscribe. */
+export function subscribeFaviconSite(site: string, listener: () => void): () => void {
+  return subscribeSites([site], listener);
+}
+
 /** A short key for what is known about a site; it changes only when that site's state does. */
 function siteState(site: string): string {
   const own = loaded.has(site) ? "l" : faviconFailed(site) ? "f" : "-";

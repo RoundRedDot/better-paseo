@@ -13,6 +13,7 @@ import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
+import { publicHost } from "../../../../shared/public-host";
 import { InlineFavicon } from "../../inline-favicon";
 
 import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
@@ -223,7 +224,9 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
   const isWeb = Platform.OS === "web";
   if (isWeb) ensureLinkHoverStyle(context.tokens.link);
   const web = parseWebLink(href);
-  const site = Platform.OS === "ios" ? null : web?.origin ?? null;
+  // A favicon is asked of a public site only: a link to this machine or the
+  // local network (a dev server, a router) is never requested by drawing it.
+  const site = Platform.OS === "ios" || !web || !publicHost(new URL(web.origin).hostname) ? null : web.origin;
   const favicon = site
     ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
