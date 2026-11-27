@@ -160,7 +160,11 @@ describe("file links in a reply", () => {
     expect(texts(panel.root)).toContain("Plan");
     expect(texts(panel.root)).toContain("Body text");
     expect(texts(panel.root)).not.toContain("# Plan");
-    const open = panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;
+    // Both buttons sit in the header's first row, not the copy under it.
+    const toolbar = panel.root.findAll((node) => node.props.testID === "hover-preview-toolbar")[0]!;
+    const buttons = toolbar.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    expect(buttons).toEqual(expect.arrayContaining(["Open file", "Copy file content"]));
+    const open =panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;
     act(() => open.props.onPress());
     expect(reveal).toHaveBeenCalledWith("/tmp/pr-action.md");
     act(() => panel.unmount());

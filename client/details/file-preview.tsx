@@ -133,8 +133,11 @@ function FilePreview({ path, context, reveal }: { path: string; context: RenderC
       <ToolbarButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
         onPress={() => setRaw((value) => !value)} tokens={tokens} />
     ) : undefined}>
-      {reveal ? <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(path)} tokens={tokens} /> : null}
-      {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
+      {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+      <>
+        {reveal ? <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(path)} tokens={tokens} /> : null}
+        {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
+      </>
     </HoverPreviewHeader>
     <HoverPreviewBody key={raw ? "raw" : "rendered"}><PathContext.Provider value={paths}>{body}</PathContext.Provider></HoverPreviewBody>
   </>;
