@@ -433,12 +433,13 @@ describe("Markdown table copy menu", () => {
     });
     expect(reachable()).toEqual(["Copy as Markdown", "Copy as image"]);
     expect(names()).toEqual([["复制为 Markdown", 1, 0], ["复制为图片", 1, 0]]);
-    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ paddingHorizontal: 3 });
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ paddingHorizontal: 1 });
+    expect(StyleSheet.flatten(entry("Copy as Markdown").props.style)).toMatchObject({ paddingLeft: 7 });
     for (const label of ["Copy as Markdown", "Copy as image", "Quote"]) {
       const button = frame().findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label)[0]!;
       act(() => { button.props.onHoverIn(); });
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({
-        height: 24, borderRadius: 7, backgroundColor: tokens.v2.surface2,
+        height: 28, borderRadius: 9, backgroundColor: tokens.v2.surface2,
       });
       act(() => { button.props.onHoverOut(); });
     }

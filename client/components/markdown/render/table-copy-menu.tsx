@@ -35,7 +35,7 @@ export interface TableSelected {
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
 export const QUOTE_LABEL = "Quote";
-const ENTRY_INSET = (FLOAT.control - FLOAT.item) / 2;
+const ENTRY_INSET = 1;
 
 /**
  * The copy control at a table's corner, a rounded square like the selection
@@ -509,14 +509,14 @@ const styles = StyleSheet.create({
     gap: FLOAT.inset,
   },
   entry: {
-    height: FLOAT.item,
+    height: FLOAT.control - ENTRY_INSET * 2,
     borderRadius: radiusV2.menu - ENTRY_INSET,
     flexDirection: "row",
     alignItems: "center",
     gap: FLOAT.iconText,
   },
   // The row inset and padding put the icon at the centre of the closed square.
-  entryFirst: { paddingLeft: 5, paddingRight: 10 },
+  entryFirst: { paddingLeft: (FLOAT.control - FLOAT.iconSize) / 2 - ENTRY_INSET, paddingRight: 10 },
   entryLast: { paddingLeft: 8, paddingRight: 10 },
   label: { fontSize: UI_SCALE.base, lineHeight: 16, fontWeight: "500", whiteSpace: "nowrap" } as object,
 });
