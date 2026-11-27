@@ -812,7 +812,8 @@ const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover,
   const running = useTurnWork(paseo, agentId, handover ? LIVE_ANCHOR : null, ownsAnyReply, null, false);
   const pending = !settled.work && running.work && running.work.running && at >= running.work.since ? running.work : null;
   const work = settled.work ?? pending;
-  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} /> : null;
+  const flushBottom = useHostDrawsTurnFooter();
+  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} flushBottom={flushBottom} /> : null;
 });
 
 /**

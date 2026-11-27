@@ -179,9 +179,14 @@ interface CardProps {
   store: TurnFooterStore;
   tokens: ExtendedThemeTokens;
   compact: boolean;
+  /**
+   * The reply footer below is a single line of metadata over Paseo 0.17.5's
+   * own turn footer: its 8pt top margin alone separates the two.
+   */
+  flushBottom?: boolean;
 }
 
-export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact }: CardProps) {
+export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
   const registration = useRef<{ id: string; handle: BlockRegistration } | null>(null);
@@ -230,7 +235,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     detailsApi.open(agentId, entry.id, { independent: true, navigable: false });
   };
   return (
-    <View style={styles.card}>
+    <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
           <DisclosureHeader expanded={false} onToggle={toggleSteps}
@@ -795,6 +800,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     paddingLeft: DISCLOSURE_HEADER.textColumn + space.xs, paddingRight: space.xs, borderRadius: 6 };
   return StyleSheet.create({
     card: { marginTop: 6, marginBottom: space.sm + 6 },
+    flushBottom: { marginBottom: 0 },
     slot: { width: DISCLOSURE_HEADER.iconSlot, marginRight: DISCLOSURE_HEADER.slotTrim, alignItems: "center", justifyContent: "center" },
     intent: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.label.size,
       lineHeight: block.label.lineHeight, paddingVertical: space.xs / 2 },
