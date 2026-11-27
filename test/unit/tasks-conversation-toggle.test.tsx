@@ -35,7 +35,7 @@ describe("full conversation switch", () => {
       return null;
     }
     act(() => { tree = TestRenderer.create(<Probe />); });
-    card = { ...warm, autoReadTimeline: false };
+    card = { ...warm, closed: true };
     act(() => tree!.update(<Probe />));
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(load).not.toHaveBeenCalled();

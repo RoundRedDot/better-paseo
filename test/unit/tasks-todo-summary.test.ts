@@ -157,4 +157,41 @@ describe("task card todo summary", () => {
     closeCard();
     expect(f.release).toHaveBeenCalledOnce();
   });
+
+  it.each(["card", "details"] as const)("shares live Todo between mounted card and details (first: %s)", async (first) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const f = fixture();
+    let finish!: (page: unknown) => void;
+    f.timeline.refetch.mockResolvedValueOnce({ entries: [{ item: todo(1, 2) }], hasOlder: false })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const Reader = ({ history }: { history: boolean }) => React.createElement("value", { summary: useTodoSummary(f.api as never, "parent", true, true, history) });
+    const tree = (card: boolean, details: boolean) => React.createElement(React.Fragment, null,
+      card ? React.createElement(Reader, { key: "card", history: false }) : null,
+      details ? React.createElement(Reader, { key: "details", history: true }) : null,
+    );
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(first === "card", first === "details")); });
+    try {
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(first === "card" ? 0 : 1);
+      await act(async () => renderer.update(tree(true, true)));
+      expect(f.timeline.refetch).toHaveBeenCalledOnce();
+      expect(f.timeline.subscribe).toHaveBeenCalledOnce();
+      const values = () => renderer.root.findAll((node) => (node.type as unknown) === "value").map((node) => node.props.summary?.completed);
+      expect(values()).toEqual([1, 1]);
+      await act(async () => f.emit({ type: "replacement" }));
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+      await act(async () => renderer.update(tree(true, false)));
+      await act(async () => {
+        finish({ entries: [], hasOlder: true, startCursor: { epoch: "e", seq: 40 } });
+        f.emit({ type: "replacement" });
+      });
+      expect(f.timeline.refetch).toHaveBeenCalledTimes(2);
+      expect(f.release).not.toHaveBeenCalled();
+      await act(async () => f.emit({ type: "timeline", item: todo(2, 2) }));
+      expect(values()).toEqual([2]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+    expect(f.release).toHaveBeenCalledOnce();
+  });
 });

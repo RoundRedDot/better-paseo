@@ -153,6 +153,10 @@ describe("card search rendering", () => {
     await act(async () => host(root, "task-search-summary-trigger").props.onPress({ stopPropagation() {} }));
     expect(text(host(root, "task-search-expanded"))).not.toContain("重试");
   });
+  it("shows loading on a cold card while its details read the prompt", async () => {
+    const root = await mount(<TaskCardView {...props} card={{ ...card, autoReadTimeline: false }} searchQuery="sche" searchPrompt={{ state: "loading" }} searchPromptUnavailable />);
+    expect(text(host(root, "task-search-prompt-note"))).toBe("首条消息载入中");
+  });
   it("highlights visible text and only summarizes hidden fields, then expands all on touch", async () => {
     const root = await mount(<TaskCardView {...props} searchQuery="sche" searchPrompt={{ state: "ready", text: "查看 Schedule 推送" }} />);
     expect(host(root, "task-card-title").findAll((node) => node.props.style?.backgroundColor === "#FBE7A1").length).toBeGreaterThan(0);

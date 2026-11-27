@@ -61,6 +61,7 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
   it("shows a new task running, then in review once its turn ends", async () => {
     const task = await start("hold:2500");
     await lane(task.id, "running", "running");
+    expect(card(task.id)?.autoReadTimeline).toBe(true);
     await lane(task.id, "review", "unread");
     expect(path_(task.id)).toEqual(["running", "review"]);
   });

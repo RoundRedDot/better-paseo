@@ -629,7 +629,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const minimalSummary = densityOf(fields) === "minimal" && hasHiddenHits;
   const searchPromptUnavailable = props.searchPromptUnavailable || !card.autoReadTimeline || card.closed;
   const promptNote = query && props.searchPrompt && props.searchPrompt.state !== "ready" && props.searchPrompt.state !== "none"
-    ? props.searchPrompt.state === "error" || searchPromptUnavailable
+    ? props.searchPrompt.state === "error" || props.searchPrompt.state === "idle" && searchPromptUnavailable
       ? props.searchPrompt.field === "conversation" ? strings.searchHits.conversationUnavailable : strings.searchHits.unavailable
       : props.searchPrompt.field === "conversation" ? strings.searchHits.conversationLoading : strings.searchHits.loading : undefined;
   const mark = (value: string, branch = false) => highlightText(value, query, tokens.isDark, branch);

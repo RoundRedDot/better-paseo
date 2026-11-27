@@ -1,6 +1,8 @@
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
@@ -44,6 +46,47 @@ function mount(refetch: (id: string) => Promise<unknown>, initialCards: TaskCard
 }
 
 describe("first-message search", () => {
+  it("keeps retained read callbacks out of loop bodies in the Hermes bundle", () => {
+    const source = ts.createSourceFile("search-first-prompts.ts", readFileSync(new URL("../../client/tasks/data/search-first-prompts.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node, insideLoop: boolean) => {
+      if (insideLoop) expect(ts.isFunctionLike(node), node.getText(source)).toBe(false);
+      ts.forEachChild(node, (child) => visit(child, insideLoop || ts.isIterationStatement(node, false)));
+    };
+    visit(source, false);
+  });
+
+  it("retains each card's own claim while the last card loses eligibility", async () => {
+    const finish = new Map<string, (value: unknown) => void>();
+    const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));
+    const one = makeCard("one");
+    const two = makeCard("two");
+    const mounted = mount(read, [one, two]);
+    const claim = vi.spyOn(firstPromptStoreFor(mounted.api as never), "claim");
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      mounted.update([one, { ...two, autoReadTimeline: false }]);
+      const claims = new Map(claim.mock.calls.map(([id, , allowed]) => [id, allowed]));
+      expect(claims.get(one.id)?.()).toBe(true);
+      expect(claims.get(two.id)?.()).toBe(false);
+      await act(async () => { finish.get(one.id)!(page("Dragonfruit")); finish.get(two.id)!(page("old")); });
+      expect([...mounted.current.messages]).toEqual([[one.id, "Dragonfruit"]]);
+    } finally {
+      claim.mockRestore();
+    }
+  });
+
+  it("shows loading while details read a cold card outside automatic search", async () => {
+    let finish!: (value: unknown) => void;
+    const read = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const task = { ...makeCard("cold-details"), autoReadTimeline: false };
+    const mounted = mount(read, [task]);
+    let request!: Promise<void>;
+    act(() => { request = firstPromptStoreFor(mounted.api as never).request(task.id); });
+    expect(mounted.current.status.prompt(task)).toMatchObject({ state: "loading" });
+    await act(async () => { finish(page("Dragonfruit")); await request; });
+    expect(mounted.current.messages.get(task.id)).toBe("Dragonfruit");
+  });
+
   it("counts a shared details refresh as pending while keeping its cached empty result for details", async () => {
     let finish!: (value: unknown) => void;
     const read = vi.fn().mockResolvedValueOnce({ error: null, entries: [] }).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));

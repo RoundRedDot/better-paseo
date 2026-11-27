@@ -1185,6 +1185,8 @@ function createStore(api: PaseoApi): TaskStore {
   let iconBatch: Map<string, Array<(icon: ProjectIconData | null) => void>> | null = null;
   const lastTurns = new Map<string, TurnSpan>();
   const turnTokenLookups = new Map<string, TurnTokenLookup>();
+  /** A cold zero-token ledger entry can get one error backfill when its session loads. */
+  const coldClaudeTurns = new Map<string, { endedAt: number; attempted: boolean }>();
   /** The plugin server's error for each agent's latest recorded turn, when it had one. */
   const turnErrors = new Map<string, TurnError>();
   /** The cost each agent's latest costed turn ended on, as the plugin server recorded it. */
@@ -2768,10 +2770,13 @@ function createStore(api: PaseoApi): TaskStore {
     if (!needsTokens) turnTokenLookups.delete(agent.id);
     else if (retryLookup) lookup.failed = false;
     const needsLookup = newLookup || retryLookup;
-    if (!needsLookup && known && (working || !(known.endedAt < Date.parse(prompt)))) return;
+    const coldTurn = coldClaudeTurns.get(agent.id);
+    const canBackfill = coldTurn !== undefined && !coldTurn.attempted && known?.endedAt === coldTurn.endedAt &&
+      !(Date.parse(prompt) > coldTurn.endedAt) && canAutoReadTimeline(agent);
+    if (!needsLookup && !canBackfill && known && (working || !(known.endedAt < Date.parse(prompt)))) return;
     // Asked while the agent worked, the answer was the turn before: ask again once it is done.
-    const ask = working ? `${prompt} running` : prompt;
-    if (!needsLookup && lastTurnAsked.get(agent.id) === ask) return;
+    const ask = `${prompt}${working ? " running" : ""}${canBackfill ? ` backfill ${coldTurn.endedAt}` : ""}`;
+    if (!needsLookup && !canBackfill && lastTurnAsked.get(agent.id) === ask) return;
     lastTurnAsked.set(agent.id, ask);
     if (lastTurnQueue.size === 0) {
       const run = generation;
@@ -2800,14 +2805,24 @@ function createStore(api: PaseoApi): TaskStore {
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
-    for (let start = 0; start < ids.length; start += LAST_TURN_BATCH) {
-      const batch = ids.slice(start, start + LAST_TURN_BATCH);
+    const loadBatch = (batch: string[]) => {
       const lookups = new Map(batch.map((id) => [id, turnTokenLookups.get(id)]));
+      const coldClaude = new Set(batch.filter((id) => {
+        const agent = entries.get(id)?.agent;
+        if (agent?.provider !== "claude") return false;
+        if (!canAutoReadTimeline(agent)) return true;
+        const coldTurn = coldClaudeTurns.get(id);
+        if (coldTurn) coldTurn.attempted = true;
+        return false;
+      }));
       void loader(batch).then((turns) => {
         if (run !== generation) return;
         batchUpdates(() => {
           let changed = false;
           for (const turn of turns) {
+            const agent = entries.get(turn.agentId)?.agent;
+            const known = lastTurns.get(turn.agentId);
+            const newer = !known || known.endedAt < turn.endedAt;
             const lookup = lookups.get(turn.agentId);
             let tokensChanged = false;
             if (lookup && turnTokenLookups.get(turn.agentId) === lookup &&
@@ -2817,18 +2832,24 @@ function createStore(api: PaseoApi): TaskStore {
               lookup.failed = false;
             }
             const knownError = turnErrors.get(turn.agentId);
+            const coldZero = coldClaude.has(turn.agentId) && !turn.error &&
+              turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0;
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
-              : knownError !== undefined && knownError.endedAt <= turn.endedAt;
+              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && knownError.endedAt === turn.endedAt);
             if (errorChanged) {
               if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error });
               else turnErrors.delete(turn.agentId);
             }
             const costChanged = turn.totalCostUsd !== undefined && turnCosts.get(turn.agentId) !== turn.totalCostUsd;
             if (costChanged) turnCosts.set(turn.agentId, turn.totalCostUsd!);
-            const known = lastTurns.get(turn.agentId);
-            const newer = !known || known.endedAt < turn.endedAt;
             if (newer) lastTurns.set(turn.agentId, { startedAt: turn.startedAt ?? null, endedAt: turn.endedAt });
+            if (agent && coldZero && (newer || known.endedAt === turn.endedAt) && knownError?.endedAt !== turn.endedAt &&
+                coldClaudeTurns.get(turn.agentId)?.endedAt !== turn.endedAt) {
+              coldClaudeTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false });
+              // The positive snapshot may have arrived while the cold lookup was pending.
+              if (canAutoReadTimeline(agent)) requestLastTurnFor(agent);
+            }
             if (!newer && !errorChanged && !costChanged && !tokensChanged) continue;
             if (refreshFinalCard(turn.agentId)) changed = true;
             const parent = parentByChild.get(turn.agentId);
@@ -2844,6 +2865,9 @@ function createStore(api: PaseoApi): TaskStore {
         }
         // An older server without `turns.last`, or a failed read: the cards say "—".
       });
+    };
+    for (let start = 0; start < ids.length; start += LAST_TURN_BATCH) {
+      loadBatch(ids.slice(start, start + LAST_TURN_BATCH));
     }
   }
 
@@ -4001,6 +4025,7 @@ function createStore(api: PaseoApi): TaskStore {
     iconRequests.clear();
     lastTurns.clear();
     turnTokenLookups.clear();
+    coldClaudeTurns.clear();
     turnErrors.clear();
     turnCosts.clear();
     lastTurnAsked.clear();

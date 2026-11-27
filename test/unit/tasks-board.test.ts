@@ -60,6 +60,18 @@ describe("title refresh", () => {
       .toEqual([first, { ...target, autoReadTimeline: false }]);
   });
 
+  it("accepts availability and status while holding the title and position", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
+    const availability = { issue: null, blocked: { read: { code: "directory_missing" as const, detail: "/fixture/missing" } } };
+    const updated = { ...target, title: "New title", status: "failed" as const, availability };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
+      .toEqual([first, { ...target, status: "failed", availability }]);
+  });
+
   it("does not duplicate a historical child when its parent's old title is still revealing", () => {
     const sample = sampleCards().find((card) => card.id === "sample-done")!;
     const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", status: "archived", archived: "agent", children: [], parent: { id: "parent", title: "Old title", missing: false, archived: false } };

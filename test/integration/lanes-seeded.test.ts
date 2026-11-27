@@ -128,6 +128,7 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
   it("reads past the first page of the workspace list", () => {
     expect(laneOf("review-late-workspace")).toBe("review");
     expect(laneOf("done-late-workspace")).toBe("done");
+    expect(board.current.byId.get(ids["done-late-workspace"]!)?.autoReadTimeline).toBe(false);
   });
 
   it("reads past the first page of the unread list", () => {

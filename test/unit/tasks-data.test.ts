@@ -4988,6 +4988,49 @@ describe("Tasks data store", () => {
     }
   });
 
+  it.each([false, true])("backfills one cold Claude zero-token turn after a positive snapshot (while ledger read is pending: %s)", async (pending) => {
+    const now = Date.now();
+    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };
+    const ordinaryTurn = { ...turn, agentId: "ordinary-claude", tokens: { inputTokens: 10, outputTokens: 2 } };
+    let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
+    const loader = vi.fn<LastTurnLoader>()
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
+      .mockResolvedValue([{ ...turn, error: "Usage limit reached" }]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(turn.agentId, { status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
+    const peer = { ...cold, id: ordinaryTurn.agentId };
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(20_000) };
+    const fake = createFakePaseo({ agents: [cold, peer], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      const acceptWarm = async () => {
+        await act(async () => {
+          fake.upsertAgent(warm);
+          fake.upsertAgent({ ...warm, id: peer.id });
+        });
+        await settleWorkspaceCheck();
+      };
+      if (pending) await acceptWarm();
+      expect(loader).toHaveBeenCalledTimes(1);
+      await act(async () => release([{ ...turn, tokens: { inputTokens: 0, outputTokens: 0 } }, ordinaryTurn]));
+      if (!pending) {
+        expect(mounted.current.byId.get(cold.id)?.timing.lastTurnEndedAt).toBe(new Date(turn.endedAt).toISOString());
+        await acceptWarm();
+      }
+      await settleWorkspaceCheck();
+      expect(loader.mock.calls.slice(1)).toEqual([[[cold.id]]]);
+      expect(mounted.current.byId.get(cold.id)?.error).toBe("Usage limit reached");
+      await act(async () => fake.upsertAgent({ ...warm, updatedAt: recentIso(10_000) }));
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(2);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it("fills a running card's missing cost from the server's record", async () => {
     const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, endedAt: Date.now() - 60_000, totalCostUsd: 0.25 })));
     setLastTurnLoader(loader);
