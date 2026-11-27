@@ -35,8 +35,12 @@ export const linkLabelProps = { dataSet: { bclinklabel: "" } } as const;
  * a plugin update swaps the bundle without reloading the page, so the old
  * `<style>` element is still there under the same id.
  */
+let written = false;
+
 export function ensureLinkHoverStyle(): void {
-  if (typeof document === "undefined" || !document.head) return;
+  // Checked once per copy of this module: links call it as they render.
+  if (written || typeof document === "undefined" || !document.head) return;
+  written = true;
   const rule = LINK_HOVER_RULE;
   let style = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null;
   if (style?.textContent === rule) return;

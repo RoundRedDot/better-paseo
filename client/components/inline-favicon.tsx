@@ -1,8 +1,8 @@
-import React, { memo } from "react";
+import React, { memo, useMemo } from "react";
 import { Image, Platform, StyleSheet, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { dropGoogleFavicon, faviconLoaded, faviconSource, settleFavicon, useFaviconVersion, type FaviconLookup } from "./favicon-cache";
+import { dropGoogleFavicon, faviconLoaded, faviconSource, settleFavicon, useFaviconSites, type FaviconLookup } from "./favicon-cache";
 
 /**
  * A site's favicon set in a line of prose, before a link's label (web and
@@ -14,12 +14,14 @@ import { dropGoogleFavicon, faviconLoaded, faviconSource, settleFavicon, useFavi
  * the row header, which itself renders Markdown, so the prose renderer must
  * not import it.
  */
-export const InlineFavicon = memo(function InlineFavicon({ host, size, tokens, lookup }: {
-  host: string; size: number; tokens: ExtendedThemeTokens;
+export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tokens, lookup }: {
+  /** The link's origin (`favicon-cache.ts`). */
+  site: string; size: number; tokens: ExtendedThemeTokens;
   /** Google's service through the daemon, when the user allows it. */
   lookup: FaviconLookup | null;
 }) {
-  useFaviconVersion();
+  // Re-renders when this site's favicon settles, not when any other one does.
+  useFaviconSites(useMemo(() => [host], [host]));
   const uri = faviconSource(host, lookup);
   const fallback = uri !== null && uri.startsWith("data:");
   // A data URI draws at once; the site's own waits for its first load.

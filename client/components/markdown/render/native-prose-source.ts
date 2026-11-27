@@ -9,7 +9,7 @@ export type ProseLink = { kind: "path" | "file" | "url"; target: string };
 export interface NativeProseSource {
   markdown: string;
   links: ProseLink[];
-  /** Hosts of the web links, in order, whether or not their favicon was placed. */
+  /** Sites (origins) of the web links, in order, whether or not their favicon was placed. */
   hosts: string[];
 }
 
@@ -19,6 +19,28 @@ export interface NativeProseSource {
  * only one known to load: the site's own, or Google's as a data URI.
  */
 export type FaviconPolicy = (host: string) => string | null;
+
+/**
+ * The sites (origins) a block's web links point at, in order, without
+ * building its source: what a block must watch for favicons. A block without
+ * web links gets the same empty array every time.
+ */
+export function webLinkSites(tokens: readonly Token[] | undefined): readonly string[] {
+  const sites: string[] = [];
+  const visit = (runs: readonly Token[] | undefined) => {
+    for (const token of runs ?? []) {
+      if (token.type === "link") {
+        const site = localPath(token.href) === null ? parseWebLink(token.href)?.origin : undefined;
+        if (site && !sites.includes(site)) sites.push(site);
+      }
+      visit((token as Tokens.Generic).tokens);
+      if (token.type === "list") for (const item of (token as Tokens.List).items) visit(item.tokens);
+    }
+  };
+  visit(tokens);
+  return sites.length ? sites : NO_SITES;
+}
+const NO_SITES: readonly string[] = [];
 
 /** Visible text cannot introduce new Markdown syntax in the native parser. */
 export function escapeProse(text: string): string {
@@ -46,7 +68,7 @@ function proseWriter(favicon?: FaviconPolicy) {
    * full-width block image; a no-break space keeps the icon on the label's line.
    */
   const lead = (href: string): string => {
-    const host = parseWebLink(href)?.host;
+    const host = parseWebLink(href)?.origin;
     if (!host) return "";
     if (!hosts.includes(host)) hosts.push(host);
     const source = favicon?.(host);

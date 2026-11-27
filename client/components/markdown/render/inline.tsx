@@ -14,8 +14,7 @@ import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
 import { InlineFavicon } from "../../inline-favicon";
-import { useFaviconLookup } from "../../use-favicon-lookup";
-import { useLinkCard } from "../../use-link-card";
+import { useLinkServices } from "../../use-link-card";
 import { LINK_HREF_ATTRIBUTE } from "../../link-card";
 import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
@@ -220,13 +219,13 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  */
 function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
   const [pressed, setPressed] = useState(false);
-  const lookup = useFaviconLookup();
-  useLinkCard(context.tokens);
-  const web = Platform.OS === "web";
-  if (web) ensureLinkHoverStyle();
-  const host = Platform.OS === "ios" ? null : parseWebLink(href)?.host ?? null;
-  const favicon = host
-    ? <InlineFavicon key="favicon" host={host} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
+  const lookup = useLinkServices(context.tokens);
+  const isWeb = Platform.OS === "web";
+  if (isWeb) ensureLinkHoverStyle();
+  const web = parseWebLink(href);
+  const site = Platform.OS === "ios" ? null : web?.origin ?? null;
+  const favicon = site
+    ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
   return (
     <ProseSpan
@@ -234,13 +233,14 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
       accessibilityRole="link"
       onPress={() => openLink(href)}
       // Web dims on `:active` through the page rule; native has no rule.
-      {...(web
-        // The page's link card reads the address from the link's own element.
-        ? { dataSet: { ...linkHoverProps.dataSet, [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href } }
+      {...(isWeb
+        // The page's link card reads the address from the link's own element;
+        // only an http(s) link has a card (a mailto: link has none).
+        ? { dataSet: web ? { ...linkHoverProps.dataSet, [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href } : linkHoverProps.dataSet }
         : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
       style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
-      {favicon ? [favicon, labelled(children, web)] : labelled(children, web)}
+      {favicon ? [favicon, labelled(children, isWeb)] : labelled(children, isWeb)}
     </ProseSpan>
   );
 }

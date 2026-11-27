@@ -40,25 +40,45 @@ export function linkCardText(url: string): { host: string; path: string } | null
 /** Looks a page's title up through the daemon; null when there is none. */
 export type TitleLookup = (url: string) => Promise<string | null>;
 
-const titles = new Map<string, string | null | "pending">();
+/** A page's title as the card knows it: still being read, or read (a string, or null for none). */
+export type CardTitle = { loading: true } | { loading: false; title: string | null };
 
-/**
- * A page's title for the card: a string, null for none, or "pending" while the
- * daemon reads it. Asks once per address; `done` runs when an answer arrives.
- */
-export function cardTitle(url: string, lookup: TitleLookup, done: () => void): string | null | "pending" {
-  const key = url.replace(/#.*$/, "");
-  const known = titles.get(key);
-  if (known !== undefined) return known;
-  titles.set(key, "pending");
-  lookup(key).then(
-    (title) => { titles.set(key, typeof title === "string" && title.trim() ? title.trim() : null); done(); },
-    () => { titles.set(key, null); done(); },
-  );
-  return "pending";
+const LOADING: CardTitle = { loading: true };
+/** Addresses remembered per pane; the oldest go first past this. */
+const MAX_TITLES = 256;
+
+/** Titles per pane (the daemon a reply came from): one pane's answers never show in another. */
+const titles = new WeakMap<object, Map<string, CardTitle>>();
+const listeners = new Set<(pane: object, key: string) => void>();
+
+/** The address a title is kept under: the page without its fragment. */
+export function titleKey(url: string): string {
+  return url.replace(/#.*$/, "");
 }
 
-/** Tests only. */
-export function resetCardTitles(): void {
-  titles.clear();
+/**
+ * A page's title for the card. Asks the pane's daemon once per address; every
+ * card showing that address hears the answer (`onCardTitle`), whichever link
+ * asked first.
+ */
+export function cardTitle(pane: object, url: string, lookup: TitleLookup): CardTitle {
+  let known = titles.get(pane);
+  if (!known) titles.set(pane, known = new Map());
+  const key = titleKey(url);
+  const cached = known.get(key);
+  if (cached) return cached;
+  known.set(key, LOADING);
+  if (known.size > MAX_TITLES) known.delete(known.keys().next().value!);
+  const settle = (title: string | null) => {
+    known!.set(key, { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null });
+    for (const listener of listeners) listener(pane, key);
+  };
+  lookup(key).then(settle, () => settle(null));
+  return LOADING;
+}
+
+/** Hears every title that arrives, with its pane and address key. */
+export function onCardTitle(listener: (pane: object, key: string) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }

@@ -16,10 +16,9 @@ import { escapeProse, hasCodexInline, nativeBlockSource, nativeProseSource, type
 import { resolveLocalLink } from "./local-path";
 import { useFilePreview } from "../../../details/file-preview";
 import { linkFaviconSize } from "./inline";
-import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, useFaviconVersion } from "../../favicon-cache";
+import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, siteFaviconUrl, useFaviconSites } from "../../favicon-cache";
 import { useFaviconLookup } from "../../use-favicon-lookup";
-import { faviconUrl } from "../../../tools/web-link";
-import type { FaviconPolicy } from "./native-prose-source";
+import { webLinkSites, type FaviconPolicy } from "./native-prose-source";
 
 // Paseo 0.12 registers this Fabric component and its view config before rendering plugins.
 // Use the host's native view without bundling a second Markdown runtime or native library.
@@ -92,18 +91,20 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
   const selection = useContext(BlockSelectionContext);
   // A favicon joins its link once it is known to load: the source is rebuilt
   // when one does, so a link gains its icon in place, never an empty box.
-  const favicons = useFaviconVersion();
+  // Only the sites this block links to are watched; a block without web
+  // links watches nothing and never rebuilds for a favicon.
+  const sites = useMemo(() => webLinkSites(blockTokens ?? tokens), [blockTokens, tokens]);
+  const favicons = useFaviconSites(sites);
   const lookup = useFaviconLookup();
   const source = useMemo<NativeProseSource>(() => {
-    const policy: FaviconPolicy = (host) => faviconLoaded(host) ? faviconUrl(host)
-      : faviconFailed(host) ? faviconSource(host, lookup) : null;
+    const policy: FaviconPolicy = (site) => faviconLoaded(site) ? siteFaviconUrl(site)
+      : faviconFailed(site) ? faviconSource(site, lookup) : null;
     return blockTokens ? nativeBlockSource(blockTokens, policy)
       : text === undefined ? nativeProseSource(tokens ?? [], policy) : { markdown: escapeProse(text), links: [], hosts: [] };
   }, [tokens, text, blockTokens, favicons, lookup]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hostKey = source.hosts.join(" ");
   useEffect(() => {
-    if (hostKey) for (const host of hostKey.split(" ")) prefetchFavicon(host);
-  }, [hostKey]);
+    for (const site of sites) prefetchFavicon(site);
+  }, [sites]);
   const markdown = prefix ? escapeProse(prefix) + source.markdown : source.markdown;
   const unordered = blockTokens?.some((token) => token.type === "list" && !(token as Tokens.List).ordered) ?? false;
   const markdownStyle = useMemo(() => nativeStyle(style, context, gap, unordered), [style, context, gap, unordered]);

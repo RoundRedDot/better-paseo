@@ -65,14 +65,14 @@ describe("native prose source", () => {
     const tokens = inline("[RRD-1](https://linear.app/x/issue/RRD-1) [gh](https://www.github.com/a) [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
     const plain = nativeProseSource(tokens);
     expect(plain.markdown).not.toContain("favicon");
-    expect(plain.hosts).toEqual(["linear.app", "github.com"]);
-    const placed = nativeProseSource(tokens, (host) => host === "linear.app" ? "https://linear.app/favicon.ico" : null);
+    expect(plain.hosts).toEqual(["https://linear.app", "https://www.github.com"]);
+    const placed = nativeProseSource(tokens, (site) => site === "https://linear.app" ? "https://linear.app/favicon.ico" : null);
     expect(placed.markdown).toContain("\u2060![](https://linear.app/favicon.ico)\u00a0[**RRD\\-1**](bc-prose://0)");
     // Never an image inside a link: UIKit's text drag throws on a long press.
     expect(placed.markdown).not.toMatch(/\[[^\]]*!\[/);
     expect(placed.markdown).toContain("[**gh**](bc-prose://1)");
     expect(placed.links[0]).toEqual({ kind: "url", target: "https://linear.app/x/issue/RRD-1" });
-    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (host) => `https://${host}/favicon.ico`).markdown)
+    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (site) => `${site}/favicon.ico`).markdown)
       .toBe("- \u2060![](https://github.com/favicon.ico)\u00a0[**gh**](bc-prose://0)");
   });
   it("bolds a link's label once, even when the label is already bold", () => {

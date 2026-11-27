@@ -12,7 +12,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
@@ -158,5 +158,75 @@ describe("favicon cache", () => {
     expect(cache.faviconLoaded("github.com")).toBe(true);
     cache.prefetchFavicon("github.com");
     expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("favicon updates reach only what shows that site", () => {
+  it("re-renders a component only for the sites it watches", async () => {
+    const counts: Record<string, number> = { a: 0, b: 0, none: 0 };
+    const sitesA = ["https://a.example.org"];
+    const sitesB = ["https://b.example.org"];
+    function Watch({ name, sites }: { name: string; sites?: readonly string[] }) {
+      cache.useFaviconSites(sites);
+      counts[name] = (counts[name] ?? 0) + 1;
+      return null;
+    }
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        React.createElement(Watch, { name: "a", sites: sitesA }),
+        React.createElement(Watch, { name: "b", sites: sitesB }),
+        React.createElement(Watch, { name: "none" })));
+    });
+    const before = { ...counts };
+    await act(async () => { cache.settleFavicon("https://b.example.org", true); });
+    expect(counts.a).toBe(before.a);
+    expect(counts.none).toBe(before.none);
+    expect(counts.b).toBe(before.b! + 1);
+    await act(async () => { cache.settleFavicon("https://a.example.org", false); });
+    expect(counts.a).toBe(before.a! + 1);
+    expect(counts.b).toBe(before.b! + 1);
+    await act(async () => renderer.unmount());
+  });
+
+  it("gives a block without web links nothing to watch", async () => {
+    const { webLinkSites } = await import("../../client/components/markdown/render/native-prose-source");
+    const plain = Lexer.lex("Just text with `code` and **bold**.\n\n- a list\n- [file](file:///tmp/a.md)");
+    expect(webLinkSites(plain)).toBe(webLinkSites(Lexer.lex("other text")));
+    expect(webLinkSites(plain)).toHaveLength(0);
+    expect(webLinkSites(Lexer.lex("- [x](https://www.example.org:8443/a) and [y](https://example.org/b)")))
+      .toEqual(["https://www.example.org:8443", "https://example.org"]);
+  });
+
+  it("asks a failed site again after ten minutes", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    cache.settleFavicon("https://flaky.example.org", false);
+    expect(cache.faviconFailed("https://flaky.example.org")).toBe(true);
+    now.mockReturnValue(1_000_000 + 10 * 60 * 1000 + 1);
+    expect(cache.faviconFailed("https://flaky.example.org")).toBe(false);
+    expect(cache.faviconSource("https://flaky.example.org", null)).toBe("https://flaky.example.org/favicon.ico");
+  });
+
+  it("shows a Google icon in the card only while Google is allowed", async () => {
+    cache.settleFavicon("https://notion.so", false);
+    cache.faviconSource("https://notion.so", async () => "data:image/png;base64,AAAA");
+    await Promise.resolve(); await Promise.resolve();
+    expect(cache.knownFavicon("https://notion.so", true)).toBe("data:image/png;base64,AAAA");
+    expect(cache.knownFavicon("https://notion.so", false)).toBeNull();
+  });
+
+  it("asks the favicon of the server the link names, www and port kept", async () => {
+    os.__rnMockOS = "web";
+    const renderer = await render("[docs](https://www.example.org:8443/docs)");
+    const image = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "inline-favicon-image")[0]!;
+    expect(image.props.source).toEqual({ uri: "https://www.example.org:8443/favicon.ico" });
+    await act(async () => renderer.unmount());
+  });
+
+  it("gives a mailto link no card", async () => {
+    os.__rnMockOS = "web";
+    const renderer = await render("[mail](mailto:a@example.com)");
+    expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "" });
+    await act(async () => renderer.unmount());
   });
 });

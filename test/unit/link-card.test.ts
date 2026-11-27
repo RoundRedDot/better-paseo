@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cardTitle, LINK_CARD, linkCardText, placeLinkCard, resetCardTitles } from "../../client/components/link-card-model";
+import { cardTitle, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
-afterEach(() => resetCardTitles());
+// Each test asks for titles in its own pane, so no cache carries over.
+let pane: object = {};
+afterEach(() => { pane = {}; });
 const view = { width: 1280, height: 800 };
 const card = { width: 340, height: 96 };
 
@@ -30,27 +32,41 @@ describe("link card text and titles", () => {
     expect(linkCardText("mailto:a@example.com")).toBeNull();
   });
 
-  it("asks the daemon once per address and tells the card when it answers", async () => {
+  it("asks the pane's daemon once per page, and every card on that page hears the answer", async () => {
     let answer!: (title: string | null) => void;
     const lookup = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve; }));
-    const done = vi.fn();
-    expect(cardTitle("https://linear.app/a#top", lookup, done)).toBe("pending");
-    expect(cardTitle("https://linear.app/a", lookup, done)).toBe("pending");
+    const heard: string[] = [];
+    const stop = onCardTitle((from, key) => { if (from === pane) heard.push(key); });
+    expect(cardTitle(pane, "https://linear.app/a#first", lookup)).toEqual({ loading: true });
+    // Another anchor on the same page: the same request, and it hears the same answer.
+    expect(cardTitle(pane, "https://linear.app/a#second", lookup)).toEqual({ loading: true });
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(lookup).toHaveBeenCalledWith("https://linear.app/a");
     answer("  Linear  ");
     await Promise.resolve();
-    expect(done).toHaveBeenCalledTimes(1);
-    expect(cardTitle("https://linear.app/a", lookup, done)).toBe("Linear");
+    expect(heard).toEqual([titleKey("https://linear.app/a#second")]);
+    expect(cardTitle(pane, "https://linear.app/a#first", lookup)).toEqual({ loading: false, title: "Linear" });
+    stop();
   });
 
-  it("keeps no title when the daemon has none or fails", async () => {
-    cardTitle("https://a.example.org/", async () => null, () => {});
-    cardTitle("https://b.example.org/", async () => { throw new Error("offline"); }, () => {});
-    cardTitle("https://c.example.org/", async () => "   ", () => {});
+  it("keeps a title called pending as a title, and keeps none when the daemon has none or fails", async () => {
+    cardTitle(pane, "https://a.example.org/", async () => "pending");
+    cardTitle(pane, "https://b.example.org/", async () => { throw new Error("offline"); });
+    cardTitle(pane, "https://c.example.org/", async () => "   ");
     await Promise.resolve(); await Promise.resolve();
     const never = vi.fn(async () => "x");
-    for (const url of ["https://a.example.org/", "https://b.example.org/", "https://c.example.org/"]) expect(cardTitle(url, never, () => {})).toBeNull();
+    expect(cardTitle(pane, "https://a.example.org/", never)).toEqual({ loading: false, title: "pending" });
+    expect(cardTitle(pane, "https://b.example.org/", never)).toEqual({ loading: false, title: null });
+    expect(cardTitle(pane, "https://c.example.org/", never)).toEqual({ loading: false, title: null });
     expect(never).not.toHaveBeenCalled();
+  });
+
+  it("never shows one pane's title in another pane", async () => {
+    const other = {};
+    cardTitle(pane, "https://docs.example.org/", async () => "From A");
+    await Promise.resolve();
+    const askB = vi.fn(async () => "From B");
+    expect(cardTitle(other, "https://docs.example.org/", askB)).toEqual({ loading: true });
+    expect(askB).toHaveBeenCalledTimes(1);
   });
 });

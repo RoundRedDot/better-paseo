@@ -8,11 +8,14 @@ import { copyText } from "@getpaseo/plugin/client/ui";
 import { getEnhancerPreferences } from "../preferences";
 import {
   createSelectionTranslation, SELECTION_SCOPE_ATTRIBUTES, selectionScopeForElement, selectionViewMessage, selectionViewRetryable,
-  type SelectionTranslation,
+  type SelectionTranslation, type SelectionTranslationScopeValue,
 } from "../translation/selection";
 import { openLink } from "./open-link";
 import { knownFavicon } from "./favicon-cache";
-import { cardTitle, LINK_CARD, linkCardText, placeLinkCard, type TitleLookup } from "./link-card-model";
+import { parseWebLink } from "../tools/web-link";
+import {
+  cardTitle, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
+} from "./link-card-model";
 
 /**
  * The card a resting pointer opens over a web link in a reply (desktop web):
@@ -28,9 +31,21 @@ import { cardTitle, LINK_CARD, linkCardText, placeLinkCard, type TitleLookup } f
 
 export interface LinkCardConfig {
   tokens: ExtendedThemeTokens;
-  /** The daemon's title reader, or null when titles are turned off. */
+  /** The pane's daemon title reader, or null when titles are turned off. */
   lookup: TitleLookup | null;
   zh: boolean;
+  /**
+   * The pane the links belong to (its `usePaseo()`), so a link asks its own
+   * daemon and two panes on two daemons never share titles.
+   */
+  pane: object;
+  /** Whether the card may show a favicon Google supplied. */
+  googleAllowed: boolean;
+  /**
+   * The translation scope bound to a link's reply, read with the module copy
+   * that bound it: another copy of this module keeps its own bindings.
+   */
+  scopeFor(link: Element): SelectionTranslationScopeValue | null;
 }
 
 /** The data attribute a web link carries its address in. */
@@ -128,22 +143,44 @@ const ICON = {
 const label = (english: string) => toolbarLabel(english, getEnhancerPreferences().language ?? "system");
 
 /** The translation scope bound to the reply holding the link, as the selection bar reads it. */
-function scopeFor(link: Element) {
+export function scopeForLink(link: Element): SelectionTranslationScopeValue | null {
   const marked = link.closest(`[data-${SELECTION_SCOPE_ATTRIBUTES.agent}]`);
   return marked ? selectionScopeForElement(marked) : null;
 }
 
+/** What a hovered link is shown with: its pane's settings and its reply's translation scope. */
+interface LinkContext { config: LinkCardConfig; scope: SelectionTranslationScopeValue | null }
+
 interface Card {
   host: HTMLElement;
   card: HTMLElement;
-  show(link: HTMLElement, url: string): void;
+  show(link: HTMLElement, url: string, context: LinkContext): void;
   hide(): void;
   shownFor(): HTMLElement | null;
   refresh(): void;
+  /** Focuses the card's first control; false when it has none. */
+  focusFirst(): boolean;
+  dispose(): void;
 }
 
-let config: LinkCardConfig | null = null;
+/** Settings per pane, as each pane's links last reported them. */
+const configs = new Map<object, LinkCardConfig>();
+let latest: LinkCardConfig | null = null;
 let card: Card | null = null;
+
+/**
+ * The settings for a link: those of the pane its reply belongs to, found by
+ * the reply's translation scope; the latest ones when no pane claims it.
+ */
+function contextFor(link: Element): LinkContext | null {
+  for (const config of configs.values()) {
+    const scope = config.scopeFor(link);
+    if (!scope) continue;
+    const owner = scope.lent?.paseo ? configs.get(scope.lent.paseo) : undefined;
+    return { config: owner ?? config, scope };
+  }
+  return latest ? { config: latest, scope: null } : null;
+}
 
 function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
   const head = previewHeaderLook(tokens);
@@ -185,8 +222,10 @@ function createCard(): Card {
 
   let anchor: HTMLElement | null = null;
   let url = "";
-  /** The favicon slot, kept across redraws of the same site so it does not flash the globe. */
-  let icon: { host: string; node: Element } | null = null;
+  let current: LinkContext | null = null;
+  /** The favicon slot, kept across redraws while its source is the same, so it does not flash the globe. */
+  let icon: { key: string; node: Element } | null = null;
+  let placing = 0;
   /** The title's translation, for the link the card is showing. */
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
@@ -232,14 +271,15 @@ function createCard(): Card {
     });
   };
 
-  const siteIcon = (host: string): Element => {
-    if (icon?.host === host) return icon.node;
+  const siteIcon = (site: string, googleAllowed: boolean): Element => {
+    const favicon = knownFavicon(site, googleAllowed);
+    const key = `${site}\n${favicon ?? ""}`;
+    if (icon?.key === key) return icon.node;
     // The globe holds the slot until the favicon has loaded, and stays when it fails.
     const slot = document.createElement("span");
     slot.style.display = "contents";
     const globe = svg(GLOBE, "globe");
     slot.appendChild(globe);
-    const favicon = knownFavicon(host);
     if (favicon) {
       const image = document.createElement("img");
       image.className = "icon";
@@ -247,7 +287,7 @@ function createCard(): Card {
       image.addEventListener("load", () => { if (globe.isConnected) globe.replaceWith(image); }, { once: true });
       image.src = favicon;
     }
-    icon = { host, node: slot };
+    icon = { key, node: slot };
     return slot;
   };
 
@@ -260,24 +300,32 @@ function createCard(): Card {
       return;
     }
     endTranslation();
-    const scope = anchor ? scopeFor(anchor) : null;
+    const scope = current?.scope ?? null;
     if (!scope) return;
     const job = createSelectionTranslation({
       agentId: scope.agentId, kind: scope.kind, text: title, streaming: false,
       translator: scope.lent?.translator, host: scope.lent?.paseo,
     });
-    const release = job.subscribe(() => { if (translation?.job === job) render(); });
+    const release = job.subscribe(() => { if (translation?.job === job) render(true); });
     translation = { title, job, release };
     job.start();
     render();
   };
 
-  const render = () => {
+  /**
+   * Draws the card for the current link. A redraw after the card is up (a
+   * title or a translation arriving) keeps the focused control focused and
+   * places the card on the next frame, so a burst of updates measures once.
+   */
+  const render = (later = false) => {
     const text = linkCardText(url);
+    const config = current?.config;
     if (!text || !config) return;
+    const focused = (shadow.activeElement as HTMLElement | null)?.dataset.slot;
     box.setAttribute("aria-label", text.host);
     const target = url;
-    const title = config.lookup ? cardTitle(url, config.lookup, () => { if (url === target) render(); }) : null;
+    const state = config.lookup ? cardTitle(config.pane, url, config.lookup) : null;
+    const title = state && !state.loading ? state.title : null;
     const view = translation && translation.title === title ? translation.job.view() : null;
     const translated = view?.status === "done" && !showingOriginal ? view.result.translation : null;
 
@@ -288,7 +336,7 @@ function createCard(): Card {
     const actions = document.createElement("div");
     actions.className = "actions";
     // Translate only where the reply lends a translator and there is a title to send.
-    if (typeof title === "string" && anchor && scopeFor(anchor)) {
+    if (typeof title === "string" && current?.scope) {
       const done = view?.status === "done";
       const translateButton = done
         ? button(showingOriginal ? "Show translation" : "Show original", showingOriginal ? ICON.translate : ICON.original, () => translate(title))
@@ -296,6 +344,7 @@ function createCard(): Card {
           ? button("Retry", ICON.retry, () => translate(title))
           : button("Translate", ICON.translate, () => translate(title));
       if (translated) translateButton.toggleAttribute("data-active", true);
+      translateButton.dataset.slot = "translate";
       actions.appendChild(translateButton);
     }
     // Copy, as the translation panel's Copy translation: a check and "Copied" for a moment.
@@ -311,12 +360,15 @@ function createCard(): Card {
         copy.removeAttribute("data-done");
       }, COPIED_MS);
     });
+    copy.dataset.slot = "copy";
     actions.appendChild(copy);
-    actions.appendChild(button("Open in browser", ICON.open, () => { hide(); openLink(target); }));
-    head.append(siteIcon(text.host), site, actions);
+    const open = button("Open in browser", ICON.open, () => { hide(); openLink(target); });
+    open.dataset.slot = "open";
+    actions.appendChild(open);
+    head.append(siteIcon(parseWebLink(url)?.origin ?? text.host, config.googleAllowed), site, actions);
 
     body.replaceChildren();
-    if (title === "pending") {
+    if (state?.loading) {
       const skeleton = document.createElement("div");
       skeleton.className = "skeleton";
       skeleton.setAttribute("aria-label", config.zh ? "正在读取标题" : "Loading title");
@@ -330,6 +382,7 @@ function createCard(): Card {
       words.textContent = translated ?? title;
       if (translated) words.title = title;
       opens(words, target);
+      words.dataset.slot = "title";
       line.appendChild(words);
       body.appendChild(line);
     }
@@ -363,10 +416,25 @@ function createCard(): Card {
     address.textContent = text.path;
     address.title = url;
     opens(address, target);
+    address.dataset.slot = "path";
     path.appendChild(address);
     body.appendChild(path);
-    place();
+    if (focused) (shadow.querySelector(`[data-slot="${focused}"]`) as HTMLElement | null)?.focus();
+    if (!later) {
+      place();
+      return;
+    }
+    if (placing) return;
+    placing = requestAnimationFrame(() => {
+      placing = 0;
+      place();
+    });
   };
+
+  // A title read for the link the card shows, whichever link asked for it.
+  const releaseTitles = onCardTitle((pane, key) => {
+    if (anchor && current?.config.pane === pane && titleKey(url) === key) render(true);
+  });
 
   const place = () => {
     if (!anchor) return;
@@ -379,8 +447,11 @@ function createCard(): Card {
 
   const hide = () => {
     if (!anchor) return;
+    const returnTo = shadow.activeElement ? anchor : null;
     anchor = null;
     endTranslation();
+    // Focus inside the card goes back to its link rather than to the page.
+    returnTo?.focus?.();
     host.style.setProperty("display", "none", "important");
     if (topLayer) (host as unknown as { hidePopover(): void }).hidePopover?.();
   };
@@ -388,10 +459,11 @@ function createCard(): Card {
   document.body.appendChild(host);
   return {
     host, card: box,
-    show(link, next) {
+    show(link, next, context) {
       if (next !== url || link !== anchor) endTranslation();
       anchor = link;
       url = next;
+      current = context;
       host.style.setProperty("display", "block", "important");
       if (topLayer) {
         try { (host as unknown as { showPopover(): void }).showPopover(); } catch { /* already open */ }
@@ -400,7 +472,18 @@ function createCard(): Card {
     },
     hide,
     shownFor: () => anchor,
-    refresh: () => { if (anchor) render(); },
+    refresh: () => { if (anchor) render(true); },
+    focusFirst: () => {
+      const first = shadow.querySelector<HTMLElement>(".btn, .go");
+      first?.focus();
+      return Boolean(first);
+    },
+    dispose: () => {
+      releaseTitles();
+      cancelAnimationFrame(placing);
+      hide();
+      host.remove();
+    },
   };
 }
 
@@ -440,20 +523,35 @@ function install(): void {
     hideTimer = setTimeout(() => card?.hide(), LINK_CARD.hideDelay);
   };
 
-  const onOver = (event: Event) => {
-    if (inCard(event.target)) { clearTimeout(hideTimer); return; }
-    const link = linkFrom(event.target);
-    if (!link) return;
+  const showSoon = (link: HTMLElement) => {
     clearTimeout(hideTimer);
     if (card?.shownFor() === link) return;
     clearTimeout(showTimer);
     showTimer = setTimeout(() => {
       const href = link.getAttribute(LINK_HREF_ATTRIBUTE);
-      if (!href || !config || !link.isConnected) return;
+      const context = href && link.isConnected ? contextFor(link) : null;
+      if (!href || !context) return;
       card ??= createCard();
-      theme(card.host, config.tokens);
-      card.show(link, href);
+      theme(card.host, context.config.tokens);
+      card.show(link, href, context);
     }, LINK_CARD.showDelay);
+  };
+  const onOver = (event: Event) => {
+    if (inCard(event.target)) { clearTimeout(hideTimer); return; }
+    const link = linkFrom(event.target);
+    if (link) showSoon(link);
+  };
+  // The keyboard reaches the card too: focusing a link opens it, and Tab
+  // moves on into its buttons; focus leaving both puts it away.
+  const onFocusIn = (event: Event) => {
+    if (inCard(event.target)) { clearTimeout(hideTimer); return; }
+    const link = linkFrom(event.target);
+    if (link) showSoon(link);
+  };
+  const onFocusOut = (event: Event) => {
+    const to = (event as FocusEvent).relatedTarget;
+    if (inCard(to) || (to && card?.shownFor()?.contains(to as Node))) return;
+    if (linkFrom(event.target) || inCard(event.target)) hideSoon();
   };
   const onOut = (event: Event) => {
     const from = linkFrom(event.target) ?? (inCard(event.target) ? card!.host : null);
@@ -464,10 +562,18 @@ function install(): void {
   };
   const now = () => { clear(); card?.hide(); };
   const onScroll = (event: Event) => { if (!inCard(event.target)) now(); };
-  const onKey = (event: Event) => { if ((event as KeyboardEvent).key === "Escape") now(); };
+  const onKey = (event: Event) => {
+    const key = event as KeyboardEvent;
+    if (key.key === "Escape") { now(); return; }
+    // The card sits at the end of the page: Tab on its link steps straight into it.
+    if (key.key === "Tab" && !key.shiftKey && card && card.shownFor() && card.shownFor() === linkFrom(key.target)) {
+      if (card.focusFirst()) key.preventDefault();
+    }
+  };
   const onPress = (event: Event) => { if (!inCard(event.target)) now(); };
   const listeners: Array<[string, (event: Event) => void]> = [
     ["mouseover", onOver], ["mouseout", onOut], ["scroll", onScroll], ["keydown", onKey], ["pointerdown", onPress],
+    ["focusin", onFocusIn], ["focusout", onFocusOut],
   ];
   for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
   window.addEventListener("blur", now);
@@ -479,8 +585,7 @@ function install(): void {
       clear();
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
       window.removeEventListener("blur", now);
-      card?.hide();
-      card?.host.remove();
+      card?.dispose();
       card = null;
       if (scope[OWNER_KEY] === owner) scope[OWNER_KEY] = undefined;
     },
@@ -488,13 +593,24 @@ function install(): void {
   scope[OWNER_KEY] = owner;
 }
 
+/** What a config changes on screen; a new tokens object with the same colours changes nothing. */
+function configKey(config: LinkCardConfig): string {
+  const { tokens } = config;
+  return [tokens.surface0, tokens.foreground, tokens.foregroundMuted, tokens.link, tokens.accent, tokens.v2.border,
+    tokens.fontUi, tokens.fontMono, tokens.isDark, config.zh, Boolean(config.lookup), config.googleAllowed].join("|");
+}
+const configKeys = new WeakMap<object, string>();
+
 function applyConfig(next: LinkCardConfig): void {
-  const changed = !config || config.tokens !== next.tokens || config.zh !== next.zh || Boolean(config.lookup) !== Boolean(next.lookup);
-  config = next;
-  if (changed && card) {
-    theme(card.host, next.tokens);
-    card.refresh();
-  }
+  const previous = configs.get(next.pane);
+  configs.set(next.pane, next);
+  latest = next;
+  const key = configKey(next);
+  const changed = configKeys.get(next.pane) !== key;
+  configKeys.set(next.pane, key);
+  if (!previous || !changed || !card) return;
+  theme(card.host, next.tokens);
+  card.refresh();
 }
 
 /**
