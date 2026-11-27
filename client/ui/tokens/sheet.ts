@@ -86,6 +86,3 @@ export function sheetButtonStyle({ primary = false, grow = true, minHeight = SHE
     ...(grow ? { flexGrow: 1, flexBasis: 0 } : null),
   };
 }
-
-export const SHEET_TOOLBAR_INSET = space.xs;
-export const SHEET_BODY_INSET = space.sm;

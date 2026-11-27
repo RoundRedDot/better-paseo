@@ -58,29 +58,39 @@ outside scrolling clips and within the viewport.
   (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card and a card's inner block divider
   are 1. `devicePixel()` gives one device pixel on the web.
 
-### Mobile bottom sheet spacing
+### Mobile bottom sheets
 
-Use the shared values in `client/ui/tokens/sheet.ts` for horizontal spacing inside
-plugin-controlled bottom sheets. Measure from the sheet's content edges after safe area
-handling.
+Every bottom sheet on a phone uses one geometry from `client/ui/tokens/sheet.ts`: the plugin's
+own drawers (block details, the board sheet) and the bodies it puts in the host `Modal`. Measure
+from the sheet's sides after safe area handling, to what the eye reads as the edge: the first
+character of text or the stroke of an icon, not a button's box.
 
-| Region | Left and right inset |
-| --- | --- |
-| Toolbar action groups and the phone task stepper | 4 pt (`SHEET_TOOLBAR_INSET`) |
-| Body and body-aligned footers | 8 pt (`SHEET_BODY_INSET`) |
+| What | Where it starts | Token |
+| --- | --- | --- |
+| Text, icons, chips, switches, footer buttons | 16 pt in from each side (the content line) | `SHEET_EDGE` |
+| A row of icon buttons | the content line less the room a button leaves around its icon (36 / 18: 7 pt) | `sheetIconRowInset` |
+| A surface that holds text: a card, a field, a menu row, a pressed highlight | its edge 8 pt in, its text padded back onto the line | `SHEET_SURFACE_INSET`, `SHEET_SURFACE_PADDING`, `SHEET_SURFACE_BLEED` |
+| Dividers, row stripes, the pinned step background | side to side | |
 
-- Conversation drawers use both values in the shared details toolbar and scroller. Keep the
-  wrap button next to the size controls without an extra group gap. Use the same insets when
-  calculating how many copy actions fit or when folding the size controls.
-- In Work details, align the filters, intent and step rows to the body inset. Row stripes and
-  the pinned step background reach both sheet edges. The step number column reserves space
-  for the largest step number at its rendered font size.
-- Task sheets use the body inset for cards, filter sections and dialog content. The native
-  task scrollbar borrows the right inset and restores it as content padding so cards keep
-  symmetric margins. Translation sheets and settings editors use the same body inset.
-- Component padding inside fields, buttons and cards follows each component's own rules.
-  Host-owned headers use the host layout. Anchored menus and desktop panels use their
-  existing geometry.
+- The host draws its `Modal` header (title at 24, × at 32); the plugin cannot move it, so only
+  what lies under the header follows the content line.
+- The plugin's own drawers take the host sheet's look: top corners 16 (`SHEET_CORNER`), no
+  border, a 30 × 4 `zinc600` handle in a 24 strip (`SHEET_HANDLE`) and a 45% black scrim
+  (`SHEET_SCRIM`). The board sheet keeps no scrim so the lanes above stay live.
+- The block details drawer's header is 64 tall with two lines: the title at 14 / 500 over the
+  status and place. Its icon and ‹ › × sit on the content line, as do the toolbar's first and last
+  icons. Use the toolbar's real insets when calculating how many copy actions fit or when folding
+  the size controls.
+- In Work details, the filters, intent and step rows start on the content line.
+- A footer (`sheetFooterStyle`) has 12 above its buttons, the content line at its sides and a
+  1 pt `surface2` rule on top. Its buttons (`sheetButtonStyle`) are borderless 44 pills: the
+  primary one filled with the accent, the others with `surface2`.
+- Task detail cards are surfaces at 8 pt padded 8 on a phone sheet (`sheetEdge`), so their
+  header, section rows and tabs start on the content line; the tablet sidebar and desktop keep
+  12. Hidden task cards keep the board card's own padding. The native task scrollbar borrows the surface inset and restores it as
+  content padding so cards keep symmetric margins. The phone sheet's action bar keeps the task
+  action buttons (see [Buttons](#look)) and starts them on the content line.
+- Anchored menus and desktop panels keep their own geometry.
 
 ### Surfaces and states
 
@@ -1253,8 +1263,8 @@ A card that waits on a request names the request, then gives its answers.
   panel width, keeps lane widths stable and updates the lanes' visible area. Release remembers
   the width without changing the sidebar's remembered open preference; double click restores
   380. Keep this handle available after dismissing and reopening the same card's details.
-- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; radius 16 on
-  top, a 36 × 5 handle. Its bottom pad is 4. On Android that pad is the window's system bottom
+- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; the host
+  sheet's top corners (16) and handle (`SHEET_HANDLE`), no border. Its bottom pad is 4. On Android that pad is the window's system bottom
   inset (navigation or gesture bar) when the inset is larger, read from the safe-area module.
   iOS, including iPad, stays at 4.
 - On a phone or tablet sheet, on iOS and Android, place the vertical scroll indicator outside the cards.
@@ -1305,8 +1315,8 @@ A card that waits on a request names the request, then gives its answers.
 - With no card chosen, the sidebar shows stat cells (at least 56, 64 on touch, radius 8, the count
   at xl; needs input with a warning border and count) and the group card: round 28 segments (36 on
   touch) over group rows of 36 (44), radius 6, `surface2` when on.
-- A phone's details sheet has a 40 pt stepper inset 4 pt and an action bar inset 8 pt with
-  48 pt buttons (radius 12) over a hairline.
+- A phone's details sheet has a 40 pt stepper whose chevrons sit on the content line (inset 4 pt
+  for 44 pt targets around 20 pt icons) and an action bar on the content line over a hairline.
 
 ### Host sidebar counts
 

@@ -1218,7 +1218,7 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     const modelRow = renderer!.root.findByProps({ testID: "translation-model" }).parent!;
     expect(modelRow.findAll((node) => String(node.type) === "Icon" && node.props.name === "Plug")).toHaveLength(1);
     const header = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "translation-header");
-    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ minHeight: 36, alignItems: "center", marginHorizontal: -4 });
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ minHeight: 36, alignItems: "center", marginHorizontal: -6 });
     const footer = renderer!.root.findByProps({ testID: "translation-footer" });
     expect(footer.findAll((node) => node.props.testID === "translation-language").length).toBeGreaterThan(0);
     expect(footer.findAll((node) => node.props.testID === "translation-model").length).toBeGreaterThan(0);
@@ -1235,8 +1235,9 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     const scroll = body.find((node) => String(node.type) === "ScrollView" && node.props.testID === "selection-translation-body");
     const panel = body.find((node) => String(node.type) === "View" && node.props.testID === "selection-translation-panel");
     const frames = measureHostTree(panel, { width: 390 });
-    expect(frames.get(header)).toMatchObject({ left: 4, width: 382 });
-    expect(frames.get(scroll)).toMatchObject({ left: 8, width: 374 });
+    // Text on the sheet's 16 content line; the header's 28 buttons start 10 in, their 16 icons on the line.
+    expect(frames.get(header)).toMatchObject({ left: 10, width: 370 });
+    expect(frames.get(scroll)).toMatchObject({ left: 16, width: 358 });
     expect(frames.get(scroll)!.top).toBeCloseTo(frames.get(divider)!.top + frames.get(divider)!.height);
     expect(scroll.props.style.flat()).toEqual(expect.arrayContaining([expect.objectContaining({ overflow: "hidden" })]));
     expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 6 });

@@ -107,6 +107,7 @@ import { taskOperationIssue } from "../availability";
 import { TaskInlineQuestions } from "./question-dialog";
 import type { QuestionDialogState, QuestionDialogStore } from "../actions/question-dialog";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
+import { SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 
 /**
  * The details as one raised card, after Linear's issue panel
@@ -133,11 +134,17 @@ export const DETAIL_CARD = {
   chip: 20,
   button: 34,
   round: 28,
+  touch: false,
 } as const;
 
-const TOUCH_CARD = { ...DETAIL_CARD, row: 44, listRow: 44, heading: 44, icon: 18, chip: 24, button: 36, round: 36 } as const;
+const TOUCH_CARD = { ...DETAIL_CARD, row: 44, listRow: 44, heading: 44, icon: 18, chip: 24, button: 36, round: 36, touch: true } as const;
+/**
+ * The phone sheet's card: touch sizes, padded so its text starts on the sheet's
+ * content line. The card itself reaches `SHEET_SURFACE_INSET` from the sheet's side.
+ */
+const SHEET_CARD = { ...TOUCH_CARD, padH: SHEET_SURFACE_PADDING } as const;
 
-type Metrics = typeof DETAIL_CARD | typeof TOUCH_CARD;
+type Metrics = typeof DETAIL_CARD | typeof TOUCH_CARD | typeof SHEET_CARD;
 
 /** Code lines (a permission's command, an error), 1.5 of their size as the host spaces its diff lines. */
 const CODE_LINE = Math.round(F.sm * 1.5);
@@ -209,6 +216,8 @@ export interface TaskDetailCardsProps extends TimeSource {
   sheetToggle?: { full: boolean; label: string; onPress(): void };
   /** Park the native indicator in the sheet's existing horizontal padding. The phone sheet has that padding and no `sheetToggle`. */
   indicatorOutside?: boolean;
+  /** In the phone's bottom sheet: the card's text starts on the sheet's content line (`SHEET_EDGE`). */
+  sheetEdge?: boolean;
   /** The card to go back to after a parent or subtask jump. */
   back?: { title: string; onPress(): void } | null;
   notice?: DetailNotice | null;
@@ -295,7 +304,8 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   const props = humanMessage === opened.humanMessage ? opened : { ...opened, humanMessage };
   const { card } = props;
   const tokens = taskTokens(props.theme);
-  const m: Metrics = props.touch ? TOUCH_CARD : DETAIL_CARD;
+  const tabletSheet = props.touch && props.sheetToggle != null;
+  const m: Metrics = props.touch ? props.sheetEdge || tabletSheet ? SHEET_CARD : TOUCH_CARD : DETAIL_CARD;
   // Minutes are enough for "8 分钟前"; the running timer reads the clock itself.
   const now = useTime(props, (time) => Math.floor(time / MINUTE) * MINUTE);
   // The caller's source, for what ticks each second: `now` below is whole minutes.
@@ -403,7 +413,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   edgeListener.current = props.onScrollEdge;
   const questionInHeader = !!props.onPermission && requestInSection(card, props.permissionButtons ?? []) && (props.questionActionsInHeader === true || props.tabs === true && props.actions !== false);
   const touchQuestion = props.touch === true && questionInHeader && card.permission?.kind === "question" && props.permissionButtons?.some((button) => button.kind === "question") === true;
-  const pendingQuestions = touchQuestion ? null : <PendingQuestions card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
+  const pendingQuestions = touchQuestion ? null : <PendingQuestions padH={m.padH} card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
   const tabs = props.tabs === true;
   const scrollHeader = props.scrollHeader === true;
   useEffect(() => {
@@ -427,7 +437,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     const TabPages = props.touch ? React.Fragment : View;
     const tabBar = (
       // Sticky headers replace their direct child's style and call its onLayout: both stay props of the anchor element.
-      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} onLayout={props.scrollHeader ? (event) => {
+      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} inset={m === SHEET_CARD ? m.padH : 10} onLayout={props.scrollHeader ? (event) => {
         const { y, height } = event.nativeEvent.layout;
         chrome.set({ tabTop: y, tabHeight: height });
       } : undefined}>
@@ -447,7 +457,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     );
     const parked = outsideIndicator(props.sheetToggle != null || props.indicatorOutside === true);
     return (
-      <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
+      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
         {props.scrollHeader ? (
           <>
           <DetailStatusRow {...props} m={m} tokens={tokens} now={now} time={time} fixed />
@@ -535,8 +545,8 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
           </>
         )}
         {props.actions !== false && !questionInHeader ? (
-          <SheetFoot card={{ background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
-            <View testID="detail-action-bar-frame" style={{ paddingBottom: props.touch && props.sheetToggle && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar smallTablet={!!(props.touch && props.sheetToggle && Platform.OS === "android")} /></View>
+          <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
+            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : undefined} smallTablet={tabletSheet && Platform.OS === "android"} /></View>
           </SheetFoot>
         ) : null}
       </View>
@@ -593,13 +603,13 @@ const leastPageOf = (state: DetailChromeState) => Math.max(0, state.viewport - s
 const tabHeightOf = (state: DetailChromeState) => state.tabHeight;
 
 /** The tab row: sticky tabs cast their shadow once they pin, fixed tabs once their page has scrolled under them. */
-function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; tokens: TaskTokens; style?: ViewStyle; onLayout?(event: LayoutChangeEvent): void; children: React.ReactNode }) {
+function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; tokens: TaskTokens; inset: number; style?: ViewStyle; onLayout?(event: LayoutChangeEvent): void; children: React.ReactNode }) {
   const shadowed = useDetailChrome(props.chrome, props.scrollHeader ? tabsPinnedOf : bodyScrolledOf);
   const tabShadow = shadowed ? scrollEdgeShadow(props.tokens.isDark, "down") : undefined;
   return (
     // Sticky headers replace their direct child's style; keep the row one level inside.
     <View testID="detail-tab-anchor" style={props.style ?? (tabShadow && !props.scrollHeader ? { position: "relative", zIndex: 1 } : undefined)} onLayout={props.onLayout}>
-      <View accessibilityRole="tablist" testID="detail-tabs" style={{ flexDirection: "row", paddingHorizontal: 10, paddingTop: props.scrollHeader ? 8 : 0, paddingBottom: 8, gap: 6, backgroundColor: props.tokens.card.background, boxShadow: tabShadow }}>
+      <View accessibilityRole="tablist" testID="detail-tabs" style={{ flexDirection: "row", paddingHorizontal: props.inset, paddingTop: props.scrollHeader ? 8 : 0, paddingBottom: 8, gap: 6, backgroundColor: props.tokens.card.background, boxShadow: tabShadow }}>
         {props.children}
       </View>
     </View>
@@ -631,14 +641,14 @@ export function EdgeActionBar(props: React.ComponentProps<typeof DetailActionBar
   return <DetailActionBar {...bar} contentUnder={under} />;
 }
 
-function PendingQuestions({ card, tokens, language, theme, compact, submit, source, context }: { card: TaskCard; tokens: TaskTokens; language: TasksLanguage; theme: PluginTheme; compact?: boolean; submit?: (state: QuestionDialogState) => Promise<void>; source?: QuestionDialogStore; context?: { context: QuestionContext; retry(): void } | null }) {
+function PendingQuestions({ padH, card, tokens, language, theme, compact, submit, source, context }: { padH: number; card: TaskCard; tokens: TaskTokens; language: TasksLanguage; theme: PluginTheme; compact?: boolean; submit?: (state: QuestionDialogState) => Promise<void>; source?: QuestionDialogStore; context?: { context: QuestionContext; retry(): void } | null }) {
   const questions = card.lane === "needs_input" ? card.permission?.questions : undefined;
   if (!questions?.length) return null;
   if (submit && source) return <View testID="detail-pending-questions" style={{ paddingTop: 12 }}>
-    <Text style={{ paddingHorizontal: 12, fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
+    <Text style={{ paddingHorizontal: padH, fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
     <TaskInlineQuestions card={card} source={source} submit={submit} theme={theme} language={language} compact={compact} context={context} />
   </View>;
-  return <View testID="detail-pending-questions" style={{ paddingHorizontal: 12, paddingVertical: 12, gap: 12 }}>
+  return <View testID="detail-pending-questions" style={{ paddingHorizontal: padH, paddingVertical: 12, gap: 12 }}>
     <Text style={{ fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
     {questions.map((question, index) => <View key={index} testID="detail-pending-question" style={{ gap: 16, padding: 12, borderWidth: 1, borderColor: tokens.border, borderRadius: 8, backgroundColor: tokens.surface1 }}>
       <Text style={{ fontSize: F.base, color: tokens.foreground }}>{question.question}</Text>
@@ -1298,7 +1308,7 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
   const copyToast = section === "prompt" ? "Copy prompt" : section === "human" ? "Copy sent message" : "Copy message";
   const testID = { prompt: "detail-prompt", human: "detail-human", message: "detail-message", properties: "detail-location", plan: "detail-plan", subtasks: "detail-subtasks", usage: "detail-usage", activity: "detail-activity" }[section];
   // The last subtask row keeps 8 (touch 10) above the next hairline.
-  const bottom = section === "subtasks" && m === TOUCH_CARD ? 10 : 8;
+  const bottom = section === "subtasks" && m.touch ? 10 : 8;
   const toggle = () => { if (!reducedMotion) prepareSubtaskToggle(props.closed); props.onToggleSection(!props.closed); };
   // The translation and its status show in the section's body: translating a closed one opens it.
   const inline = props.translation;
@@ -1653,7 +1663,7 @@ function PropertyRow(props: {
   const { hovered, hoverProps } = useHover(rowRef);
   const { copy } = useCopy();
   const [columns, setColumns] = useState(36);
-  const touch = m === TOUCH_CARD;
+  const touch = m.touch;
   // The host's steps: base for the value (as the usage rows and subtasks), small for code and the note.
   const font = F.sm;
   const line = HOST_LINE.smRead;
@@ -1829,7 +1839,7 @@ function Subtasks(props: Inner) {
   // Finished rows step back while others still need a look; all finished, none does.
   const mixed = card.children.some((child) => !subtaskFinished(child));
   const time = props.time;
-  const touch = m === TOUCH_CARD;
+  const touch = m.touch;
   const row = (child: TaskChild) => (
         <SubtaskRow
           key={child.id}

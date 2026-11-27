@@ -280,7 +280,22 @@ function fakeElement(testID?: string): unknown {
   column.ownerDocument = doc;
   content.ownerDocument = doc;
   return {
-    setAttribute() {}, ownerDocument: doc, parentElement: testID === "details-pane-probe" && web.pane ? column : null,
+    setAttribute() {}, ownerDocument: doc,
+    get parentElement() {
+      if (testID !== "details-pane-probe") return null;
+      if (nativeViewport.current) {
+        const { left, width, top } = nativeViewport.current;
+        return {
+          id: "",
+          parentElement: {
+            id: "agent-chat-scroll-native-virtualized",
+            getBoundingClientRect: () => ({ left, right: left + width, top }),
+            parentElement: null,
+          },
+        };
+      }
+      return web.pane ? column : null;
+    },
     style: {
       setProperty(name: string, value: string, priority?: string) {
         if (name === "-webkit-app-region" && testID) web.appRegion.set(testID, `${value} ${priority ?? ""}`.trim());
@@ -303,6 +318,7 @@ function fakeElement(testID?: string): unknown {
 }
 
 const nativePane: { current: { left: number; width: number } | null } = { current: null };
+const nativeViewport: { current: { left: number; width: number; top?: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
 function render(element: React.ReactElement): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
@@ -788,6 +804,32 @@ describe("form", () => {
     }
   });
 
+  it.each(["ios", "android"])("on %s aligns the floating panel to the viewport outside a padded timeline row", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198.5, width: 505.5 };
+    nativePane.current = { left: 222.5, width: 457.5 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
+      const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+      expect(stage()).toMatchObject({ left: 198.5, width: 505.5 });
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      nativeViewport.current = { left: 0, width: 704 };
+      nativePane.current = { left: 24, width: 656 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 0, width: 704 });
+      expect(frame()).toMatchObject({ left: 8, width: 688 });
+    } finally {
+      nativeViewport.current = null;
+      nativePane.current = null;
+    }
+  });
+
   it("keeps the native panel inside the measured row without a host viewport", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
     screen.width = 834;
@@ -826,10 +868,11 @@ describe("form", () => {
     const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
     const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(stage().overflow).toBeUndefined();
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     act(() => seen.shell!.toggleFullscreen!());
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     pane.left = 0;
     pane.width = 834;
     await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
@@ -1247,27 +1290,70 @@ describe("Android bottom inset", () => {
       byTestId(renderer, "details-inset-probe")!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
     });
     const drawer = byTestId(renderer, "details-drawer")!;
-    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24);
+    // The handle's strip is 24 tall too; the pad is the only other one.
+    // The host sheet's handle: a 30 × 4 bar in a 24 strip, without a border around the drawer.
+    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 24 });
+    expect(flat(byTestId(renderer, "details-handle")!.findAll((node) => (node.type as unknown) === "View")[0]!.props.style)).toMatchObject({ width: 30, height: 4, borderRadius: 2 });
+    expect(flat(drawer.props.style).borderWidth).toBe(0);
+    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24 && node.props.testID !== "details-handle-zone");
     expect(pad.length).toBe(1);
   });
 });
 
 describe("floating panel", () => {
-  // 1194 tall, insets 47 / 34, 12 above the bottom: 1101 available, a fit cap of 551, full at 1077.
-  it("opens at min(content, 0.5 × available) and goes full at available − 24", () => {
+  it.each(["ios", "android"])("on %s keeps the expanded panel below the timeline viewport top", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198, width: 506, top: 126 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      layOut(renderer, "details-floating", 300);
+      const panel = () => flat(byTestId(renderer, "details-floating")!.props.style);
+      const bottom = flat(byTestId(renderer, "details-floating-frame")!.props.style).bottom as number;
+      expect(bottom).toBe(38);
+      expect(panel().maxHeight).toBe(390);
+      const top = () => screen.height - bottom - Number(value(panel().height));
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(top()).toBe(134);
+
+      nativeViewport.current = { left: 198, width: 506, top: 140.25 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(top()).toBe(149);
+    } finally {
+      nativeViewport.current = null;
+    }
+  });
+
+  it.each([["ios", 34, 38], ["android", 24, 28], ["web", 0, 12]])("on %s keeps the same bottom gap at both detents", (os, inset, bottom) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 834;
+    screen.height = 1194;
+    resetSafeInsets({ top: 0, bottom: inset });
+    const renderer = render(slot());
+    open("a");
+    const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+    expect(frame().bottom).toBe(bottom);
+    act(() => seen.shell!.toggleFullscreen!());
+    expect(frame().bottom).toBe(bottom);
+  });
+
+  // 1194 tall, insets 47 / 34, 4 above the safe area: 1109 available, fit at 643 and full at 1101.
+  it("opens at min(content, 0.58 × available) and goes full at available − 8", () => {
     screen.width = 834;
     screen.height = 1194;
     const renderer = render(slot());
     open("a");
     layOut(renderer, "details-floating", 300);
-    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(551);
+    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(643);
     // Short content goes full too.
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
     act(() => seen.shell!.toggleFullscreen!());
-    layOut(renderer, "details-floating", 551);
+    layOut(renderer, "details-floating", 643);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
   });
 });
 
@@ -1303,7 +1389,7 @@ describe("block switch height", () => {
     // Settled: the panel lays itself out again.
     const style = flat(byTestId(renderer, "details-floating")!.props.style);
     expect(style.height).toBeUndefined();
-    expect(style.maxHeight).toBe(551);
+    expect(style.maxHeight).toBe(643);
   });
 
   it("jumps under reduced motion", () => {
@@ -1530,7 +1616,8 @@ describe("timeline sync", () => {
     act(() => { vi.advanceTimersByTime(200); });
     layOut(renderer, "details-floating", 300);
     await act(async () => {});
-    expect(scroll).toHaveBeenCalledWith(164, 240);
+    // The panel top is 496; leave the row's bottom at 472.
+    expect(scroll).toHaveBeenCalledWith(156, 240);
   });
 
   it("scrolls the row up to 24 above the panel's top on open", async () => {
@@ -2493,9 +2580,10 @@ describe("a pinch in the phone drawer", () => {
     // Line wrap, then the three controls; the copies need at least one 36 button after them.
     layout("details-toolbar-start", 36 + 3 * 36 + 2 * 4);
     layout("details-toolbar-zoom", 3 * 36 + 2 * 4);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
+    // The drawer's insets are 7: its icons, not their buttons, sit on the sheet's content line.
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
     expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
     expect(startLabels()).toEqual(["Text size"]);
     // Folded, the measured group is narrower; the choice does not flip back.
     layout("details-toolbar-zoom", 36);

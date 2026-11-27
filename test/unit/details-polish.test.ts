@@ -30,6 +30,12 @@ const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: 
 describe("Android bottom inset", () => {
   it("keeps nothing clear when the Modal stops above the navigation bar", () => {
     expect(androidBottomInset(796, 844, 796, 24)).toBe(0);
+    expect(androidBottomInset(796, 844, 796, 24, 48)).toBe(0);
+  });
+
+  it("uses the system inset when the Modal reaches the screen edge", () => {
+    expect(androidBottomInset(844, 844, 844, 24, 48)).toBe(48);
+    expect(androidBottomInset(844, 844, 844, 24, 0)).toBe(0);
   });
 
   it("reads the bar from the screen and window when the window leaves it out", () => {

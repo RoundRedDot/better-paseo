@@ -1,7 +1,7 @@
 import React from "react";
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Dimensions } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 
 const rpc = vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,8 +99,12 @@ describe("task title editor", () => {
     expect(input().props.style.flex).toBe(1);
     expect(input().props.scrollEnabled).toBe(true);
     expect(scroll.findAll((node) => node === actions)).toHaveLength(0);
-    expect(save().props.style.flex).toBe(1);
-    expect(save().props.style.borderRadius).toBe(22);
+    // The sheet's footer pills: Save shares the row, filled with the accent; Cancel is a surface2 pill without a border.
+    expect(save().props.style).toMatchObject({ flexGrow: 1, borderRadius: 22 });
+    const cancel = actions.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "Cancel");
+    expect(StyleSheet.flatten(cancel.props.style)).toMatchObject({ borderRadius: 22 });
+    expect(StyleSheet.flatten(cancel.props.style).borderWidth).toBeUndefined();
+    expect(StyleSheet.flatten(actions.props.style)).toMatchObject({ paddingHorizontal: 16, borderTopWidth: 1 });
   });
 
   it("disables an already open editor when the workspace becomes unavailable", async () => {

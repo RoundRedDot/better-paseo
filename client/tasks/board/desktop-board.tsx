@@ -31,6 +31,7 @@ import { laneChurn } from "./lane-motion-plan";
 import { LaneSwap, useLaneSlide, useLaneWidth } from "./lane-resize";
 import {
   NO_SELECTION,
+  SHEET,
   SIDEBAR,
   TABLET_SIDEBAR,
   tabletSidebarWidth,
@@ -55,6 +56,8 @@ import { focusedTaskCardId, focusTaskBoard } from "../../web";
 import { tasksSettingsOpener } from "./enabled";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
 import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
+import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -249,13 +252,22 @@ export function DesktopBoard(props: {
   const inline = open && !floating;
   // Too narrow to float beside the lanes: the details rise from the bottom instead, and the lanes make room under them.
   const inSheet = floating && mode === "sheet";
+  const [boardInsets, boardInsetProbe] = useSafeInsets("view");
+  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : androidContentBottomPad(0);
+  const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
+  const sheetArea = Math.max(0, boardHeight - sheetBottom);
+  const lastSheetFit = useRef<number>(SHEET.half);
+  if (inSheet) {
+    lastSheetFit.current = touch && boardHeight <= SHEET.shortArea && selection.id !== null ? SHEET.shortDetailFit : SHEET.half;
+  }
+  const sheetFit = lastSheetFit.current;
   const tabletFloating = touch && floating && !inSheet;
   useEffect(() => {
     if (!tabletFloating) setFloatingDragWidth(null);
   }, [tabletFloating]);
   // The lanes make room once the sheet has slid in and keep it until it has slid out: their render waits for the sheet to stand still.
   const [sheetShown, setSheetShown] = useState(false);
-  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(boardHeight, detent) : 0;
+  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(sheetArea, detent, sheetFit) + sheetBottom : 0;
   // The lanes read it from here: a new room once the sheet is in, out or at another height drew every lane again (50-95 ms on an Android foldable).
   const [laneRoom] = useState(createLaneRoom);
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
@@ -764,6 +776,7 @@ export function DesktopBoard(props: {
           setBoardHeight(Math.floor(event.nativeEvent.layout.height));
         }}
       >
+        {Platform.OS === "ios" && mode === "sheet" ? boardInsetProbe : null}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} {...(touch ? null : blankPress)}>
           <LaneMotionProvider value={motion}>
             {boardWidth > 0 ? (
@@ -824,7 +837,9 @@ export function DesktopBoard(props: {
         {mode === "sheet" ? (
           <BoardSheet
             ref={sheetRef}
-            area={boardHeight}
+            area={sheetArea}
+            bottomInset={sheetBottom}
+            fit={sheetFit}
             open={inSheet}
             detent={detent}
             onDetent={setDetent}

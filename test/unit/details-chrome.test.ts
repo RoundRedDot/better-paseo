@@ -467,18 +467,25 @@ describe("details toolbar", () => {
 });
 
 describe("copy overflow", () => {
-  it.each(["ios", "android", "web"])("uses symmetric drawer insets and fits three command copies at 320pt on %s", (os) => {
+  it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 326pt on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = 320;
     screen.height = 640;
     const root = mount(details(rowPreview(callout(bash)), shell({ form: "drawer" })));
-    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 4 });
+    // 36 buttons around 18 icons: 7 + 9 puts the first and last icons 16 in, on the body's line.
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 7 });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ paddingLeft: 14, paddingRight: 7 });
+    // Two lines like the host sheet's header: the title (weight 500) over the status and place.
+    const title = byId(root, "details-header-title");
+    expect(StyleSheet.flatten(title.parent!.props.style)).toMatchObject({ flexDirection: "column" });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ minHeight: 64 });
     const body = hosts(root, "hover-preview-body")[0]!;
     expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
-      .toMatchObject({ paddingHorizontal: 8 });
-    layout(root, 320, 188);
+      .toMatchObject({ paddingHorizontal: 16 });
+    // 2 × 7 insets + a 188 left group + 8 + three 36 copies with two 4 gaps.
+    layout(root, 326, 188);
     expect(copyLabels(root)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
-    layout(root, 319, 188);
+    layout(root, 325, 188);
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "More"]);
   });
 

@@ -218,7 +218,7 @@ describe("turn work card", () => {
       <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
     </DetailsShellContext.Provider>); });
     const toolbar = panel.root.findByProps({ testID: "details-toolbar" });
-    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingHorizontal: form === "drawer" ? 4 : 12 });
+    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingHorizontal: form === "drawer" ? 7 : 12 });
     const toolbarStart = panel.root.findByProps({ testID: "details-toolbar-start" });
     expect(StyleSheet.flatten(toolbarStart.props.style).gap).toBe(form === "drawer" ? 0 : 4);
     const title = panel.root.findByProps({ testID: "details-header-title" });
@@ -231,6 +231,8 @@ describe("turn work card", () => {
     const list = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-list");
     const intent = panel.root.find((node) => (node.type as unknown) === "Text" && node.children.includes("Check the root first, then fix the path."));
     const translateSlot = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
+    // The phone drawer starts the intent on the sheet's 16 content line.
+    expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(form === "drawer" ? 16 : 12);
     // The 32 slot centres a 14 icon (9 each side) and the body pads 4 for the scrollbar: the icon ends on the text's line.
     expect(StyleSheet.flatten(translateSlot.props.style).right).toBe(form === "drawer" ? 3 : -1);
     let wrapper = translateSlot.parent;
@@ -243,8 +245,8 @@ describe("turn work card", () => {
       return parent === list[0];
     })).toBe(true);
     expect(list[0]!.props.style?.gap ?? 0).toBe(0);
-    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(4));
-    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal)).toEqual(Array(7).fill(form === "drawer" ? 8 : 12));
+    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(undefined));
+    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal)).toEqual(Array(7).fill(form === "drawer" ? 16 : 12));
     expect(panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number")
       .map((number) => number.children.join("")))
       .toEqual(["1", "2", "3", "4", "5", "6", "7"]);

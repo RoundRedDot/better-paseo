@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import { deviceSidebarSource, LEGACY_SIDEBAR_KEY } from "../device-settings";
 
 /**
@@ -48,9 +49,12 @@ export function sidebarMode(boardWidth: number, current: SidebarMode | null): Si
 
 /** The bottom sheet's two heights in the lanes' area: half leaves the lanes' top in view, full leaves a strip to drag it back down by. */
 export const SHEET = {
-  half: 0.58,
+  half: TABLET_SHEET.fit,
   /** The lanes the full sheet leaves showing. */
-  fullGap: 8,
+  fullGap: TABLET_SHEET.topGap,
+  /** Leave enough room for the first message on a short tablet board. */
+  shortArea: 520,
+  shortDetailFit: 0.72,
   /** A drag past this far, or a flick past `flick` px/ms, moves to the next height. */
   distance: 64,
   flick: 0.5,
@@ -58,8 +62,9 @@ export const SHEET = {
 
 export type SheetDetent = "half" | "full";
 
-export function sheetHeight(area: number, detent: SheetDetent): number {
-  return Math.max(0, detent === "full" ? area - SHEET.fullGap : Math.round(area * SHEET.half));
+export function sheetHeight(area: number, detent: SheetDetent, fit: number = SHEET.half): number {
+  const full = Math.max(0, area - SHEET.fullGap);
+  return detent === "full" ? full : Math.min(full, Math.round(area * fit));
 }
 
 /** Where a drag on the sheet's handle leaves it: `dy` down is positive, `vy` in px/ms. Down from half closes it. */
