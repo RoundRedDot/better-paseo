@@ -5072,6 +5072,36 @@ describe("Tasks data store", () => {
     }
   });
 
+  it("limits zero-token Claude backfills to one retry without counting rejected requests", async () => {
+    const now = Date.now();
+    const zero = { agentId: "cold-claude", endedAt: now - 30_000, tokens: { inputTokens: 0, outputTokens: 0 } };
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([zero])
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([zero])
+      .mockRejectedValueOnce(new Error("offline again"))
+      .mockResolvedValue([zero]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(zero.agentId, { status: "idle", lastUserMessageAt: recentIso(60_000), updatedAt: recentIso(30_000) });
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true } };
+    const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledOnce();
+      for (let index = 1; index <= 6; index++) {
+        const updatedAt = new Date(now - (30_000 - index * 1_000)).toISOString();
+        await act(async () => fake.upsertAgent({ ...warm, updatedAt }));
+        await settleWorkspaceCheck();
+        expect(loader).toHaveBeenCalledTimes(Math.min(index + 1, 5));
+      }
+      expect(mounted.current.byId.get(cold.id)?.error).toBeNull();
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it("fills a running card's missing cost from the server's record", async () => {
     const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, endedAt: Date.now() - 60_000, totalCostUsd: 0.25 })));
     setLastTurnLoader(loader);

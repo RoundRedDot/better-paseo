@@ -699,7 +699,8 @@ export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Recor
     for (const card of held) {
       const updated = current.get(card.id)!;
       // Keep the old row identity and sort keys through a rename-only update.
-      // Other same-lane fields can lag during the reveal; read eligibility must stay current.
+      // Update autoReadTimeline, closed, status, and availability for reads and operation guards.
+      // Other same-lane fields can lag until the reveal ends.
       const pinned = card.autoReadTimeline === updated.autoReadTimeline && card.closed === updated.closed &&
         card.status === updated.status && card.availability === updated.availability
         ? card : { ...card, autoReadTimeline: updated.autoReadTimeline, closed: updated.closed, status: updated.status, availability: updated.availability };

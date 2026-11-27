@@ -495,6 +495,7 @@ interface TurnTokenLookup {
 interface ColdClaudeTurn {
   endedAt: number;
   attempted: boolean;
+  zeroResponses: number;
   retryAfter?: number;
 }
 
@@ -2828,8 +2829,10 @@ function createStore(api: PaseoApi): TaskStore {
         }
         return false;
       }));
-      const retryBackfill = (id: string, backfill: ColdClaudeTurn) => {
+      const retryBackfill = (id: string, backfill: ColdClaudeTurn, receivedZero = false) => {
         if (coldClaudeTurns.get(id) !== backfill) return;
+        // One retry covers the cold race without polling legitimate zero-token turns.
+        if (receivedZero && ++backfill.zeroResponses > 1) return;
         backfill.attempted = false;
         // Require another accepted snapshot, including when the daemon read the agent as cold.
         backfill.retryAfter = recordStamps.get(id) ?? 0;
@@ -2855,7 +2858,7 @@ function createStore(api: PaseoApi): TaskStore {
             const coldZero = coldClaude.has(turn.agentId) && zero;
             const backfill = backfills.get(turn.agentId);
             const unconfirmed = zero && backfill?.endedAt === turn.endedAt;
-            if (unconfirmed) retryBackfill(turn.agentId, backfill);
+            if (unconfirmed) retryBackfill(turn.agentId, backfill, true);
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
               : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && !unconfirmed && knownError.endedAt === turn.endedAt);
@@ -2868,7 +2871,7 @@ function createStore(api: PaseoApi): TaskStore {
             if (newer) lastTurns.set(turn.agentId, { startedAt: turn.startedAt ?? null, endedAt: turn.endedAt });
             if (agent && coldZero && (newer || known.endedAt === turn.endedAt) && knownError?.endedAt !== turn.endedAt &&
                 coldClaudeTurns.get(turn.agentId)?.endedAt !== turn.endedAt) {
-              coldClaudeTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false });
+              coldClaudeTurns.set(turn.agentId, { endedAt: turn.endedAt, attempted: false, zeroResponses: 0 });
               // The positive snapshot may have arrived while the cold lookup was pending.
               if (canAutoReadTimeline(agent)) requestLastTurnFor(agent);
             }
