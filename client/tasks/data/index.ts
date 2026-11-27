@@ -1,4 +1,5 @@
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
+import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
 import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import type {
@@ -754,6 +755,7 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         children: [],
         openTab: false,
         stoppable: false,
+        autoReadTimeline: parent.autoReadTimeline,
         subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null },
       };
     });
@@ -1046,6 +1048,7 @@ function buildBaseCard(
     // working, so it gets no Stop to flash in Mark read's place.
     stoppable: agent.status === "running" || (agent.status === "initializing" && classification.lane === "running") || pendingPermissions.length > 0,
     closed: agent.status === "closed",
+    autoReadTimeline: canAutoReadTimeline(agent),
   };
 }
 

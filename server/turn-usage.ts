@@ -5,6 +5,7 @@ import type { PluginServerContext, PluginTurnOutcome } from "@getpaseo/plugin/se
 import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
 import { onHookEvent } from "./hooks";
+import { canAutoReadTimeline } from "../shared/auto-read-timeline";
 import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn } from "../shared/turn-usage-rpc";
 
 /** A file-name safe agent ID; anything else is neither read nor written. */
@@ -186,7 +187,7 @@ export function registerTurnUsageServer(
         try {
           const source = paseo.agents.ref(agentId);
           const snapshot = await source.refresh();
-          if (snapshot?.agent.provider === "claude") {
+          if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
           }
         } catch {

@@ -11,10 +11,16 @@ export interface SearchCoverage {
   loaded: number;
 }
 
+export function searchTimelineEligible(card: TaskCard | undefined, cardById: (id: string) => TaskCard | undefined): boolean {
+  if (!card?.autoReadTimeline || card.closed) return false;
+  if (!card.subagent) return true;
+  const parent = card.parent && cardById(card.parent.id);
+  return parent?.autoReadTimeline === true && !parent.closed;
+}
+
 /**
- * First-message search is limited to the board's loaded cards. Never request
- * a closed agent's timeline: that would resume it. Details' cached messages
- * still participate after an agent closes. Clearing search stops queued work.
+ * First-message search reads timelines only with positive snapshot evidence.
+ * Cached messages still participate. Clearing search stops queued work.
  */
 export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneModel>, query: string, enabled = true) {
   const store = firstPromptStoreFor(api);
@@ -46,42 +52,41 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   const wake = useRef<(() => void) | null>(null);
   // Card identities also change on token updates. Only eligibility or a new prompt
   // should restart the queue (a previously empty timeline may now have a message).
-  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, card.closed, card.parent?.id, card.timing.lastUserMessageAt])), [cards]);
+  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, searchTimelineEligible(card, (id) => byId.get(id)), card.parent?.id, card.timing.lastUserMessageAt])), [cards, byId]);
   useEffect(() => {
     if (!active) return;
     for (const card of cards) {
       const prompts = card.subagent ? subagentFirstPrompts : store;
-      prompts.claim(card.id, owner, () => {
-        const current = latestCards.current.get(card.subagent ? card.parent?.id ?? "" : card.id);
-        return latestActive.current && latestCards.current.has(card.id) && current !== undefined && !current.closed;
-      });
+      prompts.claim(card.id, owner, () => latestActive.current && searchTimelineEligible(latestCards.current.get(card.id), (id) => latestCards.current.get(id)));
     }
   }, [active, cards, revision, store, owner]);
   useEffect(() => {
     if (!active || !enabled) return;
     let live = true;
     let started = false;
-    const queue: TaskCard[] = [];
-    const seen = new Set<string>();
+    const queue = new Map<string, TaskCard>();
+    const seen = new Map<string, string>();
+    const eligible = (card: TaskCard | undefined) => searchTimelineEligible(card, (id) => latestCards.current.get(id));
     const work = () => {
-      while (live && started && queue.length && requests.current.size < 4) {
-        const card = queue.shift()!;
+      while (live && started && queue.size && requests.current.size < 4) {
+        const [id, card] = queue.entries().next().value!;
+        queue.delete(id);
         const prompts = card.subagent ? subagentFirstPrompts : store;
-        const state = prompts.read(card.id).state;
+        const state = prompts.read(id).state;
         if (state === "ready") continue;
         const canRead = () => {
-          const current = latestCards.current.get(card.subagent ? card.parent!.id : card.id);
-          return live && latestCards.current.has(card.id) && current !== undefined && !current.closed;
+          const current = latestCards.current.get(id);
+          return live && latestActive.current && current?.parent?.id === card.parent?.id && eligible(current);
         };
-        if (!canRead()) { seen.delete(JSON.stringify([card.id, card.parent?.id, card.timing.lastUserMessageAt])); continue; }
-        const request = card.subagent ? requestSubagentFirstPrompt(card.id, card.parent!.id, canRead, owner) : store.request(card.id, canRead, owner);
+        if (!canRead()) { seen.delete(id); continue; }
+        const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : store.request(id, canRead, owner);
         requests.current.add(request);
         void request.finally(() => {
           requests.current.delete(request);
-          if (live && prompts.read(card.id).state === "idle") {
-            const key = JSON.stringify([card.id, card.parent?.id, card.timing.lastUserMessageAt]);
-            seen.delete(key);
-            if (canRead()) { seen.add(key); queue.push(card); }
+          if (live && prompts.read(id).state === "idle") {
+            const current = latestCards.current.get(id);
+            seen.delete(id);
+            if (current && eligible(current)) queue.set(id, current);
           }
           wake.current?.();
         });
@@ -89,13 +94,16 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     };
     wake.current = work;
     enqueue.current = (next) => {
+      for (const id of seen.keys()) if (!eligible(latestCards.current.get(id))) {
+        seen.delete(id);
+        queue.delete(id);
+      }
       for (const card of next) {
-        const owner = latestCards.current.get(card.subagent ? card.parent?.id ?? "" : card.id);
-        if (card.closed || !owner || owner.closed) continue;
-        const key = JSON.stringify([card.id, card.parent?.id, card.timing.lastUserMessageAt]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        queue.push(card);
+        if (!eligible(card)) continue;
+        const key = JSON.stringify([card.parent?.id, card.timing.lastUserMessageAt]);
+        if (seen.get(card.id) === key) continue;
+        seen.set(card.id, key);
+        queue.set(card.id, card);
       }
       work();
     };
@@ -131,7 +139,10 @@ export type SearchPrompt = FirstPrompt & { field?: "conversation" };
 /** Shared by a card's retry and the board-wide failed batch. Recheck before every page. */
 export function retrySearchPrompt(api: PaseoApi, card: TaskCard, cardById: (id: string) => TaskCard | undefined, owner?: object, active = () => true): Promise<void> {
   const ownerId = card.subagent ? card.parent?.id : card.id;
-  const canRead = () => Boolean(active() && ownerId && cardById(card.id) && cardById(ownerId) && !cardById(ownerId)!.closed && !cardById(card.id)!.closed);
+  const canRead = () => {
+    const current = cardById(card.id);
+    return active() && current?.parent?.id === card.parent?.id && searchTimelineEligible(current, cardById);
+  };
   if (!ownerId || !canRead()) return Promise.resolve();
   return card.subagent
     ? requestSubagentFirstPrompt(card.id, ownerId, canRead, owner)
@@ -144,9 +155,11 @@ export function createSearchCoverage(api: PaseoApi, getCards: () => readonly Tas
   const listeners = new Set<() => void>();
   let snapshot: SearchCoverage = { pending: 0, loaded: 0 };
   const pendingPrompt: FirstPrompt = { state: "idle" };
+  const unavailable: FirstPrompt = { state: "error", unavailable: true };
   return {
     prompt(card) {
       const prompt = (card.subagent ? subagentFirstPrompts : store).read(card.id);
+      if (prompt.state !== "ready" && prompt.state !== "none" && !searchTimelineEligible(card, cardById)) return unavailable;
       return prompt.state === "loading" || prompt.state === "idle" ? pendingPrompt : prompt;
     },
     subscribe(listener) {
@@ -160,10 +173,9 @@ export function createSearchCoverage(api: PaseoApi, getCards: () => readonly Tas
       if (isActive()) for (const card of getCards()) {
         const prompt = (card.subagent ? subagentFirstPrompts : store).read(card.id);
         if (prompt.state === "ready" || prompt.state === "none") { next.loaded++; continue; }
-        // A read that failed or never started (closed session) is neither pending nor loaded.
+        // Failed and ineligible reads are neither pending nor loaded.
         if (prompt.state === "error") continue;
-        const owner = cardById(card.subagent ? card.parent?.id ?? "" : card.id);
-        if (card.closed || !owner || owner.closed) continue;
+        if (!searchTimelineEligible(card, cardById)) continue;
         next.pending++;
       }
       if (next.pending !== snapshot.pending || next.loaded !== snapshot.loaded) snapshot = next;

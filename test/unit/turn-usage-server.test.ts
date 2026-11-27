@@ -28,7 +28,7 @@ function register(lastUsage: () => unknown) {
   } as unknown as PluginServerContext;
   let clock = 1000;
   registerTurnUsageServer(server, ledger, () => clock);
-  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", lastUsage: lastUsage() } }));
+  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: true }, lastUsage: lastUsage() } }));
   const refetch = vi.fn(async (): Promise<{ entries: Array<{ turnId: string; item: unknown }>; error: null }> => ({ entries: [], error: null }));
   const paseo = { agents: { ref: () => ({ refresh, timeline: { refetch } }) } };
   return {
@@ -304,5 +304,21 @@ describe("turn errors", () => {
     release();
     await ending;
     expect((await asked).turns).toEqual([{ agentId: "agent-a", endedAt: 1000, error: limit }]);
+  });
+
+  it("returns recorded times, tokens, cost and errors without reading a cold Claude tail", async () => {
+    const server = register(() => ({ inputTokens: 0, outputTokens: 0, totalCostUsd: 0.02 }));
+    server.start("turn-1", 900);
+    await server.end("turn-1", "completed", 1000);
+    await server.end("turn-2", "failed", 1100, "agent-b", { error: "recorded failure" });
+    server.refetch.mockClear().mockResolvedValue({ entries: [{ turnId: "turn-1", item: reply(limit) }], error: null });
+    server.refresh.mockResolvedValueOnce({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: false } } });
+    expect((await server.last(["agent-a", "agent-b"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 900, endedAt: 1000, tokens: { inputTokens: 0, outputTokens: 0 }, totalCostUsd: 0.02 },
+      { agentId: "agent-b", endedAt: 1100, error: "recorded failure" },
+    ]);
+    expect(server.refetch).not.toHaveBeenCalled();
+    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", startedAt: 900, endedAt: 1000, totalCostUsd: 0.02, error: limit }]);
+    expect(server.refetch).toHaveBeenCalledOnce();
   });
 });

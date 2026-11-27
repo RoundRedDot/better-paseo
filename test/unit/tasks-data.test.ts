@@ -5213,6 +5213,38 @@ describe("Tasks data store", () => {
       return { ...card, id: "parent", status: "done", error: null, children: [], timing: { ...card.timing, lastUserMessageAt: PROMPT } };
     }
 
+    it("projects accepted timeline eligibility onto the parent and its subagent cards", async () => {
+      const capabilities = {
+        supportsSessionPersistence: false,
+        supportsDynamicModes: false,
+        supportsMcpServers: false,
+        supportsReasoningStream: false,
+        supportsToolInvocations: false,
+        supportsStreaming: false,
+      };
+      const cold = activeAgent("parent", { status: "idle", updatedAt: recentIso(60_000), capabilities });
+      const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "all");
+      const eligibility = () => {
+        const parent = mounted.current.byId.get(cold.id)!;
+        const done = mounted.current.lanes.done;
+        const lanes = { ...mounted.current.lanes, done: { ...done, cards: [withSubagents(parent, [subagent("warm-child", { status: "running" })])] } };
+        return [parent.autoReadTimeline, withSubagentCards(lanes).running.cards.find((card) => card.id === "warm-child")?.autoReadTimeline];
+      };
+      try {
+        expect(eligibility()).toEqual([false, false]);
+        const warm = { ...cold, updatedAt: recentIso(30_000), capabilities: { ...capabilities, supportsStreaming: true } };
+        await act(async () => { fake.upsertAgent(warm); });
+        expect(eligibility()).toEqual([true, true]);
+        await act(async () => { fake.pushAgentSnapshot(cold); });
+        expect(eligibility()).toEqual([true, true]);
+        await act(async () => { fake.upsertAgent({ ...warm, capabilities }); });
+        expect(eligibility()).toEqual([false, false]);
+      } finally {
+        mounted.unmount();
+      }
+    });
+
     it("marks a finished parent failed in review, with a row per failure since its prompt", () => {
       const card = withSubagents(doneCard(), [subagent("b", { createdAt: "2026-10-22T09:13:00.000Z" }), subagent("a"), subagent("c", { status: "running", createdAt: "2026-10-22T09:14:00.000Z" })]);
       expect(card).toMatchObject({ lane: "review", status: "failed", error: "2 subagents failed" });

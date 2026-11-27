@@ -1,4 +1,5 @@
 import type { PaseoApi } from "../paseo-types";
+import { canAutoReadTimeline } from "../../shared/auto-read-timeline";
 import { conversationExcerpt, unavailableConversationError, type ConversationCursor, type ConversationSearchInput, type ConversationSearchPage } from "../../shared/conversation-search";
 import { taskDirectoryIssue } from "./availability";
 import type { HostDaemonAccess } from "./register";
@@ -9,7 +10,7 @@ export async function searchConversationPage(paseo: PaseoApi, host: HostDaemonAc
   try {
     const owner = paseo.agents.ref(input.parentAgentId ?? input.agentId);
     const source = await owner.refresh();
-    if (!source || source.agent.status === "closed") return { ...empty, unavailable: true };
+    if (!source || !canAutoReadTimeline(source.agent)) return { ...empty, unavailable: true };
     if (!input.cursor && await taskDirectoryIssue(source.agent.cwd)) return { ...empty, unavailable: true };
     const options = { direction: "after" as const, limit: 16, ...(input.cursor ? { cursor: input.cursor } : {}) };
     if (!input.parentAgentId) {

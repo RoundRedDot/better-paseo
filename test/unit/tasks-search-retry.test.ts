@@ -4,7 +4,7 @@ import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import type { TaskCard } from "../../client/tasks/model";
 
-const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed });
+const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, autoReadTimeline: !closed });
 const page = (text: string) => ({ entries: [{ item: { type: "user_message", text } }], error: null });
 // `Promise.withResolvers` needs lib ES2024; this repo's tests use this helper instead.
 function deferred<T>() {

@@ -49,6 +49,17 @@ import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
 describe("title refresh", () => {
+  it("accepts timeline eligibility changes while holding the title and position", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
+    const updated = { ...target, title: "New title", autoReadTimeline: false };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
+      .toEqual([first, { ...target, autoReadTimeline: false }]);
+  });
+
   it("does not duplicate a historical child when its parent's old title is still revealing", () => {
     const sample = sampleCards().find((card) => card.id === "sample-done")!;
     const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", status: "archived", archived: "agent", children: [], parent: { id: "parent", title: "Old title", missing: false, archived: false } };

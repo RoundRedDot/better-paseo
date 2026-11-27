@@ -136,13 +136,22 @@ describe("card search rendering", () => {
     const root = await mount(
       <TaskCardView
         {...props}
-        card={{ ...card, location: { ...card.location, cwd: "/work/App" } }}
+        card={{ ...card, autoReadTimeline: true, location: { ...card.location, cwd: "/work/App" } }}
         searchQuery="sche"
         searchPrompt={{ state }}
       />,
     );
     expect(text(host(root, "task-search-prompt-note"))).toBe(state === "error" ? "首条消息无法读取" : "首条消息载入中");
     expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-search-summary")).toHaveLength(0);
+  });
+  it("shows an ineligible idle card as unavailable and omits retry", async () => {
+    const cold = { ...card, autoReadTimeline: false, closed: false };
+    const retry = vi.fn();
+    const root = await mount(<TaskCardView {...props} card={cold} searchQuery="sche" searchPrompt={{ state: "idle" }} onSearchPromptRetry={retry} />);
+    expect(text(host(root, "task-search-prompt-note"))).toBe("首条消息无法读取");
+    await act(async () => tree!.update(<TaskCardView {...props} card={cold} searchQuery="sche" searchPrompt={{ state: "error" }} onSearchPromptRetry={retry} />));
+    await act(async () => host(root, "task-search-summary-trigger").props.onPress({ stopPropagation() {} }));
+    expect(text(host(root, "task-search-expanded"))).not.toContain("重试");
   });
   it("highlights visible text and only summarizes hidden fields, then expands all on touch", async () => {
     const root = await mount(<TaskCardView {...props} searchQuery="sche" searchPrompt={{ state: "ready", text: "查看 Schedule 推送" }} />);

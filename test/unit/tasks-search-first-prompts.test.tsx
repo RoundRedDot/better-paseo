@@ -5,7 +5,7 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
 import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
-import { useSearchFirstPrompts } from "../../client/tasks/data/search-first-prompts";
+import { retrySearchPrompt, useSearchFirstPrompts } from "../../client/tasks/data/search-first-prompts";
 import { setSubagentTimelineLoader } from "../../client/tasks/data/subagent-timeline";
 import { filterLanes } from "../../client/tasks/data";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
@@ -13,7 +13,7 @@ import { sampleCards } from "../../client/tasks/sample-cards";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const makeCard = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed });
+const makeCard = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, autoReadTimeline: !closed });
 const lanesFor = (cards: TaskCard[]) => Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
 const page = (text: string) => ({ error: null, entries: [
   { item: { type: "user_message", text } },
@@ -100,18 +100,59 @@ describe("first-message search", () => {
     expect(result.messages.get("shared-flight")).toContain("Dragonfruit");
     expect(read).toHaveBeenCalledTimes(1);
   });
-  it.each(["closed", "removed"] as const)("reads a task again when it becomes eligible after being %s", async (change) => {
+  it.each(["closed", "removed", "ineligible"] as const)("reads a task again when it becomes eligible after being %s", async (change) => {
     let finish!: (value: unknown) => void;
     const read = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue(page("Dragonfruit"));
     const task = makeCard(`return-${change}`);
     const mounted = mount(read, [task]);
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    mounted.update(change === "closed" ? [{ ...task, closed: true }] : []);
+    mounted.update(change === "closed" ? [{ ...task, closed: true }] : change === "ineligible" ? [{ ...task, autoReadTimeline: false }] : []);
     await act(async () => { finish(page("old")); });
     mounted.update([task]);
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(read).toHaveBeenCalledTimes(2);
     expect(mounted.shown()).toContain(task.id);
+  });
+
+  it("skips cold parents and children, keeps details' cache, and starts on a positive snapshot", async () => {
+    const read = vi.fn(async () => page("Dragonfruit"));
+    const subRead = vi.fn(async () => ({ error: null, rows: [{ type: "user_message", text: "Dragonfruit subtask" }] }));
+    setSubagentTimelineLoader(subRead);
+    const parent = { ...makeCard("cold-parent"), autoReadTimeline: false };
+    const child = { ...makeCard("cold-sub"), autoReadTimeline: false, subagent: { subtitle: null }, parent: { id: parent.id, title: "Parent", missing: false, archived: false } };
+    const cached = { ...makeCard("opened-without-streaming"), autoReadTimeline: false };
+    const mounted = mount(read, [parent, child, cached], "");
+    await act(async () => { await firstPromptStoreFor(mounted.api as never).request(cached.id); });
+    read.mockClear();
+    mounted.update([parent, child, cached], "dragonfruit");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).not.toHaveBeenCalled();
+    expect(subRead).not.toHaveBeenCalled();
+    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 1 });
+    expect(mounted.shown()).toEqual([cached.id]);
+    expect(mounted.current.status.prompt(parent)).toMatchObject({ state: "error", unavailable: true });
+    await act(async () => { await retrySearchPrompt(mounted.api as never, parent, () => parent); });
+    expect(read).not.toHaveBeenCalled();
+    mounted.update([{ ...parent, autoReadTimeline: true }, { ...child, autoReadTimeline: true }, cached]);
+    await act(async () => { await Promise.resolve(); });
+    expect(read.mock.calls).toEqual([[parent.id]]);
+    expect(subRead).toHaveBeenCalledWith(expect.objectContaining({ parentAgentId: parent.id, subagentId: child.id }));
+    expect(mounted.shown()).toEqual([parent.id, child.id, cached.id]);
+  });
+
+  it("drops a queued task on a negative snapshot and requeues it on a positive snapshot", async () => {
+    const release: Array<() => void> = [];
+    const read = vi.fn((id: string) => id === "queued" ? Promise.resolve(page("Dragonfruit")) : new Promise((resolve) => release.push(() => resolve(page("other")))));
+    const blockers = Array.from({ length: 4 }, (_, index) => makeCard(`blocker-${index}`));
+    const queued = makeCard("queued");
+    const mounted = mount(read, [...blockers, queued]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    mounted.update([...blockers, { ...queued, autoReadTimeline: false }]);
+    await act(async () => { release[0]!(); });
+    expect(read).not.toHaveBeenCalledWith(queued.id);
+    mounted.update([...blockers, queued]);
+    await act(async () => { await Promise.resolve(); });
+    expect(read.mock.calls.filter(([id]) => id === queued.id)).toHaveLength(1);
   });
   it("keeps reading earlier pages while new cards arrive", async () => {
     const read = vi.fn(async (id: string) => page(id === "early" ? "Dragonfruit" : "other"));
