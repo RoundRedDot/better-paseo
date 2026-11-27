@@ -128,8 +128,11 @@ function settleGoogle(site: string, request: number, dataUri: string | null, ret
   const record = google.get(site);
   if (record?.state !== "asked" || record.request !== request) return;
   const found = typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null;
-  google.set(site, found ? { state: "found", uri: found } : { state: "none", retryAt: Date.now() + (retry ? RETRY_SOON_MS : FAILED_TTL_MS) });
+  const next: GoogleRecord = found ? { state: "found", uri: found } : { state: "none", retryAt: Date.now() + (retry ? RETRY_SOON_MS : FAILED_TTL_MS) };
+  google.set(site, next);
   notify(site);
+  // No answer this time: when the short wait is up, what shows the site asks again.
+  if (!found && retry) setTimeout(() => { if (google.get(site) === next) notify(site); }, RETRY_SOON_MS + 50);
 }
 
 /**
@@ -175,7 +178,8 @@ function subscribeSites(sites: readonly string[], listener: () => void): () => v
 function siteState(site: string): string {
   const own = loaded.has(site) ? "l" : faviconFailed(site) ? "f" : "-";
   const record = google.get(site);
-  return own + (record === undefined ? "" : record.state === "asked" ? "p" : record.state === "none" ? "n" : "g");
+  if (record?.state === "none") return own + (Date.now() >= record.retryAt ? "" : "n");
+  return own + (record === undefined ? "" : record.state === "asked" ? "p" : "g");
 }
 
 const NONE: readonly string[] = [];

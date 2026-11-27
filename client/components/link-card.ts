@@ -148,11 +148,16 @@ export function scopeForLink(link: Element): SelectionTranslationScopeValue | nu
  * its pane on its own element, so the card asks that pane's daemon whatever
  * copy owns the card, and a pane's settings go when its last reply unmounts.
  */
+type ScopeReader = (link: Element) => SelectionTranslationScopeValue | null;
 interface PaneEntry {
   config: LinkCardConfig;
   refs: number;
-  /** The translation-scope reader of the module copy that registered the pane: its bindings live there. */
-  reader: (link: Element) => SelectionTranslationScopeValue | null;
+  /**
+   * The translation-scope readers of the module copies holding the pane, with
+   * how many of their views hold it: a reply's binding lives in the copy that
+   * rendered it, so each is asked until one knows the link.
+   */
+  readers: Map<ScopeReader, number>;
 }
 interface Registry {
   ids: WeakMap<object, string>;
@@ -160,8 +165,8 @@ interface Registry {
   panes: Map<string, PaneEntry>;
 }
 function registry(): Registry {
-  const scope = globalThis as unknown as { __betterPaseoLinkPanes2?: Registry };
-  return scope.__betterPaseoLinkPanes2 ??= { ids: new WeakMap(), next: 0, panes: new Map() };
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes3?: Registry };
+  return scope.__betterPaseoLinkPanes3 ??= { ids: new WeakMap(), next: 0, panes: new Map() };
 }
 
 /** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
@@ -180,7 +185,12 @@ function contextFor(link: Element): LinkContext | null {
   const pane = link.getAttribute(LINK_PANE_ATTRIBUTE);
   const entry = pane ? shared.panes.get(pane) : undefined;
   if (!pane || !entry) return null;
-  return { pane, config: entry.config, scope: entry.reader(link) };
+  let scope: SelectionTranslationScopeValue | null = null;
+  for (const read of entry.readers.keys()) {
+    scope = read(link);
+    if (scope) break;
+  }
+  return { pane, config: entry.config, scope };
 }
 
 interface Card {
@@ -189,8 +199,8 @@ interface Card {
   show(link: HTMLElement, url: string): void;
   hide(): void;
   shownFor(): HTMLElement | null;
-  /** Redraws an open card whose link belongs to this pane. */
-  refreshPane(pane: string): void;
+  /** Redraws an open card whose link belongs to this pane, or only closes it if its link has left the page. */
+  refreshPane(pane: string, onlyIfGone: boolean): void;
   /** Focuses the card's first control; false when it has none. */
   focusFirst(): boolean;
   dispose(): void;
@@ -198,9 +208,10 @@ interface Card {
 
 let card: Card | null = null;
 
-function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
+/** The CSS variables the card is drawn with, from a theme. */
+function themeVars(tokens: ExtendedThemeTokens): Array<[string, string]> {
   const head = previewHeaderLook(tokens);
-  const vars: Array<[string, string]> = [
+  return [
     ["--bg", tokens.surface0], ["--fg", tokens.foreground], ["--muted", tokens.foregroundMuted],
     ["--border", tokens.v2.border], ["--head-bg", head.backgroundColor], ["--head-border", head.borderBottomColor],
     ["--shadow", floatShadow(tokens)], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
@@ -208,7 +219,10 @@ function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
     ["--btn-hover", floatHover(tokens)], ["--btn-pressed", floatPressed(tokens)], ["--ring", tokens.accent],
     ["--tip-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
-  for (const [name, value] of vars) host.style.setProperty(name, value);
+}
+
+function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
+  for (const [name, value] of themeVars(tokens)) host.style.setProperty(name, value);
 }
 
 function createCard(): Card {
@@ -502,7 +516,11 @@ function createCard(): Card {
     },
     hide,
     shownFor: () => anchor,
-    refreshPane: (pane) => { if (anchor && anchor.getAttribute(LINK_PANE_ATTRIBUTE) === pane) render(true); },
+    refreshPane: (pane, onlyIfGone) => {
+      if (!anchor || anchor.getAttribute(LINK_PANE_ATTRIBUTE) !== pane) return;
+      if (!onlyIfGone) render(true);
+      else if (!anchor.isConnected) hide();
+    },
     focusFirst: () => {
       const first = shadow.querySelector<HTMLElement>(".btn, .go");
       first?.focus();
@@ -534,7 +552,7 @@ let returningFocus = false;
  * tears the previous one down.
  */
 const OWNER_KEY = "__betterPaseoLinkCard";
-type Owner = { dispose(): void; paneChanged(pane: string): void };
+type Owner = { dispose(): void; paneChanged(pane: string, onlyIfGone: boolean): void };
 
 function install(): void {
   if (installed) return;
@@ -613,7 +631,7 @@ function install(): void {
   window.addEventListener("blur", now);
 
   const owner: Owner = {
-    paneChanged: (pane) => card?.refreshPane(pane),
+    paneChanged: (pane, onlyIfGone) => card?.refreshPane(pane, onlyIfGone),
     dispose() {
       clear();
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
@@ -626,11 +644,9 @@ function install(): void {
   scope[OWNER_KEY] = owner;
 }
 
-/** What a config changes in the card's look; a new tokens object with the same colours changes nothing. */
+/** What a config changes in the card's look: the very values it writes, so a new tokens object with the same values changes nothing. */
 function themeKey(config: LinkCardConfig): string {
-  const { tokens } = config;
-  return [tokens.surface0, tokens.foreground, tokens.foregroundMuted, tokens.link, tokens.accent, tokens.v2.border,
-    tokens.fontUi, tokens.fontMono, tokens.isDark].join("|");
+  return themeVars(config.tokens).map(([, value]) => value).join("|");
 }
 
 /** What the card shows differently under another config; another lookup function alone changes nothing on screen. */
@@ -647,20 +663,26 @@ export function retainLinkPane(pane: string, config: LinkCardConfig): () => void
   if (Platform.OS !== "web" || typeof document === "undefined" || !document.body) return () => {};
   install();
   const shared = registry();
-  const entry = shared.panes.get(pane);
+  let entry = shared.panes.get(pane);
   if (entry) entry.refs += 1;
-  else shared.panes.set(pane, { config, refs: 1, reader: scopeForLink });
+  else shared.panes.set(pane, entry = { config, refs: 1, readers: new Map() });
+  entry.readers.set(scopeForLink, (entry.readers.get(scopeForLink) ?? 0) + 1);
   let released = false;
   return () => {
     if (released) return;
     released = true;
     const held = shared.panes.get(pane);
     if (!held) return;
+    const readers = (held.readers.get(scopeForLink) ?? 1) - 1;
+    if (readers > 0) held.readers.set(scopeForLink, readers);
+    else held.readers.delete(scopeForLink);
     held.refs -= 1;
-    if (held.refs > 0) return;
-    shared.panes.delete(pane);
-    forgetPaneTitles(pane);
-    paneChanged(pane);
+    if (held.refs <= 0) {
+      shared.panes.delete(pane);
+      forgetPaneTitles(pane);
+    }
+    // A view going away may take the open card's link with it.
+    paneChanged(pane, held.refs > 0);
   };
 }
 
@@ -673,6 +695,7 @@ export function updateLinkPane(pane: string, config: LinkCardConfig): void {
   if (visible) paneChanged(pane);
 }
 
-function paneChanged(pane: string): void {
-  (globalThis as unknown as Record<string, Owner | undefined>)[OWNER_KEY]?.paneChanged(pane);
+/** Tells the card a pane changed: redraw an open card of it, or (`onlyIfGone`) just close it if its link left the page. */
+function paneChanged(pane: string, onlyIfGone = false): void {
+  (globalThis as unknown as Record<string, Owner | undefined>)[OWNER_KEY]?.paneChanged(pane, onlyIfGone);
 }

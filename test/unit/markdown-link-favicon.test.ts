@@ -242,4 +242,28 @@ describe("favicon updates reach only what shows that site", () => {
     expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3" });
     await act(async () => renderer.unmount());
   });
+
+  it("tells what shows a site to ask again when Google's short wait is up", async () => {
+    vi.useFakeTimers();
+    try {
+      const seen: string[] = [];
+      const sites = ["https://wait.example.org"];
+      function Watch() { seen.push(cache.useFaviconSites(sites)); return null; }
+      cache.settleFavicon("https://wait.example.org", false);
+      cache.faviconSource("https://wait.example.org", async () => ({ dataUri: null, retry: true }));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      let renderer!: ReturnType<typeof TestRenderer.create>;
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Watch)); });
+      const before = seen.length;
+      await act(async () => { vi.advanceTimersByTime(31_000); });
+      expect(seen.length).toBe(before + 1);
+      // The wait is over: showing the site asks Google again.
+      const again = vi.fn(async () => ({ dataUri: null, retry: false }));
+      cache.faviconSource("https://wait.example.org", again);
+      expect(again).toHaveBeenCalledTimes(1);
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

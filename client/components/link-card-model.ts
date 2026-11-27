@@ -46,9 +46,20 @@ export type CardTitle = { loading: true } | { loading: false; title: string | nu
 /** Addresses remembered per pane; the oldest go first past this. */
 const MAX_TITLES = 256;
 
-/** Titles per pane (the daemon a reply came from): one pane's answers never show in another. */
-const titles = new Map<string, Map<string, CardTitle>>();
-const listeners = new Set<(pane: string, key: string) => void>();
+/**
+ * Titles per pane (the daemon a reply came from): one pane's answers never
+ * show in another. Page-wide, shared by every copy of this module (a plugin
+ * update or a lazy chunk can load another), so a title one copy asked for
+ * reaches the card another copy draws, and a released pane is forgotten
+ * whichever copy releases it last.
+ */
+interface TitleStore {
+  titles: Map<string, Map<string, CardTitle>>;
+  listeners: Set<(pane: string, key: string) => void>;
+}
+const store: TitleStore = ((globalThis as unknown as { __betterPaseoLinkTitles?: TitleStore }).__betterPaseoLinkTitles ??=
+  { titles: new Map(), listeners: new Set() });
+const { titles, listeners } = store;
 
 /** The address a title is kept under: the page without its fragment. */
 export function titleKey(url: string): string {
