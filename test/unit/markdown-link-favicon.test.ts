@@ -96,8 +96,9 @@ describe("prose web links", () => {
     expect(link.props.onPressIn).toBeUndefined();
     // The dashes are drawn on the label's span, never under the favicon.
     expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover [data-bclinklabel] { background-image:");
-    expect(LINK_HOVER_RULE).toContain("currentColor 60%, transparent 60%");
-    expect(LINK_HOVER_RULE).toContain("background-size: 5px 1px;");
+    expect(LINK_HOVER_RULE).toContain("currentColor 50%, transparent 50%");
+    expect(LINK_HOVER_RULE).toContain("background-size: 4px 1px;");
+    expect(LINK_HOVER_RULE).toContain("background-position: 0 100%; padding-bottom: 1px;");
     expect(LINK_HOVER_RULE).not.toContain("text-decoration");
     await act(async () => renderer.unmount());
   });

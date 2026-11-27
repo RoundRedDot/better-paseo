@@ -11,10 +11,11 @@ export const LINK_HOVER_RULE =
   "[data-bclink] { cursor: pointer; } " +
   // A dashed line drawn as a background on the label alone (`linkLabelProps`),
   // so it never runs under the favicon and its dash and gap are ours (a
-  // dashed text decoration sizes both from its thickness): 3px dashes, 2px
-  // apart, 1px high.
-  "[data-bclink]:hover [data-bclinklabel] { background-image: linear-gradient(to right, currentColor 60%, transparent 60%); " +
-  "background-size: 5px 1px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); } " +
+  // dashed text decoration sizes both from its thickness): 2px dashes, 2px
+  // apart, 1px high. The 1px bottom padding sets it 2px further below the
+  // text than the box's own edge; an inline box's padding moves no line.
+  "[data-bclink]:hover [data-bclinklabel] { background-image: linear-gradient(to right, currentColor 50%, transparent 50%); " +
+  "background-size: 4px 1px; background-repeat: repeat-x; background-position: 0 100%; padding-bottom: 1px; } " +
   "[data-bclink]:active { opacity: 0.6; }";
 
 export const linkHoverProps = { dataSet: { bclink: "" } } as const;
