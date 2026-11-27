@@ -199,7 +199,69 @@ describe("Markdown code window", () => {
   it("does not offer another window for a fence rendered inside the preview", () => {
     platform.__rnMockOS = "web";
     render("markdown", "# Outer\n\n~~~md\n# Inner\n~~~");
+    // Inline, the outer block renders and its inner fence is a block of its own.
+    expect(buttons("Open Markdown in a window")).toHaveLength(2);
     press("Open Markdown in a window");
+    expect(buttons("Open Markdown in a window")).toHaveLength(2);
+  });
+});
+
+describe("Markdown code block inline", () => {
+  const prompt = "Read only.\n\n## Task\n\nRead `REPORT.md`.\n\n- one\n- two";
+  const inlineText = () => renderer.root.findAll((node) => String(node.type) === "Text" && node.children.includes("Markdown"));
+  const inlineView = () => renderer.root.findAll((node) => node.type === MarkdownView).slice(1);
+
+  it.each(["md", "markdown"])("renders %s fences by default", (language) => {
+    platform.__rnMockOS = "web";
+    render(language, "plain line");
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineView()[0]!.props.text).toBe("plain line");
+    expect(inlineView()[0]!.props.blockSelection).toBe(false);
+  });
+
+  it.each(["", "text", "txt", "plaintext"])("renders a %s fence whose source reads as Markdown", (language) => {
+    platform.__rnMockOS = "web";
+    render(language, prompt);
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineText()).toHaveLength(1);
+    expect(buttons("View source")).toHaveLength(1);
+    expect(buttons("Copy code")).toHaveLength(1);
     expect(buttons("Open Markdown in a window")).toHaveLength(1);
+  });
+
+  it.each([
+    "line one\nline two\n- not a heading",
+    "# a shell comment\nls -la",
+    "ERROR at 12:00\n  stack frame",
+  ])("keeps plain text raw: %j", (text) => {
+    platform.__rnMockOS = "web";
+    render("text", text);
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(1);
+  });
+
+  it("switches between the rendered and the raw block", () => {
+    platform.__rnMockOS = "web";
+    render("text", prompt);
+    press("View source");
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(1);
+    press("View rendered");
+    expect(inlineView()).toHaveLength(1);
+  });
+
+  it("renders a streaming md fence without its actions until it closes", () => {
+    platform.__rnMockOS = "web";
+    render("md", "# Writing\n\n- one", false);
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineView()[0]!.props.streaming).toBe(true);
+    expect(buttons("View source")).toHaveLength(0);
+    expect(buttons("Copy code")).toHaveLength(0);
+  });
+
+  it("leaves other languages to the code block", () => {
+    render("ts", "# not markdown\n- `x`");
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(0);
   });
 });
