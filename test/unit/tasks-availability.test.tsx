@@ -48,6 +48,60 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => tree?.unmount()); vi.useRealTimers(); });
 
 describe("board availability checks", () => {
+  it("does not reread unchanged cards when one card is removed", async () => {
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(3)} visible />); });
+    rpc.load.mockClear();
+    await act(async () => tree.update(<Harness tasks={sizedFixture(2)} visible />));
+    expect(rpc.load).not.toHaveBeenCalled();
+  });
+
+  it("immediately rereads cards without successful results after an in-flight removal", async () => {
+    let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
+    rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(3)} visible />); });
+    await act(async () => { await state.check("agent-0", "archive"); });
+    states.set("agent-1", unavailableTask({ code: "directory_missing", detail: "/removed" }));
+    await act(async () => tree.update(<Harness tasks={sizedFixture(2)} visible />));
+    expect(rpc.load.mock.calls[2]![0].agentIds).toEqual(["agent-1"]);
+    await act(async () => finish({ entries: [{ agentId: "agent-1", availability: { issue: null, blocked: {} } }] }));
+    expect(state.tasks.byId.get("agent-1")?.availability?.issue?.code).toBe("directory_missing");
+  });
+
+  it("retries failed placeholders while preserving successfully checked cards", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      rpc.load.mockRejectedValueOnce(new Error("offline"));
+      await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(3)} visible />); });
+      await act(async () => { await state.check("agent-0", "archive"); });
+      await act(async () => tree.update(<Harness tasks={sizedFixture(2)} visible />));
+      expect(rpc.load.mock.calls[2]![0].agentIds).toEqual(["agent-1"]);
+      expect(state.tasks.byId.get("agent-1")?.availability?.issue).toBeUndefined();
+    } finally { report.mockRestore(); }
+  });
+
+  it("reads only the card whose fields changed and retains the periodic deadline", async () => {
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(3)} visible />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS - 1); });
+    rpc.load.mockClear();
+    const changed = sizedFixture(3);
+    changed.byId.set("agent-1", { ...changed.byId.get("agent-1")!, provider: "other" });
+    await act(async () => tree.update(<Harness tasks={changed} visible />));
+    expect(rpc.load.mock.calls[0]![0]).toEqual({ agentIds: ["agent-1"] });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(rpc.load.mock.calls[1]![0].agentIds).toEqual(["agent-0", "agent-1", "agent-2"]);
+  });
+
+  it("prioritizes added cards over unsent periodic batches", async () => {
+    await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(207)} visible />); });
+    rpc.load.mockClear();
+    let finish!: (result: { entries: Array<{ agentId: string; availability: TaskAvailability }> }) => void;
+    rpc.load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS); });
+    await act(async () => tree.update(<Harness tasks={sizedFixture(208)} visible />));
+    await act(async () => finish({ entries: [] }));
+    expect(rpc.load.mock.calls[1]![0]).toEqual({ agentIds: ["agent-207"] });
+    expect(rpc.load.mock.calls[2]![0].agentIds).toContain("agent-100");
+  });
   it("uses fresh id reads for initial and small periodic checks, and lists only larger periodic rounds", async () => {
     const small = sizedFixture(49);
     await act(async () => { tree = TestRenderer.create(<Harness tasks={small} visible />); });

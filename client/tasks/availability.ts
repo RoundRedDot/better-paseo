@@ -41,11 +41,13 @@ const NONE: AvailabilityEntries = new Map();
  */
 function createAvailabilityStore() {
   const hosts = new Map<string, AvailabilityEntries>();
+  const successful = new Map<string, Set<string>>();
   const versions = new Map<string, Map<string, number>>();
   let clock = 0;
   const listeners = new Set<() => void>();
   return {
     get: (hostId: string) => hosts.get(hostId) ?? NONE,
+    hasSuccess: (hostId: string, agentId: string) => successful.get(hostId)?.has(agentId) ?? false,
     stamp: () => clock,
     version(hostId: string, agentId: string) { return versions.get(hostId)?.get(agentId) ?? 0; },
     advance(hostId: string, agentId: string) {
@@ -57,7 +59,12 @@ function createAvailabilityStore() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    apply(hostId: string, entries: Array<{ agentId: string; availability: TaskAvailability }>) {
+    apply(hostId: string, entries: Array<{ agentId: string; availability: TaskAvailability }>, success = true) {
+      if (success && entries.length) {
+        let ids = successful.get(hostId);
+        if (!ids) successful.set(hostId, ids = new Set());
+        for (const entry of entries) ids.add(entry.agentId);
+      }
       const current = hosts.get(hostId) ?? NONE;
       let next: Map<string, TaskAvailability> | null = null;
       for (const entry of entries) {
@@ -95,7 +102,7 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   const cards = new Map(tasks.byId);
   for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) cards.set(card.id, card);
   const key = JSON.stringify([...cards.values()].map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
-  const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>) => store.apply(hostId, entries), [store, hostId]);
+  const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>, success = true) => store.apply(hostId, entries, success), [store, hostId]);
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
@@ -105,9 +112,11 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let refreshDue = false;
-    const enqueue = (ids: string[], roundId?: string) => {
+    const enqueue = (ids: string[], roundId?: string, priority = false) => {
       const stamp = store.stamp();
-      pending.push(...ids.map((id) => ({ id, roundId, stamp })));
+      const entries = ids.map((id) => ({ id, roundId, stamp }));
+      if (priority) pending.unshift(...entries);
+      else pending.push(...entries);
     };
     const periodic = () => {
       const ids = [...current.keys()];
@@ -130,7 +139,7 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
         } catch (error) {
           if (!cancelled && generation === run) {
             console.error("Task availability batch failed", error);
-            apply(batch.filter((agentId) => !store.get(hostId).has(agentId) && store.version(hostId, agentId) <= stamp).map((agentId) => ({ agentId, availability: UNREACHABLE })));
+            apply(batch.filter((agentId) => !store.get(hostId).has(agentId) && store.version(hostId, agentId) <= stamp).map((agentId) => ({ agentId, availability: UNREACHABLE })), false);
           }
         }
       }
@@ -149,21 +158,24 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
     };
     polling.current = { update(nextKey) {
       const next = new Map((JSON.parse(nextKey) as string[][]).map((entry) => [entry[0]!, JSON.stringify(entry)]));
-      const onlyAdded = [...current].every(([id, value]) => next.get(id) === value);
-      const added = [...next.keys()].filter((id) => !current.has(id));
+      const invalidated = [...current].some(([id, value]) => next.get(id) !== value);
+      const changed = [...next].filter(([id, value]) => current.get(id) !== value).map(([id]) => id);
+      const changedIds = new Set(changed);
+      const unread = invalidated ? [...next.keys()].filter((id) => !changedIds.has(id) && !store.hasSuccess(hostId, id)) : [];
       current = next;
-      if (!onlyAdded) {
+      if (invalidated) {
         generation += 1;
         pending = [];
         running = false;
-        refreshDue = false;
+      }
+      if (!next.size) {
         clearTimeout(timer);
         timer = undefined;
-        enqueue([...next.keys()]);
-      } else if (added.length) {
-        enqueue(added);
-      } else return;
-      if (!running && pending.length) {
+        refreshDue = false;
+        return;
+      }
+      if (changed.length || unread.length) enqueue([...changed, ...unread], undefined, true);
+      if (!running && (pending.length || invalidated)) {
         running = true;
         void drain(generation);
       }
@@ -179,7 +191,7 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       if (scope.current !== hostId) return UNREACHABLE.issue!;
       return result.entries.find((entry) => entry.agentId === agentId)?.availability.blocked[operation];
     } catch {
-      apply([{ agentId, availability: UNREACHABLE }]);
+      apply([{ agentId, availability: UNREACHABLE }], false);
       return UNREACHABLE.issue!;
     }
   }, [apply, hostId, store]);

@@ -96,18 +96,26 @@ async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<R
 }
 
 export function createTaskAvailability(settings: PluginSettings<typeof titleGenerationSettingsSchema>, canRename: () => boolean, canUnarchive: () => Promise<boolean>, connect: () => Promise<RecoveryDaemon | null>) {
-  type Round = { expires: number; read: Promise<Map<string, PaseoAgentRefetchResult>>; timer: NodeJS.Timeout; users: number };
+  type Round = { deadline: number; expires: number; read: Promise<Map<string, PaseoAgentRefetchResult>>; timer?: NodeJS.Timeout; users: number };
   const hosts = new WeakMap<PaseoApi, Map<string, Round>>();
   const agentsForRound = async (paseo: PaseoApi, roundId: string) => {
     let rounds = hosts.get(paseo);
     if (!rounds) hosts.set(paseo, rounds = new Map());
     const now = Date.now();
-    for (const [id, round] of rounds) if (round.expires <= now) { clearNodeTimeout(round.timer); rounds.delete(id); }
+    for (const [id, round] of rounds) if (round.expires <= now) { if (round.timer) clearNodeTimeout(round.timer); rounds.delete(id); }
+    const arm = (round: Round) => {
+      if (round.timer) clearNodeTimeout(round.timer);
+      round.expires = round.users ? round.deadline : Math.min(round.deadline, Date.now() + 3_000);
+      if (!Number.isFinite(round.expires)) return;
+      round.timer = setNodeTimeout(() => { if (rounds.get(roundId) === round) rounds.delete(roundId); }, Math.max(0, round.expires - Date.now())) as unknown as NodeJS.Timeout;
+      round.timer.unref();
+    };
     let round = rounds.get(roundId);
     if (!round) {
       while (rounds.size >= 16) {
         const oldest = rounds.keys().next().value!;
-        clearNodeTimeout(rounds.get(oldest)!.timer);
+        const timer = rounds.get(oldest)!.timer;
+        if (timer) clearNodeTimeout(timer);
         rounds.delete(oldest);
       }
       const read = (async () => {
@@ -124,31 +132,27 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
         }
         throw new Error("Agent availability list exceeded page limit");
       })();
-      const timer = setNodeTimeout(() => { if (rounds.get(roundId) === round) rounds.delete(roundId); }, 30_000) as unknown as NodeJS.Timeout;
-      timer.unref();
-      round = { expires: now + 30_000, read, timer, users: 0 };
+      round = { deadline: Infinity, expires: Infinity, read, users: 0 };
       rounds.set(roundId, round);
+      const created = round;
+      void read.then(() => {
+        if (rounds.get(roundId) !== created) return;
+        created.deadline = Date.now() + 30_000;
+        arm(created);
+      }, () => {});
     }
     const active = round;
-    if (!active.users) {
-      clearNodeTimeout(active.timer);
-      active.expires = Date.now() + 30_000;
-      active.timer = setNodeTimeout(() => { if (rounds.get(roundId) === active) rounds.delete(roundId); }, 30_000) as unknown as NodeJS.Timeout;
-      active.timer.unref();
-    }
     active.users++;
+    if (Number.isFinite(active.deadline)) arm(active);
     const release = () => {
       active.users--;
       if (active.users || rounds.get(roundId) !== active) return;
-      clearNodeTimeout(active.timer);
-      active.expires = Date.now() + 3_000;
-      active.timer = setNodeTimeout(() => { if (rounds.get(roundId) === active) rounds.delete(roundId); }, 3_000) as unknown as NodeJS.Timeout;
-      active.timer.unref();
+      arm(active);
     };
     try {
       return { agents: await active.read, release };
     } catch (error) {
-      if (rounds.get(roundId) === active) { clearNodeTimeout(active.timer); rounds.delete(roundId); }
+      if (rounds.get(roundId) === active) { if (active.timer) clearNodeTimeout(active.timer); rounds.delete(roundId); }
       active.users--;
       throw error;
     }
@@ -159,7 +163,14 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     const entries = [];
     // Resolve every agent's workspace id before reading workspace pages. Missing
     // list entries are read by id, including agents archived during paging.
-    const listed = roundId ? await agentsForRound(paseo, roundId) : null;
+    let listed: Awaited<ReturnType<typeof agentsForRound>> | null = null;
+    if (roundId) {
+      try {
+        listed = await agentsForRound(paseo, roundId);
+      } catch (error) {
+        console.error("Task availability agent list failed; reading by id", error);
+      }
+    }
     const placements = [];
     try {
       for (const agentId of [...new Set(agentIds)]) {

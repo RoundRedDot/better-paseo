@@ -12,6 +12,67 @@ function fixture() {
 }
 
 describe("availability round agent pages", () => {
+  it("does not extend the absolute 30-second deadline when repeatedly reused", async () => {
+    const { fake, agents, read } = fixture();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      const release = fake.holdPages();
+      const first = read(fake.paseo, [agents[0]!.id], "absolute");
+      await vi.waitFor(() => expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2));
+      now.mockReturnValue(21_000);
+      release();
+      await first;
+      for (let time = 23_000; time <= 49_000; time += 2_000) {
+        now.mockReturnValue(time);
+        await read(fake.paseo, [agents[0]!.id], "absolute");
+        expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2);
+      }
+      now.mockReturnValue(51_001);
+      await read(fake.paseo, [agents[0]!.id], "absolute");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+    } finally { now.mockRestore(); }
+  });
+
+  it("reports a failed page and rereads the entire batch by id", async () => {
+    const { fake, agents, read } = fixture();
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      fake.failNextAgentList((options) => Boolean(options.page?.cursor), "page failed");
+      const result = await read(fake.paseo, [agents[0]!.id, agents[206]!.id], "failure-direct");
+      expect(result.entries.every((entry) => entry.availability.issue === null)).toBe(true);
+      expect(report).toHaveBeenCalled();
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(2);
+      expect(fake.calls.findIndex((call) => call.method === "workspaces.list")).toBeGreaterThan(fake.calls.map((call) => call.method).lastIndexOf("agents.ref.refresh"));
+    } finally { report.mockRestore(); }
+  });
+
+  it("propagates an id-read failure after a list failure", async () => {
+    const { fake, agents, read } = fixture();
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      fake.failNextAgentList(() => true, "list failed");
+      fake.failRefreshes(new Error("id read failed"));
+      await expect(read(fake.paseo, [agents[0]!.id], "fallback-failure")).rejects.toThrow("id read failed");
+      expect(report).toHaveBeenCalled();
+    } finally { report.mockRestore(); }
+  });
+
+  it.each(["repeat", "limit"])("reports the %s guard and rereads all ids", async (kind) => {
+    const { fake, agents, read } = fixture();
+    const page = await fake.paseo.agents.list({ page: { limit: 200 } });
+    let calls = 0;
+    vi.spyOn(fake.paseo.agents, "list").mockImplementation(async () => {
+      if (++calls > 1001) throw new Error("test overflow");
+      return { ...page, entries: kind === "repeat" ? page.entries : [], pageInfo: { ...page.pageInfo, nextCursor: kind === "repeat" ? "same" : `cursor-${calls}` } };
+    });
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await read(fake.paseo, [agents[0]!.id, agents[206]!.id], `guard-${kind}`);
+      expect(result.entries.every((entry) => entry.availability.issue === null)).toBe(true);
+      expect(report).toHaveBeenCalled();
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(2);
+    } finally { report.mockRestore(); }
+  });
   it("shares an in-flight list between batches and expires it after short idle", async () => {
     const { fake, agents, read } = fixture();
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
@@ -42,7 +103,7 @@ describe("availability round agent pages", () => {
     } finally { now.mockRestore(); }
   });
 
-  it("rejects repeated cursors without consuming a partial list", async () => {
+  it("reports repeated cursors without consuming a partial list", async () => {
     const { fake, agents, read } = fixture();
     const page = await fake.paseo.agents.list({ page: { limit: 200 } });
     let calls = 0;
@@ -50,19 +111,27 @@ describe("availability round agent pages", () => {
       if (++calls > 3) throw new Error("test overflow");
       return { ...page, pageInfo: { ...page.pageInfo, nextCursor: "repeat" } };
     });
-    await expect(read(fake.paseo, [agents[0]!.id], "repeat")).rejects.toThrow("repeated cursor");
-    expect(fake.calls.some((call) => call.method === "workspaces.list")).toBe(false);
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await read(fake.paseo, [agents[0]!.id], "repeat");
+      expect(report.mock.calls[0]![1]).toEqual(expect.objectContaining({ message: expect.stringContaining("repeated cursor") }));
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+    } finally { report.mockRestore(); }
   });
 
-  it("rejects a list exceeding 1000 pages", async () => {
+  it("reports a list exceeding 1000 pages", async () => {
     const { fake, agents, read } = fixture();
     let calls = 0;
     vi.spyOn(fake.paseo.agents, "list").mockImplementation(async () => {
       if (++calls > 1001) throw new Error("test overflow");
       return { requestId: "page", entries: [], pageInfo: { nextCursor: `cursor-${calls}`, prevCursor: null, hasMore: true } };
     });
-    await expect(read(fake.paseo, [agents[0]!.id], "too-many")).rejects.toThrow("page limit");
-    expect(fake.calls.some((call) => call.method === "workspaces.list")).toBe(false);
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await read(fake.paseo, [agents[0]!.id], "too-many");
+      expect(report.mock.calls[0]![1]).toEqual(expect.objectContaining({ message: expect.stringContaining("page limit") }));
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+    } finally { report.mockRestore(); }
   });
   it("shares two daemon pages across 207 cards and reads no listed agent by id", async () => {
     const { fake, agents, read } = fixture();
@@ -94,11 +163,15 @@ describe("availability round agent pages", () => {
     expect(fake.calls.findIndex((call) => call.method === "workspaces.list")).toBeGreaterThan(fake.calls.findIndex((call) => call.method === "agents.ref.refresh"));
   });
 
-  it("rejects a failed second page and retries a complete list", async () => {
+  it("falls back on a failed second page and retries a complete list", async () => {
     const { fake, agents, read } = fixture();
     fake.failNextAgentList((options) => Boolean(options.page?.cursor), "page failed");
-    await expect(read(fake.paseo, [agents[0]!.id], "failure-round")).rejects.toThrow("page failed");
-    expect(fake.calls.some((call) => call.method === "workspaces.list")).toBe(false);
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await read(fake.paseo, [agents[0]!.id], "failure-round")).entries[0]!.availability.issue).toBeNull();
+      expect(report).toHaveBeenCalled();
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+    } finally { report.mockRestore(); }
     expect((await read(fake.paseo, [agents[0]!.id], "failure-round")).entries[0]!.availability.issue).toBeNull();
     expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
   });
