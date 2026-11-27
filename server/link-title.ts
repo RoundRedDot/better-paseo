@@ -1,3 +1,4 @@
+import { constants as zlib, createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { publicHost } from "../shared/public-host";
 import { createLimiter, createSafeGet, OVERLOADED, transientError, type SafeGet } from "./safe-fetch";
 
@@ -194,8 +195,9 @@ function scanMarkup(
       if (!tag.selfClosing) svgDepth += 1;
     } else if (name === "meta") {
       if (tag.attributes && end - at < MAX_TAG && visit.meta(tag.attributes)) return;
-    } else if (name === "title" && svgDepth > 0) {
-      // Markup inside SVG: read on through it.
+    } else if (svgDepth > 0) {
+      // Inside SVG, <title>, <script> and <style> hold markup and CDATA, not
+      // raw text: read on through them, CDATA skipped above.
     } else if (RAW_TEXT.has(name) && !tag.selfClosing) {
       const close = closingTag(lower, name, next);
       if (close === -1) return;
@@ -269,6 +271,43 @@ function allowed(url: URL): boolean {
 }
 
 /**
+ * A body in plain bytes: as sent, or inflated from gzip, deflate or br, kept
+ * to MAX_BYTES of output (a truncated download inflates as far as it goes);
+ * null for an encoding it cannot read.
+ */
+function decompressed(body: Buffer, encoding: string): Promise<Buffer | null> {
+  const kind = encoding.trim().toLowerCase();
+  if (!kind || kind === "identity") return Promise.resolve(body);
+  const inflater = kind === "gzip" || kind === "x-gzip" ? createGunzip({ finishFlush: zlib.Z_SYNC_FLUSH })
+    : kind === "deflate" ? createInflate({ finishFlush: zlib.Z_SYNC_FLUSH })
+      : kind === "br" ? createBrotliDecompress({ finishFlush: zlib.BROTLI_OPERATION_FLUSH })
+        : null;
+  if (!inflater) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const done = (value: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    inflater.on("data", (chunk: Buffer) => {
+      const room = MAX_BYTES - size;
+      chunks.push(chunk.length > room ? chunk.subarray(0, room) : chunk);
+      size += Math.min(chunk.length, room);
+      if (size >= MAX_BYTES) {
+        done(Buffer.concat(chunks));
+        inflater.destroy();
+      }
+    });
+    inflater.on("end", () => done(Buffer.concat(chunks)));
+    inflater.on("error", () => done(size > 0 ? Buffer.concat(chunks) : null));
+    inflater.end(body);
+  });
+}
+
+/**
  * A page's title, or none; `retry` when there was no answer this time (never
  * cached); `maxAgeMs` how much longer a definite answer stays good, so the
  * client keeps it no longer than the daemon does.
@@ -298,6 +337,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
       const response = await deps.get(url, { timeoutMs: left, maxBytes: MAX_BYTES, headers: {
         accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "user-agent": "Mozilla/5.0 (compatible; link-preview)",
+        "accept-encoding": "identity",
       }, wantBody: (status, headers) => status >= 200 && status < 300 && HTML.test(String(headers["content-type"] ?? "")) });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.location;
@@ -308,7 +348,10 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
       if (response.status === 408 || response.status === 429 || response.status >= 500) return RETRY;
       const type = response.headers["content-type"] ?? null;
       if (response.status < 200 || response.status >= 300 || !HTML.test(type ?? "")) return NONE;
-      const head = new Uint8Array(response.body);
+      // Asked for plain bytes, but a server may still send a compressed file.
+      const body = await decompressed(response.body, String(response.headers["content-encoding"] ?? ""));
+      if (!body) return NONE;
+      const head = new Uint8Array(body);
       let html: string;
       try {
         html = new TextDecoder(pageCharset(type, head)).decode(head);

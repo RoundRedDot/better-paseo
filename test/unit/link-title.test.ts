@@ -364,3 +364,35 @@ describe("CDATA inside an svg", () => {
     expect(extractTitle(`<svg><desc><![CDATA[结束标签是 </svg>]]></desc><title>示意图</title></svg><p>none</p>`)).toBeNull();
   });
 });
+
+describe("a page sent compressed", () => {
+  it("is read through gzip and br, asked for as plain bytes", async () => {
+    const { gzipSync, brotliCompressSync } = await import("node:zlib");
+    const html = Buffer.from("<html><head><title>压缩页面</title></head></html>");
+    const sent: Array<Record<string, string> | undefined> = [];
+    const replies = [gzipSync(html), brotliCompressSync(html)];
+    const encodings = ["gzip", "br"];
+    const get = vi.fn(async (_url: URL, options: { headers?: Record<string, string> }) => {
+      sent.push(options.headers);
+      const i = sent.length - 1;
+      return { status: 200, headers: { "content-type": "text/html; charset=utf-8", "content-encoding": encodings[i]! }, body: replies[i]!, truncated: false };
+    });
+    const lookup = createLinkTitleLookup({ get, now: () => 0 });
+    expect((await lookup("https://gz.example.org/")).title).toBe("压缩页面");
+    expect((await lookup("https://br.example.org/")).title).toBe("压缩页面");
+    expect(sent[0]?.["accept-encoding"]).toBe("identity");
+  });
+
+  it("reads as far as a truncated gzip download goes", async () => {
+    const { gzipSync } = await import("node:zlib");
+    const whole = gzipSync(Buffer.from(`<title>Early</title>${"<p>x</p>".repeat(50_000)}`));
+    const get = vi.fn(async () => ({ status: 200, headers: { "content-type": "text/html", "content-encoding": "gzip" }, body: whole.subarray(0, 200), truncated: true }));
+    expect((await createLinkTitleLookup({ get, now: () => 0 })("https://cut.example.org/")).title).toBe("Early");
+  });
+});
+
+describe("script inside an svg", () => {
+  it("holds CDATA whose </svg> closes nothing", () => {
+    expect(extractTitle(`<svg><script><![CDATA[ s = "</script></svg>"; ]]></script><title>Figure</title></svg><p>none</p>`)).toBeNull();
+  });
+});

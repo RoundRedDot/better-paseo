@@ -214,6 +214,11 @@ function subscribeSites(sites: readonly string[], listener: () => void): () => v
       set?.delete(listener);
       if (set?.size === 0) listeners.delete(site);
     }
+    // Sites kept past the limit while on screen are ordinary again: make room
+    // now, a few at a time, rather than only when the next site arrives.
+    capped(loaded);
+    capped(failed);
+    capped(google);
   };
 }
 
