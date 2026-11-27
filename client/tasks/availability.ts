@@ -108,20 +108,22 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
     let cancelled = false;
     let generation = 0;
     let current = new Map<string, string>();
-    let pending: Array<{ id: string; roundId: string | undefined; stamp: number }> = [];
+    let pending: Array<{ id: string; roundId: string | undefined; stamp: number; periodic: boolean }> = [];
+    const inFlight = new Map<number, boolean>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let refreshDue = false;
-    const enqueue = (ids: string[], roundId?: string, priority = false) => {
+    const enqueue = (ids: string[], roundId?: string, priority = false, periodic = false) => {
       const stamp = store.stamp();
-      const entries = ids.map((id) => ({ id, roundId, stamp }));
-      if (priority) pending.unshift(...entries);
+      const entries = ids.map((id) => ({ id, roundId, stamp, periodic }));
+      const index = priority ? pending.findIndex((entry) => entry.periodic) : -1;
+      if (index >= 0) pending.splice(index, 0, ...entries);
       else pending.push(...entries);
     };
     const periodic = () => {
       const ids = [...current.keys()];
       const roundId = ids.length >= TASK_AVAILABILITY_LIST_MIN ? `${Date.now()}-${Math.random().toString(36).slice(2)}` : undefined;
-      enqueue(ids, roundId);
+      enqueue(ids, roundId, false, true);
       running = true;
       void drain(generation);
     };
@@ -129,10 +131,11 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       while (pending.length && !cancelled && generation === run) {
         const first = pending[0]!;
         let size = 0;
-        while (size < 100 && size < pending.length && pending[size]!.roundId === first.roundId && pending[size]!.stamp === first.stamp) size++;
+        while (size < 100 && size < pending.length && pending[size]!.roundId === first.roundId && pending[size]!.stamp === first.stamp && pending[size]!.periodic === first.periodic) size++;
         const selected = pending.splice(0, size);
         const batch = selected.map((entry) => entry.id);
         const stamp = first.stamp;
+        inFlight.set(run, first.periodic);
         try {
           const result = await latest.current(first.roundId ? { agentIds: batch, roundId: first.roundId } : { agentIds: batch });
           if (!cancelled && generation === run) apply(result.entries.filter(({ agentId }) => store.version(hostId, agentId) <= stamp));
@@ -141,6 +144,8 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
             console.error("Task availability batch failed", error);
             apply(batch.filter((agentId) => !store.get(hostId).has(agentId) && store.version(hostId, agentId) <= stamp).map((agentId) => ({ agentId, availability: UNREACHABLE })), false);
           }
+        } finally {
+          inFlight.delete(run);
         }
       }
       if (cancelled || generation !== run) return;
@@ -164,6 +169,7 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       const unread = invalidated ? [...next.keys()].filter((id) => !changedIds.has(id) && !store.hasSuccess(hostId, id)) : [];
       current = next;
       if (invalidated) {
+        if (inFlight.get(generation) || pending.some((entry) => entry.periodic)) refreshDue = true;
         generation += 1;
         pending = [];
         running = false;

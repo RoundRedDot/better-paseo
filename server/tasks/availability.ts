@@ -96,7 +96,7 @@ async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<R
 }
 
 export function createTaskAvailability(settings: PluginSettings<typeof titleGenerationSettingsSchema>, canRename: () => boolean, canUnarchive: () => Promise<boolean>, connect: () => Promise<RecoveryDaemon | null>) {
-  type Round = { deadline: number; expires: number; read: Promise<Map<string, PaseoAgentRefetchResult>>; timer?: NodeJS.Timeout; users: number };
+  type Round = { deadline: number; expires: number; read: Promise<Map<string, PaseoAgentRefetchResult> | null>; timer?: NodeJS.Timeout; users: number; failed: boolean };
   const hosts = new WeakMap<PaseoApi, Map<string, Round>>();
   const agentsForRound = async (paseo: PaseoApi, roundId: string) => {
     let rounds = hosts.get(paseo);
@@ -105,7 +105,7 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     for (const [id, round] of rounds) if (round.expires <= now) { if (round.timer) clearNodeTimeout(round.timer); rounds.delete(id); }
     const arm = (round: Round) => {
       if (round.timer) clearNodeTimeout(round.timer);
-      round.expires = round.users ? round.deadline : Math.min(round.deadline, Date.now() + 3_000);
+      round.expires = round.failed || round.users ? round.deadline : Math.min(round.deadline, Date.now() + 3_000);
       if (!Number.isFinite(round.expires)) return;
       round.timer = setNodeTimeout(() => { if (rounds.get(roundId) === round) rounds.delete(roundId); }, Math.max(0, round.expires - Date.now())) as unknown as NodeJS.Timeout;
       round.timer.unref();
@@ -131,15 +131,19 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
           cursors.add(cursor);
         }
         throw new Error("Agent availability list exceeded page limit");
-      })();
-      round = { deadline: Infinity, expires: Infinity, read, users: 0 };
+      })().catch((error: unknown) => {
+        console.error("Task availability agent list failed; reading by id", error);
+        return null;
+      });
+      round = { deadline: Infinity, expires: Infinity, read, users: 0, failed: false };
       rounds.set(roundId, round);
       const created = round;
-      void read.then(() => {
+      void read.then((agents) => {
         if (rounds.get(roundId) !== created) return;
+        created.failed = agents === null;
         created.deadline = Date.now() + 30_000;
         arm(created);
-      }, () => {});
+      });
     }
     const active = round;
     active.users++;
@@ -149,13 +153,7 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
       if (active.users || rounds.get(roundId) !== active) return;
       arm(active);
     };
-    try {
-      return { agents: await active.read, release };
-    } catch (error) {
-      if (rounds.get(roundId) === active) { if (active.timer) clearNodeTimeout(active.timer); rounds.delete(roundId); }
-      active.users--;
-      throw error;
-    }
+    return { agents: await active.read, release };
   };
   return async (paseo: PaseoApi, agentIds: string[], roundId?: string) => {
     const [config, providers, unarchive] = await Promise.all([settings.read(), paseo.providers.snapshot(), canUnarchive()]);
@@ -163,18 +161,11 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     const entries = [];
     // Resolve every agent's workspace id before reading workspace pages. Missing
     // list entries are read by id, including agents archived during paging.
-    let listed: Awaited<ReturnType<typeof agentsForRound>> | null = null;
-    if (roundId) {
-      try {
-        listed = await agentsForRound(paseo, roundId);
-      } catch (error) {
-        console.error("Task availability agent list failed; reading by id", error);
-      }
-    }
+    const listed = roundId ? await agentsForRound(paseo, roundId) : null;
     const placements = [];
     try {
       for (const agentId of [...new Set(agentIds)]) {
-        const source = listed?.agents.get(agentId) ?? await paseo.agents.ref(agentId).refresh();
+        const source = listed?.agents?.get(agentId) ?? await paseo.agents.ref(agentId).refresh();
         placements.push({ agentId, source, placement: await taskPlacementState(source) });
       }
     } finally {

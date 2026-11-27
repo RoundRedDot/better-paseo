@@ -12,6 +12,27 @@ function fixture() {
 }
 
 describe("availability round agent pages", () => {
+  it("remembers a failed list for concurrent and later batches until the round expires", async () => {
+    const { fake, agents, read } = fixture();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const release = fake.holdPages();
+      fake.failNextAgentList((options) => Boolean(options.page?.cursor), "page failed");
+      const first = read(fake.paseo, [agents[0]!.id], "failed-round");
+      await vi.waitFor(() => expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2));
+      const second = read(fake.paseo, [agents[1]!.id], "failed-round");
+      release();
+      await Promise.all([first, second]);
+      await read(fake.paseo, [agents[2]!.id], "failed-round");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2);
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(3);
+      expect(report).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(31_001);
+      await read(fake.paseo, [agents[3]!.id], "failed-round");
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+    } finally { now.mockRestore(); report.mockRestore(); }
+  });
   it("does not extend the absolute 30-second deadline when repeatedly reused", async () => {
     const { fake, agents, read } = fixture();
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
@@ -163,7 +184,7 @@ describe("availability round agent pages", () => {
     expect(fake.calls.findIndex((call) => call.method === "workspaces.list")).toBeGreaterThan(fake.calls.findIndex((call) => call.method === "agents.ref.refresh"));
   });
 
-  it("falls back on a failed second page and retries a complete list", async () => {
+  it("falls back on a failed second page and retries the list in a new round", async () => {
     const { fake, agents, read } = fixture();
     fake.failNextAgentList((options) => Boolean(options.page?.cursor), "page failed");
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -173,6 +194,8 @@ describe("availability round agent pages", () => {
       expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
     } finally { report.mockRestore(); }
     expect((await read(fake.paseo, [agents[0]!.id], "failure-round")).entries[0]!.availability.issue).toBeNull();
+    expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(2);
+    expect((await read(fake.paseo, [agents[0]!.id], "new-round")).entries[0]!.availability.issue).toBeNull();
     expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
   });
 
