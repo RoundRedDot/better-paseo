@@ -36,11 +36,12 @@ import { useTranslationSettingsState } from "../translation/settings-store";
  * back to the host, which brings the full footer with it.
  *
  * Paseo 0.17.5 draws its footer under a plugin reply too (`hostFooter`). The
- * host row then carries Copy, Fork, stats and the time, so this row keeps only
- * what the host lacks — Translate and the model — and sits right above the
- * host row as one block. The host shows the elapsed time when it finds the
- * turn's start; the plugin cannot tell when it does not, so its own time moves
- * to the details, which the model name still opens.
+ * host row then carries Copy, Fork, stats and the end time, so this row keeps
+ * only what the host lacks — Translate, the model and thinking level, and the
+ * turn's start time — and sits right above the host row as one block. The
+ * host shows the elapsed time when it finds the turn's start; the plugin
+ * cannot tell when it does not, so its own elapsed time moves to the details,
+ * which the model name still opens.
  */
 interface AssistantFooterProps {
   /** The reply, copied verbatim — the same text the host would copy. */
@@ -92,7 +93,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const settings = useTranslationSettingsState();
   const canTranslate = settings.status !== "ready" || settings.values.enabled;
   const hosted = hostFooter !== null;
-  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null && !hosted, Boolean(translation && canTranslate), hosted);
+  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null && !hosted, Boolean(translation && canTranslate), hosted, hosted && startedAt == null);
   const details = <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
     startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />;
   const copyModel = useCallback(() => {
@@ -157,7 +158,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     [tokens, compact, hostFooter?.spaceAbove],
   );
 
-  if (hosted && !(translation && canTranslate) && !modelName) return null;
+  if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
 
   return (
     <TooltipSideContext.Provider value="auto">
@@ -221,10 +222,11 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             ) : null}
           </ToolbarItem>
         ) : null}
-        {fit.clock && !hosted ? (
+        {fit.clock && (!hosted || startedAt != null) ? (
           <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onLongPress={longPress}>
             <Icon name="Clock" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
-            <Text style={styles.time}>{formatFooterStamp(at)}</Text>
+            {/* The host row shows the end time; above it the clock shows the start. */}
+            <Text style={styles.time} testID="footer-clock">{formatFooterStamp(hosted && startedAt != null ? new Date(startedAt) : at)}</Text>
           </ToolbarItem>
         ) : null}
         {visibleDurationMs != null && !hosted ? (
@@ -282,7 +284,7 @@ const FIT_ALL: FooterFit = { model: true, clock: true };
  * Measures the compact row and its items. A dropped item keeps its last width,
  * so a wider row brings it back; an item not drawn at all counts for nothing.
  */
-function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean) {
+function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean, noClock: boolean) {
   const [widths, setWidths] = useState<Partial<Record<FooterSlot | "row", number>>>({});
   const measure = useMemo(() => {
     const slot = (name: FooterSlot | "row") => (event: LayoutChangeEvent) => {
@@ -292,8 +294,8 @@ function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean
     return { row: slot("row"), copy: slot("copy"), model: slot("model"), clock: slot("clock"), duration: slot("duration") };
   }, []);
   const { row, model, duration, copy, clock } = widths;
-  // Copy and the clock are not drawn above the host's footer.
-  const rest = hosted ? {} : { copy, clock };
+  // Copy is not drawn above the host's footer, nor the clock without a start time.
+  const rest = { ...(hosted ? {} : { copy }), ...(noClock ? {} : { clock }) };
   const fit = compact && row ? fitOneLine({ ...rest, ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}), ...(hasModel ? { model } : {}), ...(hasDuration ? { duration } : {}) },
     row, space.sm) : FIT_ALL;
   return { fit, measure };

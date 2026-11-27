@@ -672,6 +672,24 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     }
   });
 
+  it("shows the turn's start time, beside the host row's end time", () => {
+    const startedAt = new Date(2026, 9, 15, 14, 47, 9).getTime();
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(hosted(false, 20, { startedAt })); });
+    try {
+      expect(renderer.root.findByProps({ testID: "footer-clock" }).props.children).toBe("14:47");
+      expect(renderer.root.findAllByProps({ accessibilityLabel: `Start time ${formatFullStamp(new Date(startedAt))}` }).length).toBeGreaterThan(0);
+      // Without a known start the host row's end time is enough.
+      act(() => renderer.update(hosted(false, 20, { startedAt: null })));
+      expect(renderer.root.findAllByProps({ testID: "footer-clock" })).toHaveLength(0);
+      // An older host's full row keeps the end time.
+      act(() => renderer.update(React.createElement(AssistantFooter, { ...hosted(false, 20, { startedAt }).props, hostFooter: null })));
+      expect(renderer.root.findByProps({ testID: "footer-clock" }).props.children).toBe("15:05");
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("draws nothing when the host row already says everything", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(hosted(false, 20, { modelName: null })); });
