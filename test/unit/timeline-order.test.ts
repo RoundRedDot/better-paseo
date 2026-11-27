@@ -4,7 +4,7 @@
  * gap only while nothing of its agent's sits below it.
  */
 import { describe, expect, it } from "vitest";
-import { hasEntryAfter, nextEntryIsRow, registerTimelineEntry, viewCentre } from "../../client/timeline-order";
+import { hasEntryAfter, nextEntryIsPrompt, nextEntryIsRow, registerTimelineEntry, viewCentre } from "../../client/timeline-order";
 
 const AGENT = "agent-a";
 const OTHER = "agent-b";
@@ -12,6 +12,34 @@ const OTHER = "agent-b";
 // Module state: every test works above the previous test's times.
 let clock = 1_800_000_000_000;
 const nextAt = () => (clock += 1000);
+
+describe("whether a reply ends its turn (the host's turn footer right under it)", () => {
+  it("does with nothing after it, or a prompt next, in this agent's timeline", () => {
+    const reply = nextAt();
+    const otherTool = nextAt();
+    const forget = [registerTimelineEntry(AGENT, reply, "reply"), registerTimelineEntry(OTHER, otherTool, "tool")];
+    expect(nextEntryIsPrompt(AGENT, reply, "reply")).toBe(true);
+    const prompt = nextAt();
+    forget.push(registerTimelineEntry(AGENT, prompt, "prompt"), registerTimelineEntry(AGENT, nextAt(), "tool"));
+    expect(nextEntryIsPrompt(AGENT, reply, "reply")).toBe(true);
+    for (const done of forget) done();
+  });
+
+  it.each(["tool", "thought", "notice", "reply"] as const)("does not with a %s of its turn below", (kind) => {
+    const reply = nextAt();
+    const forget = [registerTimelineEntry(AGENT, reply, "reply"), registerTimelineEntry(AGENT, nextAt(), kind),
+      registerTimelineEntry(AGENT, nextAt(), "prompt")];
+    expect(nextEntryIsPrompt(AGENT, reply, "reply")).toBe(false);
+    for (const done of forget) done();
+  });
+
+  it("does not with a call sent in the same moment, which reads after the reply", () => {
+    const reply = nextAt();
+    const forget = [registerTimelineEntry(AGENT, reply, "reply"), registerTimelineEntry(AGENT, reply, "tool")];
+    expect(nextEntryIsPrompt(AGENT, reply, "reply")).toBe(false);
+    for (const done of forget) done();
+  });
+});
 
 describe("the item after a reply", () => {
   it("is a row when a tool or thought arrived next", () => {

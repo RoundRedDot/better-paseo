@@ -59,9 +59,10 @@ interface AssistantFooterProps {
   /** `layout.compact`: a 44pt touch target for Copy. */
   compact?: boolean;
   /**
-   * The host draws its own footer directly below this row (Paseo 0.17.5+):
-   * `spaceAbove` is the room the host leaves between this item and that row,
-   * which this row takes back. Null on older hosts and in previews.
+   * The host draws its own turn footer (Paseo 0.17.5+). `spaceAbove` is the
+   * room it leaves between this item and that footer when the footer is right
+   * below, which this row takes back; 0 when a later row of the turn carries
+   * the footer. Null on older hosts and in previews.
    */
   hostFooter?: { spaceAbove: number } | null;
 }
@@ -107,7 +108,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           // Keep Copy clear of the composer in both desktop and compact layouts.
           // Above the host's footer the row takes back the host's room instead,
           // leaving the two rows `HOST_FOOTER_GAP` apart.
-          marginBottom: hostFooter ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg,
+          marginBottom: hostFooter && hostFooter.spaceAbove > 0 ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg,
           flexDirection: "row",
           // A phone keeps one line and drops items instead (`fitOneLine`).
           flexWrap: compact ? "nowrap" : "wrap",

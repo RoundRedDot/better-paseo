@@ -51,7 +51,7 @@ import { AssistantFooter } from "./components/turn-footer";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
-import { useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup } from "./timeline-order";
+import { useHasEntryAfter, useNextEntryIsPrompt, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup } from "./timeline-order";
 import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
@@ -703,7 +703,10 @@ function LiveAssistantMessageRenderer({
     [cwd, revealPath, toast],
   );
 
-  const hostFooter = useHostDrawsTurnFooter();
+  // The host hangs its turn footer under the turn's last item. Only a reply
+  // with nothing of its turn below it has that footer right under it.
+  const endsTurn = useNextEntryIsPrompt(agentId, timestamp.getTime(), "reply");
+  const hostFooter = useHostDrawsTurnFooter() && endsTurn;
   const footer = (
     <TurnFooter
       agentId={agentId}
@@ -713,6 +716,7 @@ function LiveAssistantMessageRenderer({
       tokens={tokens}
       compact={layout.compact}
       streaming={streaming}
+      hostFooterBelow={hostFooter}
     />
   );
 
@@ -887,6 +891,7 @@ const TurnFooter = memo(function TurnFooter({
   tokens,
   compact,
   streaming,
+  hostFooterBelow,
 }: {
   agentId: string;
   text: string;
@@ -895,13 +900,15 @@ const TurnFooter = memo(function TurnFooter({
   tokens: ReturnType<typeof useThemeTokens>;
   compact: boolean;
   streaming: boolean;
+  /** Nothing of the turn sits below this reply, so a 0.17.5+ host footer would be right under it. */
+  hostFooterBelow: boolean;
 }) {
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={hostFooterBelow} />;
 });
 
 /**
@@ -910,9 +917,11 @@ const TurnFooter = memo(function TurnFooter({
  * `agent-stream/turn-footer.tsx`). Measured on the desktop app, the same for
  * the newest turn (the list's footer) and a turn in history (the row's own).
  */
-const HOST_FOOTER = { spaceAbove: 20 };
+const HOST_FOOTER_BELOW = { spaceAbove: 20 };
+/** The host's footer hangs under a later row of the turn: nothing to take back. */
+const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, hostFooterBelow }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -924,6 +933,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  hostFooterBelow: boolean;
 }) {
   const agentName = useAgent(agentId, (agent) => agent.provider);
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
@@ -937,7 +947,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}
     durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact}
-    hostFooter={hostDraws ? HOST_FOOTER : null} />;
+    hostFooter={hostDraws ? hostFooterBelow ? HOST_FOOTER_BELOW : HOST_FOOTER_ELSEWHERE : null} />;
 }
 
 /**

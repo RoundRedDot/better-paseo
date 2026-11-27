@@ -56,6 +56,7 @@ import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
 import { StyleSheet } from "./helpers/rn-mock";
+import { registerTimelineEntry } from "../../client/timeline-order";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -156,6 +157,33 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       const last = root.children.filter((child) => typeof child !== "string").at(-1) as TestRenderer.ReactTestInstance;
       expect(last.findAllByType(AssistantFooter).length > 0 || last.type === AssistantFooter).toBe(hostFooter);
     } finally { act(() => renderer.unmount()); }
+  });
+
+  it("dedupes but does not pull up when a row of the turn sits below the reply", async () => {
+    runtime.hostFooter = true;
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    // A row the plugin draws below the reply, e.g. a hidden call: the host footer hangs under it.
+    const forget = registerTimelineEntry("row-below", 62000, "tool");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "row-below", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      expect(footer.props.hostFooter).toEqual({ spaceAbove: 0 });
+      expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
+      const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
+      expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(16);
+      await act(async () => forget());
+      expect(renderer.root.findByType(AssistantFooter).props.hostFooter).toEqual({ spaceAbove: 20 });
+    } finally { act(() => renderer.unmount()); forget(); }
   });
 
   it("shows the footer and senderless agent_message stores reading sequential tails", async () => {
