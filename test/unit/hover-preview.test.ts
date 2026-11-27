@@ -429,10 +429,10 @@ describe("line wrap in the desktop preview", () => {
     foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
     statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
   let own!: ReturnType<typeof useHoverPreview>;
-  function Panel({ wraps = true, paged = true }: { wraps?: boolean; paged?: boolean }) {
+  function Panel({ wraps = true, paged = true, bodyKey = "body" }: { wraps?: boolean; paged?: boolean; bodyKey?: string }) {
     own = useHoverPreview(true);
     const header = React.createElement(HoverPreviewHeader, { key: "header", tokens, icon: React.createElement("ToolIcon"), left: paged ? React.createElement("Pager") : undefined, children: React.createElement("Toolbar") });
-    const body = React.createElement(HoverPreviewBody, { key: "body", children: React.createElement("Text", null, "a long line") });
+    const body = React.createElement(HoverPreviewBody, { key: bodyKey, children: React.createElement("Text", null, "a long line") });
     return React.createElement(HoverPreview, { preview: { ...own, open: true }, tokens, wraps, children: [header, body] });
   }
   const button = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" &&
@@ -453,6 +453,40 @@ describe("line wrap in the desktop preview", () => {
     act(() => button().props.onPress());
     expect(sideways()).toHaveLength(1);
     expectContentInset();
+  });
+
+  it("casts a shadow only while the preview body is scrolled under the header", () => {
+    const listeners = new Set<() => void>();
+    const body = {
+      scrollTop: 0,
+      addEventListener(type: string, listener: () => void) {
+        if (type === "scroll") listeners.add(listener);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        if (type === "scroll") listeners.delete(listener);
+      },
+    };
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(Panel), {
+        createNodeMock: ({ props }) => (props as { testID?: string }).testID === "hover-preview-body" ? body : null,
+      });
+    });
+    const shadow = () => StyleSheet.flatten(renderer.root.findByProps({ testID: "hover-preview-header" }).props.style).boxShadow;
+    const scrollTo = (offset: number) => act(() => {
+      body.scrollTop = offset;
+      listeners.forEach((listener) => listener());
+    });
+    expect(shadow()).toBeUndefined();
+    scrollTo(60);
+    expect(shadow()).toBeDefined();
+    scrollTo(0);
+    expect(shadow()).toBeUndefined();
+    scrollTo(60);
+    act(() => {
+      body.scrollTop = 0;
+      renderer.update(React.createElement(Panel, { bodyKey: "replacement" }));
+    });
+    expect(shadow()).toBeUndefined();
   });
 
   it("keeps a disabled wrap slot before a newly added pager and retains its hover name", () => {

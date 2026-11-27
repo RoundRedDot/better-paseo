@@ -72,6 +72,8 @@ export interface PreviewActions {
   remembered?: PreviewMemory | null;
   /** The body fills a fixed height: the maximized window, or one the reader has sized. */
   fill: boolean;
+  bodyScrolled?: boolean;
+  setBodyScrolled?(scrolled: boolean): void;
   /** The preview's line wrap, on until the reader turns it off. */
   wrap?: { on: boolean; disabled?: boolean; toggle(): void; tokens: ExtendedThemeTokens };
   /** Question transcripts always wrap, including their toolbar title. */
@@ -324,6 +326,7 @@ function WebPreview({ preview, tokens, wraps = true, wrapDisabled, children }: {
   const [linesFit, setLinesFit] = useState(false);
   // Kept across Maximize, which re-renders this panel rather than remounting it.
   const [wrapOn, toggleWrap] = usePanelWrap(remembered?.wrap ?? null);
+  const [bodyScrolled, setBodyScrolled] = useState(false);
   useEffect(() => {
     if (memoryKey) rememberPreview(memoryKey, { wrap: wrapOn });
   }, [memoryKey, wrapOn]);
@@ -379,6 +382,8 @@ function WebPreview({ preview, tokens, wraps = true, wrapDisabled, children }: {
         close: preview.close,
         popped: preview.popped,
         fill: preview.maximized || preview.placed,
+        bodyScrolled,
+        setBodyScrolled,
         wrap: wraps ? { on: wrapDisabled || wrapOn, disabled: wrapDisabled ?? linesFit, toggle: toggleWrap, tokens } : undefined,
         memoryKey,
         remembered,
@@ -714,7 +719,9 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, center: centerProp, m
   return (
     <View
       testID="hover-preview-header"
-      style={[styles.header, previewHeaderLook(tokens)]}
+      style={[styles.header, previewHeaderLook(tokens), actions?.bodyScrolled && {
+        boxShadow: `0px 5px 8px -4px rgba(0, 0, 0, ${tokens.isDark ? 0.36 : 0.14})`,
+      }]}
     >
       <View ref={toolbarRef} testID="hover-preview-toolbar" {...(toolbarDrag ?? {})} style={[styles.toolbar, Platform.OS === "web" && styles.grab]}>
         <View testID="hover-preview-start" style={[styles.toolbarStart, fitControls && styles.toolbarControls]}>
@@ -866,9 +873,10 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   const [bodyTop, setBodyTop] = useState(true);
   const bodyTopRef = useRef(true);
   // Told only when it flips: the latest listener, read at the scroll.
-  const scrolledListener = useRef(onScrolledChange);
-  scrolledListener.current = onScrolledChange;
-  const scrolledRef = useRef(false);
+  const onBodyScrolled = details ? onScrolledChange : actions?.setBodyScrolled;
+  const scrolledListener = useRef(onBodyScrolled);
+  scrolledListener.current = onBodyScrolled;
+  const scrolledRef = useRef<boolean | undefined>(undefined);
   const noteOffset = useCallback((offset: number) => {
     const scrolled = offset > 0;
     if (scrolled === scrolledRef.current) return;
@@ -947,7 +955,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   useEffect(() => (details && Platform.OS === "web" ? webSticky.subscribe(() => noteOffset(webSticky.offset())) : undefined),
     [details, webSticky, noteOffset]);
   const tail = useStreamingTail(streaming, webBody, band, behind.onChange);
-  useWebScrollMemory(webBody, memoryKey, remembered, streaming, tail.pinned);
+  useWebScrollMemory(webBody, memoryKey, remembered, streaming, tail.pinned, !details && onBodyScrolled ? noteOffset : undefined);
   // Lines keep their length; the body scrolls sideways, with a track under it
   // only while it is wider than the panel. The track keeps clear of the last
   // line's descenders, sits down near the panel's bottom edge, and is up only
@@ -1123,7 +1131,7 @@ function useBehindLatest(enabled: boolean, lineHeight: number) {
 }
 
 /**
- * The web body's offset, kept under `memoryKey` while the preview is open.
+ * The web body's offset, reported to its header and kept under `memoryKey` while the preview is open.
  * A body that takes over a remounted row's preview starts where that one was,
  * or on the newest output if it was there. While streaming, the follow knows
  * that better than the offset, which trails the tail during a glide.
@@ -1134,6 +1142,7 @@ function useWebScrollMemory(
   remembered: PreviewMemory | null,
   streaming: boolean,
   following: RefObject<boolean>,
+  onOffset?: (offset: number) => void,
 ) {
   const key = useRef(memoryKey);
   key.current = memoryKey;
@@ -1152,16 +1161,18 @@ function useWebScrollMemory(
       frame = view?.requestAnimationFrame?.(place) ?? 0;
     }
     const onScroll = () => {
+      onOffset?.(node.scrollTop);
       if (!key.current) return;
       const tail = live.current ? following.current : previewFollowsTail(node.scrollTop, node.clientHeight, node.scrollHeight);
       rememberPreview(key.current, { offset: node.scrollTop, tail });
     };
     node.addEventListener("scroll", onScroll, { passive: true });
+    onOffset?.(node.scrollTop);
     return () => {
       node.removeEventListener("scroll", onScroll);
       if (frame) view?.cancelAnimationFrame?.(frame);
     };
-  }, [ref, remembered, following]);
+  }, [ref, remembered, following, onOffset]);
 }
 
 /**
