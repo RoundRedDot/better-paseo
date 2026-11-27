@@ -17,7 +17,3 @@ export const ChatComposerContext = createContext<ChatComposer | undefined>(undef
 export function composerQuoteText(text: string): string {
   return text.endsWith("\n") ? text : text + "\n";
 }
-
-export function quoteCell(text: string): string {
-  return text.split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n") + "\n\n";
-}

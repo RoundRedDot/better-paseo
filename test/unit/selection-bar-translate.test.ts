@@ -8,7 +8,7 @@ vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => null, useRpc: () => 
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
-const { useSelectionActions, createMessageTranslationBar } = await import("../../client/components/selection-actions");
+const { useSelectionActions, createMessageTranslationBar, selectionMenuTarget } = await import("../../client/components/selection-actions");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const {
@@ -76,6 +76,7 @@ class ElementMock extends EventTarget {
   all(predicate: (node: ElementMock) => boolean): ElementMock[] {
     return this.children.flatMap((child) => [...(predicate(child) ? [child] : []), ...child.all(predicate)]);
   }
+  querySelectorAll(selector: string) { return this.all((node) => node.matches(selector)); }
   querySelector(selector: string) { return this.all((node) => node.matches(selector))[0] ?? null; }
   click() { this.dispatchEvent(new Event("click")); }
 }
@@ -396,6 +397,41 @@ describe("selection bar Translate", () => {
     expect(call.mock.calls.map((args) => args[0].text)).toEqual(["First", "Second", "First", "Second"]);
     expect(panel().querySelector(".panel-body")?.textContent).toBe("壱\n\n弐");
   });
+  it.each(["selection bar", "right-click selection", "code selection bar"])(
+    "inserts from the %s and moves the caret to a new line",
+    (entry) => {
+      class Composer extends ElementMock {
+        value = "Existing draft";
+        selectionStart = 0;
+        selectionEnd = 0;
+        focus() {}
+        getClientRects() { return [{}]; }
+        setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
+      }
+      const input = new Composer();
+      body.appendChild(input);
+      Object.assign(body, { querySelectorAll: () => [input] });
+      vi.stubGlobal("HTMLTextAreaElement", Composer);
+      vi.stubGlobal("HTMLInputElement", class {});
+      Object.assign(doc, { execCommand: (_command: string, _ui: boolean, snippet: string) => {
+        input.value = input.value.slice(0, input.selectionStart) + snippet + input.value.slice(input.selectionEnd);
+        return true;
+      } });
+      const node = surface(null);
+      if (entry === "code selection bar") node.dataset.bccode = "";
+      select("left > right\nsecond line", node);
+      if (entry === "right-click selection") {
+        expect(selectionMenuTarget({ x: 130, y: 205 })?.quote?.()).toBe(true);
+      } else button("Add to chat")!.click();
+
+      const snippet = entry === "code selection bar"
+        ? "```\nleft > right\nsecond line\n```\n"
+        : "left > right\nsecond line\n";
+      expect(input.value).toBe(snippet + "Existing draft");
+      expect(input.selectionStart).toBe(snippet.length);
+    },
+  );
+
   it("offers copy and translate in a details sidebar and restores Add to chat in the conversation", async () => {
     const scope = { agentId: "agent-1", kind: "assistant_message" as const, streaming: false };
     const sidebar = new ElementMock();
