@@ -426,7 +426,7 @@ describe("CascadeMenu", () => {
       expect(StyleSheet.flatten(panel.props.style)).toMatchObject({
         borderRadius: 10,
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: colors.border,
+        borderColor: menuChrome(theme(colors)).edge,
         backgroundColor: colors.surface0,
         paddingVertical: 4,
         boxShadow: menuChrome(theme(colors)).shadow,
@@ -435,6 +435,25 @@ describe("CascadeMenu", () => {
       act(() => renderer!.unmount());
     }
     renderer = undefined;
+  });
+
+  it("draws its edge on web as a 0.5 px ring, since Chrome rounds a thinner border up to a whole pixel", () => {
+    vi.stubGlobal("__rnMockOS", "web");
+    try {
+      for (const colors of [LIGHT, DARK]) {
+        render(sections(), colors);
+        const panel = renderer!.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "menu-panel");
+        const chrome = menuChrome(theme(colors));
+        expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ borderWidth: 0, boxShadow: `0px 0px 0px 0.5px ${chrome.edge}, ${chrome.shadow}` });
+        act(() => renderer!.unmount());
+      }
+      renderer = undefined;
+      // A half line of dark Paseo's border on its panel vanishes: the edge is drawn toward the text colour.
+      expect(menuChrome(theme(DARK)).edge).toBe(mix(DARK.border, DARK.foreground, 0.2));
+      expect(menuChrome(theme(LIGHT)).edge).toBe(mix(LIGHT.border, LIGHT.foreground, 0.05));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("parts its groups with a line one device pixel thin, on the web too, in a 1 pt box the layout counts", () => {

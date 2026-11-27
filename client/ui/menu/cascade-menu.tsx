@@ -409,10 +409,14 @@ function MenuPanel(props: {
     width: props.width,
     paddingVertical: MENU.padV,
     borderRadius: MENU.radius,
-    borderWidth: HAIRLINE,
-    borderColor: chrome.border,
+    // Half a point all round. Chrome draws any border under 1 CSS px a whole
+    // pixel wide (two device pixels at 2x), so on web the edge is a 0.5 px
+    // ring in the shadow, which paints one device pixel; native draws a true
+    // hairline border.
+    ...(Platform.OS === "web"
+      ? { borderWidth: 0, boxShadow: `0px 0px 0px 0.5px ${chrome.edge}, ${chrome.shadow}` }
+      : { borderWidth: HAIRLINE, borderColor: chrome.edge, boxShadow: chrome.shadow }),
     backgroundColor: chrome.background,
-    boxShadow: chrome.shadow,
     elevation: 8,
   };
   const entrance = Platform.OS === "web" && !reducedMotion

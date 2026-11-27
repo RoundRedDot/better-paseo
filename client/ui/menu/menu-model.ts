@@ -101,6 +101,12 @@ export interface MenuSection {
 export interface MenuChrome {
   background: string;
   border: string;
+  /**
+   * The panel's own edge: half a point, so it is drawn a little stronger than
+   * a 1 pt line (on dark Paseo's border nearly matches the panel and a half
+   * line of it vanishes), as the board's action button outlines are.
+   */
+  edge: string;
   /** A row's hover and keyboard fill. */
   hover: string;
   /** A row held down. */
@@ -137,6 +143,7 @@ export function menuChrome(theme: PluginTheme): MenuChrome {
     chrome = {
       background: colors.surface0,
       border: colors.border,
+      edge: mix(colors.border, colors.foreground, dark ? 0.2 : 0.05),
       hover: mix(colors.surface0, colors.foreground, dark ? 0.07 : 0.05),
       pressed: mix(colors.surface0, colors.foreground, dark ? 0.1 : 0.08),
       // The danger colour a destructive row draws in (the card's Stop), with its fallback.
