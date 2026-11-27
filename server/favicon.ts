@@ -58,7 +58,7 @@ export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string):
       const raw = response.headers["content-type"];
       const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
       // Google busy or down says nothing about the site: ask again later.
-      if (response.status === 429 || response.status >= 500) return { dataUri: null, retry: true };
+      if (response.status === 408 || response.status === 429 || response.status >= 500) return { dataUri: null, retry: true };
       if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) {
         return { dataUri: null, retry: false };
       }

@@ -38,6 +38,9 @@ export interface LinkCardConfig {
   googleAllowed: boolean;
 }
 
+/** How often an open card checks that its link is still there and unchanged. */
+const LINK_WATCH_MS = 400;
+
 /** The data attribute a web link names its pane in (`paneIdFor`). */
 export const LINK_PANE_ATTRIBUTE = "data-bclinkpane";
 
@@ -160,20 +163,31 @@ interface PaneEntry {
   readers: Map<ScopeReader, number>;
 }
 interface Registry {
-  ids: WeakMap<object, string>;
-  next: number;
   panes: Map<string, PaneEntry>;
 }
+/** Versioned with the shape of its entries: a build with another shape keeps its own. */
 function registry(): Registry {
   const scope = globalThis as unknown as { __betterPaseoLinkPanes3?: Registry };
-  return scope.__betterPaseoLinkPanes3 ??= { ids: new WeakMap(), next: 0, panes: new Map() };
+  return scope.__betterPaseoLinkPanes3 ??= { panes: new Map() };
+}
+
+/**
+ * Pane ids, in one space for every build and copy of this module (never
+ * versioned): two builds on one page never hand out the same id for two panes,
+ * so a link of an older build finds no settings here rather than another
+ * pane's.
+ */
+interface PaneIds { ids: WeakMap<object, string>; next: number }
+function paneIds(): PaneIds {
+  const scope = globalThis as unknown as { __betterPaseoLinkPaneIds?: PaneIds };
+  return scope.__betterPaseoLinkPaneIds ??= { ids: new WeakMap(), next: 0 };
 }
 
 /** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
 export function paneIdFor(pane: object): string {
-  const shared = registry();
-  let id = shared.ids.get(pane);
-  if (!id) shared.ids.set(pane, id = `pane-${++shared.next}`);
+  const space = paneIds();
+  let id = space.ids.get(pane);
+  if (!id) space.ids.set(pane, id = `pane-${++space.next}`);
   return id;
 }
 
@@ -199,6 +213,8 @@ interface Card {
   show(link: HTMLElement, url: string): void;
   hide(): void;
   shownFor(): HTMLElement | null;
+  /** The address the open card shows, or null when closed. */
+  shownUrl(): string | null;
   /** Redraws an open card whose link belongs to this pane, or only closes it if its link has left the page. */
   refreshPane(pane: string, onlyIfGone: boolean): void;
   /** Focuses the card's first control; false when it has none. */
@@ -258,6 +274,7 @@ function createCard(): Card {
   let icon: { key: string; node: Element } | null = null;
   let placing = 0;
   let themed = "";
+  let watching = 0;
   /** The title's translation, for the link the card is showing. */
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
@@ -491,6 +508,13 @@ function createCard(): Card {
     if (!anchor) return;
     const returnTo = shadow.activeElement ? anchor : null;
     anchor = null;
+    // Let go of the pane's settings, translator and host API until the next showing.
+    current = null;
+    window.clearInterval(watching);
+    window.clearTimeout(copiedTimer);
+    head.replaceChildren();
+    body.replaceChildren();
+    icon = null;
     endTranslation();
     // Focus inside the card goes back to its link rather than to the page.
     if (returnTo) {
@@ -508,6 +532,21 @@ function createCard(): Card {
       if (next !== url || link !== anchor) endTranslation();
       anchor = link;
       url = next;
+      // While open, the link can go or change under the card with no event
+      // (a streamed reply rewrites its tail): close it if the link left the
+      // page, redraw it if the link now points elsewhere.
+      window.clearInterval(watching);
+      watching = window.setInterval(() => {
+        if (!anchor) return;
+        if (!anchor.isConnected) { hide(); return; }
+        const href = anchor.getAttribute(LINK_HREF_ATTRIBUTE);
+        if (!href) { hide(); return; }
+        if (href !== url) {
+          endTranslation();
+          url = href;
+          render(true);
+        }
+      }, LINK_WATCH_MS);
       host.style.setProperty("display", "block", "important");
       if (topLayer) {
         try { (host as unknown as { showPopover(): void }).showPopover(); } catch { /* already open */ }
@@ -516,6 +555,7 @@ function createCard(): Card {
     },
     hide,
     shownFor: () => anchor,
+    shownUrl: () => (anchor ? url : null),
     refreshPane: (pane, onlyIfGone) => {
       if (!anchor || anchor.getAttribute(LINK_PANE_ATTRIBUTE) !== pane) return;
       if (!onlyIfGone) render(true);
@@ -529,6 +569,7 @@ function createCard(): Card {
     dispose: () => {
       releaseTitles();
       cancelAnimationFrame(placing);
+      window.clearInterval(watching);
       hide();
       host.remove();
     },
@@ -576,7 +617,7 @@ function install(): void {
     clearTimeout(hideTimer);
     // A link pending before (A, then B, then back to A) must not open now.
     clearTimeout(showTimer);
-    if (card?.shownFor() === link) return;
+    if (card?.shownFor() === link && card.shownUrl() === link.getAttribute(LINK_HREF_ATTRIBUTE)) return;
     showTimer = setTimeout(() => {
       const href = link.getAttribute(LINK_HREF_ATTRIBUTE);
       if (!href || !link.isConnected || !contextFor(link)) return;

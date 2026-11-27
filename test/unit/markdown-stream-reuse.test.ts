@@ -218,8 +218,7 @@ describe("a streamed chunk draws only what it changed", () => {
     const { updateEnhancerPreferences } = await import("../../client/preferences");
     const cache = await import("../../client/components/favicon-cache");
     updateEnhancerPreferences({ googleFavicons: true, linkTitles: true });
-    const os = globalThis as { __rnMockOS?: string };
-    os.__rnMockOS = "android";
+    // This file's react-native mock draws the web path, where links show favicons.
     try {
       // The site's own favicon failed: drawing its link goes through Google's lookup.
       cache.settleFavicon("https://docs.example.org", false);
@@ -228,7 +227,6 @@ describe("a streamed chunk draws only what it changed", () => {
       expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
       expect(stableRpc).toHaveBeenCalledWith({ host: "docs.example.org" });
     } finally {
-      os.__rnMockOS = undefined;
       cache.resetFaviconCache();
       updateEnhancerPreferences({ googleFavicons: false, linkTitles: true });
     }

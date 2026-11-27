@@ -188,3 +188,23 @@ describe("Google itself busy or unreachable", () => {
     expect(await lookup("notion.so")).toEqual(found("data:image/png;base64,iVBORw=="));
   });
 });
+
+describe("retry timers", () => {
+  it("cancels a site's retry timer when its record is evicted", async () => {
+    vi.useFakeTimers();
+    try {
+      cache.settleFavicon("https://wait.example.org", false);
+      cache.faviconSource("https://wait.example.org", async () => retry);
+      await Promise.resolve(); await Promise.resolve();
+      expect(vi.getTimerCount()).toBe(1);
+      for (let i = 0; i < 512; i += 1) {
+        cache.settleFavicon(`https://t${i}.example.org`, false);
+        cache.faviconSource(`https://t${i}.example.org`, async () => none);
+      }
+      await Promise.resolve(); await Promise.resolve();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

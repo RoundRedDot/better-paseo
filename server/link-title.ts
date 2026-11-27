@@ -108,7 +108,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
         url = new URL(location, url);
         continue;
       }
-      if (response.status === 429 || response.status >= 500) return RETRY;
+      if (response.status === 408 || response.status === 429 || response.status >= 500) return RETRY;
       const type = response.headers["content-type"] ?? null;
       if (response.status < 200 || response.status >= 300 || !HTML.test(type ?? "")) return NONE;
       const head = new Uint8Array(response.body);

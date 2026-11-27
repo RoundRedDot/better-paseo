@@ -36,7 +36,7 @@ const pending = new Set<string>();
  * names, or a load error of the icon it holds, can change it, so a late
  * answer for an evicted or re-asked site changes nothing.
  */
-type GoogleRecord = { state: "asked"; request: number } | { state: "found"; uri: string } | { state: "none"; retryAt: number };
+type GoogleRecord = { state: "asked"; request: number } | { state: "found"; uri: string } | { state: "none"; retryAt: number; timer?: ReturnType<typeof setTimeout> };
 const google = new Map<string, GoogleRecord>();
 let requests = 0;
 const RETRY_SOON_MS = 30 * 1000;
@@ -45,7 +45,16 @@ const listeners = new Map<string, Set<() => void>>();
 function capped<K>(store: Set<K> | Map<K, unknown>): void {
   if (store.size <= MAX_SITES) return;
   const oldest = store.keys().next().value as K;
-  store.delete(oldest);
+  if (store === google) setGoogle(oldest as string, undefined);
+  else store.delete(oldest);
+}
+
+/** Replaces (or, with undefined, drops) a site's Google record, cancelling the retry timer the old one held. */
+function setGoogle(site: string, record: GoogleRecord | undefined): void {
+  const previous = google.get(site);
+  if (previous?.state === "none" && previous.timer !== undefined) clearTimeout(previous.timer);
+  if (record) google.set(site, record);
+  else google.delete(site);
 }
 
 function notify(site: string): void {
@@ -108,12 +117,12 @@ export function faviconSource(site: string, lookup: FaviconLookup | null): strin
   if (!lookup) return null;
   let record = google.get(site);
   if (record?.state === "none" && Date.now() >= record.retryAt) {
-    google.delete(site);
+    setGoogle(site, undefined);
     record = undefined;
   }
   if (!record) {
     const request = ++requests;
-    google.set(site, { state: "asked", request });
+    setGoogle(site, { state: "asked", request });
     capped(google);
     lookup(siteHost(site)).then(
       (answer) => settleGoogle(site, request, answer.dataUri, answer.retry),
@@ -129,10 +138,16 @@ function settleGoogle(site: string, request: number, dataUri: string | null, ret
   if (record?.state !== "asked" || record.request !== request) return;
   const found = typeof dataUri === "string" && dataUri.startsWith("data:image/") ? dataUri : null;
   const next: GoogleRecord = found ? { state: "found", uri: found } : { state: "none", retryAt: Date.now() + (retry ? RETRY_SOON_MS : FAILED_TTL_MS) };
-  google.set(site, next);
+  // No answer this time: when the short wait is up, what shows the site asks
+  // again. The timer goes with the record (evicted or replaced).
+  if (!found && retry && next.state === "none") {
+    next.timer = setTimeout(() => {
+      next.timer = undefined;
+      if (google.get(site) === next) notify(site);
+    }, RETRY_SOON_MS + 50);
+  }
+  setGoogle(site, next);
   notify(site);
-  // No answer this time: when the short wait is up, what shows the site asks again.
-  if (!found && retry) setTimeout(() => { if (google.get(site) === next) notify(site); }, RETRY_SOON_MS + 50);
 }
 
 /**
@@ -155,7 +170,7 @@ export function knownFavicon(site: string, googleAllowed: boolean): string | nul
 export function dropGoogleFavicon(site: string, uri: string): void {
   const record = google.get(site);
   if (record?.state !== "found" || record.uri !== uri) return;
-  google.set(site, { state: "none", retryAt: Date.now() + FAILED_TTL_MS });
+  setGoogle(site, { state: "none", retryAt: Date.now() + FAILED_TTL_MS });
   notify(site);
 }
 
@@ -218,5 +233,5 @@ export function resetFaviconCache(): void {
   loaded.clear();
   failed.clear();
   pending.clear();
-  google.clear();
+  for (const site of [...google.keys()]) setGoogle(site, undefined);
 }
