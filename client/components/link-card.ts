@@ -180,8 +180,8 @@ function registry(): Registry {
  */
 interface PaneIds { ids: WeakMap<object, string>; next: number }
 function paneIds(): PaneIds {
-  const scope = globalThis as unknown as { __betterPaseoLinkPaneIds?: PaneIds };
-  return scope.__betterPaseoLinkPaneIds ??= { ids: new WeakMap(), next: 0 };
+  const scope = globalThis as unknown as { __betterPaseoLinkPaneIds2?: PaneIds };
+  return scope.__betterPaseoLinkPaneIds2 ??= { ids: new WeakMap(), next: 0 };
 }
 
 /**
@@ -382,7 +382,8 @@ function createCard(): Card {
     return slot;
   };
 
-  const translate = (title: string) => {
+  const translate = (title: string, target: string) => {
+    if (!stillShowing(target)) return;
     if (translation?.title === title) {
       const view = translation.job.view();
       if (view?.status === "done") showingOriginal = !showingOriginal;
@@ -440,10 +441,10 @@ function createCard(): Card {
     if (typeof title === "string" && current?.scope) {
       const done = view?.status === "done";
       const translateButton = done
-        ? button(showingOriginal ? "Show translation" : "Show original", showingOriginal ? ICON.translate : ICON.original, () => translate(title))
+        ? button(showingOriginal ? "Show translation" : "Show original", showingOriginal ? ICON.translate : ICON.original, () => translate(title, target))
         : view && selectionViewRetryable(view)
-          ? button("Retry", ICON.retry, () => translate(title))
-          : button("Translate", ICON.translate, () => translate(title));
+          ? button("Retry", ICON.retry, () => translate(title, target))
+          : button("Translate", ICON.translate, () => translate(title, target));
       if (translated) translateButton.toggleAttribute("data-active", true);
       translateButton.dataset.slot = "translate";
       actions.appendChild(translateButton);
@@ -529,7 +530,11 @@ function createCard(): Card {
     address.dataset.slot = "path";
     path.appendChild(address);
     body.appendChild(path);
-    if (focused) (shadow.querySelector(`[data-slot="${focused}"]`) as HTMLElement | null)?.focus();
+    if (focused) {
+      // The control may be gone (a title the stream took away): keep focus in the card.
+      const again = shadow.querySelector<HTMLElement>(`[data-slot="${focused}"]`) ?? shadow.querySelector<HTMLElement>(".btn, .go");
+      again?.focus();
+    }
     if (!later) {
       place();
       return;
@@ -645,7 +650,12 @@ let returningFocus = false;
  * tears the previous one down.
  */
 const OWNER_KEY = "__betterPaseoLinkCard";
-type Owner = { dispose(): void; paneChanged(pane: string, onlyIfGone: boolean): void };
+/**
+ * The page's card owner. `configure` is the call a copy of the first released
+ * build (before the pane registry) makes on whichever owner took over; its
+ * links carry no pane, so there is nothing to apply, but the call must not throw.
+ */
+type Owner = { dispose(): void; paneChanged(pane: string, onlyIfGone: boolean): void; configure(next: unknown): void };
 
 function install(): void {
   if (installed) return;
@@ -725,6 +735,7 @@ function install(): void {
 
   const owner: Owner = {
     paneChanged: (pane, onlyIfGone) => card?.refreshPane(pane, onlyIfGone),
+    configure: () => {},
     dispose() {
       clear();
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);

@@ -56,11 +56,16 @@ function opensTag(lower: string, at: number, name: string): boolean {
  */
 export function extractTitle(html: string): string | null {
   const head = html.slice(0, MAX_BYTES);
-  const lower = head.toLowerCase();
+  // ASCII letters only: a full toLowerCase can change the length (Turkish
+  // dotted I), and offsets found here cut the original.
+  const lower = head.replace(/[A-Z]+/g, (run) => run.toLowerCase());
   const found: Record<string, string> = {};
+  // The next ">" at or after the cursor, found once and reused while the
+  // cursor has not passed it: many "<meta" sharing one far ">" scan to it once.
+  let end = -2;
   for (let at = lower.indexOf("<meta"); at !== -1; at = lower.indexOf("<meta", at + 5)) {
     if (!opensTag(lower, at, "meta")) continue;
-    const end = lower.indexOf(">", at);
+    if (end < at) end = lower.indexOf(">", at);
     if (end === -1) break;
     if (end - at > MAX_TAG) continue;
     const tag = head.slice(at, end + 1);

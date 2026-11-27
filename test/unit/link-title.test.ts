@@ -152,3 +152,18 @@ describe("pages built to be slow to parse", () => {
     expect(extractTitle(`<titles>no</titles><title>Yes</title>`)).toBe("Yes");
   });
 });
+
+describe("more pages built to be slow, and offsets kept", () => {
+  it("scans once for many unclosed tags that share one far closing bracket", () => {
+    // Measured: about 90 ms with a scan per tag, 2 ms with one scan.
+    const evil = "<meta ".repeat(42_000) + ">";
+    extractTitle("<meta >");
+    const started = performance.now();
+    expect(extractTitle(evil)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(45);
+  });
+
+  it("keeps the title whole after text whose lower case is longer", () => {
+    expect(extractTitle("<p>İİİİ</p><title>Başlık</title>")).toBe("Başlık");
+  });
+});
