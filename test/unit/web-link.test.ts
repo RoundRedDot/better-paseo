@@ -5,7 +5,10 @@ describe("web links", () => {
   it("splits an address into site and the rest", () => {
     expect(parseWebLink("https://www.GitHub.com/getpaseo/paseo/pull/7543?tab=files#x")).toEqual({
       href: "https://www.GitHub.com/getpaseo/paseo/pull/7543?tab=files#x", host: "github.com", path: "/getpaseo/paseo/pull/7543?tab=files#x",
+      // The favicon is asked of the server the link names, www and port kept.
+      origin: "https://www.github.com",
     });
+    expect(parseWebLink("https://intranet.example.org:8443/a")).toMatchObject({ host: "intranet.example.org", origin: "https://intranet.example.org:8443" });
     expect(parseWebLink("https://docs.expo.dev/")).toMatchObject({ host: "docs.expo.dev", path: "" });
     expect(parseWebLink("http://localhost:8081/a")).toMatchObject({ host: "localhost", path: "/a" });
   });

@@ -11,6 +11,8 @@ export interface WebLink {
   host: string;
   /** Path, query and fragment; empty for a site's root. */
   path: string;
+  /** Scheme, host and port as written (`https://www.example.com:8443`): where the favicon is asked. */
+  origin: string;
 }
 
 const HTTP_URL = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
@@ -29,7 +31,7 @@ export function parseWebLink(text: string | undefined): WebLink | null {
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   if (!host) return null;
   const rest = `${url.pathname}${url.search}${url.hash}`;
-  return { href: trimmed, host, path: rest === "/" ? "" : rest };
+  return { href: trimmed, host, path: rest === "/" ? "" : rest, origin: url.origin };
 }
 
 /** The site's own favicon: the device asks the site, no third-party service. */

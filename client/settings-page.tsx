@@ -1205,6 +1205,38 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           disabled={!preferences.assistantMarkdown}
         />
         <SettingRow
+          title={t.googleFaviconsTitle}
+          description={t.googleFaviconsDescription}
+          control={
+            <Toggle
+              value={preferences.googleFavicons}
+              onChange={(googleFavicons) => updateEnhancerPreferences({ googleFavicons })}
+              label={t.googleFaviconsTitle}
+              look={look}
+              disabled={!preferences.assistantMarkdown}
+            />
+          }
+          look={look}
+          disabled={!preferences.assistantMarkdown}
+        />
+        {native ? null : (
+          <SettingRow
+            title={t.linkTitlesTitle}
+            description={t.linkTitlesDescription}
+            control={
+              <Toggle
+                value={preferences.linkTitles}
+                onChange={(linkTitles) => updateEnhancerPreferences({ linkTitles })}
+                label={t.linkTitlesTitle}
+                look={look}
+                disabled={!preferences.assistantMarkdown}
+              />
+            }
+            look={look}
+            disabled={!preferences.assistantMarkdown}
+          />
+        )}
+        <SettingRow
           title={t.markdownStyleTitle}
           description={t.markdownStyleDescription}
           control={

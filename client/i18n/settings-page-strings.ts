@@ -167,6 +167,12 @@ const en = {
   markdownDescription:
     "Headings, lists and highlighted code blocks drawn by the plugin. Completed Mermaid blocks use Paseo's diagram renderer. Turn this off for host images or Paseo's file-path links.",
   markdownTips: [{ label: "Supported", text: "Headings, lists and highlighted code blocks drawn by the plugin; completed Mermaid blocks use Paseo’s diagram renderer." }, { label: "Limitations", text: "Turn this off for host images or Paseo’s file-path links." }],
+  googleFaviconsTitle: "Site icons from Google",
+  googleFaviconsDescription:
+    "When a link's site has no favicon of its own, ask Google's favicon service for it. Sends those links' domains to Google. A name that resolves to an intranet address is never sent, and none is sent behind a fake-IP proxy (names resolving into 198.18.0.0/15), where that cannot be told.",
+  linkTitlesTitle: "Page titles in link cards",
+  linkTitlesDescription:
+    "When the pointer rests on a link, the card shows the page's title. The daemon reads the page to get it; intranet names and addresses are never read.",
   markdownStyleTitle: "Markdown style",
   markdownStyleDescription:
     "Document is airy, for long answers. Compact is tighter, for short ones. Terminal sets the text in the code font.",
@@ -436,6 +442,10 @@ const zh: SettingsStrings = {
   liveUiDescription: "包含 ui 或 app 代码块的回复会交给 genui 等渲染器。未安装这类插件时，Paseo 会显示普通 Markdown，且没有插件的回复信息栏。",
   markdownDescription: "由插件绘制标题、列表和语法高亮代码块；完整的 Mermaid 代码块由 Paseo 绘图。需要宿主图片或 Paseo 的文件路径链接时请关闭。",
   markdownTips: [{ label: "支持内容", text: "由插件绘制标题、列表和语法高亮代码块；完整的 Mermaid 代码块由 Paseo 绘图。" }, { label: "使用限制", text: "需要宿主图片或 Paseo 的文件路径链接时请关闭。" }],
+  googleFaviconsTitle: "用 Google 补全网站图标",
+  googleFaviconsDescription: "链接所在网站取不到自己的图标时，改向 Google 图标服务查询。会把这些链接的域名发给 Google。解析到内网地址的域名不会发送；使用 fake-IP 代理（域名解析到 198.18.0.0/15）时无法判断是否内网，也不会发送。",
+  linkTitlesTitle: "链接卡片显示网页标题",
+  linkTitlesDescription: "鼠标停在链接上时，卡片里显示网页标题。标题由 daemon 读取该网页获得；内网域名和地址不会读取。",
   markdownStyleTitle: "Markdown 样式",
   markdownStyleDescription: "“文档”排版舒展，适合长回答；“紧凑”间距更小，适合短回复；“终端”正文使用代码字体。",
   markdownDocument: "文档",

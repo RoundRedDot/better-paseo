@@ -15,7 +15,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -61,6 +61,26 @@ describe("native prose source", () => {
     expect(source.markdown).toContain("[`src/a.ts:42`](bc-prose://1)");
     expect(source.markdown).not.toContain("![");
   });
+  it("puts a favicon before a web link only where the policy allows, and lists every web host", () => {
+    const tokens = inline("[RRD-1](https://linear.app/x/issue/RRD-1) [gh](https://www.github.com/a) [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
+    const plain = nativeProseSource(tokens);
+    expect(plain.markdown).not.toContain("favicon");
+    expect(plain.hosts).toEqual(["https://linear.app", "https://www.github.com"]);
+    const placed = nativeProseSource(tokens, (site) => site === "https://linear.app" ? "https://linear.app/favicon.ico" : null);
+    expect(placed.markdown).toContain("\u2060![](https://linear.app/favicon.ico)\u00a0[**RRD\\-1**](bc-prose://0)");
+    // Never an image inside a link: UIKit's text drag throws on a long press.
+    expect(placed.markdown).not.toMatch(/\[[^\]]*!\[/);
+    expect(placed.markdown).toContain("[**gh**](bc-prose://1)");
+    expect(placed.links[0]).toEqual({ kind: "url", target: "https://linear.app/x/issue/RRD-1" });
+    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (site) => `${site}/favicon.ico`).markdown)
+      .toBe("- \u2060![](https://github.com/favicon.ico)\u00a0[**gh**](bc-prose://0)");
+  });
+  it("bolds a link's label once, even when the label is already bold", () => {
+    expect(nativeProseSource(inline("[**docs** and more](https://example.com)")).markdown)
+      .toBe("[**docs and more**](bc-prose://0)");
+    expect(nativeProseSource(inline("**see [docs](https://example.com)**")).markdown)
+      .toBe("**see [docs](bc-prose://0)**");
+  });
   it("links a CJK path code span like an ASCII one", () => {
     const path = "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf";
     const source = nativeProseSource(inline(`PDF 已放在 \`${path}\`。`));
@@ -77,9 +97,9 @@ describe("native prose source", () => {
   });
   it("preserves ordered starts, nesting and link indices across grouped paragraphs", () => {
     const source = nativeBlockSource(Lexer.lex("3. [first](https://example.com)\n4. second\n   - nested\n\nAfter [last](https://example.org)", { gfm: true }));
-    expect(source.markdown).toContain("3. [first](bc-prose://0)\n4. second");
+    expect(source.markdown).toContain("3. [**first**](bc-prose://0)\n4. second");
     expect(source.markdown).toContain("   - nested");
-    expect(source.markdown).toContain("After [last](bc-prose://1)");
+    expect(source.markdown).toContain("After [**last**](bc-prose://1)");
   });
   it("retains the existing renderer for custom list markers, loose items and checkboxes", () => {
     for (const source of ["- outer\n  - inner", "- first\n\n- second", "- [x] done", "- item\n  ```txt\n  code\n  ```"]) {
@@ -171,6 +191,23 @@ describe("iOS Markdown prose", () => {
     expect(open).toHaveBeenCalledWith("https://example.com");
     press({ nativeEvent: { url: "bc-prose://999" } });
     expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  });
+  it("adds a link's favicon only once it is known to load, and never underlines", async () => {
+    const { Image } = await import("react-native");
+    const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch")
+      .mockImplementation(async (uri) => uri === "https://loads.example.com/favicon.ico");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownProse, { context, style: context.styles.paragraph,
+      tokens: inline("[a](https://loads.example.com/a) and [b](https://fails.example.com/b)") }));
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(prefetch).toHaveBeenCalledWith("https://loads.example.com/favicon.ico");
+    expect(prefetch).toHaveBeenCalledWith("https://fails.example.com/favicon.ico");
+    const props = native(renderer)[0]!.props;
+    expect(props.markdown).toBe("\u2060![](https://loads.example.com/favicon.ico)\u00a0[**a**](bc-prose://0) and [**b**](bc-prose://1)");
+    expect(props.markdownStyle.link).toMatchObject({ underline: false, color: tokens.link });
+    expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
     await act(async () => renderer.unmount());
   });
   it("preserves spaces in a local Markdown link when pressed", async () => {

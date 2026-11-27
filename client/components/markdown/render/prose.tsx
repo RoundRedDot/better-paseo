@@ -1,4 +1,4 @@
-import React, { useContext, useMemo, type ElementType } from "react";
+import React, { useContext, useEffect, useMemo, type ElementType } from "react";
 import { Platform, processColor, StyleSheet, type TextProps, type TextStyle } from "react-native";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { ProseSpan, ProseText } from "../../../ui/prose-text";
@@ -14,6 +14,9 @@ import { BlockSelectionContext } from "./block-selection";
 import { renderInline } from "./inline";
 import { escapeProse, hasCodexInline, nativeBlockSource, nativeProseSource, type NativeProseSource } from "./native-prose-source";
 import { resolveLocalLink } from "./local-path";
+import { linkFaviconSize } from "./inline";
+import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, siteFaviconUrl, useFaviconSites } from "../../favicon-cache";
+import { webLinkSites, type FaviconPolicy } from "./native-prose-source";
 
 // Paseo 0.12 registers this Fabric component and its view config before rendering plugins.
 // Use the host's native view without bundling a second Markdown runtime or native library.
@@ -69,7 +72,8 @@ function nativeStyle(style: TextProps["style"], context: RenderContext, gap = 0,
     strong: { fontWeight: String(styles.strong.fontWeight ?? "600"), color: color(styles.strong.color) },
     em: { fontStyle: "italic" },
     strikethrough: { color: color(styles.strike.color) },
-    link: { color: color(styles.link.color), underline: true, backgroundColor: processColor("transparent") },
+    link: { color: color(styles.link.color), underline: false, backgroundColor: processColor("transparent") },
+    inlineImage: { size: linkFaviconSize(metrics.bodySize) },
     code: { fontFamily: styles.codeSpan.fontFamily, fontSize: styles.codeSpan.fontSize,
       color: color(styles.codeSpan.color), backgroundColor: processColor("transparent"), borderColor: processColor("transparent") },
     list: { fontFamily: base.fontFamily ?? tokens.fontUi ?? "System", fontSize: base.fontSize ?? metrics.bodySize,
@@ -83,8 +87,23 @@ function nativeStyle(style: TextProps["style"], context: RenderContext, gap = 0,
 
 function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...rest }: Props) {
   const selection = useContext(BlockSelectionContext);
-  const source = useMemo<NativeProseSource>(() => blockTokens ? nativeBlockSource(blockTokens) : text === undefined
-    ? nativeProseSource(tokens ?? []) : { markdown: escapeProse(text), links: [] }, [tokens, text, blockTokens]);
+  // A favicon joins its link once it is known to load: the source is rebuilt
+  // when one does, so a link gains its icon in place, never an empty box.
+  // Only the sites this block links to are watched; a block without web
+  // links watches nothing and never rebuilds for a favicon.
+  const sites = useMemo(() => webLinkSites(blockTokens ?? tokens), [blockTokens, tokens]);
+  const favicons = useFaviconSites(sites);
+  const lookup = context.links?.favicon ?? null;
+  const source = useMemo<NativeProseSource>(() => {
+    const policy: FaviconPolicy = (site) => faviconLoaded(site) ? siteFaviconUrl(site)
+      : faviconFailed(site) ? faviconSource(site, lookup) : null;
+    return blockTokens ? nativeBlockSource(blockTokens, policy)
+      : text === undefined ? nativeProseSource(tokens ?? [], policy) : { markdown: escapeProse(text), links: [], hosts: [] };
+  }, [tokens, text, blockTokens, favicons, lookup]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Again when a site's state changes: a failure that has expired asks once more.
+  useEffect(() => {
+    for (const site of sites) prefetchFavicon(site);
+  }, [sites, favicons]);
   const markdown = prefix ? escapeProse(prefix) + source.markdown : source.markdown;
   const unordered = blockTokens?.some((token) => token.type === "list" && !(token as Tokens.List).ordered) ?? false;
   const markdownStyle = useMemo(() => nativeStyle(style, context, gap, unordered), [style, context, gap, unordered]);

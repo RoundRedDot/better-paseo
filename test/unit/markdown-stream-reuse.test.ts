@@ -34,11 +34,15 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show() {}, error() {}, success() {} }),
   };
 });
+// usePaseo is a context read in the SDK: one pane, one object; useRpc is a
+// useCallback over that context, so it is stable too.
+const stablePaseo = vi.hoisted(() => ({}));
+const stableRpc = vi.hoisted(() => vi.fn(() => Promise.resolve(null)));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined,
   useWorkspace: () => undefined,
-  useRpc: () => () => Promise.resolve(null),
-  usePaseo: () => ({}),
+  useRpc: () => stableRpc,
+  usePaseo: () => stablePaseo,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
 
@@ -208,6 +212,24 @@ describe("a streamed chunk draws only what it changed", () => {
   it("leaves the finished blocks before the tail alone", () => {
     const before = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFour";
     expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
+  });
+
+  it("leaves finished blocks with links alone with Google favicons and page titles on", async () => {
+    const { updateEnhancerPreferences } = await import("../../client/preferences");
+    const cache = await import("../../client/components/favicon-cache");
+    updateEnhancerPreferences({ googleFavicons: true, linkTitles: true });
+    // This file's react-native mock draws the web path, where links show favicons.
+    try {
+      // The site's own favicon failed: drawing its link goes through Google's lookup.
+      cache.settleFavicon("https://docs.example.org", false);
+      stableRpc.mockClear();
+      const before = "See [docs](https://docs.example.org/a) here.\n\nAnd [more](https://example.org/b).\n\nFour";
+      expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
+      expect(stableRpc).toHaveBeenCalledWith({ host: "docs.example.org" });
+    } finally {
+      cache.resetFaviconCache();
+      updateEnhancerPreferences({ googleFavicons: false, linkTitles: true });
+    }
   });
 
   it("draws the line a chunk extends in an open fence, not the lines above it", () => {
