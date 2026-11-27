@@ -66,11 +66,15 @@ export function siteFaviconUrl(site: string): string {
   return /^https?:\/\//.test(site) ? `${site}/favicon.ico` : faviconUrl(site);
 }
 
-/** The host to name to Google for a site. */
+/**
+ * The host to name to Google for a site: the link's own full host name, the
+ * very name the daemon checks before asking (a "www." name and the bare name
+ * can resolve to different networks).
+ */
 function siteHost(site: string): string {
   if (!/^https?:\/\//.test(site)) return site;
   try {
-    return new URL(site).hostname.toLowerCase().replace(/^www\./, "");
+    return new URL(site).hostname.toLowerCase();
   } catch {
     return site;
   }

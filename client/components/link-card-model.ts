@@ -38,16 +38,21 @@ export function linkCardText(url: string): { host: string; path: string } | null
 }
 
 /** Looks a page's title up through the daemon: the title or none, and `retry` when there was no answer this time. */
-export type TitleLookup = (url: string) => Promise<{ title: string | null; retry: boolean }>;
+export type TitleLookup = (url: string) => Promise<{ title: string | null; retry: boolean; maxAgeMs?: number }>;
 
 /** A page's title as the card knows it: still being read, or read (a string, or null for none). */
 export type CardTitle = { loading: true } | { loading: false; title: string | null };
 
-/** How long a read title is kept, as the daemon keeps it: an hour found, ten minutes none. */
+/**
+ * How long a read title is kept when the daemon does not say: an hour found,
+ * ten minutes none, as the daemon keeps them. When it does say (`maxAgeMs`,
+ * what is left of its own cache), the card keeps the answer no longer, so the
+ * two caches never add up.
+ */
 const FOUND_TTL_MS = 60 * 60 * 1000;
 const MISSING_TTL_MS = 10 * 60 * 1000;
-/** When each read title was read, so it can expire (the entry objects themselves are shared state). */
-const readAt = new WeakMap<CardTitle, number>();
+/** When each read title stops being good. */
+const expiresAt = new WeakMap<CardTitle, number>();
 
 /** Addresses remembered per pane; the oldest go first past this. */
 const MAX_TITLES = 256;
@@ -85,8 +90,7 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
   const key = titleKey(url);
   const cached = known.get(key);
   if (cached && !cached.loading) {
-    const age = Date.now() - (readAt.get(cached) ?? 0);
-    if (age < (cached.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return cached;
+    if (Date.now() < (expiresAt.get(cached) ?? 0)) return cached;
     // Expired: a page that had no title may have one now.
     known.delete(key);
   } else if (cached) {
@@ -96,16 +100,16 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
   const loading: CardTitle = { loading: true };
   known.set(key, loading);
   if (known.size > MAX_TITLES) known.delete(known.keys().next().value!);
-  const settle = (title: string | null, retry: boolean) => {
+  const settle = (title: string | null, retry: boolean, maxAgeMs?: number) => {
     const current = titles.get(pane);
     if (current?.get(key) !== loading) return;
     const read: CardTitle = { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null };
-    readAt.set(read, Date.now());
+    expiresAt.set(read, Date.now() + (maxAgeMs ?? (read.title ? FOUND_TTL_MS : MISSING_TTL_MS)));
     current.set(key, read);
     for (const listener of listeners) listener(pane, key);
     if (retry && current.get(key) === read) current.delete(key);
   };
-  lookup(key).then((answer) => settle(answer.title, answer.retry), () => settle(null, true));
+  lookup(key).then((answer) => settle(answer.title, answer.retry, answer.maxAgeMs), () => settle(null, true));
   return loading;
 }
 

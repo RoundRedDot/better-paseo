@@ -208,3 +208,12 @@ describe("retry timers", () => {
     }
   });
 });
+
+describe("the name Google is asked", () => {
+  it("is the link's full host name, the one the daemon checks", async () => {
+    const lookup = vi.fn(async () => none);
+    cache.settleFavicon("https://www.company-example.com", false);
+    cache.faviconSource("https://www.company-example.com", lookup);
+    expect(lookup).toHaveBeenCalledWith("www.company-example.com");
+  });
+});

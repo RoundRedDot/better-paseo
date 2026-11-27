@@ -12,5 +12,6 @@ export const linkTitleRpc = defineRpc({
   name: "link.title",
   input: z.object({ url: z.string() }),
   /** `retry`: no answer this time (the daemon was busy or the network slow); ask again later. */
-  output: z.object({ title: z.string().nullable(), retry: z.boolean().optional() }),
+  /** `maxAgeMs`: how much longer the daemon keeps this answer; the client keeps it no longer. */
+  output: z.object({ title: z.string().nullable(), retry: z.boolean().optional(), maxAgeMs: z.number().optional() }),
 });

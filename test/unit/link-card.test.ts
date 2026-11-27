@@ -109,3 +109,17 @@ describe("titles expire like the daemon's", () => {
     now.mockRestore();
   });
 });
+
+describe("titles keep no longer than the daemon says", () => {
+  it("expires a title when the daemon's own copy does", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    const pane = "pane-maxage";
+    const ask = vi.fn(async () => ({ title: null, retry: false, maxAgeMs: 60 * 1000 }));
+    cardTitle(pane, "https://late.example.org/", ask);
+    await Promise.resolve(); await Promise.resolve();
+    now.mockReturnValue(2_000_000 + 61 * 1000);
+    expect(cardTitle(pane, "https://late.example.org/", ask)).toEqual({ loading: true });
+    expect(ask).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+});

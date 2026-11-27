@@ -35,7 +35,7 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const config = useMemo<LinkCardConfig>(() => ({
     tokens, zh, googleAllowed: googleFavicons,
     lookup: linkTitles
-      ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false }))
+      ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false, maxAgeMs: result?.maxAgeMs }))
       : null,
   }), [tokens, zh, googleFavicons, linkTitles, ask]);
   // Held while the view is mounted (keyed by pane alone), and updated on its

@@ -83,7 +83,20 @@ export function extractTitle(html: string): string | null {
   // A forward cursor: each tag is read up to its closing ">" outside quotes
   // (a title may say "v2 > v1"), at most MAX_TAG long, and the search goes on
   // after it, so every character is looked at once.
+  let comment = lower.indexOf("<!--");
   for (let at = lower.indexOf("<meta"); at !== -1; ) {
+    // A <meta inside an HTML comment is not a tag: jump past the comment.
+    if (comment !== -1 && comment < at) {
+      const close = lower.indexOf("-->", comment + 4);
+      if (close === -1) break;
+      if (close > at) {
+        at = lower.indexOf("<meta", close + 3);
+        comment = lower.indexOf("<!--", close + 3);
+        continue;
+      }
+      comment = lower.indexOf("<!--", close + 3);
+      continue;
+    }
     if (!opensTag(lower, at, "meta")) {
       at = lower.indexOf("<meta", at + 5);
       continue;
@@ -135,8 +148,12 @@ function allowed(url: URL): boolean {
   return publicHost(url.hostname.toLowerCase());
 }
 
-/** A page's title, or none; `retry` when there was no answer this time (never cached). */
-export type LinkTitle = { title: string | null; retry: boolean };
+/**
+ * A page's title, or none; `retry` when there was no answer this time (never
+ * cached); `maxAgeMs` how much longer a definite answer stays good, so the
+ * client keeps it no longer than the daemon does.
+ */
+export type LinkTitle = { title: string | null; retry: boolean; maxAgeMs?: number };
 const NONE: LinkTitle = { title: null, retry: false };
 const RETRY: LinkTitle = { title: null, retry: true };
 
@@ -194,7 +211,10 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
     url.hash = "";
     const key = url.href;
     const known = cache.get(key);
-    if (known && deps.now() - known.at < (known.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return { title: known.title, retry: false };
+    if (known) {
+      const left = known.at + (known.title ? FOUND_TTL_MS : MISSING_TTL_MS) - deps.now();
+      if (left > 0) return { title: known.title, retry: false, maxAgeMs: left };
+    }
     const running = inflight.get(key);
     if (running) return running;
     const request = limit(() => read(url)).then(
@@ -207,7 +227,7 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
       cache.delete(key);
       cache.set(key, { title: answer.title, at: deps.now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-      return answer;
+      return { ...answer, maxAgeMs: answer.title ? FOUND_TTL_MS : MISSING_TTL_MS };
     });
     inflight.set(key, request);
     return request;

@@ -179,9 +179,14 @@ function registry(): Registry {
  * pane's.
  */
 interface PaneIds { ids: WeakMap<object, string>; next: number; prefix: string }
+/**
+ * Keyed by the shape it holds: a change of shape takes a new key, never the
+ * old one, or a build that created the old shape first would hand this one a
+ * store without the fields it reads.
+ */
 function paneIds(): PaneIds {
-  const scope = globalThis as unknown as { __betterPaseoLinkPaneIds2?: PaneIds };
-  return scope.__betterPaseoLinkPaneIds2 ??= {
+  const scope = globalThis as unknown as { __betterPaseoLinkPaneIds3?: PaneIds };
+  return scope.__betterPaseoLinkPaneIds3 ??= {
     ids: new WeakMap(), next: 0,
     // Random per id space: another build keeping its ids elsewhere draws its
     // own prefix, so two builds on one page never name two panes alike.

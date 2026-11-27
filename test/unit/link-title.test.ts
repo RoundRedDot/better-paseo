@@ -104,7 +104,7 @@ describe("the daemon's title lookup", () => {
     expect(turnedAway.length).toBeGreaterThan(0);
     expect(titles.filter((answer) => answer.retry).every((answer) => answer.title === null)).toBe(true);
     // Asked again later, a page turned away is read, not answered from a "no title" cache.
-    expect(await lookup(turnedAway[0]!)).toEqual({ title: new URL(turnedAway[0]!).pathname, retry: false });
+    expect(await lookup(turnedAway[0]!)).toMatchObject({ title: new URL(turnedAway[0]!).pathname, retry: false });
   });
 
   it("answers retry, and remembers nothing, when the network failed; a private address is a plain no", async () => {
@@ -116,9 +116,9 @@ describe("the daemon's title lookup", () => {
     const lookup = createLinkTitleLookup({ get, now: () => 0 });
     expect(await lookup("https://slow.example.org/")).toEqual({ title: null, retry: true });
     fail = false;
-    expect(await lookup("https://slow.example.org/")).toEqual({ title: "Up", retry: false });
+    expect(await lookup("https://slow.example.org/")).toMatchObject({ title: "Up", retry: false });
     const refused = createLinkTitleLookup({ get: async () => { throw Object.assign(new Error("refused"), { code: "EPRIVATE" }); }, now: () => 0 });
-    expect(await refused("https://inside.example.org/")).toEqual({ title: null, retry: false });
+    expect(await refused("https://inside.example.org/")).toMatchObject({ title: null, retry: false });
   });
 });
 
@@ -133,7 +133,7 @@ describe("answers that are not about the page", () => {
     });
     const lookup = createLinkTitleLookup({ get, now: () => now });
     for (let i = 0; i < 3; i += 1) expect(await lookup("https://busy.example.org/")).toEqual({ title: null, retry: true });
-    expect(await lookup("https://busy.example.org/")).toEqual({ title: "Back", retry: false });
+    expect(await lookup("https://busy.example.org/")).toMatchObject({ title: "Back", retry: false });
     expect(await lookup("https://redirects.example.org/slow")).toEqual({ title: null, retry: true });
   });
 });
@@ -180,5 +180,21 @@ describe("quotes in tags", () => {
     const started = performance.now();
     expect(extractTitle(evil)).toBeNull();
     expect(performance.now() - started).toBeLessThan(45);
+  });
+});
+
+describe("comments and cache ages", () => {
+  it("skips a <meta inside an HTML comment", () => {
+    expect(extractTitle(`<!-- <meta content=' --> <meta property="og:title" content="Real"><title>Fallback</title>`)).toBe("Real");
+    expect(extractTitle(`<!-- <meta property="og:title" content="Hidden"> --><title>Shown</title>`)).toBe("Shown");
+  });
+
+  it("says how much longer a cached answer stays good", async () => {
+    let now = 0;
+    const get = vi.fn(async () => ({ status: 200, headers: { "content-type": "text/html" }, body: Buffer.from("<p>none</p>"), truncated: false }));
+    const lookup = createLinkTitleLookup({ get, now: () => now });
+    expect(await lookup("https://quiet.example.org/")).toEqual({ title: null, retry: false, maxAgeMs: 10 * 60 * 1000 });
+    now = 9 * 60 * 1000;
+    expect(await lookup("https://quiet.example.org/")).toEqual({ title: null, retry: false, maxAgeMs: 60 * 1000 });
   });
 });
