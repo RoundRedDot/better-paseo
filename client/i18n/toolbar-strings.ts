@@ -147,6 +147,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Translate": "翻译",
   "Open in browser": "在浏览器中打开",
   "Translate title": "翻译标题",
+  "Translate reply": "翻译回复",
   "Translating...": "翻译中…",
   "Copy translation": "复制译文",
   "Copy original": "复制原文",

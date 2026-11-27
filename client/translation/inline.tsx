@@ -51,13 +51,14 @@ function InlineTranslationSession({ agentId, kind, text, streaming, initialActiv
   return <>{children({ view, active, toggle })}</>;
 }
 
-export function InlineTranslateButton({ state, theme, testID, base, timeline = false, alignRight = false, size = 32 }: { state: InlineTranslationState; theme: PluginTheme; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number }) {
+/** `action`: the hint's verb when there is nothing to retry or restore, "Translate" by default. */
+export function InlineTranslateButton({ state, theme, testID, base, timeline = false, alignRight = false, size = 32, action }: { state: InlineTranslationState; theme: PluginTheme; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number; action?: string }) {
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences);
-  return <InlineTranslateButtonWithTokens state={state} tokens={tokens} testID={testID} base={base} timeline={timeline} alignRight={alignRight} size={size} />;
+  return <InlineTranslateButtonWithTokens state={state} tokens={tokens} testID={testID} base={base} timeline={timeline} alignRight={alignRight} size={size} action={action} />;
 }
 
-export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, timeline = false, alignRight = false, size = 32 }: { state: InlineTranslationState; tokens: ExtendedThemeTokens; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number }) {
+export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, timeline = false, alignRight = false, size = 32, action = "Translate" }: { state: InlineTranslationState; tokens: ExtendedThemeTokens; testID: string; base?: string; timeline?: boolean; alignRight?: boolean; size?: number; action?: string }) {
   const settings = useTranslationSettingsState();
   const preferences = useEnhancerPreferences();
   const { hovered, hoverProps } = useHover();
@@ -69,7 +70,7 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   // glyph says so; otherwise it translates (or retries) with the translate mark.
   const showingTranslation = state.active && state.view?.status === "done";
   const loading = state.active && selectionViewLoading(state.view);
-  const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel("Translate", preferences.language);
+  const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
   const glyph = (color: string) => loading
     ? <SpinnerRing size={iconSize} markSize={iconSize} color={color} testID={`${testID}-spinner`} />
     : showingTranslation
