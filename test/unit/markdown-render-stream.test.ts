@@ -23,12 +23,14 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show() {}, error() {}, success() {} }),
   };
 });
-// usePaseo is a context read in the SDK: one pane, one object.
+// usePaseo is a context read in the SDK: one pane, one object; useRpc is a
+// useCallback over that context, so it is stable too.
 const stablePaseo = vi.hoisted(() => ({}));
+const stableRpc = vi.hoisted(() => () => Promise.resolve(null));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined,
   useWorkspace: () => undefined,
-  useRpc: () => () => Promise.resolve(null),
+  useRpc: () => stableRpc,
   usePaseo: () => stablePaseo,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));

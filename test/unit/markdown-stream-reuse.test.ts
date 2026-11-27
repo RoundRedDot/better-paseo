@@ -34,12 +34,14 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show() {}, error() {}, success() {} }),
   };
 });
-// usePaseo is a context read in the SDK: one pane, one object.
+// usePaseo is a context read in the SDK: one pane, one object; useRpc is a
+// useCallback over that context, so it is stable too.
 const stablePaseo = vi.hoisted(() => ({}));
+const stableRpc = vi.hoisted(() => () => Promise.resolve(null));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined,
   useWorkspace: () => undefined,
-  useRpc: () => () => Promise.resolve(null),
+  useRpc: () => stableRpc,
   usePaseo: () => stablePaseo,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
@@ -210,6 +212,17 @@ describe("a streamed chunk draws only what it changed", () => {
   it("leaves the finished blocks before the tail alone", () => {
     const before = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFour";
     expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
+  });
+
+  it("leaves finished blocks with links alone with Google favicons and page titles on", async () => {
+    const { updateEnhancerPreferences } = await import("../../client/preferences");
+    updateEnhancerPreferences({ googleFavicons: true, linkTitles: true });
+    try {
+      const before = "See [docs](https://docs.example.org/a) here.\n\nAnd [more](https://example.org/b).\n\nFour";
+      expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
+    } finally {
+      updateEnhancerPreferences({ googleFavicons: false, linkTitles: true });
+    }
   });
 
   it("draws the line a chunk extends in an open fence, not the lines above it", () => {

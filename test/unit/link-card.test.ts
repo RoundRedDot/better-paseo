@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cardTitle, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
+import { cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
 // Each test asks for titles in its own pane, so no cache carries over.
 let serial = 0;
@@ -34,8 +34,8 @@ describe("link card text and titles", () => {
   });
 
   it("asks the pane's daemon once per page, and every card on that page hears the answer", async () => {
-    let answer!: (title: string | null) => void;
-    const lookup = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+    let answer!: (value: { title: string | null; retry: boolean }) => void;
+    const lookup = vi.fn(() => new Promise<{ title: string | null; retry: boolean }>((resolve) => { answer = resolve; }));
     const heard: string[] = [];
     const stop = onCardTitle((from, key) => { if (from === pane) heard.push(key); });
     expect(cardTitle(pane, "https://linear.app/a#first", lookup)).toEqual({ loading: true });
@@ -43,7 +43,7 @@ describe("link card text and titles", () => {
     expect(cardTitle(pane, "https://linear.app/a#second", lookup)).toEqual({ loading: true });
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(lookup).toHaveBeenCalledWith("https://linear.app/a");
-    answer("  Linear  ");
+    answer({ title: "  Linear  ", retry: false });
     await Promise.resolve();
     expect(heard).toEqual([titleKey("https://linear.app/a#second")]);
     expect(cardTitle(pane, "https://linear.app/a#first", lookup)).toEqual({ loading: false, title: "Linear" });
@@ -51,22 +51,40 @@ describe("link card text and titles", () => {
   });
 
   it("keeps a title called pending as a title, and keeps none when the daemon has none or fails", async () => {
-    cardTitle(pane, "https://a.example.org/", async () => "pending");
-    cardTitle(pane, "https://b.example.org/", async () => { throw new Error("offline"); });
-    cardTitle(pane, "https://c.example.org/", async () => "   ");
+    cardTitle(pane, "https://a.example.org/", async () => ({ title: "pending", retry: false }));
+    cardTitle(pane, "https://c.example.org/", async () => ({ title: "   ", retry: false }));
     await Promise.resolve(); await Promise.resolve();
-    const never = vi.fn(async () => "x");
+    const never = vi.fn(async () => ({ title: "x", retry: false }));
     expect(cardTitle(pane, "https://a.example.org/", never)).toEqual({ loading: false, title: "pending" });
-    expect(cardTitle(pane, "https://b.example.org/", never)).toEqual({ loading: false, title: null });
     expect(cardTitle(pane, "https://c.example.org/", never)).toEqual({ loading: false, title: null });
     expect(never).not.toHaveBeenCalled();
   });
 
+  it("asks again next time when the daemon had no answer, or the request failed", async () => {
+    cardTitle(pane, "https://busy.example.org/", async () => ({ title: null, retry: true }));
+    cardTitle(pane, "https://offline.example.org/", async () => { throw new Error("offline"); });
+    await Promise.resolve(); await Promise.resolve();
+    const again = vi.fn(async () => ({ title: "Back", retry: false }));
+    expect(cardTitle(pane, "https://busy.example.org/", again)).toEqual({ loading: true });
+    expect(cardTitle(pane, "https://offline.example.org/", again)).toEqual({ loading: true });
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops an answer for a pane forgotten meanwhile", async () => {
+    let answer!: (value: { title: string | null; retry: boolean }) => void;
+    cardTitle(pane, "https://late.example.org/", () => new Promise((resolve) => { answer = resolve; }));
+    forgetPaneTitles(pane);
+    answer({ title: "Late", retry: false });
+    await Promise.resolve();
+    const fresh = vi.fn(async () => ({ title: "Fresh", retry: false }));
+    expect(cardTitle(pane, "https://late.example.org/", fresh)).toEqual({ loading: true });
+  });
+
   it("never shows one pane's title in another pane", async () => {
     const other = `${pane}-other`;
-    cardTitle(pane, "https://docs.example.org/", async () => "From A");
+    cardTitle(pane, "https://docs.example.org/", async () => ({ title: "From A", retry: false }));
     await Promise.resolve();
-    const askB = vi.fn(async () => "From B");
+    const askB = vi.fn(async () => ({ title: "From B", retry: false }));
     expect(cardTitle(other, "https://docs.example.org/", askB)).toEqual({ loading: true });
     expect(askB).toHaveBeenCalledTimes(1);
   });

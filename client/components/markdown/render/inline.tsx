@@ -16,7 +16,7 @@ import { parseWebLink } from "../../../tools/web-link";
 import { InlineFavicon } from "../../inline-favicon";
 
 import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
-import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
+import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
 export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
@@ -238,9 +238,10 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
         // only an http(s) link has a card (a mailto: link has none).
         ? { dataSet: web && context.links ? {
           ...linkHoverProps.dataSet,
+          bcdash: dashKey(context.tokens.link),
           [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
-        } : linkHoverProps.dataSet }
+        } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
         : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
       style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >

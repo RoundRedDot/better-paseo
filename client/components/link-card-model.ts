@@ -37,13 +37,12 @@ export function linkCardText(url: string): { host: string; path: string } | null
   return { host: link.host, path: link.path || "/" };
 }
 
-/** Looks a page's title up through the daemon; null when there is none. */
-export type TitleLookup = (url: string) => Promise<string | null>;
+/** Looks a page's title up through the daemon: the title or none, and `retry` when there was no answer this time. */
+export type TitleLookup = (url: string) => Promise<{ title: string | null; retry: boolean }>;
 
 /** A page's title as the card knows it: still being read, or read (a string, or null for none). */
 export type CardTitle = { loading: true } | { loading: false; title: string | null };
 
-const LOADING: CardTitle = { loading: true };
 /** Addresses remembered per pane; the oldest go first past this. */
 const MAX_TITLES = 256;
 
@@ -59,7 +58,9 @@ export function titleKey(url: string): string {
 /**
  * A page's title for the card. Asks the pane's daemon once per address; every
  * card showing that address hears the answer (`onCardTitle`), whichever link
- * asked first.
+ * asked first. An answer for a pane forgotten meanwhile, or for a request
+ * evicted and asked again, is dropped. "No answer this time" shows no title
+ * and is forgotten, so the next showing asks again.
  */
 export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardTitle {
   let known = titles.get(pane);
@@ -67,14 +68,25 @@ export function cardTitle(pane: string, url: string, lookup: TitleLookup): CardT
   const key = titleKey(url);
   const cached = known.get(key);
   if (cached) return cached;
-  known.set(key, LOADING);
+  // This request's own loading state: an answer lands only while it is still the entry.
+  const loading: CardTitle = { loading: true };
+  known.set(key, loading);
   if (known.size > MAX_TITLES) known.delete(known.keys().next().value!);
-  const settle = (title: string | null) => {
-    known!.set(key, { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null });
+  const settle = (title: string | null, retry: boolean) => {
+    const current = titles.get(pane);
+    if (current?.get(key) !== loading) return;
+    const read: CardTitle = { loading: false, title: typeof title === "string" && title.trim() ? title.trim() : null };
+    current.set(key, read);
     for (const listener of listeners) listener(pane, key);
+    if (retry && current.get(key) === read) current.delete(key);
   };
-  lookup(key).then(settle, () => settle(null));
-  return LOADING;
+  lookup(key).then((answer) => settle(answer.title, answer.retry), () => settle(null, true));
+  return loading;
+}
+
+/** Forgets a pane's titles: its last reply has gone. */
+export function forgetPaneTitles(pane: string): void {
+  titles.delete(pane);
 }
 
 /** Hears every title that arrives, with its pane and address key. */

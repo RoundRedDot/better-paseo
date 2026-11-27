@@ -43,7 +43,7 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
       )}
       {uri === null ? null : (
         <Image key={uri} testID="inline-favicon-image" accessible={false} source={{ uri }}
-          onError={() => (fallback ? dropGoogleFavicon(host) : settleFavicon(host, false))}
+          onError={() => (fallback ? dropGoogleFavicon(host, uri) : settleFavicon(host, false))}
           onLoad={fallback ? undefined : () => settleFavicon(host, true)} resizeMode="contain"
           style={[frame, { borderRadius: Math.round(size * 0.2), opacity: loaded ? 1 : 0 }]} />
       )}

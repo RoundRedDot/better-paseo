@@ -90,7 +90,7 @@ describe("prose web links", () => {
     const renderer = await render("[docs](https://example.com/docs)");
     const link = links(renderer)[0]!;
     // The link names its pane, so the card asks this pane's daemon.
-    expect(link.props.dataSet).toEqual({ bclink: "", bclinkhref: "https://example.com/docs", bclinkpane: "pane-test" });
+    expect(link.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3", bclinkhref: "https://example.com/docs", bclinkpane: "pane-test" });
     const label = link.findAll((node) => typeof node.type === "string" && (node.props.dataSet as { bclinklabel?: string } | undefined)?.bclinklabel === "");
     expect(label).toHaveLength(1);
     expect(favicons(label[0]!)).toHaveLength(0);
@@ -98,7 +98,8 @@ describe("prose web links", () => {
     expect(link.props.onPressIn).toBeUndefined();
     // The task card divider's dashes, in the link's own colour, on the label's span only.
     const rule = linkHoverRule("#2F5FB3");
-    expect(rule).toContain("[data-bclink]:hover [data-bclinklabel] { background-image: linear-gradient(to right, #2F5FB3 0px, #2F5FB3 3px, transparent 3px, transparent 5px);");
+    // One rule per link colour, chosen by the link's data-bcdash.
+    expect(rule).toContain(`[data-bclink][data-bcdash="2f5fb3"]:hover [data-bclinklabel] { background-image: linear-gradient(to right, #2F5FB3 0px, #2F5FB3 3px, transparent 3px, transparent 5px);`);
     expect(rule).toContain("background-size: 5px 0.5px;");
     expect(rule).toContain("background-position: 0 100%; padding-bottom: 1px;");
     // A code span inside the label draws the same dashes over its own fill, without padding.
@@ -108,15 +109,18 @@ describe("prose web links", () => {
     await act(async () => renderer.unmount());
   });
 
-  it("replaces a hover rule an older build left on the page", () => {
-    const style = { id: "", textContent: "[data-bclink]:hover { text-decoration-line: underline; }" };
+  it("replaces a hover rule an older build left, and keeps one rule per link colour", () => {
+    const style = { id: "", textContent: "[data-bclink]:hover { text-decoration-line: underline; }", attrs: {} as Record<string, string>,
+      getAttribute(name: string) { return this.attrs[name] ?? null; }, setAttribute(name: string, value: string) { this.attrs[name] = value; } };
     const head = { appendChild: vi.fn() };
     vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
     ensureLinkHoverStyle("#2F5FB3");
-    expect(style.textContent).toBe(linkHoverRule("#2F5FB3"));
-    // A theme with another link colour rewrites it.
+    expect(style.textContent).not.toContain("text-decoration-line");
+    expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
+    // A second theme on the page adds its own rule; the first one stays.
     ensureLinkHoverStyle("#7AA7F5");
-    expect(style.textContent).toBe(linkHoverRule("#7AA7F5"));
+    expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
+    expect(style.textContent).toContain(linkHoverRule("#7AA7F5"));
     expect(head.appendChild).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
@@ -218,7 +222,7 @@ describe("favicon updates reach only what shows that site", () => {
 
   it("shows a Google icon in the card only while Google is allowed", async () => {
     cache.settleFavicon("https://notion.so", false);
-    cache.faviconSource("https://notion.so", async () => "data:image/png;base64,AAAA");
+    cache.faviconSource("https://notion.so", async () => ({ dataUri: "data:image/png;base64,AAAA", retry: false }));
     await Promise.resolve(); await Promise.resolve();
     expect(cache.knownFavicon("https://notion.so", true)).toBe("data:image/png;base64,AAAA");
     expect(cache.knownFavicon("https://notion.so", false)).toBeNull();
@@ -235,7 +239,7 @@ describe("favicon updates reach only what shows that site", () => {
   it("gives a mailto link no card", async () => {
     os.__rnMockOS = "web";
     const renderer = await render("[mail](mailto:a@example.com)");
-    expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "" });
+    expect(links(renderer)[0]!.props.dataSet).toEqual({ bclink: "", bcdash: "2f5fb3" });
     await act(async () => renderer.unmount());
   });
 });

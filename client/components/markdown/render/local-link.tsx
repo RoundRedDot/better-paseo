@@ -6,7 +6,7 @@ import { PathContext } from "../../../ui/path-text";
 import { useCopy } from "../../../ui/use-copy";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
-import { ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
+import { dashKey, ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 import { useFilePreview } from "../../../details/file-preview";
 
 /**
@@ -49,7 +49,7 @@ export function LocalLink({
         if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         else reveal(absolutePath);
       }}
-      {...(web ? linkHoverProps : null)}
+      {...(web ? { dataSet: { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } } : null)}
       style={context.styles.link}
     >
       {labelled(children, web)}

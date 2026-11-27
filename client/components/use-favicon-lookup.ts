@@ -8,7 +8,7 @@ import type { FaviconLookup } from "./favicon-cache";
 export function useGoogleFaviconLookup(enabled: boolean): FaviconLookup | null {
   const ask = useRpc(faviconRpc);
   return useMemo(() => enabled
-    ? (host: string) => ask({ host }).then((result) => result?.dataUri ?? null)
+    ? (host: string) => ask({ host }).then((result) => ({ dataUri: result?.dataUri ?? null, retry: result?.retry ?? false }))
     : null, [enabled, ask]);
 }
 

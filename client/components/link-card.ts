@@ -14,7 +14,7 @@ import { openLink } from "./open-link";
 import { knownFavicon } from "./favicon-cache";
 import { parseWebLink } from "../tools/web-link";
 import {
-  cardTitle, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
+  cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
 } from "./link-card-model";
 
 /**
@@ -148,15 +148,20 @@ export function scopeForLink(link: Element): SelectionTranslationScopeValue | nu
  * its pane on its own element, so the card asks that pane's daemon whatever
  * copy owns the card, and a pane's settings go when its last reply unmounts.
  */
+interface PaneEntry {
+  config: LinkCardConfig;
+  refs: number;
+  /** The translation-scope reader of the module copy that registered the pane: its bindings live there. */
+  reader: (link: Element) => SelectionTranslationScopeValue | null;
+}
 interface Registry {
   ids: WeakMap<object, string>;
   next: number;
-  panes: Map<string, { config: LinkCardConfig; refs: number }>;
-  readers: Set<(link: Element) => SelectionTranslationScopeValue | null>;
+  panes: Map<string, PaneEntry>;
 }
 function registry(): Registry {
-  const scope = globalThis as unknown as { __betterPaseoLinkPanes?: Registry };
-  return scope.__betterPaseoLinkPanes ??= { ids: new WeakMap(), next: 0, panes: new Map(), readers: new Set() };
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes2?: Registry };
+  return scope.__betterPaseoLinkPanes2 ??= { ids: new WeakMap(), next: 0, panes: new Map() };
 }
 
 /** A stable id for a pane (its `usePaseo()`), the same in every copy of this module. */
@@ -175,12 +180,7 @@ function contextFor(link: Element): LinkContext | null {
   const pane = link.getAttribute(LINK_PANE_ATTRIBUTE);
   const entry = pane ? shared.panes.get(pane) : undefined;
   if (!pane || !entry) return null;
-  let scope: SelectionTranslationScopeValue | null = null;
-  for (const read of shared.readers) {
-    scope = read(link);
-    if (scope) break;
-  }
-  return { pane, config: entry.config, scope };
+  return { pane, config: entry.config, scope: entry.reader(link) };
 }
 
 interface Card {
@@ -337,7 +337,8 @@ function createCard(): Card {
    */
   const render = (later = false) => {
     const text = linkCardText(url);
-    current = anchor ? contextFor(anchor) : null;
+    // A link whose reply was taken away (its view closed) has nothing to show.
+    current = anchor?.isConnected ? contextFor(anchor) : null;
     const config = current?.config;
     if (!text || !config) {
       if (anchor) hide();
@@ -565,15 +566,17 @@ function install(): void {
       card.show(link, href);
     }, LINK_CARD.showDelay);
   };
+  // Moving into the open card keeps it, and cancels a link passed on the way.
+  const enterCard = () => { clearTimeout(hideTimer); clearTimeout(showTimer); };
   const onOver = (event: Event) => {
-    if (inCard(event.target)) { clearTimeout(hideTimer); return; }
+    if (inCard(event.target)) { enterCard(); return; }
     const link = linkFrom(event.target);
     if (link) showSoon(link);
   };
   // The keyboard reaches the card too: focusing a link opens it, and Tab
   // moves on into its buttons; focus leaving both puts it away.
   const onFocusIn = (event: Event) => {
-    if (inCard(event.target)) { clearTimeout(hideTimer); return; }
+    if (inCard(event.target)) { enterCard(); return; }
     // Focus the card hands back to its link on close does not open it again.
     if (returningFocus) return;
     const link = linkFrom(event.target);
@@ -630,25 +633,23 @@ function themeKey(config: LinkCardConfig): string {
     tokens.fontUi, tokens.fontMono, tokens.isDark].join("|");
 }
 
+/** What the card shows differently under another config; another lookup function alone changes nothing on screen. */
+function visibleKey(config: LinkCardConfig): string {
+  return [themeKey(config), config.zh, Boolean(config.lookup), config.googleAllowed].join("|");
+}
+
 /**
- * Holds a pane's settings for the card while a reply of that pane is mounted,
- * and starts the page's card (web only). Returns the release: the settings go
- * when the pane's last reply releases them. An open card for that pane is
- * redrawn with the new settings.
+ * Holds a pane while one of its replies is mounted, and starts the page's card
+ * (web only). Returns the release: the pane, its settings and its titles go
+ * when its last reply releases it.
  */
 export function retainLinkPane(pane: string, config: LinkCardConfig): () => void {
   if (Platform.OS !== "web" || typeof document === "undefined" || !document.body) return () => {};
   install();
   const shared = registry();
-  shared.readers.add(scopeForLink);
   const entry = shared.panes.get(pane);
-  if (entry) {
-    entry.refs += 1;
-    entry.config = config;
-  } else {
-    shared.panes.set(pane, { config, refs: 1 });
-  }
-  paneChanged(pane);
+  if (entry) entry.refs += 1;
+  else shared.panes.set(pane, { config, refs: 1, reader: scopeForLink });
   let released = false;
   return () => {
     if (released) return;
@@ -656,9 +657,20 @@ export function retainLinkPane(pane: string, config: LinkCardConfig): () => void
     const held = shared.panes.get(pane);
     if (!held) return;
     held.refs -= 1;
-    if (held.refs <= 0) shared.panes.delete(pane);
+    if (held.refs > 0) return;
+    shared.panes.delete(pane);
+    forgetPaneTitles(pane);
     paneChanged(pane);
   };
+}
+
+/** A pane's new settings; an open card of that pane is redrawn only when something it shows changed. */
+export function updateLinkPane(pane: string, config: LinkCardConfig): void {
+  const entry = registry().panes.get(pane);
+  if (!entry || entry.config === config) return;
+  const visible = visibleKey(entry.config) !== visibleKey(config);
+  entry.config = config;
+  if (visible) paneChanged(pane);
 }
 
 function paneChanged(pane: string): void {

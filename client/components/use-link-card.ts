@@ -5,7 +5,7 @@ import { linkTitleRpc } from "../../shared/link-title-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { paneIdFor, retainLinkPane, type LinkCardConfig } from "./link-card";
+import { paneIdFor, retainLinkPane, updateLinkPane, type LinkCardConfig } from "./link-card";
 import type { TitleLookup } from "./link-card-model";
 import { useGoogleFaviconLookup } from "./use-favicon-lookup";
 import type { FaviconLookup } from "./favicon-cache";
@@ -34,8 +34,16 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const zh = resolveLanguage(language) === "zh";
   const config = useMemo<LinkCardConfig>(() => ({
     tokens, zh, googleAllowed: googleFavicons,
-    lookup: linkTitles ? (url) => ask({ url }).then((result) => result?.title ?? null) : null,
+    lookup: linkTitles
+      ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false }))
+      : null,
   }), [tokens, zh, googleFavicons, linkTitles, ask]);
-  useEffect(() => (Platform.OS === "web" ? retainLinkPane(pane, config) : undefined), [pane, config]);
+  // Held while the view is mounted (keyed by pane alone), and updated on its
+  // own: a settings change never releases the pane, so an open card stays.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- registered once per pane; the effect below keeps it current
+  useEffect(() => (Platform.OS === "web" ? retainLinkPane(pane, config) : undefined), [pane]);
+  useEffect(() => {
+    if (Platform.OS === "web") updateLinkPane(pane, config);
+  }, [pane, config]);
   return useMemo(() => ({ favicon, pane }), [favicon, pane]);
 }
