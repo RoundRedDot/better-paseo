@@ -259,6 +259,43 @@ describe("Markdown code block inline", () => {
     expect(buttons("Copy code")).toHaveLength(0);
   });
 
+  it.each(["web", "ios", "android"])("folds a rendered block taller than ten body lines on %s", (os) => {
+    platform.__rnMockOS = os;
+    render("md", source);
+    const body = () => inlineView()[0]!.parent!;
+    const clip = () => {
+      let node = body().parent!;
+      while (String(node.type) !== "View") node = node.parent!;
+      return StyleSheet.flatten(node.props.style) ?? {};
+    };
+    const layout = (height: number) => act(() => body().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } }));
+    expect(buttons("Show more")).toHaveLength(0);
+    layout(2000);
+    expect(buttons("Show more")).toHaveLength(1);
+    expect(clip().overflow).toBe("hidden");
+    const max = clip().maxHeight as number;
+    // Ten body lines; an eleventh line alone is not worth a fold.
+    expect(max).toBeGreaterThan(0);
+    layout(max * 1.1);
+    expect(buttons("Show more")).toHaveLength(0);
+    expect(clip().maxHeight).toBeUndefined();
+    layout(max * 1.1 + 1);
+    expect(clip().maxHeight).toBe(max);
+    press("Show more");
+    expect(clip().maxHeight).toBeUndefined();
+    expect(buttons("Show less")).toHaveLength(1);
+    press("Show less");
+    expect(clip().maxHeight).toBe(max);
+  });
+
+  it("labels the fold in Chinese when the settings say so", () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ language: "zh" });
+    render("md", source);
+    act(() => inlineView()[0]!.parent!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 2000 } } }));
+    expect(buttons("Show more")[0]!.findAll((node) => String(node.type) === "Text" && node.children[0] === "显示更多")).toHaveLength(1);
+  });
+
   it("leaves other languages to the code block", () => {
     render("ts", "# not markdown\n- `x`");
     expect(inlineView()).toHaveLength(0);
