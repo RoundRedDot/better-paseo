@@ -39,9 +39,18 @@ const NONE: AvailabilityEntries = new Map();
  */
 function createAvailabilityStore() {
   const hosts = new Map<string, AvailabilityEntries>();
+  const versions = new Map<string, Map<string, number>>();
+  let clock = 0;
   const listeners = new Set<() => void>();
   return {
     get: (hostId: string) => hosts.get(hostId) ?? NONE,
+    stamp: () => clock,
+    version(hostId: string, agentId: string) { return versions.get(hostId)?.get(agentId) ?? 0; },
+    advance(hostId: string, agentId: string) {
+      let host = versions.get(hostId);
+      if (!host) versions.set(hostId, host = new Map());
+      host.set(agentId, ++clock);
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -80,32 +89,83 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   const get = useCallback(() => store.get(hostId), [store, hostId]);
   const states = useSyncExternalStore(store.subscribe, get, get);
   const cache = useMemo(() => new WeakMap<TaskCard, TaskCard>(), []);
+  const polling = useRef<{ update(key: string): void } | null>(null);
   const cards = new Map(tasks.byId);
   for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) cards.set(card.id, card);
   const key = JSON.stringify([...cards.values()].map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
   const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>) => store.apply(hostId, entries), [store, hostId]);
   useEffect(() => {
     if (!visible) return;
-    const ids = (JSON.parse(key) as string[][]).map((entry) => entry[0]!);
-    if (ids.length === 0) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      for (let offset = 0; offset < ids.length && !cancelled; offset += 100) {
-        const batch = ids.slice(offset, offset + 100);
+    let generation = 0;
+    let current = new Map<string, string>();
+    let pending: string[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+    let refreshDue = false;
+    let roundId = "";
+    let roundStamp = 0;
+    const newRound = () => { roundId = `${Date.now()}-${Math.random().toString(36).slice(2)}`; roundStamp = store.stamp(); };
+    const drain = async (run: number) => {
+      while (pending.length && !cancelled && generation === run) {
+        const batch = pending.splice(0, 100);
+        const stamp = roundStamp;
         try {
-          const result = await latest.current({ agentIds: batch });
-          if (!cancelled) apply(result.entries);
-        } catch {
-          if (!cancelled) apply(batch.map((agentId) => ({ agentId, availability: UNREACHABLE })));
+          const result = await latest.current({ agentIds: batch, roundId });
+          if (!cancelled && generation === run) apply(result.entries.filter(({ agentId }) => store.version(hostId, agentId) <= stamp));
+        } catch (error) {
+          if (!cancelled && generation === run) {
+            console.error("Task availability batch failed", error);
+            apply(batch.filter((agentId) => !store.get(hostId).has(agentId) && store.version(hostId, agentId) <= stamp).map((agentId) => ({ agentId, availability: UNREACHABLE })));
+          }
         }
       }
-      if (!cancelled) timer = setTimeout(() => void refresh(), TASK_AVAILABILITY_REFRESH_MS);
+      if (cancelled || generation !== run) return;
+      running = false;
+      if (refreshDue) {
+        refreshDue = false;
+        newRound();
+        pending = [...current.keys()];
+        running = true;
+        void drain(generation);
+        return;
+      }
+      if (current.size && !timer) timer = setTimeout(() => {
+        timer = undefined;
+        if (running) { refreshDue = true; return; }
+        newRound();
+        pending = [...current.keys()];
+        running = true;
+        void drain(generation);
+      }, TASK_AVAILABILITY_REFRESH_MS);
     };
-    void refresh();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [key, visible, apply]);
+    polling.current = { update(nextKey) {
+      const next = new Map((JSON.parse(nextKey) as string[][]).map((entry) => [entry[0]!, JSON.stringify(entry)]));
+      const onlyAdded = [...current].every(([id, value]) => next.get(id) === value);
+      const added = [...next.keys()].filter((id) => !current.has(id));
+      current = next;
+      if (!onlyAdded) {
+        generation += 1;
+        pending = [...next.keys()];
+        running = false;
+        refreshDue = false;
+        clearTimeout(timer);
+        timer = undefined;
+        newRound();
+      } else if (added.length) {
+        pending.push(...added);
+        if (!running) newRound();
+      } else return;
+      if (!running && pending.length) {
+        running = true;
+        void drain(generation);
+      }
+    } };
+    return () => { cancelled = true; clearTimeout(timer); polling.current = null; };
+  }, [visible, apply, store, hostId]);
+  useEffect(() => { if (visible) polling.current?.update(key); }, [key, visible, store, hostId]);
   const check = useCallback(async (agentId: string, operation: TaskOperation) => {
+    store.advance(hostId, agentId);
     try {
       const result = await latest.current({ agentIds: [agentId] });
       apply(result.entries);
@@ -115,6 +175,6 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
       apply([{ agentId, availability: UNREACHABLE }]);
       return UNREACHABLE.issue!;
     }
-  }, [apply, hostId]);
+  }, [apply, hostId, store]);
   return { tasks: useMemo(() => withTaskAvailability(tasks, states, cache), [tasks, tasks.lanes, tasks.byId, states, cache]), check };
 }
