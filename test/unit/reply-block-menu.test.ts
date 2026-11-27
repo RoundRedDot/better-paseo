@@ -30,20 +30,18 @@ describe("reply block menu", () => {
     expect(rows(menu({ language: "en" })).map((item) => item.label)).toEqual(["Copy", "Quote", "Translate"]);
   });
 
-  it("copies the block's visible text and quotes it as a blockquote", () => {
+  it("copies the block's visible text and quotes the same text as it is", () => {
     const calls = actions();
     const opened = menu({ actions: calls, markdown: "- 第一项 **加粗** [链接](https://example.com)\n- 第二项" });
     row(opened, "block-menu-copy").run();
     expect(calls.copy).toHaveBeenCalledWith("第一项 加粗 链接\n第二项");
     row(opened, "block-menu-quote").run();
-    expect(calls.quote).toHaveBeenCalledWith("> 第一项 加粗 链接\n> 第二项\n\n");
+    expect(calls.quote).toHaveBeenCalledWith("第一项 加粗 链接\n第二项");
     expect(calls.quoted).toHaveBeenCalled();
   });
 
-  it("quotes a code block as a fence and copies its code alone", () => {
-    expect(replyBlockCopy("```sh\nnpm test\nnpm run build\n```", false)).toEqual({
-      text: "npm test\nnpm run build", quote: "```\nnpm test\nnpm run build\n```\n\n",
-    });
+  it("copies and quotes a code block's code alone, without its fence", () => {
+    expect(replyBlockCopy("```sh\nnpm test\nnpm run build\n```", false)).toEqual({ text: "npm test\nnpm run build" });
   });
 
   it("copies instead when no composer takes the quote", () => {

@@ -1,7 +1,7 @@
 import React from "react";
 import type { Token } from "../vendor/marked";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { blockQuote, insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
+import { insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
 import { blockSelectionText } from "./markdown/render/block-selection";
 import { lexBlock } from "./markdown/lex";
 import { selectionViewLoading, selectionViewRetryable } from "../translation/selection";
@@ -19,19 +19,17 @@ import type { SettingsLanguagePreference } from "../i18n/settings-strings";
 
 export interface ReplyBlockMenuActions {
   copy(text: string): void;
-  /** Writes the snippet into the chat's composer; false when there is none on screen. */
+  /** Writes the text into the chat's composer as it is; false when there is none on screen. */
   quote(snippet: string): boolean;
   /** The composer took nothing: the text went to the clipboard instead. */
   quoteFallback(text: string): void;
   quoted(): void;
 }
 
-/** The block's text as read, and as the composer quotes it: a fence when the block is only code. */
-export function replyBlockCopy(markdown: string, codexDirectives: boolean): { text: string; quote: string } {
+/** The block's text as read: what Copy and Quote put out, without formatting marks, link targets or fences. */
+export function replyBlockCopy(markdown: string, codexDirectives: boolean): { text: string } {
   const blocks: Token[] = lexBlock(markdown, false, codexDirectives).filter((token) => token.type !== "space" && token.type !== "def");
-  const text = blockSelectionText(blocks);
-  const code = blocks.length > 0 && blocks.every((block) => block.type === "code");
-  return { text, quote: blockQuote(text, code) };
+  return { text: blockSelectionText(blocks) };
 }
 
 /**
@@ -83,7 +81,7 @@ export function replyBlockMenu(input: {
   return sections([
     { key: "block-menu-copy", icon: "Copy", label: label("Copy"), onSelect: () => actions.copy(copy.text) },
     { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), onSelect: () => {
-      if (actions.quote(copy.quote)) actions.quoted(); else actions.quoteFallback(copy.text);
+      if (actions.quote(copy.text)) actions.quoted(); else actions.quoteFallback(copy.text);
     } },
   ], translate);
 }
@@ -112,7 +110,8 @@ export function ReplyBlockMenu(props: {
     iconColor: theme.colors.foregroundMuted,
     actions: {
       copy: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
-      quote: (snippet) => insertIntoComposer(snippet, props.element),
+      // As it is, at the caret: no blockquote marks, no blank lines around it.
+      quote: (snippet) => insertIntoComposer(snippet, props.element, false),
       quoteFallback: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
       quoted: () => toast.show(toolbarLabel("Quoted in the message box", language)),
     },

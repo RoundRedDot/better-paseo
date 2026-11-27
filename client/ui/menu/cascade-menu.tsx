@@ -379,9 +379,7 @@ function MenuPanel(props: {
     <View key={section.key}>
       {at > 0 ? (
         // A 1 pt box, as layoutMenu counts it, holding a one-device-pixel line at its top.
-        <View testID="menu-separator" style={{ height: 1, marginVertical: MENU.separatorGap }}>
-          <View style={{ height: devicePixel(), backgroundColor: chrome.border }} />
-        </View>
+        <MenuSeparator color={chrome.border} />
       ) : null}
       {section.title ? (
         <View style={{ height: taskControlHeight(MENU.titleHeight, scale), flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: MENU.inset + 8 }}>
@@ -538,7 +536,31 @@ function DragScroll(props: {
   );
 }
 
-function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onPress(): void }) {
+/** A group's divider: a 1 pt box, as layoutMenu counts it, holding a one-device-pixel line at its top. */
+export function MenuSeparator({ color }: { color: string }) {
+  return (
+    <View testID="menu-separator" style={{ height: 1, marginVertical: MENU.separatorGap }}>
+      <View style={{ height: devicePixel(), backgroundColor: color }} />
+    </View>
+  );
+}
+
+/**
+ * One menu row outside a CascadeMenu, for a menu whose panel is not the
+ * plugin's (the host's popover around the timeline level menu): the same
+ * cell, with its own hover. Choosing it runs `onSelect`; the owner closes.
+ */
+export function MenuItemRow({ item, theme, pressable }: {
+  item: MenuItem; theme: PluginTheme;
+  /** Extra Pressable props, over the row's own: a switch's state and its Space key on web. */
+  pressable?: object;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return <MenuRow item={item} theme={theme} chrome={menuChrome(theme)} active={hovered} pressable={pressable}
+    onHover={() => setHovered(true)} onHoverOut={() => setHovered(false)} onPress={() => item.onSelect?.()} />;
+}
+
+function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onHoverOut?(): void; onPress(): void; pressable?: object }) {
   const { item, chrome } = props;
   const scale = useTasksFontScale();
   const colors = props.theme.colors;
@@ -549,11 +571,13 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
     typeof item.leading === "function" ? item.leading(fill) : item.leading ?? (item.icon ? <Icon name={item.icon} size={MENU.icon} color={danger ?? colors.foregroundMuted} /> : null);
   return (
     <Pressable
-      accessibilityRole="menuitem"
+      accessibilityRole={item.accessibilityRole ?? "menuitem"}
       accessibilityLabel={item.accessibilityLabel ?? item.label}
       accessibilityState={{ disabled: item.disabled, checked: item.checked, expanded: item.submenu ? props.active : undefined }}
       disabled={item.disabled}
       onHoverIn={props.onHover}
+      onHoverOut={props.onHoverOut}
+      {...props.pressable}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       onPress={props.onPress}
@@ -591,6 +615,7 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
       {item.detail ? item.trailing : null}
       {item.hint ? <Text style={{ fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>{item.hint}</Text> : null}
       {Platform.OS === "web" && item.shortcut ? <Text style={{ fontFamily: TASK_MONO, fontSize: F.sm, letterSpacing: 2, color: colors.foregroundMuted }}>{item.shortcut === "Enter" ? "↵" : item.shortcut.toUpperCase()}</Text> : null}
+      {item.accessory}
       {item.checked ? <Icon name="Check" size={14} color={colors.accent} /> : item.checked === false ? <View style={{ width: 14 }} /> : null}
       {item.submenu ? <Icon name="ChevronRight" size={12} color={colors.foregroundMuted} /> : null}
     </Pressable>

@@ -67,6 +67,13 @@ export interface MenuItem {
   accessibilityLabel?: string;
   /** A menu-local key, displayed at the right and active while its panel is open. */
   shortcut?: string;
+  /**
+   * Drawn at the row's right end, where the check mark sits: a switch. Unlike
+   * `trailing`, which follows the label.
+   */
+  accessory?: ReactNode;
+  /** The row's role for assistive tech: a radio choice or a switch; a menu item by default. */
+  accessibilityRole?: "menuitem" | "radio" | "switch" | "button";
   /** A check mark at the right: the current choice. `false` keeps its room, so a column of hints stays aligned. */
   checked?: boolean;
   submenu?: MenuSection[];

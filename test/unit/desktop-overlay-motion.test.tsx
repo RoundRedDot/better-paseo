@@ -164,22 +164,18 @@ describe("desktop overlay entry", () => {
     expect(exited).not.toHaveBeenCalled();
   });
 
-  it("replays a copy dropdown's entrance on every opening and closes immediately on selection", () => {
+  it("opens the copy menu as the plugin's one menu on every opening and closes on selection", () => {
     const copy = vi.fn();
     act(() => { tree = TestRenderer.create(<CopyOverflowMenu tokens={tokens} items={[{ label: "Copy output", icon: "Copy", text: "output", copy }]} />); });
     const trigger = () => tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "More");
+    const menus = () => tree.root.findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string" && node.props.testID.startsWith("details-copy-menu"));
     for (let opening = 1; opening <= 2; opening++) {
       act(() => trigger().props.onPress());
-      const style = StyleSheet.flatten(host("details-copy-dropdown").props.style);
-      expect(style.opacity.__value).toBe(0.9);
-      expect(style.transform[0].translateY.outputRange).toEqual([-3, 0]);
-      expect(style.transform[1].scale.outputRange).toEqual([0.98, 1]);
-      expect(timings).toHaveLength(opening);
-      expect(timings.at(-1)).toMatchObject({ duration: 100, easing: DROPDOWN_REVEAL.ease });
+      expect(menus().length).toBeGreaterThan(0);
       const item = tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Copy output");
       act(() => item.props.onPress());
       expect(copy).toHaveBeenCalledTimes(opening);
-      expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-copy-dropdown")).toHaveLength(0);
+      expect(menus()).toHaveLength(0);
     }
   });
 

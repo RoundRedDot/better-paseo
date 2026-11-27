@@ -4,6 +4,7 @@
  * and toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md, tables 5.2, 5.8, 5.9).
  * The shell is stubbed: slice B provides `DetailsShellContext` in the app.
  */
+import { MENU } from "../../client/ui/menu/menu-model";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -493,9 +494,10 @@ describe("copy overflow", () => {
     const menu = byId(root, "details-copy-menu");
     expect(labels(menu)).toEqual(["Copy output", "Copy command and output"]);
     const item = find(menu, "Copy output");
-    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ minHeight: 36, borderRadius: 18 });
+    // The plugin's one menu row, as a task card's and a timeline row's menu draw it.
+    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ borderRadius: MENU.rowRadius, marginHorizontal: MENU.inset });
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).not.toBe("transparent");
     await act(async () => find(menu, "Copy output").props.onPress());
     expect(clipboard.copyText).toHaveBeenLastCalledWith(expect.stringContaining("vite v5.4.8 building for production..."));
     expect(hosts(root, "details-copy-menu")).toHaveLength(0);

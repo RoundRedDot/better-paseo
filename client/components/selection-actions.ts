@@ -311,7 +311,7 @@ export function nearestComposer(from: Element | null): Field | null {
  * send stays behind — hence the native setter plus a bubbling `input` event as
  * the fallback, and a value check before either path claims success.
  */
-export function insertIntoComposer(snippet: string, from: Element | null): boolean {
+export function insertIntoComposer(snippet: string, from: Element | null, separate = true): boolean {
   const input = nearestComposer(from);
   if (!input) return false;
 
@@ -319,8 +319,9 @@ export function insertIntoComposer(snippet: string, from: Element | null): boole
   const start = input.selectionStart ?? before.length;
   const end = input.selectionEnd ?? start;
   const head = before.slice(0, start);
-  // A quote needs a blank line above it or the previous paragraph absorbs it.
-  const lead =
+  // A quote needs a blank line above it or the previous paragraph absorbs it;
+  // text inserted as it is (`separate` false) goes in at the caret alone.
+  const lead = !separate ||
     head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
   const insert = lead + snippet;
   const next = head + insert + before.slice(end);
@@ -1181,14 +1182,10 @@ export function selectionMenuTarget(point: { x: number; y: number }): SelectionM
   const live = controller;
   return {
     text: snapshot.text,
-    quote: snapshot.canAddToChat ? () => insertIntoComposer(quote(snapshot), snapshot.element) : null,
+    // The menu's Quote puts the text in as it is, without the bar's blockquote.
+    quote: snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
     translate: snapshot.scope && live && translationOffered() ? () => live.translateSelection() : null,
   };
-}
-
-/** Markdown the composer carries for a whole block: a fence for code, a blockquote for the rest. */
-export function blockQuote(text: string, code: boolean): string {
-  return quote({ text, isCode: code });
 }
 
 /** Hides Translate only where the settings say it is off; any other state explains itself in the panel. */
