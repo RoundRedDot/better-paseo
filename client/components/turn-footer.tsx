@@ -36,8 +36,10 @@ import { useTranslationSettingsState } from "../translation/settings-store";
  *
  * Paseo 0.17.5 draws its footer under a plugin reply too (`hostFooter`). The
  * host row then carries Copy, Fork, stats and the time, so this row keeps only
- * what the host lacks — Translate, the model and the elapsed time — and sits
- * right above the host row as one block.
+ * what the host lacks — Translate and the model — and sits right above the
+ * host row as one block. The host shows the elapsed time when it finds the
+ * turn's start; the plugin cannot tell when it does not, so its own time moves
+ * to the details, which the model name still opens.
  */
 interface AssistantFooterProps {
   /** The reply, copied verbatim — the same text the host would copy. */
@@ -88,7 +90,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const settings = useTranslationSettingsState();
   const canTranslate = settings.status !== "ready" || settings.values.enabled;
   const hosted = hostFooter !== null;
-  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null, Boolean(translation && canTranslate), hosted);
+  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null && !hosted, Boolean(translation && canTranslate), hosted);
   const details = <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
     startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />;
   const copyModel = useCallback(() => {
@@ -136,6 +138,9 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           paddingHorizontal: space.xs,
           paddingVertical: space.xs / 2,
         },
+        // The 24pt translate box centres its glyph; the host's Copy glyph sits
+        // flush with the content edge (`copyButton` in host `message.tsx`).
+        leadingTranslate: { marginLeft: -(FOOTER_HEIGHT - DISCLOSURE_HEADER.icon) / 2 },
         time: {
           fontFamily: tokens.fontUi,
           fontSize: TYPE.button.size,
@@ -148,7 +153,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     [tokens, compact, hostFooter?.spaceAbove],
   );
 
-  if (hosted && !(translation && canTranslate) && !modelName && visibleDurationMs == null) return null;
+  if (hosted && !(translation && canTranslate) && !modelName) return null;
 
   return (
     <TooltipSideContext.Provider value="auto">
@@ -172,7 +177,12 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             color={copied ? tokens.success : tokens.foregroundMuted}
           />
         </ToolbarItem>}
-        {translation && canTranslate ? (
+        {translation && canTranslate ? hosted ? (
+          // First in the row: its glyph lines up with the host's Copy glyph below.
+          <View style={styles.leadingTranslate}>
+            <WholeReplyTranslateButton agentId={translation.agentId} replyKey={translation.replyKey} text={text} theme={translation.theme} />
+          </View>
+        ) : (
           <WholeReplyTranslateButton agentId={translation.agentId} replyKey={translation.replyKey} text={text} theme={translation.theme} />
         ) : null}
         {modelName && fit.model ? (
@@ -205,7 +215,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             <Text style={styles.time}>{formatFooterStamp(at)}</Text>
           </ToolbarItem>
         ) : null}
-        {visibleDurationMs != null ? (
+        {visibleDurationMs != null && !hosted ? (
           <ToolbarItem onLayout={compact ? measure.duration : undefined} label={`${toolbarLabel("Elapsed time", language)}${hintLanguage === "zh" ? "：" : ":"} ${formatDuration(visibleDurationMs, hintLanguage, true)}`} accessibilityLabel={`Elapsed time: ${formatDuration(visibleDurationMs, "en")}`} tokens={tokens} align="end" buttonStyle={styles.metadata} onLongPress={longPress}>
             <Icon name="Hourglass" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time}>{formatDuration(visibleDurationMs, hintLanguage)}</Text>

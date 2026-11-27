@@ -624,15 +624,19 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     agentName: "codex", modelId: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", durationMs: 138000, ...extra,
   });
 
-  it.each([false, true])("leaves Copy and the clock to the host row (compact=%s)", (compact) => {
+  it.each([false, true])("leaves Copy, the clock and the elapsed time to the host row (compact=%s)", (compact) => {
     updateEnhancerPreferences({ language: "zh" });
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(hosted(compact, 20)); });
     try {
       expect(renderer.root.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
       expect(renderer.root.findAllByType("Text" as never).map((node) => [node.props.children].flat().join("")))
-        .toEqual(["GPT-6.1-Sol", "2分18秒"]);
-      expect(renderer.root.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Hourglass"]);
+        .toEqual(["GPT-6.1-Sol"]);
+      expect(renderer.root.findAllByType("Icon" as never)).toHaveLength(0);
+      // The elapsed time stays in the details the model name opens.
+      const toolbar = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!;
+      act(() => { toolbar.props.onLongPress(); });
+      expect(renderer.root.findAllByType("View" as never).some((node) => node.props.testID === "footer-detail-Elapsed time")).toBe(true);
     } finally {
       act(() => renderer.unmount());
     }
@@ -654,7 +658,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
 
   it("draws nothing when the host row already says everything", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
-    act(() => { renderer = TestRenderer.create(hosted(false, 20, { modelName: null, durationMs: null })); });
+    act(() => { renderer = TestRenderer.create(hosted(false, 20, { modelName: null })); });
     try {
       expect(renderer.toJSON()).toBeNull();
     } finally {

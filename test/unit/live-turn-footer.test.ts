@@ -55,6 +55,7 @@ import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, rese
 import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
+import { StyleSheet } from "./helpers/rn-mock";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -143,6 +144,13 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       // The newest reply: the host's footer hangs under the list, 20pt below.
       expect(footer.props.hostFooter).toEqual(hostFooter ? { spaceAbove: 20 } : null);
       expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" }).length > 0).toBe(!hostFooter);
+      // Leading the row, Translate's glyph moves 5pt left to sit over the host's Copy glyph.
+      const translate = footer.findAll((node) => node.props.testID === "footer-translate")[0]!;
+      let offset = 0;
+      for (let node: TestRenderer.ReactTestInstance | null = translate; node && node !== footer; node = node.parent) {
+        if (node.type === ("View" as never)) offset += Number(StyleSheet.flatten(node.props.style)?.marginLeft ?? 0);
+      }
+      expect(offset).toBe(hostFooter ? -5 : 0);
       // Drawn last in the item, so taking back the host's room pulls up only the host row.
       const root = renderer.root.findAll((node) => node.type === ("View" as never) && node.findAllByType(AssistantFooter).length > 0)[0]!;
       const last = root.children.filter((child) => typeof child !== "string").at(-1) as TestRenderer.ReactTestInstance;
