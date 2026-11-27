@@ -7,12 +7,15 @@ import { useCopy } from "../../../ui/use-copy";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
 import { ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
+import { useFilePreview } from "../../../details/file-preview";
 
 /**
- * A link in the prose that points at a file. It behaves as a path does
- * everywhere else (plan §3.9): a pointer opens or reveals the path on the
- * host, and touch copies the absolute path, because opening would show
- * a window on the daemon's machine rather than the phone in hand.
+ * A link in the prose that points at a file. A text file opens in the
+ * details panel (`details/file-preview.tsx`), on a phone as well. Anything
+ * else behaves as a path does everywhere else (plan §3.9): a pointer opens or
+ * reveals the path on the host, and touch copies the absolute path, because
+ * opening would show a window on the daemon's machine rather than the phone
+ * in hand.
  */
 export function LocalLink({
   path,
@@ -28,6 +31,7 @@ export function LocalLink({
   const { copy } = useCopy();
   const absolutePath = resolveLocalLink(path, pathContext.cwd);
   const reveal = context.onRevealPath ?? pathContext.reveal;
+  const preview = useFilePreview(context);
   const copies = (capabilities.touch && !capabilities.hover) || !reveal;
   const web = Platform.OS === "web";
   if (web) ensureLinkHoverStyle();
@@ -39,7 +43,12 @@ export function LocalLink({
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
       accessibilityHint={copies ? "Copies the path" : "Opens or reveals the path"}
-      onPress={() => (copies ? void copy(absolutePath, { feedback: "toast", label: "Copy path" }) : reveal(absolutePath))}
+      onPress={() => {
+        // A text file opens in the details panel, on a phone as well.
+        if (preview?.(absolutePath)) return;
+        if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
+        else reveal(absolutePath);
+      }}
       {...(web ? linkHoverProps : null)}
       style={context.styles.link}
     >

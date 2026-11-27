@@ -17,6 +17,8 @@ import { homeDirectoryRpc, installedEditorsRpc, revealPathRpc, type FileOpenErro
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
+import { textFileRpc } from "./shared/text-file-rpc";
+import { previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
 import { createFaviconLookup } from "./server/favicon";
 import { linkTitleRpc } from "./shared/link-title-rpc";
@@ -509,6 +511,18 @@ export default function contribute(server: PluginServerContext) {
   server.handle(faviconRpc, async ({ host }) => ({ dataUri: await lookupFavicon(host) }));
   const lookupTitle = createLinkTitleLookup();
   server.handle(linkTitleRpc, async ({ url }) => ({ title: await lookupTitle(url) }));
+
+  server.handle(textFileRpc, async (input) => {
+    const resolved = await resolveSelector(input.path, input.cwd);
+    if ("error" in resolved) {
+      return { path: null, text: null, bytes: null, error: resolved.error, errorKind: resolved.error === "No path" ? "no_path" as const : "not_local" as const };
+    }
+    const target = isAbsolute(resolved.path) ? resolved.path : resolve(input.cwd, resolved.path);
+    const result = await previewTextFile(target);
+    return "text" in result
+      ? { path: target, text: result.text, bytes: result.bytes, error: null }
+      : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
+  });
 
   server.handle(imageRpc, async (input) => {
     const empty = { dataUri: null, mime: null, width: null, height: null, bytes: null };
