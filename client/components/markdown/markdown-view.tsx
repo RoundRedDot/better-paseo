@@ -13,7 +13,7 @@ import { useLinkServices } from "../use-link-card";
 import { MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
-import { dismissBlockSelection } from "./render/block-selection";
+import { markdownTapProps, tableTapProps } from "./render/selection-taps";
 import { SelectionTranslationContext, bindSelectionScopeElement, selectionScopeDataSet } from "../../translation/selection";
 
 export { MARKDOWN_VARIANTS, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
@@ -222,7 +222,7 @@ export function MarkdownView({
     // reply is a code surface the host's UI font rule must skip.
     <View
       ref={web && scope ? bindScope : undefined}
-      onTouchStart={blockSelection ? dismissBlockSelection : undefined}
+      {...(web ? null : blockSelection ? markdownTapProps : tableTapProps)}
       {...(scopeData ? surfaceProps(surface, { dataSet: scopeData } as never) : surface)}
       style={[styles.root, !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap }]}
     >

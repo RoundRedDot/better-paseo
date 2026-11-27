@@ -35,7 +35,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
-const { buildThemeTokens } = await import("../../client/components/theme-tokens");
+const { buildThemeTokens, radiusV2 } = await import("../../client/components/theme-tokens");
 const { ACCENT_PRESETS, DEFAULT_PREFERENCES } = await import("../../client/preferences");
 const PRESET: keyof typeof ACCENT_PRESETS = "rose";
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -120,7 +120,7 @@ describe("Markdown table copy", () => {
   const touchFrame = () => renderer!.root.findAll((node) => String(node.type) === "View"
     && typeof node.props.onTouchStart === "function" && typeof node.props.onMoveShouldSetResponder === "function")[0]!;
   const touch = (timestamp: number, pageX = 10, pageY = 10) => ({
-    nativeEvent: { timestamp, pageX, pageY, touches: [{}] },
+    nativeEvent: { timestamp, pageX, pageY, touches: [{}] }, stopPropagation: vi.fn(),
   });
   /** A point inside cell `index` of a two-column table, counted across rows from the header. */
   const inside = (index: number) => {
@@ -130,6 +130,14 @@ describe("Markdown table copy", () => {
   };
   const touchAt = (index: number, timestamp: number, dx = 0, dy = 0) =>
     touch(timestamp, inside(index).x + dx, inside(index).y + dy);
+  /** The Markdown view's own touches: the outermost view that sees a touch end. */
+  const markdownRoot = () => renderer!.root.findAll((node) => String(node.type) === "View"
+    && typeof node.props.onTouchEnd === "function")[0]!;
+  /** A tap in the Markdown outside the table: what drops its selection on a phone. */
+  const tapElsewhere = (timestamp: number) => {
+    act(() => markdownRoot().props.onTouchStart(touch(timestamp, 5, 5)));
+    act(() => markdownRoot().props.onTouchEnd(touch(timestamp + 30, 5, 5)));
+  };
   const tap = (index: number, timestamp: number) => {
     act(() => touchFrame().props.onTouchStart(touchAt(index, timestamp)));
     act(() => touchFrame().props.onTouchEnd(touchAt(index, timestamp + 30)));
@@ -157,6 +165,23 @@ describe("Markdown table copy", () => {
     expect(renderer!.root.findAll((node) => String(node.type) === "View"
       && node.props.testID === "selection-translation-panel")).toHaveLength(1);
     expect(selectedCopy()).toHaveLength(0);
+  });
+
+  it.each(["ios", "android"])("on %s keeps one corner on the closed copy button, its backing and the expanded frame", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    render("| A | B |\n| --- | --- |\n| one | two |");
+    const slot = StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "View"
+      && node.props.testID === "table-native-copy-slot")[0]!.props.style);
+    const button = StyleSheet.flatten(buttons()[0]!.props.style);
+    // A backing with smaller corners than the button shows outside it.
+    expect(slot.width).toBe(button.width);
+    expect(slot.height).toBe(button.height);
+    expect(slot.borderRadius).toBe(button.borderRadius);
+    // A rounded square as on web, not a circle: selecting a cell widens it
+    // into the menu frame without changing its corners.
+    expect(button.borderRadius).toBe(radiusV2.menu);
+    tap(2, 100); tap(2, 230);
+    expect(StyleSheet.flatten(animatedMenu()[0]!.props.style).borderRadius).toBe(button.borderRadius);
   });
 
   it.each(["ios", "android"])("on %s adds the complete selected cell as a quote and dismisses", (os) => {
@@ -294,7 +319,7 @@ describe("Markdown table copy", () => {
     render("| A | B |\n| --- | --- |\n| one | two |");
     tap(2, 100); tap(2, 230);
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
-    act(() => renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!.props.onScrollBeginDrag());
+    tapElsewhere(900);
     const menu = animatedMenu()[0]!;
     const frame = StyleSheet.flatten(menu.props.style);
     const width = frame.width as { setValue(value: number): void; __value: number };
@@ -330,7 +355,7 @@ describe("Markdown table copy", () => {
     tap(2, 100); tap(2, 230);
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
     expectCopyButtonHidden(true);
-    act(() => renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!.props.onScrollBeginDrag());
+    tapElsewhere(900);
     expect(animatedMenu()).toHaveLength(1);
     expectCopyButtonHidden(true);
     const exit = runs.at(-2)!;
@@ -353,7 +378,7 @@ describe("Markdown table copy", () => {
     // Native hit testing must reach the label outside the original 30pt icon.
     expect(StyleSheet.flatten(slot().props.style).width).toBe(98);
     expect(runs.at(-1)!.config).toMatchObject({ toValue: 1, duration: 140, useNativeDriver: true });
-    act(() => renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!.props.onScrollBeginDrag());
+    tapElsewhere(900);
     expect(selectedCopy()).toHaveLength(0);
     expect(animatedMenu()).toHaveLength(1);
     expect(animatedMenu()[0]!.props.pointerEvents).toBe("none");
@@ -370,7 +395,7 @@ describe("Markdown table copy", () => {
     render("| A | B |\n| --- | --- |\n| one | two |");
     tap(2, 100); tap(2, 230);
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
-    act(() => renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!.props.onScrollBeginDrag());
+    tapElsewhere(900);
     const exit = runs.at(-2)!;
     tap(2, 500); tap(2, 630);
     expect(exit.stop).toHaveBeenCalled();
@@ -390,43 +415,72 @@ describe("Markdown table copy", () => {
     expect(runs).toHaveLength(0);
     expect((StyleSheet.flatten(animatedMenu()[0]!.props.style).width as { __value: number }).__value).toBe(98);
     expectCopyButtonHidden(true);
-    act(() => renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!.props.onScrollBeginDrag());
+    tapElsewhere(900);
     expect(animatedMenu()).toHaveLength(0);
     expectCopyButtonHidden(false);
   });
 
-  it("restores the corner icon when the native page scrolls and stops observing once closed", () => {
+  it("keeps the selection and its menu while the native page or the table scrolls; a tap elsewhere drops them", () => {
     const frames = new Map<number, () => void>();
-    let next = 0;
-    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { frames.set(++next, callback); return next; });
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { frames.set(frames.size + 1, callback); return frames.size; });
     vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
     const offset = { current: 100 };
     const runs = captureAnimations();
     render("| A | B |\n| --- | --- |\n| one | two |", false, "document", offset);
-    expect(frames.size).toBe(0);
     tap(2, 100);
     tap(2, 230);
     expect(selectedCopy()).toHaveLength(1);
-    expect(frames.size).toBe(1);
-    offset.current = 120;
-    act(() => { const [id, callback] = [...frames.entries()][0]!; frames.delete(id); callback(); });
+    // Nothing watches the list for a scroll, and the table's own scroller drops nothing as it starts.
+    expect(frames.size).toBe(0);
+    offset.current = 400;
+    const scroller = renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!;
+    expect(scroller.props.showsHorizontalScrollIndicator).toBe(true);
+    expect(scroller.props.onScrollBeginDrag).toBeUndefined();
+    // A touch in the Markdown that moves, lingers or is taken by the scroller is a scroll, not a tap.
+    act(() => markdownRoot().props.onTouchStart(touch(400, 5, 5)));
+    act(() => markdownRoot().props.onTouchEnd(touch(430, 5, 60)));
+    act(() => markdownRoot().props.onTouchStart(touch(500, 5, 5)));
+    act(() => markdownRoot().props.onTouchEnd(touch(900, 5, 5)));
+    act(() => markdownRoot().props.onTouchStart(touch(1000, 5, 5)));
+    act(() => markdownRoot().props.onTouchCancel());
+    act(() => markdownRoot().props.onTouchEnd(touch(1030, 5, 5)));
+    expect(selectedCopy()).toHaveLength(1);
+    tapElsewhere(1100);
     expect(selectedCopy()).toHaveLength(0);
     finishExit(runs);
     expect(buttons()).toHaveLength(1);
-    expect(frames.size).toBe(0);
   });
 
-  it("restores the corner icon when the table starts scrolling sideways", () => {
-    const runs = captureAnimations();
+  it("keeps a tap on the open menu from reaching the Markdown view", () => {
     render("| A | B |\n| --- | --- |\n| one | two |");
     tap(2, 100);
     tap(2, 230);
-    const scroller = renderer!.root.findAll((node) => String(node.type) === "ScrollView")[0]!;
-    expect(scroller.props.showsHorizontalScrollIndicator).toBe(true);
-    act(() => scroller.props.onScrollBeginDrag());
+    const slot = renderer!.root.findAll((node) => String(node.type) === "View"
+      && node.props.testID === "table-native-copy-slot")[0]!;
+    const end = touch(300);
+    slot.props.onTouchEnd(end);
+    expect(end.stopPropagation).toHaveBeenCalledOnce();
+    // The cells answer their own taps, so the Markdown view's cannot drop a double tap's pick.
+    const cellEnd = touchAt(2, 400);
+    act(() => touchFrame().props.onTouchStart(touchAt(2, 370)));
+    act(() => touchFrame().props.onTouchEnd(cellEnd));
+    expect(cellEnd.stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it("drops one table's selection when another table is tapped", () => {
+    render("| A | B |\n| --- | --- |\n| one | two |\n\nText.\n\n| C | D |\n| --- | --- |\n| three | four |");
+    const frameAt = (index: number) => renderer!.root.findAll((node) => String(node.type) === "View"
+      && typeof node.props.onTouchStart === "function" && typeof node.props.onMoveShouldSetResponder === "function")[index]!;
+    const touchOn = (frame: number, time: number) => {
+      act(() => frameAt(frame).props.onTouchStart(touchAt(2, time)));
+      act(() => frameAt(frame).props.onTouchEnd(touchAt(2, time + 30)));
+    };
+    touchOn(0, 100); touchOn(0, 230);
+    expect(selectedCopy()).toHaveLength(1);
+    touchOn(1, 600);
     expect(selectedCopy()).toHaveLength(0);
-    finishExit(runs);
-    expect(buttons()).toHaveLength(1);
+    touchOn(1, 730);
+    expect(selectedCopy()).toHaveLength(1);
   });
 
   it("on iOS does not combine taps on different cells, delayed taps, holds, or scrolling gestures", () => {
@@ -545,7 +599,7 @@ describe("Markdown table copy", () => {
         && (node.children[0] === label || node.children[0] === copied));
       expect(labels()).toHaveLength(0);
       expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject({
-        width: 30, height: 30, borderWidth: 1, borderRadius: 15, borderColor: tokens.v2.border,
+        width: 30, height: 30, borderWidth: 1, borderRadius: radiusV2.menu, borderColor: tokens.v2.border,
       });
       act(() => { buttons()[0]!.props.onHoverIn(); });
       // The frame's edge stays light on hover: only the fill marks it.

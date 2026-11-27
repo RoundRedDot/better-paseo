@@ -10,6 +10,7 @@ import { revealPathRpc } from "../../../shared/file-rpc";
 import { fileOpenError } from "../../i18n/file-open-error";
 import { openLink } from "../../components/open-link";
 import { MarkdownView } from "../../components/markdown/markdown-view";
+import { ScrollStickyContext, useScrollSticky, type StickyScroll } from "../../ui/scroll-sticky";
 import { DETAILS_BREAKPOINTS } from "../../details/layout-model";
 import { useSelectionActions } from "../../components/selection-actions";
 import { SyncedLoader } from "../../ui/synced-loader";
@@ -315,6 +316,18 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     chrome.set({ tabsPinned: false, bodyScrolled: false, bodyUnderBar: false, headerUnderBar: false });
   }, [chrome, card.id, props.scrollHeader]);
   const tabScroll = useRef<ScrollView>(null);
+  // A table's corner control pins to the top of whichever scroller holds it (`ui/scroll-sticky.ts`).
+  const tabSticky = useScrollSticky();
+  const infoSticky = useScrollSticky();
+  const messagesSticky = useScrollSticky();
+  const headSticky = useScrollSticky();
+  const sectionsSticky = useScrollSticky();
+  const bodySticky = useScrollSticky();
+  const attachTabSticky = tabSticky.ref;
+  const tabScrollRef = useCallback((node: ScrollView | null) => {
+    tabScroll.current = node;
+    attachTabSticky(node);
+  }, [attachTabSticky]);
   // Native scroll bookkeeping does not need to redraw the card on every frame.
   const tabOffsets = useRef({ info: props.initialScrollOffsets?.info ?? 0, messages: props.initialScrollOffsets?.messages ?? 0, restoring: false });
   const initialRestore = useRef({ pending: !!props.initialScrollOffsets && props.initialScrollOffsets[tab] > 0, page: false, content: false });
@@ -440,13 +453,14 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
           <SheetScrollRoom>
           <SheetScrollView
             key={card.id}
-            ref={tabScroll}
+            ref={tabScrollRef}
             style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }}
             contentContainerStyle={parked ? { paddingRight: parked.paddingRight } : undefined}
             stickyHeaderIndices={[1]}
             scrollEventThrottle={16}
             onLayout={(event) => noteViewport(event.nativeEvent.layout.height)}
             onContentSizeChange={(_width, height) => {
+              tabSticky.changed();
               noteHeaderEdge({ content: height });
               if (height > 0) initialRestore.current.content = true;
               restoreInitial();
@@ -473,6 +487,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
                 key={id}
                 id={id}
                 chrome={chrome}
+                sticky={tabSticky.value.source}
                 active={tab === id}
                 touch={props.touch === true}
                 onLayout={() => {
@@ -501,14 +516,18 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
             {tabBar}
             <TabPages {...(!props.touch ? { style: { flex: 1, minHeight: 0 } } : {})}>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "info" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "info" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-info`} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => publishBody("info", { content: height })} testID="detail-tab-info-scroll">
-                  {info.map((section, index) => sectionView(section, index > 0))}
+                <ScrollView key={`${card.id}-info`} ref={infoSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { infoSticky.changed(); publishBody("info", { content: height }); }} testID="detail-tab-info-scroll">
+                  <ScrollStickyContext.Provider value={infoSticky.value}>
+                    {info.map((section, index) => sectionView(section, index > 0))}
+                  </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "messages" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "messages" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-messages`} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => publishBody("messages", { content: height })} testID="detail-tab-messages-scroll">
-                  {messages.map((section, index) => sectionView(section, index > 0))}
-                  {pendingQuestions}
+                <ScrollView key={`${card.id}-messages`} ref={messagesSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { messagesSticky.changed(); publishBody("messages", { content: height }); }} testID="detail-tab-messages-scroll">
+                  <ScrollStickyContext.Provider value={messagesSticky.value}>
+                    {messages.map((section, index) => sectionView(section, index > 0))}
+                    {pendingQuestions}
+                  </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
             </TabPages>
@@ -527,16 +546,20 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
       <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), { flex: 1, minHeight: 0, flexDirection: "row" }]}>
         {/* Plain views share the width (a ScrollView's own flex is not honoured on iOS); each scroll fills its half. */}
         <View style={{ flex: 1.2, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-head`} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-column-head">
-            <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} gutter={gutter} />
-            {leftSections.map((section) => sectionView(section, true))}
+          <ScrollView key={`${card.id}-head`} ref={headSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={headSticky.changed} testID="detail-column-head">
+            <ScrollStickyContext.Provider value={headSticky.value}>
+              <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} gutter={gutter} />
+              {leftSections.map((section) => sectionView(section, true))}
+            </ScrollStickyContext.Provider>
           </ScrollView>
         </View>
         <View style={{ width: StyleSheet.hairlineWidth, marginVertical: 12, backgroundColor: tokens.card.border }} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-sections`} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-column-sections">
-            {rightOrder.map((section, index) => sectionView(section, index > 0))}
-            {pendingQuestions}
+          <ScrollView key={`${card.id}-sections`} ref={sectionsSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={sectionsSticky.changed} testID="detail-column-sections">
+            <ScrollStickyContext.Provider value={sectionsSticky.value}>
+              {rightOrder.map((section, index) => sectionView(section, index > 0))}
+              {pendingQuestions}
+            </ScrollStickyContext.Provider>
           </ScrollView>
         </View>
       </View>
@@ -546,9 +569,11 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), props.scrollBody ? { flexShrink: 1, minHeight: 0 } : null]}>
       <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} />
       {props.scrollBody ? (
-        <ScrollView key={card.id} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-body-scroll">
-          {sections}
-          {pendingQuestions}
+        <ScrollView key={card.id} ref={bodySticky.ref} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={bodySticky.changed} testID="detail-body-scroll">
+          <ScrollStickyContext.Provider value={bodySticky.value}>
+            {sections}
+            {pendingQuestions}
+          </ScrollStickyContext.Provider>
         </ScrollView>
       ) : (
         <View style={{ paddingBottom: 4 }}>{sections}{pendingQuestions}</View>
@@ -564,6 +589,7 @@ const bodyScrolledOf = (state: DetailChromeState) => state.bodyScrolled;
 const headerUnderBarOf = (state: DetailChromeState) => state.headerUnderBar;
 const bodyUnderBarOf = (state: DetailChromeState) => state.bodyUnderBar;
 const leastPageOf = (state: DetailChromeState) => Math.max(0, state.viewport - state.tabHeight);
+const tabHeightOf = (state: DetailChromeState) => state.tabHeight;
 
 /** The tab row: sticky tabs cast their shadow once they pin, fixed tabs once their page has scrolled under them. */
 function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; tokens: TaskTokens; style?: ViewStyle; onLayout?(event: LayoutChangeEvent): void; children: React.ReactNode }) {
@@ -580,8 +606,11 @@ function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; toke
 }
 
 /** A sticky-tab page: at least the scroller's height under the tabs, so switching pages does not jump. */
-function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; active: boolean; touch: boolean; onLayout(): void; children: React.ReactNode }) {
+function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; sticky: StickyScroll | null; active: boolean; touch: boolean; onLayout(): void; children: React.ReactNode }) {
   const least = useDetailChrome(props.chrome, leastPageOf);
+  // Pinned tabs cover the scroller's top: a pinned table control sits under them.
+  const tabHeight = useDetailChrome(props.chrome, tabHeightOf);
+  const sticky = useMemo(() => ({ source: props.sticky, inset: tabHeight }), [props.sticky, tabHeight]);
   return (
     <View
       testID={`detail-tab-${props.id}-content`}
@@ -589,7 +618,7 @@ function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; a
       style={!props.touch && !props.active ? { height: 0, minHeight: 0, overflow: "hidden", ...({ visibility: "hidden" } as object) } : { display: props.active ? "flex" : "none", minHeight: least }}
       onLayout={props.onLayout}
     >
-      {props.children}
+      <ScrollStickyContext.Provider value={sticky}>{props.children}</ScrollStickyContext.Provider>
     </View>
   );
 }

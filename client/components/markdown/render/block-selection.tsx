@@ -1,10 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Animated, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Token, Tokens } from "../../../vendor/marked";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { useCopy } from "../../../ui/use-copy";
-import { useScrollDismiss } from "../../../ui/scroll-anchor";
+import { ScrollStickyContext, pinnedTranslate } from "../../../ui/scroll-sticky";
+import { space } from "../../theme-tokens";
 import { floatPressed } from "../../../ui/tokens/float";
 import { useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
@@ -14,6 +15,7 @@ import { useTranslationSettingsState } from "../../../translation/settings-store
 import { SpinnerRing } from "../../../tasks/cards/status-icon";
 import { inlineText } from "./inline";
 import { localImagePath } from "./local-path";
+import { clearPendingTap, dismissSelections, holdSelection, isTap, notePendingTap, takePendingTap, tapPoint, TAP_SLOP, type TapPoint } from "./selection-taps";
 
 /**
  * iOS and Android: a double tap selects one block. Both observe touches
@@ -27,14 +29,10 @@ export function blockSelectionPlatform(os: string = Platform.OS): boolean {
 }
 
 const DOUBLE_TAP_MS = 300;
-const TAP_MS = 250;
-const MOVE_SLOP = 10;
+/** A finger resting this long is a hold: the platform's own range selection, a press elsewhere. */
+const HOLD_MS = 350;
 const MENU_ICON_SIZE = 13;
-interface Tap { time: number; x: number; y: number }
-
-let active: { cancel(): void } | null = null;
-/** A touch elsewhere in Markdown retires the previous block's selection. */
-export function dismissBlockSelection(): void { active?.cancel(); }
+type Tap = TapPoint;
 
 export const BlockSelectionContext = createContext<{ selected: boolean; cancel(): void } | null>(null);
 
@@ -75,70 +73,93 @@ export function blockSelectionText(blocks: readonly Token[], literalCodex = fals
   }).filter(Boolean).join("\n\n");
 }
 
-const point = ({ nativeEvent: event }: GestureResponderEvent): Tap => ({ time: event.timestamp, x: event.pageX, y: event.pageY });
-const near = (a: Tap, b: Tap) => Math.hypot(a.x - b.x, a.y - b.y) <= MOVE_SLOP;
+const near = (a: Tap, b: Tap) => Math.hypot(a.x - b.x, a.y - b.y) <= TAP_SLOP;
 
-/** Observe short taps without taking the responder from native text or the scroller. */
+/**
+ * Observe short taps without taking the responder from native text or the
+ * scroller. The selection lasts through scrolling, its menu pinned where the
+ * scroller allows (`BlockCopyMenu`): a tap or a hold anywhere in Markdown
+ * drops it (`selection-taps.ts`), this block's taps included.
+ */
 export function BlockSelection({ source, blocks, tokens, children }: {
   source: string; blocks: readonly Token[]; tokens: ExtendedThemeTokens; children: React.ReactNode;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const selected = chosen === source;
   const press = useRef<Tap | null>(null);
-  const previous = useRef<Tap | null>(null);
-  const dismiss = useCallback(() => { setChosen(null); }, []);
-  const cancel = useCallback(() => {
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blockRef = useRef<View>(null);
+  const release = () => {
+    if (hold.current) clearTimeout(hold.current);
+    hold.current = null;
     press.current = null;
-    previous.current = null;
+  };
+  const dismiss = useCallback(() => { setChosen(null); }, []);
+  // This block's key for a double tap's first half (`selection-taps.ts`).
+  const [owner] = useState(() => ({}));
+  const cancel = useCallback(() => {
+    if (hold.current) clearTimeout(hold.current);
+    hold.current = null;
+    press.current = null;
+    clearPendingTap(owner);
     dismiss();
-    if (active?.cancel === cancel) active = null;
-  }, [dismiss]);
+  }, [dismiss, owner]);
   useEffect(() => { cancel(); return cancel; }, [source, cancel]);
+  useEffect(() => (selected ? holdSelection("block", cancel) : undefined), [selected, cancel]);
   const context = useMemo(() => ({ selected, cancel }), [selected, cancel]);
   return <BlockSelectionContext.Provider value={context}>
-    <View testID="markdown-block-selection" style={styles.block}
+    <View ref={blockRef} testID="markdown-block-selection" style={styles.block}
       onTouchStart={(event) => {
-        // Do not let the Markdown root dismiss a selection a second time.
+        // This block answers its own taps; the Markdown view's would land after a double tap's pick.
         event.stopPropagation();
-        if (active?.cancel !== cancel) dismissBlockSelection();
-        else dismiss();
-        active = { cancel };
-        press.current = null;
-        if (event.nativeEvent.touches.length !== 1) { previous.current = null; return; }
-        press.current = point(event);
+        release();
+        if (event.nativeEvent.touches.length !== 1) { clearPendingTap(owner); return; }
+        const start = tapPoint(event);
+        press.current = start;
+        hold.current = setTimeout(() => {
+          hold.current = null;
+          if (press.current !== start) return;
+          press.current = null;
+          dismissSelections();
+        }, HOLD_MS);
       }}
       onTouchMove={(event) => {
-        if (event.nativeEvent.touches.length !== 1 || (press.current && !near(press.current, point(event)))) cancel();
+        if (event.nativeEvent.touches.length !== 1 || (press.current && !near(press.current, tapPoint(event)))) {
+          release();
+          clearPendingTap(owner);
+        }
       }}
-      onTouchCancel={cancel}
+      onTouchCancel={() => { release(); clearPendingTap(owner); }}
       onTouchEnd={(event) => {
+        event.stopPropagation();
         const start = press.current;
-        press.current = null;
+        release();
         if (!start) return;
-        const end = point(event);
-        if (end.time < start.time || end.time - start.time > TAP_MS || !near(start, end)) { previous.current = null; return; }
-        const last = previous.current;
-        if (last && end.time >= last.time && end.time - last.time <= DOUBLE_TAP_MS && near(last, end)) {
-          previous.current = null;
-          setChosen(source);
-        } else previous.current = end;
+        const end = tapPoint(event);
+        if (!isTap(start, end)) { clearPendingTap(owner); return; }
+        // A tap drops the selections, this block's too; a double tap then picks it.
+        const last = takePendingTap(owner);
+        dismissSelections();
+        if (last && end.time >= last.time && end.time - last.time <= DOUBLE_TAP_MS && near(last, end)) setChosen(source);
+        else notePendingTap(owner, end);
       }}>
       {/* Behind the text, as a native selection is drawn: on top it tinted the glyphs. */}
       {selected ? <View pointerEvents="none" testID="markdown-block-highlight"
         style={[StyleSheet.absoluteFill, { backgroundColor: tokens.textSelection }]} /> : null}
       {children}
-      {selected ? <BlockCopyMenu text={blockSelectionText(blocks)} tokens={tokens} dismiss={cancel} /> : null}
+      {selected ? <BlockCopyMenu text={blockSelectionText(blocks)} tokens={tokens} dismiss={cancel} block={blockRef} /> : null}
     </View>
   </BlockSelectionContext.Provider>;
 }
 
-function BlockCopyMenu({ text, tokens, dismiss }: { text: string; tokens: ExtendedThemeTokens; dismiss(): void }) {
+function BlockCopyMenu({ text, tokens, dismiss, block }: {
+  text: string; tokens: ExtendedThemeTokens; dismiss(): void; block: RefObject<View | null>;
+}) {
   const scope = useContext(SelectionTranslationContext);
   const settings = useTranslationSettingsState();
   // Off in settings hides Translate; any other state explains itself in the popup.
   const translatable = scope !== null && !(settings.status === "ready" && !settings.values.enabled);
-  // Only a selected block observes the list: idle blocks keep their streamed reuse.
-  useScrollDismiss(!translatable, dismiss);
+  const pin = usePinnedMenu(block);
   const { copy } = useCopy();
   const { language } = useEnhancerPreferences();
   const mounted = useRef(true);
@@ -152,11 +173,52 @@ function BlockCopyMenu({ text, tokens, dismiss }: { text: string; tokens: Extend
     </Text>
   </Pressable>;
   const menuStyle = [styles.menu, tokens.v2.elevation.overlay, { backgroundColor: tokens.surface0, borderColor: tokens.v2.border }];
-  return <View style={styles.slot} onTouchStart={(event) => event.stopPropagation()}>
-    {translatable ? <BlockTranslate scope={scope} text={text} tokens={tokens} dismiss={dismiss} copyButton={copyButton} menuStyle={menuStyle} />
-      : <View testID="markdown-block-menu" style={menuStyle}>{copyButton}</View>}
-  </View>;
+  const menu = translatable
+    ? <BlockTranslate scope={scope} text={text} tokens={tokens} dismiss={dismiss} copyButton={copyButton} menuStyle={menuStyle} />
+    : <View testID="markdown-block-menu" style={menuStyle}>{copyButton}</View>;
+  // A press on the menu is its own: the block would take it for a tap or a hold and drop the selection.
+  const own = (event: GestureResponderEvent) => event.stopPropagation();
+  return pin.motion
+    ? <Animated.View testID="markdown-block-menu-slot" style={[styles.slot, pin.motion]} onLayout={pin.onLayout} onTouchStart={own}>{menu}</Animated.View>
+    : <View testID="markdown-block-menu-slot" style={styles.slot} onTouchStart={own}>{menu}</View>;
 }
+
+/**
+ * The selected block's menu stays at the top of a scroller the plugin owns
+ * (the block details body, the task details) while the block passes under it,
+ * and leaves with the block's end, as a table's copy control does
+ * (`table.tsx`); on the native driver, so it moves in the content's frame. The
+ * host's timeline gives plugins no scroll events: there it stays at the
+ * block's corner.
+ */
+function usePinnedMenu(block: RefObject<View | null>): { motion?: object; onLayout?(event: LayoutChangeEvent): void } {
+  const sticky = useContext(ScrollStickyContext);
+  const source = Platform.OS === "web" ? null : sticky?.source ?? null;
+  const inset = sticky?.inset ?? 0;
+  const [menuHeight, setMenuHeight] = useState(0);
+  const [place, setPlace] = useState<{ top: number; height: number } | null>(null);
+  const relocate = useCallback(() => {
+    const node = block.current;
+    if (!source || !node) return;
+    source.locate(node, (top) => node.measure((_x, _y, _width, height) => {
+      if (!Number.isFinite(top) || !(height > 0)) return;
+      setPlace((previous) => previous && Math.abs(previous.top - top) < 0.5 && Math.abs(previous.height - height) < 0.5
+        ? previous : { top, height });
+    }));
+  }, [source, block]);
+  useEffect(() => {
+    relocate();
+    return source?.subscribe(relocate);
+  }, [source, relocate]);
+  const motion = useMemo(() => source
+    ? { transform: [{ translateY: pinnedTranslate(source.scrollY, place, menuHeight, inset, PINNED_GAP) }] }
+    : undefined, [source, place, menuHeight, inset]);
+  const onLayout = useCallback((event: LayoutChangeEvent) => { setMenuHeight(event.nativeEvent.layout.height); }, []);
+  return { motion, onLayout: source ? onLayout : undefined };
+}
+
+/** The gap under a scroller's top a pinned table corner keeps (`STICKY_CORNER_GAP`). */
+const PINNED_GAP = space.sm;
 
 function BlockTranslate({ scope, text, tokens, dismiss, copyButton, menuStyle }: {
   scope: SelectionTranslationScopeValue;
@@ -173,8 +235,6 @@ function BlockTranslate({ scope, text, tokens, dismiss, copyButton, menuStyle }:
   const [opened, setOpened] = useState(false);
   const sheet = view !== null && (opened || !loading);
   if (sheet && !opened) setOpened(true);
-  // The sheet covers the list; the list moving under it (a reply streaming) keeps it open.
-  useScrollDismiss(!sheet, dismiss);
   return <>
     {!sheet ? <View testID="markdown-block-menu" style={menuStyle}>
       {copyButton}

@@ -1,7 +1,8 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
-import type { ExtendedThemeTokens } from "../../theme-tokens";
+import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import type { PluginIcon } from "@getpaseo/plugin/client";
+import { radiusV2, type ExtendedThemeTokens } from "../../theme-tokens";
 import { unselectable } from "../../selection";
 import { useCopy } from "../../../ui/use-copy";
 import { useHover } from "../../../ui/use-hover";
@@ -12,15 +13,16 @@ import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow } from "../../
 import { canCopyImage, copyElementImage } from "../../../ui/element-image";
 import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { UI_SCALE } from "../../../ui/tokens/typography";
-import { useEnhancerPreferences } from "../../../preferences";
+import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
-import { bindTouchDismiss, suppressTouchCallout } from "../../../web";
-import { ChatComposerContext, quoteCell } from "../../../ui/chat-composer";
+import { bindTouchDismiss, suppressTouchCallout, webLayoutWidth } from "../../../web";
+import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { insertIntoComposer } from "../../selection-actions";
 import { SelectionTranslationContext, useSelectionTranslation, type SelectionTranslationScopeValue } from "../../../translation/selection";
 import { useTranslationSettingsState } from "../../../translation/settings-store";
 import { SelectionTranslationPanel, TranslationSheet, TRANSLATE_ICON } from "../../../translation/ui";
 import { WebMessageTranslation } from "../../../translation/message-button";
+import { edgeTone, floatEdge } from "../../../ui/edge";
 
 /** The selected cells' copy, how to drop them, and which outside presses keep them. */
 export interface TableSelected {
@@ -33,11 +35,15 @@ export interface TableSelected {
 
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
+export const QUOTE_LABEL = "Quote";
+export const TRANSLATE_TABLE_LABEL = "Translate table";
+const ENTRY_INSET = 1;
 
 /**
  * The copy control at a table's corner, a rounded square like the selection
- * bar's frame. On web it opens to the right into two entries, the Markdown
- * source and a picture of the table as drawn: under a pointer while hovered,
+ * bar's frame. On web it opens to the right into three entries, the Markdown
+ * source, a picture of the table as drawn, and Quote, which puts the Markdown
+ * into the chat's message box on its own lines: under a pointer while hovered,
  * on a touch screen after a long press. The first entry sits where the icon
  * was, so a click or a tap without a pause still copies the Markdown. Native
  * keeps the single button. Every platform expands to Copy selected for a selected cell.
@@ -51,10 +57,10 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
   selected?: TableSelected;
 }) {
   const { hover } = useInputCapabilities();
-  const control = Platform.OS === "web" && canCopyImage()
-    ? <ExpandingMenu source={source} frame={frame} tokens={tokens} trigger={hover ? "hover" : "longPress"} />
+  const control = (translate?: () => void) => Platform.OS === "web" && canCopyImage()
+    ? <ExpandingMenu source={source} frame={frame} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
     : <ToolbarCopyButton text={source} tokens={tokens} label="Copy Markdown table" align="start" outlined />;
-  return <SelectionCopyMenu selected={selected} tokens={tokens} frame={frame}>{control}</SelectionCopyMenu>;
+  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control} />;
 }
 
 /** Memoised: a streamed chunk redraws the table, not its closed corner. */
@@ -67,16 +73,25 @@ export const TableCopyMenu = memo(TableCopyMenuBody);
  * selected. The menu mounts with the first selection and stays through its
  * exit, which a new selection can interrupt.
  */
-function SelectionCopyMenu({ children, selected, tokens, frame }: {
-  children: ReactNode;
+function SelectionCopyMenu({ control, selected, source, tokens, frame }: {
+  /** The closed control, handed the whole table's Translate where a reply offers it. */
+  control(translate?: () => void): ReactNode;
   selected?: TableSelected;
+  source: () => string;
   tokens: ExtendedThemeTokens;
   frame: RefObject<View | null>;
 }) {
   const scope = useContext(SelectionTranslationContext);
+  const settings = useTranslationSettingsState();
   const [held, setHeld] = useState(false);
   const [translation, setTranslation] = useState<{ agentId: string; kind: SelectionTranslationScopeValue["kind"]; text: string } | null>(null);
   const close = () => setTranslation(null);
+  // The whole table, in the same panel as selected cells: its Markdown, read when pressed.
+  const translateTable = scope && !(settings.status === "ready" && !settings.values.enabled) ? () => {
+    const text = source();
+    if (text) setTranslation({ agentId: scope.agentId, kind: scope.kind, text });
+  } : undefined;
+  const children = control(translateTable);
   if (selected !== undefined && !held) setHeld(true);
   return <>
     {held || selected ? <SelectionMenu selected={selected} tokens={tokens} onHidden={() => setHeld(false)}
@@ -84,7 +99,7 @@ function SelectionCopyMenu({ children, selected, tokens, frame }: {
         setTranslation({ agentId: scope.agentId, kind: scope.kind, text: selected.translationText() });
         selected.dismiss();
       } : undefined} /> : (
-      <View testID="table-native-copy-slot" style={[styles.nativeSlot, { backgroundColor: tokens.surface0 }]}>
+      <View testID="table-native-copy-slot" style={[styles.nativeSlot, styles.closedSlot, { backgroundColor: tokens.surface0 }]}>
         {children}
       </View>
     )}
@@ -139,7 +154,8 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
   const keeps = selected?.keeps;
   useEffect(() => {
     if (!dismiss || Platform.OS !== "web") return;
-    const release = bindTouchDismiss(anchorRef.current, dismiss, { keep: keeps });
+    // The selection rides the page and the corner pins over it: only a press elsewhere drops it.
+    const release = bindTouchDismiss(anchorRef.current, dismiss, { keep: keeps, keepOnScroll: true });
     const doc = (anchorRef.current as unknown as HTMLElement | null)?.ownerDocument;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -182,63 +198,63 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
     labelAnimation.start();
     return () => { frameAnimation.stop(); labelAnimation.stop(); };
   }, [open, measured, reducedMotion, width, reveal]);
+  const revealStyle = { opacity: reveal, transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] };
   return (
-    <View ref={anchorRef} testID="table-native-copy-slot" style={[styles.nativeSlot, { width: measured ?? FLOAT.control }]}>
+    // A tap on the menu is its own: the Markdown view would take it for a tap elsewhere and drop the cells.
+    <View ref={anchorRef} testID="table-native-copy-slot" style={[styles.nativeSlot, { width: measured ?? FLOAT.control }]}
+      onTouchEnd={Platform.OS === "web" ? undefined : (event) => event.stopPropagation()}>
       <Animated.View testID="table-selection-menu-animation" pointerEvents={open ? "auto" : "none"}
         accessibilityElementsHidden={!open}
         aria-hidden={!open}
-        style={[styles.frame, styles.nativeFrame, { width, backgroundColor: tokens.surface0, borderColor: tokens.v2.border }]}>
+        // On web it is lifted like the hover menu (`ExpandingMenu`, web only), its shadow coming
+        // and going with it. Native floating controls here draw no shadow, and this frame clips.
+        style={[styles.frame, styles.nativeFrame, Platform.OS === "web" && shadowMotion(open, reducedMotion),
+          { width, backgroundColor: tokens.surface0, ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark),
+            Platform.OS === "web" ? floatShadow(tokens, open) : null) }]}>
         <View style={{ width: windowWidth }}>
-          <View testID="table-selection-menu-row" style={styles.selectedRow}
-            onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + BORDER * 2)}>
-            <Pressable accessibilityRole="button" accessible={open} focusable={open} accessibilityLabel={open ? "Copy selected cell" : undefined}
+          {/* As tall as the frame's inside, so the entries' fills sit 1 in from its top and bottom alike. */}
+          <View testID="table-selection-menu-row" style={[styles.selectedRow, inner()]}
+            onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
+            <SelectedEntry first open={open} tokens={tokens} label={open ? "Copy selected cell" : undefined}
+              icon={<Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
               onPress={() => {
                 if (selected) void copy(selected.text, { feedback: "toast", label: "Copy selected" })
                   .then((ok) => { if (ok) selected.dismiss(); });
-              }}
-              style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-              <Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
+              }}>
+              <Animated.View style={revealStyle}>
                 <Text selectable={false} numberOfLines={1}
                   style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                   {toolbarLabel("Copy selected", language)}
                 </Text>
               </Animated.View>
-            </Pressable>
+            </SelectedEntry>
             {Platform.OS === "web" || composer ? (
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
-                <Pressable accessibilityRole="button" accessible={open} focusable={open}
-                  accessibilityLabel={open ? "Add to chat" : undefined}
+              <Animated.View style={revealStyle}>
+                <SelectedEntry open={open} tokens={tokens} label={open ? "Add to chat" : undefined}
+                  icon={<Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
                   onPress={() => {
                     if (!selected) return;
-                    const snippet = quoteCell(selected.text);
                     const added = Platform.OS === "web"
-                      ? insertIntoComposer(snippet, anchorRef.current as unknown as Element | null)
-                      : composer!.appendText(snippet);
+                      ? insertIntoComposer(selected.text, anchorRef.current as unknown as Element | null)
+                      : composer!.appendText(composerQuoteText(selected.text));
                     if (added) selected.dismiss();
-                  }}
-                  style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-                  <Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
+                  }}>
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                     {toolbarLabel("Add to chat", language)}
                   </Text>
-                </Pressable>
+                </SelectedEntry>
               </Animated.View>
             ) : null}
             {translate ? (
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Translate selected cells" onPress={onTranslate}
-                  style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-                  <Icon icon={TRANSLATE_ICON} size={FLOAT.iconSize} color={tokens.foregroundMuted} />
+              <Animated.View style={revealStyle}>
+                <SelectedEntry open={open} tokens={tokens} label="Translate selected cells" reachable onPress={onTranslate!}
+                  icon={<Icon icon={TRANSLATE_ICON} size={FLOAT.iconSize} color={tokens.foregroundMuted} />}>
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                     {toolbarLabel("Translate", language)}
                   </Text>
-                </Pressable>
+                </SelectedEntry>
               </Animated.View>
             ) : null}
           </View>
@@ -248,14 +264,55 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
   );
 }
 
-function ExpandingMenu({ source, frame, tokens, trigger }: {
+/**
+ * One entry of the selection menu, as the hover menu's (`Entry`): inset from
+ * the frame, with its own rounded fill under a pointer and while pressed.
+ */
+function SelectedEntry({ first = false, open, tokens, label, reachable = false, icon, onPress, children }: {
+  /** Under the closed square: its icon stays where the closed control's was. */
+  first?: boolean;
+  open: boolean;
+  tokens: ExtendedThemeTokens;
+  label: string | undefined;
+  /** Kept in reach while the menu closes (Translate), as it was before. */
+  reachable?: boolean;
+  icon: ReactNode;
+  onPress(): void;
+  children: ReactNode;
+}) {
+  const { hovered, hoverProps } = useHover();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label}
+      {...(reachable ? null : { accessible: open, focusable: open })}
+      onPress={onPress} onHoverIn={hoverProps.onHoverIn} onHoverOut={hoverProps.onHoverOut}
+      style={({ pressed }) => [styles.selected, first ? styles.selectedFirst : styles.selectedLast, selectedHeight(),
+        Platform.OS === "web" && FILL_MOTION,
+        { backgroundColor: pressed ? floatPressed(tokens) : hovered && open ? floatHover(tokens) : "transparent" }]}>
+      {icon}
+      {children}
+    </Pressable>
+  );
+}
+
+/** The hover menu's fill transition (`menuMotion`). */
+const FILL_MOTION = { transitionProperty: "background-color", transitionDuration: "100ms", transitionTimingFunction: FLOAT_EASE.out } as object;
+
+/** A selection entry's height: the frame's inside, less the entries' inset above and below. */
+function selectedHeight(): ViewStyle {
+  return { height: FLOAT.control - frameBorder() * 2 - ENTRY_INSET * 2 };
+}
+
+function ExpandingMenu({ source, frame, tokens, trigger, onTranslate }: {
   source: () => string;
   frame: RefObject<View | null>;
   tokens: ExtendedThemeTokens;
+  /** The whole table's translation; absent where the table is not in a reply or translation is off. */
+  onTranslate?: () => void;
   /** A pointer opens it by resting on it; touch by a long press, and a scroll or a touch elsewhere closes it. */
   trigger: "hover" | "longPress";
 }) {
   const anchorRef = useRef<View>(null);
+  const rowRef = useRef<View>(null);
   // Bound to the whole control, so the pointer moving between entries keeps it open.
   const { hovered, hoverProps } = useHover(anchorRef);
   // Keyboard focus opens it too, so Tab reaches the second entry. A tap also
@@ -280,6 +337,17 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
     const value = source();
     if (value) void markdown.copy(value, { label: COPY_MARKDOWN_LABEL });
   }, [markdown.copy, source]);
+  const toast = useToast();
+  // As a reply block's Quote: the table's Markdown at the caret, as it is, on a
+  // line of its own (a table only renders from a line's start); with no message
+  // box on screen it goes to the clipboard instead.
+  const quote = useCallback(() => {
+    const value = source();
+    if (!value) return;
+    if (insertIntoComposer(value, anchorRef.current as unknown as Element | null, "line")) {
+      toast.show(toolbarLabel("Quoted in the message box", getEnhancerPreferences().language));
+    } else void markdown.copy(value, { label: COPY_MARKDOWN_LABEL });
+  }, [markdown.copy, source, toast]);
   const copyImage = useCallback(() => {
     void image.copyWith(async () => {
       const element = frame.current as unknown as HTMLElement | null;
@@ -301,14 +369,14 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
         {
           width: open ? openWidth ?? FLOAT.control : FLOAT.control,
           backgroundColor: tokens.surface0,
-          borderColor: tokens.v2.border,
-          boxShadow: floatShadow(tokens, open),
+          ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens, open)),
         },
       ]}
     >
       <View
-        style={styles.row}
-        onLayout={(event) => setOpenWidth(Math.ceil(event.nativeEvent.layout.width) + BORDER * 2)}
+        ref={rowRef}
+        style={[styles.row, inner()]}
+        onLayout={() => { if (rowRef.current) setOpenWidth(webLayoutWidth(rowRef.current)); }}
       >
         <Entry
           icon="Copy"
@@ -334,6 +402,31 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
           focus={focus}
           tokens={tokens}
         />
+        <Entry
+          icon="TextQuote"
+          label={QUOTE_LABEL}
+          copied={false}
+          open={open}
+          motion={motion}
+          onPress={quote}
+          onHoverIn={hoverProps.onHoverIn}
+          focus={focus}
+          tokens={tokens}
+        />
+        {onTranslate ? (
+          <Entry
+            icon={TRANSLATE_ICON}
+            label={TRANSLATE_TABLE_LABEL}
+            name="Translate"
+            copied={false}
+            open={open}
+            motion={motion}
+            onPress={onTranslate}
+            onHoverIn={hoverProps.onHoverIn}
+            focus={focus}
+            tokens={tokens}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -345,9 +438,12 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
  * left, and the second entry, clipped away, is out of the tab order and
  * hidden from assistive tech.
  */
-function Entry({ icon, label, copied, open, first = false, motion, onPress, onLongPress, onHoverIn, focus, tokens }: {
-  icon: string;
+function Entry({ icon, label, name: shownName, copied, open, first = false, motion, onPress, onLongPress, onHoverIn, focus, tokens }: {
+  /** A Lucide name, or a plugin icon (translation's mark). */
+  icon: string | PluginIcon;
   label: string;
+  /** The name drawn, when it is shorter than the accessible label ("Translate" for "Translate table"). */
+  name?: string;
   copied: boolean;
   open: boolean;
   /** The entry under the closed square: the only one reachable while closed. */
@@ -368,7 +464,7 @@ function Entry({ icon, label, copied, open, first = false, motion, onPress, onLo
       numberOfLines={1}
       style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}
     >
-      {toolbarLabel(label, preferences.language)}
+      {toolbarLabel(shownName ?? label, preferences.language)}
     </Text>
   );
   return (
@@ -398,7 +494,9 @@ function Entry({ icon, label, copied, open, first = false, motion, onPress, onLo
       ]}
     >
       {/* The check is the result, so it alone takes a colour; the icons stay muted like the preview toolbar's. */}
-      <Icon name={copied ? "Check" : icon} size={FLOAT.iconSize} color={copied ? tokens.success : tokens.foregroundMuted} />
+      {copied || typeof icon === "string"
+        ? <Icon name={copied ? "Check" : icon as string} size={FLOAT.iconSize} color={copied ? tokens.success : tokens.foregroundMuted} />
+        : <Icon icon={icon} size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
       {first ? <View style={[motion.reveal, revealed(open)]}>{name}</View> : name}
     </Pressable>
   );
@@ -441,46 +539,73 @@ function menuMotion(open: boolean, reducedMotion: boolean): MenuMotion {
   };
 }
 
+/** The selection menu's shadow, on the hover menu's timing (`menuMotion`). */
+function shadowMotion(open: boolean, reducedMotion: boolean): object {
+  return {
+    transitionProperty: "box-shadow",
+    transitionDuration: `${motionDuration(open ? 180 : 120, reducedMotion)}ms`,
+    transitionTimingFunction: FLOAT_EASE.out,
+  };
+}
+
 function revealed(open: boolean): object {
   return open ? { opacity: 1, transform: [{ translateX: 0 }] } : { opacity: 0, transform: [{ translateX: -4 }] };
 }
 
-const BORDER = 1;
+/**
+ * The frame's border: a native hairline. Web draws its half-point edge in the
+ * shadow instead (`ui/edge.ts`; a border under 1 CSS px draws a whole pixel),
+ * so there the frame has none to take from its size.
+ */
+function frameBorder(): number {
+  return Platform.OS === "web" ? 0 : StyleSheet.hairlineWidth;
+}
+
+/** What the frame's border leaves of its height inside: the row and the selected-cell entry. */
+function inner(): ViewStyle {
+  return { height: FLOAT.control - frameBorder() * 2 };
+}
 
 const styles = StyleSheet.create({
-  // At the table's corner, over its scroller; rounded like the control it backs.
-  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control, borderRadius: FLOAT.radius },
+  // At the table's corner, over its scroller.
+  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control },
+  // The closed backing takes the outlined button's corners (`ui/toolbar-button.tsx`),
+  // the same as the open frame's, so expanding keeps one corner throughout.
+  closedSlot: { borderRadius: radiusV2.menu },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
-  selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
-  selected: { alignSelf: "flex-start", height: FLOAT.control - BORDER * 2, flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },
+  // Laid out as the hover menu's row: inset from the frame, the entries apart by the float inset.
+  selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: ENTRY_INSET, gap: FLOAT.inset },
+  // Centred in the row, as tall as the frame's inside: `alignSelf` here is vertical.
+  selected: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText,
+    borderRadius: radiusV2.menu - ENTRY_INSET },
+  selectedFirst: { paddingLeft: (FLOAT.control - FLOAT.iconSize) / 2 - ENTRY_INSET, paddingRight: 10 },
+  selectedLast: { paddingLeft: 8, paddingRight: 10 },
   // A rounded square while closed; open, the same frame is a wider rounded rectangle.
   frame: {
     height: FLOAT.control,
-    borderWidth: BORDER,
-    borderRadius: FLOAT.radius,
+    borderRadius: radiusV2.menu,
     overflow: "hidden",
   },
   // Out of the frame's flow, so it keeps its full width while the frame clips it.
-  // The same inset and gap as the selection bar, so the two entries sit like its buttons.
+  // Match the vertical inset from centering the entries in the frame.
   row: {
     position: "absolute",
     top: 0,
     left: 0,
-    height: FLOAT.control - BORDER * 2,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: FLOAT.inset,
+    paddingHorizontal: ENTRY_INSET,
     gap: FLOAT.inset,
   },
   entry: {
-    height: FLOAT.item,
-    borderRadius: FLOAT.itemRadius,
+    height: FLOAT.control - ENTRY_INSET * 2,
+    borderRadius: radiusV2.menu - ENTRY_INSET,
     flexDirection: "row",
     alignItems: "center",
     gap: FLOAT.iconText,
   },
-  // Border 1 + row padding 2 + paddingLeft 5 puts the icon's centre at 15, the closed square's centre.
-  entryFirst: { paddingLeft: 5, paddingRight: 10 },
+  // The row inset and padding put the icon at the centre of the closed square.
+  entryFirst: { paddingLeft: (FLOAT.control - FLOAT.iconSize) / 2 - ENTRY_INSET, paddingRight: 10 },
   entryLast: { paddingLeft: 8, paddingRight: 10 },
   label: { fontSize: UI_SCALE.base, lineHeight: 16, fontWeight: "500", whiteSpace: "nowrap" } as object,
 });

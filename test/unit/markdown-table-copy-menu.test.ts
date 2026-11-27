@@ -53,7 +53,8 @@ const { SelectionTranslationContext } = await import("../../client/translation/s
 const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await import("../../client/translation/settings-store");
 const { getEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const { StyleSheet, Animated } = await import("./helpers/rn-mock");
-const { floatShadow } = await import("../../client/ui/tokens/float");
+const { floatShadow, floatHover } = await import("../../client/ui/tokens/float");
+const { edgeTone, floatEdge } = await import("../../client/ui/edge");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mockOS = globalThis as { __rnMockOS?: string };
@@ -123,13 +124,13 @@ function target(): EventTargetMock {
 let nodes: DomNodeMock[] = [];
 
 /** Fires a document-wide event on every mocked window or document that listens. */
-function fire(on: "window" | "document", type: string, eventTarget: unknown = {}) {
+function fire(on: "window" | "document", type: string, eventTarget: unknown = {}, fields: object = {}) {
   const seen = new Set<unknown>();
   for (const node of nodes) {
     const host = on === "window" ? node.ownerDocument.defaultView : node.ownerDocument;
     if (seen.has(host)) continue;
     seen.add(host);
-    for (const listener of [...(host.listeners.get(type) ?? [])]) listener({ target: eventTarget });
+    for (const listener of [...(host.listeners.get(type) ?? [])]) listener({ target: eventTarget, ...fields });
   }
 }
 
@@ -261,6 +262,40 @@ describe("Markdown table copy menu", () => {
     expect(renderer!.root.findAllByType(webTranslation)).toHaveLength(0);
   });
 
+  const tableTranslate = () => renderer!.root.findAll((node) => String(node.type) === "Pressable"
+    && node.props.accessibilityLabel === "Translate table");
+
+  it("translates the whole table from the hover menu in the same popup", async () => {
+    translationSettingsSync.report({
+      status: "ready", revision: "enabled",
+      values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://example.com/v1", endpointModel: "test" },
+    });
+    render(SOURCE, undefined, true);
+    const button = tableTranslate()[0]!;
+    // The fourth entry, after Quote: out of reach until the menu opens.
+    expect(button.props["aria-hidden"]).toBe(true);
+    act(() => { entry("Copy as Markdown").props.onHoverIn(); });
+    expect(button.props["aria-hidden"]).toBe(false);
+    expect(button.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["翻译"]);
+    expect(button.findAll((node) => String(node.type) === "Icon")[0]!.props.icon).toBeDefined();
+    await act(async () => tableTranslate()[0]!.props.onPress());
+    expect(translate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "start", agentId: "table-agent", sourceKind: "assistant_message", text: SOURCE,
+    }));
+    expect(webTranslation.mock.lastCall?.[0]).toMatchObject({ original: SOURCE, view: { status: "done" } });
+    act(() => webTranslation.mock.lastCall?.[0].close());
+    expect(renderer!.root.findAllByType(webTranslation)).toHaveLength(0);
+  });
+
+  it.each([false, true])("offers no whole-table translation outside a reply or with translation off (scoped: %s)", (scoped) => {
+    translationSettingsSync.report(scoped ? {
+      status: "ready", revision: "disabled", values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false },
+    } : { status: "loading" });
+    render(SOURCE, undefined, scoped);
+    expect(tableTranslate()).toHaveLength(0);
+    expect(entry("Copy as Markdown")).toBeDefined();
+  });
+
   it.each([false, true])("keeps copy available without translation (scoped: %s)", (scoped) => {
     translationSettingsSync.report(scoped ? {
       status: "ready", revision: "disabled", values: { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false },
@@ -281,7 +316,7 @@ describe("Markdown table copy menu", () => {
     expect(add.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["添加到对话"]);
     expect(add.findAll((node) => String(node.type) === "Icon")[0]!.props.name).toBe("MessageSquarePlus");
     act(() => add.props.onPress());
-    expect(input.value).toBe("Existing draft\n\n> one\n\n");
+    expect(input.value).toBe("Existing draft\n\none\n");
     expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
     expect(input.focus).toHaveBeenCalledOnce();
     expect(appendText).not.toHaveBeenCalled();
@@ -297,7 +332,7 @@ describe("Markdown table copy menu", () => {
       && node.props.accessibilityLabel === "Add to chat");
     expect(add).toHaveLength(1);
     act(() => add[0]!.props.onPress());
-    expect(input.value).toBe("Existing draft\n\n> one\n\n");
+    expect(input.value).toBe("Existing draft\n\none\n");
     expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
     expect(selectedCells()).toHaveLength(0);
   });
@@ -324,7 +359,8 @@ describe("Markdown table copy menu", () => {
     expect(selectedCells()[0]!.props.dataSet).toEqual(index === 0 ? { tableCellRow: 0, tableCellColumn: 0 }
       : { tableCellRow: 1, tableCellColumn: 0 });
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
-    expect(runs.at(-2)).toMatchObject({ toValue: 98, duration: 180 });
+    // As wide as its row: on web the frame's edge is a ring in its shadow, no border to add.
+    expect(runs.at(-2)).toMatchObject({ toValue: 96, duration: 180 });
     expect(runs.at(-1)).toMatchObject({ toValue: 1, duration: 140 });
     await act(async () => selectedCopy().props.onPress());
     expect(copyText).toHaveBeenCalledExactlyOnceWith(index === 0 ? "Header words" : "bold and code");
@@ -333,16 +369,67 @@ describe("Markdown table copy menu", () => {
     expect(runs.at(-1)).toMatchObject({ toValue: 0, duration: 80 });
   });
 
-  it("clears the highlight when the page scrolls or the reader clicks elsewhere", () => {
+  it("keeps the highlight and its menu while anything scrolls, and clears them on a click elsewhere", () => {
     render();
     doubleClick(2);
     expect(selectedCells()).toHaveLength(1);
+    // The corner pins over the table, so the menu rides the page with its cells.
     act(() => fire("window", "scroll"));
+    expect(selectedCells()).toHaveLength(1);
+    expect(selectedCopy()).toBeDefined();
+    // A press on a scroller's scrollbar is a scroll too.
+    const scroller = { clientWidth: 400, clientHeight: 300, scrollWidth: 400, scrollHeight: 900 };
+    act(() => fire("document", "pointerdown", scroller, { pointerType: "mouse", offsetX: 404, offsetY: 20 }));
+    expect(selectedCells()).toHaveLength(1);
+    act(() => fire("document", "pointerdown", scroller, { pointerType: "mouse", offsetX: 200, offsetY: 20 }));
     expect(selectedCells()).toHaveLength(0);
     doubleClick(3);
     expect(selectedCells()).toHaveLength(1);
-    act(() => fire("document", "pointerdown"));
+    act(() => fire("document", "pointerdown", {}, { pointerType: "mouse" }));
     expect(selectedCells()).toHaveLength(0);
+  });
+
+  it("on a touch screen keeps the highlight through a swipe or a hold elsewhere and clears it on a tap", () => {
+    render();
+    doubleClick(2);
+    const touch = (type: string, x: number, y: number, timeStamp: number, pointerId = 1) =>
+      act(() => fire("document", type, {}, { pointerType: "touch", pointerId, clientX: x, clientY: y, timeStamp }));
+    touch("pointerdown", 10, 10, 0);
+    touch("pointerup", 10, 80, 120);
+    touch("pointerdown", 10, 10, 200);
+    act(() => fire("document", "pointercancel", {}));
+    touch("pointerup", 10, 10, 230);
+    touch("pointerdown", 10, 10, 300);
+    touch("pointerup", 10, 10, 700);
+    expect(selectedCells()).toHaveLength(1);
+    touch("pointerdown", 10, 10, 800);
+    touch("pointerup", 12, 11, 900);
+    expect(selectedCells()).toHaveLength(0);
+  });
+
+  it("lifts the open selection menu with the hover menu's shadow and drops it as the menu closes", () => {
+    render();
+    doubleClick(2);
+    const frame = () => StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "Animated.View"
+      && node.props.testID === "table-selection-menu-animation")[0]!.props.style);
+    const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
+    expect(frame()).toMatchObject({ ...floatEdge(edge, floatShadow(tokens), "web"), transitionProperty: "box-shadow" });
+    act(() => fire("document", "pointerdown", {}, { pointerType: "mouse" }));
+    expect(frame()).toMatchObject(floatEdge(edge, floatShadow(tokens, false), "web"));
+  });
+
+  it("fills a selection entry under the pointer, as the hover menu does", () => {
+    render();
+    doubleClick(2);
+    const fill = () => StyleSheet.flatten(selectedCopy().props.style);
+    expect(fill()).toMatchObject({ backgroundColor: "transparent", borderRadius: 9, height: 28, alignSelf: "center" });
+    act(() => selectedCopy().props.onHoverIn());
+    expect(fill().backgroundColor).toBe(floatHover(tokens));
+    act(() => selectedCopy().props.onHoverOut());
+    expect(fill().backgroundColor).toBe("transparent");
+    const row = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "table-selection-menu-row")[0]!;
+    // As tall as the frame, so the 28 fill is centred, 1 from its top and its bottom.
+    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ paddingHorizontal: 1, gap: 2, height: 30, alignItems: "center" });
   });
 
   it("keeps the selection when copying fails", async () => {
@@ -407,24 +494,40 @@ describe("Markdown table copy menu", () => {
       return [text.children.join(""), ...shown(text)];
     });
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 30, height: 30, borderRadius: 12, borderWidth: 1, borderColor: tokens.v2.border,
-      boxShadow: floatShadow(tokens, false),
+      width: 30, height: 30, borderRadius: 10,
+      // A half-point edge in the shadow on web (`ui/edge.ts`).
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens, false), "web"),
       transitionProperty: "width, box-shadow",
       transitionDuration: "160ms, 120ms",
     });
     expect(reachable()).toEqual(["Copy as Markdown"]);
     expect(names()).toEqual([["复制为 Markdown", 0, -4], ["复制为图片", 0, -4]]);
 
-    act(() => { row().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 247.4, height: 28 } } }); });
+    vi.stubGlobal("getComputedStyle", () => ({ width: "247.4px" }));
+    try {
+      act(() => { row().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 247, height: 30 } } }); });
+    } finally {
+      vi.unstubAllGlobals();
+    }
     act(() => { entry("Copy as Markdown").props.onHoverIn(); });
-    // Opening widens the frame and lifts its shadow; the edge never darkens.
+    // Keep the measured width, including its fraction, so the right inset matches the left.
     expect(StyleSheet.flatten(frame().props.style)).toMatchObject({
-      width: 250, borderRadius: 12, borderColor: tokens.v2.border,
-      boxShadow: floatShadow(tokens),
+      width: 247.4, borderRadius: 10,
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens), "web"),
       transitionDuration: "180ms, 180ms",
     });
     expect(reachable()).toEqual(["Copy as Markdown", "Copy as image"]);
     expect(names()).toEqual([["复制为 Markdown", 1, 0], ["复制为图片", 1, 0]]);
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ paddingHorizontal: 1 });
+    expect(StyleSheet.flatten(entry("Copy as Markdown").props.style)).toMatchObject({ paddingLeft: 7 });
+    for (const label of ["Copy as Markdown", "Copy as image", "Quote"]) {
+      const button = frame().findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label)[0]!;
+      act(() => { button.props.onHoverIn(); });
+      expect(StyleSheet.flatten(button.props.style)).toMatchObject({
+        height: 28, borderRadius: 9, backgroundColor: tokens.v2.surface2,
+      });
+      act(() => { button.props.onHoverOut(); });
+    }
     expect(StyleSheet.flatten(entry("Copy as image").props.style)).toMatchObject({ transitionDelay: "40ms" });
   });
 
@@ -452,6 +555,25 @@ describe("Markdown table copy menu", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("inserts the table on its own lines, or copies it when there is no message box", async () => {
+    render();
+    const quote = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Quote")[0]!;
+    // The third entry: clipped away and out of reach until the menu opens.
+    expect(quote().props["aria-hidden"]).toBe(true);
+    act(() => { entry("Copy as Markdown").props.onHoverIn(); });
+    expect(quote().props["aria-hidden"]).toBe(false);
+    expect(quote().findAll((node) => String(node.type) === "Icon")[0]!.props.name).toBe("TextQuote");
+    const { input, published } = desktopComposer();
+    await act(async () => { quote().props.onPress(); });
+    expect(input.value).toBe(`Existing draft\n${SOURCE}\n`);
+    expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
+    expect(toastShow).toHaveBeenCalledExactlyOnceWith("已引用到输入框");
+    expect(copyText).not.toHaveBeenCalled();
+    desktopComposer(false);
+    await act(async () => { quote().props.onPress(); });
+    expect(copyText).toHaveBeenCalledExactlyOnceWith(SOURCE);
   });
 
   it("copies the table's Markdown source", async () => {
