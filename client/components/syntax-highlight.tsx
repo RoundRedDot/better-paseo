@@ -57,6 +57,8 @@ interface SyntaxHighlightProps {
   bare?: boolean;
   /** Opens this Markdown code block in the preview window. */
   onOpenPreview?: () => void;
+  /** Switches this Markdown code block to its rendered form. */
+  onRender?: () => void;
 }
 
 /** A block longer than this mounts its first rows only, then appends on request. */
@@ -516,6 +518,7 @@ export function SyntaxHighlightBlock({
   initialLines,
   bare = false,
   onOpenPreview,
+  onRender,
 }: SyntaxHighlightProps) {
   const tokens = useZoomedTokens(given);
   const lines = useMemo(() => code.trimEnd().split("\n"), [code]);
@@ -567,6 +570,7 @@ export function SyntaxHighlightBlock({
   // block still offers it, pinned to the first line's end; a bare one sits in
   // a tool body whose row already copies.
   const floatingCopy = !hasHeader && !bare && highlight;
+  const extraActions = (onOpenPreview ? 1 : 0) + (onRender ? 1 : 0);
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -618,7 +622,7 @@ export function SyntaxHighlightBlock({
         // A fixed slot: Wrap and Copy fill it once the fence closes, and the
         // filename never re-truncates when they appear.
         actions: {
-          width: ACTION_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0),
+          width: ACTION_SLOT + extraActions * (COPY_BOX + space.xs),
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -638,7 +642,7 @@ export function SyntaxHighlightBlock({
           paddingHorizontal: bare ? 0 : space.md,
           // Reserved whether or not Copy is drawn yet, so the lines do not
           // reflow when the fence closes.
-          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0) : bare ? 0 : space.md,
+          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + extraActions * (COPY_BOX + space.xs) : bare ? 0 : space.md,
           paddingTop: hasHeader ? 2 : bare ? 0 : space.sm,
           paddingBottom: bare ? 0 : space.sm,
         },
@@ -674,7 +678,7 @@ export function SyntaxHighlightBlock({
           color: tokens.foreground,
         },
       }),
-    [tokens, compact, hasHeader, bare, Boolean(onOpenPreview)],
+    [tokens, compact, hasHeader, bare, extraActions],
   );
 
   const largestLineNumber = useMemo(() => {
@@ -800,6 +804,7 @@ export function SyntaxHighlightBlock({
                     tokens={tokens}
                   />
                 ) : null}
+                {onRender ? <ToolbarButton icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
                 {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
                 <CopyButton text={code} tokens={tokens} label="Copy code" />
               </>
@@ -819,7 +824,8 @@ export function SyntaxHighlightBlock({
       </View>
       {floatingCopy ? (
         <View style={styles.floatingCopy}>
-          {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
+          {onRender ? <ToolbarButton icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
+                {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
           <CopyButton text={code} tokens={tokens} label="Copy code" />
         </View>
       ) : null}
