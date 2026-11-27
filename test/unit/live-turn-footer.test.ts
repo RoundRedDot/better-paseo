@@ -7,7 +7,9 @@ import "./helpers/quiet-renderer";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
 const runtime = vi.hoisted(() => ({
-  agent: { status: "idle", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium" },
+  agent: { status: "idle", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium", workspaceId: "ws-1" },
+  /** The workspace snapshot carries Paseo 0.17.5's `parentWorkspace`. */
+  hostFooter: false,
   listeners: new Set<() => void>(),
   api: {} as unknown,
   copyText: vi.fn(async (_text: string) => {}),
@@ -24,13 +26,16 @@ vi.mock("@getpaseo/plugin/client", () => ({
   ),
   usePaseo: () => runtime.api,
   useRpc: (rpc: unknown) => rpc === translateTimelineItemRpc ? runtime.translate : rpc === providerFamilyRpc ? runtime.family : () => Promise.resolve(null),
-  useWorkspace: () => null,
+  useWorkspace: (id: string, selector: (workspace: object) => unknown) =>
+    runtime.hostFooter && id ? selector({ id, parentWorkspace: null }) : null,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
-    TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView, Modal: rn.View,
+    TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView,
+    Modal: Object.assign((props: Record<string, unknown>) => React.createElement("HostSheet", props),
+      { Content: (props: Record<string, unknown>) => React.createElement("HostSheetContent", props) }),
     copyText: runtime.copyText,
     useToast: () => ({ show() {}, error() {} }) };
 });
@@ -51,6 +56,9 @@ import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
+import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
+import { StyleSheet } from "./helpers/rn-mock";
+import { registerTimelineEntry } from "../../client/timeline-order";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -59,7 +67,10 @@ const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", 
 const catalog: PaseoProviderModelsResult = { provider: "codex", fetchedAt: "now", requestId: "r",
   models: [{ provider: "codex", id: "sol", label: "GPT-6.1-Sol", thinkingOptions: [{ id: "medium", label: "Medium" }] }] };
 
-beforeEach(() => { vi.clearAllMocks(); runtime.agent.status = "idle"; runtime.agent.provider = "codex"; resetTimelineTailsForTests(); });
+beforeEach(() => {
+  vi.clearAllMocks(); runtime.agent.status = "idle"; runtime.agent.provider = "codex"; resetTimelineTailsForTests();
+  runtime.hostFooter = false; resetHostTurnFooterForTests();
+});
 afterEach(() => {
   resetTranslationSettingsStoreForTests();
   expect(runtime.listeners.size).toBe(0);
@@ -110,11 +121,105 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(clock.findAllByType("Text" as never).map((node) => node.props.children))
         .toEqual([formatFooterStamp(new Date(endedAt))]);
       expect(footer.props.modelName).toBe("GPT-6.1-Sol");
-      await act(async () => footer.findByProps({ accessibilityLabel: "Copy model name" }).props.onPress());
+      // A tap on the model opens the turn's details; their model row copies the configured name.
+      act(() => { footer.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Turn details")[0]!.props.onPress({}); });
+      await act(async () => footer.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Copy model name")[0]!.props.onPress());
       expect(runtime.copyText).toHaveBeenCalledExactlyOnceWith("sol");
       expect(refetch).toHaveBeenCalledTimes(1);
       expect(refetch).toHaveBeenCalledWith({ direction: "tail", projection: "projected", limit: 50 });
     } finally { act(() => renderer.unmount()); }
+  });
+
+  it.each([false, true])("hands Copy and the time to a 0.17.5 host footer and sits last above it (host footer=%s)", async (hostFooter) => {
+    runtime.hostFooter = hostFooter;
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: `host-footer-${hostFooter}`, theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      // The newest reply: the host's footer hangs under the list, 20pt below.
+      expect(footer.props.hostFooter).toEqual(hostFooter ? { spaceAbove: 20 } : null);
+      expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" }).length > 0).toBe(!hostFooter);
+      // Leading the row, Translate's glyph moves 5pt left to sit over the host's Copy glyph.
+      const translate = footer.findAll((node) => node.props.testID === "footer-translate")[0]!;
+      let offset = 0;
+      for (let node: TestRenderer.ReactTestInstance | null = translate; node && node !== footer; node = node.parent) {
+        if (node.type === ("View" as never)) offset += Number(StyleSheet.flatten(node.props.style)?.marginLeft ?? 0);
+      }
+      expect(offset).toBe(hostFooter ? -5 : 0);
+      // Drawn last in the item, so taking back the host's room pulls up only the host row.
+      const root = renderer.root.findAll((node) => node.type === ("View" as never) && node.findAllByType(AssistantFooter).length > 0)[0]!;
+      const last = root.children.filter((child) => typeof child !== "string").at(-1) as TestRenderer.ReactTestInstance;
+      expect(last.findAllByType(AssistantFooter).length > 0 || last.type === AssistantFooter).toBe(hostFooter);
+    } finally { act(() => renderer.unmount()); }
+  });
+
+  it.each([
+    { case: "a later prompt drawn by anyone", after: [entry({ type: "user_message", text: "next" }, 3, 90000, "two")], below: true },
+    { case: "a failed call of its turn, which keeps its row", after: [entry({ type: "tool_call", callId: "c-failed", name: "shell", status: "failed",
+      error: "boom", detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 62000, "one")], below: false },
+    { case: "a call the work card folds, which the host never lays out", after: [entry({ type: "tool_call", callId: "c-folded", name: "shell", status: "completed",
+      error: null, detail: { type: "shell", command: "true", exitCode: 0 } } as TimelineEntry["item"], 3, 62000, "one")], below: true },
+    { case: "reasoning the standard level hides", after: [entry({ type: "reasoning", text: "after the reply" }, 3, 62000, "one")], below: true },
+  ])("pulls the host footer up only when the reply ends its turn: $case", async ({ after, below }) => {
+    runtime.hostFooter = true;
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+      ...after,
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: `turn-end-${below}`, theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      expect(footer.props.hostFooter).toEqual({ spaceAbove: below ? 20 : 0 });
+      // Either way the host row carries Copy.
+      expect(footer.findAllByProps({ accessibilityLabel: "Copy reply" })).toHaveLength(0);
+      const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
+      expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(below ? -16 : 16);
+    } finally { act(() => renderer.unmount()); }
+  });
+
+  it("pulls the host footer up only by what the reply has not taken back for a row below", async () => {
+    runtime.hostFooter = true;
+    // The next turn opens with a call (a background job's run): the host's footer sits between it and the reply.
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 61000, "one"),
+      entry({ type: "tool_call", callId: "c-next", name: "shell", status: "failed", error: "boom",
+        detail: { type: "shell", command: "false", exitCode: 1 } } as TimelineEntry["item"], 3, 90000, "two"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: async () => catalog } };
+    const forget = registerTimelineEntry("taken-back", 90000, "tool");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "taken-back", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(61000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      const footer = renderer.root.findByType(AssistantFooter);
+      // The reply takes 12 back for the row next; the footer takes the other 8, less the 4 between the rows.
+      expect(footer.props.hostFooter).toEqual({ spaceAbove: 8 });
+      const toolbar = footer.findAll((node) => node.props.testID === "footer-toolbar")[0]!;
+      expect(StyleSheet.flatten(toolbar.props.style).marginBottom).toBe(-4);
+    } finally { act(() => renderer.unmount()); forget(); }
   });
 
   it("shows the footer and senderless agent_message stores reading sequential tails", async () => {

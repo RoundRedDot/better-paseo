@@ -8,6 +8,8 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show: vi.fn(), error: vi.fn() }),
+  Modal: Object.assign((props: Record<string, unknown>) => React.createElement("HostSheet", props),
+    { Content: (props: Record<string, unknown>) => React.createElement("HostSheetContent", props) }),
 }));
 
 import { normalizeProvider } from "../../client/components/provider-logo";

@@ -4,7 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { usePaseo } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { radiusV2, useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
-import { ToolbarItem, ToolbarMetricsContext, TOOLBAR_METRICS, TooltipSideContext } from "../ui/toolbar-button";
+import { ToolbarHoverTintContext, ToolbarItem, ToolbarMetricsContext, TOOLBAR_METRICS, TooltipSideContext } from "../ui/toolbar-button";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
@@ -64,21 +64,23 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   const { hovered, hoverProps } = useHover();
   const toolbar = useContext(ToolbarMetricsContext);
   const iconSize = timeline ? toolbar.icon : TOOLBAR_METRICS.icon;
+  const tint = useContext(ToolbarHoverTintContext);
   if (settings.status === "ready" && !settings.values.enabled) return null;
   // While the translation is shown, the button restores the original, and its
   // glyph says so; otherwise it translates (or retries) with the translate mark.
   const showingTranslation = state.active && state.view?.status === "done";
   const loading = state.active && selectionViewLoading(state.view);
-  const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel("Translate", preferences.language);
-  const icon = loading
-    ? <SpinnerRing size={iconSize} markSize={iconSize} color={tokens.foregroundMuted} testID={`${testID}-spinner`} />
+  const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
+  const glyph = (color: string) => loading
+    ? <SpinnerRing size={iconSize} color={color} testID={`${testID}-spinner`} />
     : showingTranslation
-      ? <Icon icon={SHOW_ORIGINAL_ICON} size={iconSize} color={tokens.foregroundMuted} />
-      : <Icon icon={TRANSLATE_ICON} size={iconSize} color={tokens.foregroundMuted} />;
+      ? <Icon icon={SHOW_ORIGINAL_ICON} size={iconSize} color={color} />
+      : <Icon icon={TRANSLATE_ICON} size={iconSize} color={color} />;
+  const icon = glyph(tokens.foregroundMuted);
   if (timeline) return <View style={{ width: size, height: size, alignItems: alignRight ? "flex-end" : "center", justifyContent: "center" }}><TooltipSideContext.Provider value="auto"><ToolbarItem testID={testID} label={label} tokens={tokens} align="end"
     buttonStyle={{ width: 24, height: 24, borderRadius: radiusV2.block }}
     onPress={(event) => { event.stopPropagation(); state.toggle(); }}>
-    <View pointerEvents="none" testID={`${testID}-fill`}>{icon}</View>
+    {({ hovered: over }) => <View pointerEvents="none" testID={`${testID}-fill`}>{tint && over ? glyph(tokens.foreground) : icon}</View>}
   </ToolbarItem></TooltipSideContext.Provider></View>;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} hitSlop={6} {...tipProps(label)} {...hoverProps}
     onPress={(event) => { event.stopPropagation(); state.toggle(); }}
