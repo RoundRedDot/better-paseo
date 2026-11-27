@@ -209,18 +209,56 @@ function siteState(site: string): string {
 const NONE: readonly string[] = [];
 const subscribeNothing = () => () => {};
 
+/** How often a block of many sites is told about them at most: their answers arrive one by one. */
+const SITES_NOTIFY_MS = 50;
+
 /**
  * Re-renders the caller when one of these sites' favicon state changes, and
- * only then; an empty list subscribes to nothing.
+ * only then; an empty list subscribes to nothing. The state is read again only
+ * after a change (or a second on, for what ends with time), and changes coming close together are told once (the first
+ * straight away, the rest together at most every SITES_NOTIFY_MS), so a block
+ * linking N sites whose favicons arrive one by one is not re-read N² times.
  */
 export function useFaviconSites(sites: readonly string[] = NONE): string {
   const key = sites.join("\n");
-  const subscribe = useMemo(
-    () => key ? (listener: () => void) => subscribeSites(key.split("\n"), listener) : subscribeNothing,
-    [key],
-  );
-  const read = () => (key ? key.split("\n").map(siteState).join("|") : "");
-  return useSyncExternalStore(subscribe, read, read);
+  const store = useMemo(() => {
+    if (!key) return { subscribe: subscribeNothing, read: () => "" };
+    const list = key.split("\n");
+    let snapshot: string | null = null;
+    let readAt = 0;
+    return {
+      subscribe(listener: () => void) {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let last = -Infinity;
+        const tell = () => {
+          timer = null;
+          last = performance.now();
+          listener();
+        };
+        const off = subscribeSites(list, () => {
+          snapshot = null;
+          if (timer !== null) return;
+          const wait = last + SITES_NOTIFY_MS - performance.now();
+          if (wait <= 0) tell();
+          else timer = setTimeout(tell, wait);
+        });
+        return () => {
+          off();
+          if (timer !== null) clearTimeout(timer);
+        };
+      },
+      // Kept a second at most besides: a failure or a miss also ends with time.
+      read: () => {
+        const now = Date.now();
+        if (snapshot === null || now - readAt > 1000) {
+          snapshot = list.map(siteState).join("|");
+          readAt = now;
+        }
+        return snapshot;
+      },
+    };
+  }, [key]);
+  return useSyncExternalStore(store.subscribe, store.read, store.read);
 }
 
 /**

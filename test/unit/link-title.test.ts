@@ -304,3 +304,25 @@ describe("the charset a page declares", () => {
     expect(growth((n) => `<meta ${"a=b ".repeat(n)}>`, 7_000)).toBeLessThan(8);
   });
 });
+
+describe("markup that is only text", () => {
+  it("takes no charset from a <meta> written inside a script", () => {
+    const page = new TextEncoder().encode(`<script type="text/html"><meta charset="windows-1252"></script><meta charset="utf-8"><title>中文标题</title>`);
+    expect(pageCharset(null, page)).toBe("utf-8");
+  });
+
+  it("reads no <meta> shown inside a textarea", () => {
+    expect(extractTitle(`<title>Open Graph 指南</title><textarea><meta property="og:title" content="示例商品"></textarea>`)).toBe("Open Graph 指南");
+  });
+
+  it("copies no attribute that runs past the cap", () => {
+    const slice = vi.spyOn(String.prototype, "slice");
+    try {
+      extractTitle(`<meta data-config="${"x".repeat(200_000)}" property="og:title" content="Big">`);
+      // The value alone is exactly 200 000 characters; the page itself is longer.
+      expect(slice.mock.results.some((result) => (result.value as string).length === 200_000)).toBe(false);
+    } finally {
+      slice.mockRestore();
+    }
+  });
+});

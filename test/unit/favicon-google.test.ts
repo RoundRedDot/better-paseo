@@ -217,3 +217,29 @@ describe("the name Google is asked", () => {
     expect(lookup).toHaveBeenCalledWith("www.company-example.com");
   });
 });
+
+describe("a block that links many sites", () => {
+  it("is told once for answers arriving one by one close together, and reads them all", async () => {
+    vi.useFakeTimers();
+    try {
+      const { act, create } = await import("react-test-renderer");
+      const React = await import("react");
+      const sites = Array.from({ length: 200 }, (_, i) => `https://m${i}.example.org`);
+      const seen: string[] = [];
+      function Probe() { seen.push(cache.useFaviconSites(sites)); return null; }
+      let tree!: ReturnType<typeof create>;
+      await act(async () => { tree = create(React.createElement(Probe)); });
+      const before = seen.length;
+      // Each answer in a task of its own, as image loads finish.
+      for (const site of sites) await act(async () => { cache.settleFavicon(site, true); });
+      // The first answer straight away, the other 199 together once the wait is over.
+      expect(seen.length - before).toBe(1);
+      await act(async () => { vi.advanceTimersByTime(60); });
+      expect(seen.length - before).toBe(2);
+      expect(seen.at(-1)!.split("|").every((state) => state === "l")).toBe(true);
+      await act(async () => { tree.unmount(); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

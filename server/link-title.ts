@@ -80,9 +80,10 @@ function readTag(head: string, lower: string, at: number, collect: boolean): Tag
       if (space(n) || n === 47 || n === 62 || n === 61) break;
       i += 1;
     }
-    const name = attributes ? lower.slice(start, i) : "";
+    const nameEnd = i;
     while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
-    let value = "";
+    let from = -1;
+    let to = -1;
     if (lower[i] === "=") {
       i += 1;
       while (i < lower.length && space(lower.charCodeAt(i))) i += 1;
@@ -90,16 +91,21 @@ function readTag(head: string, lower: string, at: number, collect: boolean): Tag
       if (q === "\"" || q === "'") {
         const close = lower.indexOf(q, i + 1);
         if (close === -1) return done(-1, false);
-        if (attributes) value = head.slice(i + 1, close);
+        from = i + 1;
+        to = close;
         i = close + 1;
       } else {
-        const from = i;
+        from = i;
         while (i < lower.length && !space(lower.charCodeAt(i)) && lower[i] !== ">") i += 1;
-        if (attributes) value = head.slice(from, i);
+        to = i;
       }
     }
+    // Offsets first, text only for an attribute inside the cap: a long one is never copied.
     if (attributes && i > collectUntil) attributes = null;
-    if (attributes && !attributes.has(name)) attributes.set(name, value);
+    if (attributes) {
+      const name = lower.slice(start, nameEnd);
+      if (!attributes.has(name)) attributes.set(name, from === -1 ? "" : head.slice(from, to));
+    }
   }
 }
 
@@ -130,27 +136,31 @@ function closingTag(lower: string, name: string, from: number): number {
   return -1;
 }
 
+/** Elements whose contents are text, not markup. */
+const RAW_TEXT = new Set(["title", "script", "style", "textarea"]);
+
 /**
- * The page's own title: `og:title`, then `twitter:title`, then `<title>`; null
- * when blank. One forward pass, as a browser reads the markup: a comment is
- * recognised only between tags, a tag is read attribute by attribute to its
- * ">" (a <meta> longer than MAX_TAG is not read), a tag is known by its whole
- * name, and the contents of <script>, <style> and <title> are not markup unless
- * the tag closes itself ("/>"). Every character is looked at about once, so a page of unclosed tags, quotes or comments costs the same as
- * an ordinary one.
+ * Walks a page's markup in one forward pass, as a browser reads it: a comment
+ * is recognised only between tags, a tag is read attribute by attribute to its
+ * ">", a tag is known by its whole name, and the contents of <title>, <script>,
+ * <style> and <textarea> are text, not markup, unless the tag closes itself
+ * ("/>"). `meta` gets each <meta> within MAX_TAG with its attributes; `title`
+ * gets the text of each <title>. Either returns true to stop. Every character
+ * is looked at about once, so a page of unclosed tags, quotes or comments costs
+ * the same as an ordinary one.
  */
-export function extractTitle(html: string): string | null {
-  const head = html.slice(0, MAX_BYTES);
+function scanMarkup(
+  head: string,
+  visit: { meta(attributes: Map<string, string>): boolean; title?(text: string): boolean },
+): void {
   // ASCII letters only: a full toLowerCase can change the length (Turkish
   // dotted I), and offsets found here cut the original.
   const lower = head.replace(/[A-Z]+/g, (run) => run.toLowerCase());
-  const found: Record<string, string> = {};
-  let titleText: string | null = null;
   let at = lower.indexOf("<");
-  while (at !== -1 && !("og:title" in found)) {
+  while (at !== -1) {
     if (lower.startsWith("<!--", at)) {
       const close = lower.indexOf("-->", at + 4);
-      if (close === -1) break;
+      if (close === -1) return;
       at = lower.indexOf("<", close + 3);
       continue;
     }
@@ -161,24 +171,38 @@ export function extractTitle(html: string): string | null {
     }
     const tag = readTag(head, lower, at + 1 + name.length, name === "meta");
     const end = tag.end;
-    if (end === -1) break;
+    if (end === -1) return;
     let next = end + 1;
-    if (name === "meta" && tag.attributes && end - at <= MAX_TAG) {
-      const attributes = tag.attributes;
+    if (name === "meta") {
+      if (tag.attributes && end - at <= MAX_TAG && visit.meta(tag.attributes)) return;
+    } else if (RAW_TEXT.has(name) && !tag.selfClosing) {
+      const close = closingTag(lower, name, next);
+      if (close === -1) return;
+      if (name === "title" && visit.title?.(head.slice(next, close))) return;
+      next = close + name.length + 2;
+    }
+    at = lower.indexOf("<", next);
+  }
+}
+
+/** The page's own title: `og:title`, then `twitter:title`, then the first `<title>`; null when blank. */
+export function extractTitle(html: string): string | null {
+  const found: Record<string, string> = {};
+  let titleText: string | null = null;
+  scanMarkup(html.slice(0, MAX_BYTES), {
+    meta(attributes) {
       const key = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
       if ((key === "og:title" || key === "twitter:title") && !(key in found)) {
         const content = attributes.get("content");
         if (content) found[key] = content;
       }
-    } else if ((name === "title" || name === "script" || name === "style") && !tag.selfClosing) {
-      // Text, not markup, up to the closing tag, however long the opening tag.
-      const close = closingTag(lower, name, end + 1);
-      if (close === -1) break;
-      if (name === "title" && titleText === null) titleText = head.slice(end + 1, close);
-      next = close + name.length + 2;
-    }
-    at = lower.indexOf("<", next);
-  }
+      return "og:title" in found;
+    },
+    title(text) {
+      titleText ??= text;
+      return false;
+    },
+  });
   const raw = found["og:title"] ?? found["twitter:title"] ?? titleText;
   if (raw === null) return null;
   const title = decodeEntities(raw).replace(/\s+/g, " ").trim();
@@ -195,37 +219,22 @@ export function pageCharset(contentType: string | null, head: Uint8Array): strin
 
 /**
  * The charset a page's own <meta> declares: its `charset` attribute, or the
- * `content` of `http-equiv="content-type"`. Tags are read as the title is, so
- * "charset=" inside some other attribute's text is not a declaration.
+ * `content` of `http-equiv="content-type"`. Read as the title is, so neither
+ * "charset=" in another attribute's text nor a <meta> inside a script counts.
  */
 function metaCharset(text: string): string | null {
-  const lower = text.replace(/[A-Z]+/g, (run) => run.toLowerCase());
-  let at = lower.indexOf("<");
-  while (at !== -1) {
-    if (lower.startsWith("<!--", at)) {
-      const close = lower.indexOf("-->", at + 4);
-      if (close === -1) return null;
-      at = lower.indexOf("<", close + 3);
-      continue;
-    }
-    const name = tagName(lower, at);
-    if (!name) {
-      at = lower.indexOf("<", at + 1);
-      continue;
-    }
-    const tag = readTag(text, lower, at + 1 + name.length, name === "meta");
-    if (tag.end === -1) return null;
-    const attributes = name === "meta" ? tag.attributes : null;
-    if (attributes) {
+  let charset: string | null = null;
+  scanMarkup(text, {
+    meta(attributes) {
       const declared = attributes.get("charset")
         ?? (attributes.get("http-equiv")?.toLowerCase() === "content-type"
           ? /charset=["']?([\w-]+)/i.exec(attributes.get("content") ?? "")?.[1] : undefined);
-      const charset = declared?.trim().toLowerCase();
-      if (charset && /^[\w-]+$/.test(charset)) return charset;
-    }
-    at = lower.indexOf("<", tag.end + 1);
-  }
-  return null;
+      const value = declared?.trim().toLowerCase();
+      if (value && /^[\w-]+$/.test(value)) charset = value;
+      return charset !== null;
+    },
+  });
+  return charset;
 }
 
 /**
