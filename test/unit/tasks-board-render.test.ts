@@ -1695,9 +1695,10 @@ describe("Tasks board, desktop", () => {
       expect(font(pillText)).toBeLessThan(font(meta));
       const sort = text("Sort").parent!;
       act(() => hostParentOf(sort)!.props.onPress());
-      expect(font(text("Default order"))).toBe(base);
+      // Menu rows are the shared menu's 13 on 30, grown with the host's UI size.
+      expect(font(text("Default order"))).toBe(Math.round(13 * base / 14));
       const row = hostParentOf(text("Default order"))!;
-      expect(StyleSheet.flatten(row.props.style).height).toBe(Math.round(32 * Math.max(1, base / 14)));
+      expect(StyleSheet.flatten(row.props.style).height).toBe(Math.round(30 * Math.max(1, base / 14)));
     } finally {
       act(() => renderer?.unmount());
       renderer = undefined;
@@ -4731,7 +4732,7 @@ describe("Tasks board, sorting", () => {
     expect(menuOption(strings.emptyGroups.row)).toBeDefined();
     expect(menuOption("Claude")).toBeDefined();
     const rowStyle = StyleSheet.flatten(menuOption("Claude").props.style);
-    expect(rowStyle).toMatchObject({ paddingHorizontal: 8, marginHorizontal: 10, gap: 8 });
+    expect(rowStyle).toMatchObject({ paddingHorizontal: 8, marginHorizontal: 4, gap: 10 });
     for (const [tip, width] of [[strings.tips.project, 280], [strings.tips.workspace, 260], [strings.tips.labels, 200]] as const) {
       toggle(tip);
       expect(StyleSheet.flatten(hostsById("menu-panel")[0]!.props.style).width).toBe(Math.min(Math.round(width * base / 14), 390 - 16));

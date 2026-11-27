@@ -1,6 +1,7 @@
 import { StyleSheet, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { MENU, menuChrome } from "../board/menu";
+import { MENU, menuChrome } from "../../ui/menu/cascade-menu";
+import { floatEdge } from "../../ui/edge";
 
 /**
  * A floating panel in the board's Linear menu chrome (`board/menu-model.ts`):
@@ -12,10 +13,9 @@ export function panelChrome(theme: PluginTheme): ViewStyle {
   const chrome = menuChrome(theme);
   return {
     backgroundColor: chrome.background,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: chrome.border,
+    // Half a point all round, as the menus' edge (`ui/edge.ts`).
+    ...floatEdge(chrome.edge, chrome.shadow),
     borderRadius: MENU.radius,
-    boxShadow: chrome.shadow,
   } as ViewStyle;
 }
 

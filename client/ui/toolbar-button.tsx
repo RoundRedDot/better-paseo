@@ -10,6 +10,7 @@ import { iconHoverSize } from "./icon-hover-size";
 import { UI_SCALE } from "./tokens/typography";
 import { cssShadow } from "./tokens/css-shadow";
 import { FLOAT, floatShadow } from "./tokens/float";
+import { edgeTone, floatEdge } from "./edge";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { anchoredTooltipOrigin, liftStackingRow, placeTooltipNear, type DomBox, type TooltipPlacement, type WindowBox } from "./tooltip-placement";
@@ -399,8 +400,9 @@ export function ToolbarDetailsFrame({ tokens, children, side = "above", ready = 
   const shift = Platform.OS === "web" ? DROPDOWN_REVEAL.shift : PREVIEW_REVEAL.shift;
   const entrance = usePreviewEntrance({ ready, from: side === "below" ? -shift : shift, dropdown: true });
   return <Animated.View style={[entrance, stretch && { flex: 1 }, Platform.OS === "web" && { transformOrigin: side === "below" ? "center top" : "center bottom" }]}>
-    <View testID="toolbar-details-frame" style={{ backgroundColor: tokens.surface0, borderColor: tokens.v2.border,
-      borderWidth: 1, borderRadius: FLOAT.radius, boxShadow: floatShadow(tokens), flex: stretch ? 1 : undefined }}>
+    <View testID="toolbar-details-frame" style={{ backgroundColor: tokens.surface0,
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)),
+      borderRadius: FLOAT.radius, flex: stretch ? 1 : undefined }}>
       <View style={{ borderRadius: FLOAT.radius - 1, overflow: "hidden", flex: stretch ? 1 : undefined }}>{children}</View>
     </View>
   </Animated.View>;
@@ -457,13 +459,12 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
 function tooltipLook(tokens: ExtendedThemeTokens) {
   return {
     backgroundColor: tokens.surface0,
-    borderColor: tokens.v2.border,
-    boxShadow: cssShadow({
+    ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), cssShadow({
       ...tokens.v2.elevation.overlay,
       shadowOffset: { width: 0, height: 2 },
       shadowRadius: 8,
       shadowOpacity: tokens.isDark ? 0.36 : 0.12,
-    }),
+    })),
   };
 }
 

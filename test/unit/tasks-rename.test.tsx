@@ -30,7 +30,7 @@ import { CardContextMenu } from "../../client/tasks/cards/card-menu";
 import { TasksTypography } from "../../client/tasks/typography";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { CascadeMenu, MenuBoundsContext } from "../../client/tasks/board/menu";
+import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
 import { REVEAL_TICK_MS } from "../../client/tasks/cards/title-reveal";
 import { unavailableTask } from "../../shared/task-availability";
 

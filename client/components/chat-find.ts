@@ -26,8 +26,9 @@ const FIND_RULES = `::highlight(${MATCHES}) {
   gap: 4px;
   padding: 4px 6px;
   border-radius: ${radiusV2.card}px;
-  border: 1px solid rgb(127 127 127 / 0.35);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  /* A half-point edge as the first ring of the shadow (ui/edge.ts), a little stronger than the 1 px line it replaces. */
+  border: 0;
+  box-shadow: 0 0 0 0.5px rgb(127 127 127 / 0.5), 0 6px 20px rgb(0 0 0 / 0.25);
   font: 13px var(--paseo-ui-font, system-ui, sans-serif);
 }
 #${BAR_ID}[hidden] {

@@ -1,12 +1,10 @@
 import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
-import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import React, { useRef, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Modal, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { CascadeMenu, MENU, type MenuSection } from "../board/menu";
-import { layoutMenu, MENU_EDGE } from "../board/menu-model";
+import { MENU, type MenuSection } from "../../ui/menu/cascade-menu";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
-import { openPointLayer } from "../../web";
 import { getEnhancerPreferences } from "../../preferences";
 import { copiedToast, toolbarLabel } from "../../i18n/toolbar-strings";
 import { COPY_FAILED_MESSAGE } from "../../ui/copy-controller";
@@ -17,7 +15,7 @@ import { TaskRenameDialog } from "./rename-dialog";
 import { taskOperationIssue } from "../availability";
 import { taskIssueText } from "./availability-tag";
 import type { TaskOperation } from "../../../shared/task-availability";
-import { CardMenuPopover } from "./card-menu-popover";
+import { PointMenu } from "../../ui/menu/point-menu";
 import { UnreadIcon } from "./unread-icon";
 
 export const CARD_MENU_WIDTH = 280;
@@ -188,16 +186,16 @@ export function CardContextMenu(props: {
   const [editing, setEditing] = useState(false);
   const sections = cardMenuSections(props.card, props.strings, { ...props.actions, copy, rename: () => setEditing(true), iconColor: props.actions.iconColor ?? props.theme.colors.foregroundMuted });
   const scale = useTasksFontScale();
-  const window = useWindowDimensions();
-  const anchorRef = useRef<View>(null);
-  useLayoutEffect(() => Platform.OS === "web" && point && !editing ? openPointLayer(anchorRef.current, point, props.onClose) : undefined, [point?.x, point?.y, editing, props.onClose]);
   if (editing) {
     return <TaskRenameDialog agentId={props.card.id} title={props.card.title} strings={props.strings} theme={props.theme} onClose={props.onClose}
       blockedReason={taskOperationIssue(props.card, "rename") ? taskIssueText(taskOperationIssue(props.card, "rename")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
       autoTitleBlockedReason={taskOperationIssue(props.card, "autoTitle") ? taskIssueText(taskOperationIssue(props.card, "autoTitle")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
       canAutoTitle={Boolean(props.actions.autoTitle)} autoTitlePending={props.actions.autoTitlePending} />;
   }
-  if (point && Platform.OS !== "web") return <CardMenuPopover point={point} sections={sections} theme={props.theme} closeLabel={toolbarLabel("Close menu", props.strings === cardStrings("en") ? "en" : "zh")} onClose={props.onClose} />;
+  if (point) {
+    return <PointMenu point={point} sections={sections} theme={props.theme} width={CARD_MENU_WIDTH} submenuWidth={SUBMENU_WIDTH}
+      closeLabel={toolbarLabel("Close menu", props.strings === cardStrings("en") ? "en" : "zh")} testID="task-card-menu" onClose={props.onClose} />;
+  }
   if (!point) {
     const colors = props.theme.colors;
     return (
@@ -240,25 +238,6 @@ export function CardContextMenu(props: {
       </Modal>
     );
   }
-  const height = layoutMenu(sections, scale).height + 2 * StyleSheet.hairlineWidth;
-  const width = Math.min(CARD_MENU_WIDTH * Math.max(1, scale), window.width - MENU_EDGE * 2);
-  const right = point.x + width + MENU_EDGE > window.width && point.x - width >= MENU_EDGE;
-  const up = point.y + height + MENU_EDGE > window.height && point.y - height >= MENU_EDGE;
-  return (
-    <View ref={anchorRef} collapsable={false} testID="task-card-menu-anchor">
-      <CascadeMenu
-        sections={sections}
-        theme={props.theme}
-        width={width}
-        fitContent
-        submenuWidth={SUBMENU_WIDTH}
-        top={up ? -height : 0}
-        align={right ? "right" : "left"}
-        onClose={props.onClose}
-        testID="task-card-menu"
-      />
-    </View>
-  );
 }
 
 /** Stop's and Filter's submenus. */

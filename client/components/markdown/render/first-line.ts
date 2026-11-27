@@ -50,8 +50,20 @@ export function firstLineSource(text: string, codexDirectives = true): string {
  * else (a rendered Mermaid diagram) falls back to a body line at the top.
  */
 export function firstLineCenter(text: string, layout: FirstLineLayout): number {
+  return firstLinePosition(text, layout).center;
+}
+
+/** The first line's center and the top of the content after any opening rules. */
+export function firstLinePosition(text: string, layout: FirstLineLayout): { center: number; leadingRuleOffset: number } {
   const tokens = lexBlockTokens(firstLineSource(text, layout.codexDirectives ?? true), layout.codexDirectives ?? true);
-  return centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  let leadingRuleOffset = 0;
+  for (const token of tokens) {
+    if (token.type === "space" || token.type === "def") continue;
+    if (token.type !== "hr") break;
+    leadingRuleOffset += layout.ruleHeight + layout.metrics.blockGap;
+  }
+  const center = centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  return { center, leadingRuleOffset };
 }
 
 function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number, first: boolean, inQuote = false): number | null {

@@ -99,7 +99,7 @@ import { TasksTypographyScale } from "../../client/tasks/typography";
 import { OVERLAY_ROW_Z } from "../../client/tasks/cards/task-card";
 import { cardMenuSections, type CardMenuActions } from "../../client/tasks/cards/card-menu";
 import { cardStrings } from "../../client/tasks/cards/strings";
-import { MENU_FOCUS, menuKeyReducer, selectableItems, type MenuSection } from "../../client/tasks/board/menu-model";
+import { MENU_FOCUS, menuKeyReducer, selectableItems, type MenuSection } from "../../client/ui/menu/menu-model";
 
 afterAll(() => {
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;

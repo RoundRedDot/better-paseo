@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { radiusV2, space } from "./components/theme-tokens";
 import { settingsTextStyle, type PageLook } from "./settings-controls";
+import { edgeTone, floatEdge } from "./ui/edge";
 
 /**
  * The pieces every settings dropdown shares: the bordered trigger, the
@@ -85,9 +86,8 @@ export function selectMenuSurface(tokens: PageLook["tokens"]): ViewStyle {
   return {
     borderRadius: radiusV2.overlay,
     backgroundColor: tokens.v2.surface0,
-    borderColor: tokens.v2.border,
-    borderWidth: StyleSheet.hairlineWidth,
-    boxShadow: tokens.isDark ? "0px 8px 32px rgba(0,0,0,0.5)" : "0px 8px 32px rgba(0,0,0,0.12)",
+    // Half a point all round (`ui/edge.ts`).
+    ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), tokens.isDark ? "0px 8px 32px rgba(0,0,0,0.5)" : "0px 8px 32px rgba(0,0,0,0.12)"),
   } as ViewStyle;
 }
 
