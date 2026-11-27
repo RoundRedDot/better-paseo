@@ -42,14 +42,35 @@ let requests = 0;
 const RETRY_SOON_MS = 30 * 1000;
 const listeners = new Map<string, Set<() => void>>();
 
-function capped<K>(store: Set<K> | Map<K, unknown>): void {
-  if (store.size <= MAX_SITES) return;
-  const oldest = store.keys().next().value as K;
-  if (store === google) setGoogle(oldest as string, undefined);
-  else store.delete(oldest);
-  // Forgetting a site changes what is known about it: a block still showing
-  // it rebuilds without its icon, and must hear when it loads again.
-  notify(oldest as string);
+/**
+ * Keeps a store to MAX_SITES by forgetting its oldest site that nothing on
+ * screen watches. A watched site is moved to the back instead: what a mounted
+ * link shows stays known (forgetting it would redraw the link without its
+ * icon, ask again, and push out the next one), so a store holds at most
+ * MAX_SITES plus the sites on screen.
+ */
+function capped(store: Set<string> | Map<string, unknown>): void {
+  // A few watched sites skipped per call, never the whole store: while more
+  // than MAX_SITES are on screen the store runs over a little, and every
+  // addition still costs the same.
+  let tries = 8;
+  while (store.size > MAX_SITES && tries > 0) {
+    tries -= 1;
+    const oldest = store.keys().next().value as string;
+    if (listeners.has(oldest)) {
+      if (store instanceof Set) {
+        store.delete(oldest);
+        store.add(oldest);
+      } else {
+        const value = store.get(oldest);
+        store.delete(oldest);
+        store.set(oldest, value);
+      }
+      continue;
+    }
+    if (store === google) setGoogle(oldest, undefined);
+    else store.delete(oldest);
+  }
 }
 
 /** Replaces (or, with undefined, drops) a site's Google record, cancelling the retry timer the old one held. */

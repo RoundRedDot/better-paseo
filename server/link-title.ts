@@ -169,6 +169,13 @@ function scanMarkup(
       at = lower.indexOf("<", close + 3);
       continue;
     }
+    if (svgDepth > 0 && lower.startsWith("<![cdata[", at)) {
+      // Text inside SVG: a "</svg>" written there closes nothing.
+      const close = lower.indexOf("]]>", at + 9);
+      if (close === -1) return;
+      at = lower.indexOf("<", close + 3);
+      continue;
+    }
     if (svgDepth > 0 && lower.startsWith("</svg", at) && (at + 5 === lower.length || endsName(lower.charCodeAt(at + 5)))) {
       svgDepth -= 1;
       at = lower.indexOf("<", at + 5);

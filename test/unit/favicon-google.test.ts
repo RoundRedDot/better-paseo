@@ -283,24 +283,29 @@ describe("a block's favicon state between render and subscription", () => {
   });
 });
 
-describe("a site forgotten to make room", () => {
-  it("is told, so its block hears when it loads again", async () => {
+describe("sites on screen and the cache limit", () => {
+  it("keeps what a mounted block shows, however many sites it links, and forgets the rest", async () => {
     const { act, create } = await import("react-test-renderer");
     const React = await import("react");
-    const sites = ["https://a.example.org", "https://b.example.org"];
-    const seen: string[] = [];
-    function Probe() { seen.push(cache.useFaviconSites(sites)); return null; }
-    cache.settleFavicon(sites[0]!, true);
+    const sites = Array.from({ length: 600 }, (_, i) => `https://w${i}.example.org`);
+    let renders = 0;
+    function Probe() { renders += 1; cache.useFaviconSites(sites); return null; }
     let tree!: ReturnType<typeof create>;
     await act(async () => { tree = create(React.createElement(Probe)); });
-    // 512 other sites load: the first one (a) is forgotten.
-    await act(async () => { for (let i = 0; i < 512; i += 1) cache.settleFavicon(`https://f${i}.example.org`, true); });
-    expect(cache.faviconLoaded(sites[0]!)).toBe(false);
-    const before = new Set(seen).size;
-    await act(async () => { cache.settleFavicon(sites[0]!, true); });
-    // The second change in a row may wait out the notify interval.
+    for (const site of sites) await act(async () => { cache.settleFavicon(site, true); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
-    expect(new Set(seen).size).toBeGreaterThan(before);
+    // All 600 stay known: none is pushed out to be asked for, and pushed out, again.
+    expect(sites.every((site) => cache.faviconLoaded(site))).toBe(true);
+    const settled = renders;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(renders).toBe(settled);
+    // Sites nobody watches still make room.
+    for (let i = 0; i < 600; i += 1) cache.settleFavicon(`https://u${i}.example.org`, true);
+    expect(cache.faviconLoaded("https://u0.example.org")).toBe(false);
+    expect(cache.faviconLoaded("https://u599.example.org")).toBe(true);
     await act(async () => { tree.unmount(); });
+    // Once off screen they are ordinary again.
+    for (let i = 0; i < 600; i += 1) cache.settleFavicon(`https://v${i}.example.org`, true);
+    expect(cache.faviconLoaded(sites[0]!)).toBe(false);
   });
 });

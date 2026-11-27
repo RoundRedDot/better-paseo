@@ -358,3 +358,9 @@ describe("the 2 KB cap, counted with both brackets", () => {
     expect(extractTitle(meta(2049))).toBeNull();
   });
 });
+
+describe("CDATA inside an svg", () => {
+  it("closes no svg with a </svg> written in it", () => {
+    expect(extractTitle(`<svg><desc><![CDATA[结束标签是 </svg>]]></desc><title>示意图</title></svg><p>none</p>`)).toBeNull();
+  });
+});
