@@ -1020,7 +1020,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     );
   }
   return (
-    <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, fill && styles.bodyFill]}>
+    <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.hoverBody, fill && styles.bodyFill]}>
       {content}
     </View>
   );
@@ -1304,7 +1304,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     overflowY: "auto",
     overscrollBehavior: "contain",
-    marginTop: PREVIEW_HEADER.bodyInset,
     paddingHorizontal: PREVIEW_HEADER.bodyInset,
     paddingBottom: PREVIEW_HEADER.bodyInset,
     gap: space.sm,
@@ -1312,6 +1311,7 @@ const styles = StyleSheet.create({
   // A maximized panel has a fixed height. The body fills it, so a picture can
   // grow with the window; text still scrolls inside the same box.
   bodyFill: { flexGrow: 1 },
+  hoverBody: { paddingTop: PREVIEW_HEADER.bodyInset },
   backdrop: { backgroundColor: "rgba(0, 0, 0, 0.2)" },
   stage: {
     flex: 1,
@@ -1328,7 +1328,7 @@ const styles = StyleSheet.create({
   // Grow into a panel of set height, but from the content's own height: a drawer
   // at its fit detent sizes itself to its content, which a 0 basis would collapse.
   detailsBody: { flexGrow: 1, flexShrink: 1, minHeight: 0, position: "relative" },
-  detailsScroll: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
+  detailsScroll: { flexGrow: 1, flexShrink: 1, minHeight: 0, marginTop: PREVIEW_HEADER.bodyInset },
   sideScroll: { marginTop: 0 },
   pressBodyFill: { flexGrow: 1, minHeight: 0 },
   pressBodyContent: { padding: space.md, gap: space.sm },

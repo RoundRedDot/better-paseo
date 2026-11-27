@@ -57,6 +57,7 @@ import { TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { StyleSheet, View } from "./helpers/rn-mock";
 import { getEnhancerPreferences, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { PREVIEW_HANDOVER_MS } from "../../client/ui/preview-memory";
+import { PREVIEW_HEADER } from "../../client/ui/tokens/float";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let preview!: ReturnType<typeof useHoverPreview>;
@@ -439,6 +440,20 @@ describe("line wrap in the desktop preview", () => {
   const icon = () => button().find((node) => (node.type as unknown) === "Icon").props.name;
   const sideways = () => renderer.root.findAll((node) =>
     (node.type as unknown) === "Animated.ScrollView" && node.props.horizontal === true);
+
+  it("puts the top inset inside the scrolling body in either wrap mode", () => {
+    act(() => { renderer = TestRenderer.create(React.createElement(Panel)); });
+    const body = renderer.root.findByProps({ testID: "hover-preview-body" });
+    const expectContentInset = () => {
+      const style = StyleSheet.flatten(body.props.style);
+      expect(style.paddingTop).toBe(PREVIEW_HEADER.bodyInset);
+      expect(style.marginTop ?? 0).toBe(0);
+    };
+    expectContentInset();
+    act(() => button().props.onPress());
+    expect(sideways()).toHaveLength(1);
+    expectContentInset();
+  });
 
   it("keeps a disabled wrap slot before a newly added pager and retains its hover name", () => {
     act(() => { renderer = TestRenderer.create(React.createElement(Panel, { paged: false })); });
