@@ -15,6 +15,8 @@ import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { parseWebLink } from "../../../tools/web-link";
 import { InlineFavicon } from "../../inline-favicon";
 import { useFaviconLookup } from "../../use-favicon-lookup";
+import { useLinkCard } from "../../use-link-card";
+import { LINK_HREF_ATTRIBUTE } from "../../link-card";
 import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
@@ -219,6 +221,7 @@ const PRESSED: TextStyle = { opacity: 0.6 };
 function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
   const [pressed, setPressed] = useState(false);
   const lookup = useFaviconLookup();
+  useLinkCard(context.tokens);
   const web = Platform.OS === "web";
   if (web) ensureLinkHoverStyle();
   const host = Platform.OS === "ios" ? null : parseWebLink(href)?.host ?? null;
@@ -231,7 +234,10 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
       accessibilityRole="link"
       onPress={() => openLink(href)}
       // Web dims on `:active` through the page rule; native has no rule.
-      {...(web ? linkHoverProps : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
+      {...(web
+        // The page's link card reads the address from the link's own element.
+        ? { dataSet: { ...linkHoverProps.dataSet, [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href } }
+        : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
       style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
       {favicon ? [favicon, labelled(children, web)] : labelled(children, web)}

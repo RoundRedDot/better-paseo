@@ -164,6 +164,7 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   assistantMarkdown: flag(true),
   liveUiReplies: flag(false),
   googleFavicons: flag(false),
+  linkTitles: flag(true),
   markdownVariant: z.enum(MARKDOWN_VARIANTS_STORED).catch("document"),
   rowLabelStyle: z.enum(ROW_LABEL_STYLES).catch("icon"),
   compactRowSpacing: flag(true),

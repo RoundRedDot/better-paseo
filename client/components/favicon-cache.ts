@@ -71,6 +71,16 @@ function settleGoogle(host: string, dataUri: string | null): void {
   bump();
 }
 
+/**
+ * What a host already showed, without asking anything: the site's own unless
+ * it failed, then Google's if it was found, else null for the globe.
+ */
+export function knownFavicon(host: string): string | null {
+  if (!failedHosts.has(host)) return faviconUrl(host);
+  const known = google.get(host);
+  return typeof known === "string" && known !== "pending" ? known : null;
+}
+
 /** Google's icon for a host could not be drawn after all: show the globe. */
 export function dropGoogleFavicon(host: string): void {
   if (google.get(host) === null) return;

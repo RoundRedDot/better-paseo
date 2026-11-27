@@ -162,6 +162,11 @@ export interface EnhancerPreferences {
    * Google, and Google is out of reach on some networks.
    */
   googleFavicons: boolean;
+  /**
+   * The link card a pointer opens over a link (desktop) shows the page's
+   * title, read by the daemon. Intranet names and addresses are never read.
+   */
+  linkTitles: boolean;
   /** Which look the markdown renderer uses. */
   markdownVariant: MarkdownVariantPreference;
   /**
@@ -249,6 +254,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   assistantMarkdown: true,
   liveUiReplies: false,
   googleFavicons: false,
+  linkTitles: true,
   markdownVariant: "document",
   rowLabelStyle: "icon",
   compactRowSpacing: true,

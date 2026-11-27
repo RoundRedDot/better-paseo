@@ -88,7 +88,7 @@ describe("prose web links", () => {
     os.__rnMockOS = "web";
     const renderer = await render("[docs](https://example.com/docs)");
     const link = links(renderer)[0]!;
-    expect(link.props.dataSet).toEqual({ bclink: "" });
+    expect(link.props.dataSet).toEqual({ bclink: "", bclinkhref: "https://example.com/docs" });
     const label = link.findAll((node) => typeof node.type === "string" && (node.props.dataSet as { bclinklabel?: string } | undefined)?.bclinklabel === "");
     expect(label).toHaveLength(1);
     expect(favicons(label[0]!)).toHaveLength(0);

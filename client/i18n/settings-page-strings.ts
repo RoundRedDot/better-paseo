@@ -170,6 +170,9 @@ const en = {
   googleFaviconsTitle: "Site icons from Google",
   googleFaviconsDescription:
     "When a link's site has no favicon of its own, ask Google's favicon service for it. Sends those links' domains to Google; intranet names are never sent.",
+  linkTitlesTitle: "Page titles in link cards",
+  linkTitlesDescription:
+    "When the pointer rests on a link, the card shows the page's title. The daemon reads the page to get it; intranet names and addresses are never read.",
   markdownStyleTitle: "Markdown style",
   markdownStyleDescription:
     "Document is airy, for long answers. Compact is tighter, for short ones. Terminal sets the text in the code font.",
@@ -441,6 +444,8 @@ const zh: SettingsStrings = {
   markdownTips: [{ label: "支持内容", text: "由插件绘制标题、列表和语法高亮代码块；完整的 Mermaid 代码块由 Paseo 绘图。" }, { label: "使用限制", text: "需要宿主图片或 Paseo 的文件路径链接时请关闭。" }],
   googleFaviconsTitle: "用 Google 补全网站图标",
   googleFaviconsDescription: "链接所在网站取不到自己的图标时，改向 Google 图标服务查询。会把这些链接的域名发给 Google；内网域名不会发送。",
+  linkTitlesTitle: "链接卡片显示网页标题",
+  linkTitlesDescription: "鼠标停在链接上时，卡片里显示网页标题。标题由 daemon 读取该网页获得；内网域名和地址不会读取。",
   markdownStyleTitle: "Markdown 样式",
   markdownStyleDescription: "“文档”排版舒展，适合长回答；“紧凑”间距更小，适合短回复；“终端”正文使用代码字体。",
   markdownDocument: "文档",
