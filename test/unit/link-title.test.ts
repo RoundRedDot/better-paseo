@@ -326,3 +326,15 @@ describe("markup that is only text", () => {
     }
   });
 });
+
+describe("the 2 KB cap at its edge", () => {
+  it("copies no value of a <meta> that ends up over the cap", () => {
+    const slice = vi.spyOn(String.prototype, "slice");
+    try {
+      expect(extractTitle(`<meta data-config="${"y".repeat(2030)}" property="og:title" content="Big"><title>Real</title>`)).toBe("Real");
+      expect(slice.mock.results.some((result) => (result.value as string).length === 2030)).toBe(false);
+    } finally {
+      slice.mockRestore();
+    }
+  });
+});

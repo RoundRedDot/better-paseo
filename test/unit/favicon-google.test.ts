@@ -236,10 +236,49 @@ describe("a block that links many sites", () => {
       expect(seen.length - before).toBe(1);
       await act(async () => { vi.advanceTimersByTime(60); });
       expect(seen.length - before).toBe(2);
-      expect(seen.at(-1)!.split("|").every((state) => state === "l")).toBe(true);
+      expect(sites.every((site) => cache.faviconLoaded(site))).toBe(true);
       await act(async () => { tree.unmount(); });
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("a block's favicon state between render and subscription", () => {
+  it("is not missed when an answer lands after the render read it", async () => {
+    const { act, create } = await import("react-test-renderer");
+    const React = await import("react");
+    const sites = ["https://gap.example.org"];
+    const seen: string[] = [];
+    let answered = false;
+    function Probe() {
+      seen.push(cache.useFaviconSites(sites));
+      // The answer comes while this render is being committed, before React subscribes.
+      if (!answered) { answered = true; cache.settleFavicon(sites[0]!, true); }
+      return null;
+    }
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(React.createElement(Probe)); });
+    expect(new Set(seen).size).toBe(2);
+    await act(async () => { tree.unmount(); });
+  });
+
+  it("re-reads only the site that answered", async () => {
+    const { act, create } = await import("react-test-renderer");
+    const React = await import("react");
+    const sites = Array.from({ length: 50 }, (_, i) => `https://r${i}.example.org`);
+    function Probe() { cache.useFaviconSites(sites); return null; }
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(React.createElement(Probe)); });
+    // Every site's state starts with a Set lookup: fifty re-read would show as fifty or more.
+    const reads = vi.spyOn(Set.prototype, "has");
+    try {
+      await act(async () => { cache.settleFavicon(sites[7]!, true); });
+      // One site's state, not fifty.
+      expect(reads.mock.calls.length).toBeLessThan(25);
+    } finally {
+      reads.mockRestore();
+      await act(async () => { tree.unmount(); });
     }
   });
 });

@@ -214,18 +214,36 @@ const SITES_NOTIFY_MS = 50;
 
 /**
  * Re-renders the caller when one of these sites' favicon state changes, and
- * only then; an empty list subscribes to nothing. The state is read again only
- * after a change (or a second on, for what ends with time), and changes coming close together are told once (the first
- * straight away, the rest together at most every SITES_NOTIFY_MS), so a block
- * linking N sites whose favicons arrive one by one is not re-read N² times.
+ * only then; an empty list subscribes to nothing. Returns a version that
+ * changes with that state: use it as a dependency, read the state itself from
+ * the cache. Each site is watched on its own, so an answer re-reads only its
+ * site; changes close together are told once (the first straight away, the
+ * rest together at most every SITES_NOTIFY_MS); and all sites are read again
+ * on subscribing (an answer may have come between render and subscription)
+ * and at most once a second besides, for what ends with time (a failure or a
+ * miss). A block linking N sites whose favicons arrive one by one costs N.
  */
 export function useFaviconSites(sites: readonly string[] = NONE): string {
   const key = sites.join("\n");
   const store = useMemo(() => {
     if (!key) return { subscribe: subscribeNothing, read: () => "" };
     const list = key.split("\n");
-    let snapshot: string | null = null;
-    let readAt = 0;
+    const states = list.map(siteState);
+    let version = 0;
+    let checkedAt = Date.now();
+    const recheck = (index: number) => {
+      const state = siteState(list[index]!);
+      if (state === states[index]) return false;
+      states[index] = state;
+      version += 1;
+      return true;
+    };
+    const recheckAll = () => {
+      checkedAt = Date.now();
+      let changed = false;
+      for (let i = 0; i < list.length; i += 1) changed = recheck(i) || changed;
+      return changed;
+    };
     return {
       subscribe(listener: () => void) {
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -235,26 +253,23 @@ export function useFaviconSites(sites: readonly string[] = NONE): string {
           last = performance.now();
           listener();
         };
-        const off = subscribeSites(list, () => {
-          snapshot = null;
+        const changed = () => {
           if (timer !== null) return;
           const wait = last + SITES_NOTIFY_MS - performance.now();
           if (wait <= 0) tell();
           else timer = setTimeout(tell, wait);
-        });
+        };
+        const offs = list.map((site, index) => subscribeSites([site], () => { if (recheck(index)) changed(); }));
+        // An answer that came after the render read the sites, before this subscription.
+        if (recheckAll()) changed();
         return () => {
-          off();
+          for (const off of offs) off();
           if (timer !== null) clearTimeout(timer);
         };
       },
-      // Kept a second at most besides: a failure or a miss also ends with time.
       read: () => {
-        const now = Date.now();
-        if (snapshot === null || now - readAt > 1000) {
-          snapshot = list.map(siteState).join("|");
-          readAt = now;
-        }
-        return snapshot;
+        if (Date.now() - checkedAt > 1000) recheckAll();
+        return String(version);
       },
     };
   }, [key]);

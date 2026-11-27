@@ -51,15 +51,17 @@ interface Tag {
 }
 
 /**
- * Reads the attributes of the tag whose name ends at `at`, as a browser does:
+ * Reads the attributes of the tag opening at `tagStart`, whose name ends at
+ * `at`, as a browser does:
  * one name at a time, each value consumed whole (quoted, or up to white space
  * or ">"), so text inside a value is never taken for an attribute and a "/" in
  * an unquoted value does not close the tag. Looks at each character once.
  */
-function readTag(head: string, lower: string, at: number, collect: boolean): Tag {
+function readTag(head: string, lower: string, tagStart: number, at: number, collect: boolean): Tag {
   let attributes = collect ? new Map<string, string>() : null;
   // Past the cap the tag is not read, only passed over: collect nothing more.
-  const collectUntil = at + MAX_TAG;
+  // The same bound the caller keeps: the tag from its "<" on.
+  const collectUntil = tagStart + MAX_TAG;
   let i = at;
   const done = (end: number, selfClosing: boolean): Tag => ({ end, selfClosing, attributes });
   for (;;) {
@@ -169,7 +171,7 @@ function scanMarkup(
       at = lower.indexOf("<", at + 1);
       continue;
     }
-    const tag = readTag(head, lower, at + 1 + name.length, name === "meta");
+    const tag = readTag(head, lower, at, at + 1 + name.length, name === "meta");
     const end = tag.end;
     if (end === -1) return;
     let next = end + 1;
