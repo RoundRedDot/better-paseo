@@ -713,7 +713,6 @@ function LiveAssistantMessageRenderer({
       tokens={tokens}
       compact={layout.compact}
       streaming={streaming}
-      newest={isTail}
     />
   );
 
@@ -888,7 +887,6 @@ const TurnFooter = memo(function TurnFooter({
   tokens,
   compact,
   streaming,
-  newest,
 }: {
   agentId: string;
   text: string;
@@ -897,29 +895,24 @@ const TurnFooter = memo(function TurnFooter({
   tokens: ReturnType<typeof useThemeTokens>;
   compact: boolean;
   streaming: boolean;
-  /** The agent's newest item: the host hangs the latest turn's footer under the list, not the row. */
-  newest: boolean;
 }) {
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} newest={newest} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} />;
 });
 
 /**
  * The room Paseo 0.17.5+ leaves between a plugin reply and the turn footer it
- * draws below (`agent-stream/turn-footer.tsx`, `agent-stream/view.tsx`): the
- * footer row's 20pt top margin, plus, for a turn in history, the 16pt gap the
- * row hangs under the item before the footer (`getGapBetweenStreamItems`). The
- * newest turn's footer is the list's own, below an item with no gap under it.
+ * draws below: the footer row's top margin (`turnFooterRow` in
+ * `agent-stream/turn-footer.tsx`). Measured on the desktop app, the same for
+ * the newest turn (the list's footer) and a turn in history (the row's own).
  */
-const HOST_FOOTER_MARGIN = 20;
-const HOST_FOOTER_NEWEST = { spaceAbove: HOST_FOOTER_MARGIN };
-const HOST_FOOTER_HISTORY = { spaceAbove: HOST_FOOTER_MARGIN + HOST_ITEM_GAP };
+const HOST_FOOTER = { spaceAbove: 20 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, newest }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -931,7 +924,6 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
-  newest: boolean;
 }) {
   const agentName = useAgent(agentId, (agent) => agent.provider);
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
@@ -945,7 +937,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}
     durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact}
-    hostFooter={hostDraws ? (newest ? HOST_FOOTER_NEWEST : HOST_FOOTER_HISTORY) : null} />;
+    hostFooter={hostDraws ? HOST_FOOTER : null} />;
 }
 
 /**

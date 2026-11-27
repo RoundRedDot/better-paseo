@@ -638,7 +638,7 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
     }
   });
 
-  it.each([[20, -16], [36, -32]])("takes back the host's %ipt so the rows sit 4pt apart", (spaceAbove, marginBottom) => {
+  it.each([[20, -16], [12, -8]])("takes back the host's %ipt so the rows sit 4pt apart", (spaceAbove, marginBottom) => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(hosted(true, spaceAbove)); });
     try {
