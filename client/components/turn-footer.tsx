@@ -12,6 +12,7 @@ import { TYPE } from "../ui/tokens/typography";
 import { ProviderLogo } from "./provider-logo";
 import { ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
+import { TurnDetailsSheet } from "./turn-details-sheet";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { useHostFooterGapCorrection } from "./host-footer-gap";
 import type { TurnUsage } from "./user-message";
@@ -92,6 +93,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const touch = capabilities.touch;
   const longPress = touch ? showDetails : undefined;
   const tapDetails = touch ? showDetails : undefined;
+  const lift = touch ? TOUCH_LIFT : 0;
   const detailsWidth = useFooterDetailsWidth();
   // Grok and Cursor history replays stamp every item with the load time, so a
   // replayed turn spans a millisecond or two. Their live turns time normally.
@@ -112,8 +114,12 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     () =>
       StyleSheet.create({
         container: {
-          minHeight: FOOTER_HEIGHT,
-          marginTop: space.sm,
+          // On touch the row reaches `TOUCH_LIFT` up into the room above it,
+          // drawn in the same place: above the host's footer its bottom lies
+          // outside its own list cell, where a phone delivers no touches.
+          minHeight: FOOTER_HEIGHT + lift,
+          paddingTop: lift,
+          marginTop: space.sm - lift,
           // Keep Copy clear of the composer in both desktop and compact layouts.
           // Above the host's footer the row takes back the host's room instead,
           // leaving the two rows `HOST_FOOTER_GAP` apart.
@@ -163,7 +169,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           ...unselectable,
         },
       }),
-    [tokens, compact, hostFooter?.spaceAbove, gap.correction],
+    [tokens, compact, hostFooter?.spaceAbove, gap.correction, lift],
   );
 
   if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
@@ -173,7 +179,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     <ToolbarHoverTintContext.Provider value>
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
-        onLongPress={longPress} style={styles.container}
+        onPress={tapDetails} onLongPress={longPress} style={styles.container}
         // The web integration test reads how far the measured gap moved the row: 0 while the model holds.
         {...(hostFooter ? { dataSet: { hostgapcorrection: String(gap.correction) } } as object : {})}
         // No layout callback on a desktop row without the host's footer, which needs none.
@@ -261,8 +267,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
       {detailsOpen ? (
         <Modal title={toolbarLabel("Turn details", language)} open onOpenChange={(open) => { if (!open) closeDetails(); }}>
           <Modal.Content>
-            <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
-              startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} sheet />
+            <TurnDetailsSheet agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
+              startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />
           </Modal.Content>
         </Modal>
       ) : null}
@@ -277,6 +283,14 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
  * the compact layout keeps it to one line.
  */
 const FOOTER_HEIGHT = 24;
+
+/**
+ * How far a touch row's target reaches above its 24pt line. Above the host's
+ * footer the row takes back the host's room with a negative bottom margin, so
+ * the line's lower 16pt fall outside its own list cell and only its top 8pt
+ * took a tap; the lift brings that back to 24pt.
+ */
+const TOUCH_LIFT = 16;
 
 /** Between this row and the host's footer below it, as between two toolbar lines. */
 const HOST_FOOTER_GAP = space.xs;

@@ -24,11 +24,6 @@ export interface FooterDetailsProps {
   durationMs?: number | null;
   usage?: TurnUsage | null;
   tokens: ExtendedThemeTokens;
-  /**
-   * In a bottom sheet the sheet names the panel, so the table drops its own
-   * title bar and keeps the popup's rounded, bordered card around its rows.
-   */
-  sheet?: boolean;
 }
 
 /** The label column fits the longest label: four CJK characters, or "Thinking level". */
@@ -49,7 +44,7 @@ export function useFooterDetailsWidth(): number {
 /**
  * Two columns: a plain label, then its toolbar icon, value and inline copy action.
  */
-export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, tokens, sheet = false }: FooterDetailsProps) {
+export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, tokens }: FooterDetailsProps) {
   const { language } = useEnhancerPreferences();
   const rows: Array<{ label: string; icon: string; provider?: string | null; value: string; copyText?: string; copyLabel?: string }> = [];
   if (modelName) rows.push({ label: "Model name", icon: "Copy", provider: agentName, value: modelName, copyText: modelId ?? undefined, copyLabel: "Copy model name" });
@@ -67,14 +62,13 @@ export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, st
   }
   const textStyle = [styles.text, unselectable, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }];
   return (
-    <View testID={sheet ? "footer-details-card" : undefined}
-      style={sheet ? [styles.card, { backgroundColor: tokens.surface0, borderColor: tokens.v2.border }] : undefined}>
-      {sheet ? null : <View testID="footer-panel-titlebar" style={[styles.titlebar,
+    <View>
+      <View testID="footer-panel-titlebar" style={[styles.titlebar,
         { backgroundColor: tokens.v2.surface1, borderBottomColor: tokens.v2.borderSubtle }]}>
         <Text accessibilityRole="header" style={[textStyle, styles.title, { color: tokens.foreground }]}>
           {toolbarLabel("Turn details", language)}
         </Text>
-      </View>}
+      </View>
       <View testID="footer-details-table" style={{ padding: TABLE_INSET }}>
         {rows.map((row, index) => (
           <View key={row.label} testID={`footer-detail-${row.label}`} style={[styles.row,
@@ -102,7 +96,6 @@ export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, st
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   titlebar: { minHeight: 32, justifyContent: "center", paddingHorizontal: TABLE_INSET + 8,
     paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   title: { fontWeight: "500", textAlign: "center" },
