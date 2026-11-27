@@ -43,6 +43,12 @@ export const TooltipAlignContext = createContext<TooltipAlign>("center");
  */
 export const TooltipSideContext = createContext<"below" | "above" | "auto">("below");
 export const ToolbarHoverColorContext = createContext<string | null>(null);
+/**
+ * Hover as Paseo's turn footer does (`TurnCopyButton`, `AssistantForkMenu`):
+ * no fill under the pointer; the item brightens its own glyph and text from
+ * the `hovered` its children receive.
+ */
+export const ToolbarHoverTintContext = createContext(false);
 
 /**
  * The size of a toolbar's buttons and their icons. The hover panel's are 24
@@ -175,6 +181,7 @@ export function ToolbarItem({
   const metrics = useContext(ToolbarMetricsContext);
   const sized = metrics.button !== TOOLBAR_METRICS.button;
   const hoverColor = useContext(ToolbarHoverColorContext) ?? tokens.v2.surface2;
+  const fill = !useContext(ToolbarHoverTintContext);
   const anchorRef = useRef<View>(null);
   const detailsRef = useRef<View>(null);
   const tooltipRef = useRef<View>(null);
@@ -277,14 +284,14 @@ export function ToolbarItem({
           outlined && { borderColor: tokens.v2.border },
           buttonStyle,
           disabled && styles.disabled,
-          iconSize === undefined && onPress && !disabled && hovered && { backgroundColor: hoverColor },
-          iconSize === undefined && onPress && !disabled && pressed && { backgroundColor: hoverColor },
+          fill && iconSize === undefined && onPress && !disabled && hovered && { backgroundColor: hoverColor },
+          fill && iconSize === undefined && onPress && !disabled && pressed && { backgroundColor: hoverColor },
           pressedStyle?.({ pressed }),
         ]}
       >
         {({ pressed }) => {
           const content = typeof children === "function" ? children({ hovered }) : children;
-          return iconSize !== undefined && onPress && (!disabled && (hovered || pressed) || iconBackground !== undefined) ? (
+          return fill && iconSize !== undefined && onPress && (!disabled && (hovered || pressed) || iconBackground !== undefined) ? (
             <View pointerEvents="none" testID="toolbar-icon-fill"
               style={{ width: iconHoverSize(iconSize), height: iconHoverSize(iconSize), borderRadius: iconHoverSize(iconSize) / 2,
                 alignItems: "center", justifyContent: "center",

@@ -729,6 +729,30 @@ describe("assistant footer above the host's own footer (Paseo 0.17.5+)", () => {
   });
 });
 
+describe("assistant footer hover, as the host's turn footer", () => {
+  it.each([null, { spaceAbove: 20 }])("brightens the glyph and text without a fill (host footer %o)", (hostFooter) => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
+      text, at, tokens, hostFooter, agentName: "codex", modelId: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", thinkingLabel: "High",
+    })); });
+    try {
+      const model = renderer.root.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Copy model name")[0]!;
+      act(() => model.props.onHoverIn());
+      const hovered = renderer.root.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Copy model name")[0]!;
+      const style = typeof hovered.props.style === "function" ? hovered.props.style({ pressed: false }) : hovered.props.style;
+      expect(StyleSheet.flatten(style).backgroundColor).toBeUndefined();
+      const texts = hovered.findAllByType("Text" as never).filter((node) => node.props.testID !== "footer-thinking-dot");
+      for (const node of texts) expect(StyleSheet.flatten(node.props.style).color).toBe(tokens.foreground);
+      expect(hovered.findByType(ProviderLogo).props.color).toBe(tokens.foreground);
+      act(() => hovered.props.onHoverOut());
+      const rested = renderer.root.findAll((node) => node.type === ("Pressable" as never) && node.props.accessibilityLabel === "Copy model name")[0]!;
+      expect(StyleSheet.flatten(rested.findAllByType("Text" as never)[0]!.props.style).color).toBe(tokens.foregroundMuted);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+});
+
 describe("assistant footer details motion", () => {
   it.each([
     { platform: "ios", entry: "longPress" },

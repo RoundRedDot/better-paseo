@@ -10,7 +10,7 @@ import { DISCLOSURE_HEADER } from "../ui/disclosure-header";
 import { formatFooterStamp, formatFullStamp, formatDuration } from "../ui/time";
 import { TYPE } from "../ui/tokens/typography";
 import { ProviderLogo } from "./provider-logo";
-import { CenteredToolbarDetails, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
+import { CenteredToolbarDetails, ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { useScrollDismiss } from "../ui/scroll-anchor";
@@ -146,6 +146,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         leadingTranslate: { marginLeft: -(FOOTER_HEIGHT - DISCLOSURE_HEADER.icon) / 2 },
         // The glyph brings its own side bearings: closer than the item gap.
         dot: { marginHorizontal: -1 },
+        hovered: { color: tokens.foreground },
         time: {
           fontFamily: tokens.fontUi,
           fontSize: TYPE.button.size,
@@ -161,6 +162,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
 
   return (
+    // Hover as the host's turn footer below: the glyph brightens, nothing fills.
+    <ToolbarHoverTintContext.Provider value>
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
         onLongPress={longPress ? () => longPress(footerRef) : undefined} style={styles.container}
@@ -176,11 +179,11 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           hitSlop={compact ? (44 - FOOTER_HEIGHT) / 2 : 0}
           buttonStyle={styles.copyButton}
         >
-          <Icon
+          {({ hovered }) => <Icon
             name={copied ? "Check" : "Copy"}
             size={DISCLOSURE_HEADER.icon}
-            color={copied ? tokens.success : tokens.foregroundMuted}
-          />
+            color={copied ? tokens.success : hovered ? tokens.foreground : tokens.foregroundMuted}
+          />}
         </ToolbarItem>}
         {translation && canTranslate ? hosted ? (
           // First in the row: its glyph lines up with the host's Copy glyph below.
@@ -204,22 +207,28 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             details={details}
             detailsWidth={detailsWidth}
           >
-            {modelCopy.copied ? (
-              <Icon name="Check" size={DISCLOSURE_HEADER.icon} color={tokens.success} />
-            ) : agentName ? (
-              <ProviderLogo provider={agentName} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
-            ) : (
-              <Icon name="Copy" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
-            )}
-            <Text style={styles.time}>{modelName}</Text>
-            {hosted && thinkingLabel ? (
-              <>
-                {/* As on a task card's model pill: a middle dot, then the Brain icon and the level. */}
-                <Text style={[styles.time, styles.dot]} testID="footer-thinking-dot">·</Text>
-                <Icon name={THINKING_ICON} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
-                <Text style={styles.time} testID="footer-thinking">{thinkingLabel}</Text>
-              </>
-            ) : null}
+            {({ hovered }) => {
+              const color = hovered ? tokens.foreground : tokens.foregroundMuted;
+              const text = hovered ? [styles.time, styles.hovered] : styles.time;
+              return <>
+                {modelCopy.copied ? (
+                  <Icon name="Check" size={DISCLOSURE_HEADER.icon} color={tokens.success} />
+                ) : agentName ? (
+                  <ProviderLogo provider={agentName} size={DISCLOSURE_HEADER.icon} color={color} />
+                ) : (
+                  <Icon name="Copy" size={DISCLOSURE_HEADER.icon} color={color} />
+                )}
+                <Text style={text}>{modelName}</Text>
+                {hosted && thinkingLabel ? (
+                  <>
+                    {/* As on a task card's model pill: a middle dot, then the Brain icon and the level. */}
+                    <Text style={[styles.time, styles.dot]} testID="footer-thinking-dot">·</Text>
+                    <Icon name={THINKING_ICON} size={DISCLOSURE_HEADER.icon} color={color} />
+                    <Text style={text} testID="footer-thinking">{thinkingLabel}</Text>
+                  </>
+                ) : null}
+              </>;
+            }}
           </ToolbarItem>
         ) : null}
         {fit.clock && (!hosted || startedAt != null) ? (
@@ -242,6 +251,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         </CenteredToolbarDetails>
       ) : null}
     </TooltipSideContext.Provider>
+    </ToolbarHoverTintContext.Provider>
   );
 }
 
