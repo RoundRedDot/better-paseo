@@ -125,12 +125,12 @@ afterEach(async () => {
   motion.reduced = true;
 });
 
-function Note(props: { text: string; long?: boolean; total?: number }) {
+function Note(props: { text: string; long?: boolean; total?: number; animate?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <View testID="note">
       <FoldedText id="fold" language="en" tokens={taskTokens(THEME as never)} line={LINE} limit={LIMIT} expanded={expanded}
-        long={props.long} total={props.total} fadeColor="#ffffff" touch onToggle={() => setExpanded((open) => !open)}>
+        long={props.long} total={props.total} fadeColor="#ffffff" touch animate={props.animate} onToggle={() => setExpanded((open) => !open)}>
         <Text style={{ fontSize: 14, lineHeight: LINE }}>{props.text}</Text>
       </FoldedText>
     </View>
@@ -267,6 +267,22 @@ describe("folded text, measured as iOS measures text", () => {
     await act(async () => anim.finish());
     frames = await settle(300);
     expect(frames.get(host("fold-text"))!.height).toBe(full);
+  });
+
+  it("opens and shuts at once when the caller turns the animation off", async () => {
+    motion.reduced = false;
+    await mount(<Note text={LONG} animate={false} />);
+    let frames = await settle(300);
+    const full = frames.get(host("fold-measure"))!.height;
+    expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
+    await press();
+    expect(anim.active()).toBe(0);
+    frames = await settle(300);
+    expect(frames.get(host("fold-text"))!.height).toBe(full);
+    await press();
+    expect(anim.active()).toBe(0);
+    frames = await settle(300);
+    expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
   });
 
   // Without the clamp too: a new height mid-animation used to stop the

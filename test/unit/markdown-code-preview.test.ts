@@ -266,7 +266,8 @@ describe("Markdown code block inline", () => {
     const fold = () => renderer.root.findByType(FoldedText);
     const more = () => renderer.root.findAll((node) => node.props.testID?.endsWith("-fold-more") && typeof node.props.onPress === "function")[0]!;
     const label = () => more().findAll((node) => String(node.type) === "Text").map((node) => node.children.join(""));
-    expect(fold().props).toMatchObject({ limit: 10, total: 24, long: true, expanded: false, fadeColor: tokens.v2.surfaceCode });
+    // The host's chat keeps its bottom in view: an animated clip would bounce the rows under it.
+    expect(fold().props).toMatchObject({ limit: 10, total: 24, long: true, expanded: false, fadeColor: tokens.v2.surfaceCode, animate: false });
     expect(label()).toEqual(["Show all · 24 lines"]);
     act(() => more().props.onPress());
     expect(fold().props.expanded).toBe(true);

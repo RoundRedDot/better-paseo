@@ -147,7 +147,7 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
             <FoldedText id={`${id}-fold`} language={resolveLanguage(preferences.language)} tokens={tokens}
               line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={lines.length}
               long={lines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
-              touch={capabilities.touch} onToggle={() => setUnfolded((was) => !was)}>
+              touch={capabilities.touch} animate={false} onToggle={() => setUnfolded((was) => !was)}>
               <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
                 size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
             </FoldedText>

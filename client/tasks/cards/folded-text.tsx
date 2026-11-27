@@ -46,10 +46,17 @@ export function FoldedText(props: {
   total?: number;
   fadeColor: string;
   touch?: boolean;
+  /**
+   * Whether the clip grows and shrinks over a few frames (default). A list
+   * that keeps its bottom in view, as the host's chat does, scrolls a frame
+   * after each new height, so every animated frame there bounces the rows
+   * under the text; such a caller opens and closes the fold at once.
+   */
+  animate?: boolean;
   onToggle(): void;
   children: React.ReactNode;
 }) {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotion() || props.animate === false;
   const words = foldStrings(props.language);
   const [height, setHeight] = useState<number | null>(null);
   const progress = useRef(new Animated.Value(props.expanded ? 1 : 0)).current;
