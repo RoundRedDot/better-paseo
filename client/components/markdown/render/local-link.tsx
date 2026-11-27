@@ -48,7 +48,7 @@ export function LocalLink({
   );
 }
 
-/** On web, a link's label in its own span, which carries the hover dots (`link-hover.ts`). */
+/** On web, a link's label in its own span, which carries the hover dashes (`link-hover.ts`). */
 export function labelled(children: ReactNode, web: boolean): ReactNode {
   return web ? <ProseSpan key="label" {...linkLabelProps}>{children}</ProseSpan> : children;
 }

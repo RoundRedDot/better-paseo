@@ -94,9 +94,10 @@ describe("prose web links", () => {
     expect(favicons(label[0]!)).toHaveLength(0);
     expect(favicons(link)).toHaveLength(1);
     expect(link.props.onPressIn).toBeUndefined();
-    // The dots are drawn on the label's span, never under the favicon.
+    // The dashes are drawn on the label's span, never under the favicon.
     expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover [data-bclinklabel] { background-image:");
-    expect(LINK_HOVER_RULE).toContain("background-size: 1.5px 0.5px;");
+    expect(LINK_HOVER_RULE).toContain("currentColor 60%, transparent 60%");
+    expect(LINK_HOVER_RULE).toContain("background-size: 5px 1px;");
     expect(LINK_HOVER_RULE).not.toContain("text-decoration");
     await act(async () => renderer.unmount());
   });

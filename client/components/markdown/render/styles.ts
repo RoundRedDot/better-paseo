@@ -565,7 +565,7 @@ export function buildStyles(
     // medium above would make it lighter than the words around it.
     codeSpanBold: codeBase,
     // No underline: the colour, the weight (and, for a web address, the
-    // site's favicon) mark a link; a pointer gets a dotted underline on hover
+    // site's favicon) mark a link; a pointer gets a dashed underline on hover
     // (`link-hover.ts`).
     link: {
       color: tokens.link,
