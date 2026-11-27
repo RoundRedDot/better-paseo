@@ -116,6 +116,14 @@ describe("turn work card", () => {
     expect(StyleSheet.flatten(header().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(tokens.row.hover).toMatch(/^rgba\(/);
   });
+  it("leaves its bottom margin to the reply footer over a 0.17.5 host footer", () => {
+    const card = () => renderer.root.findAll((node) => (node.type as unknown) === "View" &&
+      StyleSheet.flatten(node.props.style)?.marginTop === 6)[0]!;
+    expect(StyleSheet.flatten(card().props.style).marginBottom).toBe(14);
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn()} store={store} tokens={tokens} compact={false} flushBottom /></>); });
+    expect(StyleSheet.flatten(card().props.style).marginBottom).toBe(0);
+  });
   it("closed: the work row and the file header, no paths", () => {
     const shown = texts();
     expect(shown).toEqual(["工作过程 · 7 步 · 7 次工具调用", "已编辑 4 个文件", "查看变更"]);

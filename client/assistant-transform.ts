@@ -1,4 +1,4 @@
-import { isAssistantPlaceholder } from "./assistant-text";
+import { isAssistantPlaceholder, isSystemErrorReply } from "./assistant-text";
 import { splitBlockTokens } from "./components/markdown/blocks";
 import { parseSystemEnvelope } from "./system-envelope";
 import { lexBlockTokens } from "./components/markdown/lex";
@@ -136,7 +136,7 @@ export function assistantRows(text: string, phase: string) {
   if (isAssistantPlaceholder(text)) return [];
   // Definitions and their references share a lexer context, as do system cards.
   const blocks = phase === "complete" && text.length > 16_384 &&
-    !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text)
+    !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text) && !isSystemErrorReply(text)
     ? historyRows(text) : [{ text }];
   return blocks.map((block, index) => ({
     type: "plugin" as const, kind: "omp-assistant", version: 1,
