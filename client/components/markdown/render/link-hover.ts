@@ -9,11 +9,10 @@ const STYLE_ELEMENT_ID = "better-paseo-link-hover";
 
 export const LINK_HOVER_RULE =
   "[data-bclink] { cursor: pointer; } " +
-  // Drawn as a background, not `text-decoration: dotted`: Chrome's dots are
-  // as wide as the line is thick and spaced to match, so they cannot be made
-  // finer and closer. Here a dot is 1px long, 1px apart and half a pixel high.
-  "[data-bclink]:hover { background-image: linear-gradient(to right, currentColor 50%, transparent 50%); " +
-  "background-size: 2px 0.5px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); } " +
+  // As Codex draws it: dotted, 0.5px, 4px under the text. A text decoration
+  // skips the favicon (an inline-flex box), so the dots start at the label.
+  "[data-bclink]:hover { text-decoration-line: underline; text-decoration-style: dotted; " +
+  "text-decoration-thickness: 0.5px; text-underline-offset: 4px; } " +
   "[data-bclink]:active { opacity: 0.6; }";
 
 export const linkHoverProps = { dataSet: { bclink: "" } } as const;

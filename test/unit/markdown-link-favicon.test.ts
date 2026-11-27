@@ -90,9 +90,10 @@ describe("prose web links", () => {
     const link = links(renderer)[0]!;
     expect(link.props.dataSet).toEqual({ bclink: "" });
     expect(link.props.onPressIn).toBeUndefined();
-    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { background-image: linear-gradient(to right, currentColor 50%, transparent 50%);");
-    expect(LINK_HOVER_RULE).toContain("background-size: 2px 0.5px;");
-    expect(LINK_HOVER_RULE).not.toContain("text-decoration");
+    // A text decoration, not a background: it must skip the favicon.
+    expect(LINK_HOVER_RULE).toContain("[data-bclink]:hover { text-decoration-line: underline; text-decoration-style: dotted; " +
+      "text-decoration-thickness: 0.5px; text-underline-offset: 4px; }");
+    expect(LINK_HOVER_RULE).not.toContain("background");
     await act(async () => renderer.unmount());
   });
 
