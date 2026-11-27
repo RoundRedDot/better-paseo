@@ -601,6 +601,42 @@ const markdownRoots = () => renderer!.root.findAll((node) =>
   String(node.type) === "View" && Boolean(node.props.dataSet?.bcselection));
 
 describe("timeline translation", () => {
+  it.each([
+    { label: "plain paragraph", text: "Reply body" },
+    { label: "one opening rule", text: "---\n\nReply body" },
+    { label: "two opening rules", text: "---\n\n***\n\nReply body" },
+    { label: "continued block", text: "---\n\nReply body", blockIndex: 1 },
+  ])("centers the right-click highlight on a $label without moving the text", async ({ text, blockIndex }) => {
+    const listeners = new Map<string, (event: MouseEvent) => void>();
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(LiveAssistantRenderer, assistantProps({ text, phase: "complete", blockIndex }) as never),
+        {
+          createNodeMock: (node) => (node.props as { testID?: string }).testID ? {} : {
+            addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
+            removeEventListener: (name: string) => listeners.delete(name),
+          },
+        },
+      );
+    });
+    const paragraph = firstTextBlock(markdownRoots()[0]!)!;
+    const before = measureHostTree(renderer!.root, { width: 640 }).get(paragraph)!;
+    vi.stubGlobal("window", { getSelection: () => null });
+    try {
+      await act(async () => {
+        listeners.get("contextmenu")!({ clientX: 20, clientY: before.top, preventDefault() {}, stopPropagation() {} } as MouseEvent);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const highlight = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu-highlight");
+    const frames = measureHostTree(renderer!.root, { width: 640 });
+    const after = frames.get(paragraph)!;
+    const tint = frames.get(highlight)!;
+    expect(after).toEqual(before);
+    expect(tint.top + tint.height / 2).toBeCloseTo(after.top + after.height / 2);
+  });
+
   // Laid out with Yoga from the rendered styles, so the button is checked
   // against where the text actually lands, not against the offset formula.
   const alignment = () => {
