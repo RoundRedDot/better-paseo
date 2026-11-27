@@ -1,0 +1,210 @@
+/**
+ * The reply footer against Paseo 0.17.5+'s own turn footer, measured in the
+ * installed app's real web client. A private daemon runs this checkout of the
+ * plugin and the test provider (`footer-provider/`), which lays out each turn
+ * shape that once left the two rows apart or pressed them together. The host
+ * lays the timeline out with its own code; the test reads where both footers
+ * end up on the page.
+ *
+ * Every fix of this gap so far was right about the plugin's own model of the
+ * host and wrong about the host: its margins, its turn rule, the items it
+ * never lays out, the space the plugin had already taken back. Unit tests
+ * share that model; this test does not.
+ *
+ * Needs Paseo (the app's `app-dist` web build and its CLI) and Google Chrome;
+ * skipped without them, and when the app is older than 0.17.5.
+ * `BP_FOOTER_PLUGIN_REF=<commit>` installs that commit's plugin instead of
+ * this checkout, to show a regression test fails on the code it guards.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Browser, Page } from "playwright-core";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
+
+const PROVIDER = "bp-footer";
+const providerDir = path.resolve(__dirname, "footer-provider");
+const repo = path.resolve(__dirname, "../..");
+/** Between the reply footer and the host footer right under it (`HOST_FOOTER_GAP`). */
+const GAP = 4;
+const TOLERANCE = 1;
+
+function atLeast(version: string | null, minimum: [number, number, number]): boolean {
+  if (!version) return false;
+  const parts = version.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((parts[i] ?? 0) !== minimum[i]) return (parts[i] ?? 0) > minimum[i]!;
+  }
+  return true;
+}
+
+const runnable = Boolean(paseoBin()) && webHostAvailable() && atLeast(webHostVersion(), [0, 17, 5]);
+
+/**
+ * The plugin to install, in a temporary directory: this checkout's files
+ * (uncommitted changes included, no `node_modules`), or `ref`'s tree.
+ */
+function pluginCopy(ref: string | undefined): string {
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), "bp-footer-plugin-"));
+  if (ref) {
+    const archive = path.join(target, "plugin.tar");
+    execFileSync("git", ["archive", "--format=tar", "-o", archive, ref], { cwd: repo });
+    execFileSync("tar", ["-xf", archive, "-C", target]);
+    fs.rmSync(archive);
+  } else {
+    const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean);
+    for (const file of files) {
+      const from = path.join(repo, file);
+      if (!fs.existsSync(from) || fs.statSync(from).isDirectory()) continue;
+      fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
+      fs.copyFileSync(from, path.join(target, file));
+    }
+  }
+  // A directory source installs as it is: run the manifest's build steps, as a git install does.
+  const manifest = JSON.parse(fs.readFileSync(path.join(target, "paseo-plugin.json"), "utf8")) as { build?: string[][] };
+  for (const [command, ...args] of manifest.build ?? []) {
+    // The client build refuses a directory that is not a Paseo install unless forced.
+    const forced = command === "node" && args.includes("--install") ? [...args, "--force"] : args;
+    execFileSync(command!, forced, { cwd: target, stdio: "ignore", timeout: 600_000 });
+  }
+  return target;
+}
+
+interface Box { top: number; bottom: number }
+interface Placement {
+  reply: Box | null;
+  /** The reply footer under the reply. */
+  plugin: Box | null;
+  /** The host's turn footer under the reply footer. */
+  host: Box | null;
+  /** The element with the `between` text, when asked for. */
+  between: Box | null;
+  /** How far the web-only measured correction moved the reply footer (`host-footer-gap.ts`). */
+  correction: string | null;
+}
+
+/** Where the footers below the reply whose whole text is `text` sit. */
+function placement(page: Page, text: string, between?: string): Promise<Placement> {
+  return page.evaluate(({ text, between }) => {
+    const box = (element: Element | undefined) => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return rect.height > 0 ? { top: rect.top, bottom: rect.bottom } : null;
+    };
+    const visible = (selector: string) => [...document.querySelectorAll(selector)]
+      .filter((element) => element.getBoundingClientRect().height > 0)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    const byText = (value: string) => [...document.querySelectorAll("div, span")]
+      .filter((element) => element.childElementCount === 0 && element.textContent?.trim() === value)
+      .find((element) => element.getBoundingClientRect().height > 0);
+    const reply = box(byText(text));
+    if (!reply) return { reply: null, plugin: null, host: null, between: null, correction: null };
+    const toolbar = visible('[data-testid="footer-toolbar"]').find((element) => element.getBoundingClientRect().top >= reply.bottom);
+    const plugin = box(toolbar);
+    const host = plugin ? box(visible('[data-testid="turn-footer"]').find((element) => element.getBoundingClientRect().top >= plugin.top)) : null;
+    const middle = between && plugin ? box(byText(between)) : null;
+    return { reply, plugin, host, between: middle, correction: toolbar?.getAttribute("data-hostgapcorrection") ?? null };
+  }, { text, between });
+}
+
+describe.skipIf(!runnable)("reply footer over the host's turn footer, in the real web client", () => {
+  let daemon: PrivateDaemon;
+  let connection: Connection;
+  let browser: Browser;
+  let web: Awaited<ReturnType<typeof serveWebHost>>;
+  let plugin: string;
+  let cwd: string;
+  let page: Page;
+  let errors: string[];
+
+  /** Waits until the agent's turns, including a run it starts itself, have settled. */
+  async function settle(agentId: string) {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const listed = JSON.parse(await paseo(["ls", "-a", "--json", "--host", daemon.host])) as Array<{ id: string; status: string }>;
+      if (listed.find((agent) => agent.id === agentId)?.status === "idle") return;
+    }
+    throw new Error(`agent ${agentId} never settled`);
+  }
+
+  beforeAll(async () => {
+    web = await serveWebHost();
+    // The web client connects from its own origin.
+    daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
+    await daemon.start();
+    await installDirectoryPlugin(daemon, providerDir, PROVIDER);
+    plugin = pluginCopy(process.env.BP_FOOTER_PLUGIN_REF);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+    cwd = path.join(daemon.home, "work");
+    fs.mkdirSync(cwd, { recursive: true });
+    connection = await connect(daemon.host, "better-paseo-footer-layout");
+
+    // One conversation holding every turn shape, oldest first.
+    const prompts = [
+      "read:notes.txt reply:carded",          // the work card above the reply, a prompt next
+      "reply:folded read:a.txt read:b.txt",   // calls the work card folds follow the reply (Grok)
+      "reply:kept failcmd",                   // a failed command, which keeps its row, follows the reply
+      "reply:runs bg",                        // the agent's own next run opens with a row
+      "reply:newest",                         // the newest turn: the list's own footer
+    ];
+    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "footer layout", prompt: prompts[0]! });
+    await settle(agent.id);
+    for (const prompt of prompts.slice(1)) {
+      await connection.api.agents.ref(agent.id).send(prompt);
+      await settle(agent.id);
+    }
+
+    browser = await launchChrome();
+    // Tall enough that the whole conversation is laid out at once.
+    const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 3000 });
+    page = connected.page;
+    errors = connected.errors;
+    await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
+    await page.locator('[data-testid="footer-toolbar"]').nth(5).waitFor({ timeout: 120_000 });
+    // Footers settle a layout pass after they mount.
+    await page.waitForTimeout(2_000);
+  }, 900_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await web?.close();
+    await connection?.close();
+    await daemon?.dispose();
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  }, 120_000);
+
+  it.each([
+    { reply: "carded", why: "a prompt next, under the work card" },
+    { reply: "folded", why: "only calls the work card folds follow it" },
+    { reply: "runs", why: "the agent's next run opens with a row, which the reply already took 12pt back for" },
+    { reply: "background done", why: "a run the agent started itself, a prompt next" },
+    { reply: "newest", why: "the newest turn" },
+  ])("puts the host footer 4pt under the reply footer: $reply ($why)", async ({ reply }) => {
+    const at = await placement(page, reply);
+    expect(at.reply, `reply "${reply}" on the page`).not.toBeNull();
+    expect(at.plugin, "reply footer").not.toBeNull();
+    expect(at.host, "host turn footer").not.toBeNull();
+    const gap = at.host!.top - at.plugin!.bottom;
+    expect(Math.abs(gap - GAP), `gap ${gap}`).toBeLessThanOrEqual(TOLERANCE);
+    // The model alone placed it: the measured correction, which phones do not have, did no work.
+    // (An older plugin under BP_FOOTER_PLUGIN_REF has no correction to read.)
+    if (!process.env.BP_FOOTER_PLUGIN_REF) expect(at.correction, "the row reports its correction").not.toBeNull();
+    if (at.correction !== null) expect(Number(at.correction), "measured correction").toBe(0);
+  });
+
+  it("leaves the host footer under a row that stays after the reply, overlapping nothing", async () => {
+    const at = await placement(page, "kept", "exit 1");
+    expect(at.plugin && at.between && at.host).toBeTruthy();
+    // The reply footer, then the failed command's row, then the host footer.
+    expect(at.between!.top).toBeGreaterThanOrEqual(at.plugin!.bottom);
+    expect(at.host!.top).toBeGreaterThanOrEqual(at.between!.bottom);
+  });
+
+  it("raises no page errors", () => {
+    expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
+  });
+});

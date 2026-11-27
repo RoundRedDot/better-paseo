@@ -14,6 +14,7 @@ import { CenteredToolbarDetails, ToolbarHoverTintContext, ToolbarItem, TooltipSi
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { useScrollDismiss } from "../ui/scroll-anchor";
+import { useHostFooterGapCorrection } from "./host-footer-gap";
 import type { TurnUsage } from "./user-message";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -80,6 +81,8 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const timeLabel = startedAt != null ? "Start time" : "End time";
   const timeStamp = formatFullStamp(startedAt != null ? new Date(startedAt) : at);
   const footerRef = useRef<View>(null);
+  // On web the real gap to the host's footer corrects the modelled one (`host-footer-gap.ts`).
+  const gap = useHostFooterGapCorrection(footerRef, hostFooter !== null, HOST_FOOTER_GAP);
   const [pressedAnchor, setPressedAnchor] = useState<RefObject<View | null> | null>(null);
   const showDetails = useCallback((anchor: RefObject<View | null>) => setPressedAnchor(anchor), []);
   const closeDetails = useCallback(() => setPressedAnchor(null), []);
@@ -110,7 +113,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           // Keep Copy clear of the composer in both desktop and compact layouts.
           // Above the host's footer the row takes back the host's room instead,
           // leaving the two rows `HOST_FOOTER_GAP` apart.
-          marginBottom: hostFooter && hostFooter.spaceAbove > 0 ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg,
+          marginBottom: (hostFooter && hostFooter.spaceAbove > 0 ? HOST_FOOTER_GAP - hostFooter.spaceAbove : space.lg) - gap.correction,
           flexDirection: "row",
           // A phone keeps one line and drops items instead (`fitOneLine`).
           flexWrap: compact ? "nowrap" : "wrap",
@@ -156,7 +159,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           ...unselectable,
         },
       }),
-    [tokens, compact, hostFooter?.spaceAbove],
+    [tokens, compact, hostFooter?.spaceAbove, gap.correction],
   );
 
   if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
@@ -167,7 +170,13 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
         onLongPress={longPress ? () => longPress(footerRef) : undefined} style={styles.container}
-        onLayout={compact ? measure.row : undefined}>
+        // The web integration test reads how far the measured gap moved the row: 0 while the model holds.
+        {...(hostFooter ? { dataSet: { hostgapcorrection: String(gap.correction) } } as object : {})}
+        // No layout callback on a desktop row without the host's footer, which needs none.
+        onLayout={compact || hostFooter ? (event: LayoutChangeEvent) => {
+          if (compact) measure.row(event);
+          gap.check();
+        } : undefined}>
         {hosted ? null : <ToolbarItem
           onLayout={compact ? measure.copy : undefined}
           label={copied ? "Copied" : "Copy reply"}
