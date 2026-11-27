@@ -8,7 +8,7 @@
  * The title the hover bar carries in its middle is not repeated here; the
  * header above names the block.
  */
-import { SHEET_TOOLBAR_INSET } from "../../ui/tokens/sheet";
+import { sheetIconRowInset } from "../../ui/tokens/sheet";
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import type { PluginIcon } from "@getpaseo/plugin/client";
@@ -92,7 +92,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontal
     ? null : fullscreenButton(shell);
   const fullscreenWidth = fullscreen ? metrics.button + GAP : 0;
   const drawer = shell.form === "drawer";
-  const inset = horizontalInset ?? (drawer ? SHEET_TOOLBAR_INSET : PADDING);
+  // In the drawer the first and last icons, not their buttons, sit on the sheet's content line.
+  const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
   const startGap = drawer ? 0 : GAP;
   const insets = 2 * inset;
   const free = width === null ? null

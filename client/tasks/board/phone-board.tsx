@@ -1,4 +1,4 @@
-import { SHEET_TOOLBAR_INSET, SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_EDGE, SHEET_SURFACE_INSET, sheetIconRowInset } from "../../ui/tokens/sheet";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
@@ -715,7 +715,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
       {index >= 0 && props.count > 1 ? (
-        <View style={{ minHeight: 40, paddingHorizontal: SHEET_TOOLBAR_INSET, flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
+        <View style={{ minHeight: 40, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
           <SheetStep icon="ChevronLeft" label={board.strings.sidebar.previous} disabled={index <= 0} onPress={() => step(-1)} theme={theme} />
           <Text style={{ flex: 1, textAlign: "center", fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>
             {`${board.strings.lanes[card.lane]} · ${index + 1} / ${props.count}`}
@@ -724,7 +724,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         </View>
       ) : null}
       {/* Keyed by the card: a jump to the parent or a step starts on its messages. */}
-      <View style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_BODY_INSET, paddingTop: 4, paddingBottom: 12 }}>
+      <View style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_SURFACE_INSET, paddingTop: 4, paddingBottom: 12 }}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={card.id}
@@ -781,7 +781,7 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
   return <EdgeActionBar
         chrome={props.edge}
         scrollHeader
-        horizontalInset={SHEET_BODY_INSET}
+        horizontalInset={SHEET_EDGE}
         flushBottom={Platform.OS === "ios"}
         card={card}
         theme={theme}
@@ -798,6 +798,9 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
       />;
 }
 
+/** The stepper's ‹ ›: 44 × 40 targets around a 20 icon, the icons on the sheet's content line. */
+const SHEET_STEP = { button: 44, height: 40, icon: 20 } as const;
+
 function SheetStep(props: { icon: string; label: string; disabled: boolean; onPress(): void; theme: PluginTheme }) {
   return (
     <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground}
@@ -807,9 +810,9 @@ function SheetStep(props: { icon: string; label: string; disabled: boolean; onPr
       disabled={props.disabled}
       onPress={props.onPress}
       hitSlop={4}
-      style={{ width: 44, height: 40, alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.35 : 1 }}
+      style={{ width: SHEET_STEP.button, height: SHEET_STEP.height, alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.35 : 1 }}
     >
-      <Icon name={props.icon} size={20} color={props.theme.colors.foreground} />
+      <Icon name={props.icon} size={SHEET_STEP.icon} color={props.theme.colors.foreground} />
     </HoverControl>
   );
 }

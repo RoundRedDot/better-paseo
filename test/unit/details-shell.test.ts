@@ -1211,7 +1211,12 @@ describe("Android bottom inset", () => {
       byTestId(renderer, "details-inset-probe")!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
     });
     const drawer = byTestId(renderer, "details-drawer")!;
-    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24);
+    // The handle's strip is 24 tall too; the pad is the only other one.
+    // The host sheet's handle: a 30 × 4 bar in a 24 strip, without a border around the drawer.
+    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 24 });
+    expect(flat(byTestId(renderer, "details-handle")!.findAll((node) => (node.type as unknown) === "View")[0]!.props.style)).toMatchObject({ width: 30, height: 4, borderRadius: 2 });
+    expect(flat(drawer.props.style).borderWidth).toBe(0);
+    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24 && node.props.testID !== "details-handle-zone");
     expect(pad.length).toBe(1);
   });
 });
@@ -2457,9 +2462,10 @@ describe("a pinch in the phone drawer", () => {
     // Line wrap, then the three controls; the copies need at least one 36 button after them.
     layout("details-toolbar-start", 36 + 3 * 36 + 2 * 4);
     layout("details-toolbar-zoom", 3 * 36 + 2 * 4);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
+    // The drawer's insets are 7: its icons, not their buttons, sit on the sheet's content line.
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
     expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
     expect(startLabels()).toEqual(["Text size"]);
     // Folded, the measured group is narrower; the choice does not flip back.
     layout("details-toolbar-zoom", 36);

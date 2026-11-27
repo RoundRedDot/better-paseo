@@ -26,11 +26,12 @@ import type { Insets } from "./safe-area";
 import type { BodyWatch } from "./body-handover";
 import { keepOffWindowDrag } from "./web-layer";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
-import { EDGE_WIDTH, edgeShadow, edgeTone } from "../../ui/edge";
+import { edgeShadow, edgeTone } from "../../ui/edge";
+import { SHEET_CORNER, SHEET_HANDLE } from "../../ui/tokens/sheet";
 
-/** The handle's strip: a 36 × 5 grabber 8 below the panel's top, in a row a finger can take. */
-export const HANDLE = 28;
-export const CORNER = 16;
+/** The handle's strip: the host sheet's 30 × 4 bar, centred in a row a finger can take. */
+export const HANDLE = SHEET_HANDLE.strip;
+export const CORNER = SHEET_CORNER;
 /** The floating panel's gap above the bottom safe area. */
 export const FLOATING_GAP = 12;
 /** The floating panel's fit cap and full gap (design table 5.2); the drawer's come from the detent model. */
@@ -467,12 +468,10 @@ export function BottomPanel(props: BottomPanelProps) {
             cornerStyle,
             props.corners === "top" && styles.openBottom,
             { backgroundColor: tokens.surface0, borderColor: palette.border },
-            // Web: the edge is a half-point ring (`ui/edge.ts`), the drawer's along its top only.
-            Platform.OS === "web" && {
+            // Web: the floating panel's edge is a half-point ring (`ui/edge.ts`). The drawer, like the host sheet, has none.
+            Platform.OS === "web" && props.corners !== "top" && {
               borderWidth: 0,
-              boxShadow: props.corners === "top"
-                ? `0px -${EDGE_WIDTH}px 0px 0px ${edgeTone(palette.border, tokens.foreground, tokens.isDark)}`
-                : edgeShadow(edgeTone(palette.border, tokens.foreground, tokens.isDark)),
+              boxShadow: edgeShadow(edgeTone(palette.border, tokens.foreground, tokens.isDark)),
             },
             fixed ? { height } : { maxHeight: cap },
           ] as never}
@@ -485,7 +484,7 @@ export function BottomPanel(props: BottomPanelProps) {
               onPress={toggle}
               style={styles.handlePress}
             >
-              <View style={[styles.grabber, { backgroundColor: palette.grabber }]} />
+              <View style={styles.grabber} />
             </Pressable>
           </View>
           <View style={[styles.content, fixed && styles.contentFill]}>{props.children}</View>
@@ -499,11 +498,11 @@ export function BottomPanel(props: BottomPanelProps) {
 const styles = StyleSheet.create({
   frame: { position: "absolute" },
   panel: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
-  // The drawer meets the screen's bottom edge.
-  openBottom: { borderBottomWidth: 0, borderLeftWidth: 0, borderRightWidth: 0 },
+  // The drawer meets the screen's bottom edge and, like the host sheet, draws no border.
+  openBottom: { borderWidth: 0 },
   handle: { height: HANDLE, flexShrink: 0, alignItems: "stretch" },
-  handlePress: { flex: 1, alignItems: "center", paddingTop: 8 },
-  grabber: { width: 36, height: 5, borderRadius: 3 },
+  handlePress: { flex: 1, alignItems: "center", justifyContent: "center" },
+  grabber: { width: SHEET_HANDLE.width, height: SHEET_HANDLE.height, borderRadius: SHEET_HANDLE.radius, backgroundColor: SHEET_HANDLE.color },
   grab: { cursor: "grab", touchAction: "none" } as unknown as ViewStyle,
   content: { flexShrink: 1, minHeight: 0 },
   contentFill: { flexGrow: 1 },

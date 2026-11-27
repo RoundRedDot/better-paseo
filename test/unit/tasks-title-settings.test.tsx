@@ -71,10 +71,13 @@ describe("automatic title settings", () => {
     const modal = tree.root.find((node) => String(node.type) === "ModalContent");
     const scroll = modal.find((node) => String(node.type) === "ScrollView");
     const save = modal.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "保存");
+    // The field reaches 8 from the sides and pads its text 8, onto the 16 line the footer's buttons start on.
     expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingHorizontal).toBe(8);
+    const input = modal.find((node) => String(node.type) === "TextInput");
+    expect(StyleSheet.flatten(input.props.style).paddingHorizontal).toBe(8);
     const footer = save.parent!.parent!;
     expect(footer.type).toBe("View");
-    expect(StyleSheet.flatten(footer.props.style).paddingHorizontal).toBe(8);
+    expect(StyleSheet.flatten(footer.props.style).paddingHorizontal).toBe(16);
   });
 
   it.each([

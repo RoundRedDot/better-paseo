@@ -1,4 +1,4 @@
-import { SHEET_BODY_INSET } from "./tokens/sheet";
+import { SHEET_EDGE } from "./tokens/sheet";
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -1342,7 +1342,7 @@ const styles = StyleSheet.create({
   pressBodyFill: { flexGrow: 1, minHeight: 0 },
   pressBodyContent: { padding: space.md, gap: space.sm },
   fullBleed: { paddingHorizontal: 0 },
-  drawerInset: { paddingHorizontal: SHEET_BODY_INSET },
+  drawerInset: { paddingHorizontal: SHEET_EDGE },
   unwrappedScroll: { flexGrow: 1 },
   unwrapped: { flexGrow: 1, gap: space.sm },
   stepsColumn: { gap: space.sm },

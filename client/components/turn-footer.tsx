@@ -4,6 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { unselectable } from "./selection";
 import { radiusV2, space } from "./theme-tokens";
+import { SHEET_SURFACE_INSET } from "../ui/tokens/sheet";
 import { useCopy } from "../ui/use-copy";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { DISCLOSURE_HEADER } from "../ui/disclosure-header";
@@ -266,7 +267,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
       </Pressable>
       {detailsOpen ? (
         <Modal title={toolbarLabel("Turn details", language)} open onOpenChange={(open) => { if (!open) closeDetails(); }}>
-          <Modal.Content>
+          <Modal.Content contentContainerStyle={{ paddingHorizontal: SHEET_SURFACE_INSET }}>
             <TurnDetailsSheet agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
               startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />
           </Modal.Content>

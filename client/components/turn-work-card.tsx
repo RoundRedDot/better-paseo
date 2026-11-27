@@ -12,7 +12,7 @@
  * details off it opens under the card. Line counts are the turn's edit events
  * added up, not the file's net change, and are measured once per call.
  */
-import { SHEET_BODY_INSET } from "../ui/tokens/sheet";
+import { SHEET_EDGE } from "../ui/tokens/sheet";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -428,7 +428,8 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const styles = useCardStyles(tokens);
   const { hovered, hoverProps } = useHover();
   const input = useInputCapabilities(compact);
-  const inset = space.md;
+  // On the phone drawer the intent starts on the sheet's content line, as the steps do.
+  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_EDGE : space.md;
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
@@ -551,7 +552,7 @@ const SIDE_STICKY_STEP = { cellInsets: WORK_SIDE_CELL_INSETS };
 const stepStyles = StyleSheet.create({
   cell: { paddingHorizontal: space.md },
   sideCell: { paddingLeft: WORK_SIDE_CELL_INSETS.left, paddingRight: WORK_SIDE_CELL_INSETS.right },
-  drawerInset: { paddingHorizontal: SHEET_BODY_INSET },
+  drawerInset: { paddingHorizontal: SHEET_EDGE },
   hidden: { display: "none" },
 });
 

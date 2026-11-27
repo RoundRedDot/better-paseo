@@ -256,8 +256,9 @@ describe("filter sheet row highlight", () => {
     }
     // A fold's clip widens by the same bleed so the rows inside keep their corners.
     expect(StyleSheet.flatten(find("filter-sheet-sort-group-content").props.style).marginHorizontal).toBe(-8);
-    expect(StyleSheet.flatten(find("filter-sheet-workspace-header").props.style).paddingHorizontal).toBe(phone ? 24 : 16);
-    expect(StyleSheet.flatten(find("filter-sheet-footer").props.style).paddingHorizontal).toBe(phone ? 24 : 16);
+    // The phone sheet's content line and the narrow web panel's padding are both 16.
+    expect(StyleSheet.flatten(find("filter-sheet-workspace-header").props.style).paddingHorizontal).toBe(16);
+    expect(StyleSheet.flatten(find("filter-sheet-footer").props.style).paddingHorizontal).toBe(16);
   });
 });
 

@@ -9,6 +9,7 @@ import { resolveLanguage } from "../i18n/settings-strings";
 import { useCopy } from "../ui/use-copy";
 import { formatFullStamp, formatDuration } from "../ui/time";
 import { unselectable } from "./selection";
+import { SHEET_SURFACE_PADDING } from "../ui/tokens/sheet";
 
 interface SheetRow {
   label: string;
@@ -113,13 +114,14 @@ function SheetRowView({ row, first, tokens, labelWidth }: { row: SheetRow; first
 const styles = StyleSheet.create({
   body: { gap: 16 },
   group: { gap: 6 },
-  groupTitle: { paddingHorizontal: 4, fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  // Titles, rows and the hint start on the sheet's content line; the cards reach past it (`SHEET_SURFACE_INSET`).
+  groupTitle: { paddingHorizontal: SHEET_SURFACE_PADDING, fontSize: 13, lineHeight: 18, fontWeight: "500" },
   card: { borderRadius: 12, overflow: "hidden" },
   // 48: a comfortable thumb target for a row that copies.
-  row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 },
+  row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: SHEET_SURFACE_PADDING },
   icon: { width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   text: { fontSize: 15, lineHeight: 20, flexShrink: 0 },
   value: { flex: 1, flexShrink: 1, minWidth: 0, textAlign: "right", fontVariant: ["tabular-nums"] },
   trail: { width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center" },
-  hint: { paddingHorizontal: 4, fontSize: 12, lineHeight: 16 },
+  hint: { paddingHorizontal: SHEET_SURFACE_PADDING, fontSize: 12, lineHeight: 16 },
 });

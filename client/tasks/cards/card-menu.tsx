@@ -1,4 +1,4 @@
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 import React, { useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Modal, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -200,11 +200,11 @@ export function CardContextMenu(props: {
     const colors = props.theme.colors;
     return (
       <Modal title={props.card.title} open onOpenChange={(open) => !open && props.onClose()}>
-        <Modal.Content contentContainerStyle={{ paddingVertical: 8, paddingHorizontal: SHEET_BODY_INSET, gap: 0 }}>
+        <Modal.Content contentContainerStyle={{ paddingVertical: 8, paddingHorizontal: SHEET_SURFACE_INSET, gap: 0 }}>
           <TasksTypography theme={props.theme}>
             <View testID="task-card-menu">
               {sections.map((section, index) => (
-                <View key={section.key} style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 6, paddingTop: 6 } : undefined}>
+                <View key={section.key} style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 6, paddingTop: 6, marginHorizontal: -SHEET_SURFACE_INSET, paddingHorizontal: SHEET_SURFACE_INSET } : undefined}>
                   {section.items.flatMap((item) => item.submenu ? item.submenu.flatMap((group) => group.items) : [item]).map((item) => {
                     const color = item.danger ? colors.statusDanger : colors.foreground;
                     return (
@@ -218,7 +218,7 @@ export function CardContextMenu(props: {
                           item.onSelect?.();
                           if (!item.keepOpen) props.onClose();
                         }}
-                        style={{ minHeight: taskControlHeight(44, scale), paddingHorizontal: 12, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 8, opacity: item.disabled ? 0.5 : 1 }}
+                        style={{ minHeight: taskControlHeight(44, scale), paddingHorizontal: SHEET_SURFACE_PADDING, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 8, opacity: item.disabled ? 0.5 : 1 }}
                       >
                         {(typeof item.leading === "function" ? item.leading(color) : item.leading) ?? (item.icon ? <Icon name={item.icon} size={18} color={item.danger ? colors.statusDanger : colors.foregroundMuted} /> : null)}
                         <View style={{ flex: 1, minWidth: 0 }}>

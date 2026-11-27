@@ -1,16 +1,15 @@
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET } from "../../ui/tokens/sheet";
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Platform, Pressable, View, type GestureResponderEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
-import { HAIRLINE, MOTION, boardPalette } from "./board-style";
-import { menuChrome } from "../../ui/menu/menu-model";
+import { MOTION, boardPalette } from "./board-style";
 import { sheetHeight, sheetRelease, type SheetDetent } from "./sidebar-model";
 import { createSheetMotion, SheetFrameContext, SheetMotionContext, type SheetFrame } from "../sheet-motion";
 import { androidContentBottomPad } from "../../details/shell/safe-area";
 
-/** The strip the sheet is dragged by: its whole width, with the grabber in the middle. */
-const HANDLE = 16;
+/** The strip the sheet is dragged by: its whole width, with the host sheet's grabber in the middle. */
+const HANDLE = SHEET_HANDLE.strip;
 
 /**
  * The details of a board too narrow to float them beside its lanes
@@ -99,10 +98,10 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   // A switch on its way, before the board hears of it: waiting for the frames after a grown scroller, then running.
   const heading = useRef<{ detent: SheetDetent; run: Animated.CompositeAnimation | null; wait: (() => void) | null } | null>(null);
 
-  // The grabber shows a finger on the strip, from the touch down through a drag (0 resting, 1 held).
+  // The grabber shows a finger on the strip, from the touch down through a drag (0 resting, 1 held):
+  // the host's bar at full strength, widening while held.
   const grip = useRef(new Animated.Value(0)).current;
   const grabber = useRef({
-    opacity: grip.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }),
     transform: [{ scaleX: grip.interpolate({ inputRange: [0, 1], outputRange: [1, 1.25] }) }],
   }).current;
   const hold = useRef((on: boolean) => {
@@ -357,7 +356,6 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
   }, [shift, motion, motionNow, moving, setHidden, hold]);
 
   const palette = boardPalette(props.theme);
-  const chrome = menuChrome(props.theme);
   // Android draws under the navigation bar. The pad is that bar, measured from the system; iOS keeps the sheet's own 4.
   const pad = Platform.OS === "android" ? androidContentBottomPad() : 4;
   const frame = useMemo<SheetFrame>(() => ({ hidden, foot, panel: palette.panel, pad }), [hidden, foot, palette.panel, pad]);
@@ -377,9 +375,9 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
         style={{
           height: full,
           transform: [{ translateY: shift }],
-          borderRadius: 0,
-          borderTopWidth: HAIRLINE,
-          borderColor: chrome.border,
+          // The host sheet's corners and no border; the shadow separates it from the lanes.
+          borderTopLeftRadius: SHEET_CORNER,
+          borderTopRightRadius: SHEET_CORNER,
           backgroundColor: palette.panel,
           ...(Platform.OS === "web" ? ({ boxShadow: "0 -8px 28px rgba(0, 0, 0, 0.14)" } as object) : { elevation: 12, shadowColor: "#000", shadowOpacity: 0.14, shadowRadius: 14, shadowOffset: { width: 0, height: -6 } }),
         }}
@@ -403,16 +401,16 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
             <Animated.View
               testID="board-sheet-grabber"
               style={{
-                width: 32,
-                height: 3,
-                borderRadius: 1.5,
-                backgroundColor: props.theme.colors.foregroundMuted,
+                width: SHEET_HANDLE.width,
+                height: SHEET_HANDLE.height,
+                borderRadius: SHEET_HANDLE.radius,
+                backgroundColor: SHEET_HANDLE.color,
                 ...grabber,
               }}
             />
           </Pressable>
         </View>
-        <View testID="board-sheet-content" style={{ flex: 1, minHeight: 0, paddingHorizontal: Platform.OS === "web" ? 12 : SHEET_BODY_INSET, paddingBottom: pad }}>
+        <View testID="board-sheet-content" style={{ flex: 1, minHeight: 0, paddingHorizontal: Platform.OS === "web" ? 12 : SHEET_SURFACE_INSET, paddingBottom: pad }}>
           <SheetMotionContext.Provider value={moving}>
             <SheetFrameContext.Provider value={frame}>{content.current}</SheetFrameContext.Provider>
           </SheetMotionContext.Provider>

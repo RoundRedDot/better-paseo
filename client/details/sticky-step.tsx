@@ -15,7 +15,7 @@
  * Only the work steps list opts in (`StickyStepContext`); elsewhere in the
  * panel an opened row scrolls as before.
  */
-import { SHEET_BODY_INSET } from "../ui/tokens/sheet";
+import { SHEET_EDGE } from "../ui/tokens/sheet";
 import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Animated, Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
@@ -103,7 +103,7 @@ export function DetailsStickyCard({ source, tokens, stripe: stripeProp, header, 
 }) {
   const stripe = useContext(StickyStripeContext) ?? stripeProp;
   const cellInsets = useContext(StickyStepContext)?.cellInsets;
-  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_BODY_INSET : space.md;
+  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_EDGE : space.md;
   const card = useRef<View>(null);
   const height = useRef(0);
   const headerHeight = useRef(0);

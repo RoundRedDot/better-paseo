@@ -1,4 +1,4 @@
-import { SHEET_HEADER_INSET } from "../../ui/tokens/sheet";
+import { SHEET_EDGE, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import { radiusV2 } from "../../components/theme-tokens";
 import { useHomeDirectory } from "../../state/home-directory";
 import { shortenHome } from "../../paths/format-path";
@@ -66,7 +66,7 @@ export function FilterSheetBody(props: {
   const { board, theme, options } = props;
   useLaneScrollbar(theme);
   // Phones line the sections up with the host sheet's title; row highlights bleed ROW_BLEED past it.
-  const inset = props.phone ? SHEET_HEADER_INSET : 16;
+  const inset = props.phone ? SHEET_EDGE : 16;
   const sortFirst = props.focus === "sort";
   const colors = theme.colors;
   const strings = board.strings;
@@ -259,29 +259,29 @@ export function FilterSheetBody(props: {
           {sortFirst || props.tablet ? null : sort}
         </View>
       </ScrollView>
-      <View testID="filter-sheet-footer" style={{ paddingTop: 12, paddingHorizontal: inset, flexDirection: "row", gap: 10, borderTopWidth: HAIRLINE, borderTopColor: colors.border }}>
-        <HoverControl base={colors.surface0} foreground={colors.foreground}
+      <View testID="filter-sheet-footer" style={[sheetFooterStyle(colors.surface2), { paddingHorizontal: inset }]}>
+        <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
           accessibilityRole="button"
           onPress={() => setParams(clearedParams)}
           testID="filter-sheet-reset"
-          style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: HAIRLINE, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}
+          style={{ ...sheetButtonStyle({ grow: false, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
         >
           <Text style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.reset}</Text>
         </HoverControl>
         <HoverControl base={colors.accent} foreground={colors.foreground} rest={colors.accent}
           accessibilityRole="button"
           onPress={props.onDone}
-          style={{ flex: 1, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" }}
+          style={{ ...sheetButtonStyle({ primary: true, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
         >
           <Text style={{ fontSize: F.base, fontWeight: "600", color: colors.accentForeground, fontVariant: ["tabular-nums"] }}>{strings.show(board.total)}</Text>
         </HoverControl>
         {openSettings ? (
-          <HoverControl base={colors.surface0} foreground={colors.foreground}
+          <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
             accessibilityRole="button"
             accessibilityLabel={props.updateAvailable ? `${strings.openSettings}, ${updateLabel}` : strings.openSettings}
             onPress={() => { props.onDone(); openSettings(); }}
             testID="filter-sheet-settings"
-            style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: HAIRLINE, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}
+            style={{ ...sheetButtonStyle({ grow: false, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
           >
             <View>
               <Text testID="filter-sheet-settings-label" style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.settings}</Text>

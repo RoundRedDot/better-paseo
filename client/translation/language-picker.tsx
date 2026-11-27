@@ -1,4 +1,4 @@
-import { SHEET_BODY_INSET } from "../ui/tokens/sheet";
+import { SHEET_SURFACE_INSET } from "../ui/tokens/sheet";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -343,7 +343,9 @@ export function SearchableLanguageSelect({
 }
 
 const styles = StyleSheet.create({
-  sheetContent: { paddingHorizontal: SHEET_BODY_INSET },
+  // The search box and rows sit 6 inside the list (`settings-select.tsx`) and pad their text 8:
+  // their edges land on the sheet's surface inset and their text on its content line.
+  sheetContent: { paddingHorizontal: SHEET_SURFACE_INSET - 6 },
   anchorWrap: {
     position: "relative",
     flexShrink: 1,

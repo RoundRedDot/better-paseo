@@ -18,9 +18,10 @@ import type { BlockEntry, DetailsShellValue } from "../contracts";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
+import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
-/** Header height and its buttons: touch, then pointer. */
-export const DETAILS_HEADER = { touch: 52, pointer: 44 } as const;
+/** Header height and its buttons: touch, then pointer. The phone drawer's header, two lines like the host sheet's, is 64. */
+export const DETAILS_HEADER = { touch: 52, pointer: 44, drawer: 64 } as const;
 export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics>> = {
   touch: { button: 36, icon: 18 },
   pointer: { button: 28, icon: 16 },
@@ -28,7 +29,7 @@ export const HEADER_BUTTONS: Readonly<Record<"touch" | "pointer", ToolbarMetrics
 const ICON_TILE = 20;
 const TILE_ICON = 16;
 
-export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false, horizontalInset = space.sm }: {
+export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, streaming = false, horizontalInset }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The content's own icon, drawn when the block names none. */
@@ -50,6 +51,11 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
   const subtitle = subtitleParts(entry, navigable ? `${shell.index} / ${shell.count}` : null);
   const desktopSide = Platform.OS === "web" && pointer && shell.form === "side";
   const window = useWindowDimensions();
+  // The phone drawer: its icon and ‹ › × on the sheet's content line, the subtitle under the title.
+  const drawer = shell.form === "drawer";
+  const inset = horizontalInset === undefined && drawer
+    ? { left: SHEET_EDGE - (ICON_TILE - TILE_ICON) / 2, right: sheetIconRowInset(metrics) }
+    : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
   const tabletSide = shell.form === "side" && (Platform.OS === "ios" && Platform.isPad
     || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter);
   const titleStyle = [
@@ -61,22 +67,23 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       : desktopSide
       ? { fontSize: tokens.typography.ui.size, fontWeight: "400" as const }
       : entry.titleMono ? { fontSize: 13, lineHeight: 18 } : { fontSize: 14, lineHeight: 20 },
+    drawer && { fontWeight: "500" as const },
     { color: tokens.foreground },
   ];
   return (
     <View
       testID="details-header"
       {...(shell.headerHandlers ?? {})}
-      style={[styles.header, { paddingLeft: horizontalInset, paddingRight: horizontalInset,
-        minHeight: desktopSide ? 36 : tabletSide ? 44 : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
+      style={[styles.header, { paddingLeft: inset.left, paddingRight: inset.right,
+        minHeight: desktopSide ? 36 : tabletSide ? 44 : drawer ? DETAILS_HEADER.drawer : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
         (desktopSide || tabletSide) && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
       <View testID="details-header-icon" style={styles.tile}>
         {entry.icon ? <TileIcon name={entry.icon} color={entry.iconColor ?? tokens.foregroundMuted} />
           : typeof icon === "string" ? <TileIcon name={icon} color={tokens.foregroundMuted} /> : icon}
       </View>
-      <View style={styles.text}>
-        <View testID="details-header-title" accessibilityLabel={text || undefined} style={styles.titleContainer}>
+      <View style={[styles.text, drawer && styles.textStacked]}>
+        <View testID="details-header-title" accessibilityLabel={text || undefined} style={[styles.titleContainer, drawer && styles.titleStacked]}>
           {text ? <Text selectable={false} numberOfLines={1} style={titleStyle}>{text}</Text> : title ?? null}
         </View>
         {streaming || subtitle.length > 0 || meta ? (
@@ -156,7 +163,10 @@ const styles = StyleSheet.create({
   },
   tile: { width: ICON_TILE, height: ICON_TILE, marginRight: -4, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   text: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
+  textStacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 2 },
   titleContainer: { flex: 1, minWidth: 0 },
+  // In the stacked header the title takes its own height: a 0 basis would collapse it in an auto-height column.
+  titleStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
   title: { fontWeight: "600" },
   subtitle: { flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, flexShrink: 1 },
   subtitleText: { flexShrink: 1, fontSize: 12, lineHeight: 16 },
