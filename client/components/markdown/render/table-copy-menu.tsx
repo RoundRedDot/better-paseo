@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import { unselectable } from "../../selection";
 import { useCopy } from "../../../ui/use-copy";
@@ -12,7 +12,7 @@ import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow } from "../../
 import { canCopyImage, copyElementImage } from "../../../ui/element-image";
 import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { UI_SCALE } from "../../../ui/tokens/typography";
-import { useEnhancerPreferences } from "../../../preferences";
+import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { bindTouchDismiss, suppressTouchCallout } from "../../../web";
 import { ChatComposerContext, quoteCell } from "../../../ui/chat-composer";
@@ -34,11 +34,13 @@ export interface TableSelected {
 
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
+export const QUOTE_LABEL = "Quote";
 
 /**
  * The copy control at a table's corner, a rounded square like the selection
- * bar's frame. On web it opens to the right into two entries, the Markdown
- * source and a picture of the table as drawn: under a pointer while hovered,
+ * bar's frame. On web it opens to the right into three entries, the Markdown
+ * source, a picture of the table as drawn, and Quote, which puts the Markdown
+ * into the chat's message box as it is: under a pointer while hovered,
  * on a touch screen after a long press. The first entry sits where the icon
  * was, so a click or a tap without a pause still copies the Markdown. Native
  * keeps the single button. Every platform expands to Copy selected for a selected cell.
@@ -281,6 +283,17 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
     const value = source();
     if (value) void markdown.copy(value, { label: COPY_MARKDOWN_LABEL });
   }, [markdown.copy, source]);
+  const toast = useToast();
+  // As a reply block's Quote: the table's Markdown at the caret, as it is, on a
+  // line of its own (a table only renders from a line's start); with no message
+  // box on screen it goes to the clipboard instead.
+  const quote = useCallback(() => {
+    const value = source();
+    if (!value) return;
+    if (insertIntoComposer(value, anchorRef.current as unknown as Element | null, "line")) {
+      toast.show(toolbarLabel("Quoted in the message box", getEnhancerPreferences().language));
+    } else void markdown.copy(value, { label: COPY_MARKDOWN_LABEL });
+  }, [markdown.copy, source, toast]);
   const copyImage = useCallback(() => {
     void image.copyWith(async () => {
       const element = frame.current as unknown as HTMLElement | null;
@@ -330,6 +343,17 @@ function ExpandingMenu({ source, frame, tokens, trigger }: {
           open={open}
           motion={motion}
           onPress={copyImage}
+          onHoverIn={hoverProps.onHoverIn}
+          focus={focus}
+          tokens={tokens}
+        />
+        <Entry
+          icon="TextQuote"
+          label={QUOTE_LABEL}
+          copied={false}
+          open={open}
+          motion={motion}
+          onPress={quote}
           onHoverIn={hoverProps.onHoverIn}
           focus={focus}
           tokens={tokens}

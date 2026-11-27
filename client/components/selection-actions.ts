@@ -312,7 +312,7 @@ export function nearestComposer(from: Element | null): Field | null {
  * send stays behind — hence the native setter plus a bubbling `input` event as
  * the fallback, and a value check before either path claims success.
  */
-export function insertIntoComposer(snippet: string, from: Element | null, separate = true): boolean {
+export function insertIntoComposer(snippet: string, from: Element | null, separate: boolean | "line" = true): boolean {
   const input = nearestComposer(from);
   if (!input) return false;
 
@@ -321,9 +321,10 @@ export function insertIntoComposer(snippet: string, from: Element | null, separa
   const end = input.selectionEnd ?? start;
   const head = before.slice(0, start);
   // A quote needs a blank line above it or the previous paragraph absorbs it;
-  // text inserted as it is (`separate` false) goes in at the caret alone.
-  const lead = !separate ||
-    head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
+  // text inserted as it is (`separate` false) goes in at the caret alone, and
+  // a block that must start a line (`"line"`: a Markdown table) gets one break.
+  const lead = separate === "line" ? (head.length === 0 || head.endsWith("\n") ? "" : "\n")
+    : !separate || head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
   const insert = lead + snippet;
   const next = head + insert + before.slice(end);
   const caret = head.length + insert.length;
