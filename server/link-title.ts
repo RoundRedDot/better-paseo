@@ -1,5 +1,5 @@
 import { publicHost } from "./favicon";
-import { createLimiter, createSafeGet, OVERLOADED, type SafeGet } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, transientError, type SafeGet } from "./safe-fetch";
 
 /**
  * Reads a web page's title for the link card (`link.title`): one request per
@@ -75,9 +75,12 @@ function allowed(url: URL): boolean {
   return publicHost(url.hostname.toLowerCase());
 }
 
+/** A page's title, or none; `retry` when there was no answer this time (never cached). */
+export type LinkTitle = { title: string | null; retry: boolean };
+
 export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { get: createSafeGet(), now: Date.now }) {
   const cache = new Map<string, { title: string | null; at: number }>();
-  const inflight = new Map<string, Promise<string | null>>();
+  const inflight = new Map<string, Promise<LinkTitle>>();
   const limit = createLimiter(CONCURRENCY, QUEUE);
 
   async function read(start: URL): Promise<string | null> {
@@ -112,27 +115,30 @@ export function createLinkTitleLookup(deps: { get: SafeGet; now(): number } = { 
     return null;
   }
 
-  return async function lookup(raw: string): Promise<string | null> {
+  return async function lookup(raw: string): Promise<LinkTitle> {
     let url: URL;
     try {
       url = new URL(raw);
     } catch {
-      return null;
+      return { title: null, retry: false };
     }
     url.hash = "";
     const key = url.href;
     const known = cache.get(key);
-    if (known && deps.now() - known.at < (known.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.title;
+    if (known && deps.now() - known.at < (known.title ? FOUND_TTL_MS : MISSING_TTL_MS)) return { title: known.title, retry: false };
     const running = inflight.get(key);
     if (running) return running;
-    const request = limit(() => read(url)).catch(() => null).then((title) => {
+    const request = limit(() => read(url)).then(
+      (title): LinkTitle => (title === OVERLOADED ? { title: null, retry: true } : { title, retry: false }),
+      (error: unknown): LinkTitle => ({ title: null, retry: transientError(error) }),
+    ).then((answer) => {
       inflight.delete(key);
-      // Turned away by a full queue: no answer, so nothing to remember.
-      if (title === OVERLOADED) return null;
+      // No answer this time (busy, slow, down): nothing to remember.
+      if (answer.retry) return answer;
       cache.delete(key);
-      cache.set(key, { title, at: deps.now() });
+      cache.set(key, { title: answer.title, at: deps.now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-      return title;
+      return answer;
     });
     inflight.set(key, request);
     return request;

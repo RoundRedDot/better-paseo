@@ -508,9 +508,9 @@ export default function contribute(server: PluginServerContext) {
   });
 
   const lookupFavicon = createFaviconLookup();
-  server.handle(faviconRpc, async ({ host }) => ({ dataUri: await lookupFavicon(host) }));
+  server.handle(faviconRpc, async ({ host }) => lookupFavicon(host));
   const lookupTitle = createLinkTitleLookup();
-  server.handle(linkTitleRpc, async ({ url }) => ({ title: await lookupTitle(url) }));
+  server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
 
   server.handle(textFileRpc, async (input) => {
     const resolved = await resolveSelector(input.path, input.cwd);

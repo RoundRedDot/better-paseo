@@ -17,7 +17,8 @@ function lookupWith(pages: Record<string, () => Page>) {
     return { status, headers, body: Buffer.from(read ? page.body ?? "" : ""), truncated: false };
   });
   let now = 0;
-  return { get, lookup: createLinkTitleLookup({ get, now: () => now }), tick: (ms: number) => { now += ms; } };
+  const raw = createLinkTitleLookup({ get, now: () => now });
+  return { get, raw, lookup: async (url: string) => (await raw(url)).title, tick: (ms: number) => { now += ms; } };
 }
 
 describe("page titles", () => {
@@ -99,9 +100,24 @@ describe("the daemon's title lookup", () => {
     const answers = urls.map((url) => lookup(url));
     release();
     const titles = await Promise.all(answers);
-    const turnedAway = urls.filter((_, i) => titles[i] === null);
+    const turnedAway = urls.filter((_, i) => titles[i]!.retry);
     expect(turnedAway.length).toBeGreaterThan(0);
+    expect(titles.filter((answer) => answer.retry).every((answer) => answer.title === null)).toBe(true);
     // Asked again later, a page turned away is read, not answered from a "no title" cache.
-    expect(await lookup(turnedAway[0]!)).toBe(new URL(turnedAway[0]!).pathname);
+    expect(await lookup(turnedAway[0]!)).toEqual({ title: new URL(turnedAway[0]!).pathname, retry: false });
+  });
+
+  it("answers retry, and remembers nothing, when the network failed; a private address is a plain no", async () => {
+    let fail = true;
+    const get = vi.fn(async () => {
+      if (fail) throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      return { status: 200, headers: { "content-type": "text/html" }, body: Buffer.from("<title>Up</title>"), truncated: false };
+    });
+    const lookup = createLinkTitleLookup({ get, now: () => 0 });
+    expect(await lookup("https://slow.example.org/")).toEqual({ title: null, retry: true });
+    fail = false;
+    expect(await lookup("https://slow.example.org/")).toEqual({ title: "Up", retry: false });
+    const refused = createLinkTitleLookup({ get: async () => { throw Object.assign(new Error("refused"), { code: "EPRIVATE" }); }, now: () => 0 });
+    expect(await refused("https://inside.example.org/")).toEqual({ title: null, retry: false });
   });
 });

@@ -89,10 +89,10 @@ const resolveAll: Resolve = (host) => new Promise((resolve, reject) => {
  * A `lookup` for `http.request` that refuses a name with any private address
  * and hands the connection only the addresses it checked.
  */
-export function publicOnlyLookup(resolve: Resolve = resolveAll): LookupFunction {
+export function publicOnlyLookup(resolve: Resolve = resolveAll, refuse: (address: string) => boolean = privateAddress): LookupFunction {
   return ((hostname: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
     resolve(hostname).then((addresses) => {
-      if (addresses.length === 0 || addresses.some((entry) => privateAddress(entry.address))) {
+      if (addresses.length === 0 || addresses.some((entry) => refuse(entry.address))) {
         callback(Object.assign(new Error(`refused: ${hostname} resolves to a private address`), { code: "EPRIVATE" }));
         return;
       }
@@ -105,20 +105,38 @@ export function publicOnlyLookup(resolve: Resolve = resolveAll): LookupFunction 
 const FAKE_IP = new BlockList();
 FAKE_IP.addSubnet("198.18.0.0", 15, "ipv4");
 
+/** A DNS answer for a third party: every address public, one private (or a fake-IP stand-in), or no answer yet. */
+export type ThirdPartyVerdict = "public" | "private" | "unknown";
+
+function fakeIp(address: string): boolean {
+  const v4 = isIP(address) === 4 ? address : isIP(address) === 6 ? embeddedIPv4(address) : null;
+  return v4 !== null && FAKE_IP.check(v4, "ipv4");
+}
+
 /**
- * Whether a name may be named to a third party (Google's favicon service):
- * every address public, and none a fake-IP proxy's stand-in. Behind such a
- * proxy every name resolves into 198.18.0.0/15, an internal one included,
- * so the answer says nothing and the name stays here.
+ * Whether a name may be named to a third party (Google's favicon service).
+ * Behind a fake-IP proxy every name resolves into 198.18.0.0/15, an internal
+ * one included (in either IPv4 or IPv4-mapped IPv6 form), so such an answer
+ * keeps the name here. A resolver that is busy or slow gives "unknown": ask
+ * again later, but do not remember it as an answer.
  */
-export async function resolvesPublicForThirdParty(host: string, resolve: Resolve = resolveAll): Promise<boolean> {
-  if (isIP(host)) return false;
+export async function thirdPartyVerdict(host: string, resolve: Resolve = resolveAll): Promise<ThirdPartyVerdict> {
+  if (isIP(host)) return "private";
   try {
     const addresses = await resolve(host);
-    return addresses.length > 0 && !addresses.some((entry) => privateAddress(entry.address) || (isIP(entry.address) === 4 && FAKE_IP.check(entry.address, "ipv4")));
-  } catch {
-    return false;
+    if (addresses.length === 0) return "private";
+    return addresses.some((entry) => privateAddress(entry.address) || fakeIp(entry.address)) ? "private" : "public";
+  } catch (error) {
+    return transientError(error) ? "unknown" : "private";
   }
+}
+
+/** A failure that says nothing about the site: the resolver or the network was busy, slow or down. */
+export function transientError(error: unknown): boolean {
+  const code = (error as { code?: string; name?: string } | null)?.code;
+  const name = (error as { name?: string } | null)?.name;
+  if (code === "EPRIVATE" || code === "ENOTFOUND" || code === "ENODATA") return false;
+  return code !== undefined || name === "AbortError" || name === "TimeoutError";
 }
 
 /** Whether every address a name resolves to is public; false when it does not resolve in time. */
@@ -153,8 +171,9 @@ export interface SafeGetOptions {
 
 export type SafeGet = (url: URL, options: SafeGetOptions) => Promise<SafeResponse>;
 
-export function createSafeGet(resolve: Resolve = resolveAll): SafeGet {
-  const lookup = publicOnlyLookup(resolve);
+/** `refuse` is the private-address filter; tests pass a looser one to reach a local server. */
+export function createSafeGet(resolve: Resolve = resolveAll, refuse: (address: string) => boolean = privateAddress): SafeGet {
+  const lookup = publicOnlyLookup(resolve, refuse);
   return (url, { timeoutMs, maxBytes, headers, wantBody }) => new Promise<SafeResponse>((resolvePromise, reject) => {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       reject(new Error(`refused: ${url.protocol}`));

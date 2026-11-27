@@ -79,12 +79,68 @@ describe("the limiter", () => {
 
 
 describe("what may be named to a third party", () => {
-  it("keeps a name behind a fake-IP proxy, or private, or an IP, from Google", async () => {
-    const { resolvesPublicForThirdParty } = await import("../../server/safe-fetch");
-    expect(await resolvesPublicForThirdParty("notion.so", async () => [{ address: "208.103.161.1", family: 4 }])).toBe(true);
-    expect(await resolvesPublicForThirdParty("wiki.acme-corp.com", async () => [{ address: "198.18.4.20", family: 4 }])).toBe(false);
-    expect(await resolvesPublicForThirdParty("wiki.acme-corp.com", async () => [{ address: "10.2.3.4", family: 4 }])).toBe(false); // privacy:allow -- synthetic
-    expect(await resolvesPublicForThirdParty("93.184.216.34")).toBe(false);
-    expect(await resolvesPublicForThirdParty("gone.example.org", async () => { throw new Error("ENOTFOUND"); })).toBe(false);
+  it("keeps a name behind a fake-IP proxy (IPv4 or mapped), private, or an IP from Google, and says when it cannot tell", async () => {
+    const { thirdPartyVerdict } = await import("../../server/safe-fetch");
+    const answer = (address: string, family = 4) => async () => [{ address, family }];
+    expect(await thirdPartyVerdict("notion.so", answer("208.103.161.1"))).toBe("public");
+    expect(await thirdPartyVerdict("wiki.acme-corp.com", answer("198.18.4.20"))).toBe("private");
+    expect(await thirdPartyVerdict("wiki.acme-corp.com", answer("::ffff:198.18.4.20", 6))).toBe("private");
+    expect(await thirdPartyVerdict("wiki.acme-corp.com", answer("::ffff:c612:414", 6))).toBe("private");
+    expect(await thirdPartyVerdict("wiki.acme-corp.com", answer("10.2.3.4"))).toBe("private"); // privacy:allow -- synthetic
+    expect(await thirdPartyVerdict("93.184.216.34")).toBe("private");
+    expect(await thirdPartyVerdict("gone.example.org", async () => { throw Object.assign(new Error("nx"), { code: "ENOTFOUND" }); })).toBe("private");
+    expect(await thirdPartyVerdict("slow.example.org", async () => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); })).toBe("unknown");
+  });
+});
+
+describe("safeGet against a real server", () => {
+  async function serve(handler: (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => void) {
+    const { createServer } = await import("node:http");
+    const closed: string[] = [];
+    const server = createServer((request, response) => {
+      request.socket.on("close", () => closed.push(request.url ?? ""));
+      handler(request, response);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    // The test server is on loopback: let this one address through, and only for these requests.
+    const get = createSafeGet(async () => [{ address: "127.0.0.1", family: 4 }], () => false); // privacy:allow -- loopback test server
+    const stop = () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
+    return { get, base: `http://test.example.org:${port}`, closed, stop };
+  }
+
+  it("ends a redirect at its headers, never waiting for a slow body", async () => {
+    const { get, base, stop } = await serve((request, response) => {
+      response.writeHead(302, { location: "/next", "content-type": "text/html" });
+      response.write("slow body that never ends");
+    });
+    const started = Date.now();
+    const answer = await get(new URL(`${base}/a`), { timeoutMs: 3000, maxBytes: 1024, wantBody: (status) => status === 200 });
+    expect(answer.status).toBe(302);
+    expect(answer.headers.location).toBe("/next");
+    expect(answer.body.length).toBe(0);
+    expect(Date.now() - started).toBeLessThan(1000);
+    await stop();
+  });
+
+  it("keeps at most the cap of a long body and drops the connection", async () => {
+    const { get, base, closed, stop } = await serve((request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      const chunk = Buffer.alloc(16 * 1024, 97);
+      const timer = setInterval(() => { if (!response.write(chunk)) return; }, 1);
+      response.on("close", () => clearInterval(timer));
+    });
+    const answer = await get(new URL(`${base}/big`), { timeoutMs: 3000, maxBytes: 1000 });
+    expect(answer.truncated).toBe(true);
+    expect(answer.body.length).toBe(1000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(closed).toContain("/big");
+    await stop();
+  });
+
+  it("gives up at the deadline", async () => {
+    const { get, base, stop } = await serve(() => { /* never answers */ });
+    await expect(get(new URL(`${base}/hang`), { timeoutMs: 200, maxBytes: 1024 })).rejects.toMatchObject({ name: expect.stringMatching(/Abort|Timeout/) });
+    await stop();
   });
 });

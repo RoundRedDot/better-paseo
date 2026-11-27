@@ -3,10 +3,13 @@ import { createFaviconLookup, googleFaviconUrl, publicHost } from "../../server/
 
 vi.mock("react-native", async () => await import("./helpers/rn-mock"));
 const cache = await import("../../client/components/favicon-cache");
-afterEach(() => cache.resetFaviconCache());
+afterEach(() => { cache.resetFaviconCache(); vi.restoreAllMocks(); });
 
 const png = (status = 200, type = "image/png", truncated = false) =>
   ({ status, headers: { "content-type": type }, body: Buffer.from([137, 80, 78, 71]), truncated });
+const found = (dataUri: string) => ({ dataUri, retry: false });
+const none = { dataUri: null, retry: false };
+const retry = { dataUri: null, retry: true };
 
 describe("Google favicon lookup on the daemon", () => {
   it("never sends an intranet, IP or single-label host", () => {
@@ -17,12 +20,12 @@ describe("Google favicon lookup on the daemon", () => {
     expect(googleFaviconUrl("notion.so")).toContain("url=https%3A%2F%2Fnotion.so");
   });
 
-  it("returns the icon as a data URI, and null for Google's 404 globe", async () => {
+  it("returns the icon as a data URI, and none for Google's 404 globe, each cached", async () => {
     let now = 0;
     const fetch = vi.fn(async (url: URL) => (url.href.includes("notion.so") ? png() : png(404)));
-    const lookup = createFaviconLookup({ get: fetch, isPublic: async () => true, now: () => now });
-    expect(await lookup("Notion.so")).toBe("data:image/png;base64,iVBORw==");
-    expect(await lookup("missing-site.com")).toBeNull();
+    const lookup = createFaviconLookup({ get: fetch, verdict: async () => "public", now: () => now });
+    expect(await lookup("Notion.so")).toEqual(found("data:image/png;base64,iVBORw=="));
+    expect(await lookup("missing-site.com")).toEqual(none);
     expect(fetch).toHaveBeenCalledTimes(2);
     // Cached: a found icon for a day, a miss for an hour.
     now = 59 * 60 * 1000;
@@ -36,24 +39,39 @@ describe("Google favicon lookup on the daemon", () => {
 
   it("asks once for concurrent lookups and refuses what is not an image or ran past the size cap", async () => {
     const fetch = vi.fn(async () => png(200, "text/html"));
-    const lookup = createFaviconLookup({ get: fetch, isPublic: async () => true, now: () => 0 });
-    expect(await Promise.all([lookup("platform.openai.com"), lookup("platform.openai.com")])).toEqual([null, null]);
+    const lookup = createFaviconLookup({ get: fetch, verdict: async () => "public", now: () => 0 });
+    expect(await Promise.all([lookup("platform.openai.com"), lookup("platform.openai.com")])).toEqual([none, none]);
     expect(fetch).toHaveBeenCalledTimes(1);
-    const big = createFaviconLookup({ get: async () => png(200, "image/png", true), isPublic: async () => true, now: () => 0 });
-    expect(await big("huge.example.org")).toBeNull();
+    const big = createFaviconLookup({ get: async () => png(200, "image/png", true), verdict: async () => "public", now: () => 0 });
+    expect(await big("huge.example.org")).toEqual(none);
   });
 
-  it("never sends Google a name that resolves to a private address", async () => {
+  it("never sends Google a name that resolves privately or behind a fake-IP proxy", async () => {
     const fetch = vi.fn(async () => png());
-    const lookup = createFaviconLookup({ get: fetch, isPublic: async (host) => host !== "wiki.acme-corp.com", now: () => 0 });
-    expect(await lookup("wiki.acme-corp.com")).toBeNull();
+    const lookup = createFaviconLookup({ get: fetch, verdict: async () => "private", now: () => 0 });
+    expect(await lookup("wiki.acme-corp.com")).toEqual(none);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("answers retry, and remembers nothing, when the resolver or the network had no answer", async () => {
+    const verdicts = ["unknown", "public"] as const;
+    let call = 0;
+    const fetch = vi.fn(async () => png());
+    const lookup = createFaviconLookup({ get: fetch, verdict: async () => verdicts[call++]!, now: () => 0 });
+    expect(await lookup("busy.example.org")).toEqual(retry);
+    expect(fetch).not.toHaveBeenCalled();
+    // Asked again: the busy answer was not cached as "no icon".
+    expect(await lookup("busy.example.org")).toEqual(found("data:image/png;base64,iVBORw=="));
+    const down = createFaviconLookup({
+      get: async () => { throw Object.assign(new Error("reset"), { code: "ECONNRESET" }); }, verdict: async () => "public", now: () => 0,
+    });
+    expect(await down("flaky.example.org")).toEqual(retry);
   });
 });
 
 describe("Google favicons on the client", () => {
   it("stays with the site's own favicon until it fails, and asks nothing when off", () => {
-    const lookup = vi.fn(async () => "data:image/png;base64,AAAA");
+    const lookup = vi.fn(async () => found("data:image/png;base64,AAAA"));
     expect(cache.faviconSource("notion.so", lookup)).toBe("https://notion.so/favicon.ico");
     cache.settleFavicon("notion.so", false);
     expect(cache.faviconSource("notion.so", null)).toBeNull();
@@ -61,14 +79,14 @@ describe("Google favicons on the client", () => {
   });
 
   it("asks Google once after the site's own fails, then draws its icon", async () => {
-    const lookup = vi.fn(async () => "data:image/png;base64,AAAA");
+    const lookup = vi.fn(async () => found("data:image/png;base64,AAAA"));
     cache.settleFavicon("notion.so", false);
     expect(cache.faviconSource("notion.so", lookup)).toBeNull();
     expect(cache.faviconSource("notion.so", lookup)).toBeNull();
     await Promise.resolve();
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(cache.faviconSource("notion.so", lookup)).toBe("data:image/png;base64,AAAA");
-    cache.dropGoogleFavicon("notion.so");
+    cache.dropGoogleFavicon("notion.so", "data:image/png;base64,AAAA");
     expect(cache.faviconSource("notion.so", lookup)).toBeNull();
     expect(lookup).toHaveBeenCalledTimes(1);
   });
@@ -76,46 +94,69 @@ describe("Google favicons on the client", () => {
   it("keeps the globe when Google has nothing or answers with something else", async () => {
     cache.settleFavicon("a.com", false);
     cache.settleFavicon("b.com", false);
-    cache.faviconSource("a.com", async () => null);
-    cache.faviconSource("b.com", async () => "https://evil.example/x.png");
+    cache.faviconSource("a.com", async () => none);
+    cache.faviconSource("b.com", async () => found("https://evil.example/x.png"));
     await Promise.resolve();
-    expect(cache.faviconSource("a.com", async () => null)).toBeNull();
-    expect(cache.faviconSource("b.com", async () => null)).toBeNull();
+    expect(cache.faviconSource("a.com", async () => none)).toBeNull();
+    expect(cache.faviconSource("b.com", async () => none)).toBeNull();
   });
 });
 
 describe("Google answers in the client cache", () => {
-  it("asks Google again ten minutes after it had nothing", async () => {
+  it("asks Google again ten minutes after it had nothing, and half a minute after no answer", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(5_000_000);
-    const lookup = vi.fn(async () => null);
-    cache.settleFavicon("https://quiet.example.org", false);
-    cache.faviconSource("https://quiet.example.org", lookup);
+    const nothing = vi.fn(async () => none);
+    cache.settleFavicon("quiet.example.org", false);
+    cache.faviconSource("quiet.example.org", nothing);
     await Promise.resolve(); await Promise.resolve();
-    cache.faviconSource("https://quiet.example.org", lookup);
-    expect(lookup).toHaveBeenCalledTimes(1);
+    cache.faviconSource("quiet.example.org", nothing);
+    expect(nothing).toHaveBeenCalledTimes(1);
+    const busy = vi.fn(async () => retry);
+    cache.settleFavicon("busy.example.org", false);
+    cache.faviconSource("busy.example.org", busy);
+    await Promise.resolve(); await Promise.resolve();
+    now.mockReturnValue(5_000_000 + 31 * 1000);
+    cache.faviconSource("busy.example.org", busy);
+    expect(busy).toHaveBeenCalledTimes(2);
+    cache.faviconSource("quiet.example.org", nothing);
+    expect(nothing).toHaveBeenCalledTimes(1);
     now.mockReturnValue(5_000_000 + 10 * 60 * 1000 + 1);
     // The site's own failure has expired too, so it is tried first again.
-    expect(cache.faviconSource("https://quiet.example.org", lookup)).toBe("https://quiet.example.org/favicon.ico");
-    cache.settleFavicon("https://quiet.example.org", false);
-    cache.faviconSource("https://quiet.example.org", lookup);
-    expect(lookup).toHaveBeenCalledTimes(2);
-    now.mockRestore();
+    expect(cache.faviconSource("quiet.example.org", nothing)).toBe("https://quiet.example.org/favicon.ico");
+    cache.settleFavicon("quiet.example.org", false);
+    cache.faviconSource("quiet.example.org", nothing);
+    expect(nothing).toHaveBeenCalledTimes(2);
   });
 
-  it("drops a Google answer that arrives after its site left the cache", async () => {
-    const answers: Array<() => void> = [];
-    const lookup = (host: string) => new Promise<string | null>((resolve) => answers.push(() => resolve(`data:image/png;base64,${host}`)));
+  it("lets only the latest request for a site answer, after it was evicted and asked again", async () => {
+    const answers: Array<(value: { dataUri: string | null; retry: boolean }) => void> = [];
+    const lookup = () => new Promise<{ dataUri: string | null; retry: boolean }>((resolve) => answers.push(resolve));
     cache.settleFavicon("https://first.example.org", false);
     cache.faviconSource("https://first.example.org", lookup);
-    // 512 more sites asked push the first one out while its answer is pending.
+    // 512 more sites push the first one out while its answer is pending...
     for (let i = 0; i < 512; i += 1) {
       cache.settleFavicon(`https://s${i}.example.org`, false);
       cache.faviconSource(`https://s${i}.example.org`, lookup);
     }
-    answers[0]!();
-    await Promise.resolve(); await Promise.resolve();
-    // Its own failure left with it; failing again shows no Google icon: the late answer was dropped.
+    // ...and it is asked again: a second request.
     cache.settleFavicon("https://first.example.org", false);
+    cache.faviconSource("https://first.example.org", lookup);
+    const second = answers.length - 1;
+    answers[0]!(found("data:image/png;base64,OLD"));
+    await Promise.resolve(); await Promise.resolve();
     expect(cache.knownFavicon("https://first.example.org", true)).toBeNull();
+    answers[second]!(found("data:image/png;base64,NEW"));
+    await Promise.resolve(); await Promise.resolve();
+    expect(cache.knownFavicon("https://first.example.org", true)).toBe("data:image/png;base64,NEW");
+  });
+
+  it("drops an icon only for a load error of the icon it still holds", async () => {
+    cache.settleFavicon("held.example.org", false);
+    cache.faviconSource("held.example.org", async () => found("data:image/png;base64,KEEP"));
+    await Promise.resolve(); await Promise.resolve();
+    cache.dropGoogleFavicon("held.example.org", "data:image/png;base64,OTHER");
+    expect(cache.knownFavicon("held.example.org", true)).toBe("data:image/png;base64,KEEP");
+    cache.dropGoogleFavicon("never-asked.example.org", "data:image/png;base64,X");
+    expect(cache.knownFavicon("never-asked.example.org", true)).toBe("https://never-asked.example.org/favicon.ico");
   });
 });

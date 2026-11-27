@@ -13,5 +13,6 @@ import { z } from "zod";
 export const faviconRpc = defineRpc({
   name: "favicon.google",
   input: z.object({ host: z.string() }),
-  output: z.object({ dataUri: z.string().nullable() }),
+  /** `retry`: no answer this time (the daemon was busy or the network slow); ask again later. */
+  output: z.object({ dataUri: z.string().nullable(), retry: z.boolean().optional() }),
 });

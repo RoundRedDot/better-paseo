@@ -4,7 +4,7 @@
  * Requests go through `safe-fetch.ts` (a streamed size cap and one deadline),
  * at most four at a time; no redirect is followed.
  */
-import { createLimiter, createSafeGet, OVERLOADED, resolvesPublicForThirdParty, type SafeGet } from "./safe-fetch";
+import { createLimiter, createSafeGet, OVERLOADED, thirdPartyVerdict, transientError, type SafeGet, type ThirdPartyVerdict } from "./safe-fetch";
 
 const SERVICE = "https://t1.gstatic.com/faviconV2";
 const TIMEOUT_MS = 5_000;
@@ -30,42 +30,60 @@ export function googleFaviconUrl(host: string): string {
 const CONCURRENCY = 4;
 const QUEUE = 64;
 
-export function createFaviconLookup(deps: { get: SafeGet; isPublic(host: string): Promise<boolean>; now(): number } = {
-  get: createSafeGet(), isPublic: (host) => resolvesPublicForThirdParty(host), now: Date.now,
+/** Google's answer: an icon, none, or no answer this time (ask again; never cached). */
+export type FaviconAnswer = { dataUri: string | null; retry: boolean };
+
+export function createFaviconLookup(deps: { get: SafeGet; verdict(host: string): Promise<ThirdPartyVerdict>; now(): number } = {
+  get: createSafeGet(), verdict: (host) => thirdPartyVerdict(host), now: Date.now,
 }) {
   const cache = new Map<string, { dataUri: string | null; at: number }>();
-  const inflight = new Map<string, Promise<string | null>>();
+  const inflight = new Map<string, Promise<FaviconAnswer>>();
   const limit = createLimiter(CONCURRENCY, QUEUE);
 
-  async function ask(host: string): Promise<string | null> {
+  async function ask(host: string): Promise<FaviconAnswer> {
+    // One budget for the DNS check and Google's answer.
+    const deadline = deps.now() + TIMEOUT_MS;
     // A company name under a public suffix can still be internal: a name the
     // daemon resolves to a private address, or behind a fake-IP proxy where
     // the answer cannot tell, is never sent to Google.
-    if (!(await deps.isPublic(host))) return null;
-    const response = await deps.get(new URL(googleFaviconUrl(host)), {
-      timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES, wantBody: (status) => status === 200,
-    });
-    const raw = response.headers["content-type"];
-    const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
-    if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) return null;
-    return `data:${type};base64,${response.body.toString("base64")}`;
+    const verdict = await deps.verdict(host);
+    if (verdict === "unknown") return { dataUri: null, retry: true };
+    if (verdict === "private") return { dataUri: null, retry: false };
+    const left = deadline - deps.now();
+    if (left <= 0) return { dataUri: null, retry: true };
+    try {
+      const response = await deps.get(new URL(googleFaviconUrl(host)), {
+        timeoutMs: left, maxBytes: MAX_BYTES, wantBody: (status) => status === 200,
+      });
+      const raw = response.headers["content-type"];
+      const type = (Array.isArray(raw) ? raw[0] : raw)?.split(";")[0]?.trim().toLowerCase() ?? "";
+      if (response.status !== 200 || !type.startsWith("image/") || response.truncated || response.body.length === 0) {
+        return { dataUri: null, retry: response.status >= 500 };
+      }
+      return { dataUri: `data:${type};base64,${response.body.toString("base64")}`, retry: false };
+    } catch (error) {
+      return { dataUri: null, retry: transientError(error) };
+    }
   }
 
-  return async function lookup(rawHost: string): Promise<string | null> {
+  return async function lookup(rawHost: string): Promise<FaviconAnswer> {
     const host = rawHost.trim().toLowerCase();
-    if (!publicHost(host)) return null;
+    if (!publicHost(host)) return { dataUri: null, retry: false };
     const known = cache.get(host);
-    if (known && deps.now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return known.dataUri;
+    if (known && deps.now() - known.at < (known.dataUri ? FOUND_TTL_MS : MISSING_TTL_MS)) return { dataUri: known.dataUri, retry: false };
     const running = inflight.get(host);
     if (running) return running;
-    const request = limit(() => ask(host)).catch(() => null).then((dataUri) => {
+    const request = limit(() => ask(host)).then(
+      (answer) => (answer === OVERLOADED ? { dataUri: null, retry: true } : answer),
+      () => ({ dataUri: null, retry: true }),
+    ).then((answer) => {
       inflight.delete(host);
-      // Turned away by a full queue: no answer, so nothing to remember.
-      if (dataUri === OVERLOADED) return null;
+      // No answer this time (busy, slow, down): nothing to remember.
+      if (answer.retry) return answer;
       cache.delete(host);
-      cache.set(host, { dataUri, at: deps.now() });
+      cache.set(host, { dataUri: answer.dataUri, at: deps.now() });
       if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-      return dataUri;
+      return answer;
     });
     inflight.set(host, request);
     return request;

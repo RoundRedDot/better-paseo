@@ -11,5 +11,6 @@ import { z } from "zod";
 export const linkTitleRpc = defineRpc({
   name: "link.title",
   input: z.object({ url: z.string() }),
-  output: z.object({ title: z.string().nullable() }),
+  /** `retry`: no answer this time (the daemon was busy or the network slow); ask again later. */
+  output: z.object({ title: z.string().nullable(), retry: z.boolean().optional() }),
 });
