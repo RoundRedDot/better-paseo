@@ -110,7 +110,6 @@ export function ReplyBlockMenu(props: {
     iconColor: theme.colors.foregroundMuted,
     actions: {
       copy: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
-      // As it is, at the caret: no blockquote marks, no blank lines around it.
       quote: (snippet) => insertIntoComposer(snippet, props.element, false),
       quoteFallback: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
       quoted: () => toast.show(toolbarLabel("Quoted in the message box", language)),

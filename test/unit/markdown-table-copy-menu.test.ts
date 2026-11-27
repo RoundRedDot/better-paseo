@@ -282,7 +282,7 @@ describe("Markdown table copy menu", () => {
     expect(add.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["添加到对话"]);
     expect(add.findAll((node) => String(node.type) === "Icon")[0]!.props.name).toBe("MessageSquarePlus");
     act(() => add.props.onPress());
-    expect(input.value).toBe("Existing draft\n\n> one\n\n");
+    expect(input.value).toBe("Existing draft\n\none\n");
     expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
     expect(input.focus).toHaveBeenCalledOnce();
     expect(appendText).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe("Markdown table copy menu", () => {
       && node.props.accessibilityLabel === "Add to chat");
     expect(add).toHaveLength(1);
     act(() => add[0]!.props.onPress());
-    expect(input.value).toBe("Existing draft\n\n> one\n\n");
+    expect(input.value).toBe("Existing draft\n\none\n");
     expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
     expect(selectedCells()).toHaveLength(0);
   });
@@ -457,27 +457,23 @@ describe("Markdown table copy menu", () => {
     }
   });
 
-  it("quotes the table's Markdown into the message box as it is, or copies it when there is none", async () => {
-    const selection = await import("../../client/components/selection-actions");
-    const insert = vi.spyOn(selection, "insertIntoComposer").mockReturnValue(true);
-    try {
-      render();
-      const quote = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Quote")[0]!;
-      // The third entry: clipped away and out of reach until the menu opens.
-      expect(quote().props["aria-hidden"]).toBe(true);
-      act(() => { entry("Copy as Markdown").props.onHoverIn(); });
-      expect(quote().props["aria-hidden"]).toBe(false);
-      expect(quote().findAll((node) => String(node.type) === "Icon")[0]!.props.name).toBe("TextQuote");
-      await act(async () => { quote().props.onPress(); });
-      expect(insert).toHaveBeenCalledExactlyOnceWith(SOURCE, expect.anything(), "line");
-      expect(toastShow).toHaveBeenCalledExactlyOnceWith("已引用到输入框");
-      expect(copyText).not.toHaveBeenCalled();
-      insert.mockReturnValue(false);
-      await act(async () => { quote().props.onPress(); });
-      expect(copyText).toHaveBeenCalledExactlyOnceWith(SOURCE);
-    } finally {
-      insert.mockRestore();
-    }
+  it("inserts the table on its own lines, or copies it when there is no message box", async () => {
+    render();
+    const quote = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Quote")[0]!;
+    // The third entry: clipped away and out of reach until the menu opens.
+    expect(quote().props["aria-hidden"]).toBe(true);
+    act(() => { entry("Copy as Markdown").props.onHoverIn(); });
+    expect(quote().props["aria-hidden"]).toBe(false);
+    expect(quote().findAll((node) => String(node.type) === "Icon")[0]!.props.name).toBe("TextQuote");
+    const { input, published } = desktopComposer();
+    await act(async () => { quote().props.onPress(); });
+    expect(input.value).toBe(`Existing draft\n${SOURCE}\n`);
+    expect(published).toHaveBeenCalledExactlyOnceWith(input.value);
+    expect(toastShow).toHaveBeenCalledExactlyOnceWith("已引用到输入框");
+    expect(copyText).not.toHaveBeenCalled();
+    desktopComposer(false);
+    await act(async () => { quote().props.onPress(); });
+    expect(copyText).toHaveBeenCalledExactlyOnceWith(SOURCE);
   });
 
   it("copies the table's Markdown source", async () => {

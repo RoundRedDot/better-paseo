@@ -1,3 +1,4 @@
+import { composerQuoteText } from "../ui/chat-composer";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import type { TextProps, ViewProps } from "react-native";
@@ -266,17 +267,6 @@ function readSelection(): Snapshot | null {
   return { text, isCode, canAddToChat, rects, element, surface, endSurface, scope: crossScope ?? scopeOf(surface), blocks };
 }
 
-/** Markdown the composer can carry: a fence for code, a blockquote for prose. */
-function quote(snapshot: Pick<Snapshot, "text" | "isCode">): string {
-  if (snapshot.isCode) return "```\n" + snapshot.text + "\n```\n\n";
-  return (
-    snapshot.text
-      .split("\n")
-      .map((line) => (line.trim() ? "> " + line : ">"))
-      .join("\n") + "\n\n"
-  );
-}
-
 type Field = HTMLTextAreaElement | HTMLInputElement;
 
 function fieldOf(marked: Element): Field | null {
@@ -320,12 +310,11 @@ export function insertIntoComposer(snippet: string, from: Element | null, separa
   const start = input.selectionStart ?? before.length;
   const end = input.selectionEnd ?? start;
   const head = before.slice(0, start);
-  // A quote needs a blank line above it or the previous paragraph absorbs it;
-  // text inserted as it is (`separate` false) goes in at the caret alone, and
-  // a block that must start a line (`"line"`: a Markdown table) gets one break.
+  // Keep the entry point’s leading spacing: a blank line, none, or a line
+  // break to start a Markdown table.
   const lead = separate === "line" ? (head.length === 0 || head.endsWith("\n") ? "" : "\n")
     : !separate || head.length === 0 || head.endsWith("\n\n") ? "" : head.endsWith("\n") ? "\n" : "\n\n";
-  const insert = lead + snippet;
+  const insert = lead + composerQuoteText(snippet);
   const next = head + insert + before.slice(end);
   const caret = head.length + insert.length;
 
@@ -709,7 +698,8 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   const addButton = makeButton(row, "Add to chat", "add", (button) => {
     const snapshot = actions.snapshot();
     if (!snapshot?.canAddToChat) return;
-    if (insertIntoComposer(quote(snapshot), snapshot.element)) {
+    const snippet = snapshot.isCode ? "```\n" + snapshot.text + "\n```" : snapshot.text;
+    if (insertIntoComposer(snippet, snapshot.element)) {
       flash(button, "Added");
       return;
     }
@@ -1185,7 +1175,6 @@ export function selectionMenuTarget(point: { x: number; y: number }): SelectionM
   const live = controller;
   return {
     text: snapshot.text,
-    // The menu's Quote puts the text in as it is, without the bar's blockquote.
     quote: snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
     translate: snapshot.scope && live && translationOffered() ? () => live.translateSelection() : null,
   };

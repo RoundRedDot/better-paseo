@@ -41,7 +41,7 @@ const PRESET: keyof typeof ACCENT_PRESETS = "rose";
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
 const { SelectionTranslationContext } = await import("../../client/translation/selection");
 const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await import("../../client/translation/settings-store");
-const { ChatComposerContext, quoteCell } = await import("../../client/ui/chat-composer");
+const { ChatComposerContext, composerQuoteText } = await import("../../client/ui/chat-composer");
 const { StyleSheet, Animated, TurboModuleRegistry } = await import("./helpers/rn-mock");
 const { columnWidths } = await import("../../client/components/markdown/render/table");
 const { TOOLBAR_TOOLTIP_MS } = await import("../../client/ui/toolbar-button");
@@ -172,13 +172,13 @@ describe("Markdown table copy", () => {
       && node.props.testID === "table-native-copy-slot")[0]!;
     expect(StyleSheet.flatten(slot.props.style).width).toBe(242);
     act(() => add.props.onPress());
-    expect(appendText).toHaveBeenCalledExactlyOnceWith("> bold and code\n\n");
+    expect(appendText).toHaveBeenCalledExactlyOnceWith("bold and code\n");
     expect(copyText).not.toHaveBeenCalled();
     expect(selectedCopy()).toHaveLength(0);
   });
 
-  it("quotes every line of a multiline cell, including empty lines", () => {
-    expect(quoteCell("first\n\nlast")).toBe("> first\n>\n> last\n\n");
+  it.each(["first\n\nlast", "first\n\nlast\n"])("preserves multiline quote text and ends with a line break (%j)", (text) => {
+    expect(composerQuoteText(text)).toBe("first\n\nlast\n");
   });
 
   it("keeps the selected cell when its composer cannot accept text", () => {

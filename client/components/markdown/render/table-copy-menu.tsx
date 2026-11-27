@@ -15,7 +15,7 @@ import { UI_SCALE } from "../../../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { bindTouchDismiss, suppressTouchCallout } from "../../../web";
-import { ChatComposerContext, quoteCell } from "../../../ui/chat-composer";
+import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { insertIntoComposer } from "../../selection-actions";
 import { SelectionTranslationContext, useSelectionTranslation, type SelectionTranslationScopeValue } from "../../../translation/selection";
 import { useTranslationSettingsState } from "../../../translation/settings-store";
@@ -40,7 +40,7 @@ export const QUOTE_LABEL = "Quote";
  * The copy control at a table's corner, a rounded square like the selection
  * bar's frame. On web it opens to the right into three entries, the Markdown
  * source, a picture of the table as drawn, and Quote, which puts the Markdown
- * into the chat's message box as it is: under a pointer while hovered,
+ * into the chat's message box on its own lines: under a pointer while hovered,
  * on a touch screen after a long press. The first entry sits where the icon
  * was, so a click or a tap without a pause still copies the Markdown. Native
  * keeps the single button. Every platform expands to Copy selected for a selected cell.
@@ -216,10 +216,9 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
                   accessibilityLabel={open ? "Add to chat" : undefined}
                   onPress={() => {
                     if (!selected) return;
-                    const snippet = quoteCell(selected.text);
                     const added = Platform.OS === "web"
-                      ? insertIntoComposer(snippet, anchorRef.current as unknown as Element | null)
-                      : composer!.appendText(snippet);
+                      ? insertIntoComposer(selected.text, anchorRef.current as unknown as Element | null)
+                      : composer!.appendText(composerQuoteText(selected.text));
                     if (added) selected.dismiss();
                   }}
                   style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
