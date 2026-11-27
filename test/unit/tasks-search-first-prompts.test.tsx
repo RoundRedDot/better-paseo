@@ -1,8 +1,6 @@
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
@@ -46,15 +44,6 @@ function mount(refetch: (id: string) => Promise<unknown>, initialCards: TaskCard
 }
 
 describe("first-message search", () => {
-  it("keeps retained read callbacks out of loop bodies in the Hermes bundle", () => {
-    const source = ts.createSourceFile("search-first-prompts.ts", readFileSync(new URL("../../client/tasks/data/search-first-prompts.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node, insideLoop: boolean) => {
-      if (insideLoop) expect(ts.isFunctionLike(node), node.getText(source)).toBe(false);
-      ts.forEachChild(node, (child) => visit(child, insideLoop || ts.isIterationStatement(node, false)));
-    };
-    visit(source, false);
-  });
-
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

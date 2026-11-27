@@ -48,42 +48,44 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     const owner = card.subagent ? cards.get(card.parent?.id ?? "") : card;
     return searchTimelineEligible(card, (id) => cards.get(id)) && !owner?.availability?.blocked.read && !card.availability?.blocked.read;
   };
+  const startPage = (id: string) => {
+    queue.delete(id);
+    const record = records.get(id)!;
+    const card = cards.get(id)!;
+    if (!eligible(card)) { record.prompt = UNAVAILABLE; record.retrying = false; publish(); return; }
+    const currentQuery = query;
+    const run = generation;
+    const request = Promise.resolve().then(() => {
+      if (generation !== run || query !== currentQuery || records.get(id) !== record) return null;
+      const remaining = currentQuery.split(/\s+/).filter((word) => !taskSearchText(card).includes(word)).join(" ");
+      return load({ agentId: id, ...(card.subagent ? { parentAgentId: card.parent!.id } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
+    }).then((page) => {
+      if (!page) return;
+      if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
+      if (!eligible(cards.get(id)!)) record.prompt = UNAVAILABLE;
+      else if (page.unavailable) record.prompt = UNAVAILABLE;
+      else if (page.error) record.prompt = { state: "error", field: "conversation" };
+      else if (page.match !== null) {
+        record.prompt = { state: "ready", text: page.match, field: "conversation" };
+        matches = new Map(matches).set(id, page.match);
+      } else if (page.nextCursor) {
+        record.cursor = page.nextCursor;
+        queue.add(id);
+        return;
+      } else record.prompt = { state: "none", field: "conversation" };
+      record.retrying = false;
+      publish();
+    }, () => {
+      if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
+      record.prompt = { state: "error", field: "conversation" };
+      record.retrying = false;
+      publish();
+    }).finally(() => { inflight.delete(request); pump(); });
+    inflight.add(request);
+  };
   const pump = () => {
     while (query && !paused && inflight.size < 2 && queue.size) {
-      const id = queue.values().next().value!;
-      queue.delete(id);
-      const record = records.get(id)!;
-      const card = cards.get(id)!;
-      if (!eligible(card)) { record.prompt = UNAVAILABLE; record.retrying = false; publish(); continue; }
-      const currentQuery = query;
-      const run = generation;
-      const request = Promise.resolve().then(() => {
-        if (generation !== run || query !== currentQuery || records.get(id) !== record) return null;
-        const remaining = currentQuery.split(/\s+/).filter((word) => !taskSearchText(card).includes(word)).join(" ");
-        return load({ agentId: id, ...(card.subagent ? { parentAgentId: card.parent!.id } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
-      }).then((page) => {
-        if (!page) return;
-        if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
-        if (!eligible(cards.get(id)!)) record.prompt = UNAVAILABLE;
-        else if (page.unavailable) record.prompt = UNAVAILABLE;
-        else if (page.error) record.prompt = { state: "error", field: "conversation" };
-        else if (page.match !== null) {
-          record.prompt = { state: "ready", text: page.match, field: "conversation" };
-          matches = new Map(matches).set(id, page.match);
-        } else if (page.nextCursor) {
-          record.cursor = page.nextCursor;
-          queue.add(id);
-          return;
-        } else record.prompt = { state: "none", field: "conversation" };
-        record.retrying = false;
-        publish();
-      }, () => {
-        if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
-        record.prompt = { state: "error", field: "conversation" };
-        record.retrying = false;
-        publish();
-      }).finally(() => { inflight.delete(request); pump(); });
-      inflight.add(request);
+      startPage(queue.values().next().value!);
     }
   };
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

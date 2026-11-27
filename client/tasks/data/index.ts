@@ -492,6 +492,12 @@ interface TurnTokenLookup {
   failed?: boolean;
 }
 
+interface ColdClaudeTurn {
+  endedAt: number;
+  attempted: boolean;
+  retryAfter?: number;
+}
+
 interface TurnError {
   endedAt: number;
   message: string;
@@ -1186,7 +1192,7 @@ function createStore(api: PaseoApi): TaskStore {
   const lastTurns = new Map<string, TurnSpan>();
   const turnTokenLookups = new Map<string, TurnTokenLookup>();
   /** A cold zero-token ledger entry can get one error backfill when its session loads. */
-  const coldClaudeTurns = new Map<string, { endedAt: number; attempted: boolean }>();
+  const coldClaudeTurns = new Map<string, ColdClaudeTurn>();
   /** The plugin server's error for each agent's latest recorded turn, when it had one. */
   const turnErrors = new Map<string, TurnError>();
   /** The cost each agent's latest costed turn ended on, as the plugin server recorded it. */
@@ -2619,6 +2625,10 @@ function createStore(api: PaseoApi): TaskStore {
       // does not land over a newer one still reading its pages. A newer one
       // whose subscription was let go (a refresh that timed out) no longer counts.
       const landable = () => live() && newestServingArrival(key) === arrived;
+      const waitForLanding = (waiters: Set<() => void>) => new Promise<void>((resolve) => {
+        const done = () => { waiters.delete(done); resolve(); };
+        waiters.add(done);
+      });
       const gate: LandingGate = {
         landable,
         // Wait until it may land, or can no longer: woken by any landing of
@@ -2629,10 +2639,7 @@ function createStore(api: PaseoApi): TaskStore {
             if (!live()) return false;
             const waiters = landingWaiters.get(key) ?? new Set<() => void>();
             landingWaiters.set(key, waiters);
-            await new Promise<void>((resolve) => {
-              const done = () => { waiters.delete(done); resolve(); };
-              waiters.add(done);
-            });
+            await waitForLanding(waiters);
           }
         },
       };
@@ -2772,6 +2779,8 @@ function createStore(api: PaseoApi): TaskStore {
     const needsLookup = newLookup || retryLookup;
     const coldTurn = coldClaudeTurns.get(agent.id);
     const canBackfill = coldTurn !== undefined && !coldTurn.attempted && known?.endedAt === coldTurn.endedAt &&
+      turnErrors.get(agent.id)?.endedAt !== coldTurn.endedAt &&
+      coldTurn.retryAfter !== (recordStamps.get(agent.id) ?? 0) &&
       !(Date.parse(prompt) > coldTurn.endedAt) && canAutoReadTimeline(agent);
     if (!needsLookup && !canBackfill && known && (working || !(known.endedAt < Date.parse(prompt)))) return;
     // Asked while the agent worked, the answer was the turn before: ask again once it is done.
@@ -2807,14 +2816,24 @@ function createStore(api: PaseoApi): TaskStore {
     if (!loader) return;
     const loadBatch = (batch: string[]) => {
       const lookups = new Map(batch.map((id) => [id, turnTokenLookups.get(id)]));
+      const backfills = new Map<string, ColdClaudeTurn>();
       const coldClaude = new Set(batch.filter((id) => {
         const agent = entries.get(id)?.agent;
         if (agent?.provider !== "claude") return false;
         if (!canAutoReadTimeline(agent)) return true;
         const coldTurn = coldClaudeTurns.get(id);
-        if (coldTurn) coldTurn.attempted = true;
+        if (coldTurn && !coldTurn.attempted) {
+          coldTurn.attempted = true;
+          backfills.set(id, coldTurn);
+        }
         return false;
       }));
+      const retryBackfill = (id: string, backfill: ColdClaudeTurn) => {
+        if (coldClaudeTurns.get(id) !== backfill) return;
+        backfill.attempted = false;
+        // Require another accepted snapshot, including when the daemon read the agent as cold.
+        backfill.retryAfter = recordStamps.get(id) ?? 0;
+      };
       void loader(batch).then((turns) => {
         if (run !== generation) return;
         batchUpdates(() => {
@@ -2832,11 +2851,14 @@ function createStore(api: PaseoApi): TaskStore {
               lookup.failed = false;
             }
             const knownError = turnErrors.get(turn.agentId);
-            const coldZero = coldClaude.has(turn.agentId) && !turn.error &&
-              turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0;
+            const zero = !turn.error && turn.tokens?.inputTokens === 0 && turn.tokens.outputTokens === 0;
+            const coldZero = coldClaude.has(turn.agentId) && zero;
+            const backfill = backfills.get(turn.agentId);
+            const unconfirmed = zero && backfill?.endedAt === turn.endedAt;
+            if (unconfirmed) retryBackfill(turn.agentId, backfill);
             const errorChanged = turn.error
               ? knownError?.message !== turn.error || knownError.endedAt !== turn.endedAt
-              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && knownError.endedAt === turn.endedAt);
+              : knownError !== undefined && (knownError.endedAt < turn.endedAt || !coldZero && !unconfirmed && knownError.endedAt === turn.endedAt);
             if (errorChanged) {
               if (turn.error) turnErrors.set(turn.agentId, { endedAt: turn.endedAt, message: turn.error });
               else turnErrors.delete(turn.agentId);
@@ -2860,6 +2882,7 @@ function createStore(api: PaseoApi): TaskStore {
         });
       }).catch(() => {
         if (run !== generation) return;
+        for (const [id, backfill] of backfills) retryBackfill(id, backfill);
         for (const [id, lookup] of lookups) {
           if (lookup && turnTokenLookups.get(id) === lookup) lookup.failed = true;
         }
@@ -3831,11 +3854,15 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function waitForHistoryScan(token: RefreshToken): Promise<Landing> {
-    while (!token.cancelled && currentHistoryScan) {
-      const current = currentHistoryScan;
+    const watchScanChange = () => {
       let wake!: () => void;
       const changed = new Promise<null>((resolve) => { wake = () => resolve(null); });
       historyScanWaiters.add(wake);
+      return { changed, wake };
+    };
+    while (!token.cancelled && currentHistoryScan) {
+      const current = currentHistoryScan;
+      const { changed, wake } = watchScanChange();
       const result = await Promise.race([current, changed]);
       historyScanWaiters.delete(wake);
       if (current !== currentHistoryScan || result === null) continue;
@@ -4144,7 +4171,7 @@ function createStore(api: PaseoApi): TaskStore {
       }
     }
     const lanes = {} as Record<LaneId, LaneModel>;
-    for (const lane of LANE_ORDER) {
+    LANE_ORDER.forEach((lane) => {
       const laneCards = filteredCards.filter((card) => card.lane === lane);
       laneCards.sort(laneCompare(lane));
       const tailOld = cutoff !== null && doneTailAt !== null && Number.isFinite(Date.parse(doneTailAt)) && now - Date.parse(doneTailAt) > cutoff;
@@ -4158,7 +4185,7 @@ function createStore(api: PaseoApi): TaskStore {
         initialLoading,
         loading: initialLoading || (paged && loadingDone),
       };
-    }
+    });
     // Every enabled provider, then any other a card was run with (one disabled since).
     const providersById = new Map<string, string>(enabledProviders);
     // Every label Paseo defines or a live workspace carries, then any other on a card.
@@ -4880,6 +4907,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   };
   const byId = new Map<string, TaskCard>();
   if (filters.hideSubtasks) for (const id of LANE_ORDER) for (const card of lanes[id].cards) byId.set(card.id, card);
+  const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
   // Whether the card has a place of its own, before history folds into it.
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
@@ -4888,7 +4916,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
     const parent = byId.get(card.parent.id);
-    if (!parent || !matches(parent) || !parent.children.some((child) => child.id === card.id)) return true;
+    if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
     return card.status === "running" ? false : parent.lane !== card.lane;
   };
   // Historical links are used only for display when both cards are archived,
@@ -4916,7 +4944,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (matches(card) && !hosts.has(card.id) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
       foldedHistory.add(card.id);
       hosts.add(parentId);
-      if (!parent.children.some((child) => child.id === card.id)) {
+      if (!hasChild(parent, card.id)) {
         const rows = historicalRows.get(parentId) ?? [];
         rows.push({ id: card.id, title: card.title, status: card.status, provider: card.provider, modelLabel: card.modelLabel, thinkingLabel: card.thinkingLabel, modeLabel: card.modeLabel, context: card.context, lane: card.lane, timing: card.timing });
         historicalRows.set(parentId, rows);

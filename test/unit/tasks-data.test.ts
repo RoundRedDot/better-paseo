@@ -5031,6 +5031,47 @@ describe("Tasks data store", () => {
     }
   });
 
+  it.each(["rejection", "cold response"] as const)("retries a Claude backfill after a %s only on another positive snapshot", async (failure) => {
+    const now = Date.now();
+    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };
+    const zero = { ...turn, tokens: { inputTokens: 0, outputTokens: 0 } };
+    let respond!: () => void;
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([zero])
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        respond = () => failure === "rejection" ? reject(new Error("offline")) : resolve([zero]);
+      }))
+      .mockResolvedValueOnce([{ ...turn, error: "Usage limit reached" }]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(turn.agentId, { status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(20_000) };
+    const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      const push = async (agent: typeof cold) => {
+        await act(async () => fake.upsertAgent(agent));
+        await settleWorkspaceCheck();
+      };
+      await settleWorkspaceCheck();
+      await push(warm);
+      expect(loader).toHaveBeenCalledTimes(2);
+      const warmer = { ...warm, updatedAt: recentIso(18_000) };
+      await push(warmer);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await act(async () => respond());
+      await push(warmer);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await push({ ...cold, updatedAt: recentIso(15_000) });
+      expect(loader).toHaveBeenCalledTimes(2);
+      await push({ ...warm, updatedAt: recentIso(10_000) });
+      expect(loader.mock.calls.slice(2)).toEqual([[[cold.id]]]);
+      expect(mounted.current.byId.get(cold.id)?.error).toBe("Usage limit reached");
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it("fills a running card's missing cost from the server's record", async () => {
     const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, endedAt: Date.now() - 60_000, totalCostUsd: 0.25 })));
     setLastTurnLoader(loader);
