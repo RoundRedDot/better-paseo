@@ -44,6 +44,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Copy label name": "复制标签名称",
   "Copy folder name": "复制文件夹名",
   "Copy URL": "复制 URL",
+  "Copy link": "复制链接",
   "Copy command": "复制命令",
   "Copy output": "复制输出",
   "Copy command and output": "复制命令和输出",

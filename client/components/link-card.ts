@@ -3,7 +3,8 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, floatHover, floatPressed, floatShadow, previewHeaderLook } from "../ui/tokens/float";
 import { SYNCED_LOADER_FRAMES } from "../ui/synced-loader";
 import { CARD_SHADOW } from "../ui/tokens/card";
-import { toolbarLabel } from "../i18n/toolbar-strings";
+import { copiedToast, toolbarLabel } from "../i18n/toolbar-strings";
+import { copyText } from "@getpaseo/plugin/client/ui";
 import { getEnhancerPreferences } from "../preferences";
 import {
   createSelectionTranslation, SELECTION_SCOPE_ATTRIBUTES, selectionScopeForElement, selectionViewMessage, selectionViewRetryable,
@@ -64,9 +65,17 @@ const CSS = `
   pointer-events: none; visibility: hidden; opacity: 0; }
 .btn:hover::after, .btn:focus-visible::after { visibility: visible; opacity: 1; }
 .btn[data-active] { color: var(--fg); }
+.btn[data-done] { color: var(--done); }
 .body { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
 .title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere;
   user-select: text; -webkit-user-select: text; }
+/* The title and the address open the page too; the dashes are the reply links' hover line. */
+.go { cursor: pointer; border-radius: 3px; }
+.go:hover { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px);
+  background-size: 5px 0.5px; background-repeat: repeat-x; background-position: 0 100%; }
+.go:focus { outline: none; }
+.go:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+
 .message { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 .message[data-tone="error"] { color: var(--danger); }
 .dots { display: grid; grid-template-columns: repeat(2, ${10 / 3}px); grid-template-rows: repeat(3, ${10 / 3}px); gap: 2px;
@@ -84,6 +93,8 @@ ${SYNCED_LOADER_FRAMES[0]!.map((opacity, index) => `.dot:nth-child(${index + 1})
 `;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+/** How long Copy link shows its check, as the translation panel's Copy does. */
+const COPIED_MS = 1200;
 
 function svg(paths: string[], className: string, strokeWidth = 1.5): SVGSVGElement {
   const icon = document.createElementNS(SVG_NS, "svg");
@@ -108,6 +119,8 @@ const GLOBE = ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M3 12h18", "M12 3a14 14 
 const ICON = {
   open: ["M7 7h10v10", "M7 17 17 7"],
   translate: ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"],
+  copy: ["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
+  check: ["M20 6 9 17l-5-5"],
   retry: ["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5"],
   original: ["M15.5 7.5V5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3", "M6.5 7h6", "M6.5 10.5h5", "M6.5 14h3.5", "m12 21 4.5-10 4.5 10", "M13.5 18h6"],
 } as const;
@@ -140,7 +153,7 @@ function theme(host: HTMLElement, tokens: ExtendedThemeTokens): void {
     ["--shadow", floatShadow(tokens)], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
     ["--btn-hover", floatHover(tokens)], ["--btn-pressed", floatPressed(tokens)], ["--ring", tokens.accent],
-    ["--tip-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest], ["--danger", tokens.danger],
+    ["--tip-shadow", CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
   for (const [name, value] of vars) host.style.setProperty(name, value);
 }
@@ -177,6 +190,7 @@ function createCard(): Card {
   /** The title's translation, for the link the card is showing. */
   let translation: { title: string; job: SelectionTranslation; release(): void } | null = null;
   let showingOriginal = false;
+  let copiedTimer = 0;
 
   const endTranslation = () => {
     if (!translation) return;
@@ -195,6 +209,27 @@ function createCard(): Card {
     element.appendChild(svg([...paths], "", 2));
     element.addEventListener("click", onPress);
     return element;
+  };
+
+  /**
+   * Makes a line open the page: a click or Enter, as a link. A click that
+   * ends a text selection inside the card (copying the title) does not.
+   */
+  const opens = (element: HTMLElement, target: string) => {
+    element.setAttribute("role", "link");
+    element.tabIndex = 0;
+    element.addEventListener("click", () => {
+      const selected = (box.getRootNode() as ShadowRoot & { getSelection?(): Selection | null }).getSelection?.() ?? window.getSelection();
+      if (selected && !selected.isCollapsed && selected.toString().trim()) return;
+      hide();
+      openLink(target);
+    });
+    element.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      hide();
+      openLink(target);
+    });
   };
 
   const siteIcon = (host: string): Element => {
@@ -263,6 +298,20 @@ function createCard(): Card {
       if (translated) translateButton.toggleAttribute("data-active", true);
       actions.appendChild(translateButton);
     }
+    // Copy, as the translation panel's Copy translation: a check and "Copied" for a moment.
+    const copy = button("Copy link", ICON.copy, () => {
+      void copyText(target);
+      copy.replaceChildren(svg([...ICON.check], "", 2));
+      copy.dataset.tip = copiedToast("Copy link", getEnhancerPreferences().language ?? "system");
+      copy.toggleAttribute("data-done", true);
+      window.clearTimeout(copiedTimer);
+      copiedTimer = window.setTimeout(() => {
+        copy.replaceChildren(svg([...ICON.copy], "", 2));
+        copy.dataset.tip = label("Copy link");
+        copy.removeAttribute("data-done");
+      }, COPIED_MS);
+    });
+    actions.appendChild(copy);
     actions.appendChild(button("Open in browser", ICON.open, () => { hide(); openLink(target); }));
     head.append(siteIcon(text.host), site, actions);
 
@@ -275,8 +324,13 @@ function createCard(): Card {
     } else if (title) {
       const line = document.createElement("div");
       line.className = "title";
-      line.textContent = translated ?? title;
-      if (translated) line.title = title;
+      // Inline, so a wrapped title is underlined on every line it takes.
+      const words = document.createElement("span");
+      words.className = "go";
+      words.textContent = translated ?? title;
+      if (translated) words.title = title;
+      opens(words, target);
+      line.appendChild(words);
       body.appendChild(line);
     }
     const message = view && view.status !== "done" ? selectionViewMessage(view) : null;
@@ -304,8 +358,12 @@ function createCard(): Card {
     }
     const path = document.createElement("div");
     path.className = "path";
-    path.textContent = text.path;
-    path.title = url;
+    const address = document.createElement("span");
+    address.className = "go";
+    address.textContent = text.path;
+    address.title = url;
+    opens(address, target);
+    path.appendChild(address);
     body.appendChild(path);
     place();
   };
@@ -353,9 +411,25 @@ function linkFrom(target: EventTarget | null): HTMLElement | null {
 
 let installed = false;
 
+/**
+ * The page keeps one card. A plugin update swaps the bundle without reloading
+ * the page, and a lazily loaded chunk can carry its own copy of this module:
+ * each would add its own listeners and card, and a hover would open two
+ * cards on top of each other. The copy that installs last takes over and
+ * tears the previous one down.
+ */
+const OWNER_KEY = "__betterPaseoLinkCard";
+type Owner = { dispose(): void; configure(next: LinkCardConfig): void };
+let retired = false;
+
 function install(): void {
   if (installed) return;
   installed = true;
+  const scope = globalThis as unknown as Record<string, Owner | undefined>;
+  scope[OWNER_KEY]?.dispose();
+  // A card an older build left (it had no dispose) goes too.
+  for (const stale of document.querySelectorAll("[data-bclinkcard]")) stale.remove();
+
   let showTimer: ReturnType<typeof setTimeout> | undefined;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   const clear = () => { clearTimeout(showTimer); clearTimeout(hideTimer); };
@@ -366,7 +440,7 @@ function install(): void {
     hideTimer = setTimeout(() => card?.hide(), LINK_CARD.hideDelay);
   };
 
-  document.addEventListener("mouseover", (event) => {
+  const onOver = (event: Event) => {
     if (inCard(event.target)) { clearTimeout(hideTimer); return; }
     const link = linkFrom(event.target);
     if (!link) return;
@@ -380,32 +454,60 @@ function install(): void {
       theme(card.host, config.tokens);
       card.show(link, href);
     }, LINK_CARD.showDelay);
-  }, true);
-  document.addEventListener("mouseout", (event) => {
+  };
+  const onOut = (event: Event) => {
     const from = linkFrom(event.target) ?? (inCard(event.target) ? card!.host : null);
     if (!from) return;
-    const to = event.relatedTarget;
+    const to = (event as MouseEvent).relatedTarget;
     if (to && (from.contains(to as Node) || inCard(to) || (card?.shownFor() && card.shownFor()!.contains(to as Node)))) return;
     hideSoon();
-  }, true);
+  };
   const now = () => { clear(); card?.hide(); };
-  document.addEventListener("scroll", (event) => { if (!inCard(event.target)) now(); }, true);
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape") now(); }, true);
-  document.addEventListener("pointerdown", (event) => { if (!inCard(event.target)) now(); }, true);
+  const onScroll = (event: Event) => { if (!inCard(event.target)) now(); };
+  const onKey = (event: Event) => { if ((event as KeyboardEvent).key === "Escape") now(); };
+  const onPress = (event: Event) => { if (!inCard(event.target)) now(); };
+  const listeners: Array<[string, (event: Event) => void]> = [
+    ["mouseover", onOver], ["mouseout", onOut], ["scroll", onScroll], ["keydown", onKey], ["pointerdown", onPress],
+  ];
+  for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
   window.addEventListener("blur", now);
+
+  const owner: Owner = {
+    configure: (next) => applyConfig(next),
+    dispose() {
+      retired = true;
+      clear();
+      for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
+      window.removeEventListener("blur", now);
+      card?.hide();
+      card?.host.remove();
+      card = null;
+      if (scope[OWNER_KEY] === owner) scope[OWNER_KEY] = undefined;
+    },
+  };
+  scope[OWNER_KEY] = owner;
+}
+
+function applyConfig(next: LinkCardConfig): void {
+  const changed = !config || config.tokens !== next.tokens || config.zh !== next.zh || Boolean(config.lookup) !== Boolean(next.lookup);
+  config = next;
+  if (changed && card) {
+    theme(card.host, next.tokens);
+    card.refresh();
+  }
 }
 
 /**
  * Starts the card for the page, or brings it up to date (theme, language,
  * whether titles are read). Web only; called by every web link as it mounts.
+ * A copy that another one took over hands its links' settings to the owner.
  */
 export function configureLinkCard(next: LinkCardConfig): void {
   if (Platform.OS !== "web" || typeof document === "undefined" || !document.body) return;
-  const changed = !config || config.tokens !== next.tokens || config.zh !== next.zh || Boolean(config.lookup) !== Boolean(next.lookup);
-  config = next;
   install();
-  if (changed && card) {
-    theme(card.host, next.tokens);
-    card.refresh();
+  if (retired) {
+    (globalThis as unknown as Record<string, Owner | undefined>)[OWNER_KEY]?.configure(next);
+    return;
   }
+  applyConfig(next);
 }
