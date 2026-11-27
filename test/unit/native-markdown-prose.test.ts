@@ -61,6 +61,18 @@ describe("native prose source", () => {
     expect(source.markdown).toContain("[`src/a.ts:42`](bc-prose://1)");
     expect(source.markdown).not.toContain("![");
   });
+  it("puts a favicon before a web link only where the policy allows, and lists every web host", () => {
+    const tokens = inline("[RRD-1](https://linear.app/x/issue/RRD-1) [gh](https://www.github.com/a) [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
+    const plain = nativeProseSource(tokens);
+    expect(plain.markdown).not.toContain("favicon");
+    expect(plain.hosts).toEqual(["linear.app", "github.com"]);
+    const placed = nativeProseSource(tokens, (host) => host === "linear.app");
+    expect(placed.markdown).toContain("[![](https://linear.app/favicon.ico) RRD\\-1](bc-prose://0)");
+    expect(placed.markdown).toContain("[gh](bc-prose://1)");
+    expect(placed.links[0]).toEqual({ kind: "url", target: "https://linear.app/x/issue/RRD-1" });
+    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), () => true).markdown)
+      .toBe("- [![](https://github.com/favicon.ico) gh](bc-prose://0)");
+  });
   it("links a CJK path code span like an ASCII one", () => {
     const path = "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf";
     const source = nativeProseSource(inline(`PDF 已放在 \`${path}\`。`));
@@ -171,6 +183,23 @@ describe("iOS Markdown prose", () => {
     expect(open).toHaveBeenCalledWith("https://example.com");
     press({ nativeEvent: { url: "bc-prose://999" } });
     expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  });
+  it("adds a link's favicon only once it is known to load, and never underlines", async () => {
+    const { Image } = await import("react-native");
+    const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch")
+      .mockImplementation(async (uri) => uri === "https://loads.example.com/favicon.ico");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownProse, { context, style: context.styles.paragraph,
+      tokens: inline("[a](https://loads.example.com/a) and [b](https://fails.example.com/b)") }));
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(prefetch).toHaveBeenCalledWith("https://loads.example.com/favicon.ico");
+    expect(prefetch).toHaveBeenCalledWith("https://fails.example.com/favicon.ico");
+    const props = native(renderer)[0]!.props;
+    expect(props.markdown).toBe("[![](https://loads.example.com/favicon.ico) a](bc-prose://0) and [b](bc-prose://1)");
+    expect(props.markdownStyle.link).toMatchObject({ underline: false, color: tokens.link });
+    expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
     await act(async () => renderer.unmount());
   });
   it("preserves spaces in a local Markdown link when pressed", async () => {

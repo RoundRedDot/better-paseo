@@ -3,9 +3,22 @@ import type { Token, Tokens } from "../../../vendor/marked";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
+import { faviconUrl, parseWebLink } from "../../../tools/web-link";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string };
-export interface NativeProseSource { markdown: string; links: ProseLink[] }
+export interface NativeProseSource {
+  markdown: string;
+  links: ProseLink[];
+  /** Hosts of the web links, in order, whether or not their favicon was placed. */
+  hosts: string[];
+}
+
+/**
+ * Whether a host's favicon goes in front of its link. The native view draws
+ * an image that never loads as an empty box, so the caller says yes only for
+ * favicons known to load (`faviconLoaded`).
+ */
+export type FaviconPolicy = (host: string) => boolean;
 
 /** Visible text cannot introduce new Markdown syntax in the native parser. */
 export function escapeProse(text: string): string {
@@ -20,8 +33,16 @@ function code(text: string): string {
 }
 
 /** Re-emit parsed runs, preserving our literal HTML, breaks, image labels and path actions. */
-function proseWriter() {
+function proseWriter(favicon?: FaviconPolicy) {
   const links: ProseLink[] = [];
+  const hosts: string[] = [];
+  /** `![](favicon) ` before a web link's label: the native view's inline image. */
+  const lead = (href: string): string => {
+    const host = parseWebLink(href)?.host;
+    if (!host) return "";
+    if (!hosts.includes(host)) hosts.push(host);
+    return favicon?.(host) ? `![](${faviconUrl(host)}) ` : "";
+  };
   const link = (label: string, kind: ProseLink["kind"], target: string) => {
     const index = links.push({ kind, target }) - 1;
     return `[${label}](bc-prose://${index})`;
@@ -39,7 +60,8 @@ function proseWriter() {
       case "del": return `~~${walk(token.tokens)}~~`;
       case "link": {
         const path = localPath(token.href);
-        return link(walk(token.tokens), path === null ? "url" : "file", path ?? token.href);
+        if (path !== null) return link(walk(token.tokens), "file", path);
+        return link(lead(token.href) + walk(token.tokens), "url", token.href);
       }
       case "image": {
         const label = escapeProse(token.text || token.href);
@@ -50,12 +72,12 @@ function proseWriter() {
       default: return escapeProse((token as Tokens.Generic).raw ?? "");
     }
   }).join("");
-  return { inline: walk, links };
+  return { inline: walk, links, hosts };
 }
 
-export function nativeProseSource(tokens: readonly Token[]): NativeProseSource {
-  const writer = proseWriter();
-  return { markdown: writer.inline(tokens), links: writer.links };
+export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const writer = proseWriter(favicon);
+  return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
 }
 
 /** Local images retain their existing preview UI. */
@@ -78,8 +100,8 @@ export function nativeList(token: Token): boolean {
     item.tokens.every((child) => child.type === "space" || nativeParagraphs([child])));
 }
 
-export function nativeBlockSource(tokens: readonly Token[]): NativeProseSource {
-  const writer = proseWriter();
+export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
+  const writer = proseWriter(favicon);
   const blocks = (runs: readonly Token[]): string => runs.map((token): string => {
     if (token.type === "space") return "";
     if (token.type === "list") return (token as Tokens.List).items.map((item, index) => {
@@ -90,7 +112,7 @@ export function nativeBlockSource(tokens: readonly Token[]): NativeProseSource {
     }).join("\n");
     return writer.inline((token as Tokens.Paragraph).tokens ?? [token]);
   }).filter(Boolean).join("\n\n");
-  return { markdown: blocks(tokens), links: writer.links };
+  return { markdown: blocks(tokens), links: writer.links, hosts: writer.hosts };
 }
 
 /** Batch up to eight paragraphs / 8 KiB; an oversized single paragraph stays intact. */

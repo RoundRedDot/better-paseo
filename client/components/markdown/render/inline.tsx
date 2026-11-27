@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import { Platform, type TextStyle } from "react-native";
 import { INCOMPLETE_IMAGE_PLACEHOLDER } from "remend";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
@@ -11,6 +12,9 @@ import { localPath } from "./local-path";
 import { LocalLink } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
+import { parseWebLink } from "../../../tools/web-link";
+import { InlineFavicon } from "../../inline-favicon";
+import { ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
 export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
@@ -188,19 +192,47 @@ function renderLink(
   context: RenderContext,
   key: string,
 ): React.ReactNode {
-  // `onPress` on a Text, not a Pressable wrapper: a link sits mid sentence, and
-  // a View there would break the line box and drop the text out of the
-  // paragraph's selection range. No `href`: React Native Web would render a
-  // real anchor and the click would navigate the app window itself.
+  return <WebLink key={key} href={href} context={context}>{children}</WebLink>;
+}
+
+/** The favicon's edge for body text: a little under the font size, as Codex sets it. */
+export function linkFaviconSize(bodySize: number): number {
+  return Math.max(12, Math.round(bodySize * 0.875));
+}
+
+const PRESSED: TextStyle = { opacity: 0.6 };
+
+/**
+ * A web address in prose: the site's favicon, then the label, in the link
+ * colour. `onPress` on a Text, not a Pressable wrapper: a link sits mid
+ * sentence, and a View there would break the line box and drop the text out
+ * of the paragraph's selection range. No `href`: React Native Web would
+ * render a real anchor and the click would navigate the app window itself.
+ *
+ * The favicon is a fixed-size view inside the run: React Native Web lays it
+ * out `inline-flex`, Android as an inline attachment. iOS reaches this only
+ * on its plain-text fallback (`RNUITextView` runs), which cannot hold a view,
+ * so it keeps the label alone there; its native prose places the favicon
+ * itself (`native-prose-source.ts`).
+ */
+function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
+  const [pressed, setPressed] = useState(false);
+  const web = Platform.OS === "web";
+  if (web) ensureLinkHoverStyle();
+  const host = Platform.OS === "ios" ? null : parseWebLink(href)?.host ?? null;
+  const favicon = host
+    ? <InlineFavicon key="favicon" host={host} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} />
+    : null;
   return (
     <ProseSpan
-      key={key}
       selectable
       accessibilityRole="link"
       onPress={() => openLink(href)}
-      style={context.styles.link}
+      // Web dims on `:active` through the page rule; native has no rule.
+      {...(web ? linkHoverProps : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
+      style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
-      {children}
+      {favicon ? [favicon, ...children] : children}
     </ProseSpan>
   );
 }
