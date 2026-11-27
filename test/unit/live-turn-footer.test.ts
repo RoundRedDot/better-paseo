@@ -33,7 +33,9 @@ vi.mock("@getpaseo/plugin/client", () => ({
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
-    TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView, Modal: rn.View,
+    TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView,
+    Modal: Object.assign((props: Record<string, unknown>) => React.createElement("HostSheet", props),
+      { Content: (props: Record<string, unknown>) => React.createElement("HostSheetContent", props) }),
     copyText: runtime.copyText,
     useToast: () => ({ show() {}, error() {} }) };
 });

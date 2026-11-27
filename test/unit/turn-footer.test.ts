@@ -11,6 +11,9 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
   copyText: clipboard.copyText,
   useToast: () => ({ show: clipboard.show, error: clipboard.error }),
+  // The host's modal, a bottom sheet on a phone: its title and close are host-drawn.
+  Modal: Object.assign((props: Record<string, unknown>) => React.createElement("HostSheet", props),
+    { Content: (props: Record<string, unknown>) => React.createElement("HostSheetContent", props) }),
 }));
 vi.mock("../../client/ui/disclosure-header", () => ({ DISCLOSURE_HEADER: { icon: 14 } }));
 // The renderer has no media queries, so the real hook reports touch. `pointer`
@@ -27,12 +30,10 @@ vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
 import { AssistantFooter, fitOneLine } from "../../client/components/turn-footer";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
-import { Animated, StatusBar, StyleSheet } from "./helpers/rn-mock";
+import { Animated, StyleSheet } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
 import { updateEnhancerPreferences } from "../../client/preferences";
 import { TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
-import { FLOAT, floatShadow } from "../../client/ui/tokens/float";
-import { edgeTone, floatEdge } from "../../client/ui/edge";
 import { formatFullStamp } from "../../client/ui/time";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,12 +42,9 @@ const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: 
   statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
 const at = new Date("2026-10-14T14:44:00Z");
 const text = "Reply with **Markdown** and a second line.\nFull reply.";
-/** Window boxes for the dropped-down panel: a 400×800 stage, every pressed item near its foot. */
-const placed = { createNodeMock: (element: React.ReactElement) => ({
-  style: { setProperty() {}, removeProperty() {} },
-  measureInWindow: (report: (x: number, y: number, width: number, height: number) => void) =>
-    (element.props as { testID?: string }).testID === "toolbar-details-stage" ? report(0, 0, 400, 800) : report(16, 600, 120, 24),
-}) };
+/** The host's bottom sheet holding the turn details, if open. */
+const sheets = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType("HostSheet" as never);
+const closeSheet = (renderer: TestRenderer.ReactTestRenderer) => act(() => { sheets(renderer)[0]!.props.onOpenChange(false); });
 const footer = (compact: boolean) => React.createElement(AssistantFooter, { text, at, tokens, compact });
 
 beforeEach(() => {
@@ -137,18 +135,18 @@ describe("assistant footer", () => {
       expect(clipboard.copyText).not.toHaveBeenCalled();
       const table = renderer.root.findAllByType("View" as never).find((node) => node.props.testID === "footer-details-table")!;
       expect(table.findAllByType("View" as never).filter((node) => node.props.testID?.startsWith("footer-detail-"))).toHaveLength(5);
-      const close = renderer.root.findAllByType("Pressable" as never).find((node) => node.props.accessibilityLabel === "Close preview")!;
-      act(() => { close.props.onPress(); });
-      expect(renderer.root.findAllByType("Modal" as never)).toHaveLength(0);
+      expect(sheets(renderer)).toHaveLength(1);
+      closeSheet(renderer);
+      expect(sheets(renderer)).toHaveLength(0);
       if (target === "reply") {
         act(() => { trigger.props.onPress(); });
         expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith(text);
-        expect(renderer.root.findAllByType("Modal" as never)).toHaveLength(0);
+        expect(sheets(renderer)).toHaveLength(0);
       } else if (target !== "toolbar") {
         // A tap on the model, the time or the elapsed time opens the same details; the panel copies.
         act(() => { trigger.props.onPress({}); });
         expect(clipboard.copyText).not.toHaveBeenCalled();
-        expect(renderer.root.findAllByProps({ testID: "footer-details-table" }).length).toBeGreaterThan(0);
+        expect(sheets(renderer)).toHaveLength(1);
       }
     } finally {
       act(() => renderer.unmount());
@@ -251,52 +249,36 @@ describe("assistant footer", () => {
     } finally { act(() => renderer.unmount()); }
   });
 
-  it.each(["ios", "android", "web"].flatMap((platform) =>
-    [0, 28].map((statusBarHeight) => ({ platform, statusBarHeight }))))
-  ("drops tapped details down from the model, inside one safe-area inset, on $platform (status bar=$statusBarHeight)", ({ platform, statusBarHeight }) => {
+  it.each(["ios", "android", "web"].flatMap((platform) => (["en", "zh"] as const).map((language) => ({ platform, language }))))
+  ("raises tapped details in the host's bottom sheet, the table in its popup card, on $platform in $language", ({ platform, language }) => {
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
-    const previousStatusBarHeight = StatusBar.currentHeight;
     globals.__rnMockOS = platform;
-    StatusBar.currentHeight = statusBarHeight;
+    updateEnhancerPreferences({ language });
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
       text, at, tokens, compact: true, modelId: "opus", modelName: "Opus 5.5", thinkingLabel: "High",
-    }), placed); });
+    })); });
     try {
       const trigger = renderer.root.findAllByType("Pressable" as never)
         .find((node) => node.props.accessibilityLabel === "Turn details")!;
       act(() => { trigger.props.onPress({}); });
-      expect(renderer.root.findAllByProps({ testID: "footer-details-center" })).toHaveLength(0);
-      const stage = renderer.root.findAllByType("View" as never)
-        .find((node) => node.props.testID === "toolbar-details-stage")!;
-      const modal = renderer.root.findByType("Modal" as never);
-      expect(modal.props.animationType).toBe("none");
-      if (platform === "android") {
-        // SafeInset owns the status-bar spacing; the native dialog must not add it again.
-        expect(modal.props.statusBarTranslucent).toBe(true);
-      }
-      let safe = stage.parent!;
-      while (typeof safe.type !== "string") safe = safe.parent!;
-      if (platform === "ios") {
-        expect(safe.type).toBe("SafeAreaView");
-        expect(StyleSheet.flatten(safe.props.style)).not.toHaveProperty("paddingTop");
-      } else {
-        expect(safe.type).toBe("View");
-        expect(StyleSheet.flatten(safe.props.style).paddingTop ?? 0)
-          .toBe(platform === "android" ? statusBarHeight : 0);
-      }
-      const panel = () => renderer.root.findAllByType("View" as never)
-        .find((node) => node.props.testID === "toolbar-details-panel")!;
-      act(() => { panel().props.onLayout({ nativeEvent: { layout: { width: 324, height: 180 } } }); });
-      act(() => { modal.props.onShow(); });
-      // Above the model (y 600), 4pt clear of it, with its left edge.
-      expect(StyleSheet.flatten(panel().props.style)).toMatchObject({ position: "absolute", left: 16, top: 600 - 180 - 4, opacity: 1 });
+      const [sheet] = sheets(renderer);
+      // The sheet names the panel, as the host's turn stats sheet does; the table drops its own title bar.
+      expect(sheet!.props).toMatchObject({ open: true, title: language === "zh" ? "轮次详情" : "Turn details" });
+      expect(sheet!.findAllByProps({ testID: "footer-panel-titlebar" })).toHaveLength(0);
+      const card = sheet!.findAllByType("View" as never).find((node) => node.props.testID === "footer-details-card")!;
+      expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderRadius: 12, overflow: "hidden",
+        backgroundColor: tokens.surface0, borderColor: tokens.v2.border });
+      expect(card.findAllByType("View" as never).filter((node) => node.props.testID?.startsWith("footer-detail-")))
+        .toHaveLength(3);
+      expect(renderer.root.findAllByProps({ testID: "toolbar-details-panel" })).toHaveLength(0);
       expect(clipboard.copyText).not.toHaveBeenCalled();
+      closeSheet(renderer);
+      expect(sheets(renderer)).toHaveLength(0);
     } finally {
       act(() => renderer.unmount());
       globals.__rnMockOS = previousPlatform;
-      StatusBar.currentHeight = previousStatusBarHeight;
     }
   });
 
@@ -319,16 +301,7 @@ describe("assistant footer", () => {
       act(() => { trigger.props.onPress({}); });
       expect(clipboard.copyText).not.toHaveBeenCalled();
       expect(details()).toHaveLength(1);
-      const title = renderer.root.findAllByType("Text" as never)
-        .find((node) => node.props.accessibilityRole === "header")!;
-      expect(title.props.children).toBe("轮次详情");
-      expect(StyleSheet.flatten(title.props.style).textAlign).toBe("center");
-      const bubble = renderer.root.findAllByType("View" as never)
-        .map((node) => StyleSheet.flatten(node.props.style))
-        .find((style) => style.boxShadow);
-      // A half-point edge: a ring in the shadow on web, a hairline border on native (`ui/edge.ts`).
-      expect(bubble).toMatchObject({ borderRadius: FLOAT.radius, backgroundColor: tokens.surface0,
-        ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens), platform) });
+      expect(sheets(renderer)[0]!.props.title).toBe("轮次详情");
       expect(renderer.root.findAllByType("Text" as never).map((node) => node.props.children))
         .not.toContain("复制模型名称");
       expect(details()[0]!.findAllByType("Text" as never)
@@ -341,23 +314,14 @@ describe("assistant footer", () => {
         .filter((node) => node.props.testID === "footer-value-icon")).toHaveLength(3);
       expect(details()[0]!.findAllByType("View" as never)
         .filter((node) => StyleSheet.flatten(node.props.style).width === 20)).toHaveLength(0);
-      const panel = renderer.root.findAllByType("View" as never)
-        .find((node) => node.props.testID === "toolbar-details-panel" || StyleSheet.flatten(node.props.style).boxShadow)!;
-      expect(StyleSheet.flatten(panel.props.style).width).toBe(324);
       await act(async () => { copyButton.props.onPress(); });
       expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith("opus");
       expect(clipboard.show).toHaveBeenCalledExactlyOnceWith("已复制模型名称");
       expect(copyButton.props.accessibilityLabel).toBe("Copied");
-      if (platform !== "web") {
-        const modal = renderer.root.findByType("Modal" as never);
-        act(() => { modal.props.onRequestClose(); });
-        expect(details()).toHaveLength(0);
-        act(() => { trigger.props.onPress({}); });
-        const close = renderer.root.findAllByType("Pressable" as never)
-          .find((node) => node.props.accessibilityLabel === "Close preview")!;
-        act(() => { close.props.onPress(); });
-        expect(details()).toHaveLength(0);
-      }
+      closeSheet(renderer);
+      expect(details()).toHaveLength(0);
+      act(() => { trigger.props.onPress({}); });
+      expect(details()).toHaveLength(1);
     } finally {
       act(() => renderer.unmount());
       globals.__rnMockOS = previousPlatform;
@@ -790,43 +754,29 @@ describe("assistant footer hover, as the host's turn footer", () => {
 
 describe("assistant footer details motion", () => {
   it.each([
-    { platform: "ios", entry: "tap" },
-    { platform: "android", entry: "tap" },
-    { platform: "web", entry: "tap" },
+    // A tap raises the host's sheet, whose motion is the host's; the hover card is ours.
     { platform: "web", entry: "hover" },
   ].flatMap((scenario) => [false, true].map((reduced) => ({ ...scenario, reduced }))))
-  ("gently reveals details on $platform $entry and respects reduced motion ($reduced)", ({ platform, entry, reduced }) => {
+  ("gently reveals details on $platform $entry and respects reduced motion ($reduced)", ({ platform, reduced }) => {
     const globals = globalThis as { __rnMockOS?: string };
     const previousPlatform = globals.__rnMockOS;
     globals.__rnMockOS = platform;
     motion.reduced = reduced;
-    input.pointer = entry === "hover";
+    input.pointer = true;
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const timing = vi.spyOn(Animated, "timing");
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, {
       text, at, tokens, modelId: "opus", modelName: "Opus 5.5",
-    }), entry === "hover" ? undefined : placed); });
+    })); });
     try {
       const trigger = renderer.root.findAllByType("Pressable" as never)
-        .find((node) => node.props.accessibilityLabel === (entry === "hover" ? "Copy model name" : "Turn details"))!;
+        .find((node) => node.props.accessibilityLabel === "Copy model name")!;
       expect(timing).not.toHaveBeenCalled();
       const open = () => {
-        const previousAnimations = timing.mock.calls.length;
-        if (entry === "hover") {
-          act(() => { trigger.props.onHoverIn(); });
-          act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
-        } else {
-          act(() => { trigger.props.onPress({}); });
-          expect(StyleSheet.flatten(renderer.root.findByType("Animated.View" as never).props.style).opacity).toBe(0);
-          const modal = renderer.root.findByType("Modal" as never);
-          const panel = renderer.root.findAllByType("View" as never)
-            .find((node) => node.props.testID === "toolbar-details-panel")!;
-          act(() => { panel.props.onLayout({ nativeEvent: { layout: { width: 294, height: 180 } } }); });
-          if (platform !== "web") expect(timing).toHaveBeenCalledTimes(previousAnimations);
-          act(() => { modal.props.onShow(); });
-        }
+        act(() => { trigger.props.onHoverIn(); });
+        act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
       };
       open();
       const animated = renderer.root.findByType("Animated.View" as never);
@@ -850,13 +800,8 @@ describe("assistant footer details motion", () => {
         expect(timing).toHaveBeenCalledTimes(1);
         interpolate.mockRestore();
       }
-      if (entry === "hover") {
-        act(() => { trigger.props.onHoverOut(); });
-        act(() => { vi.advanceTimersByTime(120); });
-      } else {
-        act(() => { renderer.root.findAllByType("Pressable" as never)
-          .find((node) => node.props.accessibilityLabel === "Close preview")!.props.onPress(); });
-      }
+      act(() => { trigger.props.onHoverOut(); });
+      act(() => { vi.advanceTimersByTime(120); });
       expect(renderer.root.findAllByType("Animated.View" as never)).toHaveLength(0);
       open();
       expect(renderer.root.findAllByType("Animated.View" as never)).toHaveLength(1);
@@ -905,7 +850,7 @@ describe("compact footer on one line", () => {
       for (const label of ["Model name", "Start time", "End time", "Elapsed time"]) {
         expect(renderer.root.findAllByProps({ testID: `footer-detail-${label}` }).length).toBeGreaterThan(0);
       }
-      act(() => { renderer.root.findByProps({ accessibilityLabel: "Close preview" }).props.onPress(); });
+      closeSheet(renderer);
       layout(row, 393);
       expect(shown(renderer)).toEqual(["Copy reply", "Turn details", "Start time", "Elapsed time:"]);
     } finally { act(() => renderer.unmount()); }

@@ -158,8 +158,7 @@ export function ToolbarItem({
 }: Omit<ToolbarButtonProps, "icon" | "color" | "onPress"> & {
   /** Or drawn from the hover state, for an icon that brightens under the pointer. */
   children: ReactNode | ((state: { hovered: boolean }) => ReactNode);
-  /** The second argument is the item itself, for a panel opened from the press. */
-  onPress?: (event: GestureResponderEvent, anchor: RefObject<View | null>) => void;
+  onPress?: (event: GestureResponderEvent) => void;
   testID?: string;
   iconSize?: number;
   iconBackground?: string;
@@ -269,7 +268,7 @@ export function ToolbarItem({
         focusable={onPress ? undefined : false}
         disabled={disabled}
         hitSlop={hitSlop}
-        onPress={disabled || !onPress ? undefined : (event) => onPress(event, anchorRef)}
+        onPress={disabled ? undefined : onPress}
         onLongPress={!disabled && (details || onLongPress) ? () => {
           if (onLongPress) return onLongPress(anchorRef);
           setSide(sideMode === "auto" ? placeTooltipNear(anchorRef.current, Platform.OS, 320) : "below");

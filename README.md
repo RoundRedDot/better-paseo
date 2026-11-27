@@ -552,9 +552,9 @@ only their whole names, so `github` and `timeline` stay out.
   **Copy selected**, and **Add to chat** where Paseo lets the plugin write into the composer.
 - Each completed turn has a footer under its final reply with Copy and its time, plus the provider
   mark, model, thinking level and observed duration when available. Hover over it, or on a touch
-  screen tap the model or the time, for a **Turn details** panel that drops from that item: agent,
+  screen tap the model or the time, for a **Turn details** bottom sheet: agent,
   model, thinking level, start, end, elapsed time and input, cached and output tokens. With a mouse
-  the model name copies when clicked and confirms with a toast; on touch the panel copies it. Completed-turn
+  the model name copies when clicked and confirms with a toast; on touch the sheet copies it. Completed-turn
   footers remain during a later run. Turn **Plugin markdown for replies** off to restore Paseo's
   full footer, including its Fork action.
 - Every local image in a reply is drawn, not only the first.

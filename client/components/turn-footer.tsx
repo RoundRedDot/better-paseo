@@ -1,7 +1,7 @@
-import React, { useCallback, useMemo, useRef, useState, type RefObject } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { View, Text, Pressable, StyleSheet, type LayoutChangeEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { unselectable } from "./selection";
 import { radiusV2, space } from "./theme-tokens";
 import { useCopy } from "../ui/use-copy";
@@ -10,10 +10,9 @@ import { DISCLOSURE_HEADER } from "../ui/disclosure-header";
 import { formatFooterStamp, formatFullStamp, formatDuration } from "../ui/time";
 import { TYPE } from "../ui/tokens/typography";
 import { ProviderLogo } from "./provider-logo";
-import { AnchoredToolbarDetails, ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
+import { ToolbarHoverTintContext, ToolbarItem, TooltipSideContext } from "../ui/toolbar-button";
 import { FooterDetails, useFooterDetailsWidth } from "./footer-details";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
-import { useScrollDismiss } from "../ui/scroll-anchor";
 import { useHostFooterGapCorrection } from "./host-footer-gap";
 import type { TurnUsage } from "./user-message";
 import { useEnhancerPreferences } from "../preferences";
@@ -83,16 +82,16 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const footerRef = useRef<View>(null);
   // On web the real gap to the host's footer corrects the modelled one (`host-footer-gap.ts`).
   const gap = useHostFooterGapCorrection(footerRef, hostFooter !== null, HOST_FOOTER_GAP);
-  const [pressedAnchor, setPressedAnchor] = useState<RefObject<View | null> | null>(null);
-  const showDetails = useCallback((anchor: RefObject<View | null>) => setPressedAnchor(anchor), []);
-  const closeDetails = useCallback(() => setPressedAnchor(null), []);
-  useScrollDismiss(pressedAnchor !== null, closeDetails);
-  // On touch a tap on the model, the time or the elapsed time drops the turn's
-  // details down from that item; the panel carries the copy actions a tap
-  // used to run. A long press anywhere on the row still opens them.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showDetails = useCallback(() => setDetailsOpen(true), []);
+  const closeDetails = useCallback(() => setDetailsOpen(false), []);
+  // On touch a tap on the model, the time or the elapsed time raises the
+  // turn's details in a bottom sheet, as the host's own turn stats do; the
+  // sheet carries the copy actions a tap used to run. A long press anywhere
+  // on the row still opens it.
   const touch = capabilities.touch;
   const longPress = touch ? showDetails : undefined;
-  const tapDetails = useCallback((_event: unknown, anchor: RefObject<View | null>) => showDetails(anchor), [showDetails]);
+  const tapDetails = touch ? showDetails : undefined;
   const detailsWidth = useFooterDetailsWidth();
   // Grok and Cursor history replays stamp every item with the load time, so a
   // replayed turn spans a millisecond or two. Their live turns time normally.
@@ -174,7 +173,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     <ToolbarHoverTintContext.Provider value>
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
-        onLongPress={longPress ? () => longPress(footerRef) : undefined} style={styles.container}
+        onLongPress={longPress} style={styles.container}
         // The web integration test reads how far the measured gap moved the row: 0 while the model holds.
         {...(hostFooter ? { dataSet: { hostgapcorrection: String(gap.correction) } } as object : {})}
         // No layout callback on a desktop row without the host's footer, which needs none.
@@ -214,7 +213,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             tokens={tokens}
             align="start"
             accessibilityLabel={touch ? "Turn details" : modelCopy.copied ? "Model name copied" : "Copy model name"}
-            onPress={touch ? tapDetails : copyModel}
+            onPress={tapDetails ?? copyModel}
             onLongPress={longPress}
             hitSlop={compact ? (44 - FOOTER_HEIGHT) / 2 : 0}
             buttonStyle={[styles.metadata, styles.modelButton]}
@@ -246,23 +245,26 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
           </ToolbarItem>
         ) : null}
         {fit.clock && (!hosted || startedAt != null) ? (
-          <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onPress={touch ? tapDetails : undefined} onLongPress={longPress}>
+          <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onPress={tapDetails} onLongPress={longPress}>
             {/* The host row shows the end time; above it the prompt's send time, with the send glyph. */}
             <Icon name={hosted ? "Send" : "Clock"} size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time} testID="footer-clock">{formatFooterStamp(hosted && startedAt != null ? new Date(startedAt) : at)}</Text>
           </ToolbarItem>
         ) : null}
         {visibleDurationMs != null && !hosted ? (
-          <ToolbarItem onLayout={compact ? measure.duration : undefined} label={`${toolbarLabel("Elapsed time", language)}${hintLanguage === "zh" ? "：" : ":"} ${formatDuration(visibleDurationMs, hintLanguage, true)}`} accessibilityLabel={`Elapsed time: ${formatDuration(visibleDurationMs, "en")}`} tokens={tokens} align="end" buttonStyle={styles.metadata} onPress={touch ? tapDetails : undefined} onLongPress={longPress}>
+          <ToolbarItem onLayout={compact ? measure.duration : undefined} label={`${toolbarLabel("Elapsed time", language)}${hintLanguage === "zh" ? "：" : ":"} ${formatDuration(visibleDurationMs, hintLanguage, true)}`} accessibilityLabel={`Elapsed time: ${formatDuration(visibleDurationMs, "en")}`} tokens={tokens} align="end" buttonStyle={styles.metadata} onPress={tapDetails} onLongPress={longPress}>
             <Icon name="Hourglass" size={DISCLOSURE_HEADER.icon} color={tokens.foregroundMuted} />
             <Text style={styles.time}>{formatDuration(visibleDurationMs, hintLanguage)}</Text>
           </ToolbarItem>
         ) : null}
       </Pressable>
-      {pressedAnchor ? (
-        <AnchoredToolbarDetails anchor={pressedAnchor} close={closeDetails} width={detailsWidth} tokens={tokens}>
-          {details}
-        </AnchoredToolbarDetails>
+      {detailsOpen ? (
+        <Modal title={toolbarLabel("Turn details", language)} open onOpenChange={(open) => { if (!open) closeDetails(); }}>
+          <Modal.Content>
+            <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
+              startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} sheet />
+          </Modal.Content>
+        </Modal>
       ) : null}
     </TooltipSideContext.Provider>
     </ToolbarHoverTintContext.Provider>
