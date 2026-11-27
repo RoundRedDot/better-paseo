@@ -5,7 +5,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRevealedText } from "./ui/use-revealed-text";
 import { ChatComposerContext, type ComposerTimelineItemProps as PluginTimelineItemProps } from "./ui/chat-composer";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useThemeTokens } from "./components/theme-tokens";
+import { radiusV2, useThemeTokens } from "./components/theme-tokens";
 import { ToolCallout } from "./components/tool-callouts";
 import { ReasoningCard } from "./components/reasoning-trace";
 import { createReasoningSegmenter } from "./reasoning/segment";
@@ -22,6 +22,7 @@ import { pluginRoot } from "./components/focus-ring";
 import { promptAnchorIds, promptAnchorMarker } from "./components/prompt-anchor";
 import { surfaceProps } from "./components/view-props";
 import { useSelectionActions } from "./components/selection-actions";
+import { useReplyBlockMenu, type BlockMenuToast } from "./components/reply-block-menu";
 import { TurnUsageRow, type TurnUsage } from "./components/user-message";
 import { NoticeCallout } from "./components/notice-callout";
 import { useEnhancerPreferences } from "./preferences";
@@ -549,6 +550,8 @@ function LiveAssistantRendererBody(props: PluginTimelineItemProps<LiveAssistantP
 
 // The reply's right gutter, which the translate button sits in.
 const REPLY_TRANSLATE_GUTTER = 32;
+// How far the right-click menu's tint reaches past the block's text.
+const BLOCK_MENU_HIGHLIGHT_OUTSET = 4;
 
 function isImageOnlyReply(text: string, codexDirectives: boolean): boolean {
   if (!text.includes("![")) return false;
@@ -560,7 +563,9 @@ function isImageOnlyReply(text: string, codexDirectives: boolean): boolean {
   });
 }
 
-function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, codexDirectives, children }: {
+function InlineReplyBlock({ toast, state, replyKey, theme, tokens: given, compact, text, originalText, firstBlock, listContinuation, codexDirectives, children }: {
+  /** The renderer's toast, for the right-click menu's copy and quote. */
+  toast: BlockMenuToast;
   state: InlineTranslationState;
   /** The reply this block belongs to: the footer's whole-message translation dims it too. */
   replyKey: string; theme: PluginTheme; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
@@ -585,12 +590,20 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
   const loading = replyPending || (state.active && state.view && ["running", "settings-loading"].includes(state.view.status));
   const gutter = enabled ? REPLY_TRANSLATE_GUTTER : 0;
+  // Web: a right click opens Copy, Quote and Translate for this block, the
+  // last sharing the translate button's state.
+  const rootRef = useRef<View>(null);
+  const menuTarget = useReplyBlockMenu(rootRef, tokens, toast, { markdown: text, codexDirectives, translation: enabled ? state : null });
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
-  return <View onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut} style={{ position: "relative" }}>
+  return <View ref={rootRef} onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut} style={{ position: "relative" }}>
     <View style={{ paddingRight: gutter }}><InlineTranslationNotice state={state} theme={theme} /></View>
     <View style={{ position: "relative", paddingRight: gutter }}>
+      {/* The block the open menu acts on, tinted as a double-tapped block is on a phone. */}
+      {menuTarget === "block" ? <View pointerEvents="none" testID="reply-block-menu-highlight"
+        style={{ position: "absolute", left: -BLOCK_MENU_HIGHLIGHT_OUTSET, right: gutter - BLOCK_MENU_HIGHLIGHT_OUTSET, top: gap - BLOCK_MENU_HIGHLIGHT_OUTSET, bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
+          borderRadius: radiusV2.block, backgroundColor: tokens.textSelection }} /> : null}
       <View style={loading ? { opacity: 0.55 } : undefined}>{children}</View>
       {enabled ? <View testID="reply-translation-slot" style={{ position: "absolute", right: 0, top, opacity: hovered || input.touch || state.active ? 1 : 0 }} pointerEvents={hovered || input.touch || state.active ? "auto" : "none"}>
         <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight />
@@ -624,7 +637,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
     {probe.node}
     <PreferenceSyncSlot />
     <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={item.data.phase === "streaming"}>
-      <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant}
+      <InlineReplyBlock toast={toast} state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant}
         compact={layout.compact} firstBlock={item.data.blockIndex === 0} onRevealPath={onRevealPath}
         listContinuation={item.data.listContinuation}
         probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} /></InlineReplyBlock>
@@ -734,7 +747,7 @@ function LiveAssistantMessageRenderer({
         <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} />
       ) : (
         <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={streaming}>
-          {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives}
+          {inline ? <InlineReplyBlock toast={toast} state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives}
             text={translated ?? revealed}
             firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0}
             listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}

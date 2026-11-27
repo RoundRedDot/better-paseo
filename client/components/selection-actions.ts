@@ -266,7 +266,7 @@ function readSelection(): Snapshot | null {
 }
 
 /** Markdown the composer can carry: a fence for code, a blockquote for prose. */
-function quote(snapshot: Snapshot): string {
+function quote(snapshot: Pick<Snapshot, "text" | "isCode">): string {
   if (snapshot.isCode) return "```\n" + snapshot.text + "\n```\n\n";
   return (
     snapshot.text
@@ -1133,6 +1133,8 @@ interface Controller {
   bar: Bar;
   refs: number;
   hasTranslation(): boolean;
+  /** Translate the live selection in the bar's panel, as its Translate button does. */
+  translateSelection(): void;
   dispose(): void;
 }
 
@@ -1155,6 +1157,38 @@ export function claimSelectionBar(next: { dispose(): void }, scope: object = glo
   return () => {
     if (slot[LIVE_BAR] === next) delete slot[LIVE_BAR];
   };
+}
+
+/** What a context menu opened on the live selection can do with it, as the selection bar would. */
+export interface SelectionMenuTarget {
+  text: string;
+  /** Null where the selection cannot go into a composer. */
+  quote: (() => boolean) | null;
+  /** Null where Translate is not offered. */
+  translate: (() => void) | null;
+}
+
+/**
+ * The live selection, when a right click at `point` landed on it; null when
+ * there is none or the click fell outside it, so the menu acts on the block.
+ */
+export function selectionMenuTarget(point: { x: number; y: number }): SelectionMenuTarget | null {
+  const snapshot = readSelection();
+  if (!snapshot) return null;
+  const inside = snapshot.rects.some((rect) =>
+    point.x >= rect.left - 1 && point.x <= rect.right + 1 && point.y >= rect.top - 1 && point.y <= rect.bottom + 1);
+  if (!inside) return null;
+  const live = controller;
+  return {
+    text: snapshot.text,
+    quote: snapshot.canAddToChat ? () => insertIntoComposer(quote(snapshot), snapshot.element) : null,
+    translate: snapshot.scope && live && translationOffered() ? () => live.translateSelection() : null,
+  };
+}
+
+/** Markdown the composer carries for a whole block: a fence for code, a blockquote for the rest. */
+export function blockQuote(text: string, code: boolean): string {
+  return quote({ text, isCode: code });
 }
 
 /** Hides Translate only where the settings say it is off; any other state explains itself in the panel. */
@@ -1489,6 +1523,16 @@ function startController(): Controller {
     bar,
     refs: 0,
     hasTranslation: () => translation !== null,
+    translateSelection() {
+      // A right click put the bar away; the menu's Translate brings it back with its panel.
+      dismissed = false;
+      const snapshot = readSelection();
+      const anchor = snapshot && visibleRect(snapshot);
+      if (!snapshot?.scope || !anchor) return;
+      bar.setSelectionActions(snapshot.canAddToChat, true);
+      bar.show(anchor);
+      translate();
+    },
     dispose() {
       release();
       stopScopeWatch();
