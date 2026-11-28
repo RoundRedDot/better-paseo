@@ -32,6 +32,9 @@ const TRACK_OPACITY = 0.3;
 const HEAD_OPACITY = 0.9;
 
 /** The mark's diameter for a box: 12 at 16, 9 at 12, 14 at 20. */
+/** A Lucide glyph draws in 20 of its 24-unit box. */
+export const ICON_LIVE_AREA = 20 / 24;
+
 export function statusMarkSize(box: number): number {
   return box < 16 ? box * 0.75 : 12 + (box - 16) / 2;
 }
@@ -211,12 +214,14 @@ const RunningRing = memo(function RunningRing(props: {
 /**
  * A working button's spinner: the running ring without its centre dot, a
  * hollow track with the turning quarter, in the icon's `size` box and colour.
- * It turns on the running rings' clock, so it is in phase with them; on
- * Android it is the platform spinner, as they are.
+ * The ring spans the box's `ICON_LIVE_AREA`, the share a Lucide glyph draws
+ * in, so it reads the same size as the icon it stands in for: a ring as wide
+ * as the box looks a size larger. It turns on the running rings' clock, so it
+ * is in phase with them; on Android it is the platform spinner, as they are.
  */
-export const SpinnerRing = memo(function SpinnerRing(props: { size: number; color: string; markSize?: number; testID?: string }) {
+export const SpinnerRing = memo(function SpinnerRing(props: { size: number; color: string; testID?: string }) {
   const box: ViewStyle = { width: props.size, height: props.size, flexShrink: 0, alignItems: "center", justifyContent: "center" };
-  return <RunningRing box={box} mark={props.markSize ?? statusMarkSize(props.size)} color={props.color} animated dot={false} testID={props.testID ?? "spinner-ring"} />;
+  return <RunningRing box={box} mark={props.size * ICON_LIVE_AREA} color={props.color} animated dot={false} testID={props.testID ?? "spinner-ring"} />;
 });
 
 export function StoppedMark(props: { size: number; color: string }) {

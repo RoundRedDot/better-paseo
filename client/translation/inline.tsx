@@ -17,10 +17,6 @@ import { hoverFill } from "../tasks/hover-fill";
 import { tipProps } from "../tasks/cards/card-hints";
 import { SpinnerRing } from "../tasks/cards/status-icon";
 
-// A Lucide glyph fills 20 of its 24-unit box, so a ring as wide as the icon
-// box reads a size larger than the icons beside it.
-const LUCIDE_LIVE_AREA = 20 / 24;
-
 export type InlineTranslationState = { view: SelectionTranslationView | null; active: boolean; toggle(): void };
 
 export function InlineTranslation({ agentId, kind, text, streaming, initialActive = false, children }: {
@@ -76,7 +72,7 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   const loading = state.active && selectionViewLoading(state.view);
   const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
   const glyph = (color: string) => loading
-    ? <SpinnerRing size={iconSize} markSize={iconSize * LUCIDE_LIVE_AREA} color={color} testID={`${testID}-spinner`} />
+    ? <SpinnerRing size={iconSize} color={color} testID={`${testID}-spinner`} />
     : showingTranslation
       ? <Icon icon={SHOW_ORIGINAL_ICON} size={iconSize} color={color} />
       : <Icon icon={TRANSLATE_ICON} size={iconSize} color={color} />;

@@ -187,4 +187,16 @@ describe("history lane loading", () => {
     expect(keepSameLanes(lanes, next).done).toBe(next.done);
     expect(keepSameLanes(lanes, next).running).toBe(lanes.running);
   });
+
+  it("turns the button's spinner ring while the next page loads", () => {
+    const row = (loading: boolean) => <LoadMoreRow shown={20} loading={loading} onPress={() => {}} theme={theme} strings={BOARD_STRINGS.en} />;
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    act(() => { tree = TestRenderer.create(row(true)); });
+    const spinner = tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "tasks-load-more-spinner");
+    expect(spinner).toHaveLength(1);
+    expect(tree!.root.findAll((node) => node.props.name === "LoaderCircle")).toHaveLength(0);
+    act(() => tree!.update(row(false)));
+    expect(tree!.root.findAll((node) => node.props.testID === "tasks-load-more-spinner")).toHaveLength(0);
+    act(() => tree!.unmount());
+  });
 });
