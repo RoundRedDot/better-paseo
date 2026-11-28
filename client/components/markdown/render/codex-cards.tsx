@@ -258,7 +258,9 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
   const preview = useFilePreview(context);
-  const { hovered, hoverProps } = useHover();
+  // DOM hover covers the row and its action buttons; RNW's nested Pressables end the row's synthetic hover.
+  const rowRef = useRef<View>(null);
+  const { hovered, hoverProps } = useHover(rowRef);
   const raw = token.attrs.path!;
   const target = token.target ?? "local";
   const local = target === "local" ? codexPath(raw) : null;
@@ -287,7 +289,7 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const copyPath = () => void copy(absolute ?? raw, { feedback: "toast", label: pick(zh, "复制路径", "Copy path") });
   const showActions = !touch && (hovered || missing) && target !== "name";
   return <Pressable testID="codex-file-output" accessibilityRole={pressable ? "link" : undefined} accessibilityLabel={name}
-    disabled={!pressable} onPress={open} {...hoverProps}
+    ref={rowRef} disabled={!pressable} onPress={open} {...(Platform.OS === "web" ? null : hoverProps)}
     style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: FILE_ROW_PADDING, paddingLeft: 10, paddingRight: 8,
       borderTopWidth: first ? 0 : 1, borderTopColor: tokens.v2.border,
       backgroundColor: pressable && (pressed || hovered) ? tokens.v2.surface1 : "transparent" })}>

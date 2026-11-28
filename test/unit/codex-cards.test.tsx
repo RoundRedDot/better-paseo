@@ -174,6 +174,34 @@ describe("Codex output files", () => {
     } finally { act(() => tree.unmount()); }
   });
 
+  it("keeps a file row's actions while the pointer moves onto them on web", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const child = {};
+    const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), elementFromPoint: () => child });
+    const node = Object.assign(new EventTarget(), { ownerDocument: doc, contains: (target: unknown) => target === node || target === child });
+    const fire = (target: EventTarget, type: string, eventTarget?: unknown) => {
+      const event = Object.assign(new Event(type), { pointerType: "mouse", clientX: 10, clientY: 10 });
+      if (eventTarget) Object.defineProperty(event, "target", { value: eventTarget });
+      act(() => { target.dispatchEvent(event); });
+    };
+    let tree!: Tree;
+    act(() => { tree = TestRenderer.create(<MarkdownView codexDirectives text={a} tokens={buildThemeTokens(colors)} variant="document" />, { createNodeMock: () => node }); });
+    const copyButtons = () => tree.root.findAll((item) => typeof item.type !== "string" && item.props.accessibilityLabel === "Copy path" && item.props.accessibilityRole === "button");
+    try {
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(copyButtons()).toHaveLength(0);
+      fire(node, "pointerenter");
+      expect(copyButtons().length).toBeGreaterThan(0);
+      // React Native Web ends a Pressable's hover when the pointer enters a nested Pressable.
+      const row = byId(tree, "codex-file-output")[0]!;
+      if (row.props.onHoverOut) act(() => row.props.onHoverOut());
+      fire(doc, "pointermove", child);
+      expect(copyButtons().length).toBeGreaterThan(0);
+      fire(node, "pointerleave");
+      expect(copyButtons()).toHaveLength(0);
+    } finally { act(() => tree.unmount()); }
+  });
+
   it("marks a file that is no longer there", async () => {
     const tree = render(':codex-file-citation{path="/repo/out/gone.pdf" purpose="output"}');
     try {
