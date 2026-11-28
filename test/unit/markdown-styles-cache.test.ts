@@ -52,6 +52,10 @@ describe("shared Markdown styles", () => {
     expect(changes[5]!.codeSpan.color).toBe("#334455");
     expect(changes[6]!.insight.backgroundColor).toBe("#aabbcc");
     expect(changes[7]!.paragraph.color).toBe(tokens.warning);
+    expect(changes[7]!.paragraph.fontWeight).toBe("600");
+    expect(changes[7]!.itemText.fontWeight).toBe("600");
+    expect(first.paragraph.fontWeight).toBeUndefined();
+    expect(first.itemText.fontWeight).toBeUndefined();
     expect(changes[7]!.codeSpan.color).toBe(tokens.warning);
     expect(changes[7]!.link.color).toBe(tokens.link);
     expect(changes[8]!.paragraph.color).toBe("#cc8800");

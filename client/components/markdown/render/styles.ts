@@ -412,6 +412,7 @@ export function buildStyles(
     },
     paragraph: {
       fontFamily: bodyFont,
+      fontWeight: tone === "warning" ? "600" : undefined,
       fontSize: metrics.bodySize,
       lineHeight: metrics.bodyLineHeight,
       color: text,
@@ -464,6 +465,7 @@ export function buildStyles(
       flex: 1,
       minWidth: 0,
       fontFamily: bodyFont,
+      fontWeight: tone === "warning" ? "600" : undefined,
       fontSize: metrics.bodySize,
       lineHeight: metrics.bodyLineHeight,
       color: text,
