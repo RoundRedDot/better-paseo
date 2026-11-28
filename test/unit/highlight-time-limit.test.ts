@@ -1,7 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { HighlightLine } from "../../shared/highlight-rpc";
 
 // Shiki stops a line that runs past its time limit and colours the rest of it
@@ -15,6 +17,11 @@ interface Probe { clock: number; costs: number[]; limits: unknown[] }
 type Handler = (input: { code: string; language: string; dark: boolean }) => Promise<{ lines: HighlightLine[] }>;
 
 let handler: Handler;
+// The server reads its update-check cache from PASEO_HOME on registration and, when
+// one is there, connects to that home's daemon. Run it in an empty home so the test
+// never reads the machine's real plugin data or dials its daemon.
+const savedHome = process.env.PASEO_HOME;
+let home: string | undefined;
 
 /** Runs the bundled server's `contribute` against a bare host and returns its highlight handler. */
 function loadServer(code: string): Handler {
@@ -32,7 +39,15 @@ function loadServer(code: string): Handler {
 }
 const probe = (): Probe => (globalThis as unknown as { __limitProbe: Probe }).__limitProbe;
 
+afterAll(() => {
+  if (savedHome === undefined) delete process.env.PASEO_HOME;
+  else process.env.PASEO_HOME = savedHome;
+  if (home) rmSync(home, { recursive: true, force: true });
+});
+
 beforeAll(async () => {
+  home = mkdtempSync(path.join(tmpdir(), "bp-highlight-limit-"));
+  process.env.PASEO_HOME = home;
   (globalThis as unknown as { __limitProbe: Probe }).__limitProbe = { clock: 0, costs: [], limits: [] };
   const realCore = createRequire(path.join(root, "package.json")).resolve("@shikijs/core");
   const result = await build({
