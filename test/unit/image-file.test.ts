@@ -3,7 +3,7 @@ import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImageFile } from "../../client/image-file";
 
-type ImageRpcInput = { cwd: string; path: string };
+type ImageRpcInput = { cwd: string; path: string; known?: string };
 type ImageRpcOutput = {
   dataUri: string | null;
   mime: string | null;
@@ -11,6 +11,8 @@ type ImageRpcOutput = {
   height: number | null;
   bytes: number | null;
   error: string | null;
+  version?: string | null;
+  unchanged?: boolean;
 };
 
 const { mockLoad } = vi.hoisted(() => ({
@@ -24,7 +26,7 @@ vi.mock("@getpaseo/plugin/client", async () => {
   };
 });
 
-import { useImageFile } from "../../client/image-file";
+import { KEPT_IMAGE_CHARS, resetKeptImages, useImageFile } from "../../client/image-file";
 import { disablePerf, enablePerf, perfSnapshot, resetPerf } from "../../client/debug/perf";
 import "./helpers/quiet-renderer";
 
@@ -147,6 +149,7 @@ afterEach(() => {
   for (const renderer of renderers) act(() => renderer.unmount());
   renderers = new Set();
   mockLoad.mockReset();
+  resetKeptImages();
   disablePerf();
   resetPerf();
   vi.unstubAllGlobals();
@@ -497,5 +500,164 @@ describe("useImageFile", () => {
       await newRead.promise;
     });
     expect(fileFor(renderer, "image")).toEqual(secondFile);
+  });
+
+  describe("kept images", () => {
+    const versioned = (result: ImageRpcOutput, version: string): ImageRpcOutput => ({ ...result, version });
+    const unchanged: ImageRpcOutput = {
+      dataUri: null, mime: null, width: null, height: null, bytes: null, error: null, version: "v1", unchanged: true,
+    };
+
+    it("draws a remounted card at its final size on the first render and confirms it with a stat", async () => {
+      mockLoad.mockResolvedValueOnce(versioned(firstResult, "v1"));
+      const first = mount([{ id: "first", path: "shot.png", cwd: "/workspace" }]);
+      await flushResolvedReads();
+      const drawn = fileFor(first, "first");
+      expect(drawn).toEqual(firstFile);
+      unmount(first);
+
+      const confirm = deferred<ImageRpcOutput>();
+      mockLoad.mockReturnValueOnce(confirm.promise);
+      const seen: Array<ImageFile | null> = [];
+      const again = mount([{ id: "again", path: "shot.png", cwd: "/workspace", onRender: (file) => seen.push(file) }]);
+      expect(seen[0]).toBe(drawn);
+      expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/workspace", path: "shot.png", known: "v1" });
+
+      await act(async () => { confirm.resolve(unchanged); await confirm.promise; });
+      expect(fileFor(again, "again")).toBe(drawn);
+      expect(seen.every((file) => file === drawn)).toBe(true);
+    });
+
+    it("replaces the kept picture when the file changed on disk", async () => {
+      mockLoad.mockResolvedValueOnce(versioned(firstResult, "v1"));
+      {
+        const done = mount([{ id: "first", path: "shot.png", cwd: "/workspace" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+
+      mockLoad.mockResolvedValueOnce(versioned(secondResult, "v2"));
+      const again = mount([{ id: "again", path: "shot.png", cwd: "/workspace" }]);
+      expect(fileFor(again, "again")).toEqual(firstFile);
+      await flushResolvedReads();
+      expect(fileFor(again, "again")).toEqual(secondFile);
+      unmount(again);
+
+      mockLoad.mockResolvedValueOnce({ ...unchanged, version: "v2" });
+      const third = mount([{ id: "third", path: "shot.png", cwd: "/workspace" }]);
+      expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/workspace", path: "shot.png", known: "v2" });
+      expect(fileFor(third, "third")).toEqual(secondFile);
+      await flushResolvedReads();
+      expect(fileFor(third, "third")).toEqual(secondFile);
+    });
+
+    it("shows a failure after a kept picture and forgets the copy", async () => {
+      mockLoad.mockResolvedValueOnce(versioned(firstResult, "v1"));
+      {
+        const done = mount([{ id: "first", path: "shot.png", cwd: "/workspace" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+
+      const missing: ImageRpcOutput = { ...unchanged, unchanged: undefined, version: null, error: "ENOENT" };
+      mockLoad.mockResolvedValueOnce(missing);
+      const again = mount([{ id: "again", path: "shot.png", cwd: "/workspace" }]);
+      await flushResolvedReads();
+      expect(fileFor(again, "again")).toEqual({ dataUri: null, width: null, height: null, bytes: null, error: "ENOENT" });
+      unmount(again);
+
+      mockLoad.mockResolvedValueOnce(versioned(secondResult, "v2"));
+      const later = mount([{ id: "later", path: "shot.png", cwd: "/workspace" }]);
+      expect(fileFor(later, "later")).toBeNull();
+      expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/workspace", path: "shot.png" });
+      await flushResolvedReads();
+      expect(fileFor(later, "later")).toEqual(secondFile);
+    });
+
+    it("keeps drawing the kept picture when the confirming request itself fails", async () => {
+      mockLoad.mockResolvedValueOnce(versioned(firstResult, "v1"));
+      {
+        const done = mount([{ id: "first", path: "shot.png", cwd: "/workspace" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+      const failed = deferred<ImageRpcOutput>();
+      mockLoad.mockReturnValueOnce(failed.promise);
+      const again = mount([{ id: "again", path: "shot.png", cwd: "/workspace" }]);
+      const drawn = fileFor(again, "again");
+      await act(async () => {
+        failed.reject(new Error("Host disconnected"));
+        await failed.promise.catch(() => undefined);
+      });
+      expect(fileFor(again, "again")).toBe(drawn);
+      expect(drawn).toEqual(firstFile);
+    });
+
+    it("draws the kept picture of the new path on a path change, never the old one", async () => {
+      mockLoad.mockResolvedValueOnce(versioned(firstResult, "a1")).mockResolvedValueOnce(versioned(secondResult, "b1"));
+      const consumer = (path: string, onRender?: (file: ImageFile | null) => void): ConsumerProps => ({
+        id: "image", path, cwd: "/workspace", onRender,
+      });
+      const renderer = mount([consumer("a.png")]);
+      await flushResolvedReads();
+      update(renderer, [consumer("b.png")]);
+      await flushResolvedReads();
+      expect(fileFor(renderer, "image")).toEqual(secondFile);
+
+      const seen: Array<ImageFile | null> = [];
+      mockLoad.mockReturnValueOnce(new Promise(() => {}));
+      update(renderer, [consumer("a.png", (file) => seen.push(file))]);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((file) => file?.dataUri === firstFile.dataUri)).toBe(true);
+    });
+
+    it("keeps no more than the budget, dropping the least recently read first", async () => {
+      const big = (tag: string): ImageRpcOutput => ({
+        ...firstResult, dataUri: `data:image/png;base64,${tag}${"A".repeat(Math.floor(KEPT_IMAGE_CHARS * 0.4))}`, version: tag,
+      });
+      mockLoad.mockResolvedValueOnce(big("a")).mockResolvedValueOnce(big("b"));
+      {
+        const done = mount([{ id: "a", path: "a.png", cwd: "/w" }, { id: "b", path: "b.png", cwd: "/w" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+
+      // Reading a again makes b the oldest; c then pushes b out.
+      mockLoad.mockResolvedValueOnce({ ...unchanged, version: "a" });
+      {
+        const done = mount([{ id: "a", path: "a.png", cwd: "/w" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+      mockLoad.mockResolvedValueOnce(big("c"));
+      {
+        const done = mount([{ id: "c", path: "c.png", cwd: "/w" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+
+      mockLoad.mockReturnValue(new Promise(() => {}));
+      const after = mount([
+        { id: "a", path: "a.png", cwd: "/w" },
+        { id: "b", path: "b.png", cwd: "/w" },
+        { id: "c", path: "c.png", cwd: "/w" },
+      ]);
+      expect(fileFor(after, "a")?.dataUri?.startsWith("data:image/png;base64,a")).toBe(true);
+      expect(fileFor(after, "b")).toBeNull();
+      expect(fileFor(after, "c")?.dataUri?.startsWith("data:image/png;base64,c")).toBe(true);
+    });
+
+    it("does not keep a picture larger than the whole budget", async () => {
+      mockLoad.mockResolvedValueOnce({ ...firstResult, dataUri: "A".repeat(KEPT_IMAGE_CHARS + 1), version: "v1" });
+      {
+        const done = mount([{ id: "first", path: "huge.png", cwd: "/w" }]);
+        await flushResolvedReads();
+        unmount(done);
+      }
+      mockLoad.mockReturnValueOnce(new Promise(() => {}));
+      const again = mount([{ id: "again", path: "huge.png", cwd: "/w" }]);
+      expect(fileFor(again, "again")).toBeNull();
+      expect(mockLoad).toHaveBeenLastCalledWith({ cwd: "/w", path: "huge.png" });
+    });
   });
 });
