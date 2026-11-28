@@ -13,6 +13,7 @@
  * added up, not the file's net change, and are measured once per call.
  */
 import { SHEET_EDGE } from "../ui/tokens/sheet";
+import { TOOLBAR_METRICS } from "../ui/toolbar-button";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -401,8 +402,16 @@ const FilterChip = memo(function FilterChip({ label, kind, selected, onPress, to
 
 // The intent's right gutter, which the translate button sits in, as beside a reply's block.
 const INTENT_TRANSLATE_GUTTER = 32;
+/**
+ * Off the web the translate slot is wider than the 14 icon it centres. The slot
+ * is placed so the icon, not the slot, ends on the intent text's right edge,
+ * which the details body already pulls in by its scrollbar inset; the text
+ * leaves the icon and 8 beside it.
+ */
+const INTENT_TRANSLATE_ICON_INSET = (INTENT_TRANSLATE_GUTTER - TOOLBAR_METRICS.icon) / 2;
 const INTENT_WEB_TRANSLATE_SIZE = 24;
 const WORK_DETAILS_SCROLLBAR_INSET = space.xs;
+const INTENT_TRANSLATE_ROOM = TOOLBAR_METRICS.icon + space.sm - WORK_DETAILS_SCROLLBAR_INSET;
 const WORK_SIDE_INSET = space.lg;
 const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - WORK_DETAILS_SCROLLBAR_INSET };
 
@@ -442,7 +451,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const statusStyle = { opacity: visible ? 1 : 0 };
   const translate = enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
     style={[web ? [styles.intentWebTranslate, { marginTop: (line - INTENT_WEB_TRANSLATE_SIZE) / 2 }]
-      : { position: "absolute", right: inset - 4, top }, statusStyle]}>
+      : { position: "absolute", right: inset - WORK_DETAILS_SCROLLBAR_INSET - INTENT_TRANSLATE_ICON_INSET, top }, statusStyle]}>
     <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline
       size={web ? INTENT_WEB_TRANSLATE_SIZE : INTENT_TRANSLATE_GUTTER} />
   </View> : null;
@@ -455,7 +464,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
       <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />
     </View>
     {web ? <View testID="work-intent-paragraph" style={[styles.intentWebParagraph, desktopSide && styles.intentSidebarCard]}>{translate}{paragraph}</View>
-      : <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_GUTTER : 0 }}>{paragraph}{translate}</View>}
+      : <View style={{ position: "relative", paddingRight: enabled ? INTENT_TRANSLATE_ROOM : 0 }}>{paragraph}{translate}</View>}
   </View>;
 }
 

@@ -233,7 +233,11 @@ describe("turn work card", () => {
     const translateSlot = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
     // The phone drawer starts the intent on the sheet's 16 content line.
     expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(form === "drawer" ? 16 : 12);
-    expect(StyleSheet.flatten(translateSlot.props.style).right).toBe(form === "drawer" ? 12 : 8);
+    // The 32 slot centres a 14 icon (9 each side) and the body pads 4 for the scrollbar: the icon ends on the text's line.
+    expect(StyleSheet.flatten(translateSlot.props.style).right).toBe(form === "drawer" ? 3 : -1);
+    let wrapper = translateSlot.parent;
+    while (wrapper && StyleSheet.flatten(wrapper.props.style ?? {})?.position !== "relative") wrapper = wrapper.parent;
+    expect(StyleSheet.flatten(wrapper!.props.style).paddingRight).toBe(18);
     expect(list).toHaveLength(1);
     expect(cells.every((cell) => {
       let parent = cell.parent;
