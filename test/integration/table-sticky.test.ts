@@ -199,6 +199,17 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     }
     at = (await place(page))!;
     expect(Math.abs(at.corner.top - (at.scroller + GAP)), "still pinned").toBeLessThanOrEqual(TOLERANCE);
+    // The pinned menu's entries answer the pointer as the hover menu's do.
+    const fill = () => menu.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const rest = await fill();
+    await menu.hover();
+    await page.waitForTimeout(250);
+    const hovered = await fill();
+    expect(hovered, `at rest ${rest}`).not.toBe(rest);
+    if (process.env.BP_TABLE_SHOT) {
+      const shown = (await menu.boundingBox())!;
+      await page.screenshot({ path: process.env.BP_TABLE_SHOT, clip: { x: Math.max(0, shown.x - 40), y: Math.max(0, shown.y - 30), width: 420, height: 100 } });
+    }
     if (process.env.BP_TABLE_SHOT) {
       const shown = (await menu.boundingBox())!;
       await page.screenshot({ path: process.env.BP_TABLE_SHOT, clip: { x: Math.max(0, shown.x - 40), y: Math.max(0, shown.y - 30), width: 420, height: 120 } });

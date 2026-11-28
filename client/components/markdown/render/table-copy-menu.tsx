@@ -198,6 +198,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
     labelAnimation.start();
     return () => { frameAnimation.stop(); labelAnimation.stop(); };
   }, [open, measured, reducedMotion, width, reveal]);
+  const revealStyle = { opacity: reveal, transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] };
   return (
     // A tap on the menu is its own: the Markdown view would take it for a tap elsewhere and drop the cells.
     <View ref={anchorRef} testID="table-native-copy-slot" style={[styles.nativeSlot, { width: measured ?? FLOAT.control }]}
@@ -213,53 +214,46 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
         <View style={{ width: windowWidth }}>
           <View testID="table-selection-menu-row" style={styles.selectedRow}
             onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
-            <Pressable accessibilityRole="button" accessible={open} focusable={open} accessibilityLabel={open ? "Copy selected cell" : undefined}
+            <SelectedEntry first open={open} tokens={tokens} label={open ? "Copy selected cell" : undefined}
+              icon={<Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
               onPress={() => {
                 if (selected) void copy(selected.text, { feedback: "toast", label: "Copy selected" })
                   .then((ok) => { if (ok) selected.dismiss(); });
-              }}
-              style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-              <Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
+              }}>
+              <Animated.View style={revealStyle}>
                 <Text selectable={false} numberOfLines={1}
                   style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                   {toolbarLabel("Copy selected", language)}
                 </Text>
               </Animated.View>
-            </Pressable>
+            </SelectedEntry>
             {Platform.OS === "web" || composer ? (
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
-                <Pressable accessibilityRole="button" accessible={open} focusable={open}
-                  accessibilityLabel={open ? "Add to chat" : undefined}
+              <Animated.View style={revealStyle}>
+                <SelectedEntry open={open} tokens={tokens} label={open ? "Add to chat" : undefined}
+                  icon={<Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
                   onPress={() => {
                     if (!selected) return;
                     const added = Platform.OS === "web"
                       ? insertIntoComposer(selected.text, anchorRef.current as unknown as Element | null)
                       : composer!.appendText(composerQuoteText(selected.text));
                     if (added) selected.dismiss();
-                  }}
-                  style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-                  <Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
+                  }}>
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                     {toolbarLabel("Add to chat", language)}
                   </Text>
-                </Pressable>
+                </SelectedEntry>
               </Animated.View>
             ) : null}
             {translate ? (
-              <Animated.View style={{ opacity: reveal,
-                transform: [{ translateX: reveal.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Translate selected cells" onPress={onTranslate}
-                  style={({ pressed }) => [styles.selected, inner(), { backgroundColor: pressed ? floatPressed(tokens) : tokens.surface0 }]}>
-                  <Icon icon={TRANSLATE_ICON} size={FLOAT.iconSize} color={tokens.foregroundMuted} />
+              <Animated.View style={revealStyle}>
+                <SelectedEntry open={open} tokens={tokens} label="Translate selected cells" reachable onPress={onTranslate!}
+                  icon={<Icon icon={TRANSLATE_ICON} size={FLOAT.iconSize} color={tokens.foregroundMuted} />}>
                   <Text selectable={false} numberOfLines={1}
                     style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
                     {toolbarLabel("Translate", language)}
                   </Text>
-                </Pressable>
+                </SelectedEntry>
               </Animated.View>
             ) : null}
           </View>
@@ -267,6 +261,44 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
       </Animated.View>
     </View>
   );
+}
+
+/**
+ * One entry of the selection menu, as the hover menu's (`Entry`): inset from
+ * the frame, with its own rounded fill under a pointer and while pressed.
+ */
+function SelectedEntry({ first = false, open, tokens, label, reachable = false, icon, onPress, children }: {
+  /** Under the closed square: its icon stays where the closed control's was. */
+  first?: boolean;
+  open: boolean;
+  tokens: ExtendedThemeTokens;
+  label: string | undefined;
+  /** Kept in reach while the menu closes (Translate), as it was before. */
+  reachable?: boolean;
+  icon: ReactNode;
+  onPress(): void;
+  children: ReactNode;
+}) {
+  const { hovered, hoverProps } = useHover();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label}
+      {...(reachable ? null : { accessible: open, focusable: open })}
+      onPress={onPress} onHoverIn={hoverProps.onHoverIn} onHoverOut={hoverProps.onHoverOut}
+      style={({ pressed }) => [styles.selected, first ? styles.selectedFirst : styles.selectedLast, selectedHeight(),
+        Platform.OS === "web" && FILL_MOTION,
+        { backgroundColor: pressed ? floatPressed(tokens) : hovered && open ? floatHover(tokens) : "transparent" }]}>
+      {icon}
+      {children}
+    </Pressable>
+  );
+}
+
+/** The hover menu's fill transition (`menuMotion`). */
+const FILL_MOTION = { transitionProperty: "background-color", transitionDuration: "100ms", transitionTimingFunction: FLOAT_EASE.out } as object;
+
+/** A selection entry's height: the frame's inside, less the entries' inset above and below. */
+function selectedHeight(): ViewStyle {
+  return { height: FLOAT.control - frameBorder() * 2 - ENTRY_INSET * 2 };
 }
 
 function ExpandingMenu({ source, frame, tokens, trigger, onTranslate }: {
@@ -540,8 +572,12 @@ const styles = StyleSheet.create({
   // the same as the open frame's, so expanding keeps one corner throughout.
   closedSlot: { borderRadius: radiusV2.menu },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
-  selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
-  selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },
+  // Laid out as the hover menu's row: inset from the frame, the entries apart by the float inset.
+  selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: ENTRY_INSET, gap: FLOAT.inset },
+  selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText,
+    borderRadius: radiusV2.menu - ENTRY_INSET },
+  selectedFirst: { paddingLeft: (FLOAT.control - FLOAT.iconSize) / 2 - ENTRY_INSET, paddingRight: 10 },
+  selectedLast: { paddingLeft: 8, paddingRight: 10 },
   // A rounded square while closed; open, the same frame is a wider rounded rectangle.
   frame: {
     height: FLOAT.control,

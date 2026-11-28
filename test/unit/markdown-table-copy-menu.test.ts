@@ -53,7 +53,7 @@ const { SelectionTranslationContext } = await import("../../client/translation/s
 const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await import("../../client/translation/settings-store");
 const { getEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const { StyleSheet, Animated } = await import("./helpers/rn-mock");
-const { floatShadow } = await import("../../client/ui/tokens/float");
+const { floatShadow, floatHover } = await import("../../client/ui/tokens/float");
 const { edgeTone, floatEdge } = await import("../../client/ui/edge");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -416,6 +416,19 @@ describe("Markdown table copy menu", () => {
     expect(frame()).toMatchObject({ ...floatEdge(edge, floatShadow(tokens), "web"), transitionProperty: "box-shadow" });
     act(() => fire("document", "pointerdown", {}, { pointerType: "mouse" }));
     expect(frame()).toMatchObject(floatEdge(edge, floatShadow(tokens, false), "web"));
+  });
+
+  it("fills a selection entry under the pointer, as the hover menu does", () => {
+    render();
+    doubleClick(2);
+    const fill = () => StyleSheet.flatten(selectedCopy().props.style);
+    expect(fill()).toMatchObject({ backgroundColor: "transparent", borderRadius: 9, height: 28 });
+    act(() => selectedCopy().props.onHoverIn());
+    expect(fill().backgroundColor).toBe(floatHover(tokens));
+    act(() => selectedCopy().props.onHoverOut());
+    expect(fill().backgroundColor).toBe("transparent");
+    const row = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "table-selection-menu-row")[0]!;
+    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ paddingHorizontal: 1, gap: 2 });
   });
 
   it("keeps the selection when copying fails", async () => {
