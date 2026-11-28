@@ -27,7 +27,8 @@ vi.mock("@getpaseo/plugin/client", () => ({
 import { buildThemeTokens, withAlpha } from "../../client/components/theme-tokens";
 import { Glyph } from "../../client/components/glyph";
 import { ToolPreviewContent } from "../../client/components/tool-callouts";
-import { HoverPreviewHeader, PreviewPanelSample } from "../../client/ui/hover-preview";
+import { HoverPreviewHeader, PreviewChromeContext, PreviewPanelSample } from "../../client/ui/hover-preview";
+import { DetailsShellContext } from "../../client/details/contracts";
 import { ToolbarButton, ToolbarItem, TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { FooterDetails } from "../../client/components/footer-details";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
@@ -267,6 +268,20 @@ describe("create_agent preview", () => {
     expect(root.findAll((node) => (node.type as unknown) === "Text" && node.props.children === agentId.slice(0, 8))).toHaveLength(1);
     await press(`Copy agent ID ${agentId}`);
     expect(clipboard.copyText).toHaveBeenLastCalledWith(agentId);
+  });
+
+  it.each([
+    ["web", "details", "side", 8], ["web", "details", "floating", undefined], ["web", "hover", "side", undefined],
+    ["ios", "details", "side", undefined],
+  ] as const)("on %s %s chrome in a %s shell, pads the strip top to %s", (os, chrome, form, top) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const strip = React.createElement(AgentIdentityStrip, { testID: "strip", provider: "claude", state: "running", agentId, tokens, mobile: false });
+    act(() => { renderer = TestRenderer.create(React.createElement(DetailsShellContext.Provider, { value: { form } as never },
+      React.createElement(PreviewChromeContext.Provider, { value: chrome }, strip))); });
+    const root = renderer!.root;
+    // Flush under the desktop side panel's toolbar rule, the strip takes the divider's 8pt gap above it as well.
+    expect(StyleSheet.flatten(root.findByProps({ testID: "strip-metadata" }).props.style).paddingTop).toBe(top);
+    expect(StyleSheet.flatten(root.findByProps({ testID: "strip-id" }).props.style).gap).toBe(6);
   });
 
   it.each([390, 1280])("shows the running state in the strip at width %s until the ID arrives", async (width) => {
