@@ -1,7 +1,7 @@
 import { getEnhancerPreferences } from "../preferences";
 import { resolveLanguage, type SettingsLanguage } from "./settings-strings";
 import { FILE_OPEN_LABELS, type FileOpenApp } from "../../shared/file-open-apps";
-import type { FileOpenErrorKind } from "../../shared/file-rpc";
+import { MISSING_PREFIX, type FileOpenErrorKind } from "../../shared/file-rpc";
 
 type RevealResult = { error: string | null; errorKind?: FileOpenErrorKind; errorApp?: FileOpenApp; errorCode?: "system_opener_unavailable" };
 
@@ -31,6 +31,7 @@ export function fileOpenError(result: RevealResult, language: SettingsLanguage =
       : `The daemon host could not find xdg-open. Install xdg-open and ensure it is in the daemon's PATH: ${detail}`;
   }
   if (language !== "zh" || !result.errorKind) return detail;
+  if (result.errorKind === "missing") return `daemon 主机上没有这个文件或文件夹：${detail.startsWith(MISSING_PREFIX) ? detail.slice(MISSING_PREFIX.length) : detail}`;
   if (result.errorKind === "settings_unavailable") return "文件打开设置不可用";
   if (result.errorKind === "settings_unsynced") return "文件打开设置尚未同步，请稍后重试";
   if (result.errorKind === "launch_unconfirmed") return "无法确认是否打开，目标可能已经打开";
