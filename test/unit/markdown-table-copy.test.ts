@@ -35,7 +35,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
-const { buildThemeTokens } = await import("../../client/components/theme-tokens");
+const { buildThemeTokens, radiusV2 } = await import("../../client/components/theme-tokens");
 const { ACCENT_PRESETS, DEFAULT_PREFERENCES } = await import("../../client/preferences");
 const PRESET: keyof typeof ACCENT_PRESETS = "rose";
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -159,7 +159,7 @@ describe("Markdown table copy", () => {
     expect(selectedCopy()).toHaveLength(0);
   });
 
-  it.each(["ios", "android"])("on %s backs the closed copy button with its own circle", (os) => {
+  it.each(["ios", "android"])("on %s keeps one corner on the closed copy button, its backing and the expanded frame", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     render("| A | B |\n| --- | --- |\n| one | two |");
     const slot = StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "View"
@@ -169,7 +169,11 @@ describe("Markdown table copy", () => {
     expect(slot.width).toBe(button.width);
     expect(slot.height).toBe(button.height);
     expect(slot.borderRadius).toBe(button.borderRadius);
-    expect(slot.borderRadius).toBe((button.width as number) / 2);
+    // A rounded square as on web, not a circle: selecting a cell widens it
+    // into the menu frame without changing its corners.
+    expect(button.borderRadius).toBe(radiusV2.menu);
+    tap(2, 100); tap(2, 230);
+    expect(StyleSheet.flatten(animatedMenu()[0]!.props.style).borderRadius).toBe(button.borderRadius);
   });
 
   it.each(["ios", "android"])("on %s adds the complete selected cell as a quote and dismisses", (os) => {
@@ -558,7 +562,7 @@ describe("Markdown table copy", () => {
         && (node.children[0] === label || node.children[0] === copied));
       expect(labels()).toHaveLength(0);
       expect(StyleSheet.flatten(buttons()[0]!.props.style)).toMatchObject({
-        width: 30, height: 30, borderWidth: 1, borderRadius: 15, borderColor: tokens.v2.border,
+        width: 30, height: 30, borderWidth: 1, borderRadius: radiusV2.menu, borderColor: tokens.v2.border,
       });
       act(() => { buttons()[0]!.props.onHoverIn(); });
       // The frame's edge stays light on hover: only the fill marks it.

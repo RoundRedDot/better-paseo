@@ -520,9 +520,9 @@ function inner(): ViewStyle {
 const styles = StyleSheet.create({
   // At the table's corner, over its scroller.
   nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control },
-  // The closed backing takes the outlined button's circle (`ui/toolbar-button.tsx`);
-  // a rounded square would show its corners outside the button.
-  closedSlot: { borderRadius: FLOAT.control / 2 },
+  // The closed backing takes the outlined button's corners (`ui/toolbar-button.tsx`),
+  // the same as the open frame's, so expanding keeps one corner throughout.
+  closedSlot: { borderRadius: radiusV2.menu },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
   selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
   selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },

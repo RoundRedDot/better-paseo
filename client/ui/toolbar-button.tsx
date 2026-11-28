@@ -487,9 +487,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pointer: { cursor: "pointer" } as ViewStyle,
-  // A standalone button takes the floating controls' frame (float.ts), so the
-  // table's touch button matches the menu a pointer opens.
-  outlined: { width: FLOAT.control, height: FLOAT.control, borderWidth: 1, borderRadius: FLOAT.control / 2 },
+  // A standalone button takes the floating controls' frame (float.ts) and the
+  // table menu's rounded square, so the table's touch button keeps the corners
+  // of the menu a pointer opens and of the frame a selection widens it into.
+  outlined: { width: FLOAT.control, height: FLOAT.control, borderWidth: 1, borderRadius: radiusV2.menu },
   disabled: { opacity: 0.35 },
   tooltipSlot: {
     position: "absolute",
