@@ -154,6 +154,10 @@ describe("details columns", () => {
         const titleFrame = frames.get(title)!;
         const timeFrame = frames.get(time)!;
         const copyFrame = frames.get(copy)!;
+        // The icon starts on the section text's edge (the row's 6 padding, as the body's), 4 before the title.
+        const iconFrame = frames.get(host(renderer!.root, `${id}-heading-icon`))!;
+        expect(iconFrame.left).toBeCloseTo(6, 0);
+        expect(titleFrame.left - iconFrame.left).toBeCloseTo(18, 0);
         expect(timeFrame.left - (titleFrame.left + titleFrame.width)).toBeCloseTo(6, 0);
         expect(copyFrame.left).toBeGreaterThanOrEqual(timeFrame.left + timeFrame.width);
         expect(copyFrame.left + copyFrame.width).toBeCloseTo(width - 28, 0);
