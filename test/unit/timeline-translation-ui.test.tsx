@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import type { PaseoAgent, PaseoAgentListResult, PaseoApi } from "@getpaseo/client";
@@ -238,7 +238,7 @@ function doneState(translation: string, extra: Record<string, unknown> = {}) {
 
 const translator = () => ({ call: mocks.rpc as never });
 
-it.each(["web", "ios", "android"] as const)("%s inline translation spinner follows the toolbar icon size", async (platform) => {
+it.each(["web", "ios", "android"] as const)("%s inline translation spinner matches the drawn size of the toolbar icons", async (platform) => {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
   for (const iconSize of [13, 21]) {
     const draw = (loading: boolean) => React.createElement(ToolbarMetricsContext.Provider, {
@@ -253,8 +253,10 @@ it.each(["web", "ios", "android"] as const)("%s inline translation spinner follo
     expect(translate.props.size).toBe(iconSize);
     await act(async () => { renderer!.update(draw(true)); });
     const mark = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "running-mark");
-    expect(mark.props.style.width).toBe(iconSize);
-    expect(mark.props.style.height).toBe(iconSize);
+    // The ring spans a Lucide glyph's 20/24 live area; Android snaps it to whole device pixels.
+    const slack = platform === "android" ? 0.5 / Dimensions.get("window").scale + 1e-9 : 1e-9;
+    expect(Math.abs(mark.props.style.width - iconSize * 20 / 24)).toBeLessThanOrEqual(slack);
+    expect(mark.props.style.height).toBe(mark.props.style.width);
     await act(async () => { renderer!.unmount(); });
     renderer = undefined;
   }
