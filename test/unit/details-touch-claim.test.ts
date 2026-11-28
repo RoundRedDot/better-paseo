@@ -111,7 +111,7 @@ function mountTable(os: string) {
 }
 
 describe("a table's cell range", () => {
-  const touch = (timestamp: number, pageY = 10) => ({ nativeEvent: { timestamp, pageX: 10, pageY, touches: [{}] } });
+  const touch = (timestamp: number, pageY = 10) => ({ nativeEvent: { timestamp, pageX: 10, pageY, touches: [{}] }, stopPropagation: () => {} });
 
   it.each(["ios", "android"])("on %s claims the touch once the hold goes through, until the finger lifts", (os) => {
     vi.useFakeTimers();

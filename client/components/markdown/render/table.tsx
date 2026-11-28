@@ -200,8 +200,7 @@ export function MdTable({
           measure until then. */}
       <ScrollView horizontal showsHorizontalScrollIndicator style={[styles.tableScroll, Platform.OS === "web" && copyStyles.underWebCorner]}
         contentContainerStyle={[styles.tableContent, copyStyles.content]}
-        scrollEnabled={!selection.dragging}
-        onScrollBeginDrag={ranges.length > 0 ? selection.dismiss : undefined}>
+        scrollEnabled={!selection.dragging}>
         <View ref={frameRef} testID="markdown-table-frame" style={styles.tableFrame} {...selection.frameProps}>
           {reuseNode(reuse, `${keyPrefix}h`, rowSource(0, token.header, token.rows.length === 0),
             cellTokens(token.header), () => drawRow(undefined, 0, `${keyPrefix}h`, token.header, styles.tableHeaderRow,

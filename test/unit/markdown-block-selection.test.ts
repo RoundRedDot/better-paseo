@@ -169,7 +169,7 @@ describe("iOS single Markdown block selection", () => {
     expect(frames()).toHaveLength(1);
     tap(0, 100); tap(0, 230);
     const root = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.dataSet?.bcselection)[0]!;
-    act(() => root.props.onTouchStart()); expect(menus()).toHaveLength(0);
+    act(() => root.props.onTouchStart(touch(300))); expect(menus()).toHaveLength(0);
   });
   it("paints selected text in a fixed light blue, behind the text", () => {
     const light = buildThemeTokens({ surface0: "#ffffff", surface1: "#f7f7f8", surface2: "#ececee", border: "#e4e4e6",

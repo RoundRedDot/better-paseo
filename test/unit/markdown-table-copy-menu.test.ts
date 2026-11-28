@@ -124,13 +124,13 @@ function target(): EventTargetMock {
 let nodes: DomNodeMock[] = [];
 
 /** Fires a document-wide event on every mocked window or document that listens. */
-function fire(on: "window" | "document", type: string, eventTarget: unknown = {}) {
+function fire(on: "window" | "document", type: string, eventTarget: unknown = {}, fields: object = {}) {
   const seen = new Set<unknown>();
   for (const node of nodes) {
     const host = on === "window" ? node.ownerDocument.defaultView : node.ownerDocument;
     if (seen.has(host)) continue;
     seen.add(host);
-    for (const listener of [...(host.listeners.get(type) ?? [])]) listener({ target: eventTarget });
+    for (const listener of [...(host.listeners.get(type) ?? [])]) listener({ target: eventTarget, ...fields });
   }
 }
 
@@ -369,15 +369,41 @@ describe("Markdown table copy menu", () => {
     expect(runs.at(-1)).toMatchObject({ toValue: 0, duration: 80 });
   });
 
-  it("clears the highlight when the page scrolls or the reader clicks elsewhere", () => {
+  it("keeps the highlight and its menu while anything scrolls, and clears them on a click elsewhere", () => {
     render();
     doubleClick(2);
     expect(selectedCells()).toHaveLength(1);
+    // The corner pins over the table, so the menu rides the page with its cells.
     act(() => fire("window", "scroll"));
+    expect(selectedCells()).toHaveLength(1);
+    expect(selectedCopy()).toBeDefined();
+    // A press on a scroller's scrollbar is a scroll too.
+    const scroller = { clientWidth: 400, clientHeight: 300, scrollWidth: 400, scrollHeight: 900 };
+    act(() => fire("document", "pointerdown", scroller, { pointerType: "mouse", offsetX: 404, offsetY: 20 }));
+    expect(selectedCells()).toHaveLength(1);
+    act(() => fire("document", "pointerdown", scroller, { pointerType: "mouse", offsetX: 200, offsetY: 20 }));
     expect(selectedCells()).toHaveLength(0);
     doubleClick(3);
     expect(selectedCells()).toHaveLength(1);
-    act(() => fire("document", "pointerdown"));
+    act(() => fire("document", "pointerdown", {}, { pointerType: "mouse" }));
+    expect(selectedCells()).toHaveLength(0);
+  });
+
+  it("on a touch screen keeps the highlight through a swipe or a hold elsewhere and clears it on a tap", () => {
+    render();
+    doubleClick(2);
+    const touch = (type: string, x: number, y: number, timeStamp: number, pointerId = 1) =>
+      act(() => fire("document", type, {}, { pointerType: "touch", pointerId, clientX: x, clientY: y, timeStamp }));
+    touch("pointerdown", 10, 10, 0);
+    touch("pointerup", 10, 80, 120);
+    touch("pointerdown", 10, 10, 200);
+    act(() => fire("document", "pointercancel", {}));
+    touch("pointerup", 10, 10, 230);
+    touch("pointerdown", 10, 10, 300);
+    touch("pointerup", 10, 10, 700);
+    expect(selectedCells()).toHaveLength(1);
+    touch("pointerdown", 10, 10, 800);
+    touch("pointerup", 12, 11, 900);
     expect(selectedCells()).toHaveLength(0);
   });
 

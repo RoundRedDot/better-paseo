@@ -159,6 +159,47 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     expect(at.corner.bottom - at.corner.top).toBeCloseTo(CONTROL, 0);
   });
 
+  it("keeps selected cells and their menu pinned while the timeline scrolls, until a click elsewhere", async () => {
+    const start = await scrollTableTo(page, (await place(page))!.scroller + 200);
+    const menu = page.locator('[aria-label="Copy selected cell"]');
+    const cell = page.locator('[data-testid="markdown-table-cell"][data-table-cell-row="2"][data-table-cell-column="0"]').first();
+    // At the cell's place on screen: Playwright's own dblclick may scroll the page first. The
+    // host's timeline still nudges its scroller as the cell is picked, which once closed the menu.
+    const box = (await cell.boundingBox())!;
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await menu.waitFor({ state: "visible", timeout: 5_000 });
+    // A wheel over the table, then the table carried well under the timeline's top.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(300);
+    expect(await menu.isVisible(), "menu after the wheel").toBe(true);
+    let at = await scrollTableTo(page, start.scroller - 600);
+    expect(await menu.isVisible(), "menu after the scroll").toBe(true);
+    const menuTop = (await menu.boundingBox())!.y;
+    expect(Math.abs(menuTop - (at.scroller + GAP)), `menu ${menuTop}, scroller ${at.scroller}`).toBeLessThanOrEqual(TOLERANCE + 1);
+    // A press on the timeline's own scrollbar is a scroll as well.
+    const bar = await page.evaluate(() => {
+      const corner = document.querySelector('[data-testid="table-sticky-corner"]')!;
+      let scroller: HTMLElement | null = corner.parentElement!.parentElement;
+      while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) {
+        scroller = scroller.parentElement;
+      }
+      const rect = scroller!.getBoundingClientRect();
+      const width = scroller!.offsetWidth - scroller!.clientWidth;
+      return width > 0 ? { x: rect.right - width / 2, y: rect.top + rect.height / 2 } : null;
+    });
+    if (bar) {
+      await page.mouse.click(bar.x, bar.y);
+      await page.waitForTimeout(200);
+      expect(await menu.isVisible(), "menu after a scrollbar press").toBe(true);
+    }
+    at = (await place(page))!;
+    expect(Math.abs(at.corner.top - (at.scroller + GAP)), "still pinned").toBeLessThanOrEqual(TOLERANCE);
+    // A click anywhere else drops the cells and the menu.
+    await page.mouse.click(box.x + box.width / 2, at.scroller + 200);
+    await menu.waitFor({ state: "detached", timeout: 5_000 });
+  });
+
   it("raises no page errors", () => {
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
   });

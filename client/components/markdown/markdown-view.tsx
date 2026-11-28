@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef } from "react";
-import { Platform, View } from "react-native";
+import { Platform, View, type GestureResponderEvent } from "react-native";
 import type { ExtendedThemeTokens } from "../theme-tokens";
 import { selectionSurface } from "../selection-actions";
 import { codeSurface } from "../host-font-escape";
@@ -14,7 +14,17 @@ import { MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
 import { dismissBlockSelection } from "./render/block-selection";
+import { tableSelectionTapProps } from "./render/table-touch-selection";
 import { SelectionTranslationContext, bindSelectionScopeElement, selectionScopeDataSet } from "../../translation/selection";
+
+/** iOS and Android: a touch in Markdown retires a selected block; a tap also drops the tables' selected cells. */
+const blockTouchProps = {
+  ...tableSelectionTapProps,
+  onTouchStart: (event: GestureResponderEvent) => {
+    dismissBlockSelection();
+    tableSelectionTapProps.onTouchStart?.(event);
+  },
+};
 
 export { MARKDOWN_VARIANTS, type MarkdownVariant } from "./render/styles";
 
@@ -219,7 +229,7 @@ export function MarkdownView({
     // reply is a code surface the host's UI font rule must skip.
     <View
       ref={web && scope ? bindScope : undefined}
-      onTouchStart={blockSelection ? dismissBlockSelection : undefined}
+      {...(web ? null : blockSelection ? blockTouchProps : tableSelectionTapProps)}
       {...(scopeData ? surfaceProps(surface, { dataSet: scopeData } as never) : surface)}
       style={[styles.root, !firstBlock && { paddingTop: listContinuation ? metrics.itemGap : metrics.blockGap }]}
     >

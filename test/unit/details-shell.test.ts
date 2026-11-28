@@ -1756,7 +1756,7 @@ describe("content gestures in the drawer", () => {
     const panel = panelOf(renderer);
     const frame = () => renderer.root.findAll((node) => (node.type as unknown) === "View"
       && typeof node.props.onTouchStart === "function" && typeof node.props.onMoveShouldSetResponder === "function")[0]!.props as Handlers;
-    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] } });
+    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] }, stopPropagation: () => {} });
     const highlighted = () => renderer.root.findAll((node) => (node.type as unknown) === "Text"
       && node.props.testID === "markdown-table-cell" && flat(node.props.style).backgroundColor === tokens.textSelection).length;
     web.row = 0;

@@ -1243,7 +1243,8 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     expect(body.findAll((node) => node.props.testID === "markdown-block-selection")).toHaveLength(0);
     const translatedMarkdown = body.findByType(MarkdownView);
     const markdownRoot = translatedMarkdown.find((node) => String(node.type) === "View");
-    expect(markdownRoot.props.onTouchStart).toBeUndefined();
+    // A touch in the translation keeps the block it translates selected.
+    act(() => markdownRoot.props.onTouchStart({ nativeEvent: { timestamp: 0, pageX: 0, pageY: 0, touches: [{}] } }));
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "markdown-block-highlight")).toHaveLength(1);
 
     // Closing the popup ends the selection with it.

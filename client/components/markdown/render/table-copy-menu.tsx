@@ -154,7 +154,8 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
   const keeps = selected?.keeps;
   useEffect(() => {
     if (!dismiss || Platform.OS !== "web") return;
-    const release = bindTouchDismiss(anchorRef.current, dismiss, { keep: keeps });
+    // The selection rides the page and the corner pins over it: only a press elsewhere drops it.
+    const release = bindTouchDismiss(anchorRef.current, dismiss, { keep: keeps, keepOnScroll: true });
     const doc = (anchorRef.current as unknown as HTMLElement | null)?.ownerDocument;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -198,7 +199,9 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
     return () => { frameAnimation.stop(); labelAnimation.stop(); };
   }, [open, measured, reducedMotion, width, reveal]);
   return (
-    <View ref={anchorRef} testID="table-native-copy-slot" style={[styles.nativeSlot, { width: measured ?? FLOAT.control }]}>
+    // A tap on the menu is its own: the Markdown view would take it for a tap elsewhere and drop the cells.
+    <View ref={anchorRef} testID="table-native-copy-slot" style={[styles.nativeSlot, { width: measured ?? FLOAT.control }]}
+      onTouchEnd={Platform.OS === "web" ? undefined : (event) => event.stopPropagation()}>
       <Animated.View testID="table-selection-menu-animation" pointerEvents={open ? "auto" : "none"}
         accessibilityElementsHidden={!open}
         aria-hidden={!open}

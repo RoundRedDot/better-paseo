@@ -14,6 +14,7 @@ import { useTranslationSettingsState } from "../../../translation/settings-store
 import { SpinnerRing } from "../../../tasks/cards/status-icon";
 import { inlineText } from "./inline";
 import { localImagePath } from "./local-path";
+import { tableSelectionTapProps } from "./table-touch-selection";
 
 /**
  * iOS and Android: a double tap selects one block. Both observe touches
@@ -98,7 +99,9 @@ export function BlockSelection({ source, blocks, tokens, children }: {
   return <BlockSelectionContext.Provider value={context}>
     <View testID="markdown-block-selection" style={styles.block}
       onTouchStart={(event) => {
-        // Do not let the Markdown root dismiss a selection a second time.
+        // Do not let the Markdown root dismiss a selection a second time;
+        // a tap here still drops a table's selected cells.
+        tableSelectionTapProps.onTouchStart?.(event);
         event.stopPropagation();
         if (active?.cancel !== cancel) dismissBlockSelection();
         else dismiss();

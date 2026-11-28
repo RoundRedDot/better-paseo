@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { Platform, type GestureResponderEvent, type View, type ViewProps } from "react-native";
 import { holdHostGestures } from "../../../ui/hold-host-gestures";
 import { claimContentTouch } from "../../../details/touch-claim";
-import { useListScrollLock, useScrollDismiss } from "../../../ui/scroll-anchor";
+import { useListScrollLock } from "../../../ui/scroll-anchor";
 import { alignColumns, cellRange, indexAt, sameCell, type CellPos, type CellRange } from "./table-range";
 import { HOLD_MS, MOVE_SLOP } from "./table-selection";
 
@@ -14,6 +14,40 @@ interface Tap { time: number; x: number; y: number }
 interface Span { anchor: CellPos; focus: CellPos }
 
 const NONE: readonly Span[] = [];
+
+/** The tables with cells selected, each by how it drops them. */
+const selected = new Set<() => void>();
+
+/** Drops every table's cell selection. */
+export function dismissTableSelections(): void {
+  Array.from(selected).forEach((dismiss) => dismiss());
+}
+
+let rootTap: Tap | null = null;
+
+/**
+ * iOS and Android: a Markdown view's touches, where a tap anywhere drops the
+ * tables' cell selections. A scroll keeps them, as a touch that moves or
+ * lingers is not a tap. A table's cells and its menu handle their own taps
+ * and keep their touch's end from reaching here. Touches outside the plugin's
+ * Markdown reach no plugin view.
+ */
+export const tableSelectionTapProps: Pick<ViewProps, "onTouchStart" | "onTouchEnd" | "onTouchCancel"> = {
+  onTouchStart: (event) => {
+    const { timestamp: time, pageX: x, pageY: y, touches } = event.nativeEvent;
+    rootTap = touches.length === 1 ? { time, x, y } : null;
+  },
+  onTouchEnd: (event) => {
+    const { timestamp: time, pageX: x, pageY: y } = event.nativeEvent;
+    const start = rootTap;
+    rootTap = null;
+    if (start && isTap(start, { time, x, y })) dismissTableSelections();
+  },
+  onTouchCancel: () => { rootTap = null; },
+};
+
+const isTap = (start: Tap, end: Tap) =>
+  end.time >= start.time && end.time - start.time <= TAP_MS && Math.hypot(end.x - start.x, end.y - start.y) <= MOVE_SLOP;
 
 interface Press extends Tap {
   timer: ReturnType<typeof setTimeout> | null;
@@ -85,7 +119,13 @@ export function useTableCellSelection(source: string, geometry: TableGeometry) {
     });
   }, []);
   const end = useCallback(() => { disown(); setDragging(false); }, []);
-  useScrollDismiss(selection.length > 0, dismiss);
+  // Scrolling keeps the selection (its menu pins over it): a tap elsewhere drops it.
+  const any = selection.length > 0;
+  useEffect(() => {
+    if (!any) return;
+    selected.add(dismiss);
+    return () => { selected.delete(dismiss); };
+  }, [any, dismiss]);
 
   const unlock = () => {
     disown();
@@ -151,7 +191,6 @@ export function useTableCellSelection(source: string, geometry: TableGeometry) {
 
   const frameProps: FrameTouchProps = Platform.OS === "web" ? {} : {
     onTouchStart: (event) => {
-      dismiss();
       cancel();
       if (event.nativeEvent.touches.length !== 1) {
         previous.current = null;
@@ -180,6 +219,8 @@ export function useTableCellSelection(source: string, geometry: TableGeometry) {
       previous.current = null;
     },
     onTouchEnd: (event) => {
+      // This table answers its own taps, below; the Markdown view's would land after a double tap's pick.
+      event.stopPropagation();
       const start = cancel();
       if (!start) return;
       if (start.active) {
@@ -191,6 +232,8 @@ export function useTableCellSelection(source: string, geometry: TableGeometry) {
         previous.current = null;
         return;
       }
+      // A tap drops the selections, this table's too; a double tap then picks its cell.
+      dismissTableSelections();
       const last = previous.current;
       if (last && release.time - last.time <= DOUBLE_TAP_MS && near(last, release)) {
         previous.current = null;
