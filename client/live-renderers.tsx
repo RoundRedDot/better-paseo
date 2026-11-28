@@ -39,6 +39,7 @@ import { useTimelineLevelPill } from "./timeline-level-control";
 import { useFooterModel } from "./state/footer-model";
 import { useDetectHostTurnFooter, useHostDrawsTurnFooter } from "./state/host-turn-footer";
 import { type AssistantRowData } from "./assistant-transform";
+import { isSystemErrorReply } from "./assistant-text";
 import { HOST_REWIND_MENU } from "./ui/host-rewind";
 import { publishHubSnapshot } from "./hub-activity";
 import { MarkdownView } from "./components/markdown/markdown-view";
@@ -700,6 +701,7 @@ function LiveAssistantMessageRenderer({
   // files any unclaimed `custom` message under this item kind. They are not
   // the model's words, so they are drawn as a card, not as prose.
   const envelope = useMemo(() => parseSystemEnvelope(item.data.text), [item.data.text]);
+  const warningReply = !envelope && isSystemErrorReply(messageText);
   const reveal = ASSISTANT_REVEAL[layout.platform === "web" ? "web" : "native"];
   // Where the reply is not paced, it bypasses the reveal hook: that hook shows
   // a longer text one commit late (it settles in a passive effect), and Paseo's
@@ -758,8 +760,8 @@ function LiveAssistantMessageRenderer({
             listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}
             tokens={tokens}
             variant={preferences.markdownVariant}
+            tone={warningReply ? "warning" : "default"}
             compact={layout.compact}
-            streaming={streaming}
             onRevealPath={handleRevealPath}
             probeId={`assistant:${timestamp.getTime()}`}
           /></InlineReplyBlock> : null}

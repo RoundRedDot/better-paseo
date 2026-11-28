@@ -39,6 +39,8 @@ describe("shared Markdown styles", () => {
       buildStyles(tokens, "document", metrics, true),
       buildStyles({ ...tokens, codeInline: "#334455" }, "document", metrics),
       buildStyles({ ...tokens, v2: { ...tokens.v2, surfaceCode: "#aabbcc" } }, "document", metrics),
+      buildStyles(tokens, "document", metrics, false, "warning"),
+      buildStyles({ ...tokens, warning: "#cc8800" }, "document", metrics, false, "warning"),
     ];
     for (const changed of changes) expect(changed).not.toBe(first);
     expect(changes[0]!.paragraph.color).toBe("#112233");
@@ -49,6 +51,10 @@ describe("shared Markdown styles", () => {
     expect(changes[4]!.paragraph.color).toBe(tokens.foregroundMuted);
     expect(changes[5]!.codeSpan.color).toBe("#334455");
     expect(changes[6]!.insight.backgroundColor).toBe("#aabbcc");
+    expect(changes[7]!.paragraph.color).toBe(tokens.warning);
+    expect(changes[7]!.codeSpan.color).toBe(tokens.warning);
+    expect(changes[7]!.link.color).toBe(tokens.link);
+    expect(changes[8]!.paragraph.color).toBe("#cc8800");
     expect(first).toEqual(original);
     expect(buildStyles(tokens, "document", metrics)).toBe(first);
   });

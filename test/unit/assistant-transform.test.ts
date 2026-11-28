@@ -29,6 +29,11 @@ describe("long reply history rows", () => {
     expect(assistantRows("Done.", "complete")).toHaveLength(1);
   });
 
+  it("keeps long system error replies in one row so the warning tone applies to the whole message", () => {
+    const longError = `[System Error] API Error: 403\n\n${"Detail paragraph. ".repeat(1200)}`;
+    expect(assistantRows(longError, "complete")).toHaveLength(1);
+  });
+
   it("virtualizes a large tight unordered list at whole-item boundaries", () => {
     const items = Array.from({ length: 244 }, (_, index) => `- Item ${index}: ${"detail ".repeat(20)}\n`);
     const text = items.join("");

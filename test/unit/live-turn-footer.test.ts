@@ -45,7 +45,7 @@ vi.mock("../../client/components/selection-actions", () => ({ useSelectionAction
 vi.mock("../../client/components/tool-callouts", () => ({ ToolCallout: () => null }));
 vi.mock("../../client/components/markdown/markdown-view", async () => {
   const rn = await import("./helpers/rn-mock");
-  return { MarkdownView: ({ text, codexDirectives }: { text: string; codexDirectives?: boolean }) => React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives }, text) };
+  return { MarkdownView: ({ text, codexDirectives, tone }: { text: string; codexDirectives?: boolean; tone?: string }) => React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives, tone }, text) };
 });
 
 import { LiveAssistantRenderer, LiveToolCallRenderer, type LiveAssistantPayload, type LiveToolCallPayload } from "../../client/live-renderers";
@@ -422,5 +422,33 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       act(() => renderer.unmount());
     }
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders system and provider error replies in the warning tone", async () => {
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = {
+      agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) },
+      providers: { listModels: vi.fn(async () => catalog) },
+    };
+    const row = (text: string, at: number) => React.createElement(LiveAssistantRenderer, {
+      agentId: "a", theme, host: { id: "local", label: "Local" },
+      layout: { platform, compact: platform !== "web" }, timestamp: new Date(at),
+      item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text, phase: "complete" } }, key: at,
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload> & { key: number });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        row("[System Error] API Error: Request blocked before it reached Anthropic's API (HTTP 403) · supported regions: https://anthropic.com/supported-countries", 1000),
+        row("API Error: 529 Overloaded", 2000),
+        row("Normal reply mentioning [System Error] in the middle.", 3000),
+      ));
+    });
+    try {
+      const nodes = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "reply-markdown");
+      expect(nodes.map((node) => node.props.tone)).toEqual(["warning", "warning", "default"]);
+    } finally {
+      act(() => renderer.unmount());
+    }
   });
 });

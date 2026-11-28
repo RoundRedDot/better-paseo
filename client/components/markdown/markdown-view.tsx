@@ -11,12 +11,12 @@ import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
 import { MdBlock } from "./render/md-block";
-import { buildStyles, variantMetrics, type MarkdownVariant } from "./render/styles";
+import { buildStyles, variantMetrics, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
 import { markdownTapProps, tableTapProps } from "./render/selection-taps";
 import { SelectionTranslationContext, bindSelectionScopeElement, selectionScopeDataSet } from "../../translation/selection";
 
-export { MARKDOWN_VARIANTS, type MarkdownVariant } from "./render/styles";
+export { MARKDOWN_VARIANTS, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 
 /**
  * True inside native details panels and the web drawer: block prose (a view given `size`)
@@ -49,6 +49,8 @@ export interface MarkdownViewProps {
   compact?: boolean;
   /** One step quieter: muted text a size down (a thought, not the answer). */
   quiet?: boolean;
+  /** Text colour role for prose: warning highlights system/API error replies. */
+  tone?: MarkdownTextTone;
   /** Whether native double-tap block selection is enabled. */
   blockSelection?: boolean;
   /**
@@ -99,6 +101,7 @@ export function MarkdownView({
   collapseCode = false,
   compact = false,
   quiet = false,
+  tone = "default",
   blockSelection = true,
   size,
   onRevealPath,
@@ -150,7 +153,7 @@ export function MarkdownView({
   const metrics = timelineProse
     ? variantMetrics(variant, tokens.typography.content.size, compact)
     : variantMetrics(variant, scaledSize ?? tokens.typography.content.size, compact, quiet);
-  const styles = useMemo(() => buildStyles(tokens, variant, metrics, quiet), [tokens, variant, metrics, quiet]);
+  const styles = useMemo(() => buildStyles(tokens, variant, metrics, quiet, tone), [tokens, variant, metrics, quiet, tone]);
   // iOS only: elsewhere prose is the same `Text` either way, and the context
   // must stay put when the reply settles so finished blocks are not redrawn.
   const plainProse = Platform.OS === "ios" && (streaming || renderText !== undefined);
