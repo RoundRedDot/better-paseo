@@ -69,7 +69,7 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
       {body ? renderBody(body) : null}
     </View>
     <View style={{ backgroundColor: tokens.v2.surface1, paddingHorizontal: 12, paddingVertical: 8 }}>
-      <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} verbatim />{location ? `:${location}` : ""}</ProseText>
+      <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} onReveal={context.onRevealPath} />{location ? `:${location}` : ""}</ProseText>
     </View>
   </View>;
 }

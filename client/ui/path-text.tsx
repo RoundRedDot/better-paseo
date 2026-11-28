@@ -155,7 +155,12 @@ export function PathText({
   fit = false,
   grow = false,
 }: PathTextProps) {
-  const context = useContext(PathContext);
+  const outerContext = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(!verbatim && outerContext.home === undefined);
+  const context = useMemo(
+    () => outerContext.home === undefined && fallbackHome !== undefined ? { ...outerContext, home: fallbackHome } : outerContext,
+    [outerContext, fallbackHome],
+  );
   const capabilities = useInputCapabilities(compact);
   const { copied, copy } = useCopy();
   const [tooltip, setTooltip] = useState<TooltipPlacement | null>(null);

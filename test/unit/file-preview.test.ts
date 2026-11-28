@@ -16,9 +16,12 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
     copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
 });
+const paseoHost = {};
+const readHome = vi.fn(async () => ({ home: "/home/alice" }));
 vi.mock("@getpaseo/plugin/client", () => ({
-  useAgent: () => undefined, useWorkspace: () => undefined, useRpc: () => state.read,
-  usePaseo: () => ({}), useSettings: () => ({ status: "loading" }),
+  useAgent: () => undefined, useWorkspace: () => undefined,
+  useRpc: (rpc?: { name?: string }) => rpc?.name === "file.home" ? readHome : state.read,
+  usePaseo: () => paseoHost, useSettings: () => ({ status: "loading" }),
 }));
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
@@ -184,6 +187,19 @@ describe("file links in a reply", () => {
     await pressLink("/repo/docs/plan.md");
     expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/docs/plan.md" });
     expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/docs/plan.md");
+  });
+
+  it("shortens the daemon home directory in the details panel title while keeping copy path absolute", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: "[plan](/home/alice/notes/plan.md)", tokens, variant: "document", onRevealPath: reveal })));
+    });
+    await pressLink("/home/alice/notes/plan.md");
+    const entry = getBlock("file-agent", "file-agent:file:/home/alice/notes/plan.md")!;
+    expect(entry.title).toBe("~/notes/plan.md");
+    expect(entry.copies().find((item) => item.id === "path")?.text).toBe("/home/alice/notes/plan.md");
   });
 
   it("keeps the path press for files the panel does not show and when block details are off", async () => {

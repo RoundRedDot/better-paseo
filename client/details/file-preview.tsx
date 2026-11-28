@@ -12,6 +12,8 @@ import { HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
 import { ToolbarButton, ToolbarCopyButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
 import { PathContext } from "../ui/path-text";
+import { shortenHome } from "../paths/format-path";
+import { useHomeDirectory } from "../state/home-directory";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
@@ -54,7 +56,7 @@ interface PreviewTarget {
 }
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
-function openFilePreview({ agentId, at, path, context, reveal }: PreviewTarget): void {
+function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewTarget & { title: string }): void {
   const id = `${agentId}:file:${path}`;
   const copies = () => {
     const file = getTextFile(path);
@@ -65,7 +67,7 @@ function openFilePreview({ agentId, at, path, context, reveal }: PreviewTarget):
   };
   const entry: BlockEntry = {
     id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
-    title: path, titleMono: true, subtitle: [],
+    title, titleMono: true, subtitle: [],
     // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
     render: () => <FilePreview path={path} context={context} reveal={reveal} />,
@@ -84,6 +86,8 @@ export function useFilePreview(context: RenderContext): ((absolutePath: string) 
   const placement = useContext(BlockPlacementContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
+  const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
   if (!placement || !blockDetails) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
@@ -93,7 +97,7 @@ export function useFilePreview(context: RenderContext): ((absolutePath: string) 
     // Unresolved until the agent's directory is known: the daemon would read it from its own.
     if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(absolutePath)) return false;
     loadTextFile(absolutePath, (path) => read({ cwd, path }));
-    openFilePreview({ agentId: placement.agentId, at: placement.at, path: absolutePath, context, reveal });
+    openFilePreview({ agentId: placement.agentId, at: placement.at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
     return true;
   };
 }

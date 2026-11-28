@@ -8,10 +8,12 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   useToast: () => ({ show: toastShow, error() {} }),
 }));
 const statCalls: unknown[] = [];
+const paseoHost = {};
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ data: undefined }),
-  usePaseo: () => null,
+  usePaseo: () => paseoHost,
   useRpc: (rpc: { name: string }) => async (input: unknown) => {
+    if (rpc.name === "file.home") return { home: "/Users/me" };
     if (rpc.name !== "file.stat") return null;
     statCalls.push(input);
     return (input as { path: string }).path.endsWith("gone.pdf")
@@ -177,6 +179,24 @@ describe("Codex output files", () => {
     try {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       expect(JSON.stringify(tree.toJSON())).toContain("No longer at this path");
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it("shortens the daemon home directory with ~ in output file folders and review paths", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const tree = render([
+      ':codex-file-citation{path="/Users/me/workspace/output/gone.pdf" purpose="output"}',
+      '::code-comment{title="[P1] Fix path" body="Check home" file="/Users/me/workspace/src/app.ts" start=10 priority=1}',
+    ].join("\n\n"));
+    try {
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      const texts = tree.root.findAll((node) => String(node.type) === "Text")
+        .flatMap((node) => node.children.filter((child): child is string => typeof child === "string"))
+        .join("\n");
+      expect(texts).toContain("~/workspace/output");
+      expect(texts).toContain("~/workspace/src/app.ts");
+      expect(texts).not.toContain("/Users/me/workspace/output");
+      expect(texts).not.toContain("/Users/me/workspace/src/app.ts");
     } finally { act(() => tree.unmount()); }
   });
 

@@ -11,6 +11,7 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import { PathContext } from "../../../ui/path-text";
 import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { useDisclosure, hashText } from "../../../state/disclosure-store";
+import { useHomeDirectory } from "../../../state/home-directory";
 import { useFileStat } from "../../../file-stat";
 import { useImageFile, isImagePath } from "../../../image-file";
 import { formatPath } from "../../../paths/format-path";
@@ -252,6 +253,8 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const { tokens, metrics } = context;
   const zh = useZh();
   const paths = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
   const preview = useFilePreview(context);
@@ -269,7 +272,7 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const touch = capabilities.touch && !capabilities.hover;
   const folder = absolute === null ? null : parentOf(absolute);
   const where = target === "url" ? (() => { try { return new URL(raw).host; } catch { return null; } })()
-    : folder === null ? null : formatPath(folder, { roots: paths.roots, cwd: paths.cwd, home: paths.home, mode: paths.mode }).displayPath;
+    : folder === null ? null : formatPath(folder, { roots: paths.roots, cwd: paths.cwd, home, mode: paths.mode }).displayPath;
   const meta = missing
     ? [pick(zh, "文件已不在原位置", "No longer at this path"), where]
     : [pick(zh, kind.zh, kind.en), stat?.bytes != null ? fileSize(stat.bytes) : null, touch ? null : where];

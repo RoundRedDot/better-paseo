@@ -27,7 +27,7 @@ import { RunningDot } from "../ui/running-dot";
 import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
 import { PathContext, usePathContextValue } from "../ui/path-text";
-import { formatPath } from "../paths/format-path";
+import { formatPath, shortenHome } from "../paths/format-path";
 import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -631,7 +631,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
     const count = fileCount(file, items, store);
     const entry: BlockEntry = {
       id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
-      title: file.path, titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
+      title: shortenHome(file.path, pathContext.home), titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
       // As the step list: a desktop side panel beside the timeline, not the drawer.
       icon: "Pencil", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
       render: () => <FileChanges agentId={agentId} calls={calls} tokens={tokens} compact={compact} />,
@@ -641,7 +641,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
     if (existing) existing.update(entry);
     else registrations.current.set(file.path, registerBlock(entry));
     detailsApi.open(agentId, id, { navigable: false });
-  }, [agentId, at, blockDetails, compact, items, setOpen, store, tokens, work.key]);
+  }, [agentId, at, blockDetails, compact, items, pathContext.home, setOpen, store, tokens, work.key]);
 
   const firstViewable = work.files.find((_, index) => counts[index]?.viewable);
   const inlineFile = inlinePath ? work.files.find((file) => file.path === inlinePath) : undefined;

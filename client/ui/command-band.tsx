@@ -6,6 +6,7 @@ import { selectionCodeText } from "../components/selection-actions";
 import { SelectableText } from "./prose-text";
 import { useZoomedTokens } from "./text-zoom";
 import { PathContext } from "./path-text";
+import { useHomeDirectory } from "../state/home-directory";
 import { shortenHome } from "../paths/format-path";
 
 /**
@@ -35,7 +36,9 @@ export function CommandBand({ tokens, style, children }: {
 /** The whole path at the top of a preview, on the command's band. */
 export function PreviewPath({ path, tokens: given }: { path: string; tokens: ExtendedThemeTokens }) {
   const tokens = useZoomedTokens(given);
-  const { home } = useContext(PathContext);
+  const { home: contextHome } = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(contextHome === undefined);
+  const home = contextHome ?? fallbackHome;
   return (
     <CommandBand tokens={tokens}>
       <SelectableText
