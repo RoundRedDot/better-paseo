@@ -17,6 +17,7 @@ import { homeDirectoryRpc, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, t
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
+import { fileStatRpc } from "./shared/file-stat-rpc";
 import { textFileRpc } from "./shared/text-file-rpc";
 import { previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
@@ -540,6 +541,18 @@ export default function contribute(server: PluginServerContext) {
     return "text" in result
       ? { path: target, text: result.text, bytes: result.bytes, error: null }
       : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
+  });
+
+  server.handle(fileStatRpc, async (input) => {
+    const resolved = await resolveSelector(input.path, input.cwd);
+    if ("error" in resolved) return { exists: true, isFile: false, bytes: null, error: resolved.error };
+    try {
+      const entry = await stat(resolved.path);
+      return { exists: true, isFile: entry.isFile(), bytes: entry.isFile() ? entry.size : null, error: null };
+    } catch (error) {
+      if (isMissing(error)) return { exists: false, isFile: false, bytes: null, error: null };
+      return { exists: true, isFile: false, bytes: null, error: error instanceof Error ? error.message : String(error) };
+    }
   });
 
   server.handle(imageRpc, async (input) => {

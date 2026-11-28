@@ -148,9 +148,17 @@ function copyString(value: string): string {
   return ` ${value}`.slice(1);
 }
 
+/** A Codex output file on its own line: consecutive ones draw as one group. */
+function isOutputFile(token: Token): boolean {
+  const generic = token as Token & { kind?: string; attrs?: Record<string, string> };
+  return generic.type === "codex" && generic.kind === "citation" && generic.attrs?.purpose === "output";
+}
+
 function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
   const merged: string[] = [];
   const htmlStack: string[] = [];
+  // Whether the last block holds only output files (and the blank lines between them).
+  let outputRun = false;
 
   for (const token of tokens) {
     const current = token.raw;
@@ -186,6 +194,17 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
       continue;
     }
 
+    if (isOutputFile(token)) {
+      if (outputRun && count > 0) {
+        merged[count - 1] += current;
+        continue;
+      }
+      merged.push(current);
+      outputRun = true;
+      continue;
+    }
+    outputRun = false;
+
     // An unclosed math block owns what follows until its `$$` pair arrives.
     if (count > 0) {
       const previous = merged[count - 1] ?? "";
@@ -211,13 +230,13 @@ function reuse(previous: BlockCache, input: string, codex: boolean): BlockCache 
   // An unfinished review can change earlier blocks when its header or closing
   // delimiter arrives. Ordinary appends can continue reusing those blocks.
   const appended = previous.input.slice(-2) + input.slice(previous.input.length);
-  if (codex && /(?:^|\n)::|}/.test(appended) && /::(?:code-comment|browser-complete|artifact-template)\{|:codex-file-citation\{/.test(previous.input)) {
+  if (codex && /(?:^|\n)::|}/.test(appended) && /::(?:code-comment|browser-complete|artifact-template|created-thread)\{|:codex-file-citation\{/.test(previous.input)) {
     let offset = 0;
     for (let index = 0; index < stableCount; index++) {
       const block = previous.blocks[index] ?? "";
       if (!previous.input.startsWith(block, offset)) return null;
       if (!/^ {0,3}(`{3,}|~{3,})/.test(block)) {
-        const markers = /(?:^|\n) {0,3}::(?:code-comment|browser-complete|artifact-template)\{|:codex-file-citation\{/g;
+        const markers = /(?:^|\n) {0,3}::(?:code-comment|browser-complete|artifact-template|created-thread)\{|:codex-file-citation\{/g;
         for (const marker of block.matchAll(markers)) {
           const start = offset + marker.index + marker[0].indexOf(":");
           if (directiveChanged(previous.input.slice(start), input.slice(start))) return null;

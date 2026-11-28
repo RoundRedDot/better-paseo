@@ -13,6 +13,7 @@ import { localPath } from "./local-path";
 import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
+import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 import { InlineFavicon } from "../../inline-favicon";
@@ -77,9 +78,22 @@ export function renderInline(
       case "codex": {
         const citation = token as unknown as CodexToken;
         if (context.literalCodex) { out.push(citation.raw); return; }
+        if (citation.kind === "followup") {
+          const item = citation.items?.[0];
+          if (item) out.push(<InlineFollowup key={key} item={item} context={context} />);
+          return;
+        }
         const label = citationLabel(citation);
-        const path = codexPath(citation.attrs.path!)!;
-        out.push(<LocalLink key={key} path={path} context={context}><ProseSpan style={{ backgroundColor: context.tokens.v2.surface1, color: context.tokens.foregroundMuted }}>{label}</ProseSpan></LocalLink>);
+        const chip = { backgroundColor: context.tokens.v2.surface1, color: context.tokens.foregroundMuted };
+        if (citation.target === "url") {
+          const url = citation.attrs.path!;
+          out.push(<ProseSpan key={key} accessibilityRole="link" onPress={() => openLink(url)} style={context.styles.link}>
+            <ProseSpan style={chip}>{label}</ProseSpan></ProseSpan>);
+          return;
+        }
+        const path = citation.target === "name" ? null : codexPath(citation.attrs.path!);
+        if (path === null) { out.push(<ProseSpan key={key} style={chip}>{label}</ProseSpan>); return; }
+        out.push(<LocalLink key={key} path={path} context={context}><ProseSpan style={chip}>{label}</ProseSpan></LocalLink>);
         return;
       }
       case "text":
