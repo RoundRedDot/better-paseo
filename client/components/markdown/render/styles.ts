@@ -283,7 +283,7 @@ export function buildStyles(
   const rule = hairline(tokens.platform);
   const key = JSON.stringify([
     tokens.platform, tokens.fontUi, tokens.fontMono, tokens.foreground, tokens.foregroundMuted,
-    tokens.warning, tokens.accent, tokens.codeInline, tokens.isDark,
+    tokens.warning, tokens.warningBg, tokens.accent, tokens.codeInline, tokens.isDark,
     tokens.v2.surface1, tokens.v2.surface2, tokens.v2.surfaceCode, tokens.v2.border, tokens.v2.borderSubtle,
     variant, metrics, quiet, tone, rule,
   ]);
@@ -338,6 +338,11 @@ export function buildStyles(
       ...selectableSurface,
       width: "100%",
       gap: metrics.blockGap,
+      ...(tone === "warning" ? {
+        backgroundColor: tokens.warningBg,
+        borderRadius: radiusV2.block,
+        padding: space.md,
+      } : {}),
     },
     insight: {
       minWidth: 0,
@@ -412,7 +417,6 @@ export function buildStyles(
     },
     paragraph: {
       fontFamily: bodyFont,
-      fontWeight: tone === "warning" ? "600" : undefined,
       fontSize: metrics.bodySize,
       lineHeight: metrics.bodyLineHeight,
       color: text,
@@ -465,7 +469,6 @@ export function buildStyles(
       flex: 1,
       minWidth: 0,
       fontFamily: bodyFont,
-      fontWeight: tone === "warning" ? "600" : undefined,
       fontSize: metrics.bodySize,
       lineHeight: metrics.bodyLineHeight,
       color: text,

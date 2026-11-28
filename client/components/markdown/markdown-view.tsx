@@ -49,7 +49,7 @@ export interface MarkdownViewProps {
   compact?: boolean;
   /** One step quieter: muted text a size down (a thought, not the answer). */
   quiet?: boolean;
-  /** Text colour role for prose: warning highlights system/API error replies. */
+  /** Warning displays system/API error replies in a tinted card. */
   tone?: MarkdownTextTone;
   /** Whether native double-tap block selection is enabled. */
   blockSelection?: boolean;

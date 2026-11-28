@@ -52,8 +52,12 @@ describe("shared Markdown styles", () => {
     expect(changes[5]!.codeSpan.color).toBe("#334455");
     expect(changes[6]!.insight.backgroundColor).toBe("#aabbcc");
     expect(changes[7]!.paragraph.color).toBe(tokens.warning);
-    expect(changes[7]!.paragraph.fontWeight).toBe("600");
-    expect(changes[7]!.itemText.fontWeight).toBe("600");
+    expect(changes[7]!.paragraph.fontWeight).toBeUndefined();
+    expect(changes[7]!.itemText.fontWeight).toBeUndefined();
+    expect(changes[7]!.root.backgroundColor).toBe(tokens.warningBg);
+    expect(changes[7]!.root.borderRadius).toBe(changes[7]!.insight.borderRadius);
+    expect(changes[7]!.root.padding).toBeGreaterThan(0);
+    expect(first.root.backgroundColor).toBeUndefined();
     expect(first.paragraph.fontWeight).toBeUndefined();
     expect(first.itemText.fontWeight).toBeUndefined();
     expect(changes[7]!.codeSpan.color).toBe(tokens.warning);
@@ -77,6 +81,16 @@ describe("shared Markdown styles", () => {
     expect(dense).not.toBe(web);
     expect(dense.rule.transform).toEqual([{ scaleY: 1 / 3 }]);
     expect(web.rule.transform).toEqual([{ scaleY: 1 / 2 }]);
+  });
+
+  it.each(["web", "ios", "android"] as const)("uses the warning tint for error cards on %s in both themes", (platform) => {
+    for (const surface0 of ["#ffffff", "#121212"]) {
+      const tokens = buildThemeTokens({ ...colors, surface0 }, undefined, { platform });
+      const styles = buildStyles(tokens, "document", variantMetrics("document", 15), false, "warning");
+      expect(styles.root.backgroundColor).toBe(tokens.warningBg);
+      expect(styles.paragraph.fontWeight).toBeUndefined();
+      expect(styles.link.color).toBe(tokens.link);
+    }
   });
 
   it("bounds retained configurations while keeping recently used styles", () => {
