@@ -133,12 +133,50 @@ describe("iOS single Markdown block selection", () => {
       kind === "distant" ? 80 : 10)));
     expect(menus()).toHaveLength(0);
   });
-  it("clears selection on source changes and scrolling", () => {
+  it("keeps the selection while the list scrolls and clears it on a source change", () => {
     render("Paragraph."); tap(0, 100); tap(0, 230);
-    offset = 50; act(() => { vi.advanceTimersByTime(16); });
-    expect(highlights()).toHaveLength(0);
-    tap(0, 400); tap(0, 530); expect(highlights()).toHaveLength(1);
+    offset = 50; act(() => { vi.advanceTimersByTime(48); });
+    expect(highlights()).toHaveLength(1);
+    expect(menus()).toHaveLength(1);
     render("New paragraph."); expect(highlights()).toHaveLength(0);
+  });
+  it("keeps the selection through a swipe, and drops it on a tap or a hold anywhere in the Markdown", () => {
+    render("First.\n\nSecond.");
+    const root = () => renderer!.root.findAll((node) => String(node.type) === "View" && node.props.dataSet?.bcselection)[0]!;
+    const select = (time: number) => { tap(0, time); tap(0, time + 130); expect(highlights()).toHaveLength(1); };
+    select(100);
+    // A swipe over a block, over the Markdown, or a touch the scroller takes: still selected.
+    act(() => frames()[1]!.props.onTouchStart(touch(400)));
+    act(() => frames()[1]!.props.onTouchMove(touch(420, 10, 60)));
+    act(() => frames()[1]!.props.onTouchEnd(touch(450, 10, 60)));
+    act(() => root().props.onTouchStart(touch(500)));
+    act(() => root().props.onTouchEnd(touch(530, 10, 70)));
+    act(() => root().props.onTouchStart(touch(600)));
+    act(() => root().props.onTouchCancel());
+    act(() => root().props.onTouchEnd(touch(630)));
+    expect(highlights()).toHaveLength(1);
+    // A tap on another block, on the selected one, or elsewhere in the Markdown drops it.
+    tap(1, 700); expect(highlights()).toHaveLength(0);
+    select(1000);
+    tap(0, 1400); expect(highlights()).toHaveLength(0);
+    select(1800);
+    act(() => root().props.onTouchStart(touch(2200)));
+    act(() => root().props.onTouchEnd(touch(2230)));
+    expect(highlights()).toHaveLength(0);
+    // So does a finger resting on another block: the platform's own selection starts there.
+    select(2500);
+    act(() => frames()[1]!.props.onTouchStart(touch(2800)));
+    act(() => { vi.advanceTimersByTime(349); });
+    expect(highlights()).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(highlights()).toHaveLength(0);
+    act(() => frames()[1]!.props.onTouchEnd(touch(3200)));
+    // A press on the menu is the menu's.
+    select(3500);
+    const slot = renderer!.root.findAll((node) => node.props.testID === "markdown-block-menu-slot")[0]!;
+    const press = touch(3800);
+    slot.props.onTouchStart(press);
+    expect(press.stopPropagation).toHaveBeenCalledOnce();
   });
   it("preserves selection after a failed copy so it can be retried", async () => {
     copy.mockResolvedValueOnce(false);
@@ -169,7 +207,8 @@ describe("iOS single Markdown block selection", () => {
     expect(frames()).toHaveLength(1);
     tap(0, 100); tap(0, 230);
     const root = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.dataSet?.bcselection)[0]!;
-    act(() => root.props.onTouchStart(touch(300))); expect(menus()).toHaveLength(0);
+    act(() => root.props.onTouchStart(touch(300))); act(() => root.props.onTouchEnd(touch(330)));
+    expect(menus()).toHaveLength(0);
   });
   it("paints selected text in a fixed light blue, behind the text", () => {
     const light = buildThemeTokens({ surface0: "#ffffff", surface1: "#f7f7f8", surface2: "#ececee", border: "#e4e4e6",
@@ -222,7 +261,7 @@ describe("iOS single Markdown block selection", () => {
     expect(highlights()).toHaveLength(0);
     expect(prose(1).props.selectable).toBe(true);
   });
-  it("keeps an open translation sheet when the list moves under it, and dismisses the menu before", async () => {
+  it("keeps the menu and an open translation sheet when the list moves under them", async () => {
     const { SelectionTranslationScope } = await import("../../client/translation/ui");
     const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } = await import("../../client/translation/settings-store");
     const { resetTranslationStoreForTests } = await import("../../client/translation/store");
@@ -235,13 +274,12 @@ describe("iOS single Markdown block selection", () => {
     try {
       act(() => { renderer = TestRenderer.create(scoped("Paragraph.")); });
       const translateButton = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Translate selected block");
-      // The menu alone still leaves when the list scrolls.
+      // The menu stays while the list scrolls.
       tap(0, 100); tap(0, 230);
       expect(translateButton()).toHaveLength(1);
       offset = 40; act(() => { vi.advanceTimersByTime(16); });
-      expect(highlights()).toHaveLength(0);
+      expect(translateButton()).toHaveLength(1);
 
-      tap(0, 400); tap(0, 530);
       await act(async () => translateButton()[0]!.props.onPress());
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(JSON.stringify(renderer!.toJSON())).toContain("译文");

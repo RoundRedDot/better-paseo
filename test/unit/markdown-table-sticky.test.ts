@@ -255,3 +255,47 @@ describe("useScrollSticky", () => {
     expect(hook!.value).toEqual({ source: null, inset: 8 });
   });
 });
+
+describe("Markdown selected block menu pinned", () => {
+  /** A paragraph 300 tall in the scroller, its menu 34. */
+  function renderBlock(sticky: { source: StickyScroll | null; inset: number } | null) {
+    const markdown = React.createElement(MarkdownView, { text: "Paragraph.", tokens, variant: "document" });
+    const view = sticky ? React.createElement(ScrollStickyContext.Provider, { value: sticky }, markdown) : markdown;
+    act(() => {
+      renderer = TestRenderer.create(view, { createNodeMock: () => ({
+        ...nodeMock(), measure: (done: (...args: number[]) => void) => done(0, 0, 320, 300, 0, 0),
+      }) });
+    });
+    const block = () => renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "markdown-block-selection")[0]!;
+    const touch = (timestamp: number) => ({ stopPropagation() {}, nativeEvent: { timestamp, pageX: 10, pageY: 10, touches: [{}] } });
+    for (const time of [100, 230]) {
+      act(() => block().props.onTouchStart(touch(time)));
+      act(() => block().props.onTouchEnd(touch(time + 30)));
+    }
+  }
+  const slot = () => renderer!.root.findAll((node) => node.props.testID === "markdown-block-menu-slot"
+    && (String(node.type) === "View" || String(node.type) === "Animated.View"))[0]!;
+
+  it.each(["ios", "android"])("on %s moves the menu with the scroller until its bottom meets the block's", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const { source, ranges, state, changed } = fakeSource(400);
+    renderBlock({ source, inset: 52 });
+    act(() => slot().props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 160, height: 34 } } }));
+    const start = 400 - 52 - STICKY_CORNER_GAP;
+    expect(lastRange(ranges)).toEqual({ inputRange: [start, start + 266], outputRange: [0, 266], extrapolate: "clamp" });
+    expect(StyleSheet.flatten(slot().props.style)).toMatchObject({ position: "absolute", top: 0, right: 0 });
+    expect(StyleSheet.flatten(slot().props.style).transform).toEqual([{ translateY: expect.anything() }]);
+    // The content moving the block above it, a reply streaming in: the menu follows.
+    state.top = 700;
+    changed();
+    expect(lastRange(ranges).inputRange[0]).toBe(700 - 52 - STICKY_CORNER_GAP);
+  });
+
+  it("stays at the block's corner in the host's timeline, which gives plugins no offset", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    renderBlock(null);
+    expect(String(slot().type)).toBe("View");
+    expect(StyleSheet.flatten(slot().props.style).transform).toBeUndefined();
+  });
+});
+

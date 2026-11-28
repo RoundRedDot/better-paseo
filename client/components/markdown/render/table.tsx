@@ -10,7 +10,7 @@ import { addsCellRange, bindTableCellSelection, TABLE_CELL_TEST_ID } from "./tab
 import { useTableCellSelection } from "./table-touch-selection";
 import { rangeHas, rangeText, rowSpan, type CellRange } from "./table-range";
 import { FLOAT } from "../../../ui/tokens/float";
-import { ScrollStickyContext } from "../../../ui/scroll-sticky";
+import { ScrollStickyContext, pinnedTranslate } from "../../../ui/scroll-sticky";
 import { space } from "../../theme-tokens";
 import { TableResizeHandle } from "./table-resize";
 import {
@@ -270,12 +270,7 @@ function useStickyCorner(outer: RefObject<View | null>): {
   // its last position.
   const motion = useMemo(() => {
     if (!source) return undefined;
-    const travel = geometry ? Math.max(0, geometry.height - FLOAT.control) : 0;
-    const start = (geometry?.top ?? 0) - inset - STICKY_CORNER_GAP;
-    const translateY = source.scrollY.interpolate(travel > 0
-      ? { inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: "clamp" }
-      : { inputRange: [0, 1], outputRange: [0, 0], extrapolate: "clamp" });
-    return { transform: [{ translateY }] };
+    return { transform: [{ translateY: pinnedTranslate(source.scrollY, geometry, FLOAT.control, inset, STICKY_CORNER_GAP) }] };
   }, [source, geometry, inset]);
   return { onLayout: source ? onLayout : undefined, motion, top: inset + STICKY_CORNER_GAP };
 }

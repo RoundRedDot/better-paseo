@@ -84,3 +84,17 @@ export function useScrollSticky(inset = 0): {
   const value = useMemo(() => ({ source: Platform.OS === "web" ? null : state.source, inset }), [state, inset]);
   return { ref: state.ref, changed: state.changed, value };
 }
+
+/**
+ * A pinned control's offset: none until the scroller's top, less `gap`,
+ * passes the content's top, then as much as the scroller has moved past it,
+ * until the control's bottom meets the content's.
+ */
+export function pinnedTranslate(scrollY: Animated.Value, place: { top: number; height: number } | null, control: number,
+  inset: number, gap: number): Animated.AnimatedInterpolation<number> {
+  const travel = place ? Math.max(0, place.height - control) : 0;
+  const start = (place?.top ?? 0) - inset - gap;
+  return scrollY.interpolate(travel > 0
+    ? { inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: "clamp" }
+    : { inputRange: [0, 1], outputRange: [0, 0], extrapolate: "clamp" });
+}
