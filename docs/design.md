@@ -470,9 +470,20 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   its temporary success icon.
 - Tables: a 1 pt frame, radius 6; the header row on `surface2` with muted weight-500 text;
   all-numeric columns right-aligned; sideways scroll with the indicator shown only while
-  scrolling. The copy control sits at the top left: on the web the expandable 30 pt frame
-  has radius 12 and opens to Copy as Markdown and Copy as image; the standalone 30 pt
-  control is circular. Their action feedback follows the icon and row rules below.
+  scrolling. The copy control sits at the top left, a 30 pt square with the menu radius (10),
+  closed or expanded. On the web it expands under the pointer (a long press on touch) to Copy
+  as Markdown, Copy as image, Quote and Translate, lifted on the float shadow; native keeps the
+  single outlined button.
+- The table's copy control pins 8 pt under the top of its scroller (under a scroller's own pinned
+  header) while the table passes beneath, and leaves with the table's end, never past it. The web
+  pins it with `position: sticky` in any scroller, the host's timeline included; iOS and Android
+  pin it in plugin-owned scrollers (block details, task details) on the native driver
+  (`client/ui/scroll-sticky.ts`). The host's native timeline gives plugins no scroll offset, so
+  there it stays at the table's corner.
+- Selected table cells (a double click or tap, or a held range) expand the same corner into
+  Copy selected, Add to chat and Translate. The entries follow the hover menu's: 1 pt in from the
+  frame and centred in it, 2 pt apart, a 28 pt rounded fill (radius 9) on hover and press with a
+  100 ms transition; on the web the open frame takes the float shadow and drops it as it closes.
 - Paths (`PathText`): a pointer press reveals the file, and hovering shows the full path after
   400 ms with an underline; a tap copies the absolute path with a toast.
 - Images: a `surfaceCode` card with a 28 header and a show/hide toggle, the canvas on `surface0`,
@@ -480,6 +491,15 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   zoom 0.25 to 8; a double tap resets, and a 96 pt drag, a flick, Escape or back closes it.
 - Selected text on the web raises a floating Copy / Add to chat bar; native uses the platform
   menu.
+- On iOS and Android a double tap selects one prose block, with a Copy selected / Translate menu
+  at its top right; in plugin-owned scrollers the menu pins as a table's copy control does.
+- A selected block or set of table cells, and its menu, stays through scrolling: a wheel, a
+  swipe, a scrollbar press, a sideways table scroll or the host nudging its list never drops it.
+  Only a press elsewhere does. On the web that is a mouse press outside the menu (not on a
+  scrollbar) or a touch tap; Escape also closes. On iOS and Android it is a tap anywhere in the
+  plugin's Markdown, or a finger resting there (where the platform's range selection begins);
+  touches on the host's own controls do not reach the plugin. A press on the menu never drops
+  it. The rules are shared in `client/components/markdown/render/selection-taps.ts`.
 - The desktop web translation popup uses the same floating bar for timeline selections and Tasks
   message translations (`client/components/selection-actions.ts`). Its scrollable translation body
   has a 4 px vertical scrollbar with a 2 px radius, a transparent track and a thumb in

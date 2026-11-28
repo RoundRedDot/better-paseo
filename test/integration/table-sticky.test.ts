@@ -206,6 +206,13 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     await page.waitForTimeout(250);
     const hovered = await fill();
     expect(hovered, `at rest ${rest}`).not.toBe(rest);
+    // The fill sits as far from the frame's top as from its bottom.
+    const gaps = await menu.evaluate((element) => {
+      const frame = element.closest('[data-testid="table-selection-menu-animation"]')!.getBoundingClientRect();
+      const entry = element.getBoundingClientRect();
+      return { top: entry.top - frame.top, bottom: frame.bottom - entry.bottom };
+    });
+    expect(Math.abs(gaps.top - gaps.bottom), JSON.stringify(gaps)).toBeLessThanOrEqual(0.5);
     if (process.env.BP_TABLE_SHOT) {
       const shown = (await menu.boundingBox())!;
       await page.screenshot({ path: process.env.BP_TABLE_SHOT, clip: { x: Math.max(0, shown.x - 40), y: Math.max(0, shown.y - 30), width: 420, height: 100 } });

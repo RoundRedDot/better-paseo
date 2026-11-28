@@ -212,7 +212,8 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
           { width, backgroundColor: tokens.surface0, ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark),
             Platform.OS === "web" ? floatShadow(tokens, open) : null) }]}>
         <View style={{ width: windowWidth }}>
-          <View testID="table-selection-menu-row" style={styles.selectedRow}
+          {/* As tall as the frame's inside, so the entries' fills sit 1 in from its top and bottom alike. */}
+          <View testID="table-selection-menu-row" style={[styles.selectedRow, inner()]}
             onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
             <SelectedEntry first open={open} tokens={tokens} label={open ? "Copy selected cell" : undefined}
               icon={<Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
@@ -574,7 +575,8 @@ const styles = StyleSheet.create({
   nativeFrame: { position: "absolute", top: 0, left: 0 },
   // Laid out as the hover menu's row: inset from the frame, the entries apart by the float inset.
   selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: ENTRY_INSET, gap: FLOAT.inset },
-  selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText,
+  // Centred in the row, as tall as the frame's inside: `alignSelf` here is vertical.
+  selected: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText,
     borderRadius: radiusV2.menu - ENTRY_INSET },
   selectedFirst: { paddingLeft: (FLOAT.control - FLOAT.iconSize) / 2 - ENTRY_INSET, paddingRight: 10 },
   selectedLast: { paddingLeft: 8, paddingRight: 10 },

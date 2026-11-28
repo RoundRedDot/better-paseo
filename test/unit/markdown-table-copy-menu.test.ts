@@ -422,13 +422,14 @@ describe("Markdown table copy menu", () => {
     render();
     doubleClick(2);
     const fill = () => StyleSheet.flatten(selectedCopy().props.style);
-    expect(fill()).toMatchObject({ backgroundColor: "transparent", borderRadius: 9, height: 28 });
+    expect(fill()).toMatchObject({ backgroundColor: "transparent", borderRadius: 9, height: 28, alignSelf: "center" });
     act(() => selectedCopy().props.onHoverIn());
     expect(fill().backgroundColor).toBe(floatHover(tokens));
     act(() => selectedCopy().props.onHoverOut());
     expect(fill().backgroundColor).toBe("transparent");
     const row = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "table-selection-menu-row")[0]!;
-    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ paddingHorizontal: 1, gap: 2 });
+    // As tall as the frame, so the 28 fill is centred, 1 from its top and its bottom.
+    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ paddingHorizontal: 1, gap: 2, height: 30, alignItems: "center" });
   });
 
   it("keeps the selection when copying fails", async () => {
