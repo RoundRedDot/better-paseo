@@ -205,7 +205,11 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
       <Animated.View testID="table-selection-menu-animation" pointerEvents={open ? "auto" : "none"}
         accessibilityElementsHidden={!open}
         aria-hidden={!open}
-        style={[styles.frame, styles.nativeFrame, { width, backgroundColor: tokens.surface0, ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark)) }]}>
+        // On web it is lifted like the hover menu (`ExpandingMenu`, web only), its shadow coming
+        // and going with it. Native floating controls here draw no shadow, and this frame clips.
+        style={[styles.frame, styles.nativeFrame, Platform.OS === "web" && shadowMotion(open, reducedMotion),
+          { width, backgroundColor: tokens.surface0, ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark),
+            Platform.OS === "web" ? floatShadow(tokens, open) : null) }]}>
         <View style={{ width: windowWidth }}>
           <View testID="table-selection-menu-row" style={styles.selectedRow}
             onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
@@ -499,6 +503,15 @@ function menuMotion(open: boolean, reducedMotion: boolean): MenuMotion {
       transitionDuration: ms(100),
       transitionTimingFunction: FLOAT_EASE.out,
     },
+  };
+}
+
+/** The selection menu's shadow, on the hover menu's timing (`menuMotion`). */
+function shadowMotion(open: boolean, reducedMotion: boolean): object {
+  return {
+    transitionProperty: "box-shadow",
+    transitionDuration: `${motionDuration(open ? 180 : 120, reducedMotion)}ms`,
+    transitionTimingFunction: FLOAT_EASE.out,
   };
 }
 

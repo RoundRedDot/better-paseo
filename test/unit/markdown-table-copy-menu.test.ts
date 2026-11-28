@@ -407,6 +407,17 @@ describe("Markdown table copy menu", () => {
     expect(selectedCells()).toHaveLength(0);
   });
 
+  it("lifts the open selection menu with the hover menu's shadow and drops it as the menu closes", () => {
+    render();
+    doubleClick(2);
+    const frame = () => StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "Animated.View"
+      && node.props.testID === "table-selection-menu-animation")[0]!.props.style);
+    const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
+    expect(frame()).toMatchObject({ ...floatEdge(edge, floatShadow(tokens), "web"), transitionProperty: "box-shadow" });
+    act(() => fire("document", "pointerdown", {}, { pointerType: "mouse" }));
+    expect(frame()).toMatchObject(floatEdge(edge, floatShadow(tokens, false), "web"));
+  });
+
   it("keeps the selection when copying fails", async () => {
     copyText.mockRejectedValueOnce(new Error("denied"));
     render();

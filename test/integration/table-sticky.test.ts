@@ -168,6 +168,10 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     const box = (await cell.boundingBox())!;
     await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
     await menu.waitFor({ state: "visible", timeout: 5_000 });
+    // Lifted like the hover menu: the ring and, outside it, the floating shadow.
+    await page.waitForTimeout(400);
+    const shadow = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="table-selection-menu-animation"]')!).boxShadow);
+    expect(shadow.split(/,(?![^(]*\))/).length, shadow).toBe(2);
     // A wheel over the table, then the table carried well under the timeline's top.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 120);
@@ -195,6 +199,10 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     }
     at = (await place(page))!;
     expect(Math.abs(at.corner.top - (at.scroller + GAP)), "still pinned").toBeLessThanOrEqual(TOLERANCE);
+    if (process.env.BP_TABLE_SHOT) {
+      const shown = (await menu.boundingBox())!;
+      await page.screenshot({ path: process.env.BP_TABLE_SHOT, clip: { x: Math.max(0, shown.x - 40), y: Math.max(0, shown.y - 30), width: 420, height: 120 } });
+    }
     // A click anywhere else drops the cells and the menu.
     await page.mouse.click(box.x + box.width / 2, at.scroller + 200);
     await menu.waitFor({ state: "detached", timeout: 5_000 });
