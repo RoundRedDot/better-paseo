@@ -99,7 +99,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame }: {
         setTranslation({ agentId: scope.agentId, kind: scope.kind, text: selected.translationText() });
         selected.dismiss();
       } : undefined} /> : (
-      <View testID="table-native-copy-slot" style={[styles.nativeSlot, { backgroundColor: tokens.surface0 }]}>
+      <View testID="table-native-copy-slot" style={[styles.nativeSlot, styles.closedSlot, { backgroundColor: tokens.surface0 }]}>
         {children}
       </View>
     )}
@@ -518,8 +518,11 @@ function inner(): ViewStyle {
 }
 
 const styles = StyleSheet.create({
-  // At the table's corner, over its scroller; rounded like the control it backs.
-  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control, borderRadius: radiusV2.menu },
+  // At the table's corner, over its scroller.
+  nativeSlot: { position: "absolute", top: 0, left: 0, width: FLOAT.control, height: FLOAT.control },
+  // The closed backing takes the outlined button's circle (`ui/toolbar-button.tsx`);
+  // a rounded square would show its corners outside the button.
+  closedSlot: { borderRadius: FLOAT.control / 2 },
   nativeFrame: { position: "absolute", top: 0, left: 0 },
   selectedRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center" },
   selected: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: FLOAT.iconText, paddingLeft: 7, paddingRight: 10 },

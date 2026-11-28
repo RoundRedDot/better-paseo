@@ -159,6 +159,19 @@ describe("Markdown table copy", () => {
     expect(selectedCopy()).toHaveLength(0);
   });
 
+  it.each(["ios", "android"])("on %s backs the closed copy button with its own circle", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    render("| A | B |\n| --- | --- |\n| one | two |");
+    const slot = StyleSheet.flatten(renderer!.root.findAll((node) => String(node.type) === "View"
+      && node.props.testID === "table-native-copy-slot")[0]!.props.style);
+    const button = StyleSheet.flatten(buttons()[0]!.props.style);
+    // A backing with smaller corners than the button shows outside it.
+    expect(slot.width).toBe(button.width);
+    expect(slot.height).toBe(button.height);
+    expect(slot.borderRadius).toBe(button.borderRadius);
+    expect(slot.borderRadius).toBe((button.width as number) / 2);
+  });
+
   it.each(["ios", "android"])("on %s adds the complete selected cell as a quote and dismisses", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     render("| A | B |\n| --- | --- |\n| **bold** and `code` | two |");
