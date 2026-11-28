@@ -119,6 +119,7 @@ interface ToolSlot {
 }
 
 interface AgentTimeline {
+  agentId: string;
   entries: Set<Entry>;
   /** Groups as last computed; rebuilt on first read once `stale`. */
   slots: Map<Entry, ToolSlot>;
@@ -315,6 +316,46 @@ function* drawn(timeline: AgentTimeline): Iterable<Entry> {
 }
 
 const timelines = new Map<string, AgentTimeline>();
+
+/**
+ * The newest arrival among complete items each agent has drawn, kept after
+ * they unmount. The native list is virtualized: the item below a row
+ * unmounts once it scrolls about two screens away, and judged by the mounted
+ * items alone the row then had nothing below it. Every row at the edge of
+ * the mounted window flipped its bottom gap each time the list mounted or
+ * unmounted its neighbour, so it redrew and changed height while the reader
+ * scrolled, and the list re-laid out every row after it. A complete item
+ * stays in the timeline, so a row older than one has something below it
+ * whether or not it is mounted. Items still streaming do not count: they can
+ * be replaced, and the newest row must keep its gap above the composer.
+ */
+const newestSettled = new Map<string, Array<{ key: string; at: number }>>();
+/** Distinct items kept per agent: enough to look past a run's own members. */
+const SETTLED_KEPT = 4;
+
+function noteSettled(agentId: string, entry: Entry): void {
+  const key = entry.callId ?? entry.settledKey;
+  if (entry.settledKey === undefined || key === undefined) return;
+  const kept = newestSettled.get(agentId) ?? [];
+  const known = kept.find((item) => item.key === key);
+  if (known) known.at = Math.max(known.at, entry.at);
+  else kept.push({ key, at: entry.at });
+  kept.sort((a, b) => b.at - a.at);
+  newestSettled.set(agentId, kept.slice(0, SETTLED_KEPT));
+}
+
+/**
+ * True when a complete item of this agent other than `own` (the row's own
+ * call, its copies and the rest of its run) arrived after `at`, mounted or
+ * not. False when that is unknown: the mounted items then decide.
+ */
+function settledAfter(agentId: string, at: number, own: ReadonlySet<string>): boolean {
+  for (const item of newestSettled.get(agentId) ?? []) {
+    if (own.has(item.key)) continue;
+    return at < item.at;
+  }
+  return false;
+}
 const listeners = new Map<string, Set<() => void>>();
 const pendingTimelines = new Set<AgentTimeline>();
 const pendingAgents = new Set<string>();
@@ -598,7 +639,12 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
       for (const copy of copies.get(member) ?? []) last = Math.max(last, position.get(copy)!);
     }
     const lowest = ordered[last]!;
-    run.anythingBelow = lowest.at < newestAt!;
+    const own = new Set<string>();
+    for (const member of run.members) {
+      const key = member.callId ?? member.settledKey;
+      if (key !== undefined) own.add(key);
+    }
+    run.anythingBelow = lowest.at < newestAt! || settledAfter(timeline.agentId, lowest.at, own);
     if (!run.anythingBelow && lowest.callId !== undefined) {
       const ties = lowest.settledKey === undefined ? callTies : settledTies;
       const same = ties.byKey.get(tieKey(lowest)!);
@@ -676,10 +722,11 @@ export function registerTimelineEntry(
 function addEntry(agentId: string, entry: Entry): () => void {
   let timeline = timelines.get(agentId);
   if (!timeline) {
-    timeline = { entries: new Set(), slots: new Map(), stale: true, superseded: new Set(), repeated: new Set() };
+    timeline = { agentId, entries: new Set(), slots: new Map(), stale: true, superseded: new Set(), repeated: new Set() };
     timelines.set(agentId, timeline);
   }
   timeline.entries.add(entry);
+  noteSettled(agentId, entry);
   timeline.lowest = undefined;
   timeline.lookup = undefined;
   timeline.unplacedTie = undefined;
@@ -688,7 +735,8 @@ function addEntry(agentId: string, entry: Entry): () => void {
   return () => {
     const current = timelines.get(agentId);
     if (current?.entries.delete(entry)) {
-      if (current.entries.size === 0) timelines.delete(agentId);
+      // The chat is gone from screen: the next mount learns afresh.
+      if (current.entries.size === 0) { timelines.delete(agentId); newestSettled.delete(agentId); }
       current.lowest = undefined;
       current.lookup = undefined;
       current.unplacedTie = undefined;
@@ -965,6 +1013,8 @@ export function hasEntryAfter(
   settledKey?: string,
   callId?: string,
 ): boolean {
+  const ownKey = callId ?? settledKey;
+  if (settledAfter(agentId, at, new Set(ownKey === undefined ? [] : [ownKey]))) return true;
   const timeline = timelines.get(agentId);
   if (!timeline) return false;
   const { newest, positions } = timelineLookup(timeline);
