@@ -17,17 +17,15 @@
  * this checkout, to show a regression test fails on the code it guards.
  */
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
+import { pluginCopy } from "./helpers/plugin-copy";
 
 const PROVIDER = "bp-footer";
 const providerDir = path.resolve(__dirname, "footer-provider");
-const repo = path.resolve(__dirname, "../..");
 /** Between the reply footer and the host footer right under it (`HOST_FOOTER_GAP`). */
 const GAP = 4;
 const TOLERANCE = 1;
@@ -42,36 +40,6 @@ function atLeast(version: string | null, minimum: [number, number, number]): boo
 }
 
 const runnable = Boolean(paseoBin()) && webHostAvailable() && atLeast(webHostVersion(), [0, 17, 5]);
-
-/**
- * The plugin to install, in a temporary directory: this checkout's files
- * (uncommitted changes included, no `node_modules`), or `ref`'s tree.
- */
-function pluginCopy(ref: string | undefined): string {
-  const target = fs.mkdtempSync(path.join(os.tmpdir(), "bp-footer-plugin-"));
-  if (ref) {
-    const archive = path.join(target, "plugin.tar");
-    execFileSync("git", ["archive", "--format=tar", "-o", archive, ref], { cwd: repo });
-    execFileSync("tar", ["-xf", archive, "-C", target]);
-    fs.rmSync(archive);
-  } else {
-    const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean);
-    for (const file of files) {
-      const from = path.join(repo, file);
-      if (!fs.existsSync(from) || fs.statSync(from).isDirectory()) continue;
-      fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
-      fs.copyFileSync(from, path.join(target, file));
-    }
-  }
-  // A directory source installs as it is: run the manifest's build steps, as a git install does.
-  const manifest = JSON.parse(fs.readFileSync(path.join(target, "paseo-plugin.json"), "utf8")) as { build?: string[][] };
-  for (const [command, ...args] of manifest.build ?? []) {
-    // The client build refuses a directory that is not a Paseo install unless forced.
-    const forced = command === "node" && args.includes("--install") ? [...args, "--force"] : args;
-    execFileSync(command!, forced, { cwd: target, stdio: "ignore", timeout: 600_000 });
-  }
-  return target;
-}
 
 interface Box { top: number; bottom: number }
 interface Placement {

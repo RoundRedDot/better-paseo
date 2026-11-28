@@ -1,5 +1,5 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Animated, Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { Tokens } from "../../../vendor/marked";
 import type { RenderContext } from "./context";
 import { inlineWidth, renderInline } from "./inline";
@@ -10,6 +10,8 @@ import { addsCellRange, bindTableCellSelection, TABLE_CELL_TEST_ID } from "./tab
 import { useTableCellSelection } from "./table-touch-selection";
 import { rangeHas, rangeText, rowSpan, type CellRange } from "./table-range";
 import { FLOAT } from "../../../ui/tokens/float";
+import { ScrollStickyContext } from "../../../ui/scroll-sticky";
+import { space } from "../../theme-tokens";
 import { TableResizeHandle } from "./table-resize";
 import {
   ALIGN_KEYS,
@@ -178,11 +180,25 @@ export function MdTable({
     </View>
   );
 
+  const outerRef = useRef<View>(null);
+  const corner = useStickyCorner(outerRef);
+  // Over the scroller rather than in it: a scroller clips what passes its
+  // edges, and the open menu's border and shadow reach past the left one.
+  const menu = (
+    <TableCopyMenu source={source} frame={frameRef} tokens={context.tokens}
+      selected={selectedText && !selection.dragging ? {
+        text: selectedText,
+        translationText: () => rangeText(token, ranges, context.literalCodex, "translate"),
+        dismiss: selection.dismiss,
+        keeps,
+      } : undefined} />
+  );
   return (
-    <View style={copyStyles.outer}>
+    <View ref={outerRef} style={copyStyles.outer} onLayout={corner.onLayout}>
+      {Platform.OS === "web" ? <StickyCorner top={corner.top}>{menu}</StickyCorner> : null}
       {/* The platform indicator, shown while scrolling: nothing to draw or
           measure until then. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator style={styles.tableScroll}
+      <ScrollView horizontal showsHorizontalScrollIndicator style={[styles.tableScroll, Platform.OS === "web" && copyStyles.underWebCorner]}
         contentContainerStyle={[styles.tableContent, copyStyles.content]}
         scrollEnabled={!selection.dragging}
         onScrollBeginDrag={ranges.length > 0 ? selection.dismiss : undefined}>
@@ -203,17 +219,78 @@ export function MdTable({
           ))}
         </View>
       </ScrollView>
-      {/* Over the scroller rather than in it: a scroller clips what passes its
-          edges, and the open menu's border and shadow reach past the left one. */}
-      <TableCopyMenu source={source} frame={frameRef} tokens={context.tokens}
-        selected={selectedText && !selection.dragging ? {
-          text: selectedText,
-          translationText: () => rangeText(token, ranges, context.literalCodex, "translate"),
-          dismiss: selection.dismiss,
-          keeps,
-        } : undefined} />
+      {Platform.OS === "web" ? null : corner.motion ? (
+        <Animated.View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.nativeCorner, corner.motion]}>{menu}</Animated.View>
+      ) : menu}
     </View>
   );
+}
+
+/**
+ * The gap between a pinned corner control and the top of its scroller, or
+ * the scroller's own pinned header.
+ */
+export const STICKY_CORNER_GAP = space.sm;
+
+/**
+ * The table's corner control stays at the top of the scroller while the
+ * table passes under it. On the web the browser pins it (`position:
+ * sticky`), in any scroller: the host's timeline, the details panel, the task
+ * details. On iOS and Android a scroller the plugin owns hands down its
+ * offset on the native driver (`ui/scroll-sticky.ts`) and the control moves
+ * by a transform; in the host's timeline, which gives plugins no scroll
+ * events, it stays at the table's corner, with no view of its own around it.
+ */
+function useStickyCorner(outer: RefObject<View | null>): {
+  onLayout?(event: LayoutChangeEvent): void;
+  motion?: object;
+  top: number;
+} {
+  const sticky = useContext(ScrollStickyContext);
+  const source = Platform.OS === "web" ? null : sticky?.source ?? null;
+  const inset = sticky?.inset ?? 0;
+  const height = useRef(0);
+  const [geometry, setGeometry] = useState<{ top: number; height: number } | null>(null);
+  const relocate = useCallback(() => {
+    const node = outer.current;
+    if (!source || !node) return;
+    source.locate(node, (top) => {
+      const next = { top, height: height.current };
+      if (!Number.isFinite(top) || next.height <= 0) return;
+      setGeometry((previous) => previous && Math.abs(previous.top - next.top) < 0.5
+        && Math.abs(previous.height - next.height) < 0.5 ? previous : next);
+    });
+  }, [source, outer]);
+  useEffect(() => source?.subscribe(relocate), [source, relocate]);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    height.current = event.nativeEvent.layout.height;
+    relocate();
+  }, [relocate]);
+  // Always an animated node once a scroller hands down its offset: under
+  // Fabric a view whose animated transform is swapped for a static one keeps
+  // its last position.
+  const motion = useMemo(() => {
+    if (!source) return undefined;
+    const travel = geometry ? Math.max(0, geometry.height - FLOAT.control) : 0;
+    const start = (geometry?.top ?? 0) - inset - STICKY_CORNER_GAP;
+    const translateY = source.scrollY.interpolate(travel > 0
+      ? { inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: "clamp" }
+      : { inputRange: [0, 1], outputRange: [0, 0], extrapolate: "clamp" });
+    return { transform: [{ translateY }] };
+  }, [source, geometry, inset]);
+  return { onLayout: source ? onLayout : undefined, motion, top: inset + STICKY_CORNER_GAP };
+}
+
+/**
+ * Web: in the table's flow, so the browser can pin it, as tall as the
+ * control, so it stops where its bottom meets the table's. The scroller
+ * after it is pulled up by as much (`underWebCorner`) and runs under it: a
+ * negative margin on the corner itself would let the browser carry it that
+ * far past the table's end, since a sticky box is held to its container by
+ * its margin box.
+ */
+function StickyCorner({ top, children }: { top: number; children: ReactNode }) {
+  return <View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.webCorner, { top }]}>{children}</View>;
 }
 
 /**
@@ -230,6 +307,9 @@ const CORNER_ROOM = FLOAT.control / 2;
 
 const copyStyles = StyleSheet.create({
   outer: { position: "relative" },
+  webCorner: { position: "sticky", height: FLOAT.control, zIndex: 1 } as unknown as ViewStyle,
+  underWebCorner: { marginTop: -FLOAT.control },
+  nativeCorner: { position: "absolute", top: 0, left: 0, right: 0, height: FLOAT.control },
   content: {
     paddingTop: CORNER_ROOM,
     paddingLeft: CORNER_ROOM,

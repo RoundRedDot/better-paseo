@@ -39,6 +39,7 @@ import { ZoomBadge } from "../details/chrome/zoom-badge";
 import { usePinchZoom } from "../details/shell/pinch-zoom";
 import { usePublishZoomControls } from "../details/shell/zoom-controls";
 import { createNativeStickySource, createWebStickySource, DetailsStickySourceContext } from "../details/sticky-step";
+import { ScrollStickyContext } from "./scroll-sticky";
 import { TextZoomContext } from "./text-zoom";
 
 /** Prevent a path inside a preview-enabled header from opening a second layer. */
@@ -891,6 +892,8 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     offset: () => scroller.value.offset(),
     scrollTo: (top) => scroller.ref.current?.scrollTo({ y: top, animated: false }),
   }));
+  // A table's corner control pins to the body's top the same way (`markdown/render/table.tsx`).
+  const nativeTableSticky = useMemo(() => ({ source: nativeSticky, inset: 0 }), [nativeSticky]);
   const detailsScroll = useMemo(() => (report ? {
     ...scroller.props,
     onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -991,7 +994,9 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
                 {/* At rest after the slide-in, only the text that came or changed while sliding mounts again. */}
                 <ProseRedrawContext.Provider value={report ?? null}>
                   <DetailsStickySourceContext.Provider value={nativeSticky}>
-                    <ProseSelectionContext.Provider key={redrawKey} value>{content}</ProseSelectionContext.Provider>
+                    <ScrollStickyContext.Provider value={nativeTableSticky}>
+                      <ProseSelectionContext.Provider key={redrawKey} value>{content}</ProseSelectionContext.Provider>
+                    </ScrollStickyContext.Provider>
                   </DetailsStickySourceContext.Provider>
                 </ProseRedrawContext.Provider>
               </PreviewViewportContext.Provider>

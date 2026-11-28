@@ -1,6 +1,7 @@
 /**
  * TEST ONLY: the provider the reply footer integration test drives
- * (`test/integration/footer-layout.test.ts`). It calls no model. A prompt is
+ * (`test/integration/footer-layout.test.ts`) and the table corner test
+ * (`test/integration/table-sticky.test.ts`). It calls no model. A prompt is
  * a list of steps the turn takes, in order:
  *
  * - `reply:<words>`  an assistant reply, `_` for spaces
@@ -8,6 +9,8 @@
  * - `failcmd`        a failed command, whose row stays on the list
  * - `bg`             after the turn ends, a run the agent starts itself: a
  *                    failed command, then a reply (a background job's report)
+ * - `table:<rows>`   a reply holding a Markdown table of that many rows,
+ *                    between two paragraphs (`table-sticky.test.ts`)
  *
  * A turn without a `reply:` step ends with the reply "done". Only type
  * imports, so the plugin installs from its directory with no build.
@@ -23,6 +26,12 @@ const failedCommand = (id: string) => ({
   type: "tool_call" as const, id, callId: id, name: "shell", status: "failed" as const, error: "exit 1",
   detail: { type: "shell" as const, command: "false", exitCode: 1 },
 });
+
+/** A paragraph, a table of `rows` rows, and a paragraph. */
+function tableReply(rows: number): string {
+  const body = Array.from({ length: rows }, (_, row) => `| row ${row + 1} | value ${row + 1} |`);
+  return ["Before the table.", "", "| Name | Value |", "| --- | --- |", ...body, "", "After the table."].join("\n");
+}
 
 function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, session: { turn: number }, emit: Emit) {
   const sessionId = input.sessionId;
@@ -47,6 +56,9 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
     } else if (step.startsWith("read:")) {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "read", status: "completed", error: null,
         detail: { type: "read", filePath: step.slice(5), content: "content" } } });
+    } else if (step.startsWith("table:")) {
+      replied = true;
+      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });
     } else if (step === "failcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id) });
     } else if (step === "bg") {
