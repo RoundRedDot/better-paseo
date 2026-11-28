@@ -1,6 +1,6 @@
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -9,6 +9,7 @@ import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskContr
 import type { cardStrings } from "./strings";
 import { useTitleUpdateControl, useTitleUpdateState } from "../actions/title-update";
 import { useRevealedTitle } from "./title-reveal";
+import { SpinnerRing } from "./status-icon";
 
 export function TaskRenameDialog(props: {
   agentId: string;
@@ -72,8 +73,8 @@ export function TaskRenameDialog(props: {
         setError(null);
         preview.start(props.agentId);
       }}
-      style={{ minHeight: taskControlHeight(mobile ? 44 : 32, scale), paddingHorizontal: 12, flex: mobile ? undefined : 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: mobile ? 22 : 12, borderWidth: mobile ? 1 : 0, borderColor: colors.border, backgroundColor: mobile ? undefined : colors.surface2, opacity: autoDisabled ? 0.5 : 1 }}>
-      {generating ? <ActivityIndicator testID="task-rename-title-loading" size="small" color={colors.foreground} /> : <Icon name="Sparkles" size={18} color={colors.foreground} />}
+      style={mobile ? { ...sheetButtonStyle({ grow: false, minHeight: taskControlHeight(44, scale), accent: colors.accent, surface2: colors.surface2 }), opacity: autoDisabled ? 0.5 : 1 } : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, backgroundColor: colors.surface2, opacity: autoDisabled ? 0.5 : 1 }}>
+      {generating ? <SpinnerRing size={18} color={colors.foreground} testID="task-rename-title-loading" /> : <Icon name="Sparkles" size={18} color={colors.foreground} />}
       <Text style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{props.strings.generateTitle}</Text>
     </Pressable>
   ) : null;

@@ -268,7 +268,7 @@ export function LoadMoreRow(props: {
           gap: 5,
         })}
       >
-        {props.loading ? <Icon name="LoaderCircle" size={12} color={colors.foregroundMuted} /> : null}
+        {props.loading ? <SpinnerRing size={12} color={colors.foregroundMuted} testID="tasks-load-more-spinner" /> : null}
         <Text style={{ fontSize: props.large ? F.base : F.sm, fontWeight: "500", color: props.loading ? colors.foregroundMuted : colors.foreground }}>
           {props.loading ? props.strings.loading : props.strings.loadMore}
         </Text>
