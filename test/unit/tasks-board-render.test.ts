@@ -7908,6 +7908,9 @@ describe("Tasks board, phone", () => {
     expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 8 });
     // The cards reach 8 from the sheet's sides; the bar's buttons stand on the 16 content line.
     expect(StyleSheet.flatten(bar.props.style).paddingHorizontal).toBe(16);
+    // The card pads its text 8, onto the same line: the header, the section rows and the tabs.
+    expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 8 });
+    expect(StyleSheet.flatten(hostsById("detail-tabs")[0]!.props.style).paddingHorizontal).toBe(8);
     expect(scroll.findAll((node) => node === bar)).toHaveLength(0);
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
     expect(hostsById("detail-prompt")).toHaveLength(1);

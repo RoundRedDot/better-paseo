@@ -85,8 +85,9 @@ character of text or the stroke of an icon, not a button's box.
 - A footer (`sheetFooterStyle`) has 12 above its buttons, the content line at its sides and a
   1 pt `surface2` rule on top. Its buttons (`sheetButtonStyle`) are borderless 44 pills: the
   primary one filled with the accent, the others with `surface2`.
-- Task detail cards and hidden task cards are surfaces at 8 pt; their own 12 pt padding puts
-  their text at 20. The native task scrollbar borrows the surface inset and restores it as
+- Task detail cards are surfaces at 8 pt padded 8 on a phone sheet (`sheetEdge`), so their
+  header, section rows and tabs start on the content line; the tablet sidebar and desktop keep
+  12. Hidden task cards keep the board card's own padding. The native task scrollbar borrows the surface inset and restores it as
   content padding so cards keep symmetric margins. The phone sheet's action bar keeps the task
   action buttons (see [Buttons](#look)) and starts them on the content line.
 - Anchored menus and desktop panels keep their own geometry.

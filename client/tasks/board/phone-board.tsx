@@ -743,6 +743,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           back={props.backTitle ? { title: props.backTitle, onPress: () => props.navigate({ type: "back" }) } : null}
           scrollHeader
           indicatorOutside
+          sheetEdge
           actions={false}
           questionActionsInHeader
           clock={board.clock}
