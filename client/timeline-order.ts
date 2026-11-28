@@ -333,9 +333,38 @@ const newestSettled = new Map<string, Array<{ key: string; at: number }>>();
 /** Distinct items kept per agent: enough to look past a run's own members. */
 const SETTLED_KEPT = 4;
 
+/**
+ * Where each complete item of each agent sits and whether it is a row, in
+ * place order, kept after it unmounts and dropped once the chat leaves the
+ * screen (as `newestSettled`). A reply or thought asks what comes right after
+ * it (`nextEntryIsRow`), and that item is often the one the list unmounted.
+ */
+const settledPlaces = new Map<string, Array<Position & { key: string }>>();
+
+function notePlace(agentId: string, key: string, entry: Entry): void {
+  const places = settledPlaces.get(agentId) ?? [];
+  if (places.some((place) => place.key === key)) return;
+  const place = { key, at: entry.at, order: entry.order, row: entry.row };
+  places.splice(lowerBound(places.length, (i) => compare(places[i]!, place) > 0), 0, place);
+  settledPlaces.set(agentId, places);
+}
+
+/** The first complete item's place strictly after `self`, mounted or not; null when none is known. */
+function nextSettledPlace(agentId: string, self: { at: number; order: number }): Position | null {
+  const places = settledPlaces.get(agentId);
+  if (!places) return null;
+  const index = lowerBound(places.length, (i) => compare(places[i]!, self) > 0);
+  const first = places[index];
+  if (!first) return null;
+  let row = true;
+  for (let i = index; i < places.length && compare(places[i]!, first) === 0; i++) row &&= places[i]!.row;
+  return { at: first.at, order: first.order, row };
+}
+
 function noteSettled(agentId: string, entry: Entry): void {
   const key = entry.callId ?? entry.settledKey;
   if (entry.settledKey === undefined || key === undefined) return;
+  notePlace(agentId, key, entry);
   const kept = newestSettled.get(agentId) ?? [];
   const known = kept.find((item) => item.key === key);
   if (known) known.at = Math.max(known.at, entry.at);
@@ -736,7 +765,7 @@ function addEntry(agentId: string, entry: Entry): () => void {
     const current = timelines.get(agentId);
     if (current?.entries.delete(entry)) {
       // The chat is gone from screen: the next mount learns afresh.
-      if (current.entries.size === 0) { timelines.delete(agentId); newestSettled.delete(agentId); }
+      if (current.entries.size === 0) { timelines.delete(agentId); newestSettled.delete(agentId); settledPlaces.delete(agentId); }
       current.lowest = undefined;
       current.lookup = undefined;
       current.unplacedTie = undefined;
@@ -991,12 +1020,17 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
  * gap stays.
  */
 export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind): boolean {
-  const timeline = timelines.get(agentId);
-  if (!timeline) return false;
-  const { positions } = timelineLookup(timeline);
   const self = { at, order: KIND_ORDER[kind] };
-  const index = lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0);
-  return positions[index]?.row ?? false;
+  // A complete item the list unmounted still comes next: judged by the
+  // mounted items alone, a reply at the edge of the mounted window flipped
+  // its gap, redrew and changed height every time its neighbour mounted or
+  // unmounted while the reader scrolled.
+  const remembered = nextSettledPlace(agentId, self);
+  const timeline = timelines.get(agentId);
+  const positions = timeline ? timelineLookup(timeline).positions : [];
+  const mounted = positions[lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0)];
+  if (mounted && (!remembered || compare(mounted, remembered) <= 0)) return mounted.row;
+  return remembered?.row ?? false;
 }
 
 /**

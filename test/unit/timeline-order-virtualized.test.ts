@@ -6,7 +6,7 @@
  * unmounted its neighbour, and the list re-laid out every row after it.
  */
 import { describe, expect, it } from "vitest";
-import { hasEntryAfter, registerTimelineEntry } from "../../client/timeline-order";
+import { hasEntryAfter, nextEntryIsRow, registerTimelineEntry } from "../../client/timeline-order";
 
 // Module state: every test uses its own agent.
 let agents = 0;
@@ -60,3 +60,47 @@ describe("something below a row the list scrolled away from", () => {
     again();
   });
 });
+
+describe("the row after a reply the list scrolled away from", () => {
+  it("stays a row after the complete tool under the reply unmounts", () => {
+    const agent = nextAgent();
+    const forgetReply = registerTimelineEntry(agent, T, "reply", "reply:a");
+    const forgetTool = registerTimelineEntry(agent, T + 1000, "tool", "call-1", undefined, "call-1");
+    expect(nextEntryIsRow(agent, T, "reply")).toBe(true);
+    forgetTool();
+    expect(nextEntryIsRow(agent, T, "reply")).toBe(true);
+    forgetReply();
+  });
+
+  it("is not a row when the complete item after the reply was a prompt", () => {
+    const agent = nextAgent();
+    const forgetReply = registerTimelineEntry(agent, T, "reply", "reply:a");
+    const forgetPrompt = registerTimelineEntry(agent, T + 1000, "prompt", "prompt:b");
+    const forgetTool = registerTimelineEntry(agent, T + 2000, "tool", "call-1", undefined, "call-1");
+    forgetTool();
+    forgetPrompt();
+    expect(nextEntryIsRow(agent, T, "reply")).toBe(false);
+    forgetReply();
+  });
+
+  it("prefers a mounted item that comes before the remembered one", () => {
+    const agent = nextAgent();
+    const forgetReply = registerTimelineEntry(agent, T, "reply", "reply:a");
+    const forgetTool = registerTimelineEntry(agent, T + 2000, "tool", "call-1", undefined, "call-1");
+    forgetTool();
+    const forgetPrompt = registerTimelineEntry(agent, T + 1000, "prompt");
+    expect(nextEntryIsRow(agent, T, "reply")).toBe(false);
+    forgetPrompt();
+    forgetReply();
+  });
+
+  it("does not remember a row that unmounted while it was still streaming", () => {
+    const agent = nextAgent();
+    const forgetReply = registerTimelineEntry(agent, T, "reply", "reply:a");
+    const forgetStreaming = registerTimelineEntry(agent, T + 1000, "tool");
+    forgetStreaming();
+    expect(nextEntryIsRow(agent, T, "reply")).toBe(false);
+    forgetReply();
+  });
+});
+
