@@ -380,7 +380,7 @@ describe("other detail callers", () => {
     act(() => chevron.props.onPress({ stopPropagation() {} }));
     expect(progress()[0]!.props.accessibilityValue.now).toBe(1);
     act(() => renderer!.update(wrap(<TaskList data={{ ...todo, tasks: tasks.map((task) => ({ ...task, status: "completed" })) }} tokens={tokens} compact={compact} />)));
-    expect(progress()[0]!.props.accessibilityValue).toEqual({ min: 0, max: 4, now: 4 });
+    expect(progress()).toHaveLength(0);
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.name === "CircleCheck" && node.props.color === tokens.success)).toHaveLength(1);
     const drawn = renderer!.root.findAll((node) => String(node.type) === "Text").map(textOf);
     expect(drawn).toContain("Tasks"); expect(drawn).toContain("All done");
