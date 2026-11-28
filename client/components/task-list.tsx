@@ -13,7 +13,6 @@ import {
   type TaskOverrides,
 } from "../state/task-overrides";
 import { RunningDot } from "../ui/running-dot";
-import { ProgressRing } from "../ui/progress-ring";
 import { FadeIn } from "../ui/fade-in";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { HoverPreview, HoverPreviewBody, HoverPreviewHeader, useHoverPreview, usePreviewWraps } from "../ui/hover-preview";
@@ -25,6 +24,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { detailsApi } from "../details/details-store";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
+import { toolbarLabel } from "../i18n/toolbar-strings";
 
 /** The checklist's floating panel: the row preview's own (`useHoverPreview`). */
 export type TaskListPanelControl = ReturnType<typeof useHoverPreview>;
@@ -51,9 +51,9 @@ interface TaskListProps {
   full?: boolean;
 }
 
-/** The static progress ring in the header: as wide as the status icons. */
-const PROGRESS_SIZE = DISCLOSURE_HEADER.icon;
-const PROGRESS_STROKE = 2;
+/** The header's progress bar, after the count. */
+const PROGRESS_WIDTH = 120;
+const PROGRESS_HEIGHT = 4;
 /** The pending ring. */
 const RING = 10;
 
@@ -68,11 +68,13 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
 
 /**
  * The agent's checklist as rows (S7 design spec §3.3): a header row —
- * `Tasks 1/4` and a static progress ring — then one row per task in the
- * same status slot as a tool's icon, so a checklist lines up with the calls
- * around it. No frame, no fill. The only motion is the `RunningDot` of the
- * task in progress; the progress ring jumps to its value, and a finished
- * list trades it for a checked circle.
+ * `Tasks 1/4` and a static progress bar right after the count — then one row
+ * per task in the same status slot as a tool's icon, so a checklist lines up
+ * with the calls around it. No frame, no fill. The only motion is the
+ * `RunningDot` of the task in progress; the bar jumps to its value, and a
+ * finished list turns the icon into a checked circle, the bar into success
+ * and adds "All done". The header keeps its "Tasks" label even when the reader
+ * chose icon-only rows: a bare `6/6` reads as nothing.
  *
  * A title is one line until it is tapped, then wraps in full; another tap
  * folds it again. The whole list opens in the row preview's floating panel:
@@ -88,7 +90,8 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
   // The host's list is the source of truth and is re-read on every update; a
   // tap only overrides a task until the host reports a new status for it.
   const placement = useContext(BlockPlacementContext);
-  const detailsEnabled = useEnhancerPreferences().blockDetails && placement !== null && !full;
+  const { blockDetails, language } = useEnhancerPreferences();
+  const detailsEnabled = blockDetails && placement !== null && !full;
   const [listExpanded, setListExpanded] = useState(true);
   const [overrides, setOverrides] = useState<TaskOverrides>(NO_OVERRIDES);
   const tasks = useMemo(() => applyTaskOverrides(data.tasks, overrides), [data.tasks, overrides]);
@@ -193,6 +196,36 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
           ...unselectable,
         },
         spacer: { flex: 1 },
+        progress: {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: DISCLOSURE_HEADER.gap,
+          flexShrink: 1,
+          minWidth: 0,
+        },
+        // A node target takes the row's free width itself.
+        progressTarget: {
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+        },
+        bar: {
+          width: PROGRESS_WIDTH,
+          height: PROGRESS_HEIGHT,
+          borderRadius: PROGRESS_HEIGHT / 2,
+          backgroundColor: tokens.v2.surface2,
+          overflow: "hidden",
+          flexShrink: 1,
+        },
+        barFill: {
+          height: PROGRESS_HEIGHT,
+          borderRadius: PROGRESS_HEIGHT / 2,
+        },
+        allDone: {
+          color: tokens.success,
+          flexShrink: 1,
+        },
         ring: {
           width: RING,
           height: RING,
@@ -288,17 +321,30 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
   // A live checklist always arrives as "Checklist Progress"; only a named
   // phase says something the header does not.
   const phase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
-  const progress = allDone ? (
-    <Icon name="CircleCheck" size={PROGRESS_SIZE} color={tokens.success} />
-  ) : (
-    <ProgressRing
-      value={completedCount}
-      max={totalCount}
-      size={PROGRESS_SIZE}
-      stroke={PROGRESS_STROKE}
-      color={tokens.accent}
-      trackColor={tokens.v2.surface2}
-    />
+  const allDoneLabel = toolbarLabel("All done", language);
+  // Count, bar and, once finished, "All done": one group that sits right
+  // after the label, so the progress reads with the count it belongs to.
+  const progress = (
+    <View style={styles.progress}>
+      <Text selectable={false} style={styles.headerCount}>
+        {`${completedCount}/${totalCount}`}
+      </Text>
+      <View
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: totalCount, now: completedCount }}
+        style={styles.bar}
+      >
+        <View style={[styles.barFill, {
+          width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
+          backgroundColor: allDone ? tokens.success : tokens.accent,
+        }]} />
+      </View>
+      {allDone ? (
+        <Text selectable={false} numberOfLines={1} style={[styles.headerCount, styles.allDone]}>
+          {allDoneLabel}
+        </Text>
+      ) : null}
+    </View>
   );
 
   const header = (
@@ -313,9 +359,7 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
       <Text selectable={false} style={styles.headerTitle}>
         Tasks
       </Text>
-      <Text selectable={false} style={styles.headerCount}>
-        {`${completedCount}/${totalCount}`}
-      </Text>
+      {progress}
       {phase ? (
         <Text selectable={false} numberOfLines={1} style={styles.phase}>
           {phase}
@@ -323,7 +367,6 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
       ) : (
         <View style={styles.spacer} />
       )}
-      {progress}
       {panel.pop ? (
         // At the row's end, in the timeline: its name opens above and leftwards.
         <TooltipSideContext.Provider value="auto">
@@ -350,9 +393,10 @@ export function TaskList({ data, tokens, compact = false, onToggleTask, panel: s
         <BlockPlacementContext.Provider value={{ ...placement!, kind: "todo" }}>
           <View ref={setHeader}>
             <DisclosureHeader expanded={listExpanded} onToggle={() => setListExpanded((value) => !value)}
-            tokens={tokens} compact={compact} verb="Tasks" target={`${completedCount}/${totalCount}`}
-            icon={<RowIcon name="ListChecks" />} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
-            metaLead={progress}
+            tokens={tokens} compact={compact} verb="Tasks" keepVerb target={<View style={styles.progressTarget}>{progress}</View>}
+            accessibilityLabel={`Tasks ${completedCount}/${totalCount}${allDone ? `, ${allDoneLabel}` : ""}`}
+            icon={allDone ? <Icon name="CircleCheck" size={DISCLOSURE_HEADER.icon} color={tokens.success} /> : <RowIcon name="ListChecks" />}
+            iconIsStatus={allDone} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
             detailsIcon="ListChecks" previewKey={detailsKey} actionsActive={menuAnchor !== null}
             previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} />}
             copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(data) }]} />

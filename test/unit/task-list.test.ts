@@ -187,20 +187,34 @@ describe("a tapped task title", () => {
 
 describe("the header's progress mark", () => {
   function progress(root: Node) {
-    const ring = root.findAll((node) => (node.type as unknown) === "View" && node.props.accessibilityRole === "progressbar");
+    const bars = root.findAll((node) => (node.type as unknown) === "View" && node.props.accessibilityRole === "progressbar");
     const checks = root.findAll((node) => (node.type as unknown) === "Icon" && node.props.name === "CircleCheck");
-    return { ring: ring.length, checks: checks.map((node) => node.props.color) };
+    const texts = root.findAll((node) => (node.type as unknown) === "Text").map((node) => node.props.children);
+    const fill = bars[0] ? flat(bars[0].findAll((node) => (node.type as unknown) === "View")[1]!.props.style) : null;
+    return {
+      bars: bars.map((node) => node.props.accessibilityValue),
+      fill: fill && { width: fill.width, color: fill.backgroundColor },
+      checks: checks.map((node) => node.props.color),
+      allDone: texts.includes("All done"),
+      labelled: texts.includes("Tasks"),
+    };
   }
 
-  it("is a ring while tasks remain", () => {
+  it("is a bar right after the count while tasks remain", () => {
     const root = mount(React.createElement(TaskList, { data, tokens })).root;
-    expect(progress(root)).toEqual({ ring: 1, checks: [tokens.success] });
+    expect(progress(root)).toEqual({
+      bars: [{ min: 0, max: 3, now: 1 }], fill: { width: `${(1 / 3) * 100}%`, color: tokens.accent },
+      checks: [tokens.success], allDone: false, labelled: true,
+    });
   });
 
-  it("turns into a checked circle once every task is done, beside the header's own", () => {
+  it("fills in success and says so once every task is done", () => {
     const done = { ...data, tasks: data.tasks.map((task) => ({ ...task, status: "completed" as const })) };
     const root = mount(React.createElement(TaskList, { data: done, tokens })).root;
-    expect(progress(root)).toEqual({ ring: 0, checks: Array(5).fill(tokens.success) });
+    expect(progress(root)).toEqual({
+      bars: [{ min: 0, max: 3, now: 3 }], fill: { width: "100%", color: tokens.success },
+      checks: Array(4).fill(tokens.success), allDone: true, labelled: true,
+    });
   });
 });
 
