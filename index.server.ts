@@ -557,6 +557,8 @@ export default function contribute(server: PluginServerContext) {
     try {
       const entry = await stat(target);
       if (!entry.isFile()) return { ...empty, error: "Not a file" };
+      const version = `${entry.size}:${entry.mtimeMs}`;
+      if (input.known === version) return { ...empty, error: null, version, unchanged: true };
 
       handle = await open(target, "r");
       const headerBuffer = Buffer.alloc(Math.min(4096, entry.size));
@@ -582,6 +584,7 @@ export default function contribute(server: PluginServerContext) {
         height: size?.height ?? null,
         bytes: bytes.length,
         error: null,
+        version,
       };
     } catch (error) {
       return { ...empty, error: error instanceof Error ? error.message : String(error) };
