@@ -2,7 +2,7 @@
  * The standard level's card for one turn's folded work (`state/turn-work.ts`):
  *
  *   ▸ 工作过程 · 9 步 · 12 次工具调用   opens the work details and steps
- *   ✎ 已编辑 4 个文件  查看变更       +33 −4
+ *   ✎ 已编辑 4 个文件       查看变更  +33 −4
  *     client/paths/format-path.ts       +5 −2      only once the file card
  *     …three paths, then 再显示 N 个文件            is opened
  *
@@ -656,9 +656,10 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
             color={headerHovered ? tokens.foreground : tokens.row.icon} />
         </View>
         <Text style={styles.filesTitle} numberOfLines={1}>{work.complete ? text.files(work.files.length) : text.someFiles}</Text>
+        <View style={styles.spacer} />
+        {/* At the row's end beside the total, out of the title's way. */}
         {firstViewable ? <ViewChanges label={text.view} onPress={() => openFile(firstViewable)} tokens={tokens} /> : null}
         {/* The total ends where each row's count ends, so the counts read as one column. */}
-        <View style={styles.spacer} />
         {total ? <Stat count={total} tokens={tokens} /> : null}
       </Pressable>
       {open ? (
