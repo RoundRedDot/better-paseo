@@ -11,6 +11,7 @@ import { CODE_HEADER_HEIGHT, codeBlockFirstLineCenter } from "../../syntax-highl
 import { tableFirstLineCenter } from "./table";
 import { codeLanguage } from "./text";
 import { codexBlockTokenizer, type CodexToken } from "../codex";
+import { fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 
 export interface FirstLineLayout {
   metrics: VariantMetrics;
@@ -30,7 +31,7 @@ export interface FirstLineLayout {
  */
 export function firstLineSource(text: string, codexDirectives = true): string {
   if (text.includes("\r")) text = text.replace(/\r\n|\r/g, "\n");
-  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|:codex-file-citation\{|<oai-mem-citation>)/.test(text)) {
+  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/.test(text)) {
     const prefix = text.slice(0, 16_384);
     const token = codexBlockTokenizer.call({} as TokenizerThis, prefix);
     if (token) return prefix.slice(0, token.raw.length);
@@ -107,6 +108,10 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         if (inQuote) return offset + metrics.bodyLineHeight / 2;
         const codex = token as unknown as CodexToken;
         if (codex.kind === "memory") return offset + Math.max(32, metrics.bodyLineHeight) / 2;
+        if (codex.kind === "writing") return offset + WRITING_HEADER_HEIGHT / 2;
+        if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
+        if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
+        if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
         const padding = codex.kind === "browser" ? 3 : 13;
         return offset + padding + metrics.bodyLineHeight / 2;
       }

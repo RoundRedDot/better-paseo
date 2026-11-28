@@ -14,6 +14,7 @@ import { SelectionTranslationPanel, TranslationSheet, TRANSLATE_ICON } from "../
 import { useTranslationSettingsState } from "../../../translation/settings-store";
 import { SpinnerRing } from "../../../tasks/cards/status-icon";
 import { inlineText } from "./inline";
+import type { CodexToken } from "../codex";
 import { localImagePath } from "./local-path";
 import { clearPendingTap, dismissSelections, holdSelection, isTap, notePendingTap, takePendingTap, tapPoint, TAP_SLOP, type TapPoint } from "./selection-taps";
 
@@ -60,7 +61,13 @@ export function blockSelectionText(blocks: readonly Token[], literalCodex = fals
       case "paragraph": case "text": case "heading": return inlineText(block.tokens ?? [block], literalCodex);
       case "blockquote": return blockSelectionText((block as Tokens.Blockquote).tokens, true);
       case "list": return (block as Tokens.List).items.map((item) => blockSelectionText(item.tokens, literalCodex)).join("\n");
-      case "codex": return literalCodex ? block.raw : "";
+      case "codex": {
+        if (literalCodex) return block.raw;
+        const codex = block as unknown as CodexToken;
+        if (codex.kind === "writing") return blockSelectionText(codex.sections?.[0]?.tokens ?? []);
+        if (codex.kind === "followups") return (codex.items ?? []).map((item) => item.label).join("\n");
+        return "";
+      }
       case "code": return (block as Tokens.Code).text;
       case "table": {
         const table = block as Tokens.Table;

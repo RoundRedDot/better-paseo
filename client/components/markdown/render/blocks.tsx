@@ -7,6 +7,7 @@ import type { InsightToken } from "../insight";
 import type { CodexToken } from "../codex";
 import { lexBlock } from "../lex";
 import { CodexBlock } from "./codex-block";
+import { CodexFileGroup } from "./codex-cards";
 import { CodeBlock } from "./code-block";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
@@ -63,22 +64,45 @@ export function renderBlocks(
   }
   const out: React.ReactNode[] = [];
   let first = options.first;
-  tokens.forEach((token, index) => {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     const key = `${keyPrefix}.${index}`;
     const blockOptions = { ...options, first };
-    const node = reuseNode(
-      options.reuse,
-      key,
-      `${optionSource(blockOptions)}${token.type}:${token.raw}`,
-      () => token,
-      () => renderBlock(token, context, key, blockOptions),
-    );
+    let node: React.ReactNode;
+    if (!options.inQuote && !context.literalCodex && isOutputFile(token)) {
+      // Output files in a row, blank lines between them, share one frame.
+      const files = [token as unknown as CodexToken];
+      let end = index;
+      for (let next = index + 1; next < tokens.length; next++) {
+        const candidate = tokens[next]!;
+        if (candidate.type === "space") continue;
+        if (!isOutputFile(candidate)) break;
+        files.push(candidate as unknown as CodexToken);
+        end = next;
+      }
+      index = end;
+      node = reuseNode(options.reuse, key, `${optionSource(blockOptions)}files:${files.map((file) => file.raw).join("\n")}`,
+        () => files, () => <CodexFileGroup key={key} files={files} context={context} />);
+    } else {
+      node = reuseNode(
+        options.reuse,
+        key,
+        `${optionSource(blockOptions)}${token.type}:${token.raw}`,
+        () => token,
+        () => renderBlock(token, context, key, blockOptions),
+      );
+    }
     if (node !== null) {
       out.push(node);
       first = false;
     }
-  });
+  }
   return out;
+}
+
+function isOutputFile(token: Token): boolean {
+  const codex = token as unknown as CodexToken;
+  return token.type === "codex" && codex.kind === "citation" && codex.attrs.purpose === "output";
 }
 
 function renderBlock(
@@ -91,8 +115,12 @@ function renderBlock(
 
   if (generic.type === "codex") {
     if (options.inQuote) return <MarkdownProse key={key} context={context} style={styles.quoteText} text={generic.raw} />;
-    return <CodexBlock key={key} token={generic as unknown as CodexToken} context={context}
-      renderBody={(body) => renderBlocks(lexBlock(body, false, false), context, `${key}-body`, { first: true, open: false })} />;
+    const codex = generic as unknown as CodexToken;
+    return <CodexBlock key={key} token={codex} context={context} open={options.open}
+      renderBody={(body) => renderBlocks(lexBlock(body, false, false), context, `${key}-body`, { first: true, open: false })}
+      renderTokens={(tokens, suffix) => renderBlocks(tokens, context, `${key}-${suffix}`, {
+        first: true, open: options.open && codex.closed === false, reuse: options.reuse,
+      })} />;
   }
 
   if (generic.type === "insight") {
