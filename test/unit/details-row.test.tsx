@@ -375,13 +375,22 @@ describe("other detail callers", () => {
     }));
     render(<TaskList data={{ ...todo, tasks }} tokens={tokens} compact={compact} />);
     const progress = () => renderer!.root.findAll((node) => node.props.accessibilityRole === "progressbar");
+    const headerOrder = () => row().findAll((node) =>
+      (String(node.type) === "Text" && ["Tasks", "1/4", "4/4", "All done"].includes(textOf(node))) ||
+      (String(node.type) === "View" && (
+        node.props.accessibilityRole === "progressbar" || node.props.name === "CircleCheck" ||
+        (node.children.length === 0 && StyleSheet.flatten(node.props.style)?.flex === 1)
+      ))
+    ).map((node) => textOf(node) || node.props.accessibilityRole || node.props.name || "spacer");
     expect(progress()[0]!.props.accessibilityValue).toEqual({ min: 0, max: 4, now: 1 });
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "1/4", "progressbar"]);
     const chevron = renderer!.root.find((node) => node.props.testID === "details-chevron");
     act(() => chevron.props.onPress({ stopPropagation() {} }));
     expect(progress()[0]!.props.accessibilityValue.now).toBe(1);
     act(() => renderer!.update(wrap(<TaskList data={{ ...todo, tasks: tasks.map((task) => ({ ...task, status: "completed" })) }} tokens={tokens} compact={compact} />)));
     expect(progress()).toHaveLength(0);
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.name === "CircleCheck" && node.props.color === tokens.success)).toHaveLength(1);
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "4/4", "All done", "CircleCheck"]);
   });
   it("opens the checklist row menu from a task title instead of the old press preview", () => {
     render(<TaskList data={todo} tokens={tokens} />);

@@ -32,6 +32,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Sending prompt": "正在发送提示", "Sent prompt": "已发送提示", "Prompt failed": "提示发送失败", "Prompt canceled": "提示发送已取消",
   "Listing providers": "正在列出提供商", Providers: "提供商", "Listing models": "正在列出模型", Models: "模型",
   "Listing profiles": "正在列出配置", Profiles: "配置", "Inspecting provider": "正在查看提供商", Provider: "提供商",
+  "All done": "全部完成",
   Copy: "复制",
   "Copy selected": "复制选中",
   Copied: "已复制",
