@@ -441,12 +441,13 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       renderer = TestRenderer.create(React.createElement(React.Fragment, null,
         row("[System Error] API Error: Request blocked before it reached Anthropic's API (HTTP 403) · supported regions: https://anthropic.com/supported-countries", 1000),
         row("API Error: 529 Overloaded", 2000),
+        row("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h.", 2500),
         row("Normal reply mentioning [System Error] in the middle.", 3000),
       ));
     });
     try {
       const nodes = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "reply-markdown");
-      expect(nodes.map((node) => node.props.tone)).toEqual(["warning", "warning", "default"]);
+      expect(nodes.map((node) => node.props.tone)).toEqual(["warning", "warning", "warning", "default"]);
     } finally {
       act(() => renderer.unmount());
     }

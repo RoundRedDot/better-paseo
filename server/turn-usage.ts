@@ -6,6 +6,7 @@ import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
 import { onHookEvent } from "./hooks";
 import { canAutoReadTimeline } from "../shared/auto-read-timeline";
+import { isClaudeErrorReply } from "../shared/error-reply";
 import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn } from "../shared/turn-usage-rpc";
 
 /** A file-name safe agent ID; anything else is neither read nor written. */
@@ -70,14 +71,6 @@ export function createTurnUsageLedger(dir: string) {
   };
 }
 
-/**
- * The errors Claude Code writes as a synthetic assistant reply (its JSONL marks
- * them `isApiErrorMessage`). The SDK reports such a turn as `success` with
- * `is_error: true`, and the daemon reads only the subtype, so the turn
- * "completes" with the error as its answer and the agent idles as if done.
- */
-const CLAUDE_ERROR_REPLY = /^(?:You've hit your [^\n]*limit|You're out of extra usage|Claude AI usage limit reached|API Error:|Credit balance is too low|Prompt is too long|Invalid API key)/;
-
 interface TurnItem {
   type: string;
   text?: unknown;
@@ -90,7 +83,7 @@ export function turnError(provider: string, outcome: PluginTurnOutcome, timeline
   const last = timeline.at(-1);
   if (last?.type !== "assistant_message" || typeof last.text !== "string") return undefined;
   const text = last.text.trim();
-  return CLAUDE_ERROR_REPLY.test(text) ? text : undefined;
+  return isClaudeErrorReply(text) ? text : undefined;
 }
 
 /** The host may omit hook timeline items; match the tail to the recorded turn. */
