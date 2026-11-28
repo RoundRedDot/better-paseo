@@ -7,6 +7,7 @@ import { resolveLanguage } from "../../../i18n/settings-strings";
 import { CopyButton } from "../../../ui/copy-button";
 import { useCopy } from "../../../ui/use-copy";
 import { useHover } from "../../../ui/use-hover";
+import { ToolbarItem, ToolbarMetricsContext } from "../../../ui/toolbar-button";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import { PathContext } from "../../../ui/path-text";
 import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
@@ -240,13 +241,15 @@ function parentOf(path: string): string | null {
 }
 
 
+const FILE_ACTION_METRICS = { button: 32, icon: 16 };
+
+/** A file row's action: the toolbar's icon button, so a resting pointer shows its name. */
 function ActionButton({ icon, label, onPress, context }: { icon: string; label: string; onPress(): void; context: RenderContext }) {
-  const { hovered, hoverProps } = useHover();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} {...hoverProps}
-    style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 6, alignItems: "center", justifyContent: "center",
-      backgroundColor: pressed || hovered ? context.tokens.v2.surface2 : "transparent" })}>
-    <Icon name={icon} size={16} color={context.tokens.foregroundMuted} />
-  </Pressable>;
+  return <ToolbarMetricsContext.Provider value={FILE_ACTION_METRICS}>
+    <ToolbarItem label={label} onPress={onPress} tokens={context.tokens} hitSlop={6} buttonStyle={{ borderRadius: 6 }}>
+      <Icon name={icon} size={FILE_ACTION_METRICS.icon} color={context.tokens.foregroundMuted} />
+    </ToolbarItem>
+  </ToolbarMetricsContext.Provider>;
 }
 
 function FileRow({ token, context, first }: { token: CodexToken; context: RenderContext; first: boolean }) {

@@ -35,6 +35,8 @@ const { ChatComposerContext } = await import("../../client/ui/chat-composer");
 const { resetFileStats } = await import("../../client/file-stat");
 const { resetDisclosureStore } = await import("../../client/state/disclosure-store");
 const { assistantRows } = await import("../../client/assistant-transform");
+const { TOOLBAR_TOOLTIP_MS } = await import("../../client/ui/toolbar-button");
+const { PathContext } = await import("../../client/ui/path-text");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = undefined;
@@ -200,6 +202,32 @@ describe("Codex output files", () => {
       fire(node, "pointerleave");
       expect(copyButtons()).toHaveLength(0);
     } finally { act(() => tree.unmount()); }
+  });
+
+  it("names each file row action on hover", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const child = {};
+    const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), elementFromPoint: () => child });
+    const node = Object.assign(new EventTarget(), { ownerDocument: doc, contains: (target: unknown) => target === node || target === child });
+    let tree!: Tree;
+    act(() => { tree = TestRenderer.create(<PathContext.Provider value={{ roots: [], mode: "relative", reveal() {} }}>
+      <MarkdownView codexDirectives text={a} tokens={buildThemeTokens(colors)} variant="document" />
+    </PathContext.Provider>, { createNodeMock: () => node }); });
+    try {
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      act(() => { node.dispatchEvent(Object.assign(new Event("pointerenter"), { pointerType: "mouse", clientX: 10, clientY: 10 })); });
+      const action = (label: string) => tree.root.find((item) => typeof item.type === "string" && item.props.accessibilityLabel === label && item.props.accessibilityRole === "button");
+      const texts = () => tree.root.findAll((item) => (item.type as unknown) === "Text").map((item) => item.children.join(""));
+      vi.useFakeTimers();
+      for (const label of ["Open", "Open folder", "Copy path"]) {
+        act(() => { action(label).props.onHoverIn(); });
+        expect(texts()).not.toContain(label);
+        act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
+        expect(texts()).toContain(label);
+        act(() => { action(label).props.onHoverOut(); });
+        expect(texts()).not.toContain(label);
+      }
+    } finally { vi.useRealTimers(); act(() => tree.unmount()); }
   });
 
   it("marks a file that is no longer there", async () => {
