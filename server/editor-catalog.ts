@@ -19,6 +19,8 @@ export interface EditorLaunch {
   windowsExes: readonly string[];
   windowsShims: readonly string[];
   windowsFolders: readonly (readonly string[])[];
+  /** A launcher in a PATH bin directory whose parent contains the GUI. */
+  windowsBinLauncher?: string;
 }
 
 function launch(apps: readonly string[], commands: readonly string[], extra?: Partial<EditorLaunch>): EditorLaunch {
@@ -54,6 +56,10 @@ function jetbrains(apps: readonly string[], command: string, folders: readonly (
 export const EDITOR_LAUNCH: Record<EditorId, EditorLaunch> = {
   cursor: launch(["Cursor"], ["cursor"], { kind: "cursor" }),
   vscode: electron(["Visual Studio Code"], "code", "Code.exe", [["Microsoft VS Code"]]),
+  vscodium: electron(["VSCodium"], "codium", "VSCodium.exe", [["VSCodium"]], {
+    windowsBinLauncher: "codium.cmd",
+    windowsShims: ["codium.exe"],
+  }),
   // Windsurf now ships as Devin Desktop; an older Windsurf install still counts.
   windsurf: electron(["Devin", "Windsurf"], "devin", "Devin.exe", [["Devin"], ["Windsurf"]], {
     commands: ["devin", "windsurf"],

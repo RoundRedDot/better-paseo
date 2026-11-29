@@ -6,6 +6,7 @@
 export const FILE_OPEN_EDITOR_IDS = [
   "cursor",
   "vscode",
+  "vscodium",
   "windsurf",
   "trae",
   "kiro",
@@ -28,6 +29,7 @@ export type FileOpenEditor = (typeof FILE_OPEN_EDITOR_IDS)[number];
 export const FILE_OPEN_LABELS: Record<FileOpenEditor, string> = {
   cursor: "Cursor",
   vscode: "VS Code",
+  vscodium: "VSCodium",
   windsurf: "Devin (Windsurf)",
   trae: "Trae",
   kiro: "Kiro",

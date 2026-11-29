@@ -3,6 +3,11 @@ import { editorCommand, EditorUnavailableError, installedEditors } from "../../s
 import { preferencesSchema } from "../../shared/preferences-settings";
 
 const fs = vi.hoisted(() => ({ existing: new Set<string>(), executable: new Set<string>(), directories: new Set<string>(), unreadable: new Set<string>(), statErrors: new Set<string>(), realpath: new Map<string, string>(), realpathErrors: new Set<string>(), appImages: new Set<string>(), elf: new Set<string>(), handles: new Map<number, string>(), nextFd: 100, versions: new Map<string, string>() }));
+vi.mock("node:path", async (original) => {
+  const path = await original<typeof import("node:path")>();
+  // The resolver uses win32 explicitly for Windows and native path operations elsewhere.
+  return { ...path, ...path.posix, win32: path.win32 };
+});
 vi.mock("node:child_process", async (original) => ({
   ...await original<object>(),
   execFile: (path: string, _args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
@@ -265,6 +270,36 @@ describe("file open preference", () => {
     const exe = "C:\\Users\\a\\AppData\\Local\\Programs\\Kiro\\Kiro.exe";
     fs.existing.add(exe);
     expect(await editorCommand("kiro", "win32")).toEqual({ command: exe, args: [], completion: "spawn" });
+  });
+
+  it.each(["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"])("lists VSCodium installed under %s", async (env) => {
+    process.env.PATH = "";
+    const root = "C:\\Apps";
+    process.env[env] = root;
+    const programs = env === "LOCALAPPDATA" ? `${root}\\Programs` : root;
+    const exe = `${programs}\\VSCodium\\VSCodium.exe`;
+    fs.existing.add(exe);
+    expect(await installedEditors("win32")).toEqual(["vscodium"]);
+    expect(await editorCommand("vscodium", "win32")).toEqual({ command: exe, args: [], completion: "spawn" });
+    expect(preferencesSchema.parse({ fileOpenApp: "vscodium" }).fileOpenApp).toBe("vscodium");
+  });
+
+  it("finds a custom Windows VSCodium install from its bin directory", async () => {
+    process.env.PATH = "D:\\Apps\\VSCodium\\bin";
+    const exe = "D:\\Apps\\VSCodium\\VSCodium.exe";
+    fs.existing.add(exe);
+    expect(await installedEditors("win32")).not.toContain("vscodium");
+    fs.existing.add("D:\\Apps\\VSCodium\\bin\\codium.cmd");
+    expect(await editorCommand("vscodium", "win32")).toEqual({ command: exe, args: [], completion: "spawn" });
+  });
+
+  it("finds a VSCodium app on macOS and the codium command on Linux", async () => {
+    const bundle = "/Applications/VSCodium.app";
+    fs.existing.add(bundle);
+    expect(await editorCommand("vscodium", "darwin")).toEqual({ command: "open", args: ["-a", bundle], completion: "exit" });
+    process.env.PATH = "/usr/bin";
+    fs.executable.add("/usr/bin/codium");
+    expect(await editorCommand("vscodium", "linux")).toEqual({ command: "/usr/bin/codium", args: [], completion: "exit" });
   });
 
   it("treats a Linux Kiro binary beside product.json as the GUI", async () => {

@@ -73,6 +73,10 @@ function windowsGeneric(app: Editor): Candidate[] {
   }
   for (const dir of dirs) {
     for (const exe of spec.windowsExes) exes.push(gui(at(dir, exe)));
+    if (spec.windowsBinLauncher && win32.basename(dir).toLowerCase() === "bin" && existsSync(at(dir, spec.windowsBinLauncher))) {
+      // Use the GUI next to the bin directory so no shell is needed to run a .cmd file.
+      for (const exe of spec.windowsExes) exes.push(gui(at(dir, "..", exe)));
+    }
     for (const shim of spec.windowsShims) shims.push(launcher(at(dir, shim)));
   }
   return [...exes, ...shims];
