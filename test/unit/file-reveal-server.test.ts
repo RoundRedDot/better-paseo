@@ -2,6 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { revealPathRpc } from "../../shared/file-rpc";
@@ -23,17 +24,36 @@ vi.mock("node:child_process", async (actual) => ({ ...(await actual<typeof impor
 
 type Handler = (input: unknown) => Promise<unknown>;
 
+const transcript = "session log.jsonl";
+const noDefaultApp = 'No application knows how to open URL file:///tmp/session%20log.jsonl (Error Domain=NSOSStatusErrorDomain Code=-10814 "kLSApplicationNotFoundErr: E.g. no application claims the file")';
+
+function failNextOpen(stderr: string) {
+  spawn.mockImplementationOnce(() => {
+    const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), unref: vi.fn() });
+    queueMicrotask(() => {
+      child.emit("spawn");
+      child.emit("exit", 1);
+      child.stderr.end(stderr);
+    });
+    return child;
+  });
+}
+
 let root = "";
 
-beforeAll(async () => {
-  spawn.mockImplementation(() => {
+beforeEach(() => {
+  spawn.mockReset().mockImplementation(() => {
     const child = new EventEmitter() as EventEmitter & { unref: () => void };
     child.unref = vi.fn();
     queueMicrotask(() => { child.emit("spawn"); child.emit("exit", 0); });
     return child;
   });
+});
+
+beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "file-reveal home-"));
   home.path = root;
+  await writeFile(join(root, transcript), "{}\n");
   await writeFile(join(root, "notes.md"), "# notes\n");
   await writeFile(join(root, "Better Paseo Icon.html"), "<html></html>");
   await writeFile(join(root, "run"), "#!/bin/sh\n");
@@ -94,6 +114,52 @@ describe("file.reveal on macOS", () => {
     await expect(reveal({ cwd: root, path: "missing.md" })).resolves.toMatchObject({ revealed: null });
     expect(spawn).toHaveBeenCalledTimes(3);
   }, 30_000);
+
+  it.each([
+    noDefaultApp,
+    "No application knows how to open URL file:///tmp/session%20log.jsonl (kLSApplicationNotFoundErr)",
+  ])("reveals an unclaimed transcript in Finder after the default open fails (%s)", async (diagnostic) => {
+    failNextOpen(diagnostic);
+    const reveal = await revealHandler();
+    const target = join(root, transcript);
+
+    await expect(reveal({ cwd: root, path: transcript })).resolves.toEqual({ revealed: target, error: null });
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn).toHaveBeenNthCalledWith(1, "open", [target], expect.anything());
+    expect(spawn).toHaveBeenNthCalledWith(2, "open", ["-R", target], expect.anything());
+  });
+
+  it("reports a Finder fallback failure without retrying again", async () => {
+    failNextOpen(noDefaultApp);
+    failNextOpen("Finder unavailable");
+    const reveal = await revealHandler();
+
+    await expect(reveal({ cwd: root, path: transcript })).resolves.toMatchObject({
+      revealed: null,
+      error: "Failed to open path (exit 1): Finder unavailable",
+      errorKind: "launch_failed",
+      errorApp: "system",
+    });
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn).toHaveBeenLastCalledWith("open", ["-R", join(root, transcript)], expect.anything());
+  });
+
+  it.each([
+    { path: transcript, diagnostic: "Permission denied (Error Domain=NSOSStatusErrorDomain Code=-108140)", revealFirst: false },
+    { path: "run", diagnostic: noDefaultApp, revealFirst: true },
+    { path: "src", diagnostic: noDefaultApp, revealFirst: false },
+  ])("reports the initial error without a Finder retry for $path", async ({ path, diagnostic, revealFirst }) => {
+    failNextOpen(diagnostic);
+    const reveal = await revealHandler();
+    const target = join(root, path);
+
+    await expect(reveal({ cwd: root, path })).resolves.toMatchObject({
+      revealed: null,
+      error: `Failed to open path (exit 1): ${diagnostic}`,
+      errorKind: "launch_failed",
+    });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith("open", revealFirst ? ["-R", target] : [target], expect.anything());
+  });
 
   it.skipIf(process.platform === "win32")("reveals a link whose target would launch, whatever the link is named", async () => {
     spawn.mockClear();
