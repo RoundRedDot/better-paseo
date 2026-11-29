@@ -25,7 +25,7 @@ vi.mock("node:child_process", async (actual) => ({ ...(await actual<typeof impor
 type Handler = (input: unknown) => Promise<unknown>;
 
 const transcript = "session log.jsonl";
-const noDefaultApp = 'No application knows how to open URL file:///tmp/session%20log.jsonl (Error Domain=NSOSStatusErrorDomain Code=-10814 "kLSApplicationNotFoundErr: E.g. no application claims the file")';
+const noDefaultApp = 'No application knows how to open URL file:///tmp/session%20log.jsonl (Error Domain=NSOSStatusErrorDomain Code=-10814 "kLSApplicationNotFoundErr: E.g. no application claims the file" UserInfo={_LSErrorMessage=kLSApplicationNotFoundErr}).';
 
 function failNextOpen(stderr: string) {
   spawn.mockImplementationOnce(() => {

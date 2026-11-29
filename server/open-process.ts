@@ -15,7 +15,7 @@ class LaunchExitError extends Error {
   }
 }
 
-const MAC_NO_DEFAULT_APP = /\s\((?:Error Domain=NSOSStatusErrorDomain Code=-10814(?:[ \t][^\r\n]*)?|kLSApplicationNotFoundErr)\)\s*$/;
+const MAC_NO_DEFAULT_APP = /\s\((?:Error Domain=NSOSStatusErrorDomain Code=-10814(?:[ \t][^\r\n]*)?|kLSApplicationNotFoundErr)\)\.?\s*$/;
 
 /** Runs the platform's opener without a shell. */
 export async function openWithShell(target: string, entry: PathEntry, realTarget = target): Promise<void> {
