@@ -81,9 +81,10 @@ export default function contribute(client: PluginClientContext) {
 
   // Live chat timeline interception: render real tool calls, reasoning, and todos with enhanced UI.
   // Standard folds successful edits into the assistant reply's work card
-  // while the plugin draws that reply (`standardFoldActive`).
+  // while the plugin draws that reply (`standardFoldActive`). Tools left to
+  // other plugins are in the key so a changed list redraws rows already shown.
   const removeToolTransformer = followPreference(
-    (preferences) => `${preferences.timelineLevel}|${standardFoldActive(preferences)}`,
+    (preferences) => `${preferences.timelineLevel}|${standardFoldActive(preferences)}|${preferences.passThroughTools}`,
     () => addChatTransformer({
     id: "omp-enhanced-tool-call",
     query: { itemType: "tool_call" },

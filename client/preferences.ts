@@ -156,6 +156,15 @@ export interface EnhancerPreferences {
   assistantMarkdown: boolean;
   /** Leave replies containing UI fences to another renderer. */
   liveUiReplies: boolean;
+  /**
+   * Tool calls left to Paseo and other plugins, as free text: tool names
+   * (`mcp__paseo_video__show_video`) or MCP server names (`paseo_video`),
+   * separated by commas or new lines. Paseo hands an item to the first
+   * plugin transformer that returns a result, so without this a plugin that
+   * draws its own row for a tool (an inline player, a card) never sees it.
+   * Matched by `isPassThroughTool` in `tools/pass-through.ts`.
+   */
+  passThroughTools: string;
   /** Which look the markdown renderer uses. */
   markdownVariant: MarkdownVariantPreference;
   /**
@@ -242,6 +251,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   selectionActions: true,
   assistantMarkdown: true,
   liveUiReplies: false,
+  passThroughTools: "",
   markdownVariant: "document",
   rowLabelStyle: "icon",
   compactRowSpacing: true,
