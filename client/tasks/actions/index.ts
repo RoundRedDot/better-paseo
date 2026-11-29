@@ -9,6 +9,23 @@ import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { activeStopChildren, stopTargets } from "./stop-targets";
 import { archiveScope, type ArchiveScope } from "./archive-scope";
+export {
+  STEERING_PROVIDERS,
+  canReplyToCard,
+  createReplyDialogStore,
+  newSendMessageId,
+  planTaskSend,
+  replyDialogStore,
+  sendBlockingIssue,
+  sendTaskMessage,
+  type ReplyDialogState,
+  type ReplyDialogStore,
+  type TaskActiveTurnBehavior,
+  type TaskSendConfirmReason,
+  type TaskSendNote,
+  type TaskSendOptions,
+  type TaskSendPlan,
+} from "./send-message";
 
 /** One permission button the card draws. `open` jumps to the tab instead of answering. */
 export interface PermissionButton {

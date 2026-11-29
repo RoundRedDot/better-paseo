@@ -31,6 +31,8 @@ import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
 import { opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
+import { canReplyToCard, type ReplyDialogStore, type TaskSendOptions } from "../actions/send-message";
+import { TaskReplyComposer } from "./reply-composer";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
 import { TodoRow } from "./todo-row";
@@ -242,6 +244,10 @@ export interface TaskDetailCardsProps extends TimeSource {
   markRead?: DetailRead | null;
   /** Mark unread for a done card, to the left of Archive. */
   markUnread?: DetailRead | null;
+  /** Inline follow-up composer store and sender; absent in static previews. */
+  replyDialog?: ReplyDialogStore;
+  sendMessage?(card: TaskCard, text: string, options?: TaskSendOptions): Promise<void>;
+  onNotify?(message: string): void;
   /** The sections scroll under the fixed header (the sidebar); else the card grows with them (the sheet). */
   scrollBody?: boolean;
   /**
@@ -389,6 +395,19 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   const questionInHeader = !!props.onPermission && requestInSection(card, props.permissionButtons ?? []) && (props.questionActionsInHeader === true || props.tabs === true && props.actions !== false);
   const touchQuestion = props.touch === true && questionInHeader && card.permission?.kind === "question" && props.permissionButtons?.some((button) => button.kind === "question") === true;
   const pendingQuestions = touchQuestion ? null : <PendingQuestions card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
+  const inlineReply = props.replyDialog && props.sendMessage && canReplyToCard(card) ? (
+    <TaskReplyComposer
+      card={card}
+      store={props.replyDialog}
+      send={props.sendMessage}
+      onNotify={props.onNotify}
+      theme={props.theme}
+      language={props.language}
+      variant="inline"
+      touch={props.touch}
+      testID="detail-reply-composer"
+    />
+  ) : null;
   const tabs = props.tabs === true;
   const scrollHeader = props.scrollHeader === true;
   useEffect(() => {
@@ -513,6 +532,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
             </TabPages>
           </>
         )}
+        {inlineReply}
         {props.actions !== false && !questionInHeader ? (
           <SheetFoot card={{ background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
             <View testID="detail-action-bar-frame" style={{ paddingBottom: props.touch && props.sheetToggle && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar smallTablet={!!(props.touch && props.sheetToggle && Platform.OS === "android")} /></View>
@@ -537,6 +557,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
             {rightOrder.map((section, index) => sectionView(section, index > 0))}
             {pendingQuestions}
           </ScrollView>
+          {inlineReply}
         </View>
       </View>
     );
@@ -552,6 +573,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
       ) : (
         <View style={{ paddingBottom: 4 }}>{sections}{pendingQuestions}</View>
       )}
+      {inlineReply}
     </View>
   );
 }

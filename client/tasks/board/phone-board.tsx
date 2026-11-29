@@ -764,6 +764,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           archive={board.archive}
           markRead={board.read.available ? board.read : null}
           markUnread={board.unread ?? null}
+          replyDialog={board.replyDialog}
+          sendMessage={board.sendMessage}
+          onNotify={board.toastMessage}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>

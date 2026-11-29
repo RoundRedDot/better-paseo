@@ -20,6 +20,7 @@ import { PhoneBoard } from "./phone-board";
 import { BOARD_STRINGS } from "./strings";
 import { useBoard, type BoardLayoutHandlers } from "./use-board";
 import { TaskQuestionDialog } from "../cards/question-dialog";
+import { TaskReplyDialog } from "../cards/reply-composer";
 import { consumeBoardOpen } from "./params";
 import { openedTask } from "../data";
 
@@ -98,6 +99,7 @@ function BoardContent(props: PluginScreenProps) {
           <MenuBoundsContext.Provider value={rootRef}>
             {layout}
             <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
+            <TaskReplyDialog store={board.replyDialog} cardById={board.cardById} send={board.sendMessage} onNotify={board.toastMessage} compact={compact} theme={props.theme} language={board.language} />
           </MenuBoundsContext.Provider>
         </SearchCoverageProvider>
       </View>

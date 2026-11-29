@@ -17,6 +17,7 @@ import { HoverControl } from "../hover-control";
 import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
 import { LANE_STATUS, turnRunning, type LaneId, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
+import { canReplyToCard } from "../actions/send-message";
 import { SheetFoot, SheetScrollRoom } from "../sheet-motion";
 import { useFirstPrompt } from "../data/first-prompt";
 import { lastHumanMessageVersion, useLastHumanMessage } from "../data/last-human-message";
@@ -102,6 +103,9 @@ function detailActions(board: BoardController, card: TaskCard) {
     archive: board.archive,
     markRead: board.read.available ? board.read : null,
     markUnread: board.unread ?? null,
+    replyDialog: board.replyDialog,
+    sendMessage: board.sendMessage,
+    onNotify: board.toastMessage,
   };
 }
 
@@ -298,6 +302,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
     autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
     open: callbacks.onOpen && !card.subagent ? () => callbacks.onOpen?.(card.id) : undefined,
+    reply: canReplyToCard(card) && callbacks.onReply ? () => callbacks.onReply?.(card) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => callbacks.onOpen?.(card.parent!.id) : undefined,
     revealParent: card.parent ? () => callbacks.onReveal(card.parent!.id) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
