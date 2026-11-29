@@ -168,21 +168,58 @@ const RINGED_SWATCH = SWATCH + 8;
  * timeline. A family the browser lacks falls back through the stack.
  */
 function CustomMonoInput({ value, look }: { value: string; look: PageLook }) {
-  const { tokens, t } = look;
+  const { t } = look;
+  return (
+    <CommitOnLeaveInput
+      value={value}
+      label={t.customMono}
+      placeholder={t.customMonoPlaceholder}
+      onCommit={(customMonoFont) => updateEnhancerPreferences({ customMonoFont })}
+      look={look}
+    />
+  );
+}
+
+/**
+ * Tools left to Paseo and other plugins: free text, saved when the field is
+ * left or submitted, since every change re-registers the tool transformer.
+ */
+function PassThroughToolsInput({ value, look }: { value: string; look: PageLook }) {
+  const { t } = look;
+  return (
+    <CommitOnLeaveInput
+      value={value}
+      label={t.passThroughToolsTitle}
+      placeholder={t.passThroughToolsPlaceholder}
+      onCommit={(passThroughTools) => updateEnhancerPreferences({ passThroughTools })}
+      look={look}
+    />
+  );
+}
+
+/** A monospace text field that reports its trimmed text once, when it is left or submitted, and only if it changed. */
+function CommitOnLeaveInput({ value, label, placeholder, onCommit, look }: {
+  value: string;
+  label: string;
+  placeholder: string;
+  onCommit: (next: string) => void;
+  look: PageLook;
+}) {
+  const { tokens } = look;
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const commit = () => {
     const next = draft.trim();
-    if (next !== value) updateEnhancerPreferences({ customMonoFont: next });
+    if (next !== value) onCommit(next);
   };
   return (
     <TextInput
-      accessibilityLabel={t.customMono}
+      accessibilityLabel={label}
       value={draft}
       onChangeText={setDraft}
       onBlur={commit}
       onSubmitEditing={commit}
-      placeholder={t.customMonoPlaceholder}
+      placeholder={placeholder}
       placeholderTextColor={tokens.foregroundSubtle}
       autoCapitalize="none"
       autoCorrect={false}
@@ -1212,6 +1249,13 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           }
           look={look}
           disabled={!preferences.assistantMarkdown}
+        />
+        <SettingRow
+          title={t.passThroughToolsTitle}
+          description={t.passThroughToolsDescription}
+          control={<PassThroughToolsInput value={preferences.passThroughTools} look={look} />}
+          look={look}
+          stacked
         />
         <SettingRow
           title={t.markdownStyleTitle}
