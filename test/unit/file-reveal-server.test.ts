@@ -116,9 +116,10 @@ describe("file.reveal on macOS", () => {
   }, 30_000);
 
   it.each([
-    noDefaultApp,
-    "No application knows how to open URL file:///tmp/session%20log.jsonl (kLSApplicationNotFoundErr)",
-  ])("reveals an unclaimed transcript in Finder after the default open fails (%s)", async (diagnostic) => {
+    { format: "LaunchServices code", diagnostic: noDefaultApp },
+    { format: "symbolic code", diagnostic: "No application knows how to open URL file:///tmp/session%20log.jsonl (kLSApplicationNotFoundErr)" },
+    { format: "long file URL", diagnostic: noDefaultApp.replace("/tmp/", "/tmp/" + "%E4".repeat(750) + "/") },
+  ])("reveals an unclaimed transcript in Finder after the default open fails ($format)", async ({ diagnostic }) => {
     failNextOpen(diagnostic);
     const reveal = await revealHandler();
     const target = join(root, transcript);
@@ -146,6 +147,7 @@ describe("file.reveal on macOS", () => {
 
   it.each([
     { path: transcript, diagnostic: "Permission denied (Error Domain=NSOSStatusErrorDomain Code=-108140)", revealFirst: false },
+    { path: transcript, diagnostic: "Cannot open x (kLSApplicationNotFoundErr).txt: Permission denied", revealFirst: false },
     { path: "run", diagnostic: noDefaultApp, revealFirst: true },
     { path: "src", diagnostic: noDefaultApp, revealFirst: false },
   ])("reports the initial error without a Finder retry for $path", async ({ path, diagnostic, revealFirst }) => {
