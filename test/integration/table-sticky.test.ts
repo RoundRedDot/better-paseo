@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
+import { IMAGE_PADDING } from "../../client/ui/element-image";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
@@ -282,16 +283,34 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
         rows: [["Name", "Value"], ["row 1", "value 1"], ["row 4", "value 4"]],
         rowFills: rowBackgrounds, cellFills: [original, "", ""],
       });
-      const png = await page.evaluate(async () => {
+      const png = await page.evaluate(async ({ padding, scale }) => {
         const items = await navigator.clipboard.read();
         const item = items.find((candidate) => candidate.types.includes("image/png"));
         if (!item) return null;
         const image = await createImageBitmap(await item.getType("image/png"));
-        const size = { width: image.width, height: image.height };
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const alpha = (x: number, y: number) => context.getImageData(Math.round(x), Math.round(y), 1, 1).data[3];
+        const size = {
+          width: image.width, height: image.height,
+          outside: alpha(0, 0),
+          shadow: alpha(image.width / 2, image.height - (padding - 3) * scale),
+          inside: alpha((padding + 3) * scale, image.height / 2),
+        };
         image.close();
         return size;
+      }, { padding: IMAGE_PADDING, scale: size.scale });
+      expect(png?.outside).toBe(0);
+      expect(png?.inside).toBe(255);
+      expect(png?.shadow).toBeGreaterThan(0);
+      expect(png?.shadow).toBeLessThan(255);
+      expect(png).toMatchObject({
+        width: Math.round((size.width + 2 * IMAGE_PADDING) * size.scale),
+        height: Math.round((size.height + 2 * IMAGE_PADDING) * size.scale),
       });
-      expect(png).toEqual({ width: Math.round((size.width + 24) * size.scale), height: Math.round((size.height + 24) * size.scale) });
     } finally {
       await capture.evaluate(({ restore }) => restore());
       await capture.dispose();

@@ -10,15 +10,15 @@
  * so the entry that calls this is shown on web only.
  */
 
-/** Room around the element, so a pasted table does not touch the image's edge. */
-export const IMAGE_PADDING = 12;
+/** Clear room around the table and its shadow. */
+export const IMAGE_PADDING = 20;
 /** The canvas edge browsers still draw; a taller table is drawn at a lower scale. */
 const MAX_CANVAS_SIDE = 16384;
 /** The embedded faces' style element (`embed-fonts.ts`). */
 const FONT_STYLE_ID = "better-paseo-fonts";
 
 export interface ImageOptions {
-  /** Fill behind the element; the clipboard would otherwise carry a transparent PNG. */
+  /** Fill inside the element's rounded frame. */
   background: string;
   padding?: number;
   /** Device pixels per CSS pixel; at least 2, so the text stays sharp when pasted. */
@@ -72,6 +72,7 @@ export async function renderElementPng(element: HTMLElement, options: ImageOptio
   clone.style.setProperty("margin", "0");
   clone.style.setProperty("position", "static");
   clone.style.setProperty("transform", "none");
+  clone.style.setProperty("background-color", options.background);
   const fonts = doc.getElementById(FONT_STYLE_ID)?.textContent ?? "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
     + `<foreignObject x="0" y="0" width="${width}" height="${height}">`
@@ -91,8 +92,10 @@ export async function renderElementPng(element: HTMLElement, options: ImageOptio
   const context = canvas.getContext("2d");
   if (!context) throw new Error("No 2D canvas");
   context.scale(scale, scale);
-  context.fillStyle = options.background;
-  context.fillRect(0, 0, fullWidth, fullHeight);
+  // Canvas shadow properties are measured in output pixels, independent of the transform.
+  context.shadowColor = "rgba(0, 0, 0, 0.24)";
+  context.shadowBlur = 12 * scale;
+  context.shadowOffsetY = 4 * scale;
   context.drawImage(image, padding, padding, width, height);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The canvas gave no PNG"))), "image/png");
