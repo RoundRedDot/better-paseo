@@ -324,7 +324,7 @@ export function ToolCallout({
     <FaviconStack hosts={webHosts} tokens={tokens} />
   ) : undefined;
 
-  // Mounted only while the row shows its actions, so the plan is built then.
+  // Keep the copy slots in the row so showing them does not move the metadata.
   const actions = <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />;
 
   // A read of an image is drawn as the picture, which has no lines to wrap.

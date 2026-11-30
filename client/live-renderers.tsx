@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTimelineActionVisibility } from "./ui/timeline-actions";
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -590,6 +591,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
   const loading = replyPending || (state.active && state.view && ["running", "settings-loading"].includes(state.view.status));
   const gutter = enabled ? REPLY_TRANSLATE_GUTTER : 0;
+  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || input.touch || state.active);
   // Web: a right click opens Copy, Quote and Translate for this block, the
   // last sharing the translate button's state.
   const rootRef = useRef<View>(null);
@@ -611,7 +613,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
       <View style={loading ? { opacity: 0.55 } : undefined}>{children}</View>
       {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
         translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
-      {enabled ? <View testID="reply-translation-slot" style={{ position: "absolute", right: 0, top, opacity: hovered || input.touch || state.active ? 1 : 0 }} pointerEvents={hovered || input.touch || state.active ? "auto" : "none"}>
+      {enabled ? <View testID="reply-translation-slot" {...focusProps} style={{ position: "absolute", right: 0, top, opacity: showTranslateSlot ? 1 : 0 }} pointerEvents={showTranslateSlot ? "auto" : "none"}>
         <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight />
       </View> : null}
     </View>

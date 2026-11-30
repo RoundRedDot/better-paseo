@@ -176,7 +176,6 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
 
   return (
-    // Hover as the host's turn footer below: the glyph brightens, nothing fills.
     <ToolbarHoverTintContext.Provider value>
     <TooltipSideContext.Provider value="auto">
       <Pressable ref={footerRef} testID="footer-toolbar" accessible={false} focusable={false}
@@ -191,6 +190,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         {hosted ? null : <ToolbarItem
           onLayout={compact ? measure.copy : undefined}
           label={copied ? "Copied" : "Copy reply"}
+          timelineAction
           tokens={tokens}
           align="start"
           accessibilityLabel={copied ? "Reply copied" : "Copy reply"}

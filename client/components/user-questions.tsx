@@ -5,7 +5,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { radiusV2, space } from "./theme-tokens";
 import type { UserQuestion, UserQuestionData } from "../tools/user-questions";
 import { SelectableText } from "../ui/prose-text";
-import { ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
 import { ToolPager } from "../ui/tool-pager";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 import { useEnhancerPreferences } from "../preferences";
@@ -103,7 +103,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         {children}
       </>;
       return <AlwaysWrapPreview>
-        {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start">{controls}</TooltipAlignContext.Provider>}
+        {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
         {renderHeader ? <HoverPreviewBody streaming={data.running}>{body}</HoverPreviewBody> : body}
       </AlwaysWrapPreview>;
   }}

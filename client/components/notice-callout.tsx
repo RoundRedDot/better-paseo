@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { Platform, Pressable, View, Text, StyleSheet } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { radiusV2, space } from "./theme-tokens";
@@ -128,7 +129,7 @@ function NoticeCalloutContent({
   const settings = useTranslationSettingsState();
   const translateEnabled = Boolean(inline) && (settings.status !== "ready" || settings.values.enabled);
   const gutter = translateEnabled ? NOTICE_TRANSLATE_GUTTER : 0;
-  const showTranslateSlot = hovered || capabilities.touch || Boolean(inline?.active);
+  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || capabilities.touch || Boolean(inline?.active));
   const height = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
   const block = tokens.typography.block;
   const slotTop = Math.round((height - NOTICE_TRANSLATE_GUTTER) / 2);
@@ -163,16 +164,14 @@ function NoticeCalloutContent({
         container: {
           position: "relative",
         },
-        contentBox: {
-          position: "relative",
-          paddingRight: gutter,
-        },
+        contentBox: { position: "relative" },
         row: {
           minHeight: height,
           flexDirection: "row",
           alignItems: "center",
           gap: DISCLOSURE_HEADER.gap,
-          paddingHorizontal: DISCLOSURE_HEADER.paddingX,
+          paddingLeft: DISCLOSURE_HEADER.paddingX,
+          paddingRight: DISCLOSURE_HEADER.paddingX + gutter,
           marginHorizontal: -DISCLOSURE_HEADER.bleed,
           borderRadius: radiusV2.block,
           ...selectableSurface,
@@ -240,6 +239,7 @@ function NoticeCalloutContent({
         },
         dataBlock: {
           marginLeft: DISCLOSURE_HEADER.textColumn,
+          marginRight: gutter,
           marginBottom: space.xs,
           paddingVertical: space.sm,
           paddingHorizontal: space.md,
@@ -344,7 +344,7 @@ function NoticeCalloutContent({
       ) : null}
       {translateEnabled && inline ? (
         <View
-          testID="notice-translation-slot"
+          testID="notice-translation-slot" {...focusProps}
           pointerEvents={showTranslateSlot ? "auto" : "none"}
           style={{ position: "absolute", right: 0, top: slotTop, opacity: showTranslateSlot ? 1 : 0 }}
         >

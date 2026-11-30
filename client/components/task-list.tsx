@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } from "react";
+import { useTranslationSettingsState } from "../translation/settings-store";
 import { View, Text, Pressable, StyleSheet, Platform, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { space } from "./theme-tokens";
@@ -18,7 +19,10 @@ import { FadeIn } from "../ui/fade-in";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { HoverPreview, HoverPreviewBody, HoverPreviewHeader, useHoverPreview, usePreviewWraps } from "../ui/hover-preview";
 import { TextZoomContext, zoomBlockMetrics } from "../ui/text-zoom";
-import { ToolbarCopyButton, ToolbarButton, TooltipAlignContext, TooltipSideContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarCopyButton, ToolbarButton, TooltipAlignContext, TooltipSideContext } from "../ui/toolbar-button";
+import { useHover } from "../ui/use-hover";
+import { useInputCapabilities } from "../ui/use-input-capabilities";
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { bindPreviewPointer } from "../web";
 import { BlockPlacementContext } from "../details/contracts";
 import { useEnhancerPreferences } from "../preferences";
@@ -191,6 +195,12 @@ function TaskListContent({
   const unwrapped = full && !usePreviewWraps();
   const own = useTaskListPanel(!shared && !full && !detailsEnabled);
   const panel = shared ?? own;
+  const translationSettings = useTranslationSettingsState();
+  const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
+  const input = useInputCapabilities(compact);
+  const { hovered, hoverProps } = useHover();
+  const { visible: showActions, focusProps } = useTimelineActionVisibility(hovered || input.touch || Boolean(rowTranslation?.active));
+  const rowHover = { onPointerEnter: hoverProps.onHoverIn, onPointerLeave: hoverProps.onHoverOut };
   const [menuAnchor, setMenuAnchor] = useState<RowMenuAnchor | null>(null);
   const headerRef = useRef<View | null>(null);
   const ownAnchor = own.anchorRef;
@@ -416,6 +426,9 @@ function TaskListContent({
     />
   );
 
+  const popAction = panel.pop
+    ? <ToolbarButton icon="PictureInPicture2" label="Open tasks in a window" onPress={panel.pop} tokens={tokens} />
+    : null;
   const header = (
     <>
       <View style={styles.slot}>
@@ -437,17 +450,17 @@ function TaskListContent({
       )}
       {progress}
       {mark}
-      {translationGroup ? (
-        <InlineTranslateButtonWithTokens state={translationGroup} tokens={tokens} timeline size={24} testID="task-list-translate" />
-      ) : null}
-      {panel.pop ? (
-        // At the row's end, in the timeline: its name opens above and leftwards.
-        <TooltipSideContext.Provider value="auto">
-          <TooltipAlignContext.Provider value="end">
-            <ToolbarButton icon="PictureInPicture2" label="Open tasks in a window" onPress={panel.pop} tokens={tokens} />
-          </TooltipAlignContext.Provider>
-        </TooltipSideContext.Provider>
-      ) : null}
+      <TooltipSideContext.Provider value="auto"><TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>
+        {rowTranslation ? (
+          <View {...focusProps} pointerEvents={showActions ? "auto" : "none"}
+            onPointerEnter={() => panel.hold(true)}
+            onPointerLeave={() => { panel.hold(false); panel.enter(); }}
+            style={{ flexDirection: "row", alignItems: "center", gap: space.xs, opacity: showActions ? 1 : 0 }}>
+            <InlineTranslateButtonWithTokens state={rowTranslation} tokens={tokens} timeline testID="task-list-translate" />
+            {popAction}
+          </View>
+        ) : popAction}
+      </TimelineToolbarContext.Provider></TooltipAlignContext.Provider></TooltipSideContext.Provider>
     </>
   );
 
@@ -472,30 +485,30 @@ function TaskListContent({
             accessibilityLabel={`Tasks ${completedCount}/${totalCount}${allDone ? `, ${allDoneLabel}` : ""}`}
             icon={<RowIcon name="ListChecks" />} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
             metaLead={<><View style={styles.spacer} />{progress}{mark}</>}
-            actions={translationGroup ? (
+            actions={rowTranslation ? (
               <InlineTranslateButtonWithTokens
-                state={!listExpanded && !translationGroup.active
-                  ? { ...translationGroup, toggle: () => { setListExpanded(true); translationGroup.toggle(); } }
-                  : translationGroup}
+                state={!listExpanded && !rowTranslation.active
+                  ? { ...rowTranslation, toggle: () => { setListExpanded(true); rowTranslation.toggle(); } }
+                  : rowTranslation}
                 tokens={tokens}
                 timeline
                 size={24}
                 testID="task-list-translate"
               />
             ) : undefined}
-            actionsAlwaysVisible={Boolean(translationGroup)}
-            actionsActive={menuAnchor !== null || Boolean(translationGroup?.active)}
+            actionsOnTouch={Boolean(rowTranslation)}
+            actionsActive={menuAnchor !== null || Boolean(rowTranslation?.active)}
             detailsIcon="ListChecks" previewKey={detailsKey}
             previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
             copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]} />
           </View>
         </BlockPlacementContext.Provider>
       ) : full ? null : longPress ? (
-        <Pressable ref={setHeader} accessible={false} onLongPress={longPress} style={[styles.row, styles.rowClosed]}>
+        <Pressable ref={setHeader} {...rowHover} accessible={false} onLongPress={longPress} style={[styles.row, styles.rowClosed]}>
           {header}
         </Pressable>
       ) : (
-        <View ref={setHeader} style={[styles.row, styles.rowClosed]}>
+        <View ref={setHeader} {...rowHover} style={[styles.row, styles.rowClosed]}>
           {header}
         </View>
       )}

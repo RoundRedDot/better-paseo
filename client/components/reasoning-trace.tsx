@@ -1,4 +1,6 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useTranslationSettingsState } from "../translation/settings-store";
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { radiusV2, space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -178,7 +180,7 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
   if (section.title === null) {
     return <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
   }
-  const showCopy = !capabilities.hover || hovered;
+  const { visible: showCopy, focusProps } = useTimelineActionVisibility(!capabilities.hover || hovered);
   return (
     <View style={styles.section}>
       <Pressable accessible={false} focusable={false} {...hoverProps} style={styles.sectionTitleRow}>
@@ -197,8 +199,8 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
           {section.title}
         </Text>
         {/* Always laid out, only hidden, so revealing it moves nothing. */}
-        <View style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
-          <CopyButton text={copySource} tokens={tokens} label="Copy section" />
+        <View {...focusProps} style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
+          <CopyButton timelineAction text={copySource} tokens={tokens} label="Copy section" />
         </View>
       </Pressable>
       {section.body ? (
@@ -361,6 +363,8 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
 }
 
 function ReasoningCardContent({ segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+  const translationSettings = useTranslationSettingsState();
+  const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
   const segmentation = useMemo(() => translated === null ? originalSegmentation : segmentReasoning(translated), [originalSegmentation, translated]);
   const label = reasoningHeaderText(segmentation, streaming, durationMs);
@@ -430,8 +434,9 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
       }
       meta={label.meta.map((part) => toolbarLabel(part, language))}
       actionsActive={inline?.active}
+      actionsOnTouch={showTranslate}
       actions={<>
-        {translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
+        {showTranslate && translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
         <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
       </>}
       onLongPress={onLongPress}

@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE, previewHeaderLook } from "../ui/tokens/float";
 import { previewPanelCss, previewPanelVars } from "../ui/preview-panel-dom";
+import { timelineActionRadius } from "../ui/timeline-actions";
 import { SYNCED_LOADER_FRAMES } from "../ui/synced-loader";
 import { CARD_SHADOW } from "../ui/tokens/card";
 import { copiedToast, toolbarLabel } from "../i18n/toolbar-strings";
@@ -65,7 +66,9 @@ ${previewPanelCss({ head: ".head", button: ".btn" })}
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The buttons sit as the preview toolbar's do, each with its tip above. */
 .actions { display: flex; flex: none; gap: ${PREVIEW_HEADER.gap}px; }
-.btn { position: relative; display: inline-flex; margin: 0; font: inherit; appearance: none; }
+.btn { position: relative; display: inline-flex; margin: 0; font: inherit; appearance: none; border-radius: ${timelineActionRadius}px; }
+.btn:hover, .btn:focus-visible { background-color: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); }
+.btn:active { background-color: color-mix(in srgb, var(--fg) 14%, transparent); color: var(--fg); }
 .btn:focus { outline: none; }
 .btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .btn svg { flex: none; }

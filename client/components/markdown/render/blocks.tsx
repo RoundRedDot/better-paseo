@@ -133,7 +133,7 @@ function renderBlock(
       <View key={key} style={styles.insight}>
         <View style={styles.insightHeader}>
           <MarkdownProse context={context} style={styles.insightTitle} text="Insight" />
-          <CopyButton text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
+          <CopyButton timelineAction text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
         </View>
         <View style={styles.insightBody}>
           {renderBlocks(insight.tokens, insightContext, `${key}i`, {
@@ -251,7 +251,7 @@ function QuoteBlock({ token, context, prefix, options }: {
       {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}
     </View>
     <View style={{ flexDirection: "row", flexShrink: 0 }}>
-      <ToolbarCopyButton text={text} label="Copy quote" tokens={context.tokens} align="end" />
+      <ToolbarCopyButton timelineAction text={text} label="Copy quote" tokens={context.tokens} align="end" />
     </View>
   </View>;
 }

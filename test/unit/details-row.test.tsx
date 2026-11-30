@@ -440,9 +440,8 @@ describe("current marker", () => {
     act(() => button.props.onHoverIn());
     const look = StyleSheet.flatten(button.props.style);
     expect(look).toMatchObject({ width: 24, height: 24, alignItems: "center", justifyContent: "center" });
-    const fill = StyleSheet.flatten(button.findByProps({ testID: "toolbar-icon-fill" }).props.style);
-    expect(fill).toMatchObject({ width: 24, height: 24, borderRadius: 12, backgroundColor: tokens.surface2 });
-    expect(fill.backgroundColor).toMatch(/^rgba\(/);
+    expect(look.borderRadius).toBe(6);
+    expect(look.backgroundColor).toMatch(/^rgba\(/);
   });
   it.each([[false, 200], [true, 120]] as const)("mounts only on selection and preserves close, fade and reopening (reduced=%s)", (reduced, duration) => {
     vi.useFakeTimers(); state.reduced = reduced;

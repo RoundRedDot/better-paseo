@@ -12,6 +12,7 @@
  * details off it opens under the card. Line counts are the turn's edit events
  * added up, not the file's net change, and are measured once per call.
  */
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
 import { TOOLBAR_METRICS } from "../ui/toolbar-button";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -443,13 +444,13 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
   const loading = inline.active && selectionViewLoading(inline.view);
-  const visible = hovered || input.touch || inline.active;
+  const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || inline.active);
   const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
   // The slot is placed in the text's own box, so a notice above does not move it.
   const top = space.xs / 2 + line / 2 - INTENT_TRANSLATE_GUTTER / 2;
   const statusStyle = { opacity: visible ? 1 : 0 };
-  const translate = enabled ? <View testID="work-intent-translation-slot" pointerEvents={visible ? "auto" : "none"}
+  const translate = enabled ? <View testID="work-intent-translation-slot" {...focusProps} pointerEvents={visible ? "auto" : "none"}
     style={[web ? [styles.intentWebTranslate, { marginTop: (line - INTENT_WEB_TRANSLATE_SIZE) / 2 }]
       : { position: "absolute", right: inset - WORK_DETAILS_SCROLLBAR_INSET - INTENT_TRANSLATE_ICON_INSET, top }, statusStyle]}>
     <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="work-intent-translate" timeline

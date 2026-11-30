@@ -22,7 +22,7 @@ import { previewEdgeResponders, previewEdgeStyle, toolbarResponder, type FrameDr
 import { ProseRedrawContext, ProseSelectionContext } from "./prose-text";
 import { HScroll } from "./h-scroll";
 import { createPreviewViewport, PreviewScrollerContext, PreviewViewportContext, type PreviewScroller } from "./preview-scroller";
-import { ToolbarButton, ToolbarIcon, TooltipAlignContext } from "./toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, ToolbarIcon, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 import { Glyph } from "../components/glyph";
 import { RunningDot } from "./running-dot";
 import { bindPreviewTail, DETAILS_FOLLOW, HOVER_FOLLOW, nativePreviewTail, PREVIEW_SETTLE_MS, previewFollowsTail, type PreviewFollowBand } from "./preview-tail";
@@ -207,7 +207,7 @@ export function useHoverPreview(enabled: boolean, memoryKey?: string, options?: 
   }, [cancel]);
   const enter = useCallback(() => {
     cancel();
-    if (!hoverActive || rested.current) return;
+    if (!hoverActive || rested.current || interacting.current) return;
     if (!open) {
       timer.current = setTimeout(() => {
         timer.current = null;
@@ -664,7 +664,9 @@ function measureWidth(node: unknown, done: (width: number) => void) {
 export function HoverPreviewHeader(props: HoverPreviewHeaderProps) {
   const chrome = useContext(PreviewChromeContext);
   const shell = useContext(DetailsShellContext);
-  return chrome === "details" && shell ? <DetailsPreviewHeader {...props} shell={shell} /> : <HoverPanelHeader {...props} />;
+  return <TimelineToolbarContext.Provider value><TooltipSideContext.Provider value="below">
+    {chrome === "details" && shell ? <DetailsPreviewHeader {...props} shell={shell} /> : <HoverPanelHeader {...props} />}
+  </TooltipSideContext.Provider></TimelineToolbarContext.Provider>;
 }
 
 interface HoverPreviewHeaderProps {

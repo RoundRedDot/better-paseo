@@ -103,6 +103,12 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     web = await serveWebHost();
     // The web client connects from its own origin.
     daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
+    const settings = path.join(daemon.home, "plugin-settings", "better-paseo");
+    fs.mkdirSync(settings, { recursive: true });
+    fs.writeFileSync(path.join(settings, "timeline-translation.json"), JSON.stringify({
+      version: 1,
+      values: { enabled: true, mode: "openai" },
+    }));
     await daemon.start();
     await installDirectoryPlugin(daemon, providerDir, PROVIDER);
     plugin = pluginCopy(process.env.BP_FOOTER_PLUGIN_REF);
@@ -170,6 +176,29 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     // The reply footer, then the failed command's row, then the host footer.
     expect(at.between!.top).toBeGreaterThanOrEqual(at.plugin!.bottom);
     expect(at.host!.top).toBeGreaterThanOrEqual(at.between!.bottom);
+  });
+
+  it("reveals a reply's translate control for keyboard and pointer without moving it", async () => {
+    const slot = page.getByTestId("reply-translation-slot").last();
+    const button = slot.getByTestId("reply-translate");
+    await page.mouse.move(0, 0);
+    const previous = await button.boundingBox();
+    expect(previous?.width).toBe(24);
+    expect(await slot.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
+
+    await page.keyboard.press("Tab");
+    await button.focus();
+    await expect.poll(() => slot.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+    expect(await button.boundingBox()).toEqual(previous);
+    expect(await button.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("6px");
+
+    await button.blur();
+    await expect.poll(() => slot.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
+    await slot.locator("..").hover({ position: { x: 8, y: 8 } });
+    await expect.poll(() => slot.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+    await button.hover();
+    expect(await button.boundingBox()).toEqual(previous);
+    await expect.poll(() => button.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
   });
 
   it("raises no page errors", () => {

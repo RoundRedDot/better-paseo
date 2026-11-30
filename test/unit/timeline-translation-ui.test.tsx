@@ -160,7 +160,7 @@ import { InlineTranslateButtonWithTokens } from "../../client/translation/inline
 import { ToolbarCopyButton, ToolbarMetricsContext } from "../../client/ui/toolbar-button";
 import { ReasoningCard } from "../../client/components/reasoning-trace";
 import { segmentReasoning } from "../../client/reasoning/segment";
-import { DisclosureHeader } from "../../client/ui/disclosure-header";
+import { DisclosureHeader, DISCLOSURE_HEADER } from "../../client/ui/disclosure-header";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { SelectionTranslationPanel, SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "../../client/translation/ui";
@@ -754,7 +754,7 @@ describe("timeline translation", () => {
           item: { id: "t", type: "plugin", kind: "omp-reasoning", version: 1, data: { text: "Thinking about it", phase: "complete" } },
         } as never)));
     });
-    const labels = renderer!.root.findAll((node) => typeof node.props?.accessibilityLabel === "string")
+    const labels = renderer!.root.findAll((node) => String(node.type) === "Pressable" && typeof node.props.accessibilityLabel === "string")
       .map((node) => node.props.accessibilityLabel as string);
     expect(labels.filter((label) => /translat/i.test(label))).toEqual(["Translate", "Translate"]);
     expect(renderer!.root.findAll((node) => node.props?.testID === "translation-row")).toHaveLength(0);
@@ -1471,7 +1471,7 @@ describe("task list translation", () => {
     composer: undefined,
   });
 
-  it("aligns the live checklist's translation button with the highlighted header edge", async () => {
+  it("aligns the live checklist's translation button with the content edge", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     await act(async () => {
       renderer = TestRenderer.create(
@@ -1485,7 +1485,16 @@ describe("task list translation", () => {
     const frames = measureHostTree(header, { width: 640 });
     const headerFrame = frames.get(header)!;
     const buttonFrame = frames.get(button)!;
-    expect(headerFrame.left + headerFrame.width - buttonFrame.left - buttonFrame.width).toBe(0);
+    expect(headerFrame.left + headerFrame.width - buttonFrame.left - buttonFrame.width).toBe(DISCLOSURE_HEADER.paddingX);
+    const slot = () => header.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    expect(slot().props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
+    act(() => slot().props.onFocus());
+    expect(slot().props.pointerEvents).toBe("auto");
+    const focusedFrame = measureHostTree(header, { width: 640 }).get(button)!;
+    expect(focusedFrame).toEqual(buttonFrame);
+    act(() => slot().props.onBlur());
+    expect(slot().props.pointerEvents).toBe("none");
   });
 
   it("translates every task in a live checklist, toggles back to original, and hides when translation is off", async () => {

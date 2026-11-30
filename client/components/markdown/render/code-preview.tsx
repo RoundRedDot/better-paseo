@@ -74,10 +74,10 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
   const renderContent = () => (
     <>
       <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed} left={
-        <ToolbarButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+        <ToolbarButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
           onPress={() => setRaw((value) => !value)} tokens={tokens} />
       }>
-        <ToolbarCopyButton text={code} label="Copy code" tokens={tokens} />
+        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
       </HoverPreviewHeader>
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
         {raw ? (
@@ -122,10 +122,10 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
   } : undefined;
   const actions = closed ? (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-      <ToolbarButton icon={rendered ? "Code" : "FileText"} label={rendered ? "View source" : "View rendered"}
+      <ToolbarButton timelineAction icon={rendered ? "Code" : "FileText"} label={rendered ? "View source" : "View rendered"}
         onPress={() => setInlineChoice(!rendered)} tokens={tokens} />
-      {open ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={open} tokens={tokens} /> : null}
-      <ToolbarCopyButton text={code} label="Copy code" tokens={tokens} />
+      {open ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={open} tokens={tokens} /> : null}
+      <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
     </View>
   ) : null;
   return (

@@ -14,7 +14,7 @@ import { perfCount } from "../debug/perf";
 import { CopyButton } from "../ui/copy-button";
 import { ToolbarButton } from "../ui/toolbar-button";
 import { useHover } from "../ui/use-hover";
-import { iconHoverSize } from "../ui/icon-hover-size";
+import { timelineActionFill, timelineActionRadius, timelineActionSize } from "../ui/timeline-actions";
 import { SelectableSpan } from "../ui/prose-text";
 import { useZoomedTokens } from "../ui/text-zoom";
 import type { HighlightLine, HighlightToken } from "../../shared/highlight-rpc";
@@ -804,9 +804,9 @@ export function SyntaxHighlightBlock({
                     tokens={tokens}
                   />
                 ) : null}
-                {onRender ? <ToolbarButton icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
-                {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-                <CopyButton text={code} tokens={tokens} label="Copy code" />
+                {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
+                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
+                <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
               </>
             ) : null}
           </View>
@@ -824,9 +824,9 @@ export function SyntaxHighlightBlock({
       </View>
       {floatingCopy ? (
         <View style={styles.floatingCopy}>
-          {onRender ? <ToolbarButton icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
-                {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-          <CopyButton text={code} tokens={tokens} label="Copy code" />
+          {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
+                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
+          <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
         </View>
       ) : null}
       <FoldFooter
@@ -911,7 +911,6 @@ function ToggleIconButton({
 }) {
   const { hovered, hoverProps } = useHover();
   const iconSize = TYPE.button.size + 1;
-  const fill = iconHoverSize(iconSize);
   return (
     <Pressable
       accessibilityRole="button"
@@ -926,11 +925,11 @@ function ToggleIconButton({
       {({ pressed }) => (
         <View pointerEvents="none" testID={hovered || pressed ? "block-icon-hover" : undefined}
           style={hovered || pressed ? {
-            width: fill, height: fill, borderRadius: fill / 2,
+            width: timelineActionSize, height: timelineActionSize, borderRadius: timelineActionRadius,
             alignItems: "center", justifyContent: "center",
-            backgroundColor: tokens.v2.surface2,
+            backgroundColor: timelineActionFill(tokens, pressed),
           } : toggleStyles.icon}>
-          <Icon name={icon} size={iconSize} color={tokens.foregroundMuted} />
+          <Icon name={icon} size={iconSize} color={hovered || pressed ? tokens.foreground : tokens.foregroundMuted} />
         </View>
       )}
     </Pressable>
@@ -939,9 +938,9 @@ function ToggleIconButton({
 
 const toggleStyles = StyleSheet.create({
   button: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: timelineActionSize,
+    height: timelineActionSize,
+    borderRadius: timelineActionRadius,
     alignItems: "center",
     justifyContent: "center",
   },

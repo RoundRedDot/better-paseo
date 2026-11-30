@@ -13,7 +13,7 @@ import { TYPE } from "./tokens/typography";
 import { useHover } from "./use-hover";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { useEnhancerPreferences } from "../preferences";
-import { ToolbarHoverColorContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
+import { TimelineToolbarContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 import { HoverPreview, HoverPreviewContext, RowLongPressContext, useHoverPreview } from "./hover-preview";
 import { useScrollAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { useContainerButton } from "./container-button";
@@ -27,6 +27,7 @@ import { toolbarLabel } from "../i18n/toolbar-strings";
 import { SelectionTranslationContext } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { selectionColorProps } from "../components/text-selection";
+import { useTimelineActionVisibility } from "./timeline-actions";
 import { StickyStepContext } from "../details/sticky-step";
 
 /**
@@ -194,15 +195,10 @@ export interface DisclosureHeaderProps {
   meta?: ReadonlyArray<string | ReactNode>;
   /** A view before the meta Text that cannot be a span (a pressable path). */
   metaLead?: ReactNode;
-  /**
-   * Buttons for the block (its copies). On a hover device they appear while the
-   * row is hovered, over the end of the target, so the meta never moves; on
-   * touch they sit at the end of the row while the block is expanded and are
-   * absent when it is collapsed, where `onLongPress` is the entry instead.
-   */
+  /** Row-end buttons keep their slots when hovering or tabbing into the row. */
   actions?: ReactNode;
-  /** Show `actions` at the trailing edge regardless of hover and expansion. */
-  actionsAlwaysVisible?: boolean;
+  /** The row carries actions that must be available even while collapsed on touch. */
+  actionsOnTouch?: boolean;
   /** Keep hover actions shown without the pointer, e.g. while a menu of theirs is open. */
   actionsActive?: boolean;
   /**
@@ -298,7 +294,7 @@ export function DisclosureHeader({
   meta,
   metaLead,
   actions,
-  actionsAlwaysVisible = false,
+  actionsOnTouch = false,
   actionsActive = false,
   onLongPress,
   accessibilityLabel,
@@ -386,15 +382,10 @@ export function DisclosureHeader({
   const targetType = block.target;
   const textSelect = inert && !detailsEnabled ? selectableTextStyle : unselectable;
 
-  const persistentActions =
-    actions !== undefined &&
-    (actionsAlwaysVisible || (capabilities.touch && !capabilities.hover && expanded));
-  // A row whose actions show on hover keeps its target in their box from the
-  // start: wrapping it as the pointer arrived remounted the text under it, and
-  // a click that came with the pointer (its press before that commit, its
-  // release after) lost its target and never fired.
-  const hoverSlot = actions !== undefined && !persistentActions && capabilities.hover;
-  const hoverActions = hoverSlot && (hover.hovered || actionsActive);
+  const touchActions = capabilities.touch && (actionsOnTouch || expanded);
+  const actionSlot = actions !== undefined && (capabilities.hover || touchActions);
+  const { visible: showActions, focusProps: actionFocusProps } =
+    useTimelineActionVisibility(hover.hovered || actionsActive || touchActions);
   // An opened row shows which way it went; a status icon (running, failed)
   // keeps its place, since it says more than the direction.
   const showChevron = !inert && ((capabilities.hover && hovered) || (expanded && !iconIsStatus));
@@ -608,24 +599,15 @@ export function DisclosureHeader({
                     {verb}
                   </Text>
                 ) : null}
-                {hoverActions || (hoverSlot && countedTarget) ? (
-                  <View style={styles.targetBox}>
-                    <View style={styles.targetContent}>{countedTarget}</View>
-                    {hoverActions ? (
-                      <View style={styles.overlay}>
-                        <ToolbarHoverColorContext.Provider value={tokens.surface2}>
-                          <RowTooltips>{actions}</RowTooltips>
-                        </ToolbarHoverColorContext.Provider>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : (
-                  countedTarget
-                )}
+                {countedTarget}
                 {metaLead}
                 {metaText}
-                {persistentActions ? (
-                  <View style={[styles.inlineActions, actionsAlwaysVisible && styles.edgeActions]}>
+                {actionSlot ? (
+                  <View testID="timeline-row-actions" {...actionFocusProps}
+                    pointerEvents={showActions ? "auto" : "none"}
+                    onPointerEnter={() => preview.hold(true)}
+                    onPointerLeave={() => { preview.hold(false); preview.enter(); }}
+                    style={[styles.inlineActions, { opacity: showActions ? 1 : 0 }]}>
                     <RowTooltips>{actions}</RowTooltips>
                   </View>
                 ) : null}
@@ -662,7 +644,7 @@ export function DisclosureHeader({
 function RowTooltips({ children }: { children: ReactNode }) {
   return (
     <TooltipSideContext.Provider value="auto">
-      <TooltipAlignContext.Provider value="end">{children}</TooltipAlignContext.Provider>
+      <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>{children}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>
     </TooltipSideContext.Provider>
   );
 }
@@ -704,23 +686,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  targetBox: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "stretch",
-  },
-  targetContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  overlay: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: ACTION_GAP,
-    paddingLeft: ACTION_GAP,
-  },
   metaText: {
     includeFontPadding: false,
     textAlignVertical: "center",
@@ -737,6 +702,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: ACTION_GAP,
+    flexShrink: 0,
+    marginLeft: ACTION_GAP - DISCLOSURE_HEADER.gap,
   },
-  edgeActions: { marginRight: -DISCLOSURE_HEADER.paddingX },
 });
