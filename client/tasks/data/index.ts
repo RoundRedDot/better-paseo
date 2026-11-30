@@ -124,6 +124,7 @@ export interface TasksHandle extends TasksSnapshot {
 type AgentPlacement = PaseoAgentListResult["entries"][number]["project"] | null;
 
 interface AgentEntry {
+  previouslySettled?: boolean;
   agent: PaseoAgent;
   placement: AgentPlacement;
 }
@@ -958,6 +959,7 @@ function buildBaseCard(
     lastError: agent.lastError,
     lastUserMessageAt: agent.lastUserMessageAt,
     hasActiveTurn: agent.activeTurn != null,
+    previouslySettled: entry.previouslySettled,
   });
   const workspaceTitle = workspace?.title?.trim() || workspace?.name || placement?.workspaceName || null;
   const projectName = workspace?.projectCustomName?.trim() || workspace?.projectDisplayName ||
@@ -1229,6 +1231,8 @@ function createStore(api: PaseoApi): TaskStore {
   const goneChecks = new Set<string>();
   /** The newest `updatedAt` applied for each agent, kept after its record goes, so a late update is known stale. */
   const latestUpdates = new Map<string, number>();
+  // A list remove can precede the initializing snapshot of an already idle session.
+  const settledWithoutPrompt = new Set<string>();
   /** Agents being read again by id after a stale update (`confirmAgent`). */
   const confirmChecks = new Set<string>();
   /** Reads by id asked for while one was out: each runs once that one answers. */
@@ -1860,7 +1864,10 @@ function createStore(api: PaseoApi): TaskStore {
       if (Number.isFinite(endedAt)) lastTurns.set(agent.id, { startedAt, endedAt });
       askAfterTurnEnd(agent.id);
     }
-    entries.set(agent.id, { agent, placement });
+    if (agent.lastUserMessageAt) settledWithoutPrompt.delete(agent.id);
+    else if (agent.status === "idle" || agent.status === "closed") settledWithoutPrompt.add(agent.id);
+    const entry = { agent, placement, previouslySettled: settledWithoutPrompt.has(agent.id) };
+    entries.set(agent.id, entry);
     const newParent = parentIdOf(agent);
     replaceParentLink(agent.id, newParent);
     replaceOriginLink(agent.id, newParent ? null : serverOrigins.get(agent.id) ?? null);
@@ -1869,7 +1876,7 @@ function createStore(api: PaseoApi): TaskStore {
     const projectId = workspace?.projectId ?? project?.projectId ?? null;
     const catalog = modelCatalogs.get(agent.provider);
     const icon = projectId ? projectIcons.get(projectId) : undefined;
-    const base = buildBaseCard({ agent, placement }, workspace, project, colorNames, catalog, icon);
+    const base = buildBaseCard(entry, workspace, project, colorNames, catalog, icon);
     const oldBase = baseCards.get(agent.id);
     if (!shallowCardEqual(oldBase, base)) baseCards.set(agent.id, base);
     else if (!oldBase) baseCards.set(agent.id, base);
@@ -1960,7 +1967,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function startingHold(agent: PaseoAgent): number | null {
     if (clearsOnlyAttention(agent)) return ATTENTION_CLEAR_HOLD_MS;
-    if (agent.lastUserMessageAt || agent.activeTurn || agent.requiresAttention || agent.lastError) return null;
+    if (settledWithoutPrompt.has(agent.id) || agent.lastUserMessageAt || agent.activeTurn || agent.requiresAttention || agent.lastError) return null;
     if ((agent.pendingPermissions ?? []).length > 0) return null;
     const shown = entries.get(agent.id)?.agent.status;
     const held = startIdles.get(agent.id)?.status;
@@ -4086,6 +4093,7 @@ function createStore(api: PaseoApi): TaskStore {
     workingSince.clear();
     goneChecks.clear();
     latestUpdates.clear();
+    settledWithoutPrompt.clear();
     confirmChecks.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();

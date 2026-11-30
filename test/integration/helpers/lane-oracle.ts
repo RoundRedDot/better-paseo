@@ -36,7 +36,7 @@ const TITLE_HELPER_LABEL = "better-paseo.purpose";
 
 type RawAgent = PaseoAgent & { lastError?: string | null; activeTurn?: unknown };
 
-function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>): Omit<OracleCard, "id" | "settledAt" | "historyAt" | "hidden" | "parentId"> {
+function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previouslySettled: boolean): Omit<OracleCard, "id" | "settledAt" | "historyAt" | "hidden" | "parentId"> {
   const workspace = agent.workspaceId ? workspaces.get(agent.workspaceId) : undefined;
   if (agent.archivedAt) return { lane: "archived", failed: false, reason: "agent archivedAt" };
   if (agent.workspaceId && !workspace) return { lane: "archived", failed: false, reason: "workspace on no page of the list" };
@@ -47,7 +47,7 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>): Omit
   if (agent.status === "error" || agent.attentionReason === "error") return { lane: "review", failed: true, reason: "error status" };
   if (agent.status === "running") return { lane: "running", failed: false, reason: "running" };
   if (agent.status === "initializing") {
-    const restoring = Boolean(agent.lastUserMessageAt) && !agent.activeTurn;
+    const restoring = (previouslySettled || Boolean(agent.lastUserMessageAt)) && !agent.activeTurn;
     if (!restoring) return { lane: "running", failed: false, reason: "initializing a new agent" };
   }
   if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || agent.status === "initializing")) {
@@ -62,13 +62,13 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>): Omit
  * title helpers get none. A parent that settled while a child still runs
  * or waits for input stays running (`withActiveSubtasks`).
  */
-export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readonly PaseoWorkspace[]): Map<string, OracleCard> {
+export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readonly PaseoWorkspace[], settledBefore?: ReadonlySet<string>): Map<string, OracleCard> {
   const workspaces = new Map(workspaceList.map((workspace) => [workspace.id, workspace]));
   const cards = new Map<string, OracleCard>();
   for (const raw of agents as RawAgent[]) {
     const workspace = raw.workspaceId ? workspaces.get(raw.workspaceId) : undefined;
     if (raw.labels?.[TITLE_HELPER_LABEL]) continue;
-    const own = ownLane(raw, workspaces);
+    const own = ownLane(raw, workspaces, settledBefore?.has(raw.id) === true);
     const settledAt = raw.lastUserMessageAt ?? raw.createdAt;
     // Archived with its workspace, a task is windowed by its own updatedAt: the key the done list pages by.
     const historyAt = own.lane === "archived" ? raw.archivedAt ?? raw.updatedAt : settledAt;
