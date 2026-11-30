@@ -33,7 +33,7 @@ export interface MarkdownViewProps {
   renderText?(text: string): React.ReactNode;
   /** False for a continuation row of the same reply. */
   firstBlock?: boolean;
-  /** Extra space below an opening rule that marks a timeline message boundary. */
+  /** Spacing adjustment below an opening rule that marks a timeline message boundary. */
   openingRuleMargin?: number;
   /** A new list row continues the preceding tight list's item spacing. */
   listContinuation?: boolean;
@@ -190,7 +190,7 @@ export function MarkdownView({
   const nodes = useMemo(() => {
     const before = drawn.current?.context === context && drawn.current.firstBlock === firstBlock ? drawn.current.blocks : null;
     const last = displayBlocks.length - 1;
-    const openingRule = openingRuleMargin > 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
+    const openingRule = openingRuleMargin !== 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
       const ruleMargin = index === openingRule ? openingRuleMargin : 0;

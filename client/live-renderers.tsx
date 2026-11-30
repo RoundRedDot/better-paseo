@@ -553,6 +553,7 @@ function LiveAssistantRendererBody(props: PluginTimelineItemProps<LiveAssistantP
 
 // The reply's right gutter, which the translate button sits in.
 const REPLY_TRANSLATE_GUTTER = 32;
+const REPLY_BOUNDARY_GAP = 12;
 // How far the right-click menu's tint reaches past the block's text.
 const BLOCK_MENU_HIGHLIGHT_OUTSET = 4;
 
@@ -581,8 +582,10 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const tokens = useZoomedTokens(given);
   const metrics = variantMetrics(preferences.markdownVariant, tokens.typography.content.size, compact);
   const gap = firstBlock ? 0 : listContinuation ? metrics.itemGap : metrics.blockGap;
-  // Codex prefixes later messages with this rule. Match the host gap before the next reply.
-  const openingRuleMargin = text.startsWith("\n\n---\n\n") ? Math.max(0, HOST_ITEM_GAP - metrics.blockGap) : 0;
+  // Codex prefixes later messages with a rule. The wrapper takes back part of
+  // the host gap before that rule, and Markdown sets the gap after it.
+  const hasReplyBoundary = text.startsWith("\n\n---\n\n");
+  const openingRuleMargin = hasReplyBoundary ? REPLY_BOUNDARY_GAP - metrics.blockGap : 0;
   const ruleHeight = Number(hairline(tokens.platform).height ?? 1);
   const source = firstLineSource(text, codexDirectives);
   const monoLineHeight = tokens.typography.mono.lineHeight;
@@ -606,7 +609,8 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
-  return <View ref={rootRef} onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut} style={{ position: "relative" }}>
+  return <View ref={rootRef} onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}
+    style={{ position: "relative", marginTop: hasReplyBoundary ? REPLY_BOUNDARY_GAP - HOST_ITEM_GAP : undefined }}>
     <View style={{ paddingRight: gutter }}><InlineTranslationNotice state={state} theme={theme} /></View>
     <View style={{ position: "relative", paddingRight: gutter }}>
       {/* The block the open menu acts on, tinted as a double-tapped block is on a phone. */}

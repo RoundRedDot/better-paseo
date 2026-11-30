@@ -17,7 +17,7 @@ export interface FirstLineLayout {
   metrics: VariantMetrics;
   /** A `---` rule's laid-out height on the platform. */
   ruleHeight: number;
-  /** Extra space below the first rule, when it marks a reply boundary. */
+  /** Spacing adjustment below the first rule, when it marks a reply boundary. */
   openingRuleMargin?: number;
   /** The code face's line height, for a code block without a header. */
   monoLineHeight: number;

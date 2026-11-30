@@ -190,7 +190,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       const text = reply.getBoundingClientRect();
       return { top: text.top - above.bottom, bottom: below.top - text.bottom };
     });
-    expect(gaps).toEqual({ top: 16, bottom: 16 });
+    expect(gaps).toEqual({ top: 12, bottom: 12 });
   });
 
   it("reveals a reply's translate control for keyboard and pointer without moving it", async () => {

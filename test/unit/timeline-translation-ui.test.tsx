@@ -679,6 +679,7 @@ describe("timeline translation", () => {
     { label: "first row", text: "First line for alignment", data: {}, size: 15, variant: "document" as const },
     { label: "reply that opens with a rule (reported 2026-11-20)", text: "---\n\nFirst line for alignment\n\nSecond paragraph", data: {}, size: 15, variant: "document" as const },
     { label: "reply prefixed with a Codex boundary on Android", text: "\n\n---\n\nFirst line for alignment", data: {}, size: 15, variant: "compact" as const, platform: "android" as const },
+    { label: "document reply prefixed with a Codex boundary on Android", text: "\n\n---\n\nFirst line for alignment", data: {}, size: 15, variant: "document" as const, platform: "android" as const },
     { label: "reply that opens with two rules", text: "---\n\n***\n\nFirst line for alignment", data: {}, size: 15, variant: "document" as const },
     { label: "rule-led reply on Android", text: "---\n\nFirst line for alignment", data: {}, size: 17, variant: "document" as const, platform: "android" as const },
     { label: "h1 first", text: "# First line for alignment\n\nBody", data: {}, size: 15, variant: "document" as const },
