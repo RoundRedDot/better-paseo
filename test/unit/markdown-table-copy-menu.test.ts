@@ -398,8 +398,9 @@ describe("Markdown table copy menu", () => {
     render("| Header words | B |\n| --- | --- |\n| **bold** and `code` | two |");
     doubleClick(index);
     expect(selectedCells()).toHaveLength(1);
-    expect(selectedCells()[0]!.props.dataSet).toEqual(index === 0 ? { tableCellRow: 0, tableCellColumn: 0 }
-      : { tableCellRow: 1, tableCellColumn: 0 });
+    expect(selectedCells()[0]!.props.dataSet).toEqual({
+      tableCellRow: index === 0 ? 0 : 1, tableCellColumn: 0, imageOmitBackground: "true",
+    });
     act(() => selectionRow().props.onLayout({ nativeEvent: { layout: { width: 96 } } }));
     // As wide as its row: on web the frame's edge is a ring in its shadow, no border to add.
     expect(runs.at(-2)).toMatchObject({ toValue: 96, duration: 180 });

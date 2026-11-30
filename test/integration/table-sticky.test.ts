@@ -230,14 +230,14 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
   });
 
-  it("copies nonconsecutive selected rows in table order, with all columns and a tight PNG height", async () => {
+  it("copies nonconsecutive selected rows without highlight, with all columns and a tight PNG height", async () => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await scrollTableTo(page, (await place(page))!.scroller + 200);
     const frame = page.getByTestId("markdown-table-frame").first();
     const cell = (row: number) => frame.locator(`[data-table-cell-row="${row}"][data-table-cell-column="0"]`);
     const size = await frame.evaluate((element) => {
       const rows = Array.from(element.querySelectorAll('[data-table-cell-column="0"]'));
-      const height = [1, 3].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
+      const height = [1, 4].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
       const { borderTopWidth, borderBottomWidth } = getComputedStyle(element);
       return {
         width: (element as HTMLElement).offsetWidth,
@@ -245,30 +245,42 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
         scale: Math.max(2, devicePixelRatio),
       };
     });
-    await cell(3).dblclick();
+    const rowBackground = (row: number) => cell(row).evaluate((node) => getComputedStyle(node.parentElement!).backgroundColor);
+    const rowBackgrounds = [await rowBackground(1), await rowBackground(4)];
+    expect(rowBackgrounds[0]).not.toBe(rowBackgrounds[1]);
+    const original = await cell(1).evaluate((node) => getComputedStyle(node).backgroundColor);
+    await cell(4).dblclick();
     const modifier = await page.evaluate(() => /Mac/.test(navigator.platform) ? "Meta" : "Control");
     await cell(1).click({ modifiers: [modifier] });
+    expect(await cell(1).evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(original);
 
     const capture = await page.evaluateHandle(() => {
       const decode = HTMLImageElement.prototype.decode;
       const rows: string[][] = [];
+      const rowFills: string[] = [];
+      const cellFills: string[] = [];
       HTMLImageElement.prototype.decode = function () {
         const prefix = "data:image/svg+xml;charset=utf-8,";
         if (this.src.startsWith(prefix)) {
           const svg = new DOMParser().parseFromString(decodeURIComponent(this.src.slice(prefix.length)), "image/svg+xml");
-          for (const row of svg.querySelectorAll('[data-table-cell-column="0"]')) {
-            rows.push(Array.from(row.parentElement!.children, (cell) => cell.textContent ?? ""));
+          for (const cell of svg.querySelectorAll<HTMLElement>('[data-table-cell-column="0"]')) {
+            const row = cell.parentElement!;
+            rows.push(Array.from(row.children, (child) => child.textContent ?? ""));
+            rowFills.push(row.style.backgroundColor);
+            cellFills.push(cell.style.backgroundColor);
           }
         }
         return decode.call(this);
       };
-      return { rows, restore: () => { HTMLImageElement.prototype.decode = decode; } };
+      return { rows, rowFills, cellFills, restore: () => { HTMLImageElement.prototype.decode = decode; } };
     });
     try {
       const imageButton = page.getByTestId("table-selection-menu-row").getByRole("button", { name: "Copy as image" });
       await imageButton.click();
       await imageButton.waitFor({ state: "detached" });
-      expect(await capture.evaluate(({ rows }) => rows)).toEqual([["row 1", "value 1"], ["row 3", "value 3"]]);
+      expect(await capture.evaluate(({ rows, rowFills, cellFills }) => ({ rows, rowFills, cellFills }))).toEqual({
+        rows: [["row 1", "value 1"], ["row 4", "value 4"]], rowFills: rowBackgrounds, cellFills: ["", ""],
+      });
       const png = await page.evaluate(async () => {
         const items = await navigator.clipboard.read();
         const item = items.find((candidate) => candidate.types.includes("image/png"));

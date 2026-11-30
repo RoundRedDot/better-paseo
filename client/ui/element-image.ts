@@ -116,6 +116,11 @@ function cloneWithStyles(source: Node, view: Window, children?: readonly Node[])
     css += `${name}:${computed.getPropertyValue(name)};`;
   }
   clone.setAttribute("style", css);
+  // Interaction-only backgrounds belong to the live view, not the PNG.
+  if (clone.hasAttribute("data-image-omit-background")) {
+    (clone as HTMLElement).style.removeProperty("background-color");
+    clone.removeAttribute("data-image-omit-background");
+  }
   for (const child of children ?? element.childNodes) {
     clone.appendChild(cloneWithStyles(child, view));
   }

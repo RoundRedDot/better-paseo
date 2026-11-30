@@ -154,6 +154,7 @@ export function MdTable({
     <View key={key} ref={(node) => { rowRefs.current[row] = node; }} style={[rowStyle, row > 0 && row % 2 === 0 && styles.tableRowAlternate, last && styles.tableRowLast]}>
       {cells.map((cell, column) => {
         const cellKey = `${cellPrefix}${column}`;
+        const selected = rangeHas(ranges, row, column);
         // One Text per cell: on iOS and Android the frame takes the touches
         // and finds the cell from its rows and column starts.
         return (
@@ -164,13 +165,15 @@ export function MdTable({
             // platform's own text selection would take over.
             selectable={Platform.OS === "web"} {...selectionColorProps()}
             {...contentTextProps()}
-            {...(Platform.OS === "web" ? { dataSet: { tableCellRow: row, tableCellColumn: column } } : {})}
+            {...(Platform.OS === "web" ? { dataSet: {
+              tableCellRow: row, tableCellColumn: column, ...(selected ? { imageOmitBackground: "true" } : {}),
+            } } : {})}
             style={[
               cellStyle,
               align(column),
               ...frame(column),
               contentTextStyle(),
-              rangeHas(ranges, row, column) && { backgroundColor: context.tokens.textSelection },
+              selected && { backgroundColor: context.tokens.textSelection },
             ]}
           >
             {renderInline(cell.tokens, context, cellKey)}
