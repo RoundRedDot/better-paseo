@@ -244,13 +244,16 @@ describe("Markdown table copy menu", () => {
     && node.props.testID === "markdown-table-cell"
     && StyleSheet.flatten(node.props.style).backgroundColor === tokens.textSelection);
 
-  it.each([0, 2])("copies the whole row of cell %s as an image after the text action", async (index) => {
+  it.each([0, 2])("copies the header and the whole row of cell %s as an image", async (index) => {
     render(SOURCE, undefined, true);
     doubleClick(index);
     let row = selectedCells()[0]!.parent!;
     while (String(row.type) !== "View") row = row.parent!;
     expect(row.findAll((node) => String(node.type) === "Text").map((cell) => cell.children.join("")))
       .toEqual(index === 0 ? ["A", "B"] : ["one", "two"]);
+    let header = renderer!.root.findAll((node) => String(node.type) === "Text" && node.props.testID === "markdown-table-cell")[0]!.parent!;
+    while (String(header.type) !== "View") header = header.parent!;
+    const imageRows = index === 0 ? [header] : [header, row];
     const buttons = selectionRow().findAll((node) => String(node.type) === "Pressable");
     expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual([
       "Copy selected cell", "Copy as image", "Add to chat", "Translate selected cells",
@@ -259,7 +262,7 @@ describe("Markdown table copy menu", () => {
     await act(async () => { buttons[1]!.props.onPress(); });
     expect(copyElementImage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ testID: "markdown-table-frame" }), {
-        background: tokens.surface0, children: [expect.objectContaining({ mock: row.props.style })],
+        background: tokens.surface0, children: imageRows.map((item) => expect.objectContaining({ mock: item.props.style })),
       },
     );
     expect(copyText).not.toHaveBeenCalled();

@@ -230,14 +230,14 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
   });
 
-  it("copies nonconsecutive selected rows without highlight, with all columns and a tight PNG height", async () => {
+  it("copies the header and nonconsecutive selected rows without selection highlights", async () => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await scrollTableTo(page, (await place(page))!.scroller + 200);
     const frame = page.getByTestId("markdown-table-frame").first();
     const cell = (row: number) => frame.locator(`[data-table-cell-row="${row}"][data-table-cell-column="0"]`);
     const size = await frame.evaluate((element) => {
       const rows = Array.from(element.querySelectorAll('[data-table-cell-column="0"]'));
-      const height = [1, 4].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
+      const height = [0, 1, 4].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
       const { borderTopWidth, borderBottomWidth } = getComputedStyle(element);
       return {
         width: (element as HTMLElement).offsetWidth,
@@ -246,8 +246,8 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
       };
     });
     const rowBackground = (row: number) => cell(row).evaluate((node) => getComputedStyle(node.parentElement!).backgroundColor);
-    const rowBackgrounds = [await rowBackground(1), await rowBackground(4)];
-    expect(rowBackgrounds[0]).not.toBe(rowBackgrounds[1]);
+    const rowBackgrounds = [await rowBackground(0), await rowBackground(1), await rowBackground(4)];
+    expect(rowBackgrounds[1]).not.toBe(rowBackgrounds[2]);
     const original = await cell(1).evaluate((node) => getComputedStyle(node).backgroundColor);
     await cell(4).dblclick();
     const modifier = await page.evaluate(() => /Mac/.test(navigator.platform) ? "Meta" : "Control");
@@ -279,7 +279,8 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
       await imageButton.click();
       await imageButton.waitFor({ state: "detached" });
       expect(await capture.evaluate(({ rows, rowFills, cellFills }) => ({ rows, rowFills, cellFills }))).toEqual({
-        rows: [["row 1", "value 1"], ["row 4", "value 4"]], rowFills: rowBackgrounds, cellFills: ["", ""],
+        rows: [["Name", "Value"], ["row 1", "value 1"], ["row 4", "value 4"]],
+        rowFills: rowBackgrounds, cellFills: [original, "", ""],
       });
       const png = await page.evaluate(async () => {
         const items = await navigator.clipboard.read();
