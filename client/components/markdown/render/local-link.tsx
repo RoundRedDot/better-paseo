@@ -8,6 +8,8 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 import { useFilePreview } from "../../../details/file-preview";
+import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
+import { fileLinkCardTarget } from "../../link-card-model";
 
 /**
  * A link in the prose that points at a file. A text file opens in the
@@ -34,6 +36,7 @@ export function LocalLink({
   const preview = useFilePreview(context);
   const copies = (capabilities.touch && !capabilities.hover) || !reveal;
   const web = Platform.OS === "web";
+  const target = web && context.links ? fileLinkCardTarget(absolutePath, pathContext.home) : null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -49,7 +52,14 @@ export function LocalLink({
         if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         else reveal(absolutePath);
       }}
-      {...(web ? { dataSet: { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } } : null)}
+      {...(web ? { dataSet: {
+        ...linkHoverProps.dataSet,
+        bcdash: dashKey(context.tokens.link),
+        ...(target && context.links ? {
+          [LINK_HREF_ATTRIBUTE.slice("data-".length)]: target,
+          [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
+        } : null),
+      } } : null)}
       style={context.styles.link}
     >
       {labelled(children, web)}

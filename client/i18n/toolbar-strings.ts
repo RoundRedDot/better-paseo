@@ -84,6 +84,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Zoom out": "缩小",
   "Reset zoom": "复原缩放",
   "Open file": "打开文件",
+  "Open containing folder": "打开所在文件夹",
   "Close the image": "关闭图片",
   "Open the image full screen": "查看大图",
   "Previous image": "上一张",

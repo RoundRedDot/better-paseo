@@ -18,7 +18,7 @@ import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
 import { edgeShadow, edgeTone } from "../ui/edge";
 import {
-  cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
+  cardTitle, fileLinkCardText, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
 } from "./link-card-model";
 
 /**
@@ -30,7 +30,7 @@ import {
  * Raw DOM in a shadow root on `document.body`, as the selection bar is
  * (`selection-actions.ts`): the plugin has no portal, the timeline clips its
  * content, and the host's global rules must not reach the card. One card for
- * the page, driven by pointer events on `[data-bclinkhref]` links.
+ * the page, driven by pointer events on web and file links.
  */
 
 export interface LinkCardConfig {
@@ -40,6 +40,7 @@ export interface LinkCardConfig {
   zh: boolean;
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
+  openFolder(directory: string): Promise<void>;
 }
 
 /** How often an open card checks that its link is still there and unchanged. */
@@ -48,7 +49,7 @@ const LINK_WATCH_MS = 400;
 /** The data attribute a web link names its pane in (`paneIdFor`). */
 export const LINK_PANE_ATTRIBUTE = "data-bclinkpane";
 
-/** The data attribute a web link carries its address in. */
+/** The data attribute carrying a web address or a tagged file path. */
 export const LINK_HREF_ATTRIBUTE = "data-bclinkhref";
 
 const CSS = `
@@ -101,8 +102,9 @@ ${SYNCED_LOADER_FRAMES[0]!.map((opacity, index) => `.dot:nth-child(${index + 1})
   background-size: 250% 100%; animation: sweep 1.4s linear infinite; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton, .dot { animation: none; } .btn { transition: none; } }
-.path { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-path { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.path, .file-path { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--muted); }
+.path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -130,6 +132,8 @@ function svg(paths: string[], className: string, strokeWidth = PREVIEW_ICON_STRO
 const GLOBE = ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M3 12h18", "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"];
 /** Lucide's shapes, as the translation panel draws them (`selection-actions.ts` ICONS). */
 const ICON = {
+  file: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z", "M14 2v6h6"],
+  folder: ["M3 19V5a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2H7l-4 9Z", "M3 19h16a2 2 0 0 0 2-1.4l2-6.6"],
   open: ["M7 7h10v10", "M7 17 17 7"],
   translate: ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"],
   copy: ["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
@@ -169,8 +173,8 @@ interface Registry {
 }
 /** Versioned with the shape of its entries: a build with another shape keeps its own. */
 function registry(): Registry {
-  const scope = globalThis as unknown as { __betterPaseoLinkPanes4?: Registry };
-  return scope.__betterPaseoLinkPanes4 ??= { panes: new Map() };
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes5?: Registry };
+  return scope.__betterPaseoLinkPanes5 ??= { panes: new Map() };
 }
 
 /**
@@ -317,10 +321,10 @@ function createCard(): Card {
   /** The last copy's result while its check or failure still shows. */
   let copied: { target: string; ok: boolean } | null = null;
   /** Draws the copy button as copied (true), failed (false) or ready (null). */
-  const showCopied = (copy: HTMLElement, ok: boolean | null) => {
+  const showCopied = (copy: HTMLElement, copyLabel: string, ok: boolean | null) => {
     copy.replaceChildren(svg([...(ok ? ICON.check : ICON.copy)], ""));
-    copy.dataset.tip = ok === null ? label("Copy link")
-      : ok ? copiedToast("Copy link", getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
+    copy.dataset.tip = ok === null ? label(copyLabel)
+      : ok ? copiedToast(copyLabel, getEnhancerPreferences().language ?? "system") : label("Couldn't copy");
     copy.toggleAttribute("data-done", ok === true);
   };
 
@@ -422,17 +426,64 @@ function createCard(): Card {
     render();
   };
 
+  const copyButton = (copyLabel: string, text: string, target: string) => {
+    // Copy, as the translation panel's Copy translation: a check and "Copied" for
+    // a moment, once the copy went through; a failure says so instead. The
+    // result outlives a redraw of the card (a title arriving meanwhile).
+    const copy = button(copyLabel, ICON.copy, () => {
+      if (!stillShowing(target)) return;
+      const attempt = ++copyAttempt;
+      Promise.resolve().then(() => copyText(text)).then(() => true, () => false).then((ok) => {
+        if (attempt !== copyAttempt || !stillShowing(target)) return;
+        copied = { target, ok };
+        window.clearTimeout(copiedTimer);
+        copiedTimer = window.setTimeout(() => {
+          copied = null;
+          const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
+          if (current) showCopied(current, copyLabel, null);
+        }, COPIED_MS);
+        const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
+        if (current) showCopied(current, copyLabel, ok);
+      });
+    });
+    if (copied && copied.target === target) showCopied(copy, copyLabel, copied.ok);
+    copy.dataset.slot = "copy";
+    return copy;
+  };
+
+  const renderFile = (file: NonNullable<ReturnType<typeof fileLinkCardText>>, target: string) => {
+    watchIcon(null);
+    box.setAttribute("aria-label", file.name);
+    const name = document.createElement("span");
+    name.className = "host";
+    name.textContent = file.name;
+    name.title = file.name;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const folder = button("Open containing folder", ICON.folder, () => {
+      if (stillShowing(target)) void current?.config.openFolder(file.directory);
+    });
+    folder.dataset.slot = "open";
+    actions.append(copyButton("Copy path", file.path, target), folder);
+    head.replaceChildren(svg([...ICON.file], "globe"), name, actions);
+    const path = document.createElement("div");
+    path.className = "file-path";
+    path.textContent = file.path;
+    body.replaceChildren(path);
+  };
+
   /**
    * Draws the card for the current link. A redraw after the card is up (a
    * title or a translation arriving) keeps the focused control focused and
    * places the card on the next frame, so a burst of updates measures once.
    */
   const render = (later = false) => {
-    const text = linkCardText(url);
+    const file = fileLinkCardText(url);
+    const text = file ? null : linkCardText(url);
     // A link whose reply was taken away (its view closed) has nothing to show.
     current = anchor?.isConnected ? contextFor(anchor) : null;
     const config = current?.config;
-    if (!text || !config) {
+    if ((!text && !file) || !config) {
       if (anchor) hide();
       return;
     }
@@ -442,8 +493,26 @@ function createCard(): Card {
       theme(host, config.tokens);
       themed = look;
     }
+    if (file) renderFile(file, url);
+    else if (text) renderWeb(text, config, url);
+    if (focused) {
+      // The control may be gone (a title the stream took away): keep focus in the card.
+      const again = shadow.querySelector<HTMLElement>(`[data-slot="${focused}"]`) ?? shadow.querySelector<HTMLElement>(".btn, .go");
+      again?.focus();
+    }
+    if (!later) {
+      place();
+      return;
+    }
+    if (placing) return;
+    placing = requestAnimationFrame(() => {
+      placing = 0;
+      place();
+    });
+  };
+
+  const renderWeb = (text: NonNullable<ReturnType<typeof linkCardText>>, config: LinkCardConfig, target: string) => {
     box.setAttribute("aria-label", text.host);
-    const target = url;
     const state = config.lookup ? cardTitle(current!.pane, url, config.lookup) : null;
     const title = state && !state.loading ? state.title : null;
     const view = translation && translation.title === title ? translation.job.view() : null;
@@ -467,28 +536,7 @@ function createCard(): Card {
       translateButton.dataset.slot = "translate";
       actions.appendChild(translateButton);
     }
-    // Copy, as the translation panel's Copy translation: a check and "Copied" for
-    // a moment, once the copy went through; a failure says so instead. The
-    // result outlives a redraw of the card (a title arriving meanwhile).
-    const copy = button("Copy link", ICON.copy, () => {
-      if (!stillShowing(target)) return;
-      const attempt = ++copyAttempt;
-      Promise.resolve().then(() => copyText(target)).then(() => true, () => false).then((ok) => {
-        if (attempt !== copyAttempt || !stillShowing(target)) return;
-        copied = { target, ok };
-        window.clearTimeout(copiedTimer);
-        copiedTimer = window.setTimeout(() => {
-          copied = null;
-          const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
-          if (current) showCopied(current, null);
-        }, COPIED_MS);
-        const current = shadow.querySelector<HTMLElement>('[data-slot="copy"]');
-        if (current) showCopied(current, ok);
-      });
-    });
-    if (copied && copied.target === target) showCopied(copy, copied.ok);
-    copy.dataset.slot = "copy";
-    actions.appendChild(copy);
+    actions.appendChild(copyButton("Copy link", target, target));
     const open = button("Open in browser", ICON.open, () => {
       if (!stillShowing(target)) return;
       hide();
@@ -554,20 +602,6 @@ function createCard(): Card {
     address.dataset.slot = "path";
     path.appendChild(address);
     body.appendChild(path);
-    if (focused) {
-      // The control may be gone (a title the stream took away): keep focus in the card.
-      const again = shadow.querySelector<HTMLElement>(`[data-slot="${focused}"]`) ?? shadow.querySelector<HTMLElement>(".btn, .go");
-      again?.focus();
-    }
-    if (!later) {
-      place();
-      return;
-    }
-    if (placing) return;
-    placing = requestAnimationFrame(() => {
-      placing = 0;
-      place();
-    });
   };
 
   // A title read for the link the card shows, whichever link asked for it.

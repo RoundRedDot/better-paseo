@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cardTitle, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
+import { cardTitle, forgetPaneTitles, LINK_CARD, fileLinkCardTarget, fileLinkCardText, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
 // Each test asks for titles in its own pane, so no cache carries over.
 let serial = 0;
@@ -27,6 +27,18 @@ describe("link card placement", () => {
 });
 
 describe("link card text and titles", () => {
+  it("keeps filesystem characters and the parent root intact", () => {
+    expect(fileLinkCardText("file:/app #1.apk")).toEqual({
+      name: "app #1.apk", directory: "/", path: "/app #1.apk",
+    });
+    expect(fileLinkCardText("file:C:/app.apk")).toEqual({
+      name: "app.apk", directory: "C:/", path: "C:/app.apk",
+    });
+    expect(fileLinkCardTarget("~/build/app.apk", "/home/alice")).toBe("file:/home/alice/build/app.apk");
+    expect(fileLinkCardTarget("build/app.apk")).toBeNull();
+    expect(fileLinkCardText("https://example.com/app.apk")).toBeNull();
+  });
+
   it("splits a web address into site and path", () => {
     expect(linkCardText("https://www.linear.app/rrd/issue/RRD-1?x=1")).toEqual({ host: "linear.app", path: "/rrd/issue/RRD-1?x=1" });
     expect(linkCardText("https://github.com")).toEqual({ host: "github.com", path: "/" });

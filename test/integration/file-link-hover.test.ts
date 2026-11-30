@@ -1,0 +1,77 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, it } from "vitest";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
+import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { LINK_CARD } from "../../client/components/link-card-model";
+import { pluginCopy } from "./helpers/plugin-copy";
+
+const runnable = process.platform === "darwin" && Boolean(paseoBin()) && webHostAvailable();
+
+it.skipIf(!runnable)("shows a Markdown file card and runs its actions in the real web client", async () => {
+  const web = await serveWebHost();
+  const env = { PATH: process.env.PATH ?? "" };
+  const daemon = await createPrivateDaemon({
+    config: { daemon: { cors: { allowedOrigins: [web.url] } } },
+    env,
+  });
+  let plugin: string | undefined;
+  let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
+  let connection: Awaited<ReturnType<typeof connect>> | undefined;
+  try {
+    // Exercise the real reveal RPC and record the system opener's arguments.
+    const bin = path.join(daemon.home, "bin");
+    const opened = path.join(daemon.home, "opened");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "open"), '#!/bin/sh\nprintf "%s\\n" "$@" > "${0%/*}/../opened"\n', { mode: 0o700 });
+    env.PATH = `${bin}:${env.PATH}`;
+    await daemon.start();
+    await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
+    plugin = pluginCopy(undefined);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+
+    const cwd = path.join(daemon.home, "work");
+    const directory = path.join(cwd, "build output");
+    const filename = "app release.apk";
+    const file = path.join(directory, filename);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(file, "test fixture");
+    connection = await connect(daemon.host, "better-paseo-file-link");
+    const agent = await connection.api.agents.create({
+      config: { provider: "bp-footer/footer" }, cwd, title: "File card",
+      prompt: "reply:[Download_APK](build%20output/app%20release.apk)_[Website](https://example.com/)",
+    });
+
+    browser = await launchChrome();
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
+
+    const link = page.getByRole("link", { name: file, exact: true });
+    await link.hover({ timeout: 60_000 });
+    const card = page.getByRole("dialog", { name: filename, exact: true });
+    await card.waitFor();
+    expect(await card.getByText(file, { exact: true }).isVisible()).toBe(true);
+    const copy = card.getByRole("button", { name: "Copy path" });
+    await copy.hover();
+    // Crossing the gap must cancel the close timer, even if the reader pauses.
+    await page.waitForTimeout(LINK_CARD.hideDelay * 2);
+    expect(await card.isVisible()).toBe(true);
+    await copy.click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(file);
+    await card.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd() : null).toBe(directory);
+
+    await page.getByRole("link", { name: "Website" }).hover();
+    const webCard = page.getByRole("dialog", { name: "example.com", exact: true });
+    await webCard.getByRole("button", { name: "Open in browser" }).waitFor();
+    expect(await webCard.getByRole("button", { name: "Copy link" }).isVisible()).toBe(true);
+    expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
+  } finally {
+    await browser?.close();
+    await web.close();
+    await connection?.close();
+    await daemon.dispose();
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  }
+}, 900_000);

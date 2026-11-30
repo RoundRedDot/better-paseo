@@ -15,6 +15,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
+const { PathContext } = await import("../../client/ui/path-text");
 const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
@@ -34,10 +35,11 @@ const context = { tokens, metrics, styles: buildStyles(tokens, "document", metri
   links: { favicon: null, pane: "pane-test" } };
 const inline = (source: string) => Lexer.lexInline(source, { gfm: true });
 
-async function render(source: string) {
+async function render(source: string, paths?: React.ContextType<typeof PathContext>) {
   let renderer!: ReturnType<typeof TestRenderer.create>;
   await act(async () => {
-    renderer = TestRenderer.create(React.createElement(MarkdownProse, { context, style: context.styles.paragraph, tokens: inline(source) }));
+    const prose = React.createElement(MarkdownProse, { context, style: context.styles.paragraph, tokens: inline(source) });
+    renderer = TestRenderer.create(paths ? React.createElement(PathContext.Provider, { value: paths }, prose) : prose);
   });
   return renderer;
 }
@@ -240,6 +242,20 @@ describe("favicon updates reach only what shows that site", () => {
     const renderer = await render("[docs](https://www.example.org:8443/docs)");
     const image = renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === "inline-favicon-image")[0]!;
     expect(image.props.source).toEqual({ uri: "https://www.example.org:8443/favicon.ico" });
+    await act(async () => renderer.unmount());
+  });
+
+  it("marks file links with their resolved paths and keeps the original press action", async () => {
+    os.__rnMockOS = "web";
+    const reveal = vi.fn();
+    const renderer = await render("[Download APK](build/app%20release.apk) [Notes](~/notes/plan.md)", {
+      cwd: "/repo", home: "/home/alice", mode: "relative", roots: [], reveal,
+    });
+    const [apk, notes] = links(renderer);
+    expect(apk!.props.dataSet).toMatchObject({ bclinkhref: "file:/repo/build/app release.apk", bclinkpane: "pane-test" });
+    expect(notes!.props.dataSet.bclinkhref).toBe("file:/home/alice/notes/plan.md");
+    await act(async () => apk!.props.onPress());
+    expect(reveal).toHaveBeenCalledWith("/repo/build/app release.apk");
     await act(async () => renderer.unmount());
   });
 

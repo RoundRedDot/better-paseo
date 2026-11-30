@@ -1,3 +1,4 @@
+import { normalizePath } from "../paths/format-path";
 import { parseWebLink } from "../tools/web-link";
 
 /** The link card's layout, as the design canvas draws it. */
@@ -35,6 +36,22 @@ export function linkCardText(url: string): { host: string; path: string } | null
   const link = parseWebLink(url);
   if (!link) return null;
   return { host: link.host, path: link.path || "/" };
+}
+
+/** Tags a filesystem destination without URL parsing or another round of decoding. */
+export function fileLinkCardTarget(path: string, home?: string): string | null {
+  const expanded = home && (path === "~" || path.startsWith("~/"))
+    ? normalizePath(home + path.slice(1)) : path;
+  return fileLinkCardText(`file:${expanded}`) ? `file:${expanded}` : null;
+}
+
+export function fileLinkCardText(target: string): { path: string; name: string; directory: string } | null {
+  if (!target.startsWith("file:")) return null;
+  const path = target.slice("file:".length);
+  const root = /^(?:[A-Za-z]:)?\//.exec(path)?.[0];
+  const slash = path.lastIndexOf("/");
+  if (!root || path.length === root.length || slash === path.length - 1) return null;
+  return { path, name: path.slice(slash + 1), directory: path.slice(0, Math.max(slash, root.length)) };
 }
 
 /** Looks a page's title up through the daemon: the title or none, and `retry` when there was no answer this time. */
