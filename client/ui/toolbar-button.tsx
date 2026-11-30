@@ -305,19 +305,20 @@ export function ToolbarItem({
       >
         {({ pressed }) => {
           const content = typeof children === "function" ? children({ hovered: hovered || keyFocused || (square && pressed) }) : children;
-          if (insetFill && !disabled && (hovered || pressed || keyFocused)) {
+          // Keep the icon under the same noninteractive view from pointer down to up.
+          // Inserting the fill on press removes the SVG that received pointer down.
+          if (insetFill) {
             return <View pointerEvents="none" testID="toolbar-icon-fill"
               style={{ width: timelineActionSize, height: timelineActionSize, borderRadius: timelineActionRadius,
-                alignItems: "center", justifyContent: "center", backgroundColor: timelineActionFill(tokens, pressed) }}>{content}</View>;
-          }
-          return !square && !tintOnly && iconSize !== undefined && onPress && (!disabled && (hovered || pressed) || iconBackground !== undefined) ? (
-            <View pointerEvents="none" testID="toolbar-icon-fill"
-              style={{ width: iconHoverSize(iconSize), height: iconHoverSize(iconSize), borderRadius: iconHoverSize(iconSize) / 2,
                 alignItems: "center", justifyContent: "center",
-                backgroundColor: !disabled && (hovered || pressed) ? hoverColor : iconBackground ?? "transparent" }}>
-              {content}
-            </View>
-          ) : content;
+                backgroundColor: !disabled && (hovered || pressed || keyFocused) ? timelineActionFill(tokens, pressed) : "transparent" }}>{content}</View>;
+          }
+          if (square || tintOnly || iconSize === undefined || !onPress) return content;
+          const diameter = iconHoverSize(iconSize);
+          return <View pointerEvents="none" testID="toolbar-icon-fill"
+            style={{ width: diameter, height: diameter, borderRadius: diameter / 2,
+              alignItems: "center", justifyContent: "center",
+              backgroundColor: !disabled && (hovered || pressed) ? hoverColor : iconBackground ?? "transparent" }}>{content}</View>;
         }}
       </Pressable>
       {pressedOpen && Platform.OS !== "web" ? (

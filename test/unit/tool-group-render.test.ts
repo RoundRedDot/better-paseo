@@ -284,14 +284,18 @@ describe("grouped tool card presentation", () => {
     const fill = () => renderer.root.findByProps({ testID: "toolbar-icon-fill" });
     const diameter = Math.round(icon * 1.7);
     expect(StyleSheet.flatten(button.props.style)).toMatchObject({ width: target, height: target });
-    expect(renderer.root.findAllByProps({ testID: "toolbar-icon-fill" })).toHaveLength(0);
+    const iconFill = fill();
+    expect(iconFill.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(iconFill.props.style).backgroundColor).toBe("transparent");
     act(() => button.props.onHoverIn());
+    expect(fill()).toBe(iconFill);
     expect(StyleSheet.flatten(fill().props.style)).toMatchObject({ width: diameter, height: diameter, borderRadius: diameter / 2, backgroundColor: tokens.v2.surface2 });
     expect(fill().findByProps({ name: "Copy" })).toBeDefined();
     act(() => button.props.onPress());
     expect(onPress).toHaveBeenCalledOnce();
     act(() => button.props.onHoverOut());
-    expect(renderer.root.findAllByProps({ testID: "toolbar-icon-fill" })).toHaveLength(0);
+    expect(fill()).toBe(iconFill);
+    expect(StyleSheet.flatten(iconFill.props.style).backgroundColor).toBe("transparent");
     act(() => renderer.unmount());
   });
 
