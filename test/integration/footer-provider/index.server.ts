@@ -8,6 +8,7 @@
  * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
  * - `failcmd`        a failed command, whose row stays on the list
+ * - `latefailcmd`    a failed command stamped after the next boundary reply
  * - `bg`             after the turn ends, a run the agent starts itself: a
  *                    failed command, then a reply (a background job's report)
  * - `table:<rows>`   a reply holding a Markdown table of that many rows,
@@ -49,6 +50,7 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
   emit({ type: "timeline.item", sessionId, item: { type: "user_message", id: `${turnId}-user`, text, clientMessageId } });
   let replied = false;
   let background = false;
+  const timelineStart = Date.now();
   text.trim().split(/\s+/).forEach((step, index) => {
     const id = `${turnId}-${index}`;
     if (step.startsWith("reply:")) {
@@ -56,13 +58,15 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: step.slice(6).replaceAll("_", " ") } });
     } else if (step.startsWith("boundary:")) {
       replied = true;
-      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: `\n\n---\n\n${step.slice(9).replaceAll("_", " ")}` } });
+      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: `\n\n---\n\n${step.slice(9).replaceAll("_", " ")}` }, timestamp: new Date(timelineStart + index * 10).toISOString() });
     } else if (step.startsWith("read:")) {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "read", status: "completed", error: null,
         detail: { type: "read", filePath: step.slice(5), content: "content" } } });
     } else if (step.startsWith("table:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });
+    } else if (step === "latefailcmd") {
+      emit({ type: "timeline.item", sessionId, item: failedCommand(id), timestamp: new Date(timelineStart + (index + 1) * 10 + 1).toISOString() });
     } else if (step === "failcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id) });
     } else if (step === "bg") {

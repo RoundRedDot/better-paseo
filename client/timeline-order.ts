@@ -962,6 +962,7 @@ interface TiesByKind {
 }
 
 interface TimelineLookup {
+  ordered: Entry[];
   positions: Position[];
   newest: Map<number, TiesByKind>;
 }
@@ -1008,8 +1009,35 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
     ties.total++;
     ties.byKey.set(key, (ties.byKey.get(key) ?? 0) + 1);
   }
-  timeline.lookup = { positions, newest };
+  timeline.lookup = { ordered, positions, newest };
   return timeline.lookup;
+}
+
+/** A tool's completion can stamp it after a reply even when the host lays it above. */
+function renderedRowBelow(ordered: readonly Entry[], expected: Position, reply: ViewBox): boolean {
+  const inColumn = (box: ViewBox | null | undefined): box is ViewBox =>
+    box != null && box.height > 0 && Math.abs(box.left - reply.left) <= 1 && Math.abs(box.width - reply.width) <= 1;
+  const first = lowerBound(ordered.length, (i) => compare(ordered[i]!, expected) >= 0);
+  let foundAbove = false;
+  for (let i = first; i < ordered.length && compare(ordered[i]!, expected) === 0; i++) {
+    const box = ordered[i]!.measure?.();
+    if (!inColumn(box)) continue;
+    if (box.top >= reply.top) return true;
+    foundAbove = true;
+  }
+  if (!foundAbove) return true;
+
+  // The timestamp order disagrees with the layout. Read the first visible
+  // neighbour in this column, skipping the reply itself and empty tool copies.
+  let nextTop = Infinity;
+  let row = false;
+  for (const entry of ordered) {
+    const box = entry.measure?.();
+    if (!inColumn(box) || box.top <= reply.top || box.top > nextTop) continue;
+    row = box.top === nextTop ? row && entry.row : entry.row;
+    nextTop = box.top;
+  }
+  return row;
 }
 
 /**
@@ -1019,7 +1047,7 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
  * it (the reply is the newest, or the next row is not mounted) is false: the
  * gap stays.
  */
-export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind): boolean {
+export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, measure?: () => ViewBox | null): boolean {
   const self = { at, order: KIND_ORDER[kind] };
   // A complete item the list unmounted still comes next: judged by the
   // mounted items alone, a reply at the edge of the mounted window flipped
@@ -1027,10 +1055,13 @@ export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryK
   // unmounted while the reader scrolled.
   const remembered = nextSettledPlace(agentId, self);
   const timeline = timelines.get(agentId);
-  const positions = timeline ? timelineLookup(timeline).positions : [];
+  const lookup = timeline ? timelineLookup(timeline) : undefined;
+  const positions = lookup?.positions ?? [];
   const mounted = positions[lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0)];
-  if (mounted && (!remembered || compare(mounted, remembered) <= 0)) return mounted.row;
-  return remembered?.row ?? false;
+  const next = mounted && (!remembered || compare(mounted, remembered) <= 0) ? mounted : remembered;
+  if (!next?.row) return false;
+  const reply = measure?.();
+  return !reply || reply.height === 0 || !lookup || renderedRowBelow(lookup.ordered, next, reply);
 }
 
 /**
@@ -1107,8 +1138,11 @@ export function useTimelineEntry(
 }
 
 /** `nextEntryIsRow`, kept current as rows mount and unmount; pinned to false unless `follow`. */
-export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true): boolean {
-  const getSnapshot = useCallback(() => nextEntryIsRow(agentId, at, kind), [agentId, at, kind]);
+export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true, view?: RefObject<unknown>): boolean {
+  const getSnapshot = useCallback(
+    () => nextEntryIsRow(agentId, at, kind, view ? () => viewBox(view.current) : undefined),
+    [agentId, at, kind, view],
+  );
   const subscribeAgent = useCallback((listener: () => void) => subscribe(agentId, listener), [agentId]);
   const snapshot = follow ? getSnapshot : notFollowed;
   return useSyncExternalStore(subscribeAgent, snapshot, snapshot);

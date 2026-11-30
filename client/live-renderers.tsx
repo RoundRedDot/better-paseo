@@ -705,7 +705,7 @@ function LiveAssistantMessageRenderer({
   // row does. Above a prompt or another reply the 16 stays.
   const rootRef = useRef<View>(null);
   useTimelineEntry(agentId, timestamp.getTime(), "reply", streaming ? undefined : `reply:${messageText}`, rootRef);
-  const rowBelow = useNextEntryIsRow(agentId, timestamp.getTime(), "reply");
+  const rowBelow = useNextEntryIsRow(agentId, timestamp.getTime(), "reply", preferences.compactReplySpacing && !streaming, rootRef);
 
   // Job results, IRC relays and reminders arrive as replies because the host
   // files any unclaimed `custom` message under this item kind. They are not
