@@ -1,5 +1,5 @@
-import React, { useContext, useMemo, useRef, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { ImagePreview, MAX_IMAGE_THUMBNAIL_HEIGHT, thumbnailFrame } from "../../image-preview";
 import { ImageViewer } from "../../image-viewer";
 import { Glyph } from "../../glyph";
@@ -11,8 +11,9 @@ import { formatPath } from "../../../paths/format-path";
 import { useHover } from "../../../ui/use-hover";
 import { useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
+import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow } from "../../../ui/tokens/float";
+import { edgeTone, floatEdge } from "../../../ui/edge";
 import type { RenderContext } from "./context";
-
 type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
 
 /** A paragraph's local image, drawn as a block between the surrounding prose. */
@@ -52,7 +53,13 @@ function TimelineImage({ path, file, gallery, context }: {
   const activeFile = activePath === path ? file : loaded;
   const hoverRef = useRef<View>(null);
   const { hovered, hoverProps } = useHover(hoverRef);
+  const { hovered: buttonHovered, hoverProps: buttonHoverProps } = useHover();
   const [keyFocused, setKeyFocused] = useState(false);
+  const showExpand = hovered || keyFocused;
+  useEffect(() => {
+    if (!showExpand) buttonHoverProps.onHoverOut();
+  }, [showExpand, buttonHoverProps]);
+  const buttonHighlight = showExpand && buttonHovered;
   const openLabel = toolbarLabel("Open the image full screen", language);
   const uri = file?.dataUri;
 
@@ -73,23 +80,70 @@ function TimelineImage({ path, file, gallery, context }: {
   const frame = file?.width && file.height
     ? thumbnailFrame(file.width, file.height, MAX_IMAGE_THUMBNAIL_HEIGHT)
     : styles.unmeasured;
+  const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
+  const tightWidth = Boolean((file?.width && file.width < EXPAND_FIT_SIZE) || (frameSize && frameSize.width < EXPAND_FIT_SIZE));
+  const tightHeight = Boolean((file?.height && file.height < EXPAND_FIT_SIZE) || (frameSize && frameSize.height < EXPAND_FIT_SIZE));
+  const expandEdge = floatEdge(
+    edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark),
+    Platform.OS === "web" ? floatShadow(tokens, buttonHighlight) : null,
+  );
+  const expandPosition: ViewStyle = tightWidth || tightHeight
+    ? {
+        ...(tightWidth ? { left: "50%" } : { right: space.xs }),
+        ...(tightHeight ? { top: "50%" } : { top: space.sm }),
+        transform: [
+          ...(tightWidth ? [{ translateX: -(FLOAT.control / 2) }] : []),
+          ...(tightHeight ? [{ translateY: -(FLOAT.control / 2) }] : []),
+        ],
+      }
+    : { right: space.sm, top: space.sm };
   return (
     <>
-      <View ref={hoverRef} style={uri ? [styles.thumbnail, frame, { borderColor: tokens.v2.border }] : undefined}>
+      <View
+        ref={hoverRef}
+        testID="timeline-image-wrapper"
+        onLayout={(event) => {
+          const { width, height } = event.nativeEvent.layout;
+          setFrameSize((previous) => (previous && previous.width === width && previous.height === height ? previous : { width, height }));
+        }}
+        style={uri ? [styles.wrapper, frame] : undefined}
+      >
         {uri ? (
           <>
-            <Pressable {...(Platform.OS === "web" ? undefined : hoverProps)} accessibilityLabel={openLabel} accessibilityRole="button" onPress={open}
-              onFocus={Platform.OS === "web" ? (event) => {
-                const node = event.currentTarget as unknown as HTMLElement;
-                setKeyFocused(node.matches(":focus-visible"));
-              } : undefined}
-              onBlur={() => setKeyFocused(false)} style={styles.fill}>
-              <Image source={{ uri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
-            </Pressable>
-            {hovered || keyFocused ? (
-              <Pressable {...(Platform.OS === "web" ? undefined : hoverProps)} accessibilityLabel={openLabel} accessibilityRole="button" focusable={false}
-                onPress={open} style={[styles.expand, { backgroundColor: tokens.surface0, borderColor: tokens.v2.border }]}>
-                <Glyph name="Maximize" size={16} color={tokens.foreground} />
+            <View testID="timeline-image-frame" style={[styles.thumbnail, { borderColor: tokens.v2.border }]}>
+              <Pressable {...(Platform.OS === "web" ? undefined : hoverProps)} accessibilityLabel={openLabel} accessibilityRole="button" onPress={open}
+                onFocus={Platform.OS === "web" ? (event) => {
+                  const node = event.currentTarget as unknown as HTMLElement;
+                  setKeyFocused(node.matches(":focus-visible"));
+                } : undefined}
+                onBlur={() => setKeyFocused(false)} style={[styles.fill, Platform.OS === "web" && styles.zoomCursor]}>
+                <Image source={{ uri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
+              </Pressable>
+            </View>
+            {showExpand ? (
+              <Pressable
+                testID="timeline-image-expand"
+                accessibilityLabel={openLabel}
+                accessibilityRole="button"
+                focusable={false}
+                onHoverIn={Platform.OS === "web" ? buttonHoverProps.onHoverIn : () => {
+                  buttonHoverProps.onHoverIn();
+                  hoverProps.onHoverIn();
+                }}
+                onHoverOut={Platform.OS === "web" ? buttonHoverProps.onHoverOut : () => {
+                  buttonHoverProps.onHoverOut();
+                  hoverProps.onHoverOut();
+                }}
+                onPress={open}
+                style={({ pressed }) => [
+                  styles.expand,
+                  expandPosition,
+                  { backgroundColor: tokens.surface0, ...expandEdge },
+                  Platform.OS === "web" && EXPAND_MOTION,
+                  pressed && { backgroundColor: floatPressed(tokens) },
+                  !pressed && buttonHighlight && { backgroundColor: floatHover(tokens) },
+                ]}>
+                <Glyph name="Maximize" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
               </Pressable>
             ) : null}
           </>
@@ -114,13 +168,25 @@ function TimelineImage({ path, file, gallery, context }: {
   );
 }
 
+/** Smallest thumbnail side that fits the floating button with its standard corner inset. */
+const EXPAND_FIT_SIZE = FLOAT.control + space.sm * 2;
+
+const EXPAND_MOTION = {
+  transitionProperty: "background-color, box-shadow",
+  transitionDuration: "100ms, 180ms",
+  transitionTimingFunction: FLOAT_EASE.out,
+} as ViewStyle;
+
 const styles = StyleSheet.create({
   frame: { marginVertical: space.sm },
-  thumbnail: { position: "relative", borderRadius: radiusV2.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  wrapper: { position: "relative", overflow: "visible" },
+  thumbnail: { width: "100%", height: "100%", borderRadius: radiusV2.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   unmeasured: { width: "100%", height: MAX_IMAGE_THUMBNAIL_HEIGHT },
   fill: { width: "100%", height: "100%" },
+  zoomCursor: { cursor: "zoom-in" } as unknown as ViewStyle,
   expand: {
-    position: "absolute", right: space.sm, top: space.sm, width: 28, height: 28,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: radiusV2.block, alignItems: "center", justifyContent: "center",
+    position: "absolute", width: FLOAT.control, height: FLOAT.control,
+    borderRadius: radiusV2.menu, alignItems: "center", justifyContent: "center",
+    ...(Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : null),
   },
 });
