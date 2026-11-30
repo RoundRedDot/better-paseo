@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { fileSize } from "../file-stat";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE, previewHeaderLook } from "../ui/tokens/float";
 import { previewPanelCss, previewPanelVars } from "../ui/preview-panel-dom";
@@ -41,6 +42,7 @@ export interface LinkCardConfig {
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
   openFolder(directory: string): Promise<void>;
+  fileBytes(path: string, cwd: string): Promise<number | null>;
 }
 
 /** How often an open card checks that its link is still there and unchanged. */
@@ -102,6 +104,7 @@ ${SYNCED_LOADER_FRAMES[0]!.map((opacity, index) => `.dot:nth-child(${index + 1})
   background-size: 250% 100%; animation: sweep 1.4s linear infinite; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton, .dot { animation: none; } .btn { transition: none; } }
+.file-size { flex: none; margin-inline: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .file-path { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .path, .file-path { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--muted); }
 .path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -173,8 +176,8 @@ interface Registry {
 }
 /** Versioned with the shape of its entries: a build with another shape keeps its own. */
 function registry(): Registry {
-  const scope = globalThis as unknown as { __betterPaseoLinkPanes5?: Registry };
-  return scope.__betterPaseoLinkPanes5 ??= { panes: new Map() };
+  const scope = globalThis as unknown as { __betterPaseoLinkPanes6?: Registry };
+  return scope.__betterPaseoLinkPanes6 ??= { panes: new Map() };
 }
 
 /**
@@ -451,7 +454,7 @@ function createCard(): Card {
     return copy;
   };
 
-  const renderFile = (file: NonNullable<ReturnType<typeof fileLinkCardText>>, target: string) => {
+  const renderFile = (file: NonNullable<ReturnType<typeof fileLinkCardText>>, config: LinkCardConfig, target: string) => {
     watchIcon(null);
     box.setAttribute("aria-label", file.name);
     const name = document.createElement("span");
@@ -465,7 +468,19 @@ function createCard(): Card {
     });
     folder.dataset.slot = "open";
     actions.append(copyButton("Copy path", file.path, target), folder);
-    head.replaceChildren(svg([...ICON.file], "globe"), name, actions);
+    const size = document.createElement("span");
+    size.className = "file-size";
+    size.hidden = true;
+    head.replaceChildren(svg([...ICON.file], "globe"), name, size, actions);
+    const showSize = (text: string) => {
+      if (!size.isConnected || !anchor?.isConnected || anchor.getAttribute(LINK_HREF_ATTRIBUTE) !== target) return;
+      size.textContent = text;
+      size.hidden = false;
+    };
+    void config.fileBytes(file.path, file.directory).then(
+      (bytes) => { if (bytes !== null) showSize(fileSize(bytes)); },
+      () => showSize(config.zh ? "大小不可用" : "Size unavailable"),
+    );
     const path = document.createElement("div");
     path.className = "file-path";
     path.textContent = file.path;
@@ -493,7 +508,7 @@ function createCard(): Card {
       theme(host, config.tokens);
       themed = look;
     }
-    if (file) renderFile(file, url);
+    if (file) renderFile(file, config, url);
     else if (text) renderWeb(text, config, url);
     if (focused) {
       // The control may be gone (a title the stream took away): keep focus in the card.

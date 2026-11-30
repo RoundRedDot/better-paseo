@@ -13,7 +13,7 @@ import { PathContext } from "../../../ui/path-text";
 import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { useDisclosure, hashText } from "../../../state/disclosure-store";
 import { useHomeDirectory } from "../../../state/home-directory";
-import { useFileStat } from "../../../file-stat";
+import { fileSize, useFileStat } from "../../../file-stat";
 import { useImageFile, isImagePath } from "../../../image-file";
 import { formatPath } from "../../../paths/format-path";
 import { previewsAsText } from "../../../../shared/text-file-rpc";
@@ -224,15 +224,6 @@ export function fileKind(name: string, artifactKind?: string): FileKind {
   return extension
     ? { id: "file", icon: "File", zh: `${extension.toUpperCase()} 文件`, en: `${extension.toUpperCase()} file` }
     : { id: "file", icon: "File", zh: "文件", en: "File" };
-}
-
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-  return `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
 }
 
 function parentOf(path: string): string | null {

@@ -8,7 +8,7 @@ import { pluginCopy } from "./helpers/plugin-copy";
 
 const runnable = process.platform === "darwin" && Boolean(paseoBin()) && webHostAvailable();
 
-it.skipIf(!runnable)("shows a Markdown file card and runs its actions in the real web client", async () => {
+it.skipIf(!runnable)("shows a Markdown file card with its size and runs its actions in the real web client", async () => {
   const web = await serveWebHost();
   const env = { PATH: process.env.PATH ?? "" };
   const daemon = await createPrivateDaemon({
@@ -35,7 +35,8 @@ it.skipIf(!runnable)("shows a Markdown file card and runs its actions in the rea
     const filename = "app release.apk";
     const file = path.join(directory, filename);
     fs.mkdirSync(directory, { recursive: true });
-    fs.writeFileSync(file, "test fixture");
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, 198 * 1024 * 1024);
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
@@ -50,7 +51,7 @@ it.skipIf(!runnable)("shows a Markdown file card and runs its actions in the rea
     const link = page.getByRole("link", { name: file, exact: true });
     await link.hover({ timeout: 60_000 });
     const card = page.getByRole("dialog", { name: filename, exact: true });
-    await card.waitFor();
+    await card.getByText("198 MB", { exact: true }).waitFor();
     expect(await card.getByText(file, { exact: true }).isVisible()).toBe(true);
     const copy = card.getByRole("button", { name: "Copy path" });
     await copy.hover();
