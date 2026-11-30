@@ -6,6 +6,8 @@
 import { resolveLanguage, type SettingsLanguagePreference } from "./settings-strings";
 
 const ZH: Readonly<Record<string, string>> = {
+  "Background job": "后台任务",
+  Info: "信息", Warning: "警告", Error: "错误", Fatal: "严重错误",
   "Compacting context": "正在压缩上下文",
   "Compacted context": "已压缩上下文",
   manual: "手动",
@@ -186,6 +188,21 @@ const ZH: Readonly<Record<string, string>> = {
   "Set a translation endpoint and model in settings": "请先在设置中填写翻译端点和模型",
   "Translation settings changed. Translate again.": "翻译设置已变更，请重新翻译。",
 };
+
+const JOB_STATUS_ZH = new Map([
+  ["completed", "已完成"],
+  ["failed", "失败"],
+  ["error", "出错"],
+  ["canceled", "已取消"],
+  ["cancelled", "已取消"],
+  ["stopped", "已停止"],
+]);
+
+export function backgroundJobStatus(status: string, preference: SettingsLanguagePreference): string {
+  if (resolveLanguage(preference) !== "zh") return status;
+  const key = status.replace(/^has (?:been )?/, "").replace(/\.$/, "");
+  return JOB_STATUS_ZH.get(key) ?? status;
+}
 
 /** A button's English label as the reader's chosen language shows it; an unknown label stays English. */
 export function toolbarLabel(label: string, preference: SettingsLanguagePreference, locale?: string | null): string {

@@ -1,5 +1,8 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useTimelineActionVisibility } from "../ui/timeline-actions";
+import { useHostLanguageVersion } from "../i18n/host-language";
+import { backgroundJobStatus, toolbarLabel } from "../i18n/toolbar-strings";
+import { useEnhancerPreferences } from "../preferences";
 import { Platform, Pressable, View, Text, StyleSheet } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { radiusV2, space } from "./theme-tokens";
@@ -118,8 +121,16 @@ function NoticeCalloutContent({
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation.trim() : null;
   const loading = Boolean(inline?.active && selectionViewLoading(inline.view));
   const shown = translated ?? message;
-  const job = /^Background job ([^\s()]+) \(([\s\S]+)$/.exec(message);
-  const asData = Boolean(job) || message.includes("\n") || message.length > INLINE_LIMIT || TECHNICAL.test(message);
+  const { language } = useEnhancerPreferences();
+  useHostLanguageVersion();
+  const job = /^Background job (?<id>[^\s()]+) \((?<command>[\s\S]+)\) (?<status>has [^\n]+)$/.exec(message)?.groups
+    ?? /^Background job (?<id>[^\s()]+) (?<status>(?:has (?:been )?)?(?:completed|failed|error|cancelled|canceled|stopped)\.?)$/.exec(message)?.groups;
+  const command = job?.command;
+  const jobLabel = job ? toolbarLabel("Background job", language) : "";
+  const jobStatus = job?.status ? backgroundJobStatus(job.status, language) : "";
+  const localized = job ? `${jobLabel} ${job.id}${command ? ` (${command})` : ""} ${jobStatus}` : message;
+  const levelLabel = job ? toolbarLabel(look.label, language) : look.label;
+  const asData = Boolean(command) || message.includes("\n") || message.length > INLINE_LIMIT || TECHNICAL.test(message);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<View | null>(null);
   const rowRef = useRef<View | null>(null);
@@ -218,11 +229,12 @@ function NoticeCalloutContent({
           overflow: "hidden",
           flexShrink: 0,
         },
-        jobCommand: {
+        jobStatus: {
           flex: 1,
           minWidth: 0,
-          fontFamily: tokens.fontMono,
+          fontFamily: tokens.fontUi,
           fontSize: block.meta.size,
+          lineHeight: block.meta.lineHeight,
           color: tokens.foregroundMuted,
         },
         time: {
@@ -284,7 +296,7 @@ function NoticeCalloutContent({
       <Pressable
         ref={button.ref}
         accessibilityRole={button.accessibilityRole}
-        accessibilityLabel={`${look.label}: ${shown}`}
+        accessibilityLabel={`${levelLabel}: ${translated ?? localized}`}
         accessibilityState={{ expanded: open }}
         aria-expanded={open}
         onPress={() => setOpen((value) => !value)}
@@ -298,33 +310,33 @@ function NoticeCalloutContent({
         <View style={styles.slot}>
           <Icon name={look.icon} size={DISCLOSURE_HEADER.icon} color={look.mark} />
         </View>
-        {job && !translated ? (
+        {job && command && !translated ? (
           <>
-            <Text numberOfLines={1} style={[styles.jobLabel, loading && { opacity: 0.55 }]}>Background job</Text>
-            <Text numberOfLines={1} style={[styles.jobId, loading && { opacity: 0.55 }]}>{job[1]}</Text>
-            <Text numberOfLines={1} style={[styles.jobCommand, loading && { opacity: 0.55 }]}>{compact ? "" : job[2]}</Text>
+            <Text numberOfLines={1} style={[styles.jobLabel, loading && { opacity: 0.55 }]}>{jobLabel}</Text>
+            <Text numberOfLines={1} style={[styles.jobId, loading && { opacity: 0.55 }]}>{job.id}</Text>
+            <Text numberOfLines={1} style={[styles.jobStatus, loading && { opacity: 0.55 }]}>{jobStatus}</Text>
           </>
         ) : (
           <Text
             selectable={open} {...selectionColorProps()}
-            numberOfLines={open && !asData ? undefined : 1}
+            numberOfLines={open && (!asData || command) ? undefined : 1}
             style={[styles.message, { fontWeight: look.weight }, loading && { opacity: 0.55 }]}
           >
-            {shown}
+            {translated ?? localized}
           </Text>
         )}
         {at ? <Text style={styles.time}>{formatStamp(at)}</Text> : null}
-        {job ? <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={tokens.foregroundMuted} /> : null}
+        {command ? <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={tokens.foregroundMuted} /> : null}
       </Pressable>
       {asData && open ? (
         <FadeIn style={styles.dataBlock}>
-          {translated ? (
+          {translated && !command ? (
             <Text selectable {...selectionColorProps()} style={styles.proseTranslation}>
               {shown}
             </Text>
           ) : (
             <Text selectable {...selectionColorProps()} {...selectionCodeText} style={[styles.dataText, loading && { opacity: 0.55 }]}>
-              {renderTerminalOutput(message, tokens)}
+              {command ?? renderTerminalOutput(localized, tokens)}
             </Text>
           )}
         </FadeIn>
