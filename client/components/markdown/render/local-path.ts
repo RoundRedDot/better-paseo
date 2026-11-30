@@ -1,7 +1,8 @@
-import type { Token } from "../../../vendor/marked";
+import type { Token, Tokens } from "../../../vendor/marked";
 import { isNetworkOrDevicePath } from "../../../../shared/network-path";
 import { isImagePath } from "../../../image-file";
 import { normalizePath } from "../../../paths/format-path";
+import { lexBlock } from "../lex";
 
 /** Resolve a Markdown destination without stripping characters that may belong to its filename. */
 export function resolveLocalLink(path: string, cwd?: string): string {
@@ -90,4 +91,27 @@ export function splitLocalImages(tokens: readonly Token[] | undefined): Paragrap
   }
   flush();
   return parts;
+}
+
+const NO_IMAGES: readonly string[] = [];
+
+/** The file images the reply renders, in Markdown order. */
+export function replyImagePaths(text: string, codexDirectives: boolean): readonly string[] {
+  if (!text.includes("![")) return NO_IMAGES;
+  const paths = new Set<string>();
+  const visit = (tokens: readonly Token[]) => {
+    for (const token of tokens) {
+      if (token.type === "paragraph") {
+        for (const part of splitLocalImages((token as Tokens.Paragraph).tokens)) {
+          if (part.kind === "image") paths.add(part.path);
+        }
+      }
+      if (token.type === "blockquote") visit((token as Tokens.Blockquote).tokens);
+      if (token.type === "list") {
+        for (const item of (token as Tokens.List).items) visit(item.tokens);
+      }
+    }
+  };
+  visit(lexBlock(text, false, codexDirectives));
+  return paths.size === 0 ? NO_IMAGES : [...paths];
 }

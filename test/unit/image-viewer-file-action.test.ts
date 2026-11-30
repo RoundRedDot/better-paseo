@@ -49,6 +49,17 @@ vi.mock("../../client/web", () => ({
   pinTooltipLayer: () => () => {},
   watchNextPointerMove: () => () => {},
 }));
+vi.mock("../../client/image-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/image-file")>();
+  return {
+    ...actual,
+    useImageFile: (path?: string) => path ? {
+      dataUri: `data:image/png;base64,${path.endsWith("/a.png") ? "AAAA" : "BBBB"}`,
+      width: 40, height: 30, bytes: 1024, error: null,
+    } : null,
+  };
+});
+import { LocalImage } from "../../client/components/markdown/render/local-image";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { ImageViewer } from "../../client/components/image-viewer";
 import { ImagePreview } from "../../client/components/image-preview";
@@ -71,10 +82,10 @@ beforeEach(() => {
   device.touchFirst = false;
 });
 
-function render(element: React.ReactElement) {
+function render(element: React.ReactElement, options?: Parameters<typeof TestRenderer.create>[1]) {
   let renderer!: ReturnType<typeof TestRenderer.create>;
   act(() => {
-    renderer = TestRenderer.create(element);
+    renderer = TestRenderer.create(element, options);
   });
   return renderer;
 }
@@ -208,6 +219,59 @@ describe("an image's viewer from the timeline", () => {
       expect(onRevealPath).toHaveBeenCalledWith(PATH);
       expect(clipboard.copyText).not.toHaveBeenCalled();
     }
+    act(() => renderer.unmount());
+  });
+});
+
+describe("a timeline reply gallery", () => {
+  it("starts at the pressed image, moves by button and arrow, and uses the active path", async () => {
+    device.touchFirst = true;
+    const earlier = "/tmp/shots/earlier.png";
+    const later = "/tmp/shots/later.png";
+    const keydown = new Set<EventListener>();
+    const ownerDocument = {
+      addEventListener: (type: string, listener: EventListener) => { if (type === "keydown") keydown.add(listener); },
+      removeEventListener: (type: string, listener: EventListener) => { if (type === "keydown") keydown.delete(listener); },
+    };
+    const renderer = render(React.createElement(LocalImage, {
+      path: PATH,
+      context: { tokens, imagePaths: [earlier, PATH, later] },
+    }), { createNodeMock: () => ({ ownerDocument }) });
+    expect(renderer.root.findAll((node) => node.type === "Text" as never)).toHaveLength(0);
+    openViewer(renderer);
+    const viewer = renderer.root.findByType(ImageViewer);
+    expect(viewer.props.path).toBe(PATH);
+    await press(viewerButton(renderer, "Copy path"));
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(PATH);
+    await press(viewerButton(renderer, "Next image"));
+    expect(viewer.props.path).toBe(later);
+    expect(viewer.props.uri).toBe("data:image/png;base64,BBBB");
+    expect(viewerButton(renderer, "Next image").props.disabled).toBe(true);
+    await press(viewerButton(renderer, "Copy path"));
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(later);
+
+    const event = { key: "ArrowLeft", preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    await act(async () => {
+      for (const listener of keydown) listener(event as unknown as Event);
+    });
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(viewer.props.path).toBe(PATH);
+    await press(viewerButton(renderer, "Previous image"));
+    expect(viewer.props.path).toBe(earlier);
+    expect(viewerButton(renderer, "Previous image").props.disabled).toBe(true);
+    await press(viewerButton(renderer, "Close the image"));
+    expect(keydown.size).toBe(0);
+    act(() => renderer.unmount());
+  });
+
+  it("omits navigation for one image", () => {
+    const renderer = render(React.createElement(LocalImage, {
+      path: PATH,
+      context: { tokens, imagePaths: [PATH] },
+    }));
+    openViewer(renderer);
+    expect(viewerButtons(renderer)).not.toContain("Previous image");
+    expect(viewerButtons(renderer)).not.toContain("Next image");
     act(() => renderer.unmount());
   });
 });

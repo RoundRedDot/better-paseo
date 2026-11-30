@@ -262,7 +262,7 @@ export default function contribute(client: PluginClientContext) {
     version: 1,
     schema: z.object({ text: z.string(), phase: z.string().optional(),
       blockIndex: z.number().int().nonnegative().optional(), messageText: z.string().optional(),
-      listContinuation: z.boolean().optional() }),
+      listContinuation: z.boolean().optional(), imagePaths: z.array(z.string()).optional() }),
     Component: LiveAssistantRenderer,
   });
 

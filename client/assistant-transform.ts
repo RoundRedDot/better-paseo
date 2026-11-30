@@ -1,5 +1,6 @@
 import { isAssistantPlaceholder, isSystemErrorReply } from "./assistant-text";
 import { splitBlockTokens } from "./components/markdown/blocks";
+import { replyImagePaths } from "./components/markdown/render/local-path";
 import { parseSystemEnvelope } from "./system-envelope";
 import { lexBlockTokens } from "./components/markdown/lex";
 import type { Token, Tokens } from "./vendor/marked";
@@ -11,6 +12,7 @@ export interface AssistantRowData {
   /** Only the last row carries the original text for copy and turn attribution. */
   messageText?: string;
   listContinuation?: boolean;
+  imagePaths?: string[];
 }
 
 function historyBlockRows(text: string): Array<{ text: string; listContinuation?: boolean }> {
@@ -138,10 +140,12 @@ export function assistantRows(text: string, phase: string) {
   const blocks = phase === "complete" && text.length > 16_384 &&
     !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text) && !isSystemErrorReply(text)
     ? historyRows(text) : [{ text }];
+  const imagePaths = blocks.length > 1 ? [...replyImagePaths(text, true)] : [];
   return blocks.map((block, index) => ({
     type: "plugin" as const, kind: "omp-assistant", version: 1,
     data: {
       ...block, phase,
+      ...(imagePaths.length > 0 ? { imagePaths } : {}),
       ...(blocks.length > 1 ? { blockIndex: index,
         ...(index === blocks.length - 1 ? { messageText: text } : {}) } : {}),
     } satisfies AssistantRowData,

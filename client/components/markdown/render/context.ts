@@ -29,6 +29,7 @@ export interface RenderContext {
    * the link card); absent outside a Markdown view.
    */
   links?: LinkServices;
+  imagePaths?: readonly string[];
   /** Press on a path in the prose; absent: `PathText` falls back to its context. */
   onRevealPath?: (path: string) => void;
 }

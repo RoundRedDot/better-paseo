@@ -776,8 +776,8 @@ describe("timeline translation", () => {
         assistantProps({ ...data, text: image, phase: "complete" }, "ios") as never));
     });
     const text = collectTexts(renderer!.root).join(" ");
-    expect(text).toContain("~/shots/tool-output.png");
-    if ("blockIndex" in data) expect(text).toContain("/tmp/second.png");
+    expect(text).not.toContain("~/shots/tool-output.png");
+    if ("blockIndex" in data) expect(text).not.toContain("/tmp/second.png");
     expect(mocks.rpc).toHaveBeenCalledWith({ cwd: "", path: "/Users/me/shots/tool-output.png" });
     expect(renderer!.root.findAll((node) => String(node.type) === "Image" && node.props.source?.uri === dataUri)).not.toHaveLength(0);
     expect(slot()).toHaveLength(0);

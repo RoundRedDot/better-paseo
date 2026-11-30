@@ -45,7 +45,7 @@ import { HOST_REWIND_MENU } from "./ui/host-rewind";
 import { publishHubSnapshot } from "./hub-activity";
 import { MarkdownView } from "./components/markdown/markdown-view";
 import { lexBlock } from "./components/markdown/lex";
-import { splitLocalImages } from "./components/markdown/render/local-path";
+import { replyImagePaths, splitLocalImages } from "./components/markdown/render/local-path";
 import { variantMetrics } from "./components/markdown/render/styles";
 import { firstLinePosition, firstLineSource } from "./components/markdown/render/first-line";
 import { hairline } from "./ui/tokens/platform";
@@ -645,6 +645,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
   const wholeShown = whole?.active && whole.view?.status === "done";
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : item.data.text;
+  const imagePaths = useMemo(() => item.data.imagePaths ?? replyImagePaths(shown, codex), [item.data.imagePaths, shown, codex]);
   if (wholeShown) return null;
   const codexDirectives = codex;
   return <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}
@@ -654,7 +655,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
     <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={item.data.phase === "streaming"}>
       <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin) => <MarkdownView codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant}
         compact={layout.compact} firstBlock={item.data.blockIndex === 0} openingRuleMargin={openingRuleMargin} onRevealPath={onRevealPath}
-        listContinuation={item.data.listContinuation}
+        listContinuation={item.data.listContinuation} imagePaths={imagePaths}
         probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} />}</InlineReplyBlock>
     </SelectionTranslationScope>
     <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
@@ -719,6 +720,9 @@ function LiveAssistantMessageRenderer({
   // scrolled back, and rendered twice per chunk. The hook gets a constant then.
   const pacedText = useRevealedText(reveal ? item.data.text : "", reveal && streaming ? "streaming" : "complete");
   const revealed = reveal ? pacedText : item.data.text;
+  const imageSource = wholeTranslated ?? revealed;
+  const splitImagePaths = wholeTranslated === null ? item.data.imagePaths : undefined;
+  const imagePaths = useMemo(() => splitImagePaths ?? replyImagePaths(imageSource, codexDirectives), [splitImagePaths, imageSource, codexDirectives]);
 
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
   // relative to the agent's directory.
@@ -773,6 +777,7 @@ function LiveAssistantMessageRenderer({
             tone={warningReply ? "warning" : "default"}
             compact={layout.compact}
             onRevealPath={handleRevealPath}
+            imagePaths={imagePaths}
             probeId={`assistant:${timestamp.getTime()}`}
           />}</InlineReplyBlock> : null}
         </SelectionTranslationScope>

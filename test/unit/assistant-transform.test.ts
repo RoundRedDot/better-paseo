@@ -5,6 +5,14 @@ const longReply = Array.from({ length: 80 }, (_, index) =>
   `## Section ${index}\n\n${"A complete paragraph with **formatting**. ".repeat(20)}\n\n`).join("");
 
 describe("long reply history rows", () => {
+  it("keeps gallery order across rows and ignores Markdown in code fences", () => {
+    const text = "![](/tmp/first.png)\n\n```md\n![](/tmp/example.png)\n```\n\n" + longReply + "\n![](/tmp/last.png)";
+    const rows = assistantRows(text, "complete");
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.every((row) =>
+      row.data.imagePaths?.join(",") === "/tmp/first.png,/tmp/last.png")).toBe(true);
+  });
+
   it("lets the host virtualize complete blocks instead of mounting the entire reply", () => {
     const rows = assistantRows(longReply, "complete");
     expect(rows.length).toBeGreaterThan(80);
