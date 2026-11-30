@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
+import { StyleSheet } from "react-native";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -243,7 +244,7 @@ describe("file links in the timeline", () => {
     expect([...reveal.mock.calls, ...state.copy.mock.calls].map((call) => call[0])).toEqual(["/repo/docs/shot.png"]);
   });
 
-  it.each(["web", "ios"])("opens the file itself from a tool preview and closes the popup (%s)", async (os) => {
+  it.each(["web", "ios"])("underlines the tool preview path on hover and opens it in details on press (%s)", async (os) => {
     platform.__rnMockOS = os;
     updateEnhancerPreferences({ blockDetails: true });
     const close = vi.fn();
@@ -257,7 +258,23 @@ describe("file links in the timeline", () => {
           React.createElement(ToolPreviewContent, { data,
             tokens, compact: os === "ios", resolvePath: (file: string) => `/home/alice/project/${file}` }))));
     act(() => { renderer = TestRenderer.create(tree); });
-    expect(texts(renderer!.root)).toContain("~/project/.worktrees/topic/src/view.tsx");
+    const shownPath = "~/project/.worktrees/topic/src/view.tsx";
+    const link = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === path);
+    const label = () => link.find((node) => String(node.type) === "Text" && node.props.children === shownPath);
+    const decoration = () => StyleSheet.flatten(label().props.style).textDecorationLine;
+    expect(decoration()).toBeUndefined();
+    expect(label().props.dataSet?.bcpathhover).toBeUndefined();
+    act(() => link.props.onHoverIn());
+    if (os === "web") {
+      expect(label().props.dataSet?.bcpathhover).toBe("");
+      expect(decoration()).toBeUndefined();
+    } else {
+      expect(decoration()).toBe("underline");
+      expect(StyleSheet.flatten(label().props.style).textDecorationStyle).toBe("dashed");
+    }
+    act(() => link.props.onHoverOut());
+    expect(decoration()).toBeUndefined();
+    expect(label().props.dataSet?.bcpathhover).toBeUndefined();
     expect(state.read).not.toHaveBeenCalled();
     await pressLink(path);
     expect(state.read).toHaveBeenCalledWith({ cwd: "/home/alice/project", path });

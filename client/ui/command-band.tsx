@@ -1,13 +1,17 @@
 import React, { useContext, useMemo, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { radiusV2, space } from "../components/theme-tokens";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { selectionCodeText } from "../components/selection-actions";
+import { ensureLinkHoverStyle } from "../components/markdown/render/link-hover";
 import { SelectableText } from "./prose-text";
 import { useZoomedTokens } from "./text-zoom";
 import { PathContext } from "./path-text";
 import { useHomeDirectory } from "../state/home-directory";
 import { shortenHome } from "../paths/format-path";
+import { useHover } from "./use-hover";
+
+const webPathUnderline = { dataSet: { bcpathhover: "" } };
 
 /**
  * The band a shell or git call's command sits on: one line on its own fill,
@@ -39,11 +43,16 @@ export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tok
   const { home: contextHome } = useContext(PathContext);
   const fallbackHome = useHomeDirectory(contextHome === undefined);
   const home = contextHome ?? fallbackHome;
+  const { hovered, hoverProps } = useHover();
+  const showUnderline = Boolean(onOpen) && hovered;
+  const webUnderline = showUnderline && Platform.OS === "web";
+  if (webUnderline) ensureLinkHoverStyle(tokens.link);
   const PathLabel = onOpen ? Text : SelectableText;
   const band = (
     <CommandBand tokens={tokens}>
       <PathLabel
         {...selectionCodeText}
+        {...(webUnderline ? webPathUnderline : undefined)}
         style={[
           styles.clear,
           {
@@ -53,6 +62,7 @@ export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tok
             color: tokens.row.outputText,
           },
           onOpen && styles.link,
+          showUnderline && !webUnderline && styles.nativeUnderline,
         ]}
       >
         {shortenHome(path, home)}
@@ -61,7 +71,7 @@ export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tok
   );
   if (!onOpen) return band;
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={path} onPress={onOpen}>
+    <Pressable accessibilityRole="link" accessibilityLabel={path} onPress={onOpen} {...hoverProps}>
       {band}
     </Pressable>
   );
@@ -70,5 +80,6 @@ export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tok
 // A UITextView paints its own white unless told otherwise.
 const styles = StyleSheet.create({
   clear: { backgroundColor: "transparent" },
-  link: { textDecorationLine: "underline" },
+  link: { alignSelf: "flex-start" },
+  nativeUnderline: { textDecorationLine: "underline", textDecorationStyle: "dashed" },
 });
