@@ -189,6 +189,11 @@ export function MdTable({
       selected={selectedText && !selection.dragging ? {
         text: selectedText,
         translationText: () => rangeText(token, ranges, context.literalCodex, "translate"),
+        imageRows: () => rowRefs.current.flatMap((view, row) => {
+          if (!ranges.some(({ top, bottom }) => row >= top && row <= bottom)) return [];
+          if (!view) throw new Error("A selected table row is not on screen");
+          return [view as unknown as HTMLElement];
+        }),
         dismiss: selection.dismiss,
         keeps,
       } : undefined} />

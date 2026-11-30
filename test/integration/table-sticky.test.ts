@@ -229,4 +229,59 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
   it("raises no page errors", () => {
     expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
   });
+
+  it("copies nonconsecutive selected rows in table order, with all columns and a tight PNG height", async () => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await scrollTableTo(page, (await place(page))!.scroller + 200);
+    const frame = page.getByTestId("markdown-table-frame").first();
+    const cell = (row: number) => frame.locator(`[data-table-cell-row="${row}"][data-table-cell-column="0"]`);
+    const size = await frame.evaluate((element) => {
+      const rows = Array.from(element.querySelectorAll('[data-table-cell-column="0"]'));
+      const height = [1, 3].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
+      const { borderTopWidth, borderBottomWidth } = getComputedStyle(element);
+      return {
+        width: (element as HTMLElement).offsetWidth,
+        height: Math.ceil(height + parseFloat(borderTopWidth) + parseFloat(borderBottomWidth)),
+        scale: Math.max(2, devicePixelRatio),
+      };
+    });
+    await cell(3).dblclick();
+    const modifier = await page.evaluate(() => /Mac/.test(navigator.platform) ? "Meta" : "Control");
+    await cell(1).click({ modifiers: [modifier] });
+
+    const capture = await page.evaluateHandle(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      const rows: string[][] = [];
+      HTMLImageElement.prototype.decode = function () {
+        const prefix = "data:image/svg+xml;charset=utf-8,";
+        if (this.src.startsWith(prefix)) {
+          const svg = new DOMParser().parseFromString(decodeURIComponent(this.src.slice(prefix.length)), "image/svg+xml");
+          for (const row of svg.querySelectorAll('[data-table-cell-column="0"]')) {
+            rows.push(Array.from(row.parentElement!.children, (cell) => cell.textContent ?? ""));
+          }
+        }
+        return decode.call(this);
+      };
+      return { rows, restore: () => { HTMLImageElement.prototype.decode = decode; } };
+    });
+    try {
+      const imageButton = page.getByTestId("table-selection-menu-row").getByRole("button", { name: "Copy as image" });
+      await imageButton.click();
+      await imageButton.waitFor({ state: "detached" });
+      expect(await capture.evaluate(({ rows }) => rows)).toEqual([["row 1", "value 1"], ["row 3", "value 3"]]);
+      const png = await page.evaluate(async () => {
+        const items = await navigator.clipboard.read();
+        const item = items.find((candidate) => candidate.types.includes("image/png"));
+        if (!item) return null;
+        const image = await createImageBitmap(await item.getType("image/png"));
+        const size = { width: image.width, height: image.height };
+        image.close();
+        return size;
+      });
+      expect(png).toEqual({ width: Math.round((size.width + 24) * size.scale), height: Math.round((size.height + 24) * size.scale) });
+    } finally {
+      await capture.evaluate(({ restore }) => restore());
+      await capture.dispose();
+    }
+  });
 });

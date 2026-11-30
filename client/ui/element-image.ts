@@ -23,6 +23,8 @@ export interface ImageOptions {
   padding?: number;
   /** Device pixels per CSS pixel; at least 2, so the text stays sharp when pasted. */
   scale?: number;
+  /** Direct children to draw in order, for a vertical stack such as selected table rows. */
+  children?: readonly HTMLElement[];
 }
 
 /** Whether this runtime can put an image on the clipboard. */
@@ -58,8 +60,14 @@ export async function renderElementPng(element: HTMLElement, options: ImageOptio
   if (!view) throw new Error("The element is not in a window");
   const padding = options.padding ?? IMAGE_PADDING;
   const width = Math.ceil(element.offsetWidth);
-  const height = Math.ceil(element.offsetHeight);
-  const clone = cloneWithStyles(element, view) as HTMLElement;
+  const children = options.children;
+  const clone = cloneWithStyles(element, view, children) as HTMLElement;
+  let height = element.offsetHeight;
+  if (children) {
+    const border = parseFloat(clone.style.borderTopWidth) + parseFloat(clone.style.borderBottomWidth);
+    height = Math.ceil(children.reduce((sum, child) => sum + child.getBoundingClientRect().height, border));
+    clone.style.setProperty("height", "auto");
+  }
   // The element's place on the page does not belong in the picture.
   clone.style.setProperty("margin", "0");
   clone.style.setProperty("position", "static");
@@ -95,7 +103,7 @@ export async function renderElementPng(element: HTMLElement, options: ImageOptio
  * A deep copy with each element's computed style inline. Class names and ids
  * are dropped: no style sheet reaches the SVG, and an id would only collide.
  */
-function cloneWithStyles(source: Node, view: Window): Node {
+function cloneWithStyles(source: Node, view: Window, children?: readonly Node[]): Node {
   if (source.nodeType !== 1) return source.cloneNode(false);
   const element = source as Element;
   const clone = element.cloneNode(false) as Element;
@@ -108,7 +116,7 @@ function cloneWithStyles(source: Node, view: Window): Node {
     css += `${name}:${computed.getPropertyValue(name)};`;
   }
   clone.setAttribute("style", css);
-  for (let child = element.firstChild; child; child = child.nextSibling) {
+  for (const child of children ?? element.childNodes) {
     clone.appendChild(cloneWithStyles(child, view));
   }
   return clone;

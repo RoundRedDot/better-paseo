@@ -28,10 +28,13 @@ import { edgeTone, floatEdge } from "../../../ui/edge";
 export interface TableSelected {
   text: string;
   translationText(): string;
+  imageRows(): readonly HTMLElement[];
   dismiss(): void;
   /** A press that adds to the selection rather than leaving it. */
   keeps?(event: PointerEvent): boolean;
 }
+
+type TableImageWriter = (rows?: readonly HTMLElement[]) => Promise<void>;
 
 export const COPY_MARKDOWN_LABEL = "Copy as Markdown";
 export const COPY_IMAGE_LABEL = "Copy as image";
@@ -57,10 +60,10 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
   selected?: TableSelected;
 }) {
   const { hover } = useInputCapabilities();
-  const copyImage = useCallback(async () => {
+  const copyImage = useCallback<TableImageWriter>(async (rows) => {
     const element = frame.current as unknown as HTMLElement | null;
     if (!element) throw new Error("The table is not on screen");
-    await copyElementImage(element, { background: tokens.surface0 });
+    await copyElementImage(element, { background: tokens.surface0, ...(rows ? { children: rows } : {}) });
   }, [frame, tokens.surface0]);
   const imageAvailable = Platform.OS === "web" && canCopyImage();
   const control = (translate?: () => void) => imageAvailable
@@ -87,7 +90,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImag
   source: () => string;
   tokens: ExtendedThemeTokens;
   frame: RefObject<View | null>;
-  writeImage?: () => Promise<void>;
+  writeImage?: TableImageWriter;
 }) {
   const scope = useContext(SelectionTranslationContext);
   const settings = useTranslationSettingsState();
@@ -147,7 +150,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: 
   /** The exit has finished: the closed control returns. */
   onHidden(): void;
   onTranslate?: () => void;
-  writeImage?: () => Promise<void>;
+  writeImage?: TableImageWriter;
 }) {
   const { copy, copyWith } = useCopy();
   const composer = useContext(ChatComposerContext);
@@ -242,7 +245,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: 
                 <SelectedEntry open={open} tokens={tokens} label={open ? COPY_IMAGE_LABEL : undefined}
                   icon={<Icon name="Image" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
                   onPress={() => {
-                    if (selected) void copyWith(writeImage, { feedback: "toast", label: COPY_IMAGE_LABEL })
+                    if (selected) void copyWith(() => writeImage(selected.imageRows()), { feedback: "toast", label: COPY_IMAGE_LABEL })
                       .then((ok) => { if (ok) selected.dismiss(); });
                   }}>
                   <Text selectable={false} numberOfLines={1}
