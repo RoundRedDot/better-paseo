@@ -56,6 +56,9 @@ import { SidePanel, sideWidth } from "./side-panel";
 import type { Entrance } from "./bottom-panel";
 import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../../shared/preferences-settings";
 
+// Keep the scale of saved sizes when the initial and reset value changes.
+const DETAILS_FONT_SIZE_REFERENCE = 14;
+
 /** Where the open block sits among the navigable blocks: 1-based, 0 when it is not one. */
 export function navigationOf(list: readonly BlockEntry[], id: string): { index: number; count: number; first: string | null } {
   const navigable = list.filter((entry) => entry.navigable && entry.hasBody);
@@ -368,8 +371,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const window = useWindowDimensions();
   const proseScale = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter ? 1 : 7 / 8;
   const textSize = liveZoom ?? detailsFontSize;
-  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * proseScale * textSize / DETAILS_FONT_SIZE_DEFAULT)
-    : textSize === DETAILS_FONT_SIZE_DEFAULT ? 0 : { scale: textSize / DETAILS_FONT_SIZE_DEFAULT },
+  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * proseScale * textSize / DETAILS_FONT_SIZE_REFERENCE)
+    : textSize === DETAILS_FONT_SIZE_REFERENCE ? 0 : { scale: textSize / DETAILS_FONT_SIZE_REFERENCE },
   [zooms, tokens.typography.content.size, proseScale, textSize]);
   const zoomRef = useRef(textSize);
   zoomRef.current = textSize;

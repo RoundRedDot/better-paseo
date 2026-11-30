@@ -451,14 +451,14 @@ describe("details toolbar", () => {
   it("offers desktop text size steps and reset in the toolbar", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const commit = vi.fn();
-    const value = shell({ pointer: true, zoom: { base: 14, current: () => 14, preview() {}, commit } });
+    const value = shell({ pointer: true, zoom: { base: 13, current: () => 13, preview() {}, commit } });
     const root = mount(details(rowPreview(callout(bash)), value));
     const start = byId(root, "details-toolbar-start");
     expect(labels(start).slice(0, 4)).toEqual(["Do not wrap lines", "Decrease text size", "Reset zoom", "Increase text size"]);
     act(() => find(root, "Increase text size").props.onPress());
     act(() => find(root, "Decrease text size").props.onPress());
     act(() => find(root, "Reset zoom").props.onPress());
-    expect(commit.mock.calls).toEqual([[15], [13], [14]]);
+    expect(commit.mock.calls).toEqual([[14], [12], [13]]);
     act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(find(root, "Decrease text size").props.disabled).toBe(true);
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
