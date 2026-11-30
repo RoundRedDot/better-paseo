@@ -6,10 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 
-const { copyText, toastShow, toastError, copyElementImage, capabilities, translate, webTranslation, paseo } = vi.hoisted(() => ({
+const { copyText, toastShow, toastError, canCopyImage, copyElementImage, capabilities, translate, webTranslation, paseo } = vi.hoisted(() => ({
   copyText: vi.fn(async (_text: string) => {}),
   toastShow: vi.fn(),
   toastError: vi.fn(),
+  canCopyImage: vi.fn(() => true),
   copyElementImage: vi.fn(async (_element: unknown, _options: { background: string }) => {}),
   capabilities: { hover: true, touch: false },
   translate: vi.fn(async (_input: unknown) => ({
@@ -42,7 +43,7 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
   noteHover() {},
   useInputCapabilities: () => ({ ...capabilities, compact: false, native: false }),
 }));
-vi.mock("../../client/ui/element-image", () => ({ canCopyImage: () => true, copyElementImage }));
+vi.mock("../../client/ui/element-image", () => ({ canCopyImage, copyElementImage }));
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
@@ -166,6 +167,7 @@ afterEach(() => {
   copyText.mockClear();
   toastShow.mockClear();
   toastError.mockClear();
+  canCopyImage.mockReset();
   copyElementImage.mockReset();
   translate.mockClear();
   webTranslation.mockClear();
@@ -241,6 +243,40 @@ describe("Markdown table copy menu", () => {
   const selectedCells = () => renderer!.root.findAll((node) => String(node.type) === "Text"
     && node.props.testID === "markdown-table-cell"
     && StyleSheet.flatten(node.props.style).backgroundColor === tokens.textSelection);
+
+  it("places image copy after text copy and exports the table frame from a selection", async () => {
+    render(SOURCE, undefined, true);
+    doubleClick(2);
+    const buttons = selectionRow().findAll((node) => String(node.type) === "Pressable");
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual([
+      "Copy selected cell", "Copy as image", "Add to chat", "Translate selected cells",
+    ]);
+    expect(buttons[1]!.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["复制为图片"]);
+    await act(async () => { buttons[1]!.props.onPress(); });
+    expect(copyElementImage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ testID: "markdown-table-frame" }), { background: tokens.surface0 },
+    );
+    expect(copyText).not.toHaveBeenCalled();
+    expect(toastShow).toHaveBeenCalledExactlyOnceWith("已复制为图片");
+    expect(selectedCells()).toHaveLength(0);
+  });
+
+  it("keeps selected cells when image copy fails", async () => {
+    copyElementImage.mockRejectedValueOnce(new Error("denied"));
+    render();
+    doubleClick(2);
+    await act(async () => { entry("Copy as image").props.onPress(); });
+    expect(selectedCells()).toHaveLength(1);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith("复制失败");
+  });
+
+  it("omits image copy from the selection when the clipboard cannot write images", () => {
+    canCopyImage.mockReturnValue(false);
+    render();
+    doubleClick(2);
+    expect(selectedCopy()).toBeDefined();
+    expect(entry("Copy as image")).toBeUndefined();
+  });
 
   it("translates the selected cell with its header in the existing desktop popup and releases the selection", async () => {
     translationSettingsSync.report({

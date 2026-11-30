@@ -287,6 +287,7 @@ describe("Markdown table copy", () => {
       tap(2, 230);
       expect(outer().children).toHaveLength(childCount);
       expect(selectedCopy()[0]!.findAll((node) => String(node.type) === "Text")[0]!.children).toEqual(["复制选中"]);
+      expect(renderer!.root.findAll((node) => node.props.accessibilityLabel === "Copy as image")).toHaveLength(0);
       expect(StyleSheet.flatten(animatedMenu()[0]!.props.style)).toMatchObject({ height: 30, position: "absolute" });
     } finally { act(() => { updateEnhancerPreferences({ language: previousLanguage }); }); }
   });

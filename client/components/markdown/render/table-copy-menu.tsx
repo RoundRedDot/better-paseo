@@ -46,7 +46,7 @@ const ENTRY_INSET = 1;
  * into the chat's message box on its own lines: under a pointer while hovered,
  * on a touch screen after a long press. The first entry sits where the icon
  * was, so a click or a tap without a pause still copies the Markdown. Native
- * keeps the single button. Every platform expands to Copy selected for a selected cell.
+ * keeps the single button. The selection menu adds the same image action on web.
  */
 function TableCopyMenuBody({ source, frame, tokens, selected }: {
   /** The table's Markdown, read when pressed so a streaming table copies its latest rows; one callback for the table's life. */
@@ -57,10 +57,17 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
   selected?: TableSelected;
 }) {
   const { hover } = useInputCapabilities();
-  const control = (translate?: () => void) => Platform.OS === "web" && canCopyImage()
-    ? <ExpandingMenu source={source} frame={frame} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
+  const copyImage = useCallback(async () => {
+    const element = frame.current as unknown as HTMLElement | null;
+    if (!element) throw new Error("The table is not on screen");
+    await copyElementImage(element, { background: tokens.surface0 });
+  }, [frame, tokens.surface0]);
+  const imageAvailable = Platform.OS === "web" && canCopyImage();
+  const control = (translate?: () => void) => imageAvailable
+    ? <ExpandingMenu source={source} writeImage={copyImage} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
     : <ToolbarCopyButton text={source} tokens={tokens} label="Copy Markdown table" align="start" outlined />;
-  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control} />;
+  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control}
+    writeImage={imageAvailable ? copyImage : undefined} />;
 }
 
 /** Memoised: a streamed chunk redraws the table, not its closed corner. */
@@ -73,13 +80,14 @@ export const TableCopyMenu = memo(TableCopyMenuBody);
  * selected. The menu mounts with the first selection and stays through its
  * exit, which a new selection can interrupt.
  */
-function SelectionCopyMenu({ control, selected, source, tokens, frame }: {
+function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImage }: {
   /** The closed control, handed the whole table's Translate where a reply offers it. */
   control(translate?: () => void): ReactNode;
   selected?: TableSelected;
   source: () => string;
   tokens: ExtendedThemeTokens;
   frame: RefObject<View | null>;
+  writeImage?: () => Promise<void>;
 }) {
   const scope = useContext(SelectionTranslationContext);
   const settings = useTranslationSettingsState();
@@ -94,7 +102,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame }: {
   const children = control(translateTable);
   if (selected !== undefined && !held) setHeld(true);
   return <>
-    {held || selected ? <SelectionMenu selected={selected} tokens={tokens} onHidden={() => setHeld(false)}
+    {held || selected ? <SelectionMenu selected={selected} tokens={tokens} onHidden={() => setHeld(false)} writeImage={writeImage}
       onTranslate={scope && selected ? () => {
         setTranslation({ agentId: scope.agentId, kind: scope.kind, text: selected.translationText() });
         selected.dismiss();
@@ -133,14 +141,15 @@ function TableSelectionTranslation({ scope, original, frame, tokens, close }: {
  * mounted meanwhile; the frame paints its own fill and covers the control's
  * place at every width, so no full-width backing remains during the exit.
  */
-function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
+function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: {
   selected?: TableSelected;
   tokens: ExtendedThemeTokens;
   /** The exit has finished: the closed control returns. */
   onHidden(): void;
   onTranslate?: () => void;
+  writeImage?: () => Promise<void>;
 }) {
-  const { copy } = useCopy();
+  const { copy, copyWith } = useCopy();
   const composer = useContext(ChatComposerContext);
   const { language } = useEnhancerPreferences();
   const settings = useTranslationSettingsState();
@@ -228,6 +237,21 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate }: {
                 </Text>
               </Animated.View>
             </SelectedEntry>
+            {writeImage ? (
+              <Animated.View style={revealStyle}>
+                <SelectedEntry open={open} tokens={tokens} label={open ? COPY_IMAGE_LABEL : undefined}
+                  icon={<Icon name="Image" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
+                  onPress={() => {
+                    if (selected) void copyWith(writeImage, { feedback: "toast", label: COPY_IMAGE_LABEL })
+                      .then((ok) => { if (ok) selected.dismiss(); });
+                  }}>
+                  <Text selectable={false} numberOfLines={1}
+                    style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
+                    {toolbarLabel(COPY_IMAGE_LABEL, language)}
+                  </Text>
+                </SelectedEntry>
+              </Animated.View>
+            ) : null}
             {Platform.OS === "web" || composer ? (
               <Animated.View style={revealStyle}>
                 <SelectedEntry open={open} tokens={tokens} label={open ? "Add to chat" : undefined}
@@ -302,9 +326,9 @@ function selectedHeight(): ViewStyle {
   return { height: FLOAT.control - frameBorder() * 2 - ENTRY_INSET * 2 };
 }
 
-function ExpandingMenu({ source, frame, tokens, trigger, onTranslate }: {
+function ExpandingMenu({ source, writeImage, tokens, trigger, onTranslate }: {
   source: () => string;
-  frame: RefObject<View | null>;
+  writeImage(): Promise<void>;
   tokens: ExtendedThemeTokens;
   /** The whole table's translation; absent where the table is not in a reply or translation is off. */
   onTranslate?: () => void;
@@ -349,12 +373,8 @@ function ExpandingMenu({ source, frame, tokens, trigger, onTranslate }: {
     } else void markdown.copy(value, { label: COPY_MARKDOWN_LABEL });
   }, [markdown.copy, source, toast]);
   const copyImage = useCallback(() => {
-    void image.copyWith(async () => {
-      const element = frame.current as unknown as HTMLElement | null;
-      if (!element) throw new Error("The table is not on screen");
-      await copyElementImage(element, { background: tokens.surface0 });
-    }, { label: COPY_IMAGE_LABEL });
-  }, [frame, image.copyWith, tokens.surface0]);
+    void image.copyWith(writeImage, { label: COPY_IMAGE_LABEL });
+  }, [image.copyWith, writeImage]);
   const motion = menuMotion(open, reducedMotion);
   const focus = {
     onFocus: () => setFocused((count) => count + 1),
