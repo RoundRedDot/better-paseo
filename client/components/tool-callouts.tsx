@@ -922,6 +922,7 @@ function CodeHeaderPath({
   compact: boolean;
   onReveal?: () => void;
 }) {
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } });
   return (
     <View style={codeHeaderStyles.row}>
       <PathText
@@ -929,6 +930,7 @@ function CodeHeaderPath({
         tokens={tokens}
         compact={compact}
         onReveal={onReveal ? () => onReveal() : undefined}
+        onOpen={open ?? undefined}
         style={{ fontSize: tokens.typography.block.meta.size }}
       />
       {suffix ? (

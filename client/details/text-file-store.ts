@@ -3,7 +3,7 @@ import type { TextFileErrorKind } from "../../shared/text-file-rpc";
 
 /** One file as the preview knows it. A reload keeps the text it had until the new one arrives. */
 type SettledTextFileState =
-  | { status: "ready"; text: string; bytes: number }
+  | { status: "ready"; text: string; bytes: number; path?: string | null }
   | { status: "error"; text: null; error: string; errorKind: TextFileErrorKind | null; bytes: number | null; path?: string | null };
 
 export type TextFileState = { status: "loading"; text: string | null } | SettledTextFileState;
@@ -53,13 +53,14 @@ export function loadTextFile(path: string, read: (path: string) => Promise<TextF
   set(path, { status: "loading", text: previous?.text ?? null });
   return read(path).then(
     (reply): SettledTextFileState => reply && reply.text !== null
-      ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length }
+      ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length, path: reply.path }
       : { status: "error", text: null, path: reply?.path, error: reply?.error ?? "Could not read the file", errorKind: reply?.errorKind ?? null, bytes: reply?.bytes ?? null },
     (error: unknown): SettledTextFileState => ({ status: "error", text: null, error: error instanceof Error ? error.message : String(error), errorKind: null, bytes: null }),
   ).then((state) => {
     if (requests.get(path) !== id) return null;
     requests.delete(path);
     set(path, state);
+    if (state.status === "ready" && state.path && state.path !== path) set(state.path, state);
     return state;
   });
 }

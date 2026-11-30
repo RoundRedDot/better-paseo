@@ -78,7 +78,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
     title, titleMono: true, subtitle: [],
     // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
-    render: () => <FilePreview path={path} context={context} reveal={reveal} />,
+    render: () => <FilePreview agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
     copies,
   };
   registerBlock(entry).release();
@@ -119,15 +119,18 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         toast.error(file.errorKind === "missing" ? message + separator + shortenHome(file.path ?? absolutePath, home) : message);
         return;
       }
-      openFilePreview({ agentId, at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
+      const shownPath = file.path || absolutePath;
+      openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal });
     });
     return true;
   };
 }
 
 function textPreviewPath(target: string, cwd: string): string | null {
-  // `index.ts:12` names the file; the panel shows it whole.
-  const path = target.replace(/(?::\d+){1,2}$/, "");
+  // `index.ts:12`, `index.ts:12-20`, `index.ts#L12-L20` name the file; the panel shows it whole.
+  const path = target
+    .replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "")
+    .replace(/(?::\d+){1,2}(?:-\d+)?$/, "");
   if (!previewsAsText(path)) return null;
   // Without the agent's directory the daemon would resolve a relative path from its own.
   if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
@@ -139,12 +142,13 @@ function folderOf(path: string): string {
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
 
-function FilePreview({ path, context, reveal }: { path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+function FilePreview({ agentId, at, path, context, reveal }: { agentId: string; at: number; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
   // A relative link inside the file names a file beside it.
   const outer = useContext(PathContext);
   const paths = useMemo(() => ({ ...outer, cwd: folderOf(path), reveal: reveal ?? outer.reveal }), [outer, path, reveal]);
+  const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const file = useTextFile(path);
   const markdown = isMarkdownPath(path);
   const [raw, setRaw] = useState(false);
@@ -175,6 +179,6 @@ function FilePreview({ path, context, reveal }: { path: string; context: FilePre
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody key={raw ? "raw" : "rendered"}><PathContext.Provider value={paths}>{body}</PathContext.Provider></HoverPreviewBody>
+    <HoverPreviewBody key={raw ? "raw" : "rendered"}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
 }

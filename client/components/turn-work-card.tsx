@@ -524,7 +524,8 @@ function WorkSteps({ agentId, at, calls, callKinds: kindList, kinds, filterKey, 
   if (floor.layoutKey !== layoutKey) setFloor({ filter, layoutKey, height: 0 });
   else if (floor.filter !== filter) setFloor({ filter, layoutKey, height: measured });
   const onListLayout = useCallback((event: LayoutChangeEvent) => setMeasured(event.nativeEvent.layout.height), []);
-  const pathContext = usePathContextValue(agentId);
+  const outerPathContext = useContext(PathContext);
+  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const stripe = withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04);
   let shownIndex = 0;
@@ -635,7 +636,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
       title: shortenHome(file.path, pathContext.home), titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
       // As the step list: a desktop side panel beside the timeline, not the drawer.
       icon: "Pencil", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
-      render: () => <FileChanges agentId={agentId} calls={calls} tokens={tokens} compact={compact} />,
+      render: () => <FileChanges agentId={agentId} at={at} calls={calls} tokens={tokens} compact={compact} />,
       copies: () => [],
     };
     const existing = registrations.current.get(file.path);
@@ -758,17 +759,21 @@ function Stat({ count, tokens }: { count: { added: number; removed: number }; to
 }
 
 /** The details panel's body for one file: parsed when the panel shows it, released when it closes. */
-function FileChanges({ agentId, calls, tokens, compact }: {
-  agentId: string; calls: readonly ToolCallTimelineItem[]; tokens: ExtendedThemeTokens; compact: boolean;
+function FileChanges({ agentId, at, calls, tokens, compact }: {
+  agentId: string; at: number; calls: readonly ToolCallTimelineItem[]; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
-  const pathContext = usePathContextValue(agentId);
+  const outerPathContext = useContext(PathContext);
+  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const views = useMemo(() => calls.map(viewOf), [calls]);
   const resolvePath = useCallback((path: string) => formatPath(path, pathContext).absolutePath, [pathContext]);
   return (
     <PathContext.Provider value={pathContext}>
-      <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={calls.some((call) => call.status === "running")}>
-        <FileEditsPreview calls={views} resolvePath={resolvePath} tokens={tokens} compact={compact} />
-      </SelectionTranslationScope>
+      <BlockPlacementContext.Provider value={placement}>
+        <SelectionTranslationScope agentId={agentId} kind="tool_output" streaming={calls.some((call) => call.status === "running")}>
+          <FileEditsPreview calls={views} resolvePath={resolvePath} tokens={tokens} compact={compact} />
+        </SelectionTranslationScope>
+      </BlockPlacementContext.Provider>
     </PathContext.Provider>
   );
 }
@@ -777,7 +782,8 @@ function FileChanges({ agentId, calls, tokens, compact }: {
 function InlineFileChanges({ agentId, file, items, tokens, compact }: {
   agentId: string; file: WorkFile; items: ReadonlyMap<string, ToolCallTimelineItem>; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
-  const pathContext = usePathContextValue(agentId);
+  const outerPathContext = useContext(PathContext);
+  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
   const views = useMemo(() => file.callIds.map((callId) => items.get(callId))
     .filter((item): item is ToolCallTimelineItem => Boolean(item)).map(viewOf), [file, items]);
   return (
