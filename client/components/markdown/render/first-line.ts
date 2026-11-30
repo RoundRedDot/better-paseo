@@ -17,6 +17,8 @@ export interface FirstLineLayout {
   metrics: VariantMetrics;
   /** A `---` rule's laid-out height on the platform. */
   ruleHeight: number;
+  /** Extra space below the first rule, when it marks a reply boundary. */
+  openingRuleMargin?: number;
   /** The code face's line height, for a code block without a header. */
   monoLineHeight: number;
   /** Whether the Markdown is the start of its reply, where a heading drops its top margin. */
@@ -63,8 +65,9 @@ export function firstLinePosition(text: string, layout: FirstLineLayout): { cent
     if (token.type !== "hr") break;
     leadingRuleOffset += layout.ruleHeight + layout.metrics.blockGap;
   }
+  const margin = leadingRuleOffset > 0 ? layout.openingRuleMargin ?? 0 : 0;
   const center = centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
-  return { center, leadingRuleOffset };
+  return { center: center + margin, leadingRuleOffset: leadingRuleOffset + margin };
 }
 
 function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number, first: boolean, inQuote = false): number | null {

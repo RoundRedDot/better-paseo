@@ -33,6 +33,8 @@ export interface MarkdownViewProps {
   renderText?(text: string): React.ReactNode;
   /** False for a continuation row of the same reply. */
   firstBlock?: boolean;
+  /** Extra space below an opening rule that marks a timeline message boundary. */
+  openingRuleMargin?: number;
   /** A new list row continues the preceding tight list's item spacing. */
   listContinuation?: boolean;
   tokens: ExtendedThemeTokens;
@@ -94,6 +96,7 @@ export function MarkdownView({
   codexDirectives = false,
   renderText,
   firstBlock = true,
+  openingRuleMargin = 0,
   listContinuation = false,
   tokens: given,
   variant,
@@ -187,21 +190,25 @@ export function MarkdownView({
   const nodes = useMemo(() => {
     const before = drawn.current?.context === context && drawn.current.firstBlock === firstBlock ? drawn.current.blocks : null;
     const last = displayBlocks.length - 1;
+    const openingRule = openingRuleMargin > 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
+      const ruleMargin = index === openingRule ? openingRuleMargin : 0;
       const previous = before?.[index];
-      if (previous && previous.raw === raw && previous.open === open) return previous;
+      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin) return previous;
       return {
         raw,
         open,
+        ruleMargin,
         node: (
-          <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} open={open} first={firstBlock && index === 0} context={context} />
+          <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} open={open} first={firstBlock && index === 0}
+            openingRuleMargin={ruleMargin} context={context} />
         ),
       };
     });
     drawn.current = { context, firstBlock, blocks: next };
     return next.map((block) => block.node);
-  }, [displayBlocks, streaming, context, firstBlock]);
+  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin]);
 
   // On web the selection bar is DOM and reads the conversation a selection
   // belongs to from the surface it was made in.
@@ -234,6 +241,7 @@ export function MarkdownView({
 interface DrawnBlock {
   raw: string;
   open: boolean;
+  ruleMargin: number;
   node: React.ReactNode;
 }
 

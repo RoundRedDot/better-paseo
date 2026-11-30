@@ -42,6 +42,7 @@ export interface BlockOptions {
   inQuote?: boolean;
   /** The open tail's parts as drawn last, for the parts a chunk left alone. */
   reuse?: NodeReuse;
+  openingRuleMargin?: number;
 }
 
 function optionSource(options: BlockOptions): string {
@@ -67,7 +68,8 @@ export function renderBlocks(
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!;
     const key = `${keyPrefix}.${index}`;
-    const blockOptions = { ...options, first };
+    const openingRuleMargin = out.length === 0 && token.type === "hr" ? options.openingRuleMargin : undefined;
+    const blockOptions = { ...options, first, openingRuleMargin };
     let node: React.ReactNode;
     if (!options.inQuote && !context.literalCodex && isOutputFile(token)) {
       // Output files in a row, blank lines between them, share one frame.
@@ -87,7 +89,7 @@ export function renderBlocks(
       node = reuseNode(
         options.reuse,
         key,
-        `${optionSource(blockOptions)}${token.type}:${token.raw}`,
+        `${optionSource(blockOptions)}${openingRuleMargin ?? 0}:${token.type}:${token.raw}`,
         () => token,
         () => renderBlock(token, context, key, blockOptions),
       );
@@ -219,7 +221,7 @@ function renderBlock(
       return <CodeBlock key={key} token={token} context={context} open={options.open} />;
 
     case "hr":
-      return <View key={key} style={styles.rule} />;
+      return <View key={key} style={options.openingRuleMargin ? [styles.rule, { marginBottom: options.openingRuleMargin }] : styles.rule} />;
 
     case "table":
       return (

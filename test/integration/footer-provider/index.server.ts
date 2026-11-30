@@ -5,6 +5,7 @@
  * a list of steps the turn takes, in order:
  *
  * - `reply:<words>`  an assistant reply, `_` for spaces
+ * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
  * - `failcmd`        a failed command, whose row stays on the list
  * - `bg`             after the turn ends, a run the agent starts itself: a
@@ -53,6 +54,9 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
     if (step.startsWith("reply:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: step.slice(6).replaceAll("_", " ") } });
+    } else if (step.startsWith("boundary:")) {
+      replied = true;
+      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: `\n\n---\n\n${step.slice(9).replaceAll("_", " ")}` } });
     } else if (step.startsWith("read:")) {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "read", status: "completed", error: null,
         detail: { type: "read", filePath: step.slice(5), content: "content" } } });

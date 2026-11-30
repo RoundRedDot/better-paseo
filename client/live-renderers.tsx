@@ -571,7 +571,8 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   /** The reply this block belongs to: the footer's whole-message translation dims it too. */
   replyKey: string; theme: PluginTheme; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
   /** The Markdown the block shows, original or translated: the button centers on its first line. */
-  text: string; originalText: string; firstBlock: boolean; listContinuation?: boolean; codexDirectives: boolean; children: ReactNode;
+  text: string; originalText: string; firstBlock: boolean; listContinuation?: boolean; codexDirectives: boolean;
+  children: (openingRuleMargin: number) => ReactNode;
 }) {
   const { hovered, hoverProps } = useHover();
   const input = useInputCapabilities(compact);
@@ -580,11 +581,13 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const tokens = useZoomedTokens(given);
   const metrics = variantMetrics(preferences.markdownVariant, tokens.typography.content.size, compact);
   const gap = firstBlock ? 0 : listContinuation ? metrics.itemGap : metrics.blockGap;
+  // Codex prefixes later messages with this rule. Match the host gap before the next reply.
+  const openingRuleMargin = text.startsWith("\n\n---\n\n") ? Math.max(0, HOST_ITEM_GAP - metrics.blockGap) : 0;
   const ruleHeight = Number(hairline(tokens.platform).height ?? 1);
   const source = firstLineSource(text, codexDirectives);
   const monoLineHeight = tokens.typography.mono.lineHeight;
-  const { center, leadingRuleOffset } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, monoLineHeight, first: firstBlock, codexDirectives }),
-    [source, metrics, ruleHeight, monoLineHeight, firstBlock, codexDirectives]);
+  const { center, leadingRuleOffset } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, codexDirectives }),
+    [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, codexDirectives]);
   const top = gap + center - REPLY_TRANSLATE_GUTTER / 2;
   const enabled = (settings.status !== "ready" || settings.values.enabled) && !isImageOnlyReply(originalText, codexDirectives);
   const whole = useWholeReplyTranslation(replyKey);
@@ -610,7 +613,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
       {menuTarget === "block" ? <View pointerEvents="none" testID="reply-block-menu-highlight"
         style={{ position: "absolute", left: -BLOCK_MENU_HIGHLIGHT_OUTSET, right: gutter - BLOCK_MENU_HIGHLIGHT_OUTSET, top: gap + leadingRuleOffset - BLOCK_MENU_HIGHLIGHT_OUTSET, bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
           borderRadius: radiusV2.block, backgroundColor: tokens.textSelection }} /> : null}
-      <View style={loading ? { opacity: 0.55 } : undefined}>{children}</View>
+      <View style={loading ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin)}</View>
       {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
         translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
       {enabled ? <View testID="reply-translation-slot" {...focusProps} style={{ position: "absolute", right: 0, top, opacity: showTranslateSlot ? 1 : 0 }} pointerEvents={showTranslateSlot ? "auto" : "none"}>
@@ -645,10 +648,10 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
     {probe.node}
     <PreferenceSyncSlot />
     <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={item.data.phase === "streaming"}>
-      <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant}
-        compact={layout.compact} firstBlock={item.data.blockIndex === 0} onRevealPath={onRevealPath}
+      <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin) => <MarkdownView codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant}
+        compact={layout.compact} firstBlock={item.data.blockIndex === 0} openingRuleMargin={openingRuleMargin} onRevealPath={onRevealPath}
         listContinuation={item.data.listContinuation}
-        probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} /></InlineReplyBlock>
+        probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} />}</InlineReplyBlock>
     </SelectionTranslationScope>
     <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
   </View>;
@@ -756,9 +759,10 @@ function LiveAssistantMessageRenderer({
         <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} />
       ) : (
         <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={streaming}>
-          {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}><MarkdownView codexDirectives={codexDirectives}
+          {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin) => <MarkdownView codexDirectives={codexDirectives}
             text={translated ?? revealed}
             firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0}
+            openingRuleMargin={openingRuleMargin}
             listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}
             tokens={tokens}
             variant={preferences.markdownVariant}
@@ -766,7 +770,7 @@ function LiveAssistantMessageRenderer({
             compact={layout.compact}
             onRevealPath={handleRevealPath}
             probeId={`assistant:${timestamp.getTime()}`}
-          /></InlineReplyBlock> : null}
+          />}</InlineReplyBlock> : null}
         </SelectionTranslationScope>
       )}
       {/* A split reply draws the card on the block that carries the whole text, as its footer does. */}

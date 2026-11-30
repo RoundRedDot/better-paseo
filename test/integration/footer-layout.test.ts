@@ -123,7 +123,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       "reply:folded read:a.txt read:b.txt",   // calls the work card folds follow the reply (Grok)
       "reply:kept failcmd",                   // a failed command, which keeps its row, follows the reply
       "reply:runs bg",                        // the agent's own next run opens with a row
-      "reply:newest",                         // the newest turn: the list's own footer
+      "boundary:分割线之间的文字 boundary:newest", // consecutive replies with Codex boundaries
     ];
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "footer layout", prompt: prompts[0]! });
     await settle(agent.id);
@@ -176,6 +176,21 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     // The reply footer, then the failed command's row, then the host footer.
     expect(at.between!.top).toBeGreaterThanOrEqual(at.plugin!.bottom);
     expect(at.host!.top).toBeGreaterThanOrEqual(at.between!.bottom);
+  });
+
+  it("centers a reply between consecutive Codex boundaries", async () => {
+    await page.getByTestId("turn-summary").last().click();
+    await page.getByText("分割线之间的文字", { exact: true }).waitFor({ timeout: 5_000 });
+    const gaps = await page.evaluate(() => {
+      const blocks = [...document.querySelectorAll("[data-bcblock]")];
+      const reply = blocks.find((block) => block.textContent === "分割线之间的文字")!.firstElementChild!;
+      const next = blocks.find((block) => block.textContent === "newest")!;
+      const above = reply.parentElement!.previousElementSibling!.firstElementChild!.getBoundingClientRect();
+      const below = next.previousElementSibling!.firstElementChild!.getBoundingClientRect();
+      const text = reply.getBoundingClientRect();
+      return { top: text.top - above.bottom, bottom: below.top - text.bottom };
+    });
+    expect(gaps).toEqual({ top: 16, bottom: 16 });
   });
 
   it("reveals a reply's translate control for keyboard and pointer without moving it", async () => {
