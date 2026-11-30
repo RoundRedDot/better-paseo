@@ -1,5 +1,5 @@
 import React, { useContext, useMemo, type ReactNode } from "react";
-import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { radiusV2, space } from "../components/theme-tokens";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { selectionCodeText } from "../components/selection-actions";
@@ -34,14 +34,15 @@ export function CommandBand({ tokens, style, children }: {
 }
 
 /** The whole path at the top of a preview, on the command's band. */
-export function PreviewPath({ path, tokens: given }: { path: string; tokens: ExtendedThemeTokens }) {
+export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tokens: ExtendedThemeTokens; onOpen?: () => void }) {
   const tokens = useZoomedTokens(given);
   const { home: contextHome } = useContext(PathContext);
   const fallbackHome = useHomeDirectory(contextHome === undefined);
   const home = contextHome ?? fallbackHome;
-  return (
+  const PathLabel = onOpen ? Text : SelectableText;
+  const band = (
     <CommandBand tokens={tokens}>
-      <SelectableText
+      <PathLabel
         {...selectionCodeText}
         style={[
           styles.clear,
@@ -51,13 +52,23 @@ export function PreviewPath({ path, tokens: given }: { path: string; tokens: Ext
             lineHeight: tokens.typography.mono.lineHeight,
             color: tokens.row.outputText,
           },
+          onOpen && styles.link,
         ]}
       >
         {shortenHome(path, home)}
-      </SelectableText>
+      </PathLabel>
     </CommandBand>
+  );
+  if (!onOpen) return band;
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel={path} onPress={onOpen}>
+      {band}
+    </Pressable>
   );
 }
 
 // A UITextView paints its own white unless told otherwise.
-const styles = StyleSheet.create({ clear: { backgroundColor: "transparent" } });
+const styles = StyleSheet.create({
+  clear: { backgroundColor: "transparent" },
+  link: { textDecorationLine: "underline" },
+});

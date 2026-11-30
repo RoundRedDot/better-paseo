@@ -20,10 +20,15 @@ const paseoHost = {};
 const readHome = vi.fn(async () => ({ home: "/home/alice" }));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined, useWorkspace: () => undefined,
-  useRpc: (rpc?: { name?: string }) => rpc?.name === "file.home" ? readHome : state.read,
+  useRpc: (rpc?: { name?: string }) => {
+    if (rpc?.name === "file.home") return readHome;
+    if (rpc?.name === "file.text") return state.read;
+    return async () => ({});
+  },
   usePaseo: () => paseoHost, useSettings: () => ({ status: "loading" }),
 }));
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
+import { ToolPreviewContent } from "../../client/components/tool-callouts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { BlockPlacementContext } from "../../client/details/contracts";
@@ -33,6 +38,8 @@ import { previewsAsText } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
 import { PathContext } from "../../client/ui/path-text";
+import { PreviewActionsContext } from "../../client/ui/hover-preview";
+import { classifyTool } from "../../client/tools/classify";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const platform = globalThis as { __rnMockOS?: string };
@@ -118,7 +125,7 @@ describe("text file store", () => {
   });
 });
 
-describe("file links in a reply", () => {
+describe("file links in the timeline", () => {
   let renderer: ReturnType<typeof TestRenderer.create> | null = null;
   const reveal = vi.fn();
   afterEach(() => {
@@ -218,6 +225,29 @@ describe("file links in a reply", () => {
     await pressLink("/repo/docs/shot.png");
     expect(state.read).toHaveBeenCalledTimes(1);
     expect([...reveal.mock.calls, ...state.copy.mock.calls].map((call) => call[0])).toEqual(["/repo/docs/shot.png"]);
+  });
+
+  it.each(["web", "ios"])("opens the file itself from a tool preview and closes the popup (%s)", async (os) => {
+    platform.__rnMockOS = os;
+    updateEnhancerPreferences({ blockDetails: true });
+    const close = vi.fn();
+    const path = "/home/alice/project/.worktrees/topic/src/view.tsx";
+    const data = classifyTool({ name: "Edit", status: "completed", detail: {
+      type: "edit", filePath: ".worktrees/topic/src/view.tsx", unifiedDiff: "@@ -1 +1 @@\n-old\n+new",
+    } });
+    const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/home/alice/project", home: "/home/alice", reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+        React.createElement(PreviewActionsContext.Provider, { value: { close, fill: false, maximizable: false, maximized: false, maximize() {} } },
+          React.createElement(ToolPreviewContent, { data,
+            tokens, compact: os === "ios", resolvePath: (file: string) => `/home/alice/project/${file}` }))));
+    act(() => { renderer = TestRenderer.create(tree); });
+    expect(texts(renderer!.root)).toContain("~/project/.worktrees/topic/src/view.tsx");
+    expect(state.read).not.toHaveBeenCalled();
+    await pressLink(path);
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/home/alice/project", path });
+    expect(readDetails("file-agent").openId).toBe(`file-agent:file:${path}`);
+    expect(close).toHaveBeenCalledOnce();
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it("keeps the path press for files the panel does not show and when block details are off", async () => {

@@ -32,7 +32,7 @@ import { RunningDot } from "../ui/running-dot";
 import { exitMark, parseExitMeta } from "../ui/exit-mark";
 import { useCopy } from "../ui/use-copy";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
-import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
+import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext } from "../ui/hover-preview";
 import { ToolPager } from "../ui/tool-pager";
 import { readUserQuestions } from "../tools/user-questions";
 import { UserQuestions } from "./user-questions";
@@ -54,6 +54,7 @@ import { toolHasDetail } from "../tools/detail";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
+import { useFilePreview } from "../details/file-preview";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { TranslationGroup, translationGroupState } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
@@ -595,7 +596,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
         {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
-        {data.filePath ? <PreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
+        {data.filePath ? <ToolPreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
         {data.agentStatus ? <AgentStatusView data={(raw ? data : bodyData).agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
           subAgent ? <SubAgentView data={raw ? data : bodyData} tokens={tokens} raw={raw} compact={rest.compact} /> :
           agentTool ? <PaseoToolCallout data={(raw ? data : bodyData).paseo!} tokens={tokens} raw={raw} compact={rest.compact} error={data.error} translationAgentId={translationAgentId} /> :
@@ -630,11 +631,21 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
         pager={<ToolPager index={index} count={calls.length} onChange={setIndex} tokens={tokens} />}
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody streaming={streaming}>
-        {path ? <PreviewPath path={path} tokens={tokens} /> : null}
+        {path ? <ToolPreviewPath path={path} tokens={tokens} /> : null}
         <GroupedCallBody key={calls[index]!.callId} call={calls[index]!} {...rest} preview onViewImage={onViewImage} />
       </HoverPreviewBody>
     </>
   );
+}
+
+function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {
+  const preview = useContext(PreviewActionsContext);
+  const chrome = useContext(PreviewChromeContext);
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  const onOpen = open ? () => {
+    if (open(path) && chrome === "hover") preview?.close();
+  } : undefined;
+  return <PreviewPath path={path} tokens={tokens} onOpen={onOpen} />;
 }
 
 /**

@@ -47,11 +47,15 @@ export function fileErrorText(errorKind: TextFileErrorKind | null, error: string
   return errorKind === "read_failed" ? `${message}: ${error}` : message;
 }
 
+type FilePreviewContext = Pick<RenderContext, "tokens" | "variant" | "onRevealPath"> & {
+  metrics: Pick<RenderContext["metrics"], "bodySize">;
+};
+
 interface PreviewTarget {
   agentId: string;
   at: number;
   path: string;
-  context: RenderContext;
+  context: FilePreviewContext;
   reveal: ((path: string) => void) | undefined;
 }
 
@@ -78,12 +82,11 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
 }
 
 /**
- * A press on a file link, or a path in inline code, in a reply: text files
- * open in the details panel.
+ * A press on a text file path in a timeline row opens it in the details panel.
  * Null where there is no panel (block details off, or outside a timeline
- * row); the caller then keeps the path press.
+ * row), or when a known path cannot be previewed.
  */
-export function useFilePreview(context: RenderContext): ((absolutePath: string) => boolean) | null {
+export function useFilePreview(context: FilePreviewContext, knownPath?: string): ((absolutePath: string) => boolean) | null {
   const placement = useContext(BlockPlacementContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
@@ -93,16 +96,23 @@ export function useFilePreview(context: RenderContext): ((absolutePath: string) 
   if (!placement || !blockDetails) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
+  if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
   return (target) => {
-    // `index.ts:12` names the file; the panel shows it whole.
-    const absolutePath = target.replace(/(?::\d+){1,2}$/, "");
-    if (!previewsAsText(absolutePath)) return false;
-    // Unresolved until the agent's directory is known: the daemon would read it from its own.
-    if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(absolutePath)) return false;
+    const absolutePath = textPreviewPath(target, cwd);
+    if (!absolutePath) return false;
     loadTextFile(absolutePath, (path) => read({ cwd, path }));
     openFilePreview({ agentId: placement.agentId, at: placement.at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
     return true;
   };
+}
+
+function textPreviewPath(target: string, cwd: string): string | null {
+  // `index.ts:12` names the file; the panel shows it whole.
+  const path = target.replace(/(?::\d+){1,2}$/, "");
+  if (!previewsAsText(path)) return null;
+  // Without the agent's directory the daemon would resolve a relative path from its own.
+  if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
+  return path;
 }
 
 function folderOf(path: string): string {
@@ -110,7 +120,7 @@ function folderOf(path: string): string {
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
 
-function FilePreview({ path, context, reveal }: { path: string; context: RenderContext; reveal: ((path: string) => void) | undefined }) {
+function FilePreview({ path, context, reveal }: { path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
   // A relative link inside the file names a file beside it.
