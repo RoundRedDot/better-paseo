@@ -163,6 +163,22 @@ describe("details row press zones and registration", () => {
     act(() => path().props.onLongPress()); expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
     expect(state.copy).not.toHaveBeenCalled();
   });
+  it("marks only the path label for the web hover dashes while a pointer is over it", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    render(<PathText path="/w/a.ts" tokens={tokens} />);
+    const label = () => renderer!.root.find((node) => String(node.type) === "Text" && textOf(node) === "/w/a.ts");
+    const move = (event: "pointerenter" | "pointerleave", pointerType: "mouse" | "touch") => {
+      act(() => state.handlers.get(event)!.forEach((fn) => fn({ pointerType, clientX: 20, clientY: 200 })));
+    };
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "touch");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "mouse");
+    expect(label().props.dataSet).toMatchObject({ pmono: "", bcpathhover: "" });
+    expect(StyleSheet.flatten(label().props.style).textDecorationLine).toBeUndefined();
+    move("pointerleave", "mouse");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+  });
   it("gives an inert row only a 120 ms press and Copy title", () => {
     vi.useFakeTimers(); const toggle = vi.fn(); render(header({ inert: true, onToggle: toggle, detailsTitle: "No output" }));
     expect(buttons().some((node) => node.props.testID === "details-chevron")).toBe(false);

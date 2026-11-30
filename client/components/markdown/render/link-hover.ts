@@ -1,8 +1,7 @@
 /**
- * Web only: a prose link shows a dashed underline under its label while a
- * pointer is over it, and dims while pressed. One page rule keyed on `data-bclink`
- * does it, so no link holds hover state or re-renders on a mouse move
- * (React Native Web's nested `Text` has no hover events anyway).
+ * Web only: links and file paths share the same dashed hover underline.
+ * Prose links use CSS hover because React Native Web's nested `Text` has no
+ * hover events. File paths already track pointer hover for their toolbar.
  */
 
 const STYLE_ELEMENT_ID = "better-paseo-link-hover";
@@ -16,7 +15,14 @@ export function dashKey(color: string): string {
 }
 
 /** The rules shared by every link, whatever its colour. */
-export const LINK_BASE_RULE = "[data-bclink] { cursor: pointer; } [data-bclink]:active { opacity: 0.6; }";
+export const LINK_BASE_RULE = "[data-bclink] { cursor: pointer; } [data-bclink]:active { opacity: 0.6; } " +
+  `[data-bcpathhover] { ${dashBackground("currentColor")} }`;
+
+function dashBackground(color: string): string {
+  const { dash, gap, height } = LINK_RULE;
+  return `background-image: linear-gradient(to right, ${color} 0px, ${color} ${dash}px, transparent ${dash}px, transparent ${dash + gap}px); ` +
+    `background-size: ${dash + gap}px ${height}px; background-repeat: repeat-x; background-position: 0 100%;`;
+}
 
 /**
  * The hover dashes for one link colour. The dashed line is a background on
@@ -28,9 +34,7 @@ export const LINK_BASE_RULE = "[data-bclink] { cursor: pointer; } [data-bclink]:
  * page each keep theirs.
  */
 export function linkHoverRule(color: string): string {
-  const { dash, gap, height } = LINK_RULE;
-  const dashes = `background-image: linear-gradient(to right, ${color} 0px, ${color} ${dash}px, transparent ${dash}px, transparent ${dash + gap}px); ` +
-    `background-size: ${dash + gap}px ${height}px; background-repeat: repeat-x; background-position: 0 100%;`;
+  const dashes = dashBackground(color);
   const link = `[data-bclink][data-bcdash="${dashKey(color)}"]:hover [data-bclinklabel]`;
   return `${link} { ${dashes} padding-bottom: 1px; } ` +
     // A code span inside the label has its own fill, which would cover the
@@ -45,7 +49,7 @@ export const linkHoverProps = { dataSet: { bclink: "" } } as const;
 export const linkLabelProps = { dataSet: { bclinklabel: "" } } as const;
 
 /** Marks this build's rules on the page's style element; an older build's are replaced. */
-const RULES_VERSION = "2";
+const RULES_VERSION = "3";
 const added = new Set<string>();
 
 /**

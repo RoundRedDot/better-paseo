@@ -122,6 +122,7 @@ describe("prose web links", () => {
     vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
     ensureLinkHoverStyle("#2F5FB3");
     expect(style.textContent).not.toContain("text-decoration-line");
+    expect(style.textContent).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
     expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
     // A second theme on the page adds its own rule; the first one stays.
     ensureLinkHoverStyle("#7AA7F5");
