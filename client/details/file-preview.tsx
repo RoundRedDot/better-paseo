@@ -1,6 +1,7 @@
 import React, { useContext, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { BlockPlacementContext, type BlockEntry } from "./contracts";
 import { registerBlock } from "./block-registry";
@@ -59,6 +60,9 @@ interface PreviewTarget {
   reveal: ((path: string) => void) | undefined;
 }
 
+// Links in separate rows share the details panel for their agent.
+const pendingOpens = new Map<string, object>();
+
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
 function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewTarget & { title: string }): void {
   const id = `${agentId}:file:${path}`;
@@ -93,15 +97,30 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
+  const toast = useToast();
   if (!placement || !blockDetails) return null;
+  const { agentId, at } = placement;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
   return (target) => {
     const absolutePath = textPreviewPath(target, cwd);
     if (!absolutePath) return false;
-    loadTextFile(absolutePath, (path) => read({ cwd, path }));
-    openFilePreview({ agentId: placement.agentId, at: placement.at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
+    const request = {};
+    pendingOpens.set(agentId, request);
+    void loadTextFile(absolutePath, (path) => read({ cwd, path })).then((file) => {
+      if (pendingOpens.get(agentId) !== request) return;
+      pendingOpens.delete(agentId);
+      if (!file) return;
+      if (file.status === "error") {
+        const language = getEnhancerPreferences().language;
+        const message = fileErrorText(file.errorKind, file.error, language);
+        const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
+        toast.error(file.errorKind === "missing" ? message + separator + shortenHome(file.path ?? absolutePath, home) : message);
+        return;
+      }
+      openFilePreview({ agentId, at, path: absolutePath, title: shortenHome(absolutePath, home), context, reveal });
+    });
     return true;
   };
 }

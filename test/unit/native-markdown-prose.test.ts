@@ -4,6 +4,8 @@ import { Lexer } from "../../client/vendor/marked";
 import { nativeProseSource, escapeProse, groupNativeParagraphs, nativeBlockSource, nativeList } from "../../client/components/markdown/render/native-prose-source";
 
 const copy = vi.hoisted(() => vi.fn(async () => true));
+const readText = vi.hoisted(() => vi.fn(async ({ path }: { path: string }) => ({ path, text: "file contents" as string | null, bytes: 13 as number | null, error: null as string | null, errorKind: undefined as "missing" | undefined })));
+const toastError = vi.hoisted(() => vi.fn());
 const input = vi.hoisted(() => ({ hover: false }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({
   useInputCapabilities: () => ({ hover: input.hover, touch: !input.hover, compact: false, native: !input.hover }),
@@ -13,9 +15,9 @@ vi.mock("../../client/ui/use-copy", () => ({ useCopy: () => ({ copy }) }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
-    Modal: rn.View, TextInput: rn.TextInput };
+    Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error: toastError }) };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -245,6 +247,39 @@ describe("iOS Markdown prose", () => {
     detailsApi.close("ios-file");
     resetEnhancerPreferences();
   });
+  it("reports a missing inline code path on a phone without opening the details drawer", async () => {
+    const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
+    const { BlockPlacementContext } = await import("../../client/details/contracts");
+    const { detailsApi, readDetails } = await import("../../client/details/details-store");
+    const { resetTextFiles } = await import("../../client/details/text-file-store");
+    os.__rnMockOS = "ios";
+    updateEnhancerPreferences({ blockDetails: true, language: "zh" });
+    const path = "/project/claude-code/settings.json";
+    let finish!: (reply: Awaited<ReturnType<typeof readText>>) => void;
+    readText.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const agentId = "ios-missing-file";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      act(() => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+        { value: { roots: [], mode: "relative", cwd: "/project" } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId, at: 1, kind: "activity" } },
+          React.createElement(MarkdownProse, { context, tokens: inline("打开 `claude-code/settings.json`") }))));
+      });
+      act(() => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
+      expect(readText).toHaveBeenCalledExactlyOnceWith({ cwd: "/project", path });
+      expect(readDetails(agentId).openId).toBeNull();
+      await act(async () => finish({ path, text: null, bytes: null, error: "ENOENT", errorKind: "missing" }));
+      expect(readDetails(agentId).openId).toBeNull();
+      expect(toastError).toHaveBeenCalledExactlyOnceWith(`daemon 主机上没有这个文件：${path}`);
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount());
+      detailsApi.close(agentId);
+      resetTextFiles();
+      resetEnhancerPreferences();
+    }
+  });
+
   it("opens the complete local Markdown destination on desktop", async () => {
     os.__rnMockOS = "web";
     input.hover = true;

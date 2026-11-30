@@ -10,7 +10,7 @@ vi.mock("react-native", async () => ({ ...await import("./helpers/rn-mock"), UIM
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
-    Modal: rn.View, TextInput: rn.TextInput };
+    Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error() {} }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");

@@ -180,6 +180,22 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
+  it("waits for the latest clicked file, even when the older read finishes first", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    const replies: Array<(reply: Awaited<ReturnType<typeof state.read>>) => void> = [];
+    state.read.mockImplementationOnce(() => new Promise((resolve) => replies.push(resolve)));
+    state.read.mockImplementationOnce(() => new Promise((resolve) => replies.push(resolve)));
+    render("[first](/tmp/first.md) [second](/tmp/second.md)");
+    await pressLink("/tmp/first.md");
+    await pressLink("/tmp/second.md");
+    expect(readDetails("file-agent").openId).toBeNull();
+
+    await act(async () => replies[0]!({ path: "/tmp/first.md", text: "first", bytes: 5, error: null }));
+    expect(readDetails("file-agent").openId).toBeNull();
+    await act(async () => replies[1]!({ path: "/tmp/second.md", text: "second", bytes: 6, error: null }));
+    expect(readDetails("file-agent").openId).toBe("file-agent:file:/tmp/second.md");
+  });
+
   it("reads a relative link against the agent's directory, and not before it is known", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";

@@ -2,12 +2,14 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { TextFileErrorKind } from "../../shared/text-file-rpc";
 
 /** One file as the preview knows it. A reload keeps the text it had until the new one arrives. */
-export type TextFileState =
-  | { status: "loading"; text: string | null }
+type SettledTextFileState =
   | { status: "ready"; text: string; bytes: number }
-  | { status: "error"; text: null; error: string; errorKind: TextFileErrorKind | null; bytes: number | null };
+  | { status: "error"; text: null; error: string; errorKind: TextFileErrorKind | null; bytes: number | null; path?: string | null };
+
+export type TextFileState = { status: "loading"; text: string | null } | SettledTextFileState;
 
 export interface TextFileReply {
+  path?: string | null;
   text: string | null;
   bytes: number | null;
   error: string | null;
@@ -44,20 +46,21 @@ function notify(path: string): void {
  * Reads `path` again, so a press always shows the file as it is now. A reply
  * that a later read has overtaken is dropped.
  */
-export function loadTextFile(path: string, read: (path: string) => Promise<TextFileReply>): void {
+export function loadTextFile(path: string, read: (path: string) => Promise<TextFileReply>): Promise<SettledTextFileState | null> {
   const id = ++sequence;
   requests.set(path, id);
   const previous = files.get(path);
   set(path, { status: "loading", text: previous?.text ?? null });
-  void read(path).then(
-    (reply): TextFileState => reply && reply.text !== null
+  return read(path).then(
+    (reply): SettledTextFileState => reply && reply.text !== null
       ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length }
-      : { status: "error", text: null, error: reply?.error ?? "Could not read the file", errorKind: reply?.errorKind ?? null, bytes: reply?.bytes ?? null },
-    (error: unknown): TextFileState => ({ status: "error", text: null, error: error instanceof Error ? error.message : String(error), errorKind: null, bytes: null }),
+      : { status: "error", text: null, path: reply?.path, error: reply?.error ?? "Could not read the file", errorKind: reply?.errorKind ?? null, bytes: reply?.bytes ?? null },
+    (error: unknown): SettledTextFileState => ({ status: "error", text: null, error: error instanceof Error ? error.message : String(error), errorKind: null, bytes: null }),
   ).then((state) => {
-    if (requests.get(path) !== id) return;
+    if (requests.get(path) !== id) return null;
     requests.delete(path);
     set(path, state);
+    return state;
   });
 }
 

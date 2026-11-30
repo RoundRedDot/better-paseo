@@ -14,7 +14,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: Object.assign((props: Record<string, unknown>) => React.createElement(rn.View, props), {
       Content: (props: { children?: React.ReactNode }) => React.createElement(rn.View, null, props.children),
-    }), TextInput: rn.TextInput };
+    }), TextInput: rn.TextInput, useToast: () => ({ error() {} }) };
 });
 const translate = vi.hoisted(() => vi.fn());
 const paseo = vi.hoisted(() => ({}));
