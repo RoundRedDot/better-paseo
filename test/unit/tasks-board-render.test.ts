@@ -32,7 +32,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
       const empty = props.ListEmptyComponent as React.ReactNode;
       return React.createElement(
         "FlatList",
-        { ref: props.ref, testID: props.testID, refreshing: props.refreshing, onRefresh: props.onRefresh, refreshControl: props.refreshControl, alwaysBounceVertical: props.alwaysBounceVertical, onContentSizeChange: props.onContentSizeChange, onScroll: props.onScroll, contentOffset: props.contentOffset, contentContainerStyle: props.contentContainerStyle, onScrollToIndexFailed: props.onScrollToIndexFailed, onEndReached: props.onEndReached, data: props.data, viewabilityConfigCallbackPairs: props.viewabilityConfigCallbackPairs },
+        { ref: props.ref, testID: props.testID, refreshing: props.refreshing, onRefresh: props.onRefresh, refreshControl: props.refreshControl, alwaysBounceVertical: props.alwaysBounceVertical, onContentSizeChange: props.onContentSizeChange, onScroll: props.onScroll, contentOffset: props.contentOffset, contentContainerStyle: props.contentContainerStyle, onScrollToIndexFailed: props.onScrollToIndexFailed, onEndReached: props.onEndReached, data: props.data, extraData: props.extraData, viewabilityConfigCallbackPairs: props.viewabilityConfigCallbackPairs },
         data.length
           ? data.map((item, index) => {
               host.rowRenders += 1;
@@ -86,6 +86,8 @@ const host = vi.hoisted(() => ({
   laneRowRenders: {} as Record<string, number>,
   /** A fake daemon's API: the board then reads the real store (`useTasks`) instead of the samples. */
   liveTasks: null as unknown,
+  /** Optional override for RPC calls in board render tests. */
+  rpc: null as ((name: string, input: unknown) => Promise<unknown>) | null,
 }));
 // The details read a card's first prompt from its timeline: one stable client whose timelines are empty.
 const paseo = vi.hoisted(() => ({
@@ -96,7 +98,10 @@ const paseo = vi.hoisted(() => ({
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => paseo,
-  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop }),
+  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => {
+    if (host.rpc) return host.rpc(contract.name, input);
+    return Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop });
+  },
   useSettings: (definition: { id: string }) => {
     if (definition.id === "presentation" || definition.id === "timeline-translation") return { status: "loading" };
     const values = definition.id === "title-generation" ? host.titleSettings : host.settings;
@@ -452,6 +457,7 @@ beforeEach(() => {
   host.rowRenders = 0;
   host.laneRowRenders = {};
   host.liveTasks = null;
+  host.rpc = null;
   resetBoardSessions();
   resetNewCards();
   resetSidebarPreference();
@@ -4182,6 +4188,153 @@ describe("Tasks board, desktop", () => {
     // The phone's cards too, through the guard that drops a tap ending a swipe.
     await act(async () => renderer!.update(screen(true)));
     expect(cards()[0]!.props.onUnarchive).toEqual(expect.any(Function));
+  });
+
+  it("shows pending state immediately on card Unarchive and updates FlatList extraData while checking availability and running the RPC", async () => {
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { id: string; cards: TaskCard[]; hasMore: boolean; loading: boolean }>; byId: Map<string, TaskCard> } }).__handle;
+    const sample = handle.byId.get("sample-done")!;
+    const archived: TaskCard = { ...sample, id: "archived-search-card", title: "设计统一风格", lane: "archived", status: "archived", archived: "agent", children: [] };
+    const before = handle.lanes.archived!.cards;
+    handle.lanes.archived!.cards = [archived];
+    handle.byId.set(archived.id, archived);
+    host.canStop = true;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, showArchived: true } };
+    let finishCheck: ((value: unknown) => void) | null = null;
+    let finishUnarchive: ((value: unknown) => void) | null = null;
+    let checkCalls = 0;
+    let unarchiveCalls = 0;
+    host.rpc = (name, input) => {
+      if (name === "tasks.capabilities") return Promise.resolve({ stop: true, read: true });
+      if (name === "tasks.availability") {
+        const ids = Array.isArray((input as { agentIds?: unknown }).agentIds) ? (input as { agentIds: string[] }).agentIds : [];
+        if (ids.length === 1 && ids[0] === archived.id) {
+          checkCalls += 1;
+          if (finishCheck === null) {
+            return new Promise((resolve) => {
+              finishCheck = resolve;
+            });
+          }
+        }
+        return Promise.resolve({ entries: ids.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) });
+      }
+      if (name === "tasks.unarchive") {
+        unarchiveCalls += 1;
+        return new Promise((resolve) => {
+          finishUnarchive = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true, error: null });
+    };
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(screen(false, { q: "设计" }));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await deviceTasksStore().update({ showArchived: true });
+      });
+      layOut(2400);
+      const archivedList = () =>
+        renderer!.root
+          .findAll((node) => (node.type as unknown) === "FlatList")
+          .find((list) => (list.props.data as TaskCard[]).some((item) => item.id === archived.id))!;
+      const card = () => cards().find((item) => item.props.card.id === archived.id)!;
+      const extraBefore = archivedList().props.extraData;
+      expect(card().props.unarchivePending).toBe(false);
+      // Pressing Unarchive must show pending right away, even while the availability pre-check is still in flight.
+      await act(async () => {
+        card().props.onUnarchive!(archived.id);
+        await Promise.resolve();
+      });
+      expect(card().props.unarchivePending).toBe(true);
+      expect(archivedList().props.extraData).not.toBe(extraBefore);
+      // A second press during the availability pre-check is ignored.
+      await act(async () => {
+        card().props.onUnarchive!(archived.id);
+        await Promise.resolve();
+      });
+      expect(checkCalls).toBe(1);
+      // After availability passes, the unarchive RPC is in flight and pending stays true.
+      const extraChecking = archivedList().props.extraData;
+      await act(async () => {
+        finishCheck!({ entries: [{ agentId: archived.id, availability: { issue: null, blocked: {} } }] });
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(unarchiveCalls).toBe(1);
+      expect(finishUnarchive).not.toBeNull();
+      expect(card().props.unarchivePending).toBe(true);
+      expect(archivedList().props.extraData).not.toBe(extraBefore);
+      // Once the RPC finishes, pending clears and FlatList extraData changes so virtualized cells re-render.
+      await act(async () => {
+        finishUnarchive!({ ok: true, error: null });
+        for (let index = 0; index < 6; index += 1) await Promise.resolve();
+      });
+      expect(card().props.unarchivePending).toBe(false);
+      expect(archivedList().props.extraData).not.toBe(extraChecking);
+    } finally {
+      handle.lanes.archived!.cards = before;
+      handle.byId.delete(archived.id);
+    }
+  });
+
+  it("updates phone FlatList extraData when Unarchive becomes pending", async () => {
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { id: string; cards: TaskCard[]; hasMore: boolean; loading: boolean }>; byId: Map<string, TaskCard> } }).__handle;
+    const sample = handle.byId.get("sample-done")!;
+    const archived: TaskCard = { ...sample, id: "archived-phone-card", title: "设计统一风格", lane: "archived", status: "archived", archived: "agent", children: [] };
+    const before = handle.lanes.archived!.cards;
+    handle.lanes.archived!.cards = [archived];
+    handle.byId.set(archived.id, archived);
+    host.canStop = true;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, showArchived: true } };
+    let finishUnarchive: ((value: unknown) => void) | null = null;
+    host.rpc = (name, input) => {
+      if (name === "tasks.capabilities") return Promise.resolve({ stop: true, read: true });
+      if (name === "tasks.availability") {
+        const ids = Array.isArray((input as { agentIds?: unknown }).agentIds) ? (input as { agentIds: string[] }).agentIds : [];
+        return Promise.resolve({ entries: ids.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) });
+      }
+      if (name === "tasks.unarchive") {
+        return new Promise((resolve) => {
+          finishUnarchive = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true, error: null });
+    };
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(screen(true, { q: "设计" }));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await deviceTasksStore().update({ showArchived: true });
+      });
+      // Switch phone tab to archived lane.
+      await act(async () => {
+        renderer!.root.findByProps({ testID: "phone-stat-archived" }).props.onPress();
+        await Promise.resolve();
+      });
+      const archivedList = () =>
+        renderer!.root
+          .findAll((node) => (node.type as unknown) === "FlatList")
+          .find((list) => (list.props.data as TaskCard[]).some((item) => item.id === archived.id))!;
+      const card = () => cards().find((item) => item.props.card.id === archived.id)!;
+      const extraBefore = archivedList().props.extraData;
+      expect(card().props.unarchivePending).toBe(false);
+      await act(async () => {
+        card().props.onUnarchive!(archived.id);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(card().props.unarchivePending).toBe(true);
+      expect(archivedList().props.extraData).not.toBe(extraBefore);
+      await act(async () => {
+        finishUnarchive!({ ok: true, error: null });
+        for (let index = 0; index < 6; index += 1) await Promise.resolve();
+      });
+      expect(card().props.unarchivePending).toBe(false);
+    } finally {
+      handle.lanes.archived!.cards = before;
+      handle.byId.delete(archived.id);
+    }
   });
 
   it("does not open an archived task, whose tab Paseo would drop for another, and says why", async () => {

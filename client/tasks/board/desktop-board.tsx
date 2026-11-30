@@ -1660,8 +1660,11 @@ function DesktopLaneView(props: DesktopLaneProps) {
   );
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { focusIndex, currentId, callbacks } = props;
-  const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ focusIndex, highlighted, stop, read, fields, currentId }), [focusIndex, highlighted, stop, read, fields, currentId]);
+  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const extraData = useMemo(
+    () => ({ focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId }),
+    [focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: TaskCard; index: number }) => (
       <CardCell

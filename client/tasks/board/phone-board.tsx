@@ -1006,8 +1006,11 @@ const PhoneLane = memo(function PhoneLane(props: {
   }, [restoring, loadingCards, count, initialOffset, board.hostId, lane.id]);
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { callbacks } = props;
-  const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ highlighted, stop, read, fields, callbacks }), [highlighted, stop, read, fields, callbacks]);
+  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const extraData = useMemo(
+    () => ({ highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks }),
+    [highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks],
+  );
   const renderItem = useCallback(
     ({ item }: { item: TaskCard }) => <CardCell board={board} card={item} theme={theme} compact callbacks={callbacks} fresh={isFresh(item.id)} />,
     [board, theme, callbacks, isFresh],
