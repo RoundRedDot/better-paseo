@@ -1,5 +1,5 @@
 import React, { useContext, type ReactNode } from "react";
-import { Platform } from "react-native";
+import { Platform, type TextStyle } from "react-native";
 import { ProseSpan } from "../../../ui/prose-text";
 import { resolveLocalLink } from "./local-path";
 import { PathContext } from "../../../ui/path-text";
@@ -23,10 +23,12 @@ export function LocalLink({
   path,
   context,
   children,
+  spacing,
 }: {
   path: string;
   context: RenderContext;
   children: ReactNode;
+  spacing?: TextStyle;
 }) {
   const pathContext = useContext(PathContext);
   const capabilities = useInputCapabilities();
@@ -60,7 +62,7 @@ export function LocalLink({
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
         } : null),
       } } : null)}
-      style={context.styles.link}
+      style={spacing ? [context.styles.link, spacing] : context.styles.link}
     >
       {labelled(children, web)}
     </ProseSpan>

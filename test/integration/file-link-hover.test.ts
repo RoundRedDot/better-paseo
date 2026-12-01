@@ -40,7 +40,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: "reply:[Download_APK](build%20output/app%20release.apk)_在[我的工单](https://example.com/)查看",
+      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看",
     });
 
     browser = await launchChrome();
@@ -49,7 +49,20 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
 
     const link = page.getByRole("link", { name: file, exact: true });
-    await link.hover({ timeout: 60_000 });
+    await link.waitFor({ timeout: 60_000 });
+    const fileMargins = await link.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const range = document.createRange();
+      range.setStart(element.previousSibling!, 0);
+      range.setEnd(element.nextSibling!, 1);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      return [style.marginLeft, style.marginRight];
+    });
+    expect(fileMargins.every((value) => parseFloat(value) > 0)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("打开插件首页预览，");
+    await link.hover();
     const card = page.getByRole("dialog", { name: filename, exact: true });
     await card.getByText("198 MB", { exact: true }).waitFor();
     expect(await card.getByText(file, { exact: true }).isVisible()).toBe(true);

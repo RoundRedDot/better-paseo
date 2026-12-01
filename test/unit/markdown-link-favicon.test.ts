@@ -84,6 +84,10 @@ describe("prose web links", () => {
   it("spaces web links beside prose without inserting selectable characters", async () => {
     os.__rnMockOS = "web";
     for (const [source, left, right] of [
+      ["打开[插件首页预览](./preview.html)，", 4, 4],
+      ["切换[中文 README](./README-zh.md)和", 4, 4],
+      ["和[英文 README](http://localhost:3000/README)。", 4, 4],
+      ["在 [本地文件](./README.md) 查看", 0, 0],
       ["在[我的工单](https://example.com)查看", 4, 4],
       ["在 [我的工单](https://example.com) 查看", 0, 0],
       ["[我的工单](https://example.com)查看", 0, 4],

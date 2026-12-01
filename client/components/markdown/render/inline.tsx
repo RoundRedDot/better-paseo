@@ -153,13 +153,14 @@ export function renderInline(
       case "link": {
         const children = renderInline(token.tokens, context, key, inBold);
         const local = localPath(token.href);
+        const spacing = inlineLinkSpacing(tokens[index - 1], tokens[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
-            <LocalLink key={key} path={local} context={context}>
+            <LocalLink key={key} path={local} context={context} spacing={spacing}>
               {children}
             </LocalLink>
           ) : (
-            renderLink(token.href, children, context, key, tokens[index - 1], tokens[index + 1])
+            <WebLink key={key} href={token.href} context={context} spacing={spacing}>{children}</WebLink>
           ),
         );
         return;
@@ -184,7 +185,7 @@ export function renderInline(
           );
           return;
         }
-        out.push(renderLink(token.href, [label], context, key));
+        out.push(<WebLink key={key} href={token.href} context={context}>{[label]}</WebLink>);
         return;
       }
       default:
@@ -201,15 +202,11 @@ function CodePath({ path, context, style }: { path: string; context: RenderConte
     onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
 }
 
-function renderLink(
-  href: string,
-  children: React.ReactNode[],
-  context: RenderContext,
-  key: string,
-  before?: Token,
-  after?: Token,
-): React.ReactNode {
-  return <WebLink key={key} href={href} context={context} before={before} after={after}>{children}</WebLink>;
+function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {
+  if (Platform.OS !== "web") return;
+  const left = before && /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2));
+  const right = after && /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)) && after.type !== "br" && after.type !== "link";
+  if (left || right) return { marginLeft: left ? bodySize / 4 : 0, marginRight: right ? bodySize / 4 : 0 };
 }
 
 /** The favicon's edge for body text: a little under the font size, as Codex sets it. */
@@ -232,8 +229,8 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  * so it keeps the label alone there; its native prose places the favicon
  * itself (`native-prose-source.ts`).
  */
-function WebLink({ href, context, children, before, after }: {
-  href: string; context: RenderContext; children: React.ReactNode[]; before?: Token; after?: Token;
+function WebLink({ href, context, children, spacing }: {
+  href: string; context: RenderContext; children: React.ReactNode[]; spacing?: TextStyle;
 }) {
   const [pressed, setPressed] = useState(false);
   const lookup = context.links?.favicon ?? null;
@@ -246,9 +243,6 @@ function WebLink({ href, context, children, before, after }: {
   const favicon = site
     ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
-  const gap = context.metrics.bodySize / 4;
-  const left = isWeb && web && before && /[\p{L}\p{N}]$/u.test(before.raw.slice(-2));
-  const right = isWeb && web && after && /^[\p{L}\p{N}]/u.test(after.raw.slice(0, 2));
   return (
     <ProseSpan
       selectable
@@ -265,8 +259,8 @@ function WebLink({ href, context, children, before, after }: {
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
         } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
         : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
-      style={left || right
-        ? [context.styles.link, { marginLeft: left ? gap : 0, marginRight: right ? gap : 0 }]
+      style={spacing
+        ? [context.styles.link, spacing]
         : pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
       {favicon ? [favicon, labelled(children, isWeb)] : labelled(children, isWeb)}
