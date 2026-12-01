@@ -3038,7 +3038,7 @@ describe("Tasks board, desktop", () => {
         expect(fill(groups())).toBe(cardFill);
       }
       // The rows ask for the uploaded icon themselves: their project may have no card on screen.
-      expect(handle.requestProjectIcon).toHaveBeenCalledWith("prj_sample");
+      expect(handle.requestProjectIcon).toHaveBeenCalledWith("prj_sample", undefined);
     } finally {
       handle.workspaces = saved;
     }
@@ -7192,7 +7192,7 @@ describe("Tasks board, project icons", () => {
     for (const label of ["Project", "Workspace"]) {
       requestProjectIcon().mockClear();
       act(() => pill(label).props.onPress());
-      expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+      expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
       act(() => pill(label).props.onPress());
     }
   });
