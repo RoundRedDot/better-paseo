@@ -14,9 +14,11 @@ export class LaunchUnconfirmedError extends Error {
 /** Runs the platform's opener without a shell. */
 export async function openWithShell(target: string, entry: PathEntry, realTarget = target): Promise<void> {
   const { command, args, windowsVerbatimArguments } = shellOpenCommand(process.platform, target, entry, realTarget);
+  const isWindows = process.platform === "win32";
   // Explorer's exit code means nothing, so starting it is the success.
-  const completion = process.platform === "win32" ? "spawn" : "exit";
-  const child = spawn(command, args, { detached: true, windowsHide: true, stdio: completion === "exit" ? ["ignore", "ignore", "pipe"] : "ignore", ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : null) });
+  const completion = isWindows ? "spawn" : "exit";
+  // Explorer applies windowsHide to the folder window it opens.
+  const child = spawn(command, args, { detached: true, windowsHide: !isWindows, stdio: completion === "exit" ? ["ignore", "ignore", "pipe"] : "ignore", ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : null) });
   await waitForOpen(child, completion, "Failed to open path");
 }
 
@@ -38,6 +40,7 @@ $buffer.ToString()
 
 export async function openInBrowser(target: string): Promise<void> {
   const url = pathToFileURL(target).href;
+  const platform = process.platform;
   const query = async (command: string, args: string[]) => {
     const { stdout } = await queryBrowser(command, args, { timeout: 10_000, windowsHide: true });
     const handler = stdout.trim();
@@ -47,10 +50,10 @@ export async function openInBrowser(target: string): Promise<void> {
   let command: string;
   let args: string[];
   let completion: "exit" | "gui" = "exit";
-  if (process.platform === "darwin") {
+  if (platform === "darwin") {
     command = "open";
     args = ["-a", await query("osascript", ["-l", "JavaScript", "-e", MAC_BROWSER]), url];
-  } else if (process.platform === "win32") {
+  } else if (platform === "win32") {
     command = await query("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_BROWSER]);
     args = [url];
     completion = "gui";
@@ -58,7 +61,7 @@ export async function openInBrowser(target: string): Promise<void> {
     command = "gtk-launch";
     args = [await query("xdg-settings", ["get", "default-web-browser"]), url];
   }
-  const child = spawn(command, args, { detached: true, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(command, args, { detached: true, windowsHide: platform !== "win32", stdio: ["ignore", "ignore", "pipe"] });
   await waitForOpen(child, completion, "Failed to open path");
 }
 

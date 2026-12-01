@@ -141,6 +141,58 @@ it("identifies scheduled agents from their own schedule label", async () => {
   }
 });
 
+it("shows unparented dispatched workers without linking their requester or exposing helpers", async () => {
+  const labels = { "paseo-bots.asked-in": "requester", "paseo-bots.session-role": "dispatched-worker" };
+  const linked = activeAgent("linked", { status: "running", workspaceId: "ws-bg", background: true, labels: { ...labels, "paseo.parent-agent-id": "parent" } });
+  const fake = createFakePaseo({
+    agents: [
+      activeAgent("requester", { status: "idle", requiresAttention: true, attentionReason: "finished" }),
+      activeAgent("worker", { status: "running", workspaceId: "ws-bg", background: true, labels }),
+      linked,
+      activeAgent("parent", { status: "idle" }),
+      activeAgent("helper", { status: "running", workspaceId: "helper-only", background: true }),
+    ],
+    workspaces: [workspace(), makeWorkspace({ id: "ws-bg", background: true, labels: ["dispatch"] }), makeWorkspace({ id: "helper-only", background: true, labels: ["internal"] })],
+  });
+  setSubagentLoader(async () => ({ version: "empty", subagents: [] }));
+  setParentOriginsLoader(async () => ({ version: "1", origins: [{ agentId: "linked", parentAgentId: "parent" }] }));
+  const mounted = await mountTasks(fake);
+  let counts!: ReturnType<typeof useTaskCounts>;
+  function Sidebar() {
+    counts = useTaskCounts(fake.paseo, true);
+    return null;
+  }
+  let sidebar!: Renderer;
+  await act(async () => { sidebar = TestRenderer.create(React.createElement(Sidebar)); });
+  try {
+    await vi.waitFor(() => expect(mounted.current.lanes.running.cards.map(({ id }) => id).sort()).toEqual(["parent", "worker"]));
+    expect(mounted.current.workspaces.map(({ id }) => id)).toContain("ws-bg");
+    expect(mounted.current.workspaces.map(({ id }) => id)).not.toContain("helper-only");
+    expect(mounted.current.labels.map(({ name }) => name)).toContain("dispatch");
+    expect(mounted.current.labels.map(({ name }) => name)).not.toContain("internal");
+    expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, workspaceIds: ["ws-bg"] }).running.cards.map(({ id }) => id)).toEqual(["worker"]);
+    expect(counts.running).toBe(2);
+    expect(mounted.current.byId.get("worker")).toMatchObject({ parent: null, location: { workspaceId: "ws-bg" } });
+    expect(mounted.current.byId.get("requester")).toMatchObject({ lane: "review", children: [] });
+    expect(mounted.current.byId.get("parent")?.children.map(({ id }) => id)).toEqual(["linked"]);
+    await act(async () => {
+      fake.upsertAgent(activeAgent("worker", { status: "idle", workspaceId: "ws-bg", background: true, labels, updatedAt: recentIso(0), requiresAttention: true, attentionReason: "finished" }));
+    });
+    expect(filterLanes(mounted.current.lanes, { ...EMPTY_FILTERS, workspaceIds: ["ws-bg"] }).review.cards.map(({ id }) => id)).toEqual(["worker"]);
+    expect(counts).toMatchObject({ running: 1, review: 2 });
+    await act(async () => {
+      fake.upsertAgent({ ...linked, labels, updatedAt: recentIso(0) });
+    });
+    expect(mounted.current.lanes.running.cards.map(({ id }) => id)).toEqual(["linked"]);
+    await vi.waitFor(() => expect(mounted.current.byId.get("linked")?.parent).toMatchObject({ id: "parent", detached: true }));
+  } finally {
+    act(() => sidebar.unmount());
+    mounted.unmount();
+    setParentOriginsLoader(null);
+    setSubagentLoader(null);
+  }
+});
+
 it("refreshes subscriptions to recover an agent missed by live updates", async () => {
   const fake = createFakePaseo({ agents: [], workspaces: [workspace()] });
   const mounted = await mountTasks(fake);
@@ -5507,6 +5559,95 @@ describe("Tasks data store", () => {
       } finally {
         act(() => renderer.unmount());
         setSubagentLoader(null);
+      }
+    });
+
+    it("rechecks a retained parent when a list removes it during an older read", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      setSubagentLoader(async () => ({ version: "1", subagents: [subagent("a", { status: "running" })] }));
+      const parent = activeAgent("parent", { status: "running", lastUserMessageAt: PROMPT });
+      const fake = createFakePaseo({ agents: [parent], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "24h", false);
+      const release = fake.holdRefreshes();
+      const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(mounted.current.byId.get("parent")?.children.map(({ id }) => id)).toEqual(["a"]);
+        await act(async () => {
+          fake.pushRemoveTo(parent.id, ({ filter }) => filter?.requiresAttention === true);
+        });
+        expect(reads()).toBe(1);
+        await act(async () => {
+          fake.setAgentSilently({ ...parent, status: "closed", archivedAt: recentIso(0) });
+          fake.pushRemoveTo(parent.id, ({ filter }) => filter?.statuses?.includes("running") === true);
+        });
+        expect(reads()).toBe(1);
+        await act(async () => { release(); });
+        expect(reads()).toBe(2);
+        expect(mounted.current.byId.has(parent.id)).toBe(false);
+      } finally {
+        release();
+        mounted.unmount();
+        setSubagentLoader(null);
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts an off-list settled parent and its active provider subagent only while it runs", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      let child = subagent("a", { status: "running" });
+      const loader = vi.fn(async (since?: string) => ({ version: child.status, subagents: since === child.status ? null : [child] }));
+      setSubagentLoader(loader);
+      const fake = createFakePaseo({ agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT })], workspaces: [workspace()] });
+      fake.failRefreshes(new Error("DAEMON_CONNECTION_LOST"));
+      let current!: ReturnType<typeof useTaskCounts>;
+      function Counts() {
+        current = useTaskCounts(fake.paseo, true);
+        return null;
+      }
+      let renderer!: Renderer;
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Counts)); });
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        const parentReads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+        expect(parentReads()).toBe(1);
+        expect(current.running).toBe(0);
+        fake.failRefreshes(null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+        expect(loader).toHaveBeenLastCalledWith("running");
+        expect(parentReads()).toBe(2);
+        expect(current.running).toBe(2);
+        child = { ...child, status: "completed" };
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(current.running).toBe(0);
+      } finally {
+        act(() => renderer.unmount());
+        setSubagentLoader(null);
+        vi.useRealTimers();
+      }
+    });
+
+    it("releases an off-list parent as soon as a newer prompt dismisses its failure", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      let child = subagent("a");
+      setSubagentLoader(async () => ({ version: child.status, subagents: [child] }));
+      const parent = activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT });
+      const fake = createFakePaseo({ agents: [parent], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "24h", false);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(mounted.current.byId.get("parent")?.lane).toBe("review");
+        await act(async () => {
+          fake.pushUpsertTo({ ...parent, updatedAt: recentIso(0), lastUserMessageAt: recentIso(0) }, ({ filter }) => filter?.statuses?.includes("running") === true);
+          fake.deleteAgentSilently("parent");
+        });
+        child = { ...child, status: "running" };
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+        expect(mounted.current.byId.has("parent")).toBe(false);
+      } finally {
+        mounted.unmount();
+        setSubagentLoader(null);
+        vi.useRealTimers();
       }
     });
 

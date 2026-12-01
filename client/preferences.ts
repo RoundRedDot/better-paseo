@@ -156,6 +156,8 @@ export interface EnhancerPreferences {
   assistantMarkdown: boolean;
   /** Leave replies containing UI fences to another renderer. */
   liveUiReplies: boolean;
+  /** Tool names and MCP server names whose calls stay with the host or another plugin. */
+  passThroughTools: string;
   /**
    * When a site's own favicon fails, ask Google's favicon service (through
    * the daemon) for it. Off by default: it sends every such link's domain to
@@ -253,6 +255,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   selectionActions: true,
   assistantMarkdown: true,
   liveUiReplies: false,
+  passThroughTools: "",
   googleFavicons: false,
   linkTitles: true,
   markdownVariant: "document",

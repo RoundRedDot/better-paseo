@@ -163,6 +163,8 @@ const en = {
     "Show token usage and a Copy button. Supported pasted images are displayed; other attachments stay with Paseo.",
   markdownTitle: "Plugin markdown for replies",
   liveUiTitle: "Let genui render interactive replies",
+  passThroughToolsTitle: "Tools left to other plugins",
+  passThroughToolsDescription: "Enter tool names or MCP server names, separated by commas. Paseo or another plugin renders these calls.",
   liveUiDescription: "Replies with ui or app code blocks are handed to genui or another renderer. Without one, Paseo shows ordinary Markdown without the plugin reply footer.",
   markdownDescription:
     "Headings, lists and highlighted code blocks drawn by the plugin. Completed Mermaid blocks use Paseo's diagram renderer. Turn this off for host images or Paseo's file-path links.",
@@ -439,6 +441,8 @@ const zh: SettingsStrings = {
   bubbleDescription: "显示 token 用量和复制按钮；支持的粘贴图片一并显示，其他附件交给 Paseo。",
   markdownTitle: "回复使用插件 Markdown",
   liveUiTitle: "交给 genui 渲染交互式回复",
+  passThroughToolsTitle: "交给其他插件的工具",
+  passThroughToolsDescription: "输入工具名或 MCP 服务名，用逗号分隔。匹配的调用由 Paseo 或其他插件显示。",
   liveUiDescription: "包含 ui 或 app 代码块的回复会交给 genui 等渲染器。未安装这类插件时，Paseo 会显示普通 Markdown，且没有插件的回复信息栏。",
   markdownDescription: "由插件绘制标题、列表和语法高亮代码块；完整的 Mermaid 代码块由 Paseo 绘图。需要宿主图片或 Paseo 的文件路径链接时请关闭。",
   markdownTips: [{ label: "支持内容", text: "由插件绘制标题、列表和语法高亮代码块；完整的 Mermaid 代码块由 Paseo 绘图。" }, { label: "使用限制", text: "需要宿主图片或 Paseo 的文件路径链接时请关闭。" }],

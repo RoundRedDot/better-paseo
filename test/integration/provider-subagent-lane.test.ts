@@ -1,0 +1,92 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import React from "react";
+import TestRenderer from "react-test-renderer";
+import { expect, it, vi } from "vitest";
+import { setSubagentLoader, useTaskCounts, withSubagentCards } from "../../client/tasks/data";
+import { tasksSubagentsRpc } from "../../shared/tasks-rpc";
+import { applySubagentUpdate, createSubagentRegistry, createSubagentWatch, type SubagentDescriptor } from "../../server/tasks/provider-subagents";
+import { mountBoard, type MountedBoard } from "./helpers/mount-board";
+import { connect, createPrivateDaemon, paseoBin, type Connection } from "./helpers/real-daemon";
+
+vi.mock("react-native", () => import("../unit/helpers/rn-mock"));
+
+it.skipIf(!paseoBin())("reaches a later seed batch and clears a completed provider subagent with only the sidebar open", async () => {
+  const daemon = await createPrivateDaemon({ cleanEnv: true });
+  let connection: Connection | undefined;
+  let board: MountedBoard | undefined;
+  let sidebar: TestRenderer.ReactTestRenderer | undefined;
+  try {
+    const cwd = path.join(daemon.home, "work");
+    mkdirSync(cwd);
+    await daemon.start();
+    const setup = await connect(daemon.host);
+    const workspace = await setup.api.workspaces.open({ cwd }).finally(() => setup.close());
+    await daemon.stop();
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    for (let index = 0; index < 17; index++) {
+      daemon.writeAgentRecord({
+        id: randomUUID(), provider: "claude", cwd, workspaceId: workspace.id,
+        title: `Settled parent ${index}`, createdAt: old, updatedAt: old, lastUserMessageAt: old, lastStatus: "closed",
+      });
+    }
+    await daemon.start();
+    connection = await connect(daemon.host);
+    const api = connection.api;
+    const seedConnection = connection.daemon;
+    const seeds = await seedConnection.fetchAgents({ page: { limit: 200 } });
+    expect(seeds.entries).toHaveLength(17);
+    const seedOrder = (left: { agent: { id: string } }, right: { agent: { id: string } }) => left.agent.id.localeCompare(right.agent.id);
+    const parentId = seeds.entries.sort(seedOrder).at(-1)!.agent.id;
+    const now = new Date().toISOString();
+    let subagent: SubagentDescriptor = {
+      id: "provider-child", parentAgentId: parentId, provider: "claude", title: "General purpose",
+      description: null, status: "running", createdAt: now, updatedAt: now, subtitle: null,
+    };
+    // The seed uses real daemon records with capabilities and subagents supplied by the test provider.
+    const listProviderSubagents = vi.fn(async (id: string) => ({ subagents: id === parentId ? [subagent] : [] }));
+    const fetchAgent = vi.fn(async (id: string) => {
+      const response = await seedConnection.fetchAgent(id);
+      return response && { agent: { ...response.agent, capabilities: { supportsStreaming: true } } };
+    });
+    const seedDaemon = {
+      async fetchAgents(options: { page: { limit: number; cursor?: string } }) {
+        const page = await seedConnection.fetchAgents(options);
+        return { ...page, entries: page.entries.sort(seedOrder).map(({ agent }) => ({ agent: { ...agent, capabilities: { supportsStreaming: true } } })) };
+      },
+      fetchAgent,
+      listProviderSubagents,
+      close: async () => {},
+    };
+    const watch = createSubagentWatch(createSubagentRegistry(), async () => seedDaemon);
+    setSubagentLoader(async (since) => tasksSubagentsRpc.output.parse(await watch.read(api, since)));
+    let running: number | undefined;
+    function Counts() {
+      running = useTaskCounts(api, true).running;
+      return null;
+    }
+    sidebar = TestRenderer.create(React.createElement(Counts));
+    await vi.waitFor(() => expect(running).toBe(2), { timeout: 23_000 });
+    expect(fetchAgent).toHaveBeenCalledWith(parentId);
+    expect(listProviderSubagents).toHaveBeenCalledWith(parentId);
+    // The settled parent sends no agent update when the provider child completes.
+    subagent = { ...subagent, status: "completed", updatedAt: new Date().toISOString() };
+    applySubagentUpdate(watch.registry, {
+      type: "agent.provider_subagents.update",
+      payload: { kind: "upsert", subagent },
+    });
+    await vi.waitFor(() => expect(running).toBe(0), { timeout: 18_000 });
+    board = await mountBoard(api, { archived: false });
+    await board.until((current) => {
+      expect(current.lanes.running.cards).toEqual([]);
+      expect(withSubagentCards(current.lanes).running.cards).toEqual([]);
+    }, 3_000);
+  } finally {
+    sidebar?.unmount();
+    await board?.unmount();
+    setSubagentLoader(null);
+    await connection?.close();
+    await daemon.dispose();
+  }
+});

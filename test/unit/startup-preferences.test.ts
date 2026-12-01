@@ -186,6 +186,30 @@ describe("preferences read while the plugin loads", () => {
     expect(plugin.registrations.every((entry) => entry.removed)).toBe(true);
   });
 
+  it("reprojects existing tool calls when the configured handoff changes", async () => {
+    const { contribute, preferences } = await load();
+    const plugin = fakeClient(() => new Promise(() => {}));
+    const cleanup = contribute(plugin.client as never);
+    const id = "omp-enhanced-tool-call";
+    const video = { item: {
+      type: "tool_call", name: "mcp__paseo_video__show_video", callId: "video", status: "completed",
+      detail: { type: "unknown", input: {}, output: null }, error: null,
+    }, phase: "complete" };
+    const laterPlugin = vi.fn(() => ({ items: [{ type: "plugin", kind: "video-player" }] }));
+    const project = () => plugin.active(id)[0]!.transform(video) ?? laterPlugin();
+
+    expect(project()).toEqual({ items: [] });
+    expect(laterPlugin).not.toHaveBeenCalled();
+    const first = plugin.active(id)[0]!;
+    preferences.updateEnhancerPreferences({ passThroughTools: "paseo_video" });
+    expect(first.removed).toBe(true);
+    expect(project()).toEqual({ items: [{ type: "plugin", kind: "video-player" }] });
+    preferences.updateEnhancerPreferences({ passThroughTools: "" });
+    expect(project()).toEqual({ items: [] });
+    expect(laterPlugin).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
   it("reprojects history when the timeline level changes", async () => {
     const { contribute, preferences } = await load();
     const plugin = fakeClient(() => Promise.resolve({ status: "ready", revision: "r1", values: { timelineLevel: "detailed" } }));

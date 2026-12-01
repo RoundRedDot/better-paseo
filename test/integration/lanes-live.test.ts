@@ -8,8 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentHandle } from "@getpaseo/client";
-import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
-import { oracleLanes } from "./helpers/lane-oracle";
+import { connect, createPrivateDaemon, installDirectoryPlugin, listAllAgents, listAllWorkspaces, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { compareWithOracle, oracleLanes } from "./helpers/lane-oracle";
 import { mountBoard, type MountedBoard } from "./helpers/mount-board";
 
 vi.mock("react-native", () => import("../unit/helpers/rn-mock"));
@@ -176,6 +176,48 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     expect(board.everShown(orphan.id)).toBe(false);
     // The helper stays reachable as the parent's subtask, for Stop and details.
     expect(card(parent.id)?.children.map((child) => child.id)).toContain(helper.id);
+  });
+
+  it("shows a dispatched background worker with its own workspace and no Paseo parent", async () => {
+    const requester = await start("hold:200");
+    await lane(requester.id, "review");
+    const workerCwd = path.join(daemon.home, "dispatched-worker");
+    fs.mkdirSync(workerCwd);
+    const worker = await other.api.agents.create({
+      config: { provider: `${PROVIDER}/lanes` }, cwd: workerCwd, title: "Dispatched worker", prompt: "hold:4000", background: true,
+      labels: { "paseo-bots.asked-in": requester.id, "paseo-bots.session-role": "dispatched-worker" },
+    });
+    try {
+      const agent = (await listAllAgents(other.api, { includeBackground: true })).find(({ id }) => id === worker.id);
+      expect(agent?.labels?.["paseo.parent-agent-id"]).toBeUndefined();
+      expect(agent?.workspaceId).toBeTruthy();
+      const workspace = (await listAllWorkspaces(other.api)).find(({ id }) => id === agent?.workspaceId);
+      expect(workspace?.background).toBe(true);
+      const { entries: defaultEntries } = await other.daemon.fetchAgents({ page: { limit: 200 } });
+      expect(defaultEntries.map(({ agent }) => agent.id)).not.toContain(worker.id);
+      const { entries: inclusiveEntries } = await other.daemon.fetchAgents({ filter: { includeBackground: true }, page: { limit: 200 } });
+      const rawWorker = { background: true, labels: { "paseo-bots.session-role": "dispatched-worker" } };
+      expect(inclusiveEntries.find(({ agent }) => agent.id === worker.id)?.agent).toMatchObject(rawWorker);
+      expect((await other.daemon.fetchAgent(worker.id))?.agent).toMatchObject(rawWorker);
+      expect(oracleLanes([agent!], [workspace!]).get(worker.id)).toMatchObject({ hidden: false, parentId: null });
+      await board.until((current) => {
+        expect(current.lanes.running.cards.find(({ id }) => id === worker.id)).toMatchObject({
+          parent: null, location: { workspaceId: workspace?.id },
+        });
+        expect(card(requester.id)?.lane).toBe("review");
+        expect(current.workspaces.map(({ id }) => id)).toContain(workspace!.id);
+      }, 3_000);
+      // The daemon suppresses attention for background agents.
+      await lane(worker.id, "done");
+      await worker.archive();
+      await lane(worker.id, "archived");
+      expect(path_(worker.id)).toEqual(["running", "done", "archived"]);
+      const settled = await listAllAgents(other.api, { includeBackground: true, includeArchived: true });
+      const expected = oracleLanes(settled.filter(({ id }) => id === worker.id), await listAllWorkspaces(other.api));
+      expect(compareWithOracle(new Map([[worker.id, card(worker.id)!]]), expected, 86_400_000)).toEqual([]);
+    } finally {
+      if (card(worker.id)?.lane === "running") await paseo(["agent", "stop", worker.id, "--home", daemon.home]);
+    }
   });
 
   it("moves the tasks of an archived workspace to archived", async () => {

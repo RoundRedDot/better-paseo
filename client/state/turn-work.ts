@@ -11,6 +11,7 @@ import { isAssistantPlaceholder } from "../assistant-text";
 import { parseSystemEnvelope } from "../system-envelope";
 import { foldedFilePath, foldedWorkVerb, type WorkVerb } from "../tools/standard-fold";
 import { isUndrawnCall } from "../tools/undrawn-call";
+import { leavesToolToOtherPlugins } from "../tools/pass-through";
 import { startsTurn, type Entry, type TurnMarks } from "./turn-duration";
 
 export interface WorkStep {
@@ -124,7 +125,7 @@ function pendingStep(item: ToolCallTimelineItem): { verb: WorkVerb; target: stri
  * item is a thought, which the standard level does not draw.
  */
 export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: string,
-  live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false): TurnWork {
+  live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false, passThroughTools = ""): TurnWork {
   const calls = new Map<string, ToolCallTimelineItem>();
   let intent: string | null = null;
   for (let index = span.start; index <= span.end; index++) {
@@ -138,6 +139,10 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
   const files = new Map<string, string[]>();
   let current: TurnWork["current"] = null;
   for (const [callId, item] of calls) {
+    if (leavesToolToOtherPlugins(item, passThroughTools)) {
+      calls.delete(callId);
+      continue;
+    }
     const verb = foldedWorkVerb(item);
     if (!verb) {
       const pending = span.active ? pendingStep(item) : null;

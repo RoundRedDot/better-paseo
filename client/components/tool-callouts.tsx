@@ -7,6 +7,7 @@ import { radiusV2, space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { HubCallout } from "./hub-callout";
 import { PaseoToolCallout, AgentStatusView } from "./paseo-tool-callouts";
+import { isCursorPlanTitle } from "../tools/timeline-level";
 import { SubAgentView } from "./agent-operation-views";
 import { AgentRowTarget, useAgentRowTarget } from "./agent-row-target";
 import { permissionBorder } from "./agent-card-content";
@@ -223,11 +224,13 @@ export function ToolCallout({
     return () => bindSelectionScopeElement(node, null);
   }, [selectionScope]);
   const [localExpanded, setLocalExpanded] = useState(defaultExpanded);
+  const planTitle = (data.name?.toLowerCase() === "other" ? data.label : data.name)?.trim();
+  const cursorPlan = isCursorPlanTitle(planTitle) && !groupCalls;
   // A body that would only repeat the row is never shown, whatever the store says.
   const budget = compact ? DISCLOSURE_HEADER.targetBudget.compact : DISCLOSURE_HEADER.targetBudget.desktop;
   const hasDetail = useMemo(
-    () => (groupCalls ?? [data]).some((call) => toolHasDetail(call, budget)),
-    [data, groupCalls, budget],
+    () => (cursorPlan && Boolean(data.text)) || (groupCalls ?? [data]).some((call) => toolHasDetail(call, budget)),
+    [cursorPlan, data, groupCalls, budget],
   );
   const expanded = hasDetail && (controlledExpanded ?? localExpanded);
   const setExpanded = onExpandedChange ?? setLocalExpanded;
@@ -244,7 +247,7 @@ export function ToolCallout({
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
   const compaction = data.name === "compaction" && data.tool === "activity";
-  const verb = summary.agent || data.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb;
+  const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb;
   const summaryMeta = compaction ? summary.meta.map((entry) => toolbarLabel(entry, language)) : summary.meta;
   const iconName = useMemo(() => toolCallIconName(data), [data]);
   const agentTarget = useAgentRowTarget(summary);
@@ -393,7 +396,8 @@ export function ToolCallout({
       icon={statusIcon}
       iconIsStatus={running || failed}
       verb={verb}
-      keepVerb={Boolean(summary.agent)}
+      fitVerb={cursorPlan && Boolean(summary.target)}
+      keepVerb={Boolean(summary.agent || cursorPlan)}
       verbColor={agentStateColor}
       metaFont={summary.agent ? "ui" : "mono"}
       target={target}
@@ -408,7 +412,7 @@ export function ToolCallout({
       previewWraps={!drawsImage}
       pressPreview={!viewsImage}
       previewKey={previewKey}
-      detailsTitle={{ text: summary.agent ? [verb, agentTarget.text].filter(Boolean).join(" · ")
+      detailsTitle={{ text: cursorPlan ? verb : summary.agent ? [verb, agentTarget.text].filter(Boolean).join(" · ")
         : groupCalls ? [summary.verb, summary.targetIsPath && summary.target ? shortenHome(summary.target, pathContext.home) : summary.target].filter(Boolean).join(" ")
         : data.shell?.command || data.command || (summary.targetIsPath && data.filePath ? shortenHome(data.filePath, pathContext.home) : undefined) || summary.target || verb,
         mono: !summary.agent && Boolean(summary.targetIsPath || data.command || data.shell?.command) }}

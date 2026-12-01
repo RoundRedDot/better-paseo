@@ -178,6 +178,8 @@ export interface DisclosureHeaderProps {
    * accessibility label.
    */
   verb: string;
+  /** Leave room for the target when the verb contains a user-visible title. */
+  fitVerb?: boolean;
   /**
    * What it happened to. A string is drawn monospace and middle-truncated. A
    * node (a `PathText` with `grow`, a preview `Text`) must take the free width
@@ -288,6 +290,7 @@ export function DisclosureHeader({
   icon,
   iconIsStatus = false,
   verb,
+  fitVerb = false,
   target,
   targetTruncation = "middle",
   count,
@@ -587,6 +590,7 @@ export function DisclosureHeader({
                     numberOfLines={1}
                     style={[
                       styles.verb,
+                      fitVerb && styles.fitVerb,
                       textSelect,
                       {
                         color: verbColor ?? palette.target,
@@ -680,6 +684,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     flexShrink: 0,
   },
+  fitVerb: { maxWidth: "50%", flexShrink: 1 },
   targetText: {
     includeFontPadding: false,
     textAlignVertical: "center",

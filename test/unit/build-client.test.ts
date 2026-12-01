@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -143,6 +143,97 @@ describe("install build", () => {
     const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { build: string[][] };
     expect(manifest.build.at(-1)).toEqual(["node", "scripts/build-client.mjs", "--install"]);
   });
+
+  it("stops esbuild before pruning staging and allows time for its executable to unlock", async () => {
+    const { INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
+    const temp = mkdtempSync(path.join(tmpdir(), "bp-install-"));
+    try {
+      const checkout = path.join(realpathSync(temp), "plugins/.staging/0f8fad5b-d9cb-469f-a165-70867728950e/checkout");
+      mkdirSync(checkout, { recursive: true });
+      for (const entry of ["client", "server", "shared", "licenses", "index.client.tsx", "package.json", "tsconfig.json"]) {
+        cpSync(path.join(root, entry), path.join(checkout, entry), { recursive: true });
+      }
+      mkdirSync(path.join(checkout, "scripts"));
+      const script = path.join(checkout, "scripts/build-client.mjs");
+      cpSync(path.join(root, "scripts/build-client.mjs"), script);
+      const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8")) as {
+        packages: Record<string, { dev?: boolean; os?: string[]; cpu?: string[] }>;
+      };
+      for (const [dir, pkg] of Object.entries(lock.packages)) {
+        if (!dir || pkg.dev || (pkg.os && !pkg.os.includes(process.platform)) || (pkg.cpu && !pkg.cpu.includes(process.arch))) continue;
+        cpSync(path.join(root, dir), path.join(checkout, dir), { recursive: true, dereference: true });
+      }
+
+      // Check stop order on every platform and native executable locking on Windows.
+      const preload = path.join(temp, "locked-esbuild.cjs");
+      writeFileSync(preload, `
+        const assert = require("node:assert/strict");
+        const fs = require("node:fs");
+        const { createRequire, syncBuiltinESMExports } = require("node:module");
+        const path = require("node:path");
+        const { Worker } = require("node:worker_threads");
+        const requireFromBuild = createRequire(process.argv[1]);
+        const esbuild = requireFromBuild("esbuild");
+        let stopped = false;
+        require.cache[requireFromBuild.resolve("esbuild")].exports = {
+          ...esbuild,
+          async stop() {
+            await esbuild.stop();
+            stopped = true;
+          },
+        };
+        const rmSync = fs.rmSync;
+        function holdWindowsExecutable() {
+          // A second esbuild service keeps the real executable mapped briefly after stop().
+          const signal = new Int32Array(new SharedArrayBuffer(4));
+          const hold = () => {
+            const { workerData: { modulePath, signal } } = require("node:worker_threads");
+            const esbuild = require(modulePath);
+            esbuild.transform("1").then(() => {
+              Atomics.store(signal, 0, 1);
+              Atomics.notify(signal, 0);
+              Atomics.wait(signal, 0, 1, 10_000);
+              setTimeout(() => esbuild.stop(), 500);
+            }, (error) => {
+              console.error(error);
+              Atomics.store(signal, 0, -1);
+              Atomics.notify(signal, 0);
+            });
+          };
+          new Worker("(" + hold.toString() + ")()", {
+            eval: true, execArgv: [], workerData: { modulePath: requireFromBuild.resolve("esbuild"), signal },
+          });
+          try {
+            Atomics.wait(signal, 0, 0, 10_000);
+            assert.equal(Atomics.load(signal, 0), 1, "the second esbuild service must be running");
+            const binary = requireFromBuild.resolve("@esbuild/win32-" + process.arch + "/esbuild.exe");
+            assert.throws(() => rmSync(binary), { code: /^(EPERM|EBUSY|EACCES)$/ });
+          } finally {
+            Atomics.store(signal, 0, 2);
+            Atomics.notify(signal, 0);
+          }
+        }
+        fs.rmSync = (target, options) => {
+          if (target === path.join(process.cwd(), "node_modules")) {
+            assert.ok(stopped, "EPERM: esbuild is still running");
+            assert.ok(options.maxRetries > 0 && options.retryDelay > 0, "allow time for the executable to unlock");
+            if (process.platform === "win32") holdWindowsExecutable();
+          }
+          rmSync(target, options);
+        };
+        syncBuiltinESMExports();
+      `);
+      const run = spawnSync(process.execPath, ["--require", preload, script, "--install"], {
+        cwd: checkout, encoding: "utf8", timeout: 90_000,
+      });
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(0);
+      expect(readdirSync(checkout).filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
+      expect(existsSync(path.join(checkout, "index.client.ts"))).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 120_000);
 
   it("splits the Tasks board off, shares every module both sides need, and copies none", async () => {
     const { clientEntry, chunkModule } = await import("../../scripts/build-client.mjs");

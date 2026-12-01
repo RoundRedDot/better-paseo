@@ -6,7 +6,7 @@ import { turnUsageRpc, type RecordedTurn } from "../../shared/turn-usage-rpc";
 import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
-import { getEnhancerPreferences } from "../preferences";
+import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { collectTurnWork, liveCallSignature, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
 
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch" | "subscribe">;
@@ -128,7 +128,8 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
   let liveThinking = false;
   let liveRetains = 0;
   const workListeners = new Map<string, Set<() => void>>();
-  const works = new Map<string, { entries: Entry[]; liveRevision: number; owns: (text: string) => boolean; work: TurnWork | null }>();
+  const works = new Map<string, { entries: Entry[]; liveRevision: number; owns: (text: string) => boolean;
+    passThroughTools: string; work: TurnWork | null }>();
   const lineCounts = new Map<string, LineCount | null>();
   const publish = () => {
     for (const listener of listeners) listener();
@@ -391,26 +392,26 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
    * The card for `anchor`, or null when this row does not draw it or the turn
    * folded nothing. `owns` says whether the plugin draws a reply's row.
    */
-  function work(anchor: WorkAnchor, owns: (text: string) => boolean): TurnWork | null {
+  function work(anchor: WorkAnchor, owns: (text: string) => boolean, passThroughTools = ""): TurnWork | null {
     const key = workAnchorKey(anchor);
     const cached = works.get(key);
     const { spans, byReply } = turnIndex();
     const span = anchor.kind === "reply" ? byReply.get(key) :
       spans[spans.length - 1]?.active ? spans[spans.length - 1] : undefined;
     const dependsOnLive = anchor.kind === "live" || (span?.active ?? false);
-    if (cached && cached.entries === workEntries && cached.owns === owns &&
+    if (cached && cached.entries === workEntries && cached.owns === owns && cached.passThroughTools === passThroughTools &&
       (!dependsOnLive || cached.liveRevision === liveRevision)) return cached.work;
     let next: TurnWork | null = null;
     if (span && (anchor.kind === "live" || (span.reply !== null && owns(span.reply.text)))) {
-      const collected = collectTurnWork(workEntries, span, key, live, liveThinking);
+      const collected = collectTurnWork(workEntries, span, key, live, liveThinking, passThroughTools);
       if (anchor.kind === "reply") {
         const footer = get(anchor.at, anchor.text);
         if (footer && footer.durationMs !== null) collected.durationMs = footer.durationMs;
       }
       next = collected.steps.length || collected.current ? collected : null;
     }
-    if (cached && workSignature(cached.work) === workSignature(next)) next = cached.work;
-    works.set(key, { entries: workEntries, liveRevision, owns, work: next });
+    if (cached && cached.passThroughTools === passThroughTools && workSignature(cached.work) === workSignature(next)) next = cached.work;
+    works.set(key, { entries: workEntries, liveRevision, owns, passThroughTools, work: next });
     return next;
   }
 
@@ -523,6 +524,7 @@ export type TurnFooterStore = ReturnType<typeof createTurnFooterStore>;
 export function useTurnWork(paseo: PaseoApi, agentId: string, anchor: WorkAnchor | null, owns: (text: string) => boolean,
   running: boolean | null = null, retain = true) {
   const store = useFooterStore(paseo, agentId);
+  const { passThroughTools } = useEnhancerPreferences();
   useLayoutEffect(() => { if (typeof running === "boolean") store.setRunning(running); }, [store, running]);
   const key = anchor ? workAnchorKey(anchor) : null;
   const anchorRef = useRef(anchor);
@@ -535,8 +537,8 @@ export function useTurnWork(paseo: PaseoApi, agentId: string, anchor: WorkAnchor
     const current = anchorRef.current;
     return current ? store.subscribeWork(current, listener) : () => {};
   }, [store, key]);
-  const getSnapshot = useCallback(() => anchorRef.current ? store.work(anchorRef.current, owns) : null,
-    [store, key, owns]);
+  const getSnapshot = useCallback(() => anchorRef.current ? store.work(anchorRef.current, owns, passThroughTools) : null,
+    [store, key, owns, passThroughTools]);
   return { store, work: useSyncExternalStore(subscribe, getSnapshot, getSnapshot) };
 }
 
