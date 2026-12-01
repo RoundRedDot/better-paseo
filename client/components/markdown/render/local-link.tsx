@@ -1,5 +1,9 @@
 import React, { useContext, type ReactNode } from "react";
 import { Platform, type TextStyle } from "react-native";
+import { useRpc } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { isHtmlPath, revealPathRpc } from "../../../../shared/file-rpc";
+import { fileOpenError } from "../../../i18n/file-open-error";
 import { ProseSpan } from "../../../ui/prose-text";
 import { resolveLocalLink } from "./local-path";
 import { PathContext } from "../../../ui/path-text";
@@ -12,7 +16,7 @@ import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
 import { fileLinkCardTarget } from "../../link-card-model";
 
 /**
- * A link in the prose that points at a file. A text file opens in the
+ * Desktop HTML links open in the daemon host’s default browser. Other text opens in the
  * details panel (`details/file-preview.tsx`), on a phone as well. Anything
  * else behaves as a path does everywhere else (plan §3.9): a pointer opens or
  * reveals the path on the host, and touch copies the absolute path, because
@@ -38,6 +42,9 @@ export function LocalLink({
   const preview = useFilePreview(context);
   const copies = (capabilities.touch && !capabilities.hover) || !reveal;
   const web = Platform.OS === "web";
+  const openPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  const browser = web && capabilities.hover && isHtmlPath(absolutePath);
   const target = web && context.links ? fileLinkCardTarget(absolutePath, pathContext.home) : null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
@@ -47,8 +54,14 @@ export function LocalLink({
       selectable
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
-      accessibilityHint={copies ? "Copies the path" : "Opens or reveals the path"}
+      accessibilityHint={browser ? "Opens in the default browser" : copies ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
+        if (browser) {
+          void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
+            .then((result) => { if (result.error) toast.error(fileOpenError(result)); })
+            .catch((error: unknown) => toast.error(String(error)));
+          return;
+        }
         // A text file opens in the details panel, on a phone as well.
         if (preview?.(absolutePath)) return;
         if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });

@@ -10,6 +10,8 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const state = vi.hoisted(() => ({
   read: vi.fn(async (_input: { cwd: string; path: string }) => ({ path: "", text: "# Plan\n\nBody text" as string | null, bytes: 18, error: null as string | null })),
+  browser: vi.fn(async () => ({ error: null })),
+  hover: false,
   copy: vi.fn(async (_text: string) => {}),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -17,11 +19,16 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
     copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
 });
+vi.mock("../../client/ui/use-input-capabilities", async (actual) => ({
+  ...(await actual<typeof import("../../client/ui/use-input-capabilities")>()),
+  useInputCapabilities: () => ({ hover: state.hover, touch: !state.hover, compact: false, native: false }),
+}));
 const paseoHost = {};
 const readHome = vi.fn(async () => ({ home: "/home/alice" }));
 vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: () => undefined, useWorkspace: () => undefined,
   useRpc: (rpc?: { name?: string }) => {
+    if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
     if (rpc?.name === "file.text") return state.read;
     return async () => ({});
@@ -137,6 +144,8 @@ describe("file links in the timeline", () => {
     reveal.mockClear();
     state.read.mockClear();
     state.copy.mockClear();
+    state.browser.mockClear();
+    state.hover = false;
     resetTextFiles();
     resetEnhancerPreferences();
   });
@@ -179,6 +188,20 @@ describe("file links in the timeline", () => {
     act(() => open.props.onPress());
     expect(reveal).toHaveBeenCalledWith("/tmp/pr-action.md");
     act(() => panel.unmount());
+  });
+
+  it.each([true, false])("routes an HTML link according to the pointer (hover=%s)", async (hover) => {
+    state.hover = hover;
+    updateEnhancerPreferences({ blockDetails: true, fileOpenApp: "zed" });
+    render("[Preview](/tmp/report.HTM)");
+    await pressLink("/tmp/report.HTM");
+    if (hover) {
+      expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
+      expect(state.read).not.toHaveBeenCalled();
+    } else {
+      expect(state.read).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM" });
+      expect(state.browser).not.toHaveBeenCalled();
+    }
   });
 
   it("waits for the latest clicked file, even when the older read finishes first", async () => {

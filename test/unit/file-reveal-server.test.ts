@@ -21,6 +21,11 @@ vi.mock("../../server/editor-target", async (actual) => {
 });
 vi.mock("node:child_process", async (actual) => ({ ...(await actual<typeof import("node:child_process")>()), spawn }));
 
+const browser = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../server/open-process", async (actual) => ({
+  ...(await actual<typeof import("../../server/open-process")>()), openInBrowser: browser,
+}));
+
 type Handler = (input: unknown) => Promise<unknown>;
 
 let root = "";
@@ -83,6 +88,22 @@ describe("file.reveal on macOS", () => {
     expect(spawn).toHaveBeenLastCalledWith("open", [join(root, "Better Paseo Icon.html")], expect.anything());
     spawn.mockClear();
   });
+  it("opens HTML in the browser independently of the editor and rejects other targets", async () => {
+    settings.app = "zed";
+    try {
+      const reveal = await revealHandler();
+      const page = "Better Paseo Icon.html";
+      await expect(reveal({ cwd: root, path: page, browser: true })).resolves.toMatchObject({ error: null });
+      expect(browser).toHaveBeenCalledWith(join(root, page));
+      for (const path of ["notes.md", "src", "missing.html"]) {
+        await expect(reveal({ cwd: root, path, browser: true })).resolves.toMatchObject({ revealed: null });
+      }
+      expect(browser).toHaveBeenCalledTimes(1);
+    } finally {
+      settings.app = "system";
+    }
+  });
+
   it("opens a file in its default app and only reveals an executable", async () => {
     const reveal = await revealHandler();
     await expect(reveal({ cwd: root, path: "notes.md:3" })).resolves.toEqual({ revealed: join(root, "notes.md"), error: null });

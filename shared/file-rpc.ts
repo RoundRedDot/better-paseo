@@ -33,12 +33,17 @@ export const installedEditorsRpc = defineRpc({
   }),
 });
 
+export function isHtmlPath(path: string): boolean {
+  return /\.html?$/i.test(path);
+}
+
 export const revealPathRpc = defineRpc({
   // The host accepts lower-case, dotted RPC names only.
   name: "file.reveal",
   input: z.object({
     cwd: z.string(),
     path: z.string(),
+    browser: z.literal(true).optional(),
     expectedApp: z.enum(FILE_OPEN_APPS).optional(),
   }),
   output: z.object({

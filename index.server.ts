@@ -13,7 +13,7 @@ import { createUpdateCheck, startAutomaticUpdateCheck } from "./server/update-ch
 import { pluginDataDir } from "./server/plugin-data";
 import { openSystemTerminal } from "./server/open-terminal";
 import { PREFERENCES_SETTINGS, type FileOpenApp } from "./shared/preferences-settings";
-import { homeDirectoryRpc, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
+import { homeDirectoryRpc, isHtmlPath, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
@@ -37,7 +37,7 @@ import { registerTurnUsageServer } from "./server/turn-usage";
 import { launches } from "./server/open-path";
 import { findBesideCwd } from "./server/beside-path";
 import { EditorUnavailableError, installedEditors } from "./server/editor-target";
-import { LaunchUnconfirmedError, openInEditor, openWithShell } from "./server/open-process";
+import { LaunchUnconfirmedError, openInBrowser, openInEditor, openWithShell } from "./server/open-process";
 
 /**
  * Image types worth inlining, and the mime each one needs in its data URI.
@@ -486,6 +486,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(homeDirectoryRpc, () => ({ home: homedir() }));
   server.handle(installedEditorsRpc, async () => ({ apps: await installedEditors() }));
   server.handle(revealPathRpc, async (input) => {
+    if (input.browser && !input.cwd && !isAbsolute(expandHome(input.path))) {
+      return { revealed: null, error: "The working directory is unavailable" };
+    }
     const resolved = await resolveSelector(input.path, input.cwd);
     if ("error" in resolved) return { revealed: null, error: resolved.error };
     const requested = resolved.path;
@@ -499,6 +502,17 @@ export default function contribute(server: PluginServerContext) {
       realTarget = await realpath(target);
     } catch (error) {
       return isMissing(error) ? missingPath(target) : revealFailure(error);
+    }
+    if (input.browser) {
+      if (!entry.isFile() || !isHtmlPath(target) || !isHtmlPath(realTarget) || isNetworkOrDevicePath(realTarget) || launches(realTarget, entry)) {
+        return { revealed: null, error: "Only local, non-executable HTML files can open in the browser" };
+      }
+      try {
+        await openInBrowser(target);
+        return { revealed: target, error: null };
+      } catch (error) {
+        return revealFailure(error, error instanceof LaunchUnconfirmedError ? "launch_unconfirmed" : "launch_failed", "system");
+      }
     }
     // Folders and anything that would run keep the platform's reveal, whatever the setting.
     let app: FileOpenApp = "system";

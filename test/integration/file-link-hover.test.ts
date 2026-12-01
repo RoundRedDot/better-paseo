@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
 import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
@@ -35,12 +36,14 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     const filename = "app release.apk";
     const file = path.join(directory, filename);
     fs.mkdirSync(directory, { recursive: true });
+    const html = path.join(directory, "report page.html");
+    fs.writeFileSync(html, "<title>Report</title>");
     fs.writeFileSync(file, "");
     fs.truncateSync(file, 198 * 1024 * 1024);
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看",
+      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)",
     });
 
     browser = await launchChrome();
@@ -75,6 +78,11 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(file);
     await card.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd() : null).toBe(directory);
+
+    await page.getByRole("link", { name: html, exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
+      "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
+    ]);
 
     const site = page.getByRole("link", { name: "我的工单" });
     const margins = await site.evaluate((element) => {

@@ -5,6 +5,7 @@ import { nativeProseSource, escapeProse, groupNativeParagraphs, nativeBlockSourc
 
 const copy = vi.hoisted(() => vi.fn(async () => true));
 const readText = vi.hoisted(() => vi.fn(async ({ path }: { path: string }) => ({ path, text: "file contents" as string | null, bytes: 13 as number | null, error: null as string | null, errorKind: undefined as "missing" | undefined })));
+const openPath = vi.hoisted(() => vi.fn(async () => ({ error: null })));
 const toastError = vi.hoisted(() => vi.fn());
 const input = vi.hoisted(() => ({ hover: false }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({
@@ -17,7 +18,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error: toastError }) };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : async () => null, usePaseo: () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -291,7 +292,8 @@ describe("iOS Markdown prose", () => {
     });
     const link = renderer.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.onPress)[0]!;
     await act(async () => link.props.onPress());
-    expect(reveal).toHaveBeenCalledWith("/tmp/Better Paseo Icon.html");
+    expect(openPath).toHaveBeenCalledWith({ cwd: "/project", path: "/tmp/Better Paseo Icon.html", browser: true });
+    expect(reveal).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
   for (const platform of ["web", "android"]) it(`keeps ${platform} on the existing inline renderer`, async () => {
