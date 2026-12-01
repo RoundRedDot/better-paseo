@@ -65,6 +65,12 @@ export interface MarkdownViewProps {
   imagePaths?: readonly string[];
   /** Press on a file path in the prose. */
   onRevealPath?: (path: string) => void;
+  /**
+   * The prose's files are on this daemon (the default). False for a remote
+   * task: its paths are still drawn, but nothing here reveals, browses or
+   * previews them.
+   */
+  localFiles?: boolean;
   /** Debug only: names this message so the perf probes can track it across chunks. */
   probeId?: string;
 }
@@ -111,6 +117,7 @@ export function MarkdownView({
   size,
   onRevealPath,
   imagePaths,
+  localFiles = true,
   probeId,
 }: MarkdownViewProps) {
   // The phone drawer's pinch zoom, when inside it.
@@ -179,8 +186,9 @@ export function MarkdownView({
       imagePaths,
       renderText,
       links,
+      localFiles,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, imagePaths, renderText, links],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, imagePaths, renderText, links, localFiles],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it

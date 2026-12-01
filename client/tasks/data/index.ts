@@ -775,6 +775,8 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         modelLabel: facts?.model ?? null,
         thinkingLabel: facts?.thinking ?? null,
         modeLabel: null,
+        // A subagent's timeline lives on its parent's daemon, whose card names the host.
+        hostId: parent.hostId,
         location: parent.location,
         labels: parent.labels,
         timing: child.timing!,
@@ -4983,10 +4985,14 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  * one needs a person, so it keeps its own card unless its parent's card is in
  * the same lane and already shows it.
  */
-export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
+export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string, searchHost?: string): Record<LaneId, LaneModel> {
   const query = filters.query.trim().toLowerCase();
   const matches = (card: TaskCard) => {
-    return matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
+    // First prompts and conversations are read on one host's daemon: its match
+    // never reaches a same-id card another host owns. A card without a host is
+    // that host's, as on a single-host board.
+    const firstMessage = firstMessages && (searchHost === undefined || card.hostId === undefined || card.hostId === searchHost) ? firstMessages.get(card.id) : undefined;
+    return matchesTaskSearch(card, query, firstMessage, home) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(workspaceKey(card.hostId, card.location.workspaceId)))) &&
       // A card without a host is a single-host board's, which a host filter does not narrow.
       (filters.hostIds.length === 0 || card.hostId === undefined || filters.hostIds.includes(card.hostId)) &&

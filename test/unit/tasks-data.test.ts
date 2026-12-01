@@ -5472,6 +5472,35 @@ describe("Tasks data store", () => {
       expect(withSubagentCards(archived)).toBe(archived);
     });
 
+    it("gives a subagent's card the host whose daemon reads its timeline", () => {
+      const empty = (id: LaneId): LaneModel => ({ id, cards: [], hasMore: false, loading: false });
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, empty(id)])) as Record<LaneId, LaneModel>;
+      const remote = withSubagents({ ...doneCard(), lane: "running", status: "running", hostId: "host-2" }, [subagent("a")]);
+      lanes.running = { ...lanes.running, cards: [remote] };
+      expect(withSubagentCards(lanes).review.cards[0]).toMatchObject({ id: "a", hostId: "host-2" });
+      // A single-host board's card stays host-less, as before.
+      const local = withSubagents({ ...doneCard(), lane: "running", status: "running" }, [subagent("a")]);
+      lanes.running = { ...lanes.running, cards: [local] };
+      expect(withSubagentCards(lanes).review.cards[0]?.hostId).toBeUndefined();
+    });
+
+    it("keeps a first message's match on the host that read it", () => {
+      const empty = (id: LaneId): LaneModel => ({ id, cards: [], hasMore: false, loading: false });
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, empty(id)])) as Record<LaneId, LaneModel>;
+      const filters = { query: "xylophone", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true };
+      const messages = new Map([["twin", "Xylophone"]]);
+      const local: TaskCard = { ...doneCard(), id: "twin", hostId: "host-1" };
+      const remote: TaskCard = { ...doneCard(), id: "twin", hostId: "host-2" };
+      lanes.done = { ...lanes.done, cards: [local, remote] };
+      // The local first message never matches the remote twin; each card's own text still does.
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual(["host-1"]);
+      lanes.done = { ...lanes.done, cards: [local, { ...remote, title: "Xylophone task" }] };
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual(["host-1", "host-2"]);
+      // A card without a host belongs to the reading host, as on a single-host board.
+      lanes.done = { ...lanes.done, cards: [{ ...doneCard(), id: "twin" }, { ...remote, title: "Xylophone task" }] };
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual([undefined, "host-2"]);
+    });
+
     it("reads the type off the facts line where the descriptor has no title, and names no inherited model", () => {
       const running: TaskCard = { ...doneCard(), lane: "running", status: "running", timing: { ...doneCard().timing, turnStartedAt: "2026-10-22T09:11:00.000Z" } };
       const parent = withSubagents(running, [subagent("bg", { title: null, description: null, status: "running", subtitle: "general-purpose · High · 518k tokens" })]);

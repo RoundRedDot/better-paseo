@@ -710,6 +710,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TaskDetailCards
           key={`${card.hostId ?? ""}|${card.id}`}
           translationAgentId={translationSession(board, card)}
+          localFiles={!remote}
           searchQuery={board.params.query}
           card={card}
           theme={theme}
