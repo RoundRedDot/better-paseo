@@ -304,29 +304,6 @@ function ToolCalloutContent({
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
   );
 
-  const TargetPath = data.tool === "write" ? WriteTitlePath : PathText;
-  const target =
-    summary.agent ? (
-      <AgentRowTarget summary={summary} tokens={tokens} />
-    ) : webQuery ? (
-      <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
-        fontSize={tokens.typography.block.target.size} lineHeight={tokens.typography.block.target.lineHeight} />
-    ) : summary.targetIsPath && summary.target ? (
-      <TargetPath
-        path={summary.target}
-        tokens={tokens}
-        compact={compact}
-        copyOnHover={false}
-        fit={!groupCalls}
-        grow={!groupCalls}
-        style={{
-          fontSize: tokens.typography.block.target.size,
-          lineHeight: tokens.typography.block.target.lineHeight,
-        }}
-      />
-    ) : (
-      summary.target
-    );
   const meta = (provider ? [] : summaryMeta).map((entry) => {
     const exitCode = parseExitMeta(entry);
     const shown = exitCode === undefined ? diffCountSpans(entry) : exitMark(exitCode);
@@ -407,11 +384,37 @@ function ToolCalloutContent({
     />
   ) : null;
 
+  const fileRow = Boolean(summary.targetIsPath && (data.tool === "read" || data.tool === "write" || data.tool === "edit"));
+  const TargetPath = fileRow ? FileTitlePath : PathText;
+  const target =
+    summary.agent ? (
+      <AgentRowTarget summary={summary} tokens={tokens} />
+    ) : webQuery ? (
+      <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
+        fontSize={tokens.typography.block.target.size} lineHeight={tokens.typography.block.target.lineHeight} />
+    ) : summary.targetIsPath && summary.target ? (
+      <TargetPath
+        path={summary.target}
+        onOpen={drawsImage ? () => { openViewer(); return true; } : undefined}
+        tokens={tokens}
+        compact={compact}
+        copyOnHover={false}
+        fit={!groupCalls}
+        grow={!groupCalls}
+        style={{
+          fontSize: tokens.typography.block.target.size,
+          lineHeight: tokens.typography.block.target.lineHeight,
+        }}
+      />
+    ) : (
+      summary.target
+    );
   // The error line, copy menu and opened body are siblings of the header.
   const header = (
     <DisclosureHeader
       expanded={expanded}
       onToggle={onToggle}
+      expandOnBodyPress={fileRow}
       scrollAnchor={scrollAnchor}
       card={timelineCard}
       tokens={tokens}
@@ -681,10 +684,10 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
   );
 }
 
-function WriteTitlePath(props: React.ComponentProps<typeof PathText>) {
+function FileTitlePath(props: React.ComponentProps<typeof PathText>) {
   const { tokens, path } = props;
   const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
-  return <PathText {...props} onOpen={open ?? undefined} />;
+  return <PathText {...props} onOpen={props.onOpen ?? open ?? undefined} />;
 }
 
 function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {

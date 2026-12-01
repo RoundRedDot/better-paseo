@@ -145,6 +145,7 @@ const ACTION_GAP = space.xs;
 export interface DisclosureHeaderProps {
   expanded: boolean;
   onToggle(): void;
+  expandOnBodyPress?: boolean;
   detailsTitle?: string | { text: string; mono: boolean };
   detailsSubtitle?: readonly string[];
   detailsTone?: BlockEntry["tone"];
@@ -285,6 +286,7 @@ export interface DisclosureHeaderProps {
 export function DisclosureHeader({
   expanded,
   onToggle,
+  expandOnBodyPress = false,
   tokens,
   compact = false,
   card = false,
@@ -442,6 +444,7 @@ export function DisclosureHeader({
   const longPress = detailsEnabled ? openMenu : legacyLongPress;
   const bodyPress = () => {
     if (menuOpen || moved.current) return;
+    if (expandOnBodyPress && !inert) return toggle();
     const action = rowPressAction({ pointer: capabilities.hover, hasBody: !inert, readsImage,
       isCurrent, form: details.openId ? details.form : null });
     switch (action) {

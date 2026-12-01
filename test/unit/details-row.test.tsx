@@ -305,10 +305,12 @@ describe("tool menu copy order", () => {
     act(() => row().props.onLongPress());
     expect(menuLabels()).toEqual([...labels, "Open details", "Expand in timeline"]);
   });
-  it("opens an image viewer on tap and puts View image first after the copies", () => {
+  it("opens an image viewer from its path and puts View image first after the copies", () => {
     const data = call("Read", { type: "read", filePath: "/w/screen.png" });
     render(<ToolCallout data={data} tokens={tokens} previewKey="image:preview" imageFile={{ dataUri: "data:image/png;base64,AA", width: 1440, height: 900, bytes: 219136, error: null }} />);
-    act(() => row().props.onPress()); expect(state.open).not.toHaveBeenCalled();
+    act(() => buttons("/w/screen.png")[0]!.props.onPress());
+    expect(state.open).not.toHaveBeenCalled();
+    expect(row().props["aria-expanded"]).toBe(false);
     expect(renderer!.root.findAllByType("ImageViewer" as never)).toHaveLength(1);
     act(() => row().props.onLongPress()); expect(menuLabels().slice(-3)).toEqual(["View image", "Open details", "Expand in timeline"]);
     expect(textOf(renderer!.root)).toContain("1440 × 900 · PNG · 214 KB");

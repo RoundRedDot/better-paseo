@@ -320,32 +320,38 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
-  it("opens a Write title path while the chevron independently toggles its content", async () => {
-    updateEnhancerPreferences({ blockDetails: true });
-    platform.__rnMockOS = "web";
-    state.hover = true;
-    const path = ".agents/references/工作手法.md";
-    const absolute = `/repo/${path}`;
-    const data = classifyTool({ name: "Write", status: "completed",
-      detail: { type: "write", filePath: path, content: "# Guide" } });
-    const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/repo", reveal } },
-      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
-        React.createElement(ToolCallout, { data, tokens, previewKey: "write-row" })));
-    act(() => { renderer = TestRenderer.create(tree); });
-    const row = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined)[0]!;
-    const toggle = () => act(() => renderer!.root.findByProps({ testID: "details-chevron" }).props.onPress({ stopPropagation() {} }));
-    for (const expanded of [false, true]) {
-      const title = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === absolute)[0]!;
-      await act(async () => title.props.onPress({ stopPropagation() {} }));
-      expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: absolute });
-      expect(readDetails("file-agent").openId).toBe(`file-agent:file:${absolute}`);
-      expect(row().props["aria-expanded"]).toBe(expanded);
-      expect(reveal).not.toHaveBeenCalled();
-      act(() => detailsApi.close("file-agent"));
-      state.read.mockClear();
+  describe.each(["web", "ios"])("file row presses on %s", (os) => {
+    it.each(["read", "write", "edit"] as const)("opens the %s path and toggles the row independently", async (tool) => {
+      updateEnhancerPreferences({ blockDetails: true });
+      platform.__rnMockOS = os;
+      state.hover = os === "web";
+      const path = ".agents/references/工作手法.md";
+      const absolute = `/repo/${path}`;
+      const data = classifyTool({ name: tool, status: "completed",
+        detail: tool === "edit" ? { type: tool, filePath: path, unifiedDiff: "@@ -1 +1 @@\n-old\n+new" } : { type: tool, filePath: path, content: "# Guide" } });
+      const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/repo", reveal } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+          React.createElement(ToolCallout, { data, tokens, previewKey: "file-row" })));
+      act(() => { renderer = TestRenderer.create(tree); });
+      const row = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined)[0]!;
+      const toggle = () => act(() => renderer!.root.findByProps({ testID: "details-chevron" }).props.onPress({ stopPropagation() {} }));
+      for (const expanded of [false, true]) {
+        const title = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === absolute)[0]!;
+        await act(async () => title.props.onPress({ stopPropagation() {} }));
+        expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: absolute });
+        expect(readDetails("file-agent").openId).toBe(`file-agent:file:${absolute}`);
+        expect(row().props["aria-expanded"]).toBe(expanded);
+        expect(reveal).not.toHaveBeenCalled();
+        act(() => detailsApi.close("file-agent"));
+        state.read.mockClear();
+        act(() => row().props.onPress());
+        expect(readDetails("file-agent").openId).toBeNull();
+        expect(state.read).not.toHaveBeenCalled();
+        expect(row().props["aria-expanded"]).toBe(!expanded);
+      }
       toggle();
-      expect(row().props["aria-expanded"]).toBe(!expanded);
-    }
+      expect(row().props["aria-expanded"]).toBe(true);
+    });
   });
 
   it("opens the file in the details panel when pressing CodeHeaderPath inside an expanded tool call", async () => {
