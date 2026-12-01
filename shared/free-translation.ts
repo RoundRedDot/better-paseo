@@ -222,7 +222,7 @@ async function microsoft({ texts, to, fetch: send, signal }: ServiceRequest): Pr
 }
 
 // The public key Chrome's built-in page translation uses for this endpoint.
-const GOOGLE_KEY = "AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520";
+const GOOGLE_KEY = "AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520"; // gitleaks:allow privacy:allow -- public key shipped in Chrome, not ours
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

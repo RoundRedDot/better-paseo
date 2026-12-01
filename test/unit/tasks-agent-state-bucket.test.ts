@@ -62,6 +62,12 @@ describe("classifyAgent", () => {
     expect(classifyAgent({ ...restoring, pendingPermissionCount: 1, lastError: "Rate limit exceeded." })).toEqual({ lane: "needs_input", status: "needs_input" });
   });
 
+  it("keeps a previously settled task without a prompt in done until it has an active turn", () => {
+    const loading = { status: "initializing" as const, previouslySettled: true, lastUserMessageAt: null };
+    expect(classifyAgent(loading).lane).toBe("done");
+    expect(classifyAgent({ ...loading, hasActiveTurn: true }).lane).toBe("running");
+  });
+
   it("fails a settled agent that kept its last error", () => {
     expect(classifyAgent({ status: "idle", lastError: "Rate limit exceeded." })).toEqual({ lane: "review", status: "failed" });
     expect(classifyAgent({ status: "closed", lastError: "Individual quota reached." })).toEqual({ lane: "review", status: "failed" });

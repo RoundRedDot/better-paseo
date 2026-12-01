@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { settingsRpc } from "@getpaseo/plugin";
 import { useSettings, type PluginClientContext } from "@getpaseo/plugin/client";
 import { PREFERENCES_SETTINGS, preferencesSchema } from "../../shared/preferences-settings";
@@ -239,8 +239,14 @@ function PreferenceSyncSlotBody() {
       if (index === 0) notifySlots();
     };
   }, []);
-  const current = useSyncExternalStore(subscribeSlots, leader, leader);
-  return current === idRef.current ? <PreferenceSyncLeader /> : null;
+  // Whether this slot leads, not which slot does: with the leader's id as the
+  // snapshot every mounted slot redrew on each handover, and while scrolling
+  // the leader's row leaves the list over and over. On iOS each of those
+  // redraws was a synchronous re-render in the commit; a hundred rows made
+  // ~1900 of them per scroll and 0.5-0.8 s stalls. Now a handover redraws the
+  // slot that takes over and nothing else.
+  const leads = useCallback(() => leader() === idRef.current, []);
+  return useSyncExternalStore(subscribeSlots, leads, leads) ? <PreferenceSyncLeader /> : null;
 }
 
 /**
@@ -249,7 +255,7 @@ function PreferenceSyncSlotBody() {
  * Memoised with no props, so a card's own re-render never re-renders the
  * slot — and in the leader card never re-runs `useSettings` (react-query
  * subscriptions, three RPC hooks and a schema parse) as part of that card's
- * commit (defect D6). The slot re-renders only when leadership moves, and
- * the leader child only for its own settings updates.
+ * commit (defect D6). A slot re-renders only when it gains or loses the
+ * lead, and the leader child only for its own settings updates.
  */
 export const PreferenceSyncSlot = memo(PreferenceSyncSlotBody);

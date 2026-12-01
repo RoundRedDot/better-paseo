@@ -10,8 +10,8 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("Tasks history resume", () => {
-  it.each(["idle", "closed"] as const)("keeps a %s task in done through repeated history restores, then follows a real turn", async (status) => {
-    const agent = makeAgent({ id: "history", provider: "grok", status, updatedAt: at(10), lastUserMessageAt: at(1), activeTurn: null });
+  it.each([["idle", at(1)], ["closed", at(1)], ["idle", null], ["closed", null]] as const)("keeps a %s task with last prompt %s in done through restores, then follows a real turn", async (status, lastUserMessageAt) => {
+    const agent = makeAgent({ id: "history", provider: "grok", status, updatedAt: at(10), lastUserMessageAt, activeTurn: null });
     const neighbor = makeAgent({ id: "neighbor", status: "idle", updatedAt: at(20), lastUserMessageAt: at(2) });
     const fake = createFakePaseo({ agents: [agent, neighbor] });
     let current!: TasksHandle;
@@ -39,7 +39,8 @@ describe("Tasks history resume", () => {
         expect(current.byId.get(agent.id)).toMatchObject({ lane: "done", status: "done", stoppable: false });
         expect(current.counts.running).toBe(0);
         expect(current.lanes.done.cards.map((card) => card.id)).toEqual(order);
-        await push({ ...agent, status: "idle" });
+        await push({ ...agent, status: "idle", title: `Restored ${restore}` });
+        expect(current.byId.get(agent.id)?.title).toBe(`Restored ${restore}`);
         expect(current.lanes.done.cards.map((card) => card.id)).toEqual(order);
         expect(current.byId.get(neighbor.id)).toBe(neighborCard);
       }

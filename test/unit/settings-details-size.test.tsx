@@ -117,9 +117,9 @@ describe("independent details size in settings", () => {
     const t = SETTINGS_STRINGS[language];
     const control = (label: string) => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === label)[0]!;
     const press = (label: string) => act(() => control(label).props.onPress());
-    expect(control(t.detailsSizeValue(14))).toBeDefined();
+    expect(control(t.detailsSizeValue(13))).toBeDefined();
     press(t.detailsSizeLarger);
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     act(() => updateEnhancerPreferences({ detailsFontSize: 18 }));
     expect(control(t.detailsSizeValue(18))).toBeDefined();
     press(t.codeSizeLarger);
@@ -130,7 +130,7 @@ describe("independent details size in settings", () => {
     act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(control(t.detailsSizeSmaller).props.disabled).toBe(true);
     press(t.detailsSizeReset);
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     expect(control(t.detailsSizeReset).props.disabled).toBe(false);
   });
 });

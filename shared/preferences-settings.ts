@@ -55,8 +55,8 @@ export function clampCodeFontSize(value: number): number {
   return Math.min(CODE_FONT_SIZE_MAX, Math.max(CODE_FONT_SIZE_MIN, Math.round(value)));
 }
 
-/** An independent size for native details; never follows the timeline's size. */
-export const DETAILS_FONT_SIZE_DEFAULT = 14;
+/** The initial and reset value for the details size control. */
+export const DETAILS_FONT_SIZE_DEFAULT = 13;
 export const DETAILS_FONT_SIZE_MIN = 9;
 export const DETAILS_FONT_SIZE_MAX = 26;
 
@@ -164,6 +164,8 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   assistantMarkdown: flag(true),
   liveUiReplies: flag(false),
   showReplyFooter: flag(true),
+  googleFavicons: flag(false),
+  linkTitles: flag(true),
   markdownVariant: z.enum(MARKDOWN_VARIANTS_STORED).catch("document"),
   rowLabelStyle: z.enum(ROW_LABEL_STYLES).catch("icon"),
   compactRowSpacing: flag(true),

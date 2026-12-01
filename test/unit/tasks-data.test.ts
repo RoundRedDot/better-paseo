@@ -2,7 +2,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
-import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type TasksHandle } from "../../client/tasks/data";
+import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskChild } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
@@ -1709,7 +1709,7 @@ describe("Tasks data store", () => {
 
   // The card names a plan by its first line; the whole plan opens from "View plan".
   it.each([
-    ["# 把左右键同按新规则同步到 luoph-mini\n\n## Context\n本机已改好", "把左右键同按新规则同步到 luoph-mini"],
+    ["# 把左右键同按新规则同步到 build-mini\n\n## Context\n本机已改好", "把左右键同按新规则同步到 build-mini"],
     ["\n\n## **Ship** the `layout` ##\nsteps", "Ship the layout"],
     ["- Section every request\n- Test it", "Section every request"],
     ["2) Test it", "Test it"],
@@ -4988,6 +4988,120 @@ describe("Tasks data store", () => {
     }
   });
 
+  it.each([false, true])("backfills one cold Claude zero-token turn after a positive snapshot (while ledger read is pending: %s)", async (pending) => {
+    const now = Date.now();
+    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };
+    const ordinaryTurn = { ...turn, agentId: "ordinary-claude", tokens: { inputTokens: 10, outputTokens: 2 } };
+    let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
+    const loader = vi.fn<LastTurnLoader>()
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
+      .mockResolvedValue([{ ...turn, error: "Usage limit reached" }]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(turn.agentId, { status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
+    const peer = { ...cold, id: ordinaryTurn.agentId };
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(20_000) };
+    const fake = createFakePaseo({ agents: [cold, peer], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      const acceptWarm = async () => {
+        await act(async () => {
+          fake.upsertAgent(warm);
+          fake.upsertAgent({ ...warm, id: peer.id });
+        });
+        await settleWorkspaceCheck();
+      };
+      if (pending) await acceptWarm();
+      expect(loader).toHaveBeenCalledTimes(1);
+      await act(async () => release([{ ...turn, tokens: { inputTokens: 0, outputTokens: 0 } }, ordinaryTurn]));
+      if (!pending) {
+        expect(mounted.current.byId.get(cold.id)?.timing.lastTurnEndedAt).toBe(new Date(turn.endedAt).toISOString());
+        await acceptWarm();
+      }
+      await settleWorkspaceCheck();
+      expect(loader.mock.calls.slice(1)).toEqual([[[cold.id]]]);
+      expect(mounted.current.byId.get(cold.id)?.error).toBe("Usage limit reached");
+      await act(async () => fake.upsertAgent({ ...warm, updatedAt: recentIso(10_000) }));
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(2);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it.each(["rejection", "cold response"] as const)("retries a Claude backfill after a %s only on another positive snapshot", async (failure) => {
+    const now = Date.now();
+    const turn = { agentId: "cold-claude", startedAt: now - 60_000, endedAt: now - 30_000 };
+    const zero = { ...turn, tokens: { inputTokens: 0, outputTokens: 0 } };
+    let respond!: () => void;
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([zero])
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        respond = () => failure === "rejection" ? reject(new Error("offline")) : resolve([zero]);
+      }))
+      .mockResolvedValueOnce([{ ...turn, error: "Usage limit reached" }]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(turn.agentId, { status: "idle", lastUserMessageAt: new Date(turn.startedAt).toISOString(), updatedAt: recentIso(30_000) });
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true }, updatedAt: recentIso(20_000) };
+    const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      const push = async (agent: typeof cold) => {
+        await act(async () => fake.upsertAgent(agent));
+        await settleWorkspaceCheck();
+      };
+      await settleWorkspaceCheck();
+      await push(warm);
+      expect(loader).toHaveBeenCalledTimes(2);
+      const warmer = { ...warm, updatedAt: recentIso(18_000) };
+      await push(warmer);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await act(async () => respond());
+      await push(warmer);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await push({ ...cold, updatedAt: recentIso(15_000) });
+      expect(loader).toHaveBeenCalledTimes(2);
+      await push({ ...warm, updatedAt: recentIso(10_000) });
+      expect(loader.mock.calls.slice(2)).toEqual([[[cold.id]]]);
+      expect(mounted.current.byId.get(cold.id)?.error).toBe("Usage limit reached");
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it("limits zero-token Claude backfills to one retry without counting rejected requests", async () => {
+    const now = Date.now();
+    const zero = { agentId: "cold-claude", endedAt: now - 30_000, tokens: { inputTokens: 0, outputTokens: 0 } };
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([zero])
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([zero])
+      .mockRejectedValueOnce(new Error("offline again"))
+      .mockResolvedValue([zero]);
+    setLastTurnLoader(loader);
+    const cold = activeAgent(zero.agentId, { status: "idle", lastUserMessageAt: recentIso(60_000), updatedAt: recentIso(30_000) });
+    const warm = { ...cold, capabilities: { ...cold.capabilities, supportsStreaming: true } };
+    const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledOnce();
+      for (let index = 1; index <= 6; index++) {
+        const updatedAt = new Date(now - (30_000 - index * 1_000)).toISOString();
+        await act(async () => fake.upsertAgent({ ...warm, updatedAt }));
+        await settleWorkspaceCheck();
+        expect(loader).toHaveBeenCalledTimes(Math.min(index + 1, 5));
+      }
+      expect(mounted.current.byId.get(cold.id)?.error).toBeNull();
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
   it("fills a running card's missing cost from the server's record", async () => {
     const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, endedAt: Date.now() - 60_000, totalCostUsd: 0.25 })));
     setLastTurnLoader(loader);
@@ -5011,6 +5125,104 @@ describe("Tasks data store", () => {
     } finally {
       mounted.unmount();
       setLastTurnLoader(null);
+    }
+  });
+
+  it.each([true, false])("rejects a delayed previous turn's tokens when an autonomous turn ends (start known: %s)", async (knowStart) => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    let release!: (turns: Awaited<ReturnType<LastTurnLoader>>) => void;
+    const loader = vi.fn<LastTurnLoader>(async () => []);
+    loader.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    setLastTurnLoader(loader);
+    const agent = activeAgent("task", { provider: "antigravity", status: "idle", lastUserMessageAt: iso(now - 60_000), updatedAt: iso(now - 40_000) });
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "running", updatedAt: iso(now - 20_000),
+          activeTurn: knowStart ? { turnId: "autonomous", startedAt: iso(now - 20_000) } : null });
+      });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, updatedAt: iso(now - 10_000) });
+      });
+      await act(async () => {
+        release([{ agentId: "task", endedAt: now - 40_000, tokens: { outputTokens: 20 } }]);
+      });
+      expect(mounted.current.byId.get("task")?.timing.lastTurnEndedAt).toBe(iso(now - 10_000));
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it("restores tokens when only the delayed end read succeeds", async () => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    const agent = activeAgent("task", { provider: "antigravity", status: "running",
+      updatedAt: iso(now - 30_000), lastUserMessageAt: iso(now - 30_000),
+      activeTurn: { turnId: "t1", startedAt: iso(now - 30_000) } });
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("disconnected"))
+      .mockResolvedValue([{ agentId: "task", startedAt: now - 30_000, endedAt: now, tokens: { outputTokens: 90 } }]);
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      expect(loader).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "idle", activeTurn: null, updatedAt: iso(now) });
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(loader).toHaveBeenCalledTimes(2);
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(90);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("rereads recorded tokens on refresh after a delayed end read fails", async () => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    const agent = activeAgent("task", { provider: "antigravity", status: "running",
+      updatedAt: iso(now - 30_000), lastUserMessageAt: iso(now - 60_000),
+      activeTurn: { turnId: "autonomous", startedAt: iso(now - 30_000) } });
+    const loader = vi.fn<LastTurnLoader>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ agentId: "task", endedAt: now - 40_000, tokens: { outputTokens: 12 } }])
+      .mockRejectedValueOnce(new Error("disconnected"))
+      .mockResolvedValue([{ agentId: "task", startedAt: now - 30_000, endedAt: now, tokens: { outputTokens: 90 } }]);
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      await settleWorkspaceCheck();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        fake.upsertAgent({ ...agent, status: "idle", activeTurn: null, updatedAt: iso(now) });
+        await vi.advanceTimersByTimeAsync(1_520);
+      });
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(mounted.current.byId.get("task")?.usage).toBeNull();
+      vi.useRealTimers();
+      await act(async () => { await mounted.current.refresh(); });
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(90);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+      vi.useRealTimers();
     }
   });
 
@@ -5114,6 +5326,38 @@ describe("Tasks data store", () => {
       const card = sampleCards(Date.parse("2026-10-22T10:00:00.000Z")).find((sample) => sample.lane === "done")!;
       return { ...card, id: "parent", status: "done", error: null, children: [], timing: { ...card.timing, lastUserMessageAt: PROMPT } };
     }
+
+    it("projects accepted timeline eligibility onto the parent and its subagent cards", async () => {
+      const capabilities = {
+        supportsSessionPersistence: false,
+        supportsDynamicModes: false,
+        supportsMcpServers: false,
+        supportsReasoningStream: false,
+        supportsToolInvocations: false,
+        supportsStreaming: false,
+      };
+      const cold = activeAgent("parent", { status: "idle", updatedAt: recentIso(60_000), capabilities });
+      const fake = createFakePaseo({ agents: [cold], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "all");
+      const eligibility = () => {
+        const parent = mounted.current.byId.get(cold.id)!;
+        const done = mounted.current.lanes.done;
+        const lanes = { ...mounted.current.lanes, done: { ...done, cards: [withSubagents(parent, [subagent("warm-child", { status: "running" })])] } };
+        return [parent.autoReadTimeline, withSubagentCards(lanes).running.cards.find((card) => card.id === "warm-child")?.autoReadTimeline];
+      };
+      try {
+        expect(eligibility()).toEqual([false, false]);
+        const warm = { ...cold, updatedAt: recentIso(30_000), capabilities: { ...capabilities, supportsStreaming: true } };
+        await act(async () => { fake.upsertAgent(warm); });
+        expect(eligibility()).toEqual([true, true]);
+        await act(async () => { fake.pushAgentSnapshot(cold); });
+        expect(eligibility()).toEqual([true, true]);
+        await act(async () => { fake.upsertAgent({ ...warm, capabilities }); });
+        expect(eligibility()).toEqual([false, false]);
+      } finally {
+        mounted.unmount();
+      }
+    });
 
     it("marks a finished parent failed in review, with a row per failure since its prompt", () => {
       const card = withSubagents(doneCard(), [subagent("b", { createdAt: "2026-10-22T09:13:00.000Z" }), subagent("a"), subagent("c", { status: "running", createdAt: "2026-10-22T09:14:00.000Z" })]);
@@ -5402,6 +5646,66 @@ describe("Tasks data store, archived lane", () => {
   }
 
   const ids = (lane: LaneModel) => lane.cards.map((card) => card.id);
+
+  it("restores recorded tokens on an archived task only when they match its latest prompt", async () => {
+    const prompt = Date.now() - 60_000;
+    const tokens = { inputTokens: 750, cachedInputTokens: 5_000, outputTokens: 85 };
+    const archivedAt = recentIso(10_000);
+    const loader = vi.fn(async (agentIds: string[]) => agentIds.map((agentId) => ({
+      agentId, endedAt: prompt + 10_000, tokens,
+    })));
+    setLastTurnLoader(loader);
+    const fake = createFakePaseo({
+      agents: [
+        activeAgent("archived", { provider: "antigravity", status: "closed", archivedAt, lastUserMessageAt: new Date(prompt).toISOString() }),
+        activeAgent("other-provider", { status: "closed", archivedAt, lastUserMessageAt: new Date(prompt).toISOString() }),
+        activeAgent("newer-prompt", { provider: "antigravity", status: "closed", archivedAt, lastUserMessageAt: recentIso(30_000) }),
+        activeAgent("live-usage", { provider: "antigravity", status: "idle", archivedAt, lastUserMessageAt: new Date(prompt).toISOString(),
+          lastUsage: { outputTokens: 42 } }),
+      ],
+      workspaces: [workspace()],
+    });
+    const mounted = await mountArchived(fake, true);
+    try {
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("archived")?.usage).toEqual({ ...tokens, totalCostUsd: null });
+      expect(mounted.current.byId.get("newer-prompt")?.usage).toBeNull();
+      expect(mounted.current.byId.get("other-provider")?.usage).toBeNull();
+      expect(mounted.current.byId.get("live-usage")?.usage).toEqual({
+        inputTokens: null, cachedInputTokens: null, outputTokens: 42, totalCostUsd: null,
+      });
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
+
+  it.each(["reconnect", "refresh"])("rereads recorded tokens after a missed autonomous turn (%s)", async (reason) => {
+    const now = Date.now();
+    const iso = (at: number) => new Date(at).toISOString();
+    let record = { endedAt: now - 40_000, tokens: { outputTokens: 10 } };
+    const loader = vi.fn(async (ids: string[]) => ids.map((agentId) => ({ agentId, ...record })));
+    setLastTurnLoader(loader);
+    const agent = activeAgent("task", { provider: "antigravity", status: "idle", updatedAt: iso(now - 40_000), lastUserMessageAt: iso(now - 60_000) });
+    const fake = createFakePaseo({ agents: [agent], workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, true);
+    try {
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(10);
+      record = { endedAt: now - 20_000, tokens: { outputTokens: 30 } };
+      fake.setAgentSilently({ ...agent, updatedAt: iso(now - 10_000), archivedAt: iso(now - 10_000) });
+      await act(async () => {
+        if (reason === "refresh") await mounted.current.refresh();
+        else fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+      });
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("task")?.lane).toBe("archived");
+      expect(mounted.current.byId.get("task")?.usage?.outputTokens).toBe(30);
+    } finally {
+      mounted.unmount();
+      setLastTurnLoader(null);
+    }
+  });
 
   it("finds a recently archived task and an old failure after an old page tail", async () => {
     const old = 3 * 86_400_000;
@@ -7853,6 +8157,69 @@ describe("Tasks data store, archived lane", () => {
     const mounted = await mountArchived(fake, true, "24h");
     try {
       expect(ids(mounted.current.lanes.archived)).toEqual(["fresh"]);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("does not surface transient transport disconnects as board errors while still recovering", async () => {
+    const fake = createFakePaseo({
+      agents: [
+        activeAgent("live", { status: "idle", requiresAttention: true, updatedAt: recentIso(2_000) }),
+      ],
+      workspaces: [workspace()],
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mounted = await mountArchived(fake, true);
+    try {
+      expect(mounted.current.error).toBeNull();
+      await act(async () => {
+        fake.failAgentResubscribeWhere(
+          (options) => options.filter?.requiresAttention === true,
+          "Transport closed (code 1005)",
+        );
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.error).toBeNull();
+      await advanceRecovery(1, LIST_RECOVERY_DELAYS_MS[0]! + 10);
+      await advanceRecovery(3, 10);
+      expect(mounted.current.error).toBeNull();
+      await act(async () => {
+        fake.upsertAgent(activeAgent("fresh", { status: "idle", requiresAttention: true, updatedAt: recentIso(0) }));
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("fresh")?.lane).toBe("review");
+    } finally {
+      vi.useRealTimers();
+      mounted.unmount();
+    }
+  });
+
+  it("silences DAEMON_CONNECTION_LOST page failures while preserving non-transport errors", async () => {
+    const fake = createFakePaseo({
+      agents: Array.from({ length: 205 }, (_, index) => activeAgent(`a-${index}`, { status: "running", updatedAt: recentIso(index * 1_000) })),
+      workspaces: [workspace()],
+    });
+    const transportError = Object.assign(new Error("Transport closed (code 1005)"), {
+      name: "DaemonConnectionError",
+      code: "DAEMON_CONNECTION_LOST",
+    });
+    const agents = fake.paseo.agents as { list: (options: PaseoAgentListOptions) => Promise<unknown> };
+    const originalList = agents.list.bind(agents);
+    let failOnce = true;
+    agents.list = async (options) => {
+      if (failOnce && options.page?.cursor !== undefined) {
+        failOnce = false;
+        throw transportError;
+      }
+      return originalList(options);
+    };
+    const mounted = await mountTasks(fake);
+    try {
+      expect(mounted.current.error).toBeNull();
+      fake.failNextAgentList((options) => options.page?.cursor !== undefined, "server internal error");
+      await act(async () => { await mounted.current.refresh(); });
+      expect(mounted.current.error).toBe("server internal error");
     } finally {
       mounted.unmount();
     }

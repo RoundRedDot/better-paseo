@@ -116,9 +116,9 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   expect(drawnWidth()).toBe(360);
 });
 
-it("shows a native iPad grabber and commits a bounded width only on release", () => {
-  (globalThis as { __rnMockOS?: string; __rnMockIsPad?: boolean }).__rnMockOS = "ios";
-  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+it.each(["ios", "android"])("moves only the %s tablet guide during a drag and commits the bounded width on release", (os) => {
+  (globalThis as { __rnMockOS?: string; __rnMockIsPad?: boolean }).__rnMockOS = os;
+  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
   const onResizeStart = vi.fn();
   const panel = <SidePanel tokens={tokens} stage={{ width: 1200, height: 800 }} insets={{ top: 0, bottom: 0 }}
     reduced entrance="none" leaving={false} onExited={() => {}} wide={false} resizable onResizeStart={onResizeStart} onOutside={() => {}}><div /></SidePanel>;
@@ -129,26 +129,45 @@ it("shows a native iPad grabber and commits a bounded width only on release", ()
     return typeof value === "number" ? value : (value as { __value: number }).__value;
   };
   const event = (pageX: number) => ({ nativeEvent: { pageX } });
+  const guide = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-side-resize-guide");
+  const offset = () => (StyleSheet.flatten(guide()[0]!.props.style).transform as Array<{ translateX: { __value: number } }>)[0]!.translateX.__value;
   expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber")).toHaveLength(1);
+  expect(guide()).toHaveLength(0);
   expect(width()).toBe(432);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
+  expect(guide()).toHaveLength(1);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 1, backgroundColor: tokens.accent });
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-active-rule-top").props.style))
+    .toMatchObject({ height: 44, experimental_backgroundImage: expect.stringContaining(tokens.accent) });
   act(() => edge().props.onPanResponderMove(event(600)));
-  expect(width()).toBe(632);
+  expect(width()).toBe(432);
+  expect(offset()).toBe(-200);
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => edge().props.onPanResponderTerminate());
   expect(width()).toBe(432);
+  expect(guide()).toHaveLength(0);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   act(() => edge().props.onPanResponderMove(event(0)));
-  expect(width()).toBe(720);
+  expect(width()).toBe(432);
+  expect(offset()).toBe(-288);
   act(() => edge().props.onPanResponderRelease(event(0)));
   expect(width()).toBe(720);
+  expect(guide()).toHaveLength(0);
   expect(onResizeStart).toHaveBeenCalledOnce();
   act(() => renderer!.update(<React.Fragment key="again">{panel}</React.Fragment>));
   expect(width()).toBe(720);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
+  act(() => edge().props.onPanResponderMove(event(1600)));
+  expect(width()).toBe(720);
+  expect(offset()).toBe(480);
   act(() => edge().props.onPanResponderRelease(event(1600)));
-  expect(width()).toBe(360);
+  expect(width()).toBe(240);
+  act(() => renderer!.update(<React.Fragment key="minimum">{panel}</React.Fragment>));
+  expect(width()).toBe(240);
 });
 
 it("keeps landscape phone sizing while allowing an iPad in a short window to resize", () => {

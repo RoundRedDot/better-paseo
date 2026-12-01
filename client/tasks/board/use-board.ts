@@ -1,5 +1,6 @@
 import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { Platform } from "react-native";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
 import { useTitleUpdateControl } from "../actions/title-update";
@@ -123,9 +124,10 @@ export interface BoardController {
   highlight(agentId: string): void;
   toastMessage(message: string): void;
   /**
-   * On a phone the board's own messages (a stop that failed, an answer that
-   * did not send, a card hidden by the filters) show at the board's bottom,
-   * not in the host's toast, which covers the header and its task count.
+   * On touch (phone and tablet) the board's own messages (a stop that failed,
+   * an answer that did not send, a card hidden by the filters) show at the
+   * board's bottom, not in the host's toast, which covers the header and its
+   * task count.
    */
   notice: BoardNotice | null;
   dismissNotice(): void;
@@ -238,10 +240,11 @@ export function useBoard(
     setNotice(null);
   }, []);
   useEffect(() => dismissNotice, [dismissNotice]);
+  const useBoardNotice = compact || Platform.OS !== "web";
   const toast = useMemo(() => {
-    if (!compact) return hostToast;
+    if (!useBoardNotice) return hostToast;
     const post = (message: string, tone: BoardNotice["tone"]) => {
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      clearTimeout(noticeTimer.current ?? undefined);
       setNotice((was) => ({ id: (was?.id ?? 0) + 1, message, tone }));
       noticeTimer.current = setTimeout(() => {
         noticeTimer.current = null;
@@ -249,7 +252,7 @@ export function useBoard(
       }, NOTICE_MS);
     };
     return { show: (message: string) => post(message, "info"), error: (message: string) => post(message, "error") };
-  }, [compact, hostToast]);
+  }, [useBoardNotice, hostToast]);
   const settingsState = useSettings(TASKS_SETTINGS);
   // Until the read lands, the settings this host carried across a reconnect.
   const sharedSettings = settingsState.status === "ready" ? settingsState.values : (carriedSettings(hostId) ?? DEFAULT_TASKS_SETTINGS);
@@ -451,17 +454,39 @@ export function useBoard(
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
   }, []);
+  const [checkingWrites, setCheckingWrites] = useState<ReadonlySet<string>>(() => new Set());
+  const checkingWritesRef = useRef(new Set<string>());
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const setCheckingWrite = useCallback((key: string, on: boolean) => {
+    if (checkingWritesRef.current.has(key) === on) return;
+    const next = new Set(checkingWritesRef.current);
+    if (on) next.add(key);
+    else next.delete(key);
+    checkingWritesRef.current = next;
+    setCheckingWrites(next);
+  }, []);
   const write = useCallback((agentId: string, operation: TaskOperation, action: () => void) => {
+    const key = `${operation}:${agentId}`;
+    if (checkingWritesRef.current.has(key)) return;
     const current = latest.current;
+    setCheckingWrite(key, true);
     void current.availability.check(agentId, operation).then((issue) => {
-      if (latest.current.paseo !== current.paseo) return;
+      if (!mountedRef.current || latest.current.paseo !== current.paseo) return;
       if (issue) {
         latest.current.toast.error(taskIssueText(issue, latest.current.language));
         return;
       }
       action();
+    }).finally(() => {
+      if (mountedRef.current) setCheckingWrite(key, false);
     });
-  }, []);
+  }, [setCheckingWrite]);
   const setLaneWidth = useCallback((width: LaneWidth) => {
     void updateDevice({ laneWidth: width }).catch(() => latest.current.toast.error(latest.current.strings.laneWidth.saveFailed));
   }, [updateDevice]);
@@ -579,9 +604,21 @@ export function useBoard(
     [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, questionDialog],
   );
 
-  const guardedRead = useMemo(() => ({ ...read, press: (card: TaskCard) => write(card.id, "read", () => read.press(card)) }), [read, write]);
-  const guardedUnarchive = useMemo(() => ({ ...unarchive, press: (agentId: string) => write(agentId, "unarchive", () => unarchive.press(agentId)) }), [unarchive, write]);
-  const guardedArchive = useMemo(() => ({ ...archive, press: (agentId: string) => write(agentId, "archive", () => archive.press(agentId)) }), [archive, write]);
+  const guardedRead = useMemo(() => ({
+    ...read,
+    pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(`read:${agentId}`),
+    press: (card: TaskCard) => write(card.id, "read", () => read.press(card)),
+  }), [read, write, checkingWrites]);
+  const guardedUnarchive = useMemo(() => ({
+    ...unarchive,
+    pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(`unarchive:${agentId}`),
+    press: (agentId: string) => write(agentId, "unarchive", () => unarchive.press(agentId)),
+  }), [unarchive, write, checkingWrites]);
+  const guardedArchive = useMemo(() => ({
+    ...archive,
+    pending: (agentId: string) => archive.pending(agentId) || checkingWrites.has(`archive:${agentId}`),
+    press: (agentId: string) => write(agentId, "archive", () => archive.press(agentId)),
+  }), [archive, write, checkingWrites]);
 
   const board = {
     hostId,
@@ -696,7 +733,16 @@ export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Recor
     if (held.length === 0) continue;
     const ids = new Set(held.map((card) => card.id));
     const cards = next[lane].cards.filter((card) => !ids.has(card.id));
-    for (const card of held) cards.splice(Math.min(last[lane].cards.indexOf(card), cards.length), 0, card);
+    for (const card of held) {
+      const updated = current.get(card.id)!;
+      // Keep the old row identity and sort keys through a rename-only update.
+      // Update autoReadTimeline, closed, status, and availability for reads and operation guards.
+      // Other same-lane fields can lag until the reveal ends.
+      const pinned = card.autoReadTimeline === updated.autoReadTimeline && card.closed === updated.closed &&
+        card.status === updated.status && card.availability === updated.availability
+        ? card : { ...card, autoReadTimeline: updated.autoReadTimeline, closed: updated.closed, status: updated.status, availability: updated.availability };
+      cards.splice(Math.min(last[lane].cards.indexOf(card), cards.length), 0, pinned);
+    }
     out = { ...out, [lane]: { ...next[lane], cards } };
   }
   return out;

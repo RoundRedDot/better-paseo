@@ -7,7 +7,7 @@ import React from "react";
 import { Scrim } from "./scrim";
 import { BottomPanel, availableHeight, type BottomPanelProps } from "./bottom-panel";
 
-export type FormPanelProps = Omit<BottomPanelProps, "form" | "testID" | "frame" | "corners" | "bottomPad" | "available" | "behind"> & {
+export type FormPanelProps = Omit<BottomPanelProps, "form" | "testID" | "frame" | "corners" | "bottomPad" | "available" | "maxHeight" | "behind"> & {
   /** Native: what closes on a tap outside the panel. */
   onOutside(): void;
 };

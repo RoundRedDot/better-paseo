@@ -8,7 +8,7 @@ import { MOTION } from "../board/board-style";
 import type { TasksLanguage } from "../i18n";
 import { TaskText as Text, HOST_FONT as F } from "../typography";
 import { tipProps } from "./card-hints";
-import { cardStrings } from "./strings";
+import { foldStrings } from "./fold-strings";
 import type { TaskTokens } from "./tokens";
 
 const FADE_STEPS = 6;
@@ -35,7 +35,7 @@ const clipOverflow = () => (Platform.OS === "web" ? "hidden" as const : "scroll"
 export function FoldedText(props: {
   id: string;
   language: TasksLanguage;
-  tokens: TaskTokens;
+  tokens: Pick<TaskTokens, "foreground" | "foregroundMuted">;
   /** One line's height, already scaled as the text is. */
   line: number;
   limit: number;
@@ -46,11 +46,18 @@ export function FoldedText(props: {
   total?: number;
   fadeColor: string;
   touch?: boolean;
+  /**
+   * Whether the clip grows and shrinks over a few frames (default). A list
+   * that keeps its bottom in view, as the host's chat does, scrolls a frame
+   * after each new height, so every animated frame there bounces the rows
+   * under the text; such a caller opens and closes the fold at once.
+   */
+  animate?: boolean;
   onToggle(): void;
   children: React.ReactNode;
 }) {
-  const reduced = useReducedMotion();
-  const words = cardStrings(props.language).details;
+  const reduced = useReducedMotion() || props.animate === false;
+  const words = foldStrings(props.language);
   const [height, setHeight] = useState<number | null>(null);
   const progress = useRef(new Animated.Value(props.expanded ? 1 : 0)).current;
   /** Where `progress` rests; null while an animation was cut short. */

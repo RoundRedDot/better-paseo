@@ -9,6 +9,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { oracleLanes } from "./helpers/lane-oracle";
 import { mountBoard, type MountedBoard } from "./helpers/mount-board";
 
 vi.mock("react-native", () => import("../unit/helpers/rn-mock"));
@@ -23,6 +24,7 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
   let board: MountedBoard;
   let cwd: string;
   let count = 0;
+  let storedId: string;
 
   beforeAll(async () => {
     daemon = await createPrivateDaemon();
@@ -30,6 +32,14 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     await installDirectoryPlugin(daemon, providerDir, PROVIDER);
     cwd = path.join(daemon.home, "work");
     fs.mkdirSync(cwd, { recursive: true });
+    const setup = await connect(daemon.host, "better-paseo-restore-setup");
+    try {
+      const stored = await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "Stored without a prompt" });
+      storedId = stored.id;
+    } finally {
+      await setup.close();
+    }
+    await daemon.restart();
     connection = await connect(daemon.host, "better-paseo-integration-board");
     // Another device: reads and stops land on the board from outside, as from a phone.
     other = await connect(daemon.host, "better-paseo-integration-other");
@@ -58,9 +68,40 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
   /** Its lanes since its card first showed on the board. */
   const path_ = (id: string) => board.history(id);
 
+  it("keeps a stored task without a prompt in done while reading its history", async () => {
+    await lane(storedId, "done");
+    const workspaces = await connection.api.workspaces.list();
+    const before = await connection.api.agents.list();
+    const settledBefore = new Set(before.entries.filter(({ agent }) => agent.status === "idle" || agent.status === "closed").map(({ agent }) => agent.id));
+    expect(settledBefore.has(storedId)).toBe(true);
+    const expected: string[] = [];
+    const states: string[] = [];
+    const off = connection.daemon.subscribeRawMessages((message) => {
+      if (message.type !== "agent_update") return;
+      const p = message.payload;
+      if (p.kind !== "upsert" || p.agent.id !== storedId) return;
+      states.push(p.agent.status);
+      expected.push(oracleLanes([p.agent], workspaces.entries, settledBefore).get(storedId)!.lane);
+    });
+    try {
+      await other.api.agents.ref(storedId).timeline.refetch({ direction: "tail", projection: "projected", limit: 12 });
+      await board.until(() => expect(states).toContain("idle"));
+      expect(states).toContain("initializing");
+      await lane(storedId, "done");
+      expect(new Set(expected)).toEqual(new Set(["done"]));
+      expect(path_(storedId)).toEqual(["done"]);
+      await other.api.agents.ref(storedId).send("hold:1500");
+      await lane(storedId, "running");
+      await lane(storedId, "review");
+    } finally {
+      off();
+    }
+  });
+
   it("shows a new task running, then in review once its turn ends", async () => {
     const task = await start("hold:2500");
     await lane(task.id, "running", "running");
+    expect(card(task.id)?.autoReadTimeline).toBe(true);
     await lane(task.id, "review", "unread");
     expect(path_(task.id)).toEqual(["running", "review"]);
   });

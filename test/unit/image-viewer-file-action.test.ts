@@ -40,8 +40,18 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
     native: false,
   }),
 }));
+const rowHovers = vi.hoisted(() => [] as Array<{ enter(): void; leave(): void }>);
+const imageRead = vi.hoisted(() => vi.fn());
+const imageSizes = vi.hoisted(() => new Map<string, { width: number; height: number }>());
 vi.mock("../../client/web", () => ({
-  bindRowHover: () => () => {},
+  bindRowHover: (_node: unknown, enter: () => void, leave: () => void) => {
+    const entry = { enter, leave };
+    rowHovers.push(entry);
+    return () => {
+      const index = rowHovers.indexOf(entry);
+      if (index >= 0) rowHovers.splice(index, 1);
+    };
+  },
   bindPreviewMaximize: () => () => {},
   dropSelectionIn: () => {},
   bindPreviewPointer: () => () => {},
@@ -49,12 +59,32 @@ vi.mock("../../client/web", () => ({
   pinTooltipLayer: () => () => {},
   watchNextPointerMove: () => () => {},
 }));
-import { buildThemeTokens } from "../../client/components/theme-tokens";
+vi.mock("../../client/image-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/image-file")>();
+  return {
+    ...actual,
+    useImageFile: (path?: string, cwd?: string | null) => {
+      if (!path) return null;
+      imageRead(path, cwd);
+      const size = imageSizes.get(path) ?? { width: 40, height: 30 };
+      return {
+        dataUri: `data:image/png;base64,${path.endsWith("/a.png") ? "AAAA" : "BBBB"}`,
+        width: size.width, height: size.height, bytes: 1024, error: null,
+      };
+    },
+  };
+});
+import { StyleSheet } from "react-native";
+import { LocalImage } from "../../client/components/markdown/render/local-image";
+import { buildThemeTokens, radiusV2, space } from "../../client/components/theme-tokens";
+import { PathContext } from "../../client/ui/path-text";
 import { ImageViewer } from "../../client/components/image-viewer";
 import { ImagePreview } from "../../client/components/image-preview";
 import { ToolCallout } from "../../client/components/tool-callouts";
 import { classifyTool } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
+import { FLOAT, floatHover, floatShadow } from "../../client/ui/tokens/float";
+import { edgeTone, floatEdge } from "../../client/ui/edge";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({
@@ -67,14 +97,16 @@ const file = { dataUri: "data:image/png;base64,AAAA", width: 40, height: 30, byt
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rowHovers.length = 0;
+  imageSizes.clear();
   resetEnhancerPreferences();
   device.touchFirst = false;
 });
 
-function render(element: React.ReactElement) {
+function render(element: React.ReactElement, options?: Parameters<typeof TestRenderer.create>[1]) {
   let renderer!: ReturnType<typeof TestRenderer.create>;
   act(() => {
-    renderer = TestRenderer.create(element);
+    renderer = TestRenderer.create(element, options);
   });
   return renderer;
 }
@@ -209,5 +241,152 @@ describe("an image's viewer from the timeline", () => {
       expect(clipboard.copyText).not.toHaveBeenCalled();
     }
     act(() => renderer.unmount());
+  });
+});
+
+describe("a timeline reply gallery", () => {
+  it("reads the thumbnail and the next image from the task directory", async () => {
+    const cwd = "/workspace/task";
+    const first = "../shots/a.png";
+    const next = "../shots/b.png";
+    const renderer = render(React.createElement(PathContext.Provider, {
+      value: { cwd, roots: [], mode: "relative" },
+    }, React.createElement(LocalImage, { path: first, context: { tokens, imagePaths: [first, next] } })));
+    try {
+      expect(imageRead).toHaveBeenCalledWith(first, cwd);
+      openViewer(renderer);
+      await press(viewerButton(renderer, "Next image"));
+      expect(imageRead).toHaveBeenCalledWith(next, cwd);
+      expect(renderer.root.findByType(ImageViewer).props.path).toBe("/workspace/shots/b.png");
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("starts at the pressed image, moves by button and arrow, and uses the active path", async () => {
+    device.touchFirst = true;
+    const earlier = "/tmp/shots/earlier.png";
+    const later = "/tmp/shots/later.png";
+    const keydown = new Set<EventListener>();
+    const ownerDocument = {
+      addEventListener: (type: string, listener: EventListener) => { if (type === "keydown") keydown.add(listener); },
+      removeEventListener: (type: string, listener: EventListener) => { if (type === "keydown") keydown.delete(listener); },
+    };
+    const renderer = render(React.createElement(LocalImage, {
+      path: PATH,
+      context: { tokens, imagePaths: [earlier, PATH, later] },
+    }), { createNodeMock: () => ({ ownerDocument }) });
+    expect(renderer.root.findAll((node) => node.type === "Text" as never)).toHaveLength(0);
+    openViewer(renderer);
+    const viewer = renderer.root.findByType(ImageViewer);
+    expect(viewer.props.path).toBe(PATH);
+    await press(viewerButton(renderer, "Copy path"));
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(PATH);
+    await press(viewerButton(renderer, "Next image"));
+    expect(viewer.props.path).toBe(later);
+    expect(viewer.props.uri).toBe("data:image/png;base64,BBBB");
+    expect(viewerButton(renderer, "Next image").props.disabled).toBe(true);
+    await press(viewerButton(renderer, "Copy path"));
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(later);
+
+    const event = { key: "ArrowLeft", preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    await act(async () => {
+      for (const listener of keydown) listener(event as unknown as Event);
+    });
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(viewer.props.path).toBe(PATH);
+    await press(viewerButton(renderer, "Previous image"));
+    expect(viewer.props.path).toBe(earlier);
+    expect(viewerButton(renderer, "Previous image").props.disabled).toBe(true);
+    await press(viewerButton(renderer, "Close the image"));
+    expect(keydown.size).toBe(0);
+    act(() => renderer.unmount());
+  });
+
+  it("omits navigation for one image", () => {
+    const renderer = render(React.createElement(LocalImage, {
+      path: PATH,
+      context: { tokens, imagePaths: [PATH] },
+    }));
+    openViewer(renderer);
+    expect(viewerButtons(renderer)).not.toContain("Previous image");
+    expect(viewerButtons(renderer)).not.toContain("Next image");
+    act(() => renderer.unmount());
+  });
+
+  it("matches the floating table corner button style and keeps the button unclipped on small images", () => {
+    const large = "/tmp/shots/large.png";
+    const shortBanner = "/tmp/shots/banner.png";
+    const tiny = "/tmp/shots/tiny.png";
+    imageSizes.set(large, { width: 400, height: 240 });
+    imageSizes.set(shortBanner, { width: 640, height: 34 });
+    imageSizes.set(tiny, { width: 24, height: 24 });
+
+    const edge = edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark);
+    const styleOf = (node: ReactTestInstance, pressed = false) =>
+      StyleSheet.flatten(typeof node.props.style === "function" ? node.props.style({ pressed }) : node.props.style);
+
+    const largeRenderer = render(React.createElement(LocalImage, {
+      path: large,
+      context: { tokens, imagePaths: [large] },
+    }));
+    const wrapper = largeRenderer.root.find((node) => node.props.testID === "timeline-image-wrapper");
+    const frame = largeRenderer.root.find((node) => node.props.testID === "timeline-image-frame");
+    expect(styleOf(wrapper)).toMatchObject({ overflow: "visible" });
+    expect(styleOf(frame)).toMatchObject({ overflow: "hidden", borderRadius: radiusV2.card });
+
+    act(() => rowHovers[rowHovers.length - 1]!.enter());
+    const expand = () => largeRenderer.root.find((node) => node.props.testID === "timeline-image-expand");
+    expect(styleOf(expand())).toMatchObject({
+      width: FLOAT.control,
+      height: FLOAT.control,
+      borderRadius: radiusV2.menu,
+      right: space.sm,
+      top: space.sm,
+      backgroundColor: tokens.surface0,
+      ...floatEdge(edge, floatShadow(tokens, false), "web"),
+    });
+    const icon = expand().find((node) => typeof node.type === "string" && node.props.name === "Maximize");
+    expect(icon.props.size).toBe(FLOAT.iconSize);
+    expect(icon.props.color).toBe(tokens.foregroundMuted);
+
+    act(() => expand().props.onHoverIn());
+    expect(styleOf(expand())).toMatchObject({
+      backgroundColor: floatHover(tokens),
+      ...floatEdge(edge, floatShadow(tokens, true), "web"),
+    });
+    act(() => rowHovers[rowHovers.length - 1]!.leave());
+    act(() => rowHovers[rowHovers.length - 1]!.enter());
+    expect(styleOf(expand())).toMatchObject({
+      backgroundColor: tokens.surface0,
+      ...floatEdge(edge, floatShadow(tokens, false), "web"),
+    });
+    act(() => largeRenderer.unmount());
+
+    const bannerRenderer = render(React.createElement(LocalImage, {
+      path: shortBanner,
+      context: { tokens, imagePaths: [shortBanner] },
+    }));
+    act(() => rowHovers[rowHovers.length - 1]!.enter());
+    const bannerExpand = bannerRenderer.root.find((node) => node.props.testID === "timeline-image-expand");
+    expect(styleOf(bannerExpand)).toMatchObject({
+      right: space.xs,
+      top: "50%",
+      transform: [{ translateY: -(FLOAT.control / 2) }],
+    });
+    act(() => bannerRenderer.unmount());
+
+    const tinyRenderer = render(React.createElement(LocalImage, {
+      path: tiny,
+      context: { tokens, imagePaths: [tiny] },
+    }));
+    act(() => rowHovers[rowHovers.length - 1]!.enter());
+    const tinyExpand = tinyRenderer.root.find((node) => node.props.testID === "timeline-image-expand");
+    expect(styleOf(tinyExpand)).toMatchObject({
+      left: "50%",
+      top: "50%",
+      transform: [{ translateX: -(FLOAT.control / 2) }, { translateY: -(FLOAT.control / 2) }],
+    });
+    act(() => tinyRenderer.unmount());
   });
 });

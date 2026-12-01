@@ -11,7 +11,9 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { liftStyle, scaleStyle, surfaceLift, type LiftSize, type PressInput } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { TaskCardView, taskTokens, type CardCallbacks } from "../cards";
+import { panelChrome } from "../cards/panel";
 import { useTodoSummary } from "../data/todo-summary";
+import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
 import type { LaneId, TaskCard } from "../model";
@@ -19,6 +21,7 @@ import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
 import type { BoardController } from "./use-board";
+import type { BoardNotice } from "./use-board";
 import { useCardMotion } from "./lane-motion";
 import { useFlash } from "./breathing";
 import { useNewCardOutline } from "./new-cards";
@@ -265,7 +268,7 @@ export function LoadMoreRow(props: {
           gap: 5,
         })}
       >
-        {props.loading ? <Icon name="LoaderCircle" size={12} color={colors.foregroundMuted} /> : null}
+        {props.loading ? <SpinnerRing size={12} color={colors.foregroundMuted} testID="tasks-load-more-spinner" /> : null}
         <Text style={{ fontSize: props.large ? F.base : F.sm, fontWeight: "500", color: props.loading ? colors.foregroundMuted : colors.foreground }}>
           {props.loading ? props.strings.loading : props.strings.loadMore}
         </Text>
@@ -428,7 +431,6 @@ export interface CardCellProps {
 export function CardCell(props: CardCellProps) {
   const { card, board } = props;
   const query = board.params.query.trim();
-  const parent = card.subagent && card.parent ? board.cardById(card.parent.id) : undefined;
   return (
     <CardCellView
       card={card}
@@ -446,7 +448,7 @@ export function CardCell(props: CardCellProps) {
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
       query={query}
       searchStatus={board.searchStatus}
-      searchPromptUnavailable={Boolean(card.closed || card.subagent && (!card.parent || !parent || parent.closed))}
+      searchPromptUnavailable={!searchTimelineEligible(card, board.cardById)}
       requestIcon={board.requestIcon}
       fields={board.fields}
       titleLines={board.titleLines === "all" ? null : Number(board.titleLines)}
@@ -507,7 +509,7 @@ const noSubscription = () => () => {};
 
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
-  const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy);
+  const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy, card.autoReadTimeline === true);
   const searchPrompt = useSyncExternalStore(
     query ? searchStatus.subscribe : noSubscription,
     () => query ? searchStatus.prompt(card) : undefined,
@@ -958,6 +960,45 @@ export function SlashMark(props: { size: number; color: string; gap: string }) {
     <View testID="slash-mark" pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" }}>
       {line(stroke, props.gap)}
       {line(0, props.color)}
+    </View>
+  );
+}
+
+/**
+ * Bottom notice bar for touch boards (phone and tablet): keeps messages clear
+ * of the top toolbar and its centered task count where the host's toast sits.
+ */
+export function BoardNoticeBanner(props: { notice: BoardNotice | null; theme: PluginTheme; onDismiss(): void; testID?: string; bottom?: number }) {
+  const { notice, theme } = props;
+  if (!notice) return null;
+  const colors = theme.colors;
+  return (
+    <View pointerEvents="box-none" style={{ position: "absolute", left: 12, right: 12, bottom: props.bottom ?? 16, alignItems: "center", zIndex: 30 }}>
+      <Pressable
+        key={notice.id}
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        onPress={props.onDismiss}
+        testID={props.testID ?? "phone-board-notice"}
+        style={{
+          ...panelChrome(theme),
+          elevation: 6,
+          maxWidth: 480,
+          minHeight: 44,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <Icon
+          name={notice.tone === "error" ? "CircleAlert" : "Info"}
+          size={16}
+          color={notice.tone === "error" ? taskTokens(theme).danger : colors.foregroundMuted}
+        />
+        <Text style={{ flexShrink: 1, fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{notice.message}</Text>
+      </Pressable>
     </View>
   );
 }

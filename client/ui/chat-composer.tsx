@@ -14,6 +14,6 @@ export type ComposerTimelineItemProps<Data = unknown> = SdkTimelineItemProps<Dat
 
 export const ChatComposerContext = createContext<ChatComposer | undefined>(undefined);
 
-export function quoteCell(text: string): string {
-  return text.split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n") + "\n\n";
+export function composerQuoteText(text: string): string {
+  return text.endsWith("\n") ? text : text + "\n";
 }

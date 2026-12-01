@@ -1,16 +1,132 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import ts from "typescript";
+import { build } from "esbuild";
 import { TASKS_CHUNK } from "../../server/tasks-chunk";
+import { buildEngine as sourceEngine } from "../../server/highlight-dependencies";
+import type { ClientBuild } from "../../scripts/build-client.mjs";
 
 // The install-time build (`scripts/build-client.mjs`): the bundle without the
-// Tasks board, the board as a chunk, and no module in both.
+// Tasks board, the board as a chunk, and no module in both; in staging, the
+// server's highlighter as one bundle and the license of everything bundled.
 
 const root = path.resolve(__dirname, "../..");
 
+let builtOnce: Promise<ClientBuild> | undefined;
+async function clientBuild(): Promise<ClientBuild> {
+  const { buildClient } = await import("../../scripts/build-client.mjs");
+  builtOnce ??= buildClient();
+  return builtOnce;
+}
+
+/** One snippet per grammar the highlighter loads (`server/highlight-dependencies.ts`). */
+const SAMPLES: Record<string, string> = {
+  typescript: "export type A<T> = { a?: T }; const x: number = 1;",
+  tsx: "const A = () => <div className='x'>{1}</div>;",
+  javascript: "async function f() { await import('x'); return /a+b/g; }",
+  jsx: "const a = <A b={1} />;",
+  json: '{"a": [1, true, null]}',
+  shellscript: 'for f in *.ts; do echo "$f" | grep -c x; done',
+  python: "def f(x: int) -> str:\n    return f'{x!r}'",
+  diff: "--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b",
+  yaml: "a: [1, 2]\nb: |\n  text",
+  markdown: "# T\n\n```ts\nconst a = 1\n```\n*x*",
+  rust: 'fn main() { let v: Vec<u8> = vec![1]; println!("{v:?}"); }',
+  go: 'package main\nfunc main() { fmt.Println("x") }',
+  html: "<div class=a><script>let x = 1</script><style>a { color: red }</style></div>",
+  css: "@media (x) { a:hover { color: #fff } }",
+  sql: "SELECT a, count(*) FROM t WHERE b > 1 GROUP BY a",
+  toml: "[a]\nb = 'c'\nd = [1, 2]",
+  docker: 'FROM node:20\nRUN npm ci\nCMD ["node"]',
+  powershell: "Get-ChildItem | Where-Object { $_.Length -gt 1 }",
+};
+
 describe("install build", () => {
+  it("bundles the server highlighter in staging: no package left to resolve, the same grammars and tokens, every license", async () => {
+    const { installOutputs, coveredFiles } = await import("../../scripts/build-client.mjs");
+    const install = await installOutputs(root, { staging: true, built: await clientBuild() });
+    expect(install.remove).toContain("node_modules");
+    expect([...install.files.keys()].sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.client.ts", "server/highlight-dependencies.ts", "server/tasks-chunk.ts"]);
+    const highlight = install.highlight!;
+    // The client bundle's packages come from the real build inputs, not a list kept here.
+    for (const name of ["@shikijs/core@", "@shikijs/langs@", "@shikijs/themes@", "remend@", "tm-grammars@", "tm-themes@"]) {
+      expect(highlight.notices).toContain(name);
+    }
+    const covered = coveredFiles(highlight.notices);
+    for (const name of [...highlight.assets.grammars, ...highlight.assets.themes]) expect(covered.has(`${name}.json`)).toBe(true);
+    expect(highlight.assets.themes).toEqual(["github-dark-default", "github-light-default"]);
+
+    // Paseo compiles the server with the generated file in place and no node_modules.
+    const result = await build({
+      absWorkingDir: root, entryPoints: ["index.server.ts"], bundle: true,
+      platform: "node", format: "cjs", write: false, metafile: true,
+      external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"],
+      plugins: [{ name: "installed-highlight", setup(b) {
+        b.onLoad({ filter: /highlight-dependencies\.ts$/ }, () => ({ contents: highlight.code, loader: "js" }));
+      } }],
+    });
+    expect(Object.keys(result.metafile.inputs).filter((input) => input.includes("node_modules/"))).toEqual([]);
+
+    const { buildEngine } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(highlight.code).toString("base64")}`);
+    const [bundled, source] = await Promise.all([buildEngine(), sourceEngine()]);
+    expect([...bundled.loaded].sort()).toEqual([...source.loaded].sort());
+    expect(Object.keys(SAMPLES).sort()).toEqual([...highlight.assets.grammars].sort());
+    // No time limit: a cold first line can run out of it and stop early, on either engine.
+    const tokens = (engine: typeof source, code: string, lang: string, theme: string) =>
+      engine.highlighter.codeToTokens(code, { lang, theme, tokenizeTimeLimit: 0 }).tokens
+        .map((line) => line.map((token) => [token.content, token.color, token.fontStyle]));
+    for (const [lang, code] of Object.entries(SAMPLES)) {
+      for (const theme of highlight.assets.themes) {
+        const expected = tokens(source, code, lang, theme);
+        expect(expected.flat().some(([, color]) => color)).toBe(true);
+        expect(tokens(bundled, code, lang, theme), `${lang} ${theme}`).toEqual(expected);
+      }
+    }
+  }, 120_000);
+
+  it("keeps the checkout's highlighter source and node_modules when forced outside staging", async () => {
+    const { installOutputs } = await import("../../scripts/build-client.mjs");
+    const install = await installOutputs(root, { staging: false, built: await clientBuild() });
+    expect([...install.files.keys()].sort()).toEqual(["index.client.ts", "server/tasks-chunk.ts"]);
+    expect(install.highlight).toBeNull();
+    expect(install.remove).toEqual([]);
+  }, 120_000);
+
+  it("keeps the grammar and theme licenses in step with what the highlighter bundles", async () => {
+    const { GRAMMAR_NOTICES } = await import("../../scripts/build-client.mjs");
+    const { renderGrammarNotices } = await import("../../scripts/highlight-notices.mjs");
+    expect(readFileSync(path.join(root, GRAMMAR_NOTICES), "utf8")).toBe(await renderGrammarNotices(root));
+  }, 120_000);
+
+  it("keeps or removes every top-level entry of the repository on install, and keeps what Paseo reads", async () => {
+    const { INSTALL_KEEP, INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
+    const listed = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
+    expect(listed.status).toBe(0);
+    const tracked = new Set(listed.stdout.split("\0").filter(Boolean).map((file) => file.split("/")[0]!));
+    // A new top-level entry has to be put on one side.
+    expect([...tracked].filter((entry) => !INSTALL_KEEP.includes(entry) && !INSTALL_PRUNE.includes(entry))).toEqual([]);
+    expect(INSTALL_KEEP.filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
+    // What Paseo reads at runtime, and what the install writes.
+    for (const entry of [".git", "paseo-plugin.json", "package.json", "tsconfig.json", "index.server.ts", "index.client.ts", "server", "shared", "assets", "THIRD-PARTY-NOTICES.txt"]) {
+      expect(INSTALL_KEEP).toContain(entry);
+    }
+    const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string };
+    expect(INSTALL_KEEP).toContain(manifest.icon!.split("/")[0]);
+  });
+
+  it("knows Paseo's staging directories and nothing else", async () => {
+    const { isStagingRoot } = await import("../../scripts/build-client.mjs");
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    for (const dir of [`/h/.paseo/plugins/.staging/${id}/checkout`, `/h/.paseo/plugins/.staging/${id}/checkout/sub`, `/h/plugins/.staging/${id}/node_modules/better-paseo`, `/h/plugins/.staging/${id}/node_modules/@scope/pkg`]) {
+      expect(isStagingRoot(dir), dir).toBe(true);
+    }
+    for (const dir of ["/h/workspace/better-paseo", `/h/plugins/.staging/${id}`, `/h/plugins/.staging/not-a-uuid/checkout`, `/h/plugins/.staging/${id}/other`, `/h/plugins/better-paseo/${id}/checkout`, `/h/x/plugins/.staging/${id}/checkoutx`]) {
+      expect(isStagingRoot(dir), dir).toBe(false);
+    }
+  });
   it("leaves no build in the checkout: index.client.ts would shadow the source, and the server chunk stays null", () => {
     expect(existsSync(path.join(root, "index.client.ts"))).toBe(false);
     expect(TASKS_CHUNK).toBeNull();
@@ -29,8 +145,8 @@ describe("install build", () => {
   });
 
   it("splits the Tasks board off, shares every module both sides need, and copies none", async () => {
-    const { buildClient, clientEntry, chunkModule } = await import("../../scripts/build-client.mjs");
-    const built = await buildClient();
+    const { clientEntry, chunkModule } = await import("../../scripts/build-client.mjs");
+    const built = await clientBuild();
     for (const file of [
       "client/tasks/board/board-screen.tsx",
       "client/tasks/data/index.ts",
@@ -103,5 +219,57 @@ describe("shared names", () => {
     expect(names.get("w.ts")).toBe("*");
     expect(names.get("v.ts")).toEqual(new Set());
     expect(names.get("u.ts")).toEqual(new Set(["quoted"]));
+  });
+});
+
+describe("third-party notices", () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "bp-notices-"));
+  afterAll(() => rmSync(temp, { recursive: true, force: true }));
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  const pkg = (dir: string, name: string, license?: [string, string]) => {
+    write(path.join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+    write(path.join(dir, "index.js"), "export {};");
+    if (license) write(path.join(dir, license[0]), license[1]);
+  };
+  const plugin = path.join(temp, "plugin");
+  pkg(path.join(plugin, "node_modules/a"), "a", ["LICENSE", "license of a"]);
+  pkg(path.join(plugin, "node_modules/a/node_modules/b"), "b", ["LICENSE-MIT", "license of b"]);
+  pkg(path.join(plugin, "node_modules/@s/c"), "@s/c", ["licence.md", "license of c"]);
+  pkg(path.join(plugin, "node_modules/bare"), "bare");
+  write(path.join(plugin, "server/own.ts"), "export {};");
+  write(path.join(temp, "elsewhere/loose.js"), "export {};");
+  // A checkout whose node_modules is a link to another's, as `npm link` or a shared tree leaves it.
+  const linked = path.join(temp, "linked");
+  mkdirSync(linked);
+  symlinkSync(path.join(plugin, "node_modules"), path.join(linked, "node_modules"), "junction");
+
+  it("credits each file to its innermost package, through links, and skips the plugin's own source", async () => {
+    const { collectNotices, packageOf } = await import("../../scripts/build-client.mjs");
+    expect(packageOf(plugin, "server/own.ts")).toBeNull();
+    expect(packageOf(plugin, "(disabled):fs")).toBeNull();
+    expect(packageOf(plugin, "bc-tasks-shared:bc-tasks-shared")).toBeNull();
+    expect(packageOf(plugin, "node_modules/a/node_modules/b/index.js")?.name).toBe("b");
+    expect(collectNotices(plugin, ["node_modules/a/index.js", "node_modules/a/node_modules/b/index.js", "node_modules/@s/c/index.js", "server/own.ts"]))
+      .toEqual(["@s/c@1.0.0\nlicense of c", "a@1.0.0\nlicense of a", "b@1.0.0\nlicense of b"]);
+    expect(collectNotices(linked, ["node_modules/a/index.js"])).toEqual(["a@1.0.0\nlicense of a"]);
+  });
+
+  it("fails rather than leave a bundled package out", async () => {
+    const { collectNotices } = await import("../../scripts/build-client.mjs");
+    expect(() => collectNotices(plugin, ["node_modules/bare/index.js"])).toThrow("missing license for bare");
+    expect(() => collectNotices(plugin, ["../elsewhere/loose.js"])).toThrow("cannot tell which package");
+    expect(() => collectNotices(plugin, ["node_modules/gone/index.js"])).toThrow("bundled input not found");
+  });
+
+  it("reads which grammar and theme files a NOTICE covers", async () => {
+    const { coveredFiles } = await import("../../scripts/build-client.mjs");
+    const { noticeSections } = await import("../../scripts/highlight-notices.mjs");
+    const rule = "=".repeat(40);
+    const notice = `HEADER\n${rule}\nFiles:   a.json, b.json\nLicense: x\n${"-".repeat(40)}\nMIT A\n${rule}\nFiles:   c.json\n---\nMIT C\n`;
+    expect(noticeSections(notice).map((section) => section.files)).toEqual([["a.json", "b.json"], ["c.json"]]);
+    expect([...coveredFiles(notice)]).toEqual(["a.json", "b.json", "c.json"]);
   });
 });

@@ -5,16 +5,24 @@ import { useEnhancerPreferences } from "../../../preferences";
 import { resolveLanguage } from "../../../i18n/settings-strings";
 import { ProseSpan, ProseText } from "../../../ui/prose-text";
 import { PathText } from "../../../ui/path-text";
-import { codexFileName, codexPath, type CodexToken } from "../codex";
+import type { Token } from "../../../vendor/marked";
+import type { CodexToken } from "../codex";
 import type { RenderContext } from "./context";
-import { LocalLink } from "./local-link";
 import { MarkdownProse } from "./prose";
+import { CodexFileGroup, CodexFollowups, CodexThreadNote, CodexWritingCard } from "./codex-cards";
 
 const ARTIFACT_KINDS_ZH: Record<string, string> = {
   document: "文档", spreadsheet: "电子表格", presentation: "演示文稿", image: "图片", file: "文件",
 };
 
-export function CodexBlock({ token, context, renderBody }: { token: CodexToken; context: RenderContext; renderBody(body: string): React.ReactNode }) {
+export function CodexBlock({ token, context, renderBody, renderTokens, open = false }: {
+  token: CodexToken;
+  context: RenderContext;
+  renderBody(body: string): React.ReactNode;
+  /** A writing block's own tokens, drawn as Markdown. */
+  renderTokens?(tokens: Token[], key: string): React.ReactNode;
+  open?: boolean;
+}) {
   const { tokens, metrics } = context;
   const { language } = useEnhancerPreferences();
   const zh = resolveLanguage(language) === "zh";
@@ -41,14 +49,10 @@ export function CodexBlock({ token, context, renderBody }: { token: CodexToken; 
     <Icon name="LayoutTemplate" size={16} color={tokens.foregroundMuted} />
     <ProseText style={[textStyle, { flexShrink: 1 }]}>{token.attrs.display_name} <ProseSpan style={muted}>· {artifactLabel}</ProseSpan></ProseText>
   </View>;
-  if (token.kind === "citation") {
-    const path = token.attrs.path!;
-    const local = codexPath(path)!;
-    return <View testID="codex-file-output" style={{ borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, padding: 12, alignSelf: "flex-start", maxWidth: "100%", gap: 3 }}>
-      <ProseText style={textStyle}><LocalLink path={local} context={context}>{codexFileName(local)}</LocalLink></ProseText>
-      <Text style={muted}>{artifactLabel ?? (zh ? "文件" : "File")}</Text>
-    </View>;
-  }
+  if (token.kind === "citation") return <CodexFileGroup files={[token]} context={context} />;
+  if (token.kind === "writing") return <CodexWritingCard token={token} context={context} open={open} renderTokens={renderTokens ?? (() => null)} />;
+  if (token.kind === "followups" || token.kind === "followup") return <CodexFollowups items={token.items ?? []} context={context} />;
+  if (token.kind === "thread") return <CodexThreadNote context={context} />;
   const priority = token.attrs.priority ?? token.attrs.severity ?? /^\[(P[0-3])\]/i.exec(token.attrs.title ?? "")?.[1];
   const number = priority?.replace(/^P/i, "");
   const level = number && /^[0-3]$/.test(number) ? `P${number}` : priority;
@@ -65,7 +69,7 @@ export function CodexBlock({ token, context, renderBody }: { token: CodexToken; 
       {body ? renderBody(body) : null}
     </View>
     <View style={{ backgroundColor: tokens.v2.surface1, paddingHorizontal: 12, paddingVertical: 8 }}>
-      <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} verbatim />{location ? `:${location}` : ""}</ProseText>
+      <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} onReveal={context.onRevealPath} />{location ? `:${location}` : ""}</ProseText>
     </View>
   </View>;
 }

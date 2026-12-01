@@ -2,12 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type TextInput as NativeTextInput, type ViewStyle } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { TaskText as Text, HOST_FONT as F, HOST_LINE, TASK_MONO, useTasksFontScale, taskControlHeight } from "../typography";
-import { HAIRLINE, devicePixel } from "./board-style";
-import { taskTokens } from "../cards/tokens";
-import { hoverFill } from "../hover-fill";
-import { useReducedMotion } from "../../ui/use-reduced-motion";
-import { DROPDOWN_REVEAL } from "../../ui/tokens/motion";
+import { TaskText as Text, HOST_FONT as F, useTasksFontScale, taskControlHeight } from "../../tasks/typography";
+import { HAIRLINE, devicePixel } from "../../tasks/board/board-style";
+import { taskTokens } from "../../tasks/cards/tokens";
+import { useReducedMotion } from "../use-reduced-motion";
+import { DROPDOWN_REVEAL } from "../tokens/motion";
+import { floatEdge } from "../edge";
 import {
   MENU,
   MENU_EDGE,
@@ -63,6 +63,12 @@ export interface CascadeMenuProps {
    * for Enter; its X or Escape empties it before Escape closes the menu.
    */
   search?: { placeholder: string; clear: string; empty: string };
+  /**
+   * A context menu opened over a focused field (the chat's message box):
+   * while it is open, its keys (arrows, Enter, Escape, shortcuts) are the
+   * menu's, not the field's. Escape there must not reach the host.
+   */
+  ownsKeys?: boolean;
 }
 
 /**
@@ -138,8 +144,9 @@ export function CascadeMenu(props: CascadeMenuProps) {
     setFocus({ ...MENU_FOCUS, top: text.trim() ? 0 : -1 });
   }, []);
 
-  const latest = useRef({ focus, topItems, subItems, onClose, query, searching: !!search });
-  latest.current = { focus, topItems, subItems, onClose, query, searching: !!search };
+  const ownsKeys = props.ownsKeys === true;
+  const latest = useRef({ focus, topItems, subItems, onClose, query, searching: !!search, ownsKeys });
+  latest.current = { focus, topItems, subItems, onClose, query, searching: !!search, ownsKeys };
   const choose = useCallback((level: 0 | 1, index: number) => {
     const { topItems: tops, subItems: subs, onClose: close } = latest.current;
     const item = level === 0 ? tops[index] : subs?.[index];
@@ -176,7 +183,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
       const now = latest.current;
       const target = event.target as HTMLElement | null;
       const typing = target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]');
-      if (typing && !now.searching) return;
+      if (typing && !now.searching && !now.ownsKeys) return;
       if (event.key === "Escape" && now.query && now.focus.open === null) {
         event.preventDefault();
         event.stopPropagation();
@@ -184,7 +191,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
         searchRef.current?.focus();
         return;
       }
-      const result = menuKeyReducer(now.focus, event.key, now.topItems, now.subItems, !now.searching && !typing);
+      const result = menuKeyReducer(now.focus, event.key, now.topItems, now.subItems, !now.searching && (!typing || now.ownsKeys));
       if (!result.handled) return;
       event.preventDefault();
       event.stopPropagation();
@@ -228,7 +235,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
       onLayout={measure}
       testID={props.testID}
       style={{ position: "absolute", top: props.top, ...(props.align === "right" ? { right: 0 } : { left: 0 }), width, zIndex: 30,
-        ...(fitContent ? { width: "max-content", maxWidth: Math.min(width, window.width - MENU_EDGE * 2) } as unknown as ViewStyle : null) }}
+        ...(fitContent ? { width: "max-content", minWidth: Math.min(Math.round(MENU.minWidth * Math.max(1, scale)), width), maxWidth: Math.min(width, window.width - MENU_EDGE * 2) } as unknown as ViewStyle : null) }}
     >
       <MenuPanel
         sections={sections}
@@ -372,9 +379,7 @@ function MenuPanel(props: {
     <View key={section.key}>
       {at > 0 ? (
         // A 1 pt box, as layoutMenu counts it, holding a one-device-pixel line at its top.
-        <View testID="menu-separator" style={{ height: 1, marginVertical: MENU.separatorGap }}>
-          <View style={{ height: devicePixel(), backgroundColor: chrome.border }} />
-        </View>
+        <MenuSeparator color={chrome.border} />
       ) : null}
       {section.title ? (
         <View style={{ height: taskControlHeight(MENU.titleHeight, scale), flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: MENU.inset + 8 }}>
@@ -405,10 +410,9 @@ function MenuPanel(props: {
     width: props.width,
     paddingVertical: MENU.padV,
     borderRadius: MENU.radius,
-    borderWidth: HAIRLINE,
-    borderColor: chrome.border,
+    // Half a point all round (`ui/edge.ts`).
+    ...floatEdge(chrome.edge, chrome.shadow),
     backgroundColor: chrome.background,
-    boxShadow: chrome.shadow,
     elevation: 8,
   };
   const entrance = Platform.OS === "web" && !reducedMotion
@@ -445,6 +449,9 @@ function MenuPanel(props: {
       <ScrollView
         style={{ maxHeight: (props.maxHeight ?? MENU.maxHeight) - headerHeight }}
         contentContainerStyle={{ paddingVertical: MENU.padV }}
+        // Scrolls only when taller than its room; Android drew a track beside it always.
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={props.onScroll ? (event) => props.onScroll?.(event.nativeEvent.contentOffset.y) : undefined}
       >
@@ -528,22 +535,55 @@ function DragScroll(props: {
   );
 }
 
-function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onPress(): void }) {
+/** A two-line row's mark, down from the row's top: centred on the label's 18 pt line. */
+const DETAIL_MARK_TOP = (MENU.detailRowHeight - (MENU.lineHeight + 2 + 16)) / 2 + (MENU.lineHeight - MENU.icon) / 2;
+
+/** A group's divider: a 1 pt box, as layoutMenu counts it, holding a one-device-pixel line at its top. */
+export function MenuSeparator({ color }: { color: string }) {
+  return (
+    <View testID="menu-separator" style={{ height: 1, marginVertical: MENU.separatorGap }}>
+      <View style={{ height: devicePixel(), backgroundColor: color }} />
+    </View>
+  );
+}
+
+/**
+ * One menu row outside a CascadeMenu, for a menu whose panel is not the
+ * plugin's (the host's popover around the timeline level menu): the same
+ * cell, with its own hover. Choosing it runs `onSelect`; the owner closes.
+ */
+export function MenuItemRow({ item, theme, pressable }: {
+  item: MenuItem; theme: PluginTheme;
+  /** Extra Pressable props, over the row's own: a switch's state and its Space key on web. */
+  pressable?: object;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return <MenuRow item={item} theme={theme} chrome={menuChrome(theme)} active={hovered} pressable={pressable}
+    onHover={() => setHovered(true)} onHoverOut={() => setHovered(false)} onPress={() => item.onSelect?.()} />;
+}
+
+function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onHoverOut?(): void; onPress(): void; pressable?: object }) {
   const { item, chrome } = props;
   const scale = useTasksFontScale();
   const colors = props.theme.colors;
   const danger = item.danger && !item.disabled ? taskTokens(props.theme).danger : null;
   const [pressed, setPressed] = useState(false);
-  const fill = hoverFill(chrome.background, colors.foreground, props.active && !item.disabled, pressed && !item.disabled);
+  const lit = !item.disabled && (props.active || pressed);
+  const fill = !lit ? chrome.background : danger ? chrome.dangerHover : pressed ? chrome.pressed : chrome.hover;
+  // A lit row's icon steps up from muted to the label's colour.
+  const iconColor = danger ?? (lit ? colors.foreground : colors.foregroundMuted);
   const leading: ReactNode =
-    typeof item.leading === "function" ? item.leading(fill) : item.leading ?? (item.icon ? <Icon name={item.icon} size={MENU.icon} color={danger ?? colors.foregroundMuted} /> : null);
+    typeof item.leading === "function" ? item.leading(fill) : item.leading ?? (item.icon ? <Icon name={item.icon} size={MENU.icon} color={iconColor} /> : null);
+  const labelColor = danger ?? colors.foreground;
   return (
     <Pressable
-      accessibilityRole="menuitem"
+      accessibilityRole={item.accessibilityRole ?? "menuitem"}
       accessibilityLabel={item.accessibilityLabel ?? item.label}
       accessibilityState={{ disabled: item.disabled, checked: item.checked, expanded: item.submenu ? props.active : undefined }}
       disabled={item.disabled}
       onHoverIn={props.onHover}
+      onHoverOut={props.onHoverOut}
+      {...props.pressable}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       onPress={props.onPress}
@@ -555,13 +595,15 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
         flexDirection: "row",
         alignItems: "center",
         gap: MENU.gap,
-        backgroundColor: props.active || pressed ? fill : "transparent",
+        backgroundColor: lit ? fill : "transparent",
+        opacity: item.disabled ? 0.4 : 1,
       }}
     >
-      {leading}
+      {/* Beside a two-line row the mark sits on the label's line, as Linear's. */}
+      {item.detail && leading ? <View style={{ alignSelf: "flex-start", marginTop: Math.round(DETAIL_MARK_TOP * Math.max(1, scale)) }}>{leading}</View> : leading}
       {item.detail ? (
         <View style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={1} style={{ fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>
+          <Text numberOfLines={1} style={{ fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
             {item.label}
           </Text>
           <Text numberOfLines={1} style={{ fontSize: F.sm, color: colors.foregroundMuted }}>
@@ -570,19 +612,20 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
         </View>
       ) : item.trailing ? (
         <View style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>{item.label}</Text>
+          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>{item.label}</Text>
           {item.trailing}
         </View>
       ) : (
-        <Text numberOfLines={1} style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, color: item.disabled ? colors.foregroundMuted : danger ?? colors.foreground }}>
+        <Text numberOfLines={1} style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
           {item.label}
         </Text>
       )}
       {item.detail ? item.trailing : null}
       {item.hint ? <Text style={{ fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>{item.hint}</Text> : null}
-      {Platform.OS === "web" && item.shortcut ? <Text style={{ fontFamily: TASK_MONO, fontSize: F.sm, letterSpacing: 2, color: colors.foregroundMuted }}>{item.shortcut === "Enter" ? "↵" : item.shortcut.toUpperCase()}</Text> : null}
-      {item.checked ? <Icon name="Check" size={14} color={colors.accent} /> : item.checked === false ? <View style={{ width: 14 }} /> : null}
-      {item.submenu ? <Icon name="ChevronRight" size={12} color={colors.foregroundMuted} /> : null}
+      {Platform.OS === "web" && item.shortcut ? <Text style={{ minWidth: 14, textAlign: "right", fontSize: F.sm, color: chrome.subtle }}>{item.shortcut === "Enter" ? "↵" : item.shortcut.toUpperCase()}</Text> : null}
+      {item.accessory}
+      {item.checked ? <Icon name="Check" size={MENU.icon} color={colors.foreground} /> : item.checked === false ? <View style={{ width: MENU.icon }} /> : null}
+      {item.submenu ? <Icon name="ChevronRight" size={14} color={chrome.subtle} /> : null}
     </Pressable>
   );
 }

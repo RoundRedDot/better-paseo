@@ -5,6 +5,8 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { turnUsageRpc, type RecordedTurn } from "../../shared/turn-usage-rpc";
 import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
+import { hostDropsItem } from "../tools/host-dropped";
+import { getEnhancerPreferences } from "../preferences";
 import { collectTurnWork, liveCallSignature, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
 
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch" | "subscribe">;
@@ -194,7 +196,7 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
     const isRunning = snapshot ? snapshot.status === "running" : running === true;
     const activeTurnId = snapshot?.activeTurn?.turnId ?? null;
     const build = (marks?: TurnMarks) => {
-      const completed = completedTurnFooters(items, isRunning, activeTurnId, { marks, fromStart });
+      const completed = completedTurnFooters(items, isRunning, activeTurnId, { marks, fromStart, dropped: droppedByHost });
       const latest = completed[completed.length - 1];
       // The daemon retains the latest usage even when a window missed completion.
       // Attach it only to the settled tail turn whose prompt matches its snapshot.
@@ -238,7 +240,7 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       else footer.usage ??= record;
       const previous = get(footer.at, footer.text);
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
-        previous.durationMs === footer.durationMs && previous.turnId === footer.turnId &&
+        previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
         previous.usage === footer.usage ? previous : footer;
       let at = next.get(footer.at);
       if (!at) next.set(footer.at, at = new Map());
@@ -551,4 +553,9 @@ export function useTurnFooter(paseo: PaseoApi, agentId: string, at: number, text
   const getSnapshot = useCallback(() => enabled && !observeOnly ? store.get(targetAt, targetText) : null,
     [store, enabled, observeOnly, targetAt, targetText]);
   return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
+}
+
+/** Read at each build: the level and chat switch decide what the host lays out. */
+function droppedByHost(entry: Entry): boolean {
+  return hostDropsItem(entry.item, getEnhancerPreferences());
 }

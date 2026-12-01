@@ -5,7 +5,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { radiusV2, space } from "./theme-tokens";
 import type { UserQuestion, UserQuestionData } from "../tools/user-questions";
 import { SelectableText } from "../ui/prose-text";
-import { ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
 import { ToolPager } from "../ui/tool-pager";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 import { useEnhancerPreferences } from "../preferences";
@@ -74,7 +74,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
             <Text style={meta}>{label(question.options.length === 0 ? "Free text" : question.multiSelect ? "Select multiple" : "Select one")}</Text>
           </View>
           <SelectableText style={[prose, styles.title]}>{translated("question", question.question)}</SelectableText>
-          <View style={styles.options}>
+          {question.options.length > 0 ? <View style={styles.options}>
             {question.options.map((option, i) => {
               const selected = question.selected ? question.selected.includes(option.label) :
                 question.answer === option.label || (question.multiSelect && question.answer?.split(", ").includes(option.label)) === true;
@@ -92,7 +92,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
                 </View>
               </View>;
             })}
-          </View>
+          </View> : null}
           <View style={[styles.answer, { borderTopColor: tokens.v2.borderSubtle }]}>
             <Text style={meta}>{label("Answer")}</Text>
             <SelectableText style={question.answer !== undefined ? prose : meta}>
@@ -103,7 +103,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         {children}
       </>;
       return <AlwaysWrapPreview>
-        {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start">{controls}</TooltipAlignContext.Provider>}
+        {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
         {renderHeader ? <HoverPreviewBody streaming={data.running}>{body}</HoverPreviewBody> : body}
       </AlwaysWrapPreview>;
   }}

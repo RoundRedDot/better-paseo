@@ -13,7 +13,7 @@ import { TYPE } from "./tokens/typography";
 import { useHover } from "./use-hover";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { useEnhancerPreferences } from "../preferences";
-import { ToolbarHoverColorContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
+import { TimelineToolbarContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 import { HoverPreview, HoverPreviewContext, RowLongPressContext, useHoverPreview } from "./hover-preview";
 import { useScrollAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { useContainerButton } from "./container-button";
@@ -27,6 +27,8 @@ import { toolbarLabel } from "../i18n/toolbar-strings";
 import { SelectionTranslationContext } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { selectionColorProps } from "../components/text-selection";
+import { useTimelineActionVisibility } from "./timeline-actions";
+import { StickyStepContext } from "../details/sticky-step";
 
 /**
  * Row geometry (S7 design spec §2.5, F0 "Row heights and hit areas").
@@ -161,6 +163,8 @@ export interface DisclosureHeaderProps {
   compact?: boolean;
   /** A fixed-width prefix inside the row's hover and press area. */
   leading?: { content: ReactNode; width: number };
+  /** Vertical space included in a work step's painted and interactive header. */
+  cellPaddingY?: number;
   /** The status slot: a muted tool icon, a `RunningDot`, a failure mark. */
   icon?: ReactNode;
   /**
@@ -191,15 +195,10 @@ export interface DisclosureHeaderProps {
   meta?: ReadonlyArray<string | ReactNode>;
   /** A view before the meta Text that cannot be a span (a pressable path). */
   metaLead?: ReactNode;
-  /**
-   * Buttons for the block (its copies). On a hover device they appear while the
-   * row is hovered, over the end of the target, so the meta never moves; on
-   * touch they sit at the end of the row while the block is expanded and are
-   * absent when it is collapsed, where `onLongPress` is the entry instead.
-   */
+  /** Row-end buttons keep their slots when hovering or tabbing into the row. */
   actions?: ReactNode;
-  /** Show `actions` regardless of hover and expansion. */
-  actionsAlwaysVisible?: boolean;
+  /** The row carries actions that must be available even while collapsed on touch. */
+  actionsOnTouch?: boolean;
   /** Keep hover actions shown without the pointer, e.g. while a menu of theirs is open. */
   actionsActive?: boolean;
   /**
@@ -285,6 +284,7 @@ export function DisclosureHeader({
   tokens,
   compact = false,
   leading,
+  cellPaddingY = 0,
   icon,
   iconIsStatus = false,
   verb,
@@ -294,7 +294,7 @@ export function DisclosureHeader({
   meta,
   metaLead,
   actions,
-  actionsAlwaysVisible = false,
+  actionsOnTouch = false,
   actionsActive = false,
   onLongPress,
   accessibilityLabel,
@@ -319,6 +319,11 @@ export function DisclosureHeader({
   detailsMarker,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
+  const cellInsets = useContext(StickyStepContext)?.cellInsets;
+  const leadingInsets = cellInsets ? {
+    marginLeft: -cellInsets.left, marginRight: -cellInsets.right,
+    paddingLeft: cellInsets.left, paddingRight: cellInsets.right,
+  } : styles.leadingInsets;
   const placement = useContext(BlockPlacementContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const previewOwner = useContext(HoverPreviewContext);
@@ -373,19 +378,14 @@ export function DisclosureHeader({
   const showIcon = rowLabelStyle !== "label" || iconIsStatus;
   const block = tokens.typography.block;
   const height = compact ? block.rowHeight.compact : block.rowHeight.desktop;
-  const slop = capabilities.touch ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
+  const slop = capabilities.touch && !cellPaddingY ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
   const targetType = block.target;
   const textSelect = inert && !detailsEnabled ? selectableTextStyle : unselectable;
 
-  const persistentActions =
-    actions !== undefined &&
-    (actionsAlwaysVisible || (capabilities.touch && !capabilities.hover && expanded));
-  // A row whose actions show on hover keeps its target in their box from the
-  // start: wrapping it as the pointer arrived remounted the text under it, and
-  // a click that came with the pointer (its press before that commit, its
-  // release after) lost its target and never fired.
-  const hoverSlot = actions !== undefined && !persistentActions && capabilities.hover;
-  const hoverActions = hoverSlot && (hover.hovered || actionsActive);
+  const touchActions = capabilities.touch && (actionsOnTouch || expanded);
+  const actionSlot = actions !== undefined && (capabilities.hover || touchActions);
+  const { visible: showActions, focusProps: actionFocusProps } =
+    useTimelineActionVisibility(hover.hovered || actionsActive || touchActions);
   // An opened row shows which way it went; a status icon (running, failed)
   // keeps its place, since it says more than the direction.
   const showChevron = !inert && ((capabilities.hover && hovered) || (expanded && !iconIsStatus));
@@ -559,8 +559,8 @@ export function DisclosureHeader({
                 {...(pointerProps as object)}
                 style={({ pressed: pressedState }) => [
                   styles.row,
-                  leading && { marginHorizontal: -space.md, paddingHorizontal: space.md },
-                  { height, borderRadius: radiusV2.block },
+                  leading ? leadingInsets : styles.rowInsets,
+                  { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   hovered && { backgroundColor: tokens.row.hover },
                   (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },
                 ]}
@@ -599,24 +599,15 @@ export function DisclosureHeader({
                     {verb}
                   </Text>
                 ) : null}
-                {hoverActions || (hoverSlot && countedTarget) ? (
-                  <View style={styles.targetBox}>
-                    <View style={styles.targetContent}>{countedTarget}</View>
-                    {hoverActions ? (
-                      <View style={styles.overlay}>
-                        <ToolbarHoverColorContext.Provider value={tokens.surface2}>
-                          <RowTooltips>{actions}</RowTooltips>
-                        </ToolbarHoverColorContext.Provider>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : (
-                  countedTarget
-                )}
+                {countedTarget}
                 {metaLead}
                 {metaText}
-                {persistentActions ? (
-                  <View style={styles.inlineActions}>
+                {actionSlot ? (
+                  <View testID="timeline-row-actions" {...actionFocusProps}
+                    pointerEvents={showActions ? "auto" : "none"}
+                    onPointerEnter={() => preview.hold(true)}
+                    onPointerLeave={() => { preview.hold(false); preview.enter(); }}
+                    style={[styles.inlineActions, { opacity: showActions ? 1 : 0 }]}>
                     <RowTooltips>{actions}</RowTooltips>
                   </View>
                 ) : null}
@@ -626,7 +617,7 @@ export function DisclosureHeader({
                     onLongPress={openMenu} delayLongPress={500}
                     onPress={(event) => { event.stopPropagation(); toggle(); }}
                     hitSlop={slop > 0 ? { top: slop, bottom: slop } : undefined}
-                    style={{ position: "absolute", left: leading ? space.md + leading.width - DISCLOSURE_HEADER.bleed : 0,
+                    style={{ position: "absolute", left: leading ? (cellInsets?.left ?? space.md) + leading.width - DISCLOSURE_HEADER.bleed : 0,
                       top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
                 ) : null}
               </Pressable>
@@ -653,7 +644,7 @@ export function DisclosureHeader({
 function RowTooltips({ children }: { children: ReactNode }) {
   return (
     <TooltipSideContext.Provider value="auto">
-      <TooltipAlignContext.Provider value="end">{children}</TooltipAlignContext.Provider>
+      <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>{children}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>
     </TooltipSideContext.Provider>
   );
 }
@@ -667,9 +658,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: DISCLOSURE_HEADER.gap,
+  },
+  rowInsets: {
     paddingHorizontal: DISCLOSURE_HEADER.paddingX,
     marginHorizontal: -DISCLOSURE_HEADER.bleed,
   },
+  leadingInsets: { marginHorizontal: -space.md, paddingHorizontal: space.md },
   slot: {
     width: DISCLOSURE_HEADER.iconSlot,
     paddingRight: DISCLOSURE_HEADER.iconSlotPad,
@@ -692,23 +686,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  targetBox: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "stretch",
-  },
-  targetContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  overlay: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: ACTION_GAP,
-    paddingLeft: ACTION_GAP,
-  },
   metaText: {
     includeFontPadding: false,
     textAlignVertical: "center",
@@ -725,5 +702,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: ACTION_GAP,
+    flexShrink: 0,
+    marginLeft: ACTION_GAP - DISCLOSURE_HEADER.gap,
   },
 });

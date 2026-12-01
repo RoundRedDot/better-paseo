@@ -42,6 +42,8 @@ export const radiusV2 = {
   block: 6,
   chip: 4,
   pill: 999,
+  /** Menus and task panel popovers. */
+  menu: 10,
   /** A floating panel over the timeline (the hover preview): the host's xl. */
   overlay: 12,
   /** The user bubble, as the host draws its own: 2xl with an sm tail corner. */
@@ -80,6 +82,11 @@ export interface Elevation {
 }
 
 export interface ExtendedThemeTokens {
+  /**
+   * The host theme these tokens were built from, for the components that
+   * draw from the theme itself: the shared menu (`ui/menu/`).
+   */
+  hostTheme: PluginTheme;
   isDark: boolean;
   /**
    * The platform these tokens draw for: the running one, except in the
@@ -118,6 +125,11 @@ export interface ExtendedThemeTokens {
    * its own translucent highlight from it, and the handles in the full tint.
    */
   textSelectionTint: string;
+  /**
+   * A web link in prose: a fixed blue, lighter on a dark surface, so a link
+   * never reads as the accent (green in some themes) or as running state.
+   */
+  link: string;
   /**
    * Inline code where it cannot have a fill (iOS, Android): the colour picked
    * in the settings, an opaque dark grey by default. See `inlineCodeColor`.
@@ -289,6 +301,10 @@ export function mix(from: string, to: string, t: number): string {
   return `#${channel(a.r, b.r)}${channel(a.g, b.g)}${channel(a.b, b.b)}`;
 }
 
+/** Prose link blue on a light and a dark surface. */
+const LINK_BLUE_LIGHT = "#2F5FB3";
+const LINK_BLUE_DARK = "#7AA7F5";
+
 /** Selected text's blue: #1C76F2, at 0.2 over white #D2E4FC. */
 const TEXT_SELECTION_BLUE = "#1C76F2";
 
@@ -351,6 +367,7 @@ export function buildThemeTokens(
   const edge = isDark ? 0.22 : 0.18;
 
   return {
+    hostTheme: (options.theme as PluginTheme | undefined) ?? ({ colors } as unknown as PluginTheme),
     isDark,
     platform,
     fontMono: typography.mono.family,
@@ -373,6 +390,7 @@ export function buildThemeTokens(
     accentBg: withAlpha(accent, isDark ? 0.14 : 0.1),
     textSelection: textSelectionFill(colors),
     textSelectionTint: TEXT_SELECTION_BLUE,
+    link: isDark ? LINK_BLUE_DARK : LINK_BLUE_LIGHT,
     codeInline: inlineCodeColor(preferences.inlineCodeColor, fg, colors.surface0, isDark),
     // The host draws its own prompt bubble on its most raised surface; surface2
     // is the most raised one a plugin is given.

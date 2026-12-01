@@ -37,6 +37,10 @@ const { classifyTool } = await import("../../client/tools/classify");
 const { SelectionTranslationContext, selectionScopeForElement } = await import("../../client/translation/selection");
 const { PreviewLines } = await import("../../client/ui/preview-lines");
 const { UserMessage } = await import("../../client/components/user-message");
+const { DetailsShellContext } = await import("../../client/details/contracts");
+const { StickyStepContext } = await import("../../client/details/sticky-step");
+const { FadeIn } = await import("../../client/ui/fade-in");
+const { CommandBand } = await import("../../client/ui/command-band");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 
@@ -51,6 +55,48 @@ const calls = ["first", "second"].map((callId, index) => classifyTool({
 }));
 
 describe("grouped tool card presentation", () => {
+  it.each(["side", "drawer"] as const)("aligns expanded work output for %s", (form) => {
+    const shell = { form } as React.ComponentProps<typeof DetailsShellContext.Provider>["value"];
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(DetailsShellContext.Provider, { value: shell },
+      React.createElement(StickyStepContext.Provider, { value: {} }, React.createElement(ToolCallout, {
+        data: calls[0]!, tokens, expanded: true, onExpandedChange: () => {}, leading: { width: 32, content: null },
+      })))); });
+    const body = renderer.root.findByType(FadeIn);
+    const outer = StyleSheet.flatten(body.props.style);
+    const inner = body.findByType("View" as never);
+    expect(outer.marginLeft ?? 0).toBe(form === "side" ? 0 : 32);
+    expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(form === "side" ? 0 : 12);
+    act(() => renderer.unmount());
+  });
+  it("insets an expanded question in the side work panel", () => {
+    const data = classifyTool({ name: "request_user_input", status: "completed", detail: { type: "unknown" },
+      questionData: { questions: [{ question: "Choose?", options: [{ label: "Yes" }] }] } });
+    const shell = { form: "side" } as React.ComponentProps<typeof DetailsShellContext.Provider>["value"];
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(DetailsShellContext.Provider, { value: shell },
+      React.createElement(StickyStepContext.Provider, { value: {} }, React.createElement(ToolCallout, { data, tokens, expanded: true })))); });
+    const inner = renderer.root.findByType(FadeIn).findByType("View" as never);
+    expect(inner.findByProps({ testID: "user-question" })).toBeTruthy();
+    expect(StyleSheet.flatten(inner.props.style).paddingHorizontal).toBe(12);
+    act(() => renderer.unmount());
+  });
+  it("starts an expanded shell command at the top with a smaller right inset inside the quote", () => {
+    const data = classifyTool({
+      name: "Bash", status: "completed",
+      detail: { type: "shell", command: "echo hello", output: "hello" },
+    });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true })); });
+    const inner = renderer.root.findByType(FadeIn).findAllByType("View" as never)[0]!;
+    const style = StyleSheet.flatten(inner.props.style);
+    const band = StyleSheet.flatten(inner.findByType(CommandBand).findByType("View" as never).props.style);
+    act(() => renderer.unmount());
+    expect(style.paddingTop ?? style.paddingVertical).toBe(0);
+    expect(style.paddingBottom ?? style.paddingVertical).toBe(8);
+    expect(band.paddingLeft ?? band.paddingHorizontal).toBe(8);
+    expect(band.paddingRight ?? band.paddingHorizontal).toBe(4);
+  });
   it("binds other selectable preview text to the conversation", () => {
     vi.stubGlobal("__rnMockOS", "web");
     const scope = { agentId: "agent-1", kind: "tool_output" as const, streaming: false };
@@ -238,14 +284,18 @@ describe("grouped tool card presentation", () => {
     const fill = () => renderer.root.findByProps({ testID: "toolbar-icon-fill" });
     const diameter = Math.round(icon * 1.7);
     expect(StyleSheet.flatten(button.props.style)).toMatchObject({ width: target, height: target });
-    expect(renderer.root.findAllByProps({ testID: "toolbar-icon-fill" })).toHaveLength(0);
+    const iconFill = fill();
+    expect(iconFill.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(iconFill.props.style).backgroundColor).toBe("transparent");
     act(() => button.props.onHoverIn());
+    expect(fill()).toBe(iconFill);
     expect(StyleSheet.flatten(fill().props.style)).toMatchObject({ width: diameter, height: diameter, borderRadius: diameter / 2, backgroundColor: tokens.v2.surface2 });
     expect(fill().findByProps({ name: "Copy" })).toBeDefined();
     act(() => button.props.onPress());
     expect(onPress).toHaveBeenCalledOnce();
     act(() => button.props.onHoverOut());
-    expect(renderer.root.findAllByProps({ testID: "toolbar-icon-fill" })).toHaveLength(0);
+    expect(fill()).toBe(iconFill);
+    expect(StyleSheet.flatten(iconFill.props.style).backgroundColor).toBe("transparent");
     act(() => renderer.unmount());
   });
 

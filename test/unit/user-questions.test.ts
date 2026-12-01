@@ -245,6 +245,9 @@ describe("AskUserQuestion presentation", () => {
       act(() => button(view.root, "Next question").props.onPress());
       expect(text(view.root)).toContain("Free text");
       expect(text(view.root)).toContain("Works well");
+      // No empty options box: it would add a second gap between the question and the answer divider.
+      const card = view.root.find((node) => node.props.testID === "user-question");
+      expect(React.Children.toArray(card.props.children)).toHaveLength(3);
       act(() => button(view.root, "Show raw data").props.onPress());
       expect(view.root.findByType(SyntaxHighlightBlock).props.code).toBe(JSON.stringify(data.questionData, null, 2));
       act(() => button(view.root, "Show questions").props.onPress());

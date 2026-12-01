@@ -1,12 +1,13 @@
-import React, { useMemo, useState, type ReactNode } from "react";
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import React, { useContext, useMemo, useState, type ReactNode } from "react";
+import { View, Text, Pressable, Platform, StyleSheet, useWindowDimensions } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useAgent } from "@getpaseo/plugin/client";
 import { Glyph } from "./glyph";
 import { ProviderLogo } from "./provider-logo";
 import { MarkdownView } from "./markdown/markdown-view";
 import { PreviewLines } from "../ui/preview-lines";
-import { usePreviewPanel } from "../ui/hover-preview";
+import { PreviewChromeContext, usePreviewPanel } from "../ui/hover-preview";
+import { DetailsShellContext } from "../details/contracts";
 import { blockProseBase } from "../ui/tokens/typography";
 import { mix, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
 import { useCopy } from "../ui/use-copy";
@@ -88,8 +89,12 @@ export function AgentIdentityStrip({ testID, provider, leading, fields = [], sta
   mobile: boolean;
 }) {
   const label = providerName(provider);
+  // The desktop side panel's body starts flush under the toolbar's rule, so
+  // the strip takes the divider's gap above it too and sits centred between them.
+  const shell = useContext(DetailsShellContext);
+  const flush = useContext(PreviewChromeContext) === "details" && Platform.OS === "web" && shell?.form === "side";
   // The ID sits outside the wrapping fields, so it ends the last line instead of wrapping onto one alone.
-  return <View testID={`${testID}-metadata`} style={styles.stripRow}><View style={styles.strip}>
+  return <View testID={`${testID}-metadata`} style={[styles.stripRow, flush && styles.stripFlush]}><View style={styles.strip}>
     {leading ?? (provider ? <View style={styles.item}>
       <ProviderLogo provider={provider} size={12} neutralColor={tokens.foregroundMuted} />
       <Text selectable {...selectionColorProps()} style={[styles.provider, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{label}</Text>
@@ -217,13 +222,14 @@ export function useCardMobile(compact = false): boolean {
 
 const styles = StyleSheet.create({
   stripRow: { flexDirection: "row", alignItems: "flex-end", gap: space.md, minWidth: 0 },
+  stripFlush: { paddingTop: space.sm },
   strip: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.md, rowGap: space.xs, minHeight: 20, minWidth: 0 },
   item: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, maxWidth: "100%", flexShrink: 1 },
   provider: { fontSize: 12, lineHeight: 20, fontWeight: "500" },
   field: { fontSize: 12, lineHeight: 20, flexShrink: 1 },
   // State labels are lowercase, so the dot centres on the x-height, which sits 1px below the line box's centre.
   dot: { width: 6, height: 6, borderRadius: 3, transform: [{ translateY: 1 }] },
-  id: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 20, borderRadius: radiusV2.block },
+  id: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 20, borderRadius: radiusV2.block },
   idText: { fontSize: 11, lineHeight: 16 },
   divider: { height: 1, marginHorizontal: -BODY_PAD },
   section: { gap: 2, minWidth: 0 },

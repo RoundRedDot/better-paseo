@@ -116,12 +116,13 @@ export function AgentStatusView({ data, tokens, raw = false, compact = false, tr
   const reply = permission ? permission.rest : data.body;
   const fields: AgentField[] = live.model ? [{ key: "model", icon: "Cpu", label: live.model }] : [];
   const state = data.status === "needs permission" ? "waiting" : data.status === "errored" ? "error" : live.status;
+  const hasIdentity = Boolean(live.provider || fields.length || state || data.agentId);
   const errorLine = !raw && data.status === "errored" ? reply.split("\n").map((line) => line.trim()).find(Boolean) : undefined;
   const rest = errorLine ? reply.slice(reply.indexOf(errorLine) + errorLine.length).trim() : reply;
   return <View testID="agent-status" style={{ gap: space.sm, minWidth: 0 }}>
-    <AgentIdentityStrip testID="agent-status" provider={live.provider} fields={fields} state={state}
-      agentId={data.agentId} tokens={tokens} mobile={mobile} />
-    {errorLine || rest || permission ? <AgentDivider tokens={tokens} /> : null}
+    {hasIdentity ? <AgentIdentityStrip testID="agent-status" provider={live.provider} fields={fields} state={state}
+      agentId={data.agentId} tokens={tokens} mobile={mobile} /> : null}
+    {hasIdentity && (errorLine || rest || permission) ? <AgentDivider tokens={tokens} /> : null}
     {errorLine ? <AgentErrorLine text={errorLine} tokens={tokens} /> : null}
     {permission?.questions ? <PermissionQuestions questions={permission.questions} tokens={tokens} mobile={mobile} translationAgentId={translationAgentId} /> : null}
     {permission && !permission.questions ? <PermissionRequest testID="agent-status-permission" title={permission.title}

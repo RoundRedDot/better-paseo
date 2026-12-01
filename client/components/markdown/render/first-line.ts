@@ -11,11 +11,14 @@ import { CODE_HEADER_HEIGHT, codeBlockFirstLineCenter } from "../../syntax-highl
 import { tableFirstLineCenter } from "./table";
 import { codeLanguage } from "./text";
 import { codexBlockTokenizer, type CodexToken } from "../codex";
+import { fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 
 export interface FirstLineLayout {
   metrics: VariantMetrics;
   /** A `---` rule's laid-out height on the platform. */
   ruleHeight: number;
+  /** Spacing adjustment below the first rule, when it marks a reply boundary. */
+  openingRuleMargin?: number;
   /** The code face's line height, for a code block without a header. */
   monoLineHeight: number;
   /** Whether the Markdown is the start of its reply, where a heading drops its top margin. */
@@ -30,7 +33,7 @@ export interface FirstLineLayout {
  */
 export function firstLineSource(text: string, codexDirectives = true): string {
   if (text.includes("\r")) text = text.replace(/\r\n|\r/g, "\n");
-  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|:codex-file-citation\{|<oai-mem-citation>)/.test(text)) {
+  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/.test(text)) {
     const prefix = text.slice(0, 16_384);
     const token = codexBlockTokenizer.call({} as TokenizerThis, prefix);
     if (token) return prefix.slice(0, token.raw.length);
@@ -50,8 +53,21 @@ export function firstLineSource(text: string, codexDirectives = true): string {
  * else (a rendered Mermaid diagram) falls back to a body line at the top.
  */
 export function firstLineCenter(text: string, layout: FirstLineLayout): number {
+  return firstLinePosition(text, layout).center;
+}
+
+/** The first line's center and the top of the content after any opening rules. */
+export function firstLinePosition(text: string, layout: FirstLineLayout): { center: number; leadingRuleOffset: number } {
   const tokens = lexBlockTokens(firstLineSource(text, layout.codexDirectives ?? true), layout.codexDirectives ?? true);
-  return centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  let leadingRuleOffset = 0;
+  for (const token of tokens) {
+    if (token.type === "space" || token.type === "def") continue;
+    if (token.type !== "hr") break;
+    leadingRuleOffset += layout.ruleHeight + layout.metrics.blockGap;
+  }
+  const margin = leadingRuleOffset > 0 ? layout.openingRuleMargin ?? 0 : 0;
+  const center = centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  return { center: center + margin, leadingRuleOffset: leadingRuleOffset + margin };
 }
 
 function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number, first: boolean, inQuote = false): number | null {
@@ -95,6 +111,10 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
         if (inQuote) return offset + metrics.bodyLineHeight / 2;
         const codex = token as unknown as CodexToken;
         if (codex.kind === "memory") return offset + Math.max(32, metrics.bodyLineHeight) / 2;
+        if (codex.kind === "writing") return offset + WRITING_HEADER_HEIGHT / 2;
+        if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
+        if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
+        if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
         const padding = codex.kind === "browser" ? 3 : 13;
         return offset + padding + metrics.bodyLineHeight / 2;
       }

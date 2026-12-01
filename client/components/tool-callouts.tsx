@@ -32,7 +32,7 @@ import { RunningDot } from "../ui/running-dot";
 import { exitMark, parseExitMeta } from "../ui/exit-mark";
 import { useCopy } from "../ui/use-copy";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
-import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
+import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext } from "../ui/hover-preview";
 import { ToolPager } from "../ui/tool-pager";
 import { readUserQuestions } from "../tools/user-questions";
 import { UserQuestions } from "./user-questions";
@@ -53,7 +53,8 @@ import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
-import { BlockPlacementContext, type CopyItem } from "../details/contracts";
+import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
+import { useFilePreview } from "../details/file-preview";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { TranslationGroup, translationGroupState } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
@@ -211,6 +212,8 @@ export function ToolCallout({
   const placement = useContext(BlockPlacementContext);
   // A work step in the details panel pins its opened row under the toolbar.
   const stickyStep = useContext(StickyStepContext);
+  const shell = useContext(DetailsShellContext);
+  const sideWorkStep = Boolean(stickyStep) && shell?.form === "side";
   const stickySource = useContext(DetailsStickySourceContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const scopeData = Platform.OS === "web" ? selectionScopeDataSet(selectionScope) : null;
@@ -322,7 +325,7 @@ export function ToolCallout({
     <FaviconStack hosts={webHosts} tokens={tokens} />
   ) : undefined;
 
-  // Mounted only while the row shows its actions, so the plan is built then.
+  // Keep the copy slots in the row so showing them does not move the metadata.
   const actions = <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />;
 
   // A read of an image is drawn as the picture, which has no lines to wrap.
@@ -384,6 +387,7 @@ export function ToolCallout({
       tokens={tokens}
       compact={compact}
       leading={leading}
+      cellPaddingY={stickyStep ? space.xs : undefined}
       tone={tone}
       inert={!hasDetail}
       icon={statusIcon}
@@ -426,11 +430,13 @@ export function ToolCallout({
       )}
     />
   );
+  const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
+    && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
-    <FadeIn style={[styles.body, leading && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
+    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
-        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={styles.bodyInner}>
+        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
         {groupCalls ? (
           <GroupedToolDetails calls={groupCalls} tokens={tokens} compact={compact} imageFile={imageFile}
             revealFile={revealFile} displayPath={displayPath} />
@@ -590,7 +596,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
         {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
-        {data.filePath ? <PreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
+        {data.filePath ? <ToolPreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
         {data.agentStatus ? <AgentStatusView data={(raw ? data : bodyData).agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
           subAgent ? <SubAgentView data={raw ? data : bodyData} tokens={tokens} raw={raw} compact={rest.compact} /> :
           agentTool ? <PaseoToolCallout data={(raw ? data : bodyData).paseo!} tokens={tokens} raw={raw} compact={rest.compact} error={data.error} translationAgentId={translationAgentId} /> :
@@ -625,11 +631,21 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
         pager={<ToolPager index={index} count={calls.length} onChange={setIndex} tokens={tokens} />}
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody streaming={streaming}>
-        {path ? <PreviewPath path={path} tokens={tokens} /> : null}
+        {path ? <ToolPreviewPath path={path} tokens={tokens} /> : null}
         <GroupedCallBody key={calls[index]!.callId} call={calls[index]!} {...rest} preview onViewImage={onViewImage} />
       </HoverPreviewBody>
     </>
   );
+}
+
+function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {
+  const preview = useContext(PreviewActionsContext);
+  const chrome = useContext(PreviewChromeContext);
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  const onOpen = open ? () => {
+    if (open(path) && chrome === "hover") preview?.close();
+  } : undefined;
+  return <PreviewPath path={path} tokens={tokens} onOpen={onOpen} />;
 }
 
 /**
@@ -674,7 +690,7 @@ const COPY_ICON: Record<CopyActionId, string> = {
   url: "Link",
   command: "SquareTerminal",
   "command-output": "ClipboardCopy",
-  query: "Search",
+  query: "Copy",
   summary: "MessageSquareText",
   files: "List",
   patch: "FileDiff",
@@ -848,19 +864,20 @@ const styles = StyleSheet.create({
     ...selectableSurface,
   },
   // An opened call: one surface1 slab under the row, full width, no frame.
-  // Nothing clips it: the padding keeps its content off the rounded corners,
-  // and a path's hover tooltip has to rise out over the row above.
+  // Nothing clips it: a path's hover tooltip has to rise out over the row above.
   body: {
     marginTop: 2,
     marginBottom: 6,
     borderRadius: radiusV2.block,
   },
   bodyInner: {
-    paddingVertical: space.sm,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
     paddingHorizontal: space.md,
     gap: space.sm,
     ...selectableSurface,
   },
+  commandBodyInner: { paddingTop: 0 },
 });
 
 /* ------------------------------------------------------------------ bodies */
@@ -905,6 +922,7 @@ function CodeHeaderPath({
   compact: boolean;
   onReveal?: () => void;
 }) {
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } });
   return (
     <View style={codeHeaderStyles.row}>
       <PathText
@@ -912,6 +930,7 @@ function CodeHeaderPath({
         tokens={tokens}
         compact={compact}
         onReveal={onReveal ? () => onReveal() : undefined}
+        onOpen={open ?? undefined}
         style={{ fontSize: tokens.typography.block.meta.size }}
       />
       {suffix ? (
@@ -1398,7 +1417,7 @@ function useBodyStyles(tokens: ExtendedThemeTokens, compact: boolean): BodyStyle
           lineHeight: tokens.typography.mono.lineHeight,
           color: tokens.row.outputText,
         },
-        commandBand: { marginBottom: space.xs },
+        commandBand: { marginBottom: space.xs, paddingRight: space.xs },
         // A UITextView paints its own white unless told otherwise.
         clear: { backgroundColor: "transparent" },
         silentText: {

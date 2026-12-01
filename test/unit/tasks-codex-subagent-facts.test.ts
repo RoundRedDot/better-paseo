@@ -268,7 +268,7 @@ describe("Codex thread reader", () => {
   });
 
   it("keeps the app-server's output and the provider's error text out of its failures", async () => {
-    const SECRET = "sk-SENTINEL-4f9a";
+    const SECRET = "sk-SENTINEL-4f9a"; // gitleaks:allow -- fake key
     // stderr, an RPC error's text and a spawn error's text can all echo configuration.
     const server = fakeAppServer({ a: { model: "m" } }, { hold: true });
     const reader = createCodexThreadReader({ spawn: server.spawn });
@@ -414,6 +414,38 @@ describe("provider subagent registry with Codex facts", () => {
     registry.upsert(descriptor("effort", { title: null }));
     await facts.settle(1_000);
     expect(registry.read().subagents?.map((subagent) => subagent.subtitle)).toEqual([null, "Codex subagent · high"]);
+  });
+
+  it("retries a stored thread whose settings have not been written yet while it is running", async () => {
+    vi.useFakeTimers();
+    const reader = fakeReader();
+    (reader.read as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ model: null, reasoningEffort: null })
+      .mockResolvedValueOnce({ model: "gpt-6.2-sol", reasoningEffort: "medium" });
+    const { facts } = codexFacts(reader);
+    const registry = createSubagentRegistry(() => BASE, facts);
+    registry.upsert(descriptor("child", { title: "Size plan", description: "size_plan" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const before = registry.read();
+    expect(before.subagents?.[0]?.subtitle).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(registry.read(before.version).subagents?.[0]?.subtitle).toBe("Size plan · gpt-6.2-sol · medium");
+    expect(reader.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads final settings when a child finishes during an empty read", async () => {
+    const reader = fakeReader();
+    reader.hold(true);
+    const { facts } = codexFacts(reader);
+    const registry = createSubagentRegistry(() => BASE, facts);
+    registry.upsert(descriptor("child"));
+    await vi.waitFor(() => expect(reader.calls).toHaveLength(1));
+    registry.upsert(descriptor("child", { status: "completed", updatedAt: iso(2) }));
+    reader.calls[0]!.resolve({ model: null, reasoningEffort: null });
+    await vi.waitFor(() => expect(reader.calls).toHaveLength(2));
+    reader.calls[1]!.resolve({ model: "gpt-6.2-sol", reasoningEffort: "medium" });
+    await facts.settle(1_000);
+    expect(registry.read().subagents?.[0]?.subtitle).toBe("Codex subagent · gpt-6.2-sol · medium");
   });
 
   it("waits a moment before reading a child that just started, and never reads one the host fills in meanwhile", async () => {

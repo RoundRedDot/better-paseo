@@ -174,7 +174,7 @@ import { useLineSelection } from "../../client/ui/line-selection";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { DiffPreview, ToolOutput } from "../../client/components/tool-output";
-import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
+import { sidebarShadow, sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -280,7 +280,22 @@ function fakeElement(testID?: string): unknown {
   column.ownerDocument = doc;
   content.ownerDocument = doc;
   return {
-    setAttribute() {}, ownerDocument: doc, parentElement: testID === "details-pane-probe" && web.pane ? column : null,
+    setAttribute() {}, ownerDocument: doc,
+    get parentElement() {
+      if (testID !== "details-pane-probe") return null;
+      if (nativeViewport.current) {
+        const { left, width, top } = nativeViewport.current;
+        return {
+          id: "",
+          parentElement: {
+            id: "agent-chat-scroll-native-virtualized",
+            getBoundingClientRect: () => ({ left, right: left + width, top }),
+            parentElement: null,
+          },
+        };
+      }
+      return web.pane ? column : null;
+    },
     style: {
       setProperty(name: string, value: string, priority?: string) {
         if (name === "-webkit-app-region" && testID) web.appRegion.set(testID, `${value} ${priority ?? ""}`.trim());
@@ -291,7 +306,8 @@ function fakeElement(testID?: string): unknown {
     },
     showPopover() {}, hidePopover() {}, getClientRects: () => (web.hidden ? [] : [1]), contains: () => false,
     querySelector: () => null, addEventListener() {}, removeEventListener() {},
-    measureInWindow: (done: (...box: number[]) => void) => done(0, 300, 390, 28),
+    measureInWindow: (done: (...box: number[]) => void) => testID === "details-pane-probe"
+      ? done(nativePane.current?.left ?? 0, 300, nativePane.current?.width ?? screen.width, 0) : done(0, 300, 390, 28),
     // A phone body's place: 300 tall from 400 down, as the gutter in it.
     measure: (done: (...box: number[]) => void) => done(0, 0, 390, 300, 0, 400),
     scrollTo: (to: { y: number; animated?: boolean }) => { (to.animated ? web.glides : web.scrolls).push(to.y); },
@@ -301,6 +317,8 @@ function fakeElement(testID?: string): unknown {
   };
 }
 
+const nativePane: { current: { left: number; width: number } | null } = { current: null };
+const nativeViewport: { current: { left: number; width: number; top?: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
 function render(element: React.ReactElement): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
@@ -665,13 +683,40 @@ describe("form", () => {
       expect(byTestId(renderer, "content-a")).not.toBeNull();
     },
   );
-  it("exposes the resize handle on an iPad side panel but not on an iPhone", () => {
-    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
     open("a");
-    expect(byTestId(renderer, "details-side-native-edge")).not.toBeNull();
+    const handle = byTestId(renderer, "details-side-native-edge")!.props;
+    expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
+    const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
+    expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
+    expect(panelStyle.boxShadow).toBeUndefined();
+    expect(panelStyle.borderLeftWidth ?? 0).toBe(0);
+    const rule = byTestId(renderer, "details-side-rule")!;
+    expect(rule.props.pointerEvents).toBe("none");
+    expect(flat(rule.props.style)).toMatchObject({ width: 1 });
+    expect(flat(byTestId(renderer, "details-side-rule-top")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 100%)` });
+    expect(flat(byTestId(renderer, "details-side-rule-bottom")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, ${tokens.v2.border} 0%, transparent 100%)` });
+    const shadow = byTestId(renderer, "details-side-shadow")!;
+    expect(shadow.props.pointerEvents).toBe("none");
+    expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 20, bottom: 20, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
+    const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
+    act(() => {
+      handle.onStartShouldSetPanResponderCapture(event(800, 400));
+      handle.onPanResponderGrant(event(800, 400));
+    });
+    act(() => handle.onPanResponderMove(event(700, 400)));
+    act(() => handle.onPanResponderRelease(event(700, 400)));
+    expect(flat(byTestId(renderer, "details-side")!.props.style).width).toBe(initial + 100);
+    expect(flat(byTestId(renderer, "details-side-shadow")!.props.style).right).toBe(initial + 99);
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;
@@ -679,7 +724,19 @@ describe("form", () => {
     const phone = render(slot());
     open("a");
     expect(byTestId(phone, "details-side")).not.toBeNull();
+    expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    expect(byTestId(phone, "details-side-shadow")).toBeNull();
+    expect(byTestId(phone, "details-side-rule")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
+  });
+  it("clips the side shadow in a short iPad window", () => {
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+    screen.width = 1194;
+    screen.height = 480;
+    const renderer = render(slot());
+    open("a");
+    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
+    expect(byTestId(renderer, "details-side-shadow")).not.toBeNull();
   });
   it.each([1280, 1400, 1560, 1799, 1800, 1920])("starts in empty space and widens on request at %i px", async (width) => {
     webDesktop();
@@ -732,6 +789,67 @@ describe("form", () => {
     }
   });
 
+  it.each(["ios", "android"])("keeps the phone drawer full width despite timeline insets on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 390;
+    screen.height = 844;
+    nativePane.current = { left: 20, width: 350 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 390 });
+      expect(flat(byTestId(renderer, "details-drawer-frame")!.props.style)).toMatchObject({ left: 0, width: 390 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
+  it.each(["ios", "android"])("on %s aligns the floating panel to the viewport outside a padded timeline row", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198.5, width: 505.5 };
+    nativePane.current = { left: 222.5, width: 457.5 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
+      const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+      expect(stage()).toMatchObject({ left: 198.5, width: 505.5 });
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      nativeViewport.current = { left: 0, width: 704 };
+      nativePane.current = { left: 24, width: 656 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 0, width: 704 });
+      expect(frame()).toMatchObject({ left: 8, width: 688 });
+    } finally {
+      nativeViewport.current = null;
+      nativePane.current = null;
+    }
+  });
+
+  it("keeps the native panel inside the measured row without a host viewport", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    screen.width = 834;
+    screen.height = 900;
+    nativePane.current = { left: 260, width: 574 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 260, width: 574 });
+      // The probe already sits inside the timeline's padding: no second gutter.
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 0, width: 574 });
+      nativePane.current = { left: 0, width: 834 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 834 });
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 37, width: 760 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
   it.each(["ios", "android"])("keeps the panel inside the timeline as its sidebar and window change on %s", async (os) => {
     vi.useFakeTimers();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
@@ -750,10 +868,11 @@ describe("form", () => {
     const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
     const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(stage().overflow).toBeUndefined();
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     act(() => seen.shell!.toggleFullscreen!());
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     pane.left = 0;
     pane.width = 834;
     await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
@@ -765,7 +884,8 @@ describe("form", () => {
     pane.width = 934;
     await act(async () => renderer.update(element()));
     act(() => { vi.advanceTimersByTime(200); });
-    expect(stage()).toMatchObject({ left: 260, width: 934 });
+    // The side panel slides in from the pane's right edge, never over a pane beside it.
+    expect(stage()).toMatchObject({ left: 260, width: 934, overflow: "hidden" });
     const panel = flat(byTestId(renderer, "details-side")!.props.style);
     expect(Number(panel.width)).toBeLessThanOrEqual(934);
   });
@@ -1170,27 +1290,70 @@ describe("Android bottom inset", () => {
       byTestId(renderer, "details-inset-probe")!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
     });
     const drawer = byTestId(renderer, "details-drawer")!;
-    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24);
+    // The handle's strip is 24 tall too; the pad is the only other one.
+    // The host sheet's handle: a 30 × 4 bar in a 24 strip, without a border around the drawer.
+    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 24 });
+    expect(flat(byTestId(renderer, "details-handle")!.findAll((node) => (node.type as unknown) === "View")[0]!.props.style)).toMatchObject({ width: 30, height: 4, borderRadius: 2 });
+    expect(flat(drawer.props.style).borderWidth).toBe(0);
+    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24 && node.props.testID !== "details-handle-zone");
     expect(pad.length).toBe(1);
   });
 });
 
 describe("floating panel", () => {
-  // 1194 tall, insets 47 / 34, 12 above the bottom: 1101 available, a fit cap of 551, full at 1077.
-  it("opens at min(content, 0.5 × available) and goes full at available − 24", () => {
+  it.each(["ios", "android"])("on %s keeps the expanded panel below the timeline viewport top", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198, width: 506, top: 126 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      layOut(renderer, "details-floating", 300);
+      const panel = () => flat(byTestId(renderer, "details-floating")!.props.style);
+      const bottom = flat(byTestId(renderer, "details-floating-frame")!.props.style).bottom as number;
+      expect(bottom).toBe(38);
+      expect(panel().maxHeight).toBe(390);
+      const top = () => screen.height - bottom - Number(value(panel().height));
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(top()).toBe(134);
+
+      nativeViewport.current = { left: 198, width: 506, top: 140.25 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(top()).toBe(149);
+    } finally {
+      nativeViewport.current = null;
+    }
+  });
+
+  it.each([["ios", 34, 38], ["android", 24, 28], ["web", 0, 12]])("on %s keeps the same bottom gap at both detents", (os, inset, bottom) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 834;
+    screen.height = 1194;
+    resetSafeInsets({ top: 0, bottom: inset });
+    const renderer = render(slot());
+    open("a");
+    const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+    expect(frame().bottom).toBe(bottom);
+    act(() => seen.shell!.toggleFullscreen!());
+    expect(frame().bottom).toBe(bottom);
+  });
+
+  // 1194 tall, insets 47 / 34, 4 above the safe area: 1109 available, fit at 643 and full at 1101.
+  it("opens at min(content, 0.58 × available) and goes full at available − 8", () => {
     screen.width = 834;
     screen.height = 1194;
     const renderer = render(slot());
     open("a");
     layOut(renderer, "details-floating", 300);
-    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(551);
+    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(643);
     // Short content goes full too.
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
     act(() => seen.shell!.toggleFullscreen!());
-    layOut(renderer, "details-floating", 551);
+    layOut(renderer, "details-floating", 643);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
   });
 });
 
@@ -1226,7 +1389,7 @@ describe("block switch height", () => {
     // Settled: the panel lays itself out again.
     const style = flat(byTestId(renderer, "details-floating")!.props.style);
     expect(style.height).toBeUndefined();
-    expect(style.maxHeight).toBe(551);
+    expect(style.maxHeight).toBe(643);
   });
 
   it("jumps under reduced motion", () => {
@@ -1453,7 +1616,8 @@ describe("timeline sync", () => {
     act(() => { vi.advanceTimersByTime(200); });
     layOut(renderer, "details-floating", 300);
     await act(async () => {});
-    expect(scroll).toHaveBeenCalledWith(164, 240);
+    // The panel top is 496; leave the row's bottom at 472.
+    expect(scroll).toHaveBeenCalledWith(156, 240);
   });
 
   it("scrolls the row up to 24 above the panel's top on open", async () => {
@@ -1710,7 +1874,7 @@ describe("content gestures in the drawer", () => {
     const panel = panelOf(renderer);
     const frame = () => renderer.root.findAll((node) => (node.type as unknown) === "View"
       && typeof node.props.onTouchStart === "function" && typeof node.props.onMoveShouldSetResponder === "function")[0]!.props as Handlers;
-    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] } });
+    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] }, stopPropagation: () => {} });
     const highlighted = () => renderer.root.findAll((node) => (node.type as unknown) === "Text"
       && node.props.testID === "markdown-table-cell" && flat(node.props.style).backgroundColor === tokens.textSelection).length;
     web.row = 0;
@@ -2081,10 +2245,10 @@ describe("a pinch in the phone drawer", () => {
   }
   const zoomed = () => createElement(HoverPreviewBody, null, createElement(ZoomProbe));
   it.each([
-    { width: 390, height: 844, sizes: [16, 24, 36, 12] },
-    { width: 844, height: 390, sizes: [16, 24, 36, 12] },
-    { width: 834, height: 1194, sizes: [14, 21, 32, 11] },
-    { width: 1194, height: 834, sizes: [14, 21, 32, 11] },
+    { width: 390, height: 844, sizes: [15, 22, 36, 12] },
+    { width: 844, height: 390, sizes: [15, 22, 36, 12] },
+    { width: 834, height: 1194, sizes: [13, 20, 32, 11] },
+    { width: 1194, height: 834, sizes: [13, 20, 32, 11] },
   ])("sizes panel prose and code relative to the timeline at $width×$height", ({ width, height, sizes }) => {
     screen.width = width;
     screen.height = height;
@@ -2154,13 +2318,13 @@ describe("a pinch in the phone drawer", () => {
         act(() => byTestId(renderer, "details-zoom-increase")!.props.onPress());
         act(() => { vi.advanceTimersByTime(149); });
       }
-      expect(shown()).toBe("16");
+      expect(shown()).toBe("15");
       expect(zoomMounts).toBe(mounts);
       expect(notified).not.toHaveBeenCalled();
       const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-      expect(words).toContain("Text size 21");
+      expect(words).toContain("Text size 20");
       act(() => { vi.advanceTimersByTime(1); });
-      expect(shown()).toBe("24");
+      expect(shown()).toBe("23");
       expect(zoomMounts).toBe(mounts + 1);
       expect(notified).toHaveBeenCalledTimes(1);
       act(() => byTestId(renderer, "details-zoom-reset")!.props.onPress());
@@ -2182,23 +2346,23 @@ describe("a pinch in the phone drawer", () => {
     // Held still: the fingers moving apart do not scroll the body.
     expect(body().scrollEnabled).toBe(false);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
-    // 100 apart to 150: the relative zoom grows by 1.5, from 16 to 24.
+    // 100 apart to 150: the relative zoom grows by 1.5, from 15 to 23.
     act(() => { panel().onTouchMove!(fingers(475, 625)); });
-    expect(shown()).toBe("24");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(shown()).toBe("23");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     // The midpoint, 150 into the body, was half way down the content: still there at 1350.
     act(() => { body().onContentSizeChange!(390, 1350); });
     expect(web.scrolls.at(-1)).toBe(525);
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(21);
-    expect(shown()).toBe("24");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(20);
+    expect(shown()).toBe("23");
     expect(body().scrollEnabled).toBe(true);
     const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words).toEqual(expect.arrayContaining(["Text size 21", "Reset"]));
+    expect(words).toEqual(expect.arrayContaining(["Text size 20", "Reset"]));
     act(() => { (byTestId(renderer, "details-zoom-reset")!.props.onPress as () => void)(); });
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
-    expect(shown()).toBe("16");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(shown()).toBe("15");
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
   });
@@ -2215,10 +2379,10 @@ describe("a pinch in the phone drawer", () => {
     });
     // The badge counts; the text waits.
     const words = () => byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words()).toContain("Text size 21");
-    expect(shown()).toBe("16");
+    expect(words()).toContain("Text size 20");
+    expect(shown()).toBe("15");
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(shown()).toBe("24");
+    expect(shown()).toBe("23");
     // 3150 of 9000 under the midpoint: at 13500 that is 4725, 150 into the body.
     act(() => { body().onContentSizeChange!(390, 13500); });
     expect(web.scrolls.at(-1)).toBe(4575);
@@ -2291,16 +2455,16 @@ describe("a pinch in the phone drawer", () => {
     await act(async () => {});
     const button = (label: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
     act(() => button("Increase text size").props.onPress());
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
-    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
-    act(() => fake.api.open(AGENT, "zoom-b"));
-    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
-    act(() => button("Decrease text size").props.onPress());
-    expect(zooms.at(-1)).toBe(0);
-    act(() => button("Increase text size").props.onPress());
-    act(() => button("Reset zoom").props.onPress());
     expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     expect(zooms.at(-1)).toBe(0);
+    act(() => fake.api.open(AGENT, "zoom-b"));
+    expect(zooms.at(-1)).toBe(0);
+    act(() => button("Decrease text size").props.onPress());
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+    act(() => button("Increase text size").props.onPress());
+    act(() => button("Reset zoom").props.onPress());
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
   });
 
   it("changes and resets desktop text size from the keyboard within its bounds", async () => {
@@ -2310,10 +2474,10 @@ describe("a pinch in the phone drawer", () => {
     open("keyboard-zoom");
     await act(async () => {});
     keys.press("+");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
-    expect(zooms.at(-1)).toEqual({ scale: 15 / 14 });
-    keys.press("-");
     expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(zooms.at(-1)).toBe(0);
+    keys.press("-");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
     keys.press("+");
     expect(getEnhancerPreferences().detailsFontSize).toBe(26);
@@ -2321,8 +2485,8 @@ describe("a pinch in the phone drawer", () => {
     keys.press("-");
     expect(getEnhancerPreferences().detailsFontSize).toBe(9);
     keys.press("0");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
-    expect(zooms.at(-1)).toBe(0);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
   });
 
   it.each([
@@ -2371,8 +2535,8 @@ describe("a pinch in the phone drawer", () => {
     expect(shown()).toBe("23");
     expect(getEnhancerPreferences().detailsFontSize).toBe(23);
     press("reset");
-    expect(shown()).toBe("14");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(shown()).toBe("13");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     press("reset");
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
@@ -2383,7 +2547,7 @@ describe("a pinch in the phone drawer", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = 390;
     screen.height = 844;
-    updateEnhancerPreferences({ detailsFontSize: 14 });
+    updateEnhancerPreferences({ detailsFontSize: 13 });
     const renderBlock = () => createElement(React.Fragment, null,
       createElement(HoverPreviewHeader, { tokens, icon: "FileText" }), zoomed());
     fake.box.blocks = [block("phone-toolbar-zoom", 1, { render: renderBlock })];
@@ -2396,29 +2560,30 @@ describe("a pinch in the phone drawer", () => {
       && typeof node.props.accessibilityLabel === "string").map((node) => node.props.accessibilityLabel);
     const size = () => byTestId(renderer, "details-toolbar-zoom")!.findAll((node) => typeof node.props.children === "number")[0]!.props.children;
     expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
-    expect(size()).toBe(14);
+    expect(size()).toBe(13);
     act(() => button("Increase text size")!.props.onPress());
     // The toolbar counts the step at once and saves it once the presses pause; the badge stays down.
-    expect(size()).toBe(15);
+    expect(size()).toBe(14);
     expect(byTestId(renderer, "details-zoom-badge")).toBeNull();
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
-    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe(String(Math.round(16 * 15 / 14)));
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("16");
     act(() => button("Reset zoom")!.props.onPress());
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(button("Decrease text size")!.props.accessibilityState?.disabled ?? button("Decrease text size")!.props.disabled).toBe(true);
-    act(() => updateEnhancerPreferences({ detailsFontSize: 14 }));
+    act(() => updateEnhancerPreferences({ detailsFontSize: 13 }));
 
     // A toolbar too narrow for − / size / + and one more button keeps one text size button.
     const layout = (id: string, width: number) => act(() => byTestId(renderer, id)!.props.onLayout({ nativeEvent: { layout: { width, height: 44 } } }));
     // Line wrap, then the three controls; the copies need at least one 36 button after them.
     layout("details-toolbar-start", 36 + 3 * 36 + 2 * 4);
     layout("details-toolbar-zoom", 3 * 36 + 2 * 4);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
+    // The drawer's insets are 7: its icons, not their buttons, sit on the sheet's content line.
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 36);
     expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
-    layout("details-toolbar", 2 * 4 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 2 * 4 + 8 + 35);
     expect(startLabels()).toEqual(["Text size"]);
     // Folded, the measured group is narrower; the choice does not flip back.
     layout("details-toolbar-zoom", 36);
@@ -2428,7 +2593,7 @@ describe("a pinch in the phone drawer", () => {
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     act(() => byTestId(renderer, "details-zoom-increase")!.props.onPress());
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
   });
 
   it("keeps tablet zoom across a side-to-floating layout change", () => {
@@ -2449,8 +2614,8 @@ describe("a pinch in the phone drawer", () => {
     act(() => renderer.update(slot()));
     act(() => { vi.advanceTimersByTime(150); });
     expect(byTestId(renderer, "details-floating")).not.toBeNull();
-    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("15");
+    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("14");
     expect(byTestId(renderer, "details-body")!.props.onTouchStart).toBeDefined();
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
   });
 });

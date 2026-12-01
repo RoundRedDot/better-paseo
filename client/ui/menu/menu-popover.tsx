@@ -1,18 +1,24 @@
 import React, { useContext, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { CascadeMenu, MenuBoundsContext, type MenuSection } from "../board/menu";
-import { layoutMenu, MENU, MENU_EDGE, menuWidth } from "../board/menu-model";
-import { useTasksFontScale } from "../typography";
+import { CascadeMenu, MenuBoundsContext, type MenuSection } from "./cascade-menu";
+import { layoutMenu, MENU, MENU_EDGE, menuWidth } from "./menu-model";
+import { useTasksFontScale } from "../../tasks/typography";
 
-/** A tablet's card menu, measured in the transparent native overlay's coordinates. */
-export function CardMenuPopover(props: {
+/**
+ * A menu at a touch point on iOS and Android, measured in the transparent
+ * native overlay's coordinates: a tablet's card menu, a timeline row's.
+ */
+export function MenuPopover(props: {
   point: { x: number; y: number };
   sections: MenuSection[];
   theme: PluginTheme;
   closeLabel: string;
+  /** Prefix of the stage, backdrop, popover and menu test IDs. */
+  testID?: string;
   onClose(): void;
 }) {
+  const id = props.testID ?? "task-card-menu";
   const scale = useTasksFontScale();
   const stageRef = useRef<View>(null);
   const boundsRef = useContext(MenuBoundsContext);
@@ -57,12 +63,12 @@ export function CardMenuPopover(props: {
   };
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onShow={measure} onRequestClose={props.onClose}>
-      <View ref={stageRef} collapsable={false} testID="task-card-menu-stage" onLayout={measure} style={{ flex: 1 }}>
-        <Pressable accessibilityLabel={props.closeLabel} testID="task-card-menu-backdrop" onPress={props.onClose} style={StyleSheet.absoluteFill} />
-        <View accessibilityViewIsModal onAccessibilityEscape={props.onClose} pointerEvents={frame ? "box-none" : "none"} testID="task-card-menu-popover"
+      <View ref={stageRef} collapsable={false} testID={`${id}-stage`} onLayout={measure} style={{ flex: 1 }}>
+        <Pressable accessibilityLabel={props.closeLabel} testID={`${id}-backdrop`} onPress={props.onClose} style={StyleSheet.absoluteFill} />
+        <View accessibilityViewIsModal onAccessibilityEscape={props.onClose} pointerEvents={frame ? "box-none" : "none"} testID={`${id}-popover`}
           // Android only routes native scroll touches through ancestors whose bounds contain them.
           style={{ position: "absolute", left: frame?.left ?? 0, top: frame?.top ?? 0, width: frame?.width ?? 0, height: frame?.height ?? 0, opacity: frame ? 1 : 0 }}>
-          <CascadeMenu sections={sections} theme={props.theme} width={frame?.width ?? 0} maxHeight={frame?.maxHeight} nativeScroll top={0} align="left" onClose={props.onClose} testID="task-card-menu" />
+          <CascadeMenu sections={sections} theme={props.theme} width={frame?.width ?? 0} maxHeight={frame?.maxHeight} nativeScroll top={0} align="left" onClose={props.onClose} testID={id} />
         </View>
       </View>
     </Modal>

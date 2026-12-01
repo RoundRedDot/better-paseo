@@ -14,6 +14,7 @@ import { installTimelineLevelControl } from "./client/timeline-level-control";
 import { loadMark } from "./client/debug/load-marks";
 import { scheduleLoadTraceDump } from "./client/debug/load-trace";
 import { transformCompaction, transformToolCallAt } from "./client/tools/transform";
+import { hostDropsItem } from "./client/tools/host-dropped";
 import { standardFoldActive } from "./client/tools/standard-fold";
 import { transformNotification } from "./client/notice-transform";
 import { agentMessageSchema } from "./client/tools/agent-message";
@@ -97,7 +98,7 @@ export default function contribute(client: PluginClientContext) {
     id: "omp-enhanced-compaction",
     query: { itemType: "compaction" },
     transform(input) {
-      if (getEnhancerPreferences().timelineLevel === "simple") return { items: [] };
+      if (hostDropsItem(input.item, getEnhancerPreferences())) return { items: [] };
       return transformCompaction(input);
     },
   }));
@@ -125,7 +126,7 @@ export default function contribute(client: PluginClientContext) {
     query: { itemType: "reasoning" },
     transform({ item, phase }) {
       if (item.type !== "reasoning") return undefined;
-      if (getEnhancerPreferences().timelineLevel !== "detailed") return { items: [] };
+      if (hostDropsItem(item, getEnhancerPreferences())) return { items: [] };
       return {
         items: [
           {
@@ -157,7 +158,7 @@ export default function contribute(client: PluginClientContext) {
     query: { itemType: "todo" },
     transform({ item, phase }) {
       if (item.type !== "todo") return undefined;
-      if (getEnhancerPreferences().timelineLevel === "simple") return { items: [] };
+      if (hostDropsItem(item, getEnhancerPreferences())) return { items: [] };
       return {
         items: [
           {
@@ -261,7 +262,7 @@ export default function contribute(client: PluginClientContext) {
     version: 1,
     schema: z.object({ text: z.string(), phase: z.string().optional(),
       blockIndex: z.number().int().nonnegative().optional(), messageText: z.string().optional(),
-      listContinuation: z.boolean().optional() }),
+      listContinuation: z.boolean().optional(), imagePaths: z.array(z.string()).optional() }),
     Component: LiveAssistantRenderer,
   });
 

@@ -40,6 +40,6 @@ function PublishedReply({ state, replyKey, theme }: { state: InlineTranslationSt
     else if (!entries.delete(replyKey)) return;
     emit();
   }, [host, replyKey, state.active, state.view]);
-  return <><InlineTranslateButton state={state} theme={theme} testID="footer-translate" timeline size={24} />
+  return <><InlineTranslateButton state={state} theme={theme} testID="footer-translate" timeline size={24} action="Translate reply" />
     <InlineTranslationNotice state={state} theme={theme} /></>;
 }

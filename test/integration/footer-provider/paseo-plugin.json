@@ -1,0 +1,6 @@
+{
+  "id": "bp-footer",
+  "requirements": {
+    "paseo": ">=0.14.0"
+  }
+}

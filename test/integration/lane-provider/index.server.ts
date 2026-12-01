@@ -96,6 +96,7 @@ function connection(capabilities: readonly string[]): ProviderConnection {
         const persistence = input.persistence ?? { version: 1, data: { lanes: input.sessionId } };
         sessions.set(input.sessionId, { turn: 0, abort: null, answers: new Map() });
         emit({ type: "session.opened", requestId: input.requestId, sessionId: input.sessionId, capabilities, restoration: "core", persistence, title: input.config.title, cwd: input.config.cwd });
+        if (input.persistence && input.config.title === "Stored without a prompt") await new Promise((resolve) => setTimeout(resolve, 450));
         emit({ type: "session.ready", requestId: input.requestId, sessionId: input.sessionId });
         return;
       }

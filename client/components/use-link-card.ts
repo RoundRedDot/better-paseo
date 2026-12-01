@@ -1,0 +1,69 @@
+import { useEffect, useMemo } from "react";
+import { Platform } from "react-native";
+import { usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { fileStatRpc } from "../../shared/file-stat-rpc";
+import { revealPathRpc } from "../../shared/file-rpc";
+import { fileOpenError } from "../i18n/file-open-error";
+import { linkTitleRpc } from "../../shared/link-title-rpc";
+import { useEnhancerPreferences } from "../preferences";
+import { resolveLanguage } from "../i18n/settings-strings";
+import type { ExtendedThemeTokens } from "./theme-tokens";
+import { paneIdFor, retainLinkPane, updateLinkPane, type LinkCardConfig } from "./link-card";
+import type { TitleLookup } from "./link-card-model";
+import { useGoogleFaviconLookup } from "./use-favicon-lookup";
+import type { FaviconLookup } from "./favicon-cache";
+
+/** The pane of links rendered outside any host pane (no `usePaseo()`). */
+const NO_PANE = {};
+
+/** What a reply's web links need from their pane: handed down in the render context, not read per link. */
+export interface LinkServices {
+  /** Google's favicon service through the daemon, or null when off. */
+  favicon: FaviconLookup | null;
+  /** The pane a link names on its element, so the link card asks this pane's daemon. */
+  pane: string;
+}
+
+/**
+ * Read once per Markdown view (a reply): its pane's favicon lookup and pane
+ * id, and on web its settings held for the page's link card while the view
+ * is mounted (`link-card.ts`).
+ */
+export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
+  const { linkTitles, googleFavicons, language } = useEnhancerPreferences();
+  const favicon = useGoogleFaviconLookup(googleFavicons);
+  const ask = useRpc(linkTitleRpc);
+  const reveal = useRpc(revealPathRpc);
+  const stat = useRpc(fileStatRpc);
+  const toast = useToast();
+  const pane = paneIdFor((usePaseo() as object | null) ?? NO_PANE);
+  const zh = resolveLanguage(language) === "zh";
+  const config = useMemo<LinkCardConfig>(() => ({
+    tokens, zh, googleAllowed: googleFavicons,
+    async openFolder(directory) {
+      try {
+        const result = await reveal({ cwd: directory, path: directory });
+        if (result.error) toast.error(fileOpenError(result));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error));
+      }
+    },
+    async fileBytes(path, cwd) {
+      const result = await stat({ cwd, path });
+      if (result.error) throw new Error(result.error);
+      return result.bytes;
+    },
+    lookup: linkTitles
+      ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false, maxAgeMs: result?.maxAgeMs }))
+      : null,
+  }), [tokens, zh, googleFavicons, linkTitles, ask, reveal, stat, toast]);
+  // Held while the view is mounted (keyed by pane alone), and updated on its
+  // own: a settings change never releases the pane, so an open card stays.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- registered once per pane; the effect below keeps it current
+  useEffect(() => (Platform.OS === "web" ? retainLinkPane(pane, config) : undefined), [pane]);
+  useEffect(() => {
+    if (Platform.OS === "web") updateLinkPane(pane, config);
+  }, [pane, config]);
+  return useMemo(() => ({ favicon, pane }), [favicon, pane]);
+}
