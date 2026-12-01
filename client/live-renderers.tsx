@@ -221,7 +221,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   const rootRef = useRef<View>(null);
   // Only a stacking host's compensation depends on whether a row comes next.
   const hostStacks = useHostStacksRows();
-  const { group, anythingBelow, rowBelow, copiesBelow, copiesBelowHeight } = useTimelineToolGroup(
+  const { group, anythingBelow, boundaryBelow, rowBelow, copiesBelow, copiesBelowHeight } = useTimelineToolGroup(
     agentId, at, view, data.phase === "complete", rootRef, hostStacks && preferences.compactRowSpacing,
     timestamp.getTime(),
   );
@@ -289,7 +289,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
       {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)}
       {...probe.viewProps}
       style={group === null ? undefined : rowGapStyle(
-        compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks),
+        !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks),
         hostStacks ? 0 : copiesBelow, copiesBelowHeight,
       )}
     >
@@ -553,6 +553,7 @@ function LiveAssistantRendererBody(props: PluginTimelineItemProps<LiveAssistantP
 
 // The reply's right gutter, which the translate button sits in.
 const REPLY_TRANSLATE_GUTTER = 32;
+const CODEX_REPLY_BOUNDARY = "\n\n---\n\n";
 const REPLY_BOUNDARY_GAP = 12;
 // How far the right-click menu's tint reaches past the block's text.
 const BLOCK_MENU_HIGHLIGHT_OUTSET = 4;
@@ -584,7 +585,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const gap = firstBlock ? 0 : listContinuation ? metrics.itemGap : metrics.blockGap;
   // Codex prefixes later messages with a rule. The wrapper takes back part of
   // the host gap before that rule, and Markdown sets the gap after it.
-  const hasReplyBoundary = text.startsWith("\n\n---\n\n");
+  const hasReplyBoundary = text.startsWith(CODEX_REPLY_BOUNDARY);
   const openingRuleMargin = hasReplyBoundary ? REPLY_BOUNDARY_GAP - metrics.blockGap : 0;
   const ruleHeight = Number(hairline(tokens.platform).height ?? 1);
   const source = firstLineSource(text, codexDirectives);
@@ -704,7 +705,7 @@ function LiveAssistantMessageRenderer({
   // `compactReplySpacing` takes 12 of it back when a row is next, as a tool
   // row does. Above a prompt or another reply the 16 stays.
   const rootRef = useRef<View>(null);
-  useTimelineEntry(agentId, timestamp.getTime(), "reply", streaming ? undefined : `reply:${messageText}`, rootRef);
+  useTimelineEntry(agentId, timestamp.getTime(), messageText.startsWith(CODEX_REPLY_BOUNDARY) ? "replyBoundary" : "reply", streaming ? undefined : `reply:${messageText}`, rootRef);
   const rowBelow = useNextEntryIsRow(agentId, timestamp.getTime(), "reply", preferences.compactReplySpacing && !streaming, rootRef);
 
   // Job results, IRC relays and reminders arrive as replies because the host

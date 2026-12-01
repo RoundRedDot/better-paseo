@@ -65,6 +65,24 @@ async function mountTools(agentId: string, rows: ToolRow[]) {
   return { snapshots, update: (items: ToolRow[]) => renderer.update(elements(items)), unmount: () => renderer.unmount() };
 }
 
+it("keeps a merged tool row's gap only while a reply boundary is next", async () => {
+  const agent = "tool-before-boundary";
+  const { snapshots, unmount } = await mountTools(agent, [
+    { key: "head", callId: "head", path: "a.ts", at: 10 },
+    { key: "tail", callId: "tail", path: "a.ts", at: 20 },
+  ]);
+  let forgetBoundary!: () => void;
+  let forgetReply!: () => void;
+  try {
+    await act(async () => { forgetBoundary = registerTimelineEntry(agent, 40, "replyBoundary"); });
+    expect(snapshots.get("head")?.boundaryBelow).toBe(true);
+    await act(async () => { forgetReply = registerTimelineEntry(agent, 30, "reply"); });
+    expect(snapshots.get("head")?.boundaryBelow).toBe(false);
+  } finally {
+    await act(async () => { unmount(); forgetReply?.(); forgetBoundary?.(); });
+  }
+});
+
 it("uses the last copy of a merged run and the first strictly later kind in both panes", async () => {
   const agent = "neighbours-panes";
   const box = (left: number, top: number) => ({ left, top, width: 500, height: 40 });

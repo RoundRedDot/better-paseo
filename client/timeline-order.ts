@@ -43,7 +43,7 @@ import { hostStacksRows, noteRowGap } from "./host-row-gap";
  * oldest-first on web, and restarts as cells scroll back into the window, so
  * the order comes from where each item is drawn.
  */
-export type TimelineEntryKind = "prompt" | "thought" | "reply" | "notice" | "tool";
+export type TimelineEntryKind = "prompt" | "thought" | "reply" | "notice" | "tool" | "replyBoundary";
 
 /**
  * Order within one millisecond. A prompt opens its turn; a notice has no fixed
@@ -53,6 +53,7 @@ const KIND_ORDER: Record<TimelineEntryKind, number> = {
   prompt: 0,
   thought: 1,
   reply: 2,
+  replyBoundary: 2,
   notice: 2,
   tool: 3,
 };
@@ -67,6 +68,7 @@ interface Entry {
   order: number;
   row: boolean;
   sequence: number;
+  replyBoundary?: boolean;
   /**
    * The item's identity, given once it is complete; a call gives it only if
    * it was complete as its row mounted, since its stamp is its arrival.
@@ -111,6 +113,7 @@ interface ToolRun {
   anythingBelow: boolean;
   /** Whether the first item below the run's last member is a row (`nextEntryIsRow`). */
   rowBelow: boolean;
+  boundaryBelow: boolean;
 }
 
 interface ToolSlot {
@@ -583,6 +586,29 @@ function rowsBelow(ordered: readonly Entry[]): boolean[] {
   return rows;
 }
 
+/** Tools immediately above a Codex rule keep the host gap. A completed
+ * call may carry a later timestamp than the reply already drawn below it. */
+function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
+  const tools = new Set<Entry>();
+  if (!ordered.some((entry) => entry.replyBoundary)) return tools;
+  const placed = [];
+  for (let index = 0; index < ordered.length; index++) {
+    const entry = ordered[index]!;
+    if (entry.tool && ordered[index + 1]?.replyBoundary) tools.add(entry);
+    const box = entry.measure?.();
+    if (box && box.height > 0) placed.push({ entry, box });
+  }
+  placed.sort((a, b) => a.box.left - b.box.left || a.box.width - b.box.width || a.box.top - b.box.top);
+  for (let index = 0; index < placed.length - 1; index++) {
+    const { entry, box } = placed[index]!;
+    const next = placed[index + 1]!;
+    if (!entry.tool || box.left !== next.box.left || box.width !== next.box.width) continue;
+    if (next.entry.replyBoundary) tools.add(entry);
+    else tools.delete(entry);
+  }
+  return tools;
+}
+
 interface TieCounts {
   total: number;
   byKey: Map<string, { count: number; last: number }>;
@@ -644,6 +670,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
   const groups = groupAdjacentTools(unique);
   const slots = new Map<Entry, ToolSlot>();
   const rowBelow = rowsBelow(ordered);
+  const beforeBoundary = toolsBeforeBoundaries(ordered);
   // Every earlier timestamp has something below it. Count possible ties only at the newest one.
   const newestAt = ordered[ordered.length - 1]?.at;
   const callTies: TieCounts = { total: 0, byKey: new Map(), lastWithoutKey: -1 };
@@ -692,6 +719,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
       }
     }
     run.rowBelow = rowBelow[last]!;
+    run.boundaryBelow = run.members.some((entry) => beforeBoundary.has(entry));
     const head = run.members[0]!;
     const previous = timeline.slots.get(head)?.run.calls;
     if (previous && previous.length === run.calls.length && run.calls.every((call, index) => call === previous[index])) {
@@ -704,7 +732,7 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
     if (calls === undefined) continue;
     if (calls !== null) {
       close();
-      run = { calls, members: [], viewers: [], anythingBelow: false, rowBelow: false };
+      run = { calls, members: [], viewers: [], anythingBelow: false, rowBelow: false, boundaryBelow: false };
     }
     slots.set(entry, { run: run!, index: run!.members.length });
     run!.members.push(entry);
@@ -744,7 +772,7 @@ export function registerTimelineEntry(
   measure?: () => ViewBox | null,
   callId?: string,
 ): () => void {
-  const entry: Entry = { at, order: KIND_ORDER[kind], row: isRow(kind), sequence: sequence++, settledKey, callId, measure };
+  const entry: Entry = { at, order: KIND_ORDER[kind], row: isRow(kind), sequence: sequence++, replyBoundary: kind === "replyBoundary", settledKey, callId, measure };
   return addEntry(agentId, entry);
 }
 
@@ -866,6 +894,7 @@ export function useTimelineToolGroup(
   stamp: number = at,
 ): {
   group: readonly ToolCallView[] | null;
+  boundaryBelow: boolean;
   anythingBelow: boolean;
   rowBelow: boolean;
   /** Hidden copies of the call right under this row, and the row's height then (`countCopiesBelow`). */
@@ -926,7 +955,10 @@ export function useTimelineToolGroup(
   // Not mounted yet (the first render): below is whatever sorts after this slot.
   const getBelow = useCallback(() => {
     const slot = slotOf();
-    if (slot) return slot.index === 0 && slot.run.anythingBelow;
+    if (slot) {
+      if (slot.index !== 0 || !slot.run.anythingBelow) return false;
+      return slot.run.boundaryBelow ? "boundary" : true;
+    }
     return !superseded() && hasEntryAfter(agentId, at, "tool", entry.settledKey, entry.callId);
   }, [slotOf, superseded, agentId, at, entry]);
   const getRowBelow = useCallback(() => {
@@ -935,7 +967,7 @@ export function useTimelineToolGroup(
     return !superseded() && nextEntryIsRow(agentId, at, "tool");
   }, [slotOf, superseded, agentId, at]);
   const group = useSyncExternalStore(subscribe, getGroup, getGroup);
-  const anythingBelow = useSyncExternalStore(subscribe, getBelow, getBelow);
+  const below = useSyncExternalStore(subscribe, getBelow, getBelow);
   const rowSnapshot = followRowBelow ? getRowBelow : notFollowed;
   const rowBelow = useSyncExternalStore(subscribe, rowSnapshot, rowSnapshot);
   const getCopies = useCallback(() => {
@@ -947,7 +979,7 @@ export function useTimelineToolGroup(
   const getCopiesHeight = useCallback(() => entry.copiesBelow?.height ?? 0, [entry]);
   const copiesBelow = useSyncExternalStore(subscribe, getCopies, getCopies);
   const copiesBelowHeight = useSyncExternalStore(subscribe, getCopiesHeight, getCopiesHeight);
-  return { group, anythingBelow, rowBelow, copiesBelow, copiesBelowHeight };
+  return { group, anythingBelow: Boolean(below), boundaryBelow: below === "boundary", rowBelow, copiesBelow, copiesBelowHeight };
 }
 
 interface Position {
