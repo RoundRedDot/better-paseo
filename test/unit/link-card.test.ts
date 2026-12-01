@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { shortenHome } from "../../client/paths/format-path";
 import { cardTitle, forgetPaneTitles, LINK_CARD, fileLinkCardTarget, fileLinkCardText, linkCardText, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
 // Each test asks for titles in its own pane, so no cache carries over.
@@ -37,6 +38,12 @@ describe("link card text and titles", () => {
     expect(fileLinkCardTarget("~/build/app.apk", "/home/alice")).toBe("file:/home/alice/build/app.apk");
     expect(fileLinkCardTarget("build/app.apk")).toBeNull();
     expect(fileLinkCardText("https://example.com/app.apk")).toBeNull();
+  });
+
+  it("abbreviates the daemon home at a directory boundary for display", () => {
+    const home = "/home/alice";
+    expect(shortenHome("/home/alice/docs/page.html", home)).toBe("~/docs/page.html");
+    expect(shortenHome("/home/alice-other/docs/page.html", home)).toBe("/home/alice-other/docs/page.html");
   });
 
   it("splits a web address into site and path", () => {

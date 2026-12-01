@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
@@ -16,6 +17,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     config: { daemon: { cors: { allowedOrigins: [web.url] } } },
     env,
   });
+  let cwd: string | undefined;
   let plugin: string | undefined;
   let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
   let connection: Awaited<ReturnType<typeof connect>> | undefined;
@@ -31,7 +33,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     plugin = pluginCopy(undefined);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
 
-    const cwd = path.join(daemon.home, "work");
+    cwd = fs.mkdtempSync(path.join(homedir(), ".bp-file-link-test-"));
     const directory = path.join(cwd, "build output");
     const filename = "app release.apk";
     const file = path.join(directory, filename);
@@ -68,14 +70,15 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await link.hover();
     const card = page.getByRole("dialog", { name: filename, exact: true });
     await card.getByText("198 MB", { exact: true }).waitFor();
-    expect(await card.getByText(file, { exact: true }).isVisible()).toBe(true);
+    const displayPath = `~/${path.relative(homedir(), file)}`;
+    expect(await card.getByText(displayPath, { exact: true }).isVisible()).toBe(true);
     const copy = card.getByRole("button", { name: "Copy path" });
     await copy.hover();
     // Crossing the gap must cancel the close timer, even if the reader pauses.
     await page.waitForTimeout(LINK_CARD.hideDelay * 2);
     expect(await card.isVisible()).toBe(true);
     await copy.click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(file);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(displayPath);
     await card.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd() : null).toBe(directory);
 
@@ -109,6 +112,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await web.close();
     await connection?.close();
     await daemon.dispose();
+    if (cwd) fs.rmSync(cwd, { recursive: true, force: true });
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }
 }, 900_000);

@@ -1,3 +1,4 @@
+import { shortenHome } from "../paths/format-path";
 import { Platform } from "react-native";
 import { fileSize } from "../file-stat";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -467,7 +468,8 @@ function createCard(): Card {
       if (stillShowing(target)) void current?.config.openFolder(file.directory);
     });
     folder.dataset.slot = "open";
-    actions.append(copyButton("Copy path", file.path, target), folder);
+    const displayPath = shortenHome(file.path, anchor?.dataset.bcfilehome);
+    actions.append(copyButton("Copy path", displayPath, target), folder);
     const size = document.createElement("span");
     size.className = "file-size";
     size.hidden = true;
@@ -483,7 +485,7 @@ function createCard(): Card {
     );
     const path = document.createElement("div");
     path.className = "file-path";
-    path.textContent = file.path;
+    path.textContent = displayPath;
     body.replaceChildren(path);
   };
 

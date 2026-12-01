@@ -71,6 +71,7 @@ export function LocalLink({
         ...linkHoverProps.dataSet,
         bcdash: dashKey(context.tokens.link),
         ...(target && context.links ? {
+          bcfilehome: pathContext.home,
           [LINK_HREF_ATTRIBUTE.slice("data-".length)]: target,
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
         } : null),
