@@ -23,6 +23,8 @@ import {
   type VariantMetrics,
 } from "./styles";
 import { selectionColorProps } from "../../text-selection";
+import { timelineCardSurface } from "../../../ui/timeline-card";
+import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
 
 /**
  * React Native offers no synchronous text measurement, so a column's width is
@@ -101,6 +103,7 @@ export function MdTable({
   keyPrefix: string;
 }) {
   const { styles, metrics } = context;
+  const toolbar = context.replyGutter !== undefined;
   const [resized, setResized] = useState<Record<number, number>>({});
   const widths = columnWidths(token, metrics, measuredRows(token, open)).map((width, column) => resized[column] ?? width);
   const frameRef = useRef<View>(null);
@@ -188,7 +191,7 @@ export function MdTable({
   // Over the scroller rather than in it: a scroller clips what passes its
   // edges, and the open menu's border and shadow reach past the left one.
   const menu = (
-    <TableCopyMenu source={source} frame={frameRef} tokens={context.tokens}
+    <TableCopyMenu source={source} frame={frameRef} tokens={context.tokens} toolbar={toolbar}
       selected={selectedText && !selection.dragging ? {
         text: selectedText,
         translationText: () => rangeText(token, ranges, context.literalCodex, "translate"),
@@ -202,12 +205,13 @@ export function MdTable({
       } : undefined} />
   );
   return (
-    <View ref={outerRef} style={copyStyles.outer} onLayout={corner.onLayout}>
-      {Platform.OS === "web" ? <StickyCorner top={corner.top}>{menu}</StickyCorner> : null}
+    <View ref={outerRef} style={[copyStyles.outer, toolbar && timelineCardSurface(context.tokens)]} onLayout={corner.onLayout}>
+      {Platform.OS === "web" ? <StickyCorner top={corner.top} toolbar={toolbar}>{menu}</StickyCorner> :
+        toolbar ? <View style={copyStyles.toolbar}>{menu}</View> : null}
       {/* The platform indicator, shown while scrolling: nothing to draw or
           measure until then. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator style={[styles.tableScroll, Platform.OS === "web" && copyStyles.underWebCorner]}
-        contentContainerStyle={[styles.tableContent, copyStyles.content]}
+      <ScrollView horizontal showsHorizontalScrollIndicator style={[styles.tableScroll, !toolbar && Platform.OS === "web" && copyStyles.underWebCorner]}
+        contentContainerStyle={[styles.tableContent, toolbar ? copyStyles.toolbarContent : copyStyles.content]}
         scrollEnabled={!selection.dragging}>
         <View ref={frameRef} testID="markdown-table-frame" style={styles.tableFrame} {...selection.frameProps}>
           {reuseNode(reuse, `${keyPrefix}h`, rowSource(0, token.header, token.rows.length === 0),
@@ -226,7 +230,7 @@ export function MdTable({
           ))}
         </View>
       </ScrollView>
-      {Platform.OS === "web" ? null : corner.motion ? (
+      {Platform.OS === "web" || toolbar ? null : corner.motion ? (
         <Animated.View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.nativeCorner, corner.motion]}>{menu}</Animated.View>
       ) : menu}
     </View>
@@ -291,8 +295,8 @@ function useStickyCorner(outer: RefObject<View | null>): {
  * far past the table's end, since a sticky box is held to its container by
  * its margin box.
  */
-function StickyCorner({ top, children }: { top: number; children: ReactNode }) {
-  return <View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.webCorner, { top }]}>{children}</View>;
+function StickyCorner({ top, toolbar, children }: { top: number; toolbar: boolean; children: ReactNode }) {
+  return <View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.webCorner, toolbar && copyStyles.toolbar, { top }]}>{children}</View>;
 }
 
 /**
@@ -312,6 +316,8 @@ const copyStyles = StyleSheet.create({
   webCorner: { position: "sticky", height: FLOAT.control, zIndex: 1 } as unknown as ViewStyle,
   underWebCorner: { marginTop: -FLOAT.control },
   nativeCorner: { position: "absolute", top: 0, left: 0, right: 0, height: FLOAT.control },
+  toolbar: { height: CODE_HEADER_HEIGHT, zIndex: 1 },
+  toolbarContent: { paddingLeft: space.md, paddingRight: space.md },
   content: {
     paddingTop: CORNER_ROOM,
     paddingLeft: CORNER_ROOM,

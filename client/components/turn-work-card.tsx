@@ -14,7 +14,8 @@
  */
 import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
-import { TOOLBAR_METRICS } from "../ui/toolbar-button";
+import { TOOLBAR_METRICS, ToolbarButton } from "../ui/toolbar-button";
+import { timelineCardSurface } from "../ui/timeline-card";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -241,9 +242,11 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
-          <DisclosureHeader expanded={false} onToggle={toggleSteps}
-            detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
-            tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb />
+          <View style={timelineCardSurface(tokens)}>
+            <DisclosureHeader card expanded={false} onToggle={toggleSteps}
+              detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
+              tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb />
+          </View>
         </BlockPlacementContext.Provider>
       ) : null}
       {work.files.length ? <FileCard agentId={agentId} at={at} work={work} store={store} text={text} tokens={tokens} compact={compact} /> : null}
@@ -700,14 +703,7 @@ function fileCount(file: WorkFile, items: ReadonlyMap<string, ToolCallTimelineIt
 }
 
 function ViewChanges({ label, onPress, tokens }: { label: string; onPress(): void; tokens: ExtendedThemeTokens }) {
-  const styles = useCardStyles(tokens);
-  const { hovered, hoverProps } = useHover();
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} {...hoverProps}
-      style={({ pressed }) => [styles.viewButton, (hovered || pressed) && styles.hovered]}>
-      <Text style={styles.viewLabel}>{label}</Text>
-    </Pressable>
-  );
+  return <ToolbarButton timelineAction icon="Diff" label={label} onPress={onPress} tokens={tokens} />;
 }
 
 function MoreToggle({ expanded, label, onPress, tokens }: {
@@ -840,8 +836,8 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
       fontSize: block.target.size, lineHeight: block.target.lineHeight },
     commandDone: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: tokens.row.meta, fontFamily: tokens.fontMono,
       fontSize: block.target.size, lineHeight: block.target.lineHeight },
-    files: { marginTop: space.xs, borderWidth: 1, borderColor: tokens.border,
-      borderRadius: 10, paddingHorizontal: inset, paddingTop: space.xs / 2, paddingBottom: space.xs },
+    files: { ...timelineCardSurface(tokens), marginTop: space.xs,
+      paddingHorizontal: inset, paddingTop: space.xs / 2, paddingBottom: space.xs },
     // Bare while closed: the header row's own height, an even inset above and below.
     filesClosed: { paddingBottom: space.xs / 2 },
     // The header bleeds into the card's padding for its hover fill, as a list row does.
@@ -852,8 +848,6 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filesTitle: { flexShrink: 1, minWidth: 0, color: tokens.foreground, fontFamily: tokens.fontUi, fontWeight: "500",
       fontSize: block.label.size, lineHeight: block.label.lineHeight },
     spacer: { flexGrow: 1 },
-    viewButton: { paddingHorizontal: space.xs + 2, paddingVertical: 2, borderRadius: 6 },
-    viewLabel: { color: tokens.accent, fontFamily: tokens.fontUi, fontSize: block.button.size, lineHeight: block.button.lineHeight },
     hovered: { backgroundColor: tokens.row.hover },
     fileRow: listRow,
     path: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: tokens.row.target, fontFamily: tokens.fontMono,

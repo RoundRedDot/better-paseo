@@ -86,7 +86,8 @@ const texts = () => renderer.root.findAll((node) => (node.type as unknown) === "
 const byType = (type: string) => renderer.root.findAll((node) => (node.type as unknown) === type);
 const pressText = (label: string) => {
   const target = renderer.root.findAll((node) => typeof node.props?.onPress === "function" &&
-    node.findAll((child: ReactTestInstance) => child.children.some((part) => part === label)).length > 0).at(-1);
+    (node.props.accessibilityLabel === label ||
+      node.findAll((child: ReactTestInstance) => child.children.some((part) => part === label)).length > 0)).at(-1);
   if (!target) throw new Error(`nothing to press for ${label}`);
   act(() => { target.props.onPress(); });
 };
@@ -126,7 +127,7 @@ describe("turn work card", () => {
   });
   it("closed: the work row and the file header, no paths", () => {
     const shown = texts();
-    expect(shown).toEqual(["工作过程 · 7 步 · 7 次工具调用", "已编辑 4 个文件", "查看变更"]);
+    expect(shown).toEqual(["工作过程 · 7 步 · 7 次工具调用", "已编辑 4 个文件"]);
     expect(renderer.root.findByProps({ testID: "work-files:agent" }).props.accessibilityState).toEqual({ expanded: false });
     expect(byType("ToolCallout")).toHaveLength(0);
     expect(byType("FileEditsPreview")).toHaveLength(0);

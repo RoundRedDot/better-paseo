@@ -32,6 +32,7 @@ import { reuseNode, type NodeReuse } from "./reuse";
 import { blockSelectionText } from "./block-selection";
 import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { space } from "../../theme-tokens";
+import { MarkdownProseCard } from "./prose-card";
 
 export interface BlockOptions {
   /** The first block of the message: a heading there takes no top margin. */
@@ -129,8 +130,18 @@ function renderBlock(
     const insight = generic as unknown as InsightToken;
     const insightContext = {
       ...context,
+      replyGutter: undefined,
       styles: { ...styles, listBlock: styles.insightList },
     };
+    if (context.replyGutter !== undefined) {
+      return <MarkdownProseCard key={key} title="Insight" source={insight.text.trim()} copyLabel="Copy section"
+        tokens={context.tokens} streaming={options.open && !insight.closed}>
+        {(translation) => <View style={{ gap: metrics.blockGap }}>{renderBlocks(
+          translation === undefined ? insight.tokens : lexBlock(translation, false, false),
+          insightContext, `${key}i`, { ...options, first: true, open: options.open && !insight.closed },
+        )}</View>}
+      </MarkdownProseCard>;
+    }
     return (
       <View key={key} style={styles.insight}>
         <View style={styles.insightHeader}>
@@ -248,6 +259,14 @@ function QuoteBlock({ token, context, prefix, options }: {
   token: Tokens.Blockquote; context: RenderContext; prefix: string; options: BlockOptions;
 }) {
   const text = blockSelectionText(token.tokens, true);
+  if (context.replyGutter !== undefined && !options.inQuote) {
+    return <MarkdownProseCard title="Quote" source={text} copyLabel="Copy quote" tokens={context.tokens} streaming={options.open}>
+      {(translation) => <View style={{ gap: space.xs }}>{renderBlocks(
+        translation === undefined ? token.tokens : lexBlock(translation, false, false),
+        { ...context, literalCodex: true, replyGutter: undefined }, prefix, { ...options, first: false, inQuote: true },
+      )}</View>}
+    </MarkdownProseCard>;
+  }
   return <View style={[context.styles.quote, { flexDirection: "row", alignItems: "flex-start" }]}>
     <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
       {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}

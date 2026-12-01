@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { timelineCardSurface } from "../ui/timeline-card";
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -286,6 +287,7 @@ export function ReasoningSections({
 // --- Card ------------------------------------------------------------------
 
 export interface ReasoningCardProps {
+  timelineCard?: boolean;
   segmentation: ReasoningSegmentation;
   /** Whether the model is still thinking. */
   streaming: boolean;
@@ -304,10 +306,8 @@ export interface ReasoningCardProps {
 
 /**
  * A thought as one line that opens into its sections (plan §3.4, §3.6).
- * Collapsed it is a bare `DisclosureHeader` row — no border, no fill — whose
- * preview follows the stream (a pulsing dot in the title bar, the newest
- * text in the body); expanded, its sections sit in the row's text column with
- * no box and no rule (S7 3.2). The body is not mounted while collapsed.
+ * The disclosure header follows the stream, with a running dot and a
+ * preview of the latest thought. The body is mounted only while expanded.
  *
  * The only motion is the `RunningDot`, mounted while thinking, and the body's
  * fade-in on expansion.
@@ -346,7 +346,7 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
   </>;
 }
 
-function ReasoningCardContent({ segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
   const translationSettings = useTranslationSettingsState();
   const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
@@ -377,6 +377,7 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
       expanded={expanded}
       onToggle={onToggle}
       scrollAnchor={scrollAnchor}
+      card={timelineCard}
       previewKey={`${storeKey}:preview`}
       detailsTitle={label.preview || toolbarLabel(label.verb, language)}
       detailsSubtitle={[streaming ? "Thinking" : "Completed", ...label.meta]}
@@ -434,7 +435,7 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
   // Closed (or with nothing to open), the header carries a finished translation; a failure or wait shows under it.
   const body = expanded ? (
     <FadeIn>
-      <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface]}>
+      <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface, timelineCard && { paddingHorizontal: space.md }]}>
         {notice}
         <View style={inline?.active && inline.view && ["running", "settings-loading"].includes(inline.view.status) ? { opacity: 0.55 } : undefined}>
         <ReasoningSectionsView
@@ -449,19 +450,21 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
     </FadeIn>
   ) : notice;
 
+  const Frame = timelineCard ? View : React.Fragment;
+  const frameProps = timelineCard ? { style: timelineCardSurface(tokens) } : {};
   // A long opened thought pins its row on a host with the sticky API (S6).
   if (expanded && STICKY_SUPPORTED) {
     return (
-      <StickyCard tokens={tokens} compact={compact} header={header}>
-        {body}
-      </StickyCard>
+      <Frame {...frameProps}>
+        <StickyCard tokens={tokens} compact={compact} card={timelineCard} header={header}>{body}</StickyCard>
+      </Frame>
     );
   }
   return (
-    <>
+    <Frame {...frameProps}>
       {header}
       {body}
-    </>
+    </Frame>
   );
 }
 

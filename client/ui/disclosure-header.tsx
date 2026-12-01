@@ -249,6 +249,8 @@ export interface DisclosureHeaderProps {
    * its actions, so the copy button stays in reach.
    */
   inert?: boolean;
+  /** The row is the header of a card inside the timeline column. */
+  card?: boolean;
 }
 
 /**
@@ -285,6 +287,7 @@ export function DisclosureHeader({
   onToggle,
   tokens,
   compact = false,
+  card = false,
   leading,
   cellPaddingY = 0,
   icon,
@@ -563,6 +566,7 @@ export function DisclosureHeader({
                 style={({ pressed: pressedState }) => [
                   styles.row,
                   leading ? leadingInsets : styles.rowInsets,
+                  card && { marginHorizontal: 0 },
                   { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   hovered && { backgroundColor: tokens.row.hover },
                   (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },

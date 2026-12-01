@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { timelineCardSurface } from "../ui/timeline-card";
 import { Platform, View, Text, Pressable, StyleSheet } from "react-native";
 import type { TextStyle, ViewStyle } from "react-native";
 import { Glyph } from "./glyph";
@@ -57,8 +58,9 @@ import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
 import { useFilePreview } from "../details/file-preview";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
-import { TranslationGroup, translationGroupState } from "../translation/group";
+import { TranslationGroup, translationGroupState, type TranslationFields } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
+import { useTranslationSettingsState } from "../translation/settings-store";
 import { useZoomedTokens } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { useHostLanguageVersion } from "../i18n/host-language";
@@ -153,6 +155,7 @@ function diffCountSpans(entry: string): React.ReactNode {
 }
 
 interface ToolCalloutProps {
+  timelineCard?: boolean;
   data: ToolCallView;
   /** The call's name across remounts (its disclosure key), for its preview. */
   previewKey?: string;
@@ -187,16 +190,24 @@ interface ToolCalloutProps {
 /**
  * One tool call (plan §3.3, BC-01).
  *
- * Collapsed it is a bare single row — `[status] Verb target … meta ›` — with
- * no frame and no fill, so consecutive calls read as a compact list. Expanded
- * it gains a 1px border on `surface0` and the body below a subtle divider.
- * The body is mounted only while expanded. The only looping animation is the
- * `RunningDot`, and only while the call runs.
+ * Collapsed it is a single disclosure header. An expanded timeline card
+ * shares one surface between that header and the body. The body is mounted
+ * only while expanded. The running dot animates only while the call runs.
  *
  * A failure adds one danger-coloured line under the header with the first
  * line of the error, so it can be read without opening the card.
  */
-export function ToolCallout({
+export function ToolCallout(props: ToolCalloutProps) {
+  const scope = useContext(SelectionTranslationContext);
+  const fields = props.timelineCard && scope && !props.groupCalls ? toolTranslationTargets(props.data) : [];
+  if (!fields.length) return <ToolCalloutContent {...props} />;
+  return <TranslationGroup agentId={scope?.agentId} fields={fields}>
+    {(translations) => <ToolCalloutContent {...props} translations={translations} />}
+  </TranslationGroup>;
+}
+
+function ToolCalloutContent({
+  timelineCard = false,
   data,
   previewKey,
   groupCalls,
@@ -209,7 +220,8 @@ export function ToolCallout({
   onRevealPath,
   imageFile,
   requestImage,
-}: ToolCalloutProps) {
+  translations,
+}: ToolCalloutProps & { translations?: TranslationFields }) {
   const placement = useContext(BlockPlacementContext);
   // A work step in the details panel pins its opened row under the toolbar.
   const stickyStep = useContext(StickyStepContext);
@@ -329,7 +341,23 @@ export function ToolCallout({
   ) : undefined;
 
   // Keep the copy slots in the row so showing them does not move the metadata.
-  const actions = <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />;
+  const translationEnabled = useTranslationSettingsState().values.enabled;
+  const translate = translations && translationEnabled ? translationGroupState(translations) : undefined;
+  const translationAction = translate && hasDetail ? {
+    ...translate,
+    toggle: () => {
+      if (!expanded && !translate.active) setExpanded(true);
+      translate.toggle();
+    },
+  } : undefined;
+  const bodyData = translations && translationEnabled ? translatedTool(data, {
+    prompt: translatedToolField(translations.prompt),
+    result: translatedToolField(translations.result),
+  }) : data;
+  const actions = <>
+    {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : null}
+    <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />
+  </>;
 
   // A read of an image is drawn as the picture, which has no lines to wrap.
   const drawsImage =
@@ -378,15 +406,13 @@ export function ToolCallout({
     />
   ) : null;
 
-  // No frame (S7 design spec §3.1): the row, then — only when there is one —
-  // the error line, the copy menu and the opened body as its siblings. A
-  // collapsed call is the row alone, and the row keeps its place in the tree
-  // when the body opens, so hover and press state survive the toggle.
+  // The error line, copy menu and opened body are siblings of the header.
   const header = (
     <DisclosureHeader
       expanded={expanded}
       onToggle={onToggle}
       scrollAnchor={scrollAnchor}
+      card={timelineCard}
       tokens={tokens}
       compact={compact}
       leading={leading}
@@ -406,6 +432,8 @@ export function ToolCallout({
       meta={meta}
       metaLead={metaLead}
       actions={actions}
+      actionsOnTouch={Boolean(translationAction)}
+      actionsActive={translate?.active}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, summary.target, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
@@ -437,16 +465,18 @@ export function ToolCallout({
   const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
     && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
-    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
+    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, !timelineCard && { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
         {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
+        {translate ? <InlineTranslationNoticeWithTokens state={translate} tokens={tokens} /> : null}
         {groupCalls ? (
           <GroupedToolDetails calls={groupCalls} tokens={tokens} compact={compact} imageFile={imageFile}
             revealFile={revealFile} displayPath={displayPath} />
         ) : (
           <ToolBody
-            data={data}
+            data={bodyData}
+            questionTranslationAgentId={timelineCard ? selectionScope?.agentId : undefined}
             tokens={tokens}
             compact={compact}
             imageFile={imageFile}
@@ -470,17 +500,21 @@ export function ToolCallout({
 
   // An opened card on a host with the sticky header API pins its row while it
   // scrolls past (S6). Collapsed rows never reach the hook.
+  const Frame = timelineCard ? View : React.Fragment;
+  const frameProps = timelineCard ? { style: timelineCardSurface(tokens) } : {};
   if (expanded && STICKY_SUPPORTED) {
     return (
-      <StickyCard tokens={tokens} compact={compact} header={header}>
-        {viewer}
-        {body}
-      </StickyCard>
+      <Frame {...frameProps}>
+        <StickyCard tokens={tokens} compact={compact} card={timelineCard} header={header}>
+          {viewer}
+          {body}
+        </StickyCard>
+      </Frame>
     );
   }
 
   return (
-    <>
+    <Frame {...frameProps}>
       {header}
       {viewer}
       {summary.errorLine && !expanded ? (
@@ -504,8 +538,12 @@ export function ToolCallout({
         </Text>
       ) : null}
       {body}
-    </>
+    </Frame>
   );
+}
+
+function translatedToolField(state: InlineTranslationState | undefined): string | undefined {
+  return state?.active && state.view?.status === "done" ? state.view.result.translation : undefined;
 }
 
 /**
@@ -887,6 +925,7 @@ const styles = StyleSheet.create({
 /* ------------------------------------------------------------------ bodies */
 
 interface ToolBodyProps {
+  questionTranslationAgentId?: string;
   data: ToolCallView;
   tokens: ExtendedThemeTokens;
   compact: boolean;
@@ -990,7 +1029,7 @@ function PreviewError({ text, tokens, quiet }: { text: string; tokens: ExtendedT
   return <PreviewLines text={text} lines={lines} style={style} tokens={tokens} />;
 }
 
-function ToolBody({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, onViewImage }: ToolBodyProps) {
+function ToolBody({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
   // In the phone drawer, its pinch zoom: the styles and every child below read these.
   const tokens = useZoomedTokens(given);
   const styles = useBodyStyles(tokens, compact);
@@ -999,7 +1038,7 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
   if (data.tool === "sub_agent" && data.subAgent) return <SubAgentView data={data} tokens={tokens} compact={compact} raw={raw} />;
   if (data.agentStatus) return <AgentStatusView data={data.agentStatus} tokens={tokens} compact={compact} raw={raw} />;
   if (questions) {
-    return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens}
+    return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={questionTranslationAgentId}
       rawBody={<ToolBody data={data} tokens={tokens} compact={compact} preview={preview} raw />} />;
   }
   if (raw && data.questionData) {

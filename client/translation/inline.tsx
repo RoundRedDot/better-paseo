@@ -8,7 +8,7 @@ import { TimelineToolbarContext, ToolbarItem, ToolbarMetricsContext, TOOLBAR_MET
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
-import { selectionViewLoading, selectionViewMessage, selectionViewRetryable, createSelectionTranslation, type SelectionTranslationView } from "./selection";
+import { SelectionTranslationContext, selectionViewLoading, selectionViewMessage, selectionViewRetryable, createSelectionTranslation, type SelectionTranslationView } from "./selection";
 import { useTranslationSettingsState } from "./settings-store";
 import { useTranslateCaller, type TranslationSourceKind } from "./store";
 import { SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "./ui";
@@ -18,6 +18,19 @@ import { tipProps } from "../tasks/cards/card-hints";
 import { SpinnerRing } from "../tasks/cards/status-icon";
 
 export type InlineTranslationState = { view: SelectionTranslationView | null; active: boolean; toggle(): void };
+
+export function MarkdownCardTranslation({ text, streaming, children }: {
+  text: string;
+  streaming: boolean;
+  children(state?: InlineTranslationState): ReactNode;
+}) {
+  const scope = useContext(SelectionTranslationContext);
+  const settings = useTranslationSettingsState();
+  if (!scope) return <>{children()}</>;
+  return <InlineTranslation agentId={scope.agentId} kind={scope.kind} text={text} streaming={streaming || scope.streaming}>
+    {(state) => children(settings.values.enabled ? state : undefined)}
+  </InlineTranslation>;
+}
 
 export function InlineTranslation({ agentId, kind, text, streaming, initialActive = false, children }: {
   agentId: string; kind: TranslationSourceKind; text: string; streaming: boolean; initialActive?: boolean;

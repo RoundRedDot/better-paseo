@@ -11,7 +11,9 @@ import { useReducedMotion } from "../../../ui/use-reduced-motion";
 import { easing, motionDuration } from "../../../ui/tokens/motion";
 import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow } from "../../../ui/tokens/float";
 import { canCopyImage, copyElementImage } from "../../../ui/element-image";
-import { ToolbarCopyButton } from "../../../ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarItem } from "../../../ui/toolbar-button";
+import { TimelineCardToolbar } from "../../../ui/timeline-card";
+import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
 import { CapsuleCells } from "../../../ui/capsule-cells";
 import { UI_SCALE } from "../../../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
@@ -52,13 +54,14 @@ const ENTRY_INSET = 1;
  * was, so a click or a tap without a pause still copies the Markdown. Native
  * keeps the single button. The selection menu adds the same image action on web.
  */
-function TableCopyMenuBody({ source, frame, tokens, selected }: {
+function TableCopyMenuBody({ source, frame, tokens, selected, toolbar = false }: {
   /** The table's Markdown, read when pressed so a streaming table copies its latest rows; one callback for the table's life. */
   source: () => string;
   /** The table's frame; on web its DOM element. */
   frame: RefObject<View | null>;
   tokens: ExtendedThemeTokens;
   selected?: TableSelected;
+  toolbar?: boolean;
 }) {
   const { hover } = useInputCapabilities();
   const copyImage = useCallback<TableImageWriter>(async (rows) => {
@@ -67,15 +70,47 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
     await copyElementImage(element, { background: tokens.surface0, ...(rows ? { children: rows } : {}) });
   }, [frame, tokens.surface0]);
   const imageAvailable = Platform.OS === "web" && canCopyImage();
-  const control = (translate?: () => void) => imageAvailable
-    ? <ExpandingMenu source={source} writeImage={copyImage} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
-    : <ToolbarCopyButton text={source} tokens={tokens} label="Copy Markdown table" align="start" outlined />;
-  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control}
+  const control = (translate?: () => void) => {
+    if (toolbar) return <TableToolbar source={source} frame={frame} tokens={tokens} translate={translate} writeImage={imageAvailable ? copyImage : undefined} />;
+    return imageAvailable
+      ? <ExpandingMenu source={source} writeImage={copyImage} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />
+      : <ToolbarCopyButton text={source} tokens={tokens} label="Copy Markdown table" align="start" outlined />;
+  };
+  return <SelectionCopyMenu selected={selected} source={source} tokens={tokens} frame={frame} control={control} toolbar={toolbar}
     writeImage={imageAvailable ? copyImage : undefined} />;
 }
 
 /** Memoised: a streamed chunk redraws the table, not its closed corner. */
 export const TableCopyMenu = memo(TableCopyMenuBody);
+
+function TableToolbar({ source, frame, tokens, translate, writeImage }: {
+  source(): string;
+  frame: RefObject<View | null>;
+  tokens: ExtendedThemeTokens;
+  translate?: () => void;
+  writeImage?: TableImageWriter;
+}) {
+  const { language } = useEnhancerPreferences();
+  const { copy, copyWith } = useCopy();
+  const composer = useContext(ChatComposerContext);
+  const toast = useToast();
+  const quote = () => {
+    const value = source();
+    const added = Platform.OS === "web"
+      ? insertIntoComposer(value, frame.current as unknown as Element | null, "line")
+      : composer?.appendText(composerQuoteText(value));
+    if (added) toast.show(toolbarLabel("Quoted in the message box", language));
+    else void copy(value, { label: COPY_MARKDOWN_LABEL });
+  };
+  return <TimelineCardToolbar title={toolbarLabel("Table", language)} tokens={tokens} height={CODE_HEADER_HEIGHT}>
+    {Platform.OS === "web" || composer ? <ToolbarButton timelineAction icon="TextQuote" label={QUOTE_LABEL} tokens={tokens} onPress={quote} /> : null}
+    {writeImage ? <ToolbarButton timelineAction icon="Image" label={COPY_IMAGE_LABEL} tokens={tokens} onPress={() => { void copyWith(writeImage, { label: COPY_IMAGE_LABEL }); }} /> : null}
+    {translate ? <ToolbarItem timelineAction label={TRANSLATE_TABLE_LABEL} tokens={tokens} onPress={translate}>
+      {({ hovered }) => <Icon icon={TRANSLATE_ICON} size={14} color={hovered ? tokens.foreground : tokens.foregroundMuted} />}
+    </ToolbarItem> : null}
+    <ToolbarCopyButton timelineAction text={source} label={COPY_MARKDOWN_LABEL} tokens={tokens} />
+  </TimelineCardToolbar>;
+}
 
 /**
  * The table's corner. Until a cell is selected it holds the closed control on
@@ -84,7 +119,7 @@ export const TableCopyMenu = memo(TableCopyMenuBody);
  * selected. The menu mounts with the first selection and stays through its
  * exit, which a new selection can interrupt.
  */
-function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImage }: {
+function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImage, toolbar }: {
   /** The closed control, handed the whole table's Translate where a reply offers it. */
   control(translate?: () => void): ReactNode;
   selected?: TableSelected;
@@ -92,6 +127,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImag
   tokens: ExtendedThemeTokens;
   frame: RefObject<View | null>;
   writeImage?: TableImageWriter;
+  toolbar: boolean;
 }) {
   const scope = useContext(SelectionTranslationContext);
   const settings = useTranslationSettingsState();
@@ -99,7 +135,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImag
   const [translation, setTranslation] = useState<{ agentId: string; kind: SelectionTranslationScopeValue["kind"]; text: string } | null>(null);
   const close = () => setTranslation(null);
   // The whole table, in the same panel as selected cells: its Markdown, read when pressed.
-  const translateTable = scope && !(settings.status === "ready" && !settings.values.enabled) ? () => {
+  const translateTable = scope && (settings.values.enabled || (!toolbar && settings.status !== "ready")) ? () => {
     const text = source();
     if (text) setTranslation({ agentId: scope.agentId, kind: scope.kind, text });
   } : undefined;
@@ -110,7 +146,7 @@ function SelectionCopyMenu({ control, selected, source, tokens, frame, writeImag
       onTranslate={scope && selected ? () => {
         setTranslation({ agentId: scope.agentId, kind: scope.kind, text: selected.translationText() });
         selected.dismiss();
-      } : undefined} /> : (
+      } : undefined} /> : toolbar ? children : (
       <View testID="table-native-copy-slot" style={[styles.nativeSlot, styles.closedSlot, { backgroundColor: tokens.surface0 }]}>
         {children}
       </View>

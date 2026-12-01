@@ -55,6 +55,7 @@ export interface MarkdownViewProps {
   tone?: MarkdownTextTone;
   /** Whether native double-tap block selection is enabled. */
   blockSelection?: boolean;
+  replyGutter?: number;
   /**
    * Metrics base instead of the reply's content size. Tool and thought prose
    * pass `blockProseBase`, which equals the content size at the default block
@@ -108,6 +109,7 @@ export function MarkdownView({
   quiet = false,
   tone = "default",
   blockSelection = true,
+  replyGutter,
   size,
   onRevealPath,
   imagePaths,
@@ -175,12 +177,13 @@ export function MarkdownView({
       plainProse,
       codexDirectives,
       blockSelection,
+      replyGutter,
       onRevealPath,
       imagePaths,
       renderText,
       links,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, imagePaths, renderText, links],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, replyGutter, onRevealPath, imagePaths, renderText, links],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it

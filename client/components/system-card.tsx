@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { timelineCardSurface } from "../ui/timeline-card";
 import { View, Text, StyleSheet } from "react-native";
 import { radiusV2, space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -12,12 +13,15 @@ import { FadeIn } from "../ui/fade-in";
 import { contentTextProps, contentTextStyle } from "../ui/content-text";
 import type { SystemEnvelope, SystemEnvelopeKind } from "../system-envelope";
 import { selectionColorProps } from "./text-selection";
+import { InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { useTranslationSettingsState } from "../translation/settings-store";
 
 interface SystemCardProps {
   envelope: SystemEnvelope;
   tokens: ExtendedThemeTokens;
   /** `layout.compact`. */
   compact?: boolean;
+  translationAgentId?: string;
 }
 
 const KIND_LOOK: Record<SystemEnvelopeKind, { icon: string; label: string }> = {
@@ -46,20 +50,29 @@ function bodyKind(envelope: SystemEnvelope): "json" | "output" | "prose" {
  * Harness text — a finished background job, an agent's relayed message, a
  * reminder — drawn as a tool row rather than as the model's own words (S7
  * design spec §3.4): the kind's icon, its label, the title, the envelope's
- * figures as meta. Opened, the body sits on the same surface1 slab as a tool
- * call's. A failed job shows a danger icon and "failed" in its meta, nothing
- * more: no frame, no rule, no tinted surface.
+ * figures as meta. A failed job shows a danger icon and "failed" in its meta.
  *
  * The host files these under the same item kind as a reply, so without this
  * the raw `<system-notice>` markup reads as something the model typed.
  */
-export function SystemCard({ envelope, tokens, compact = false }: SystemCardProps): React.ReactElement {
+export function SystemCard(props: SystemCardProps): React.ReactElement {
+  const { envelope, translationAgentId } = props;
+  if (!translationAgentId || !envelope.body || bodyKind(envelope) !== "prose") return <SystemCardBody {...props} />;
+  return <InlineTranslation agentId={translationAgentId} kind="tool_output" text={envelope.body} streaming={false}>
+    {(inline) => <SystemCardBody {...props} inline={inline} />}
+  </InlineTranslation>;
+}
+
+function SystemCardBody({ envelope, tokens, compact = false, inline: state }: SystemCardProps & { inline?: InlineTranslationState }) {
+  const inline = useTranslationSettingsState().values.enabled ? state : undefined;
   const look = KIND_LOOK[envelope.kind];
   const [expanded, setExpanded] = useState(envelope.body.length <= COLLAPSE_LIMIT);
   const kind = bodyKind(envelope);
   const failed = envelope.failed;
   const hasBody = envelope.body.length > 0;
   const open = hasBody && expanded;
+  const visibleBody = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : envelope.body;
+  const translate = inline && { ...inline, toggle: () => { setExpanded(true); inline.toggle(); } };
 
   const styles = useMemo(
     () =>
@@ -77,7 +90,6 @@ export function SystemCard({ envelope, tokens, compact = false }: SystemCardProp
           marginBottom: 6,
           borderRadius: radiusV2.block,
           overflow: "hidden",
-          backgroundColor: tokens.v2.surface1,
         },
         bodyInner: {
           paddingVertical: space.sm,
@@ -115,8 +127,9 @@ export function SystemCard({ envelope, tokens, compact = false }: SystemCardProp
   if (failed) meta.push(<Text style={{ color: tokens.danger }}>failed</Text>);
 
   return (
-    <>
+    <View style={timelineCardSurface(tokens)}>
       <DisclosureHeader
+        card
         expanded={open}
         onToggle={() => setExpanded((prev) => !prev)}
         inert={!hasBody}
@@ -129,17 +142,21 @@ export function SystemCard({ envelope, tokens, compact = false }: SystemCardProp
         metaFont={sender ? "ui" : "mono"}
         target={title}
         meta={meta}
+        actions={translate ? <InlineTranslateButtonWithTokens state={translate} tokens={tokens} testID="system-card-translate" timeline /> : undefined}
+        actionsActive={inline?.active}
+        actionsOnTouch={Boolean(translate)}
         accessibilityLabel={`${look.label} ${envelope.title}${failed ? ", failed" : ""}`}
       />
       {open ? (
         <FadeIn style={styles.body}>
           <View {...selectionSurface} style={styles.bodyInner}>
+            {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
             {sender ? (
-              <MarkdownView text={envelope.body} tokens={tokens} variant="document" compact={compact}
+              <MarkdownView text={visibleBody} tokens={tokens} variant="document" compact={compact}
                 size={blockProseBase(tokens.typography)} />
             ) : kind === "prose" ? (
               <Text selectable {...selectionColorProps()} {...contentTextProps()} style={[styles.prose, contentTextStyle()]}>
-                {envelope.body}
+                {visibleBody}
               </Text>
             ) : (
               <SyntaxHighlightBlock
@@ -153,6 +170,6 @@ export function SystemCard({ envelope, tokens, compact = false }: SystemCardProp
           </View>
         </FadeIn>
       ) : null}
-    </>
+    </View>
   );
 }

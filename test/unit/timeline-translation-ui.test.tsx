@@ -686,8 +686,6 @@ describe("timeline translation", () => {
     { label: "h2 first", text: "## First line for alignment\n\nBody", data: {}, size: 15, variant: "document" as const },
     { label: "h3 first in compact", text: "### First line for alignment", data: {}, size: 15, variant: "compact" as const },
     { label: "h1 first in terminal", text: "# First line for alignment", data: {}, size: 20, variant: "terminal" as const },
-    { label: "quote first", text: "> First line for alignment\n\nafter", data: {}, size: 15, variant: "document" as const },
-    { label: "quote opening with a heading", text: "> ## First line for alignment\n> body", data: {}, size: 15, variant: "document" as const },
     { label: "list first", text: "- First line for alignment\n- second", data: {}, size: 15, variant: "document" as const },
     { label: "continued block", text: "First line for alignment", data: { blockIndex: 1 }, size: 15, variant: "document" as const },
     { label: "continued block that opens with a rule", text: "---\n\nFirst line for alignment", data: { blockIndex: 1 }, size: 15, variant: "document" as const },
@@ -699,15 +697,9 @@ describe("timeline translation", () => {
     { label: "code block with a language bar", text: "```ts\nconst first = 1;\n```\n\nafter", data: {}, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "code block in compact", text: "```python\nprint(1)\n```", data: {}, size: 15, variant: "compact" as const, first: "Python" },
     { label: "code block on Android", text: "```ts\nconst first = 1;\n```", data: {}, size: 17, variant: "document" as const, platform: "android" as const, first: "TypeScript" },
-    { label: "plain text fence without a header", text: "```\nfirst plain line\n```", data: {}, size: 15, variant: "document" as const, first: "first plain line" },
     { label: "unlabelled diff fence", text: "```\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n```", data: {}, size: 15, variant: "document" as const, first: "Diff" },
-    { label: "Markdown fence preview", text: "```md\n# inner\n```", data: {}, size: 15, variant: "document" as const, first: "Markdown" },
     { label: "code block after a rule", text: "---\n\n```ts\nconst first = 1;\n```", data: {}, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "continued code block", text: "```ts\nconst first = 1;\n```", data: { blockIndex: 1 }, size: 15, variant: "document" as const, first: "TypeScript" },
-    { label: "table", text: "| First | b |\n|---|---|\n| 1 | 2 |\n\nafter", data: {}, size: 15, variant: "document" as const, first: "First" },
-    { label: "table at a larger size in terminal", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 22, variant: "terminal" as const, first: "First" },
-    { label: "table on Android", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 17, variant: "document" as const, platform: "android" as const, first: "First" },
-    { label: "insight", text: "`✦ Insight ─────────────────`\n- point\n`─────────────────`", data: {}, size: 15, variant: "document" as const, first: "Insight" },
   ])("centers the translation button on the first line of a $label", async ({ text, data, size, variant, ...rest }) => {
     const platform = "platform" in rest ? rest.platform : "web";
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
@@ -726,6 +718,53 @@ describe("timeline translation", () => {
     // The button keeps its own gutter beside the text instead of covering it.
     expect(result.gutter).toBeGreaterThanOrEqual(0);
     expect(result.rightInset).toBe(0);
+  });
+
+  it.each(["web", "ios", "android"] as const)("places the fence action in a full-width toolbar on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const source = "Continue from the next step.";
+    const text = ["Before the card.", "", "```text", source, "```"].join("\n");
+    mocks.rpc.mockResolvedValue(doneState("从下一步继续。"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }, platform) as never)); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-card");
+    const toolbar = card.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-toolbar");
+    const button = () => toolbar.find((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate");
+    expect(measureHostTree(renderer!.root, { width: 320 }).get(card)?.width).toBe(320);
+    expect(button().props.accessibilityLabel).toBe("Translate");
+    expect(mocks.rpc.mock.calls.some(([input]) => (input as { text?: string }).text === source)).toBe(false);
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: source }));
+    expect(textContent(card)).toContain("从下一步继续。");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(textContent(card)).toContain(source);
+    await act(async () => { publishTranslationSettings({ ...CONFIGURED, enabled: false }, "card-off"); });
+    expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
+  });
+
+  it("puts a standalone fence and a table's translation in their own toolbars", async () => {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text: "```md\n# Example\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |", phase: "complete" }) as never)); });
+    expect(renderer!.root.findAll((node) => node.props.testID === "reply-translation-slot")).toHaveLength(0);
+    const actions = renderer!.root.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    expect(actions).toEqual(expect.arrayContaining(["Translate", "Translate table"]));
+  });
+
+  it("keeps the writing frame and translates only the document body", async () => {
+    const body = "A short title\n\nThis document reports test results.";
+    const source = ':::writing{variant="document" id="demo"}\n' + body + "\n:::";
+    mocks.rpc.mockResolvedValue(doneState("测试结果\n\n本文件记录测试结果。"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(SelectionTranslationScope,
+      { agentId: "agent-1", kind: "assistant_message", streaming: false } as never,
+      React.createElement(MarkdownView, { text: source, codexDirectives: true, tokens: makeTokens("web"), variant: "document" }))); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-writing");
+    const button = () => card.find((node) => String(node.type) === "Pressable" && node.props.testID === "codex-writing-translate");
+    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderWidth: 1, borderRadius: 8 });
+    expect(card.findAll((node) => String(node.type) === "Text" && textContent(node) === "Copy")).toHaveLength(0);
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: body }));
+    expect(textContent(card)).toContain("本文件记录测试结果。");
+    expect(button().props.accessibilityLabel).toBe("Show original");
   });
 
   it("follows the translation's first line while loading and after it lands", async () => {

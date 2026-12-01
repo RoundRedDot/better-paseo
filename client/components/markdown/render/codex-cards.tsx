@@ -7,7 +7,7 @@ import { resolveLanguage } from "../../../i18n/settings-strings";
 import { CopyButton } from "../../../ui/copy-button";
 import { useCopy } from "../../../ui/use-copy";
 import { useHover } from "../../../ui/use-hover";
-import { ToolbarItem, ToolbarMetricsContext } from "../../../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, ToolbarItem, ToolbarMetricsContext } from "../../../ui/toolbar-button";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import { PathContext } from "../../../ui/path-text";
 import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
@@ -28,6 +28,10 @@ import { MarkdownProse } from "./prose";
 import { selectionColorProps } from "../../text-selection";
 import { FILE_ICON_BOX, FILE_ROW_PADDING, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 import { ProseSpan } from "../../../ui/prose-text";
+import { lexBlock } from "../lex";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
+import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
+import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
 
 type Zh = boolean;
 const pick = (zh: Zh, cn: string, en: string) => (zh ? cn : en);
@@ -97,17 +101,6 @@ function mailto(attrs: Record<string, string>, body: string): string | null {
   return `mailto:${attrs.recipient.split(/[,;]\s*/).map(encodeURIComponent).join(",")}${query ? `?${query}` : ""}`;
 }
 
-function HeaderButton({ icon, label, onPress, context }: { icon: string; label: string; onPress(): void; context: RenderContext }) {
-  const { tokens, metrics } = context;
-  const { hovered, hoverProps } = useHover();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} {...hoverProps} hitSlop={6}
-    style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, height: 28, paddingHorizontal: 8, borderRadius: 6,
-      backgroundColor: pressed ? tokens.v2.surface2 : hovered ? tokens.v2.surface2 : "transparent" })}>
-    <Icon name={icon} size={14} color={tokens.foreground} />
-    <Text selectable={false} style={{ color: tokens.foreground, fontFamily: tokens.fontUi, fontSize: metrics.bodySize - 2 }}>{label}</Text>
-  </Pressable>;
-}
-
 export function CodexWritingCard({ token, context, open, renderTokens }: {
   token: CodexToken;
   context: RenderContext;
@@ -126,7 +119,7 @@ export function CodexWritingCard({ token, context, open, renderTokens }: {
   const body = section?.text.trim() ?? "";
   const plain = section ? blockSelectionText(section.tokens) : "";
   const length = lengthLabel(variant, writingLength(plain), zh);
-  const titled = section && variant !== "email" && variant !== "chat_message" && variant !== "social_post" ? writingTitle(section.tokens) : null;
+  const hasTitle = variant !== "email" && variant !== "chat_message" && variant !== "social_post";
   // Watched while it streamed: stays open, also once the reply ends. Read later: a long one starts folded.
   const [liveAtMount] = useState(open);
   const [expanded, setExpanded] = useDisclosure(`codex-writing:${token.attrs.id ?? ""}:${hashText(token.raw)}`, liveAtMount);
@@ -143,53 +136,64 @@ export function CodexWritingCard({ token, context, open, renderTokens }: {
     : [];
   const onLayout = (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height);
   const fades = FADE_ALPHAS.map((alpha) => withAlpha(tokens.surface0, alpha));
-  return <View testID="codex-writing" accessibilityLabel={`${pick(zh, kind.zh, kind.en)}${titled ? `：${titled.title}` : ""}`}
+  const renderCard = (inline?: InlineTranslationState) => {
+    const visibleTokens = inline?.active && inline.view?.status === "done"
+      ? lexBlock(inline.view.result.translation, false, false)
+      : section?.tokens;
+    const titled = hasTitle && visibleTokens ? writingTitle(visibleTokens) : null;
+    return <View testID="codex-writing" accessibilityLabel={`${pick(zh, kind.zh, kind.en)}${titled ? `：${titled.title}` : ""}`}
     style={{ borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 8, overflow: "hidden" }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: WRITING_HEADER_HEIGHT, paddingLeft: 14, paddingRight: 6,
-      backgroundColor: tokens.v2.surface1, borderBottomWidth: 1, borderBottomColor: tokens.v2.border }}>
-      <Icon name={kind.icon} size={15} color={tokens.foregroundMuted} />
-      <Text selectable={false} numberOfLines={1} style={[muted, { fontWeight: "500", flexShrink: 1 }]}>
-        {pick(zh, kind.zh, kind.en)}
-        {writing ? <Text style={muted}>{pick(zh, " · 正在写…", " · Writing…")}</Text> : length ? <Text style={muted}>{` · ${length}`}</Text> : null}
-      </Text>
-      <View style={{ flex: 1 }} />
-      {!writing && link ? <HeaderButton icon="ExternalLink" label={pick(zh, "用邮件打开", "Open in Mail")} onPress={() => openLink(link)} context={context} /> : null}
-      {!writing && body ? <CopyButton text={body} tokens={tokens} label={pick(zh, "复制", "Copy")} showLabel /> : null}
-    </View>
-    {fields.length ? <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: tokens.v2.border }}>
-      {fields.map(([label, value], index) => <View key={label} style={{ flexDirection: "row", gap: 12, paddingVertical: 6,
-        borderTopWidth: index ? 1 : 0, borderTopColor: tokens.v2.surface2 }}>
-        <Text selectable={false} style={[muted, { width: 52, lineHeight: metrics.bodyLineHeight }]}>{label}</Text>
-        <Text selectable {...selectionColorProps()} style={[textStyle, { flex: 1, fontSize: metrics.bodySize - 1 }, label === pick(zh, "主题", "Subject") && { fontWeight: "600" }]}>{value}</Text>
-      </View>)}
-    </View> : null}
-    {sections.length > 1 ? <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 14, paddingTop: 10 }}>
-      {sections.map((item, index) => {
-        const selected = item === section;
-        return <Pressable key={index} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setTone(index)}
-          style={{ height: 28, paddingHorizontal: 12, borderRadius: 14, justifyContent: "center",
-            backgroundColor: selected ? tokens.foreground : tokens.v2.surface2 }}>
-          <Text selectable={false} style={{ fontFamily: tokens.fontUi, fontSize: metrics.bodySize - 2, fontWeight: selected ? "500" : "400",
-            color: selected ? tokens.surface0 : tokens.foregroundMuted }}>{item.label}</Text>
-        </Pressable>;
-      })}
-    </View> : null}
-    <View style={{ overflow: "hidden", maxHeight: folded ? limit : undefined }}>
-      <View testID="codex-writing-body" onLayout={onLayout} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16, gap: 10 }}>
-        {titled ? <MarkdownProse context={context} style={[textStyle, { fontSize: metrics.bodySize + 3, lineHeight: metrics.bodyLineHeight + 4, fontWeight: "600" }]}
-          text={titled.title} /> : null}
-        {section ? renderTokens(titled ? titled.rest : section.tokens, `t${Math.min(tone, sections.length - 1)}`) : null}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: WRITING_HEADER_HEIGHT, paddingLeft: 14, paddingRight: 6,
+        backgroundColor: tokens.v2.surface1, borderBottomWidth: 1, borderBottomColor: tokens.v2.border }}>
+        <Icon name={kind.icon} size={15} color={tokens.foregroundMuted} />
+        <Text selectable={false} numberOfLines={1} style={[muted, { fontWeight: "500", flexShrink: 1 }]}>
+          {pick(zh, kind.zh, kind.en)}
+          {writing ? <Text style={muted}>{pick(zh, " · 正在写…", " · Writing…")}</Text> : length ? <Text style={muted}>{` · ${length}`}</Text> : null}
+        </Text>
+        <View style={{ flex: 1 }} />
+        <TimelineToolbarContext.Provider value>
+          {!writing && link ? <ToolbarButton timelineAction icon="ExternalLink" label={pick(zh, "用邮件打开", "Open in Mail")} onPress={() => openLink(link)} tokens={tokens} /> : null}
+          {!writing && inline && body ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="codex-writing-translate" timeline /> : null}
+          {!writing && body ? <CopyButton timelineAction text={body} tokens={tokens} label={pick(zh, "复制", "Copy")} /> : null}
+        </TimelineToolbarContext.Provider>
       </View>
-      {folded ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-        {fades.map((color, index) => color ? <View key={index} style={{ height: FADE_STEP, backgroundColor: color }} /> : null)}
+      {fields.length ? <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: tokens.v2.border }}>
+        {fields.map(([label, value], index) => <View key={label} style={{ flexDirection: "row", gap: 12, paddingVertical: 6,
+          borderTopWidth: index ? 1 : 0, borderTopColor: tokens.v2.surface2 }}>
+          <Text selectable={false} style={[muted, { width: 52, lineHeight: metrics.bodyLineHeight }]}>{label}</Text>
+          <Text selectable {...selectionColorProps()} style={[textStyle, { flex: 1, fontSize: metrics.bodySize - 1 }, label === pick(zh, "主题", "Subject") && { fontWeight: "600" }]}>{value}</Text>
+        </View>)}
       </View> : null}
-    </View>
-    {foldable ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}
-      style={{ height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderTopWidth: 1, borderTopColor: tokens.v2.border }}>
-      <Text selectable={false} style={muted}>{expanded ? pick(zh, "收起", "Show less") : pick(zh, "展开全文", "Show all")}</Text>
-      <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={tokens.foregroundMuted} />
-    </Pressable> : null}
-  </View>;
+      {sections.length > 1 ? <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 14, paddingTop: 10 }}>
+        {sections.map((item, index) => {
+          const selected = item === section;
+          return <Pressable key={index} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setTone(index)}
+            style={{ height: 28, paddingHorizontal: 12, borderRadius: 14, justifyContent: "center",
+              backgroundColor: selected ? tokens.foreground : tokens.v2.surface2 }}>
+            <Text selectable={false} style={{ fontFamily: tokens.fontUi, fontSize: metrics.bodySize - 2, fontWeight: selected ? "500" : "400",
+              color: selected ? tokens.surface0 : tokens.foregroundMuted }}>{item.label}</Text>
+          </Pressable>;
+        })}
+      </View> : null}
+      <View style={{ overflow: "hidden", maxHeight: folded ? limit : undefined }}>
+        <View testID="codex-writing-body" onLayout={onLayout} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16, gap: 10 }}>
+          {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
+          {titled ? <MarkdownProse context={context} style={[textStyle, { fontSize: metrics.bodySize + 3, lineHeight: metrics.bodyLineHeight + 4, fontWeight: "600" }]}
+            text={titled.title} /> : null}
+          {visibleTokens ? renderTokens(titled ? titled.rest : visibleTokens, `t${Math.min(tone, sections.length - 1)}`) : null}
+        </View>
+        {folded ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+          {fades.map((color, index) => color ? <View key={index} style={{ height: FADE_STEP, backgroundColor: color }} /> : null)}
+        </View> : null}
+      </View>
+      {foldable ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}
+        style={{ height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderTopWidth: 1, borderTopColor: tokens.v2.border }}>
+        <Text selectable={false} style={muted}>{expanded ? pick(zh, "收起", "Show less") : pick(zh, "展开全文", "Show all")}</Text>
+        <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={tokens.foregroundMuted} />
+      </Pressable> : null}
+    </View>;
+  };
+  return <MarkdownCardTranslation text={body} streaming={writing}>{renderCard}</MarkdownCardTranslation>;
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +289,7 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   return <Pressable testID="codex-file-output" accessibilityRole={pressable ? "link" : undefined} accessibilityLabel={name}
     ref={rowRef} disabled={!pressable} onPress={open} {...(Platform.OS === "web" ? null : hoverProps)}
     style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: FILE_ROW_PADDING, paddingLeft: 10, paddingRight: 8,
-      borderTopWidth: first ? 0 : 1, borderTopColor: tokens.v2.border,
+      borderTopWidth: first || context.replyGutter !== undefined ? 0 : 1, borderTopColor: tokens.v2.border,
       backgroundColor: pressable && (pressed || hovered) ? tokens.v2.surface1 : "transparent" })}>
     {image?.dataUri && !missing
       ? <Image source={{ uri: image.dataUri }} resizeMode="cover" accessibilityIgnoresInvertColors
@@ -312,8 +316,12 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
 
 /** One or more output files, one row each, in one frame. */
 export function CodexFileGroup({ files, context }: { files: readonly CodexToken[]; context: RenderContext }) {
-  return <View testID="codex-file-group" style={{ alignSelf: "flex-start", width: "100%", maxWidth: 560, borderWidth: 1,
-    borderColor: context.tokens.v2.border, borderRadius: 8, overflow: "hidden" }}>
+  const { tokens, replyGutter } = context;
+  const zh = useZh();
+  return <View testID="codex-file-group" style={replyGutter === undefined
+    ? { alignSelf: "flex-start", width: "100%", maxWidth: 560, borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 8, overflow: "hidden" }
+    : timelineCardSurface(tokens)}>
+    {replyGutter !== undefined ? <TimelineCardToolbar title={pick(zh, "文件", "Files")} tokens={tokens} height={CODE_HEADER_HEIGHT} /> : null}
     {files.map((file, index) => <FileRow key={index} token={file} context={context} first={index === 0} />)}
   </View>;
 }

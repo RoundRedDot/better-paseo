@@ -12,7 +12,6 @@ import { selectionCodeSurface, selectionSurface } from "./selection-actions";
 import { useHighlightedLines } from "../highlight";
 import { perfCount } from "../debug/perf";
 import { CopyButton } from "../ui/copy-button";
-import { ToolbarButton } from "../ui/toolbar-button";
 import { useHover } from "../ui/use-hover";
 import { timelineActionFill, timelineActionRadius, timelineActionSize } from "../ui/timeline-actions";
 import { SelectableSpan } from "../ui/prose-text";
@@ -55,10 +54,10 @@ interface SyntaxHighlightProps {
    * radius or margin of its own, and the header and lines start at its edge.
    */
   bare?: boolean;
-  /** Opens this Markdown code block in the preview window. */
-  onOpenPreview?: () => void;
-  /** Switches this Markdown code block to its rendered form. */
-  onRender?: () => void;
+  /** A surrounding card supplies the header and its actions. */
+  embedded?: boolean;
+  /** Wrap mode controlled by a surrounding card's toolbar. */
+  wrap?: boolean;
 }
 
 /** A block longer than this mounts its first rows only, then appends on request. */
@@ -235,9 +234,7 @@ const codeBlockMargin = (compact: boolean) => compact ? space.xs : space.sm;
  */
 export function codeBlockFirstLineCenter(code: string, language: string, compact: boolean, monoLineHeight: number): number {
   const lines = code.trimEnd().split("\n");
-  const label = codeLanguageLabel(language === "diff" || looksLikeUnifiedDiff(lines) ? "diff" : language);
-  // An unlabelled Markdown fence has an action bar on native.
-  const header = label !== "" || Platform.OS !== "web";
+  const header = codeLanguageLabel(language === "diff" || looksLikeUnifiedDiff(lines) ? "diff" : language) !== "";
   return codeBlockMargin(compact) + (header ? CODE_HEADER_HEIGHT / 2 : space.sm + monoLineHeight / 2);
 }
 
@@ -246,7 +243,7 @@ export function codeBlockFirstLineCenter(code: string, language: string, compact
  * patch with the file it patches often enough that the label cannot be trusted,
  * and the markers only make sense once the block is read as a diff.
  */
-function looksLikeUnifiedDiff(lines: string[]): boolean {
+export function looksLikeUnifiedDiff(lines: string[]): boolean {
   const limit = Math.min(lines.length, DIFF_SCAN_LINES);
   for (let idx = 0; idx < limit; idx += 1) {
     const line = lines[idx] ?? "";
@@ -519,8 +516,8 @@ export function SyntaxHighlightBlock({
   scrollX = false,
   initialLines,
   bare = false,
-  onOpenPreview,
-  onRender,
+  embedded = false,
+  wrap = true,
 }: SyntaxHighlightProps) {
   const tokens = useZoomedTokens(given);
   const lines = useMemo(() => code.trimEnd().split("\n"), [code]);
@@ -564,15 +561,12 @@ export function SyntaxHighlightBlock({
 
   const mono = tokens.typography.mono;
   const languageLabel = codeLanguageLabel(isDiff ? "diff" : language, filename);
-  const hasLabel = Boolean(filename || filenameNode !== undefined || languageLabel);
-  const actionHeader = Platform.OS !== "web" && !bare && onRender !== undefined;
-  const hasHeader = hasLabel || actionHeader;
+  const hasHeader = !embedded && Boolean(filename || filenameNode !== undefined || languageLabel);
   // Labelled blocks can switch from wrapping to sideways scrolling.
-  const scroll = scrollX && !wrapped && hasLabel;
+  const scroll = scrollX && (embedded ? !wrap : !wrapped && hasHeader);
   // A framed block without an action bar pins Copy beside its first line.
   // A bare block is inside a tool body whose row already copies.
   const floatingCopy = !hasHeader && !bare && highlight;
-  const extraActions = (onOpenPreview ? 1 : 0) + (onRender ? 1 : 0);
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -624,7 +618,7 @@ export function SyntaxHighlightBlock({
         // A fixed slot: Wrap and Copy fill it once the fence closes, and the
         // filename never re-truncates when they appear.
         actions: {
-          width: ACTION_SLOT + extraActions * (COPY_BOX + space.xs),
+          width: ACTION_SLOT,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -644,7 +638,7 @@ export function SyntaxHighlightBlock({
           paddingHorizontal: bare ? 0 : space.md,
           // Reserved whether or not Copy is drawn yet, so the lines do not
           // reflow when the fence closes.
-          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + extraActions * (COPY_BOX + space.xs) : bare ? 0 : space.md,
+          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT : bare ? 0 : space.md,
           paddingTop: hasHeader ? 2 : bare ? 0 : space.sm,
           paddingBottom: bare ? 0 : space.sm,
         },
@@ -680,7 +674,7 @@ export function SyntaxHighlightBlock({
           color: tokens.foreground,
         },
       }),
-    [tokens, compact, hasHeader, bare, extraActions],
+    [tokens, compact, hasHeader, bare],
   );
 
   const largestLineNumber = useMemo(() => {
@@ -776,7 +770,7 @@ export function SyntaxHighlightBlock({
       {hasHeader && (
         <View style={styles.header}>
           {languageLabel ? <Text style={styles.language}>{languageLabel}</Text> : null}
-          {!hasLabel ? <View style={styles.filenameSlot} /> : filenameNode !== undefined ? (
+          {filenameNode !== undefined ? (
             <View style={styles.filenameSlot}>{filenameNode}</View>
           ) : filename && onRevealFile ? (
             <Pressable
@@ -797,7 +791,7 @@ export function SyntaxHighlightBlock({
           <View style={styles.actions}>
             {highlight ? (
               <>
-                {scrollX && hasLabel ? (
+                {scrollX ? (
                   <ToggleIconButton
                     icon={wrapped ? "WrapText" : "AlignLeft"}
                     label={wrapped ? "Do not wrap lines" : "Wrap lines"}
@@ -806,8 +800,6 @@ export function SyntaxHighlightBlock({
                     tokens={tokens}
                   />
                 ) : null}
-                {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
-                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
                 <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
               </>
             ) : null}
@@ -826,8 +818,6 @@ export function SyntaxHighlightBlock({
       </View>
       {floatingCopy ? (
         <View style={styles.floatingCopy}>
-          {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
-                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
           <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
         </View>
       ) : null}

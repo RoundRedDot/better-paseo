@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from "react";
+import { timelineCardSurface } from "../ui/timeline-card";
 import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { useHostLanguageVersion } from "../i18n/host-language";
 import { backgroundJobStatus, toolbarLabel } from "../i18n/toolbar-strings";
@@ -36,6 +37,7 @@ import {
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { SelectionTranslationScope } from "../translation/ui";
 interface NoticeCalloutProps {
+  timelineCard?: boolean;
   data: NoticeCalloutData;
   tokens: ExtendedThemeTokens;
   /** When the notice arrived; drawn at the end of the row. */
@@ -112,6 +114,7 @@ export function NoticeCallout(props: NoticeCalloutProps): React.ReactElement {
 function NoticeCalloutContent({
   data,
   tokens,
+  timelineCard = false,
   at,
   compact = false,
   message,
@@ -183,7 +186,7 @@ function NoticeCalloutContent({
           gap: DISCLOSURE_HEADER.gap,
           paddingLeft: DISCLOSURE_HEADER.paddingX,
           paddingRight: DISCLOSURE_HEADER.paddingX + gutter,
-          marginHorizontal: -DISCLOSURE_HEADER.bleed,
+          marginHorizontal: timelineCard ? 0 : -DISCLOSURE_HEADER.bleed,
           borderRadius: radiusV2.block,
           ...selectableSurface,
         },
@@ -250,13 +253,13 @@ function NoticeCalloutContent({
           marginLeft: DISCLOSURE_HEADER.textColumn - 6,
         },
         dataBlock: {
-          marginLeft: DISCLOSURE_HEADER.textColumn,
-          marginRight: gutter,
+          marginLeft: timelineCard ? 0 : DISCLOSURE_HEADER.textColumn,
+          marginRight: timelineCard ? 0 : gutter,
           marginBottom: space.xs,
           paddingVertical: space.sm,
           paddingHorizontal: space.md,
           borderRadius: radiusV2.block,
-          backgroundColor: tokens.v2.surfaceCode,
+          backgroundColor: timelineCard ? undefined : tokens.v2.surfaceCode,
         },
         dataText: {
           fontFamily: tokens.fontMono,
@@ -271,7 +274,7 @@ function NoticeCalloutContent({
           color: tokens.foreground,
         },
       }),
-    [tokens, height, open, gutter],
+    [tokens, height, open, gutter, timelineCard],
   );
 
   const rootDataProps = scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface;
@@ -373,7 +376,7 @@ function NoticeCalloutContent({
         {...(rootDataProps as object)}
         onPointerEnter={hoverProps.onHoverIn}
         onPointerLeave={hoverProps.onHoverOut}
-        style={styles.contentBox}
+        style={[styles.contentBox, timelineCard && timelineCardSurface(tokens)]}
       >
         {content}
       </View>
@@ -386,7 +389,7 @@ function NoticeCalloutContent({
       {...(rootDataProps as object)}
       onPointerEnter={hoverProps.onHoverIn}
       onPointerLeave={hoverProps.onHoverOut}
-      style={styles.container}
+      style={[styles.container, timelineCard && timelineCardSurface(tokens)]}
     >
       <View style={styles.noticeWrap}>
         <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} />

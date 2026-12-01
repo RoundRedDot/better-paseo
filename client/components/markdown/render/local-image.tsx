@@ -14,7 +14,10 @@ import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow } from "../../../ui/tokens/float";
 import { edgeTone, floatEdge } from "../../../ui/edge";
 import type { RenderContext } from "./context";
-type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
+import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
+import { ToolbarButton } from "../../../ui/toolbar-button";
+import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
+type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath" | "replyGutter">;
 
 /** A paragraph's local image, drawn as a block between the surrounding prose. */
 export function LocalImage({ path, context }: { path: string; context: ImageContext }) {
@@ -62,6 +65,7 @@ function TimelineImage({ path, file, gallery, context }: {
   const buttonHighlight = showExpand && buttonHovered;
   const openLabel = toolbarLabel("Open the image full screen", language);
   const uri = file?.dataUri;
+  const timelineCard = context.replyGutter !== undefined;
 
   function open() {
     const index = gallery.indexOf(path);
@@ -97,8 +101,15 @@ function TimelineImage({ path, file, gallery, context }: {
         ],
       }
     : { right: space.sm, top: space.sm };
+  const Frame = timelineCard && uri ? View : React.Fragment;
+  const frameProps = timelineCard && uri ? { style: [timelineCardSurface(tokens), { paddingBottom: space.xs }] } : {};
+  const bodyProps = timelineCard && uri ? { style: { paddingHorizontal: space.md } } : {};
   return (
-    <>
+    <Frame {...frameProps}>
+      {timelineCard && uri ? <TimelineCardToolbar title={toolbarLabel("Image", language)} tokens={tokens} height={CODE_HEADER_HEIGHT}>
+        <ToolbarButton timelineAction icon="Maximize2" label={openLabel} tokens={tokens} onPress={open} />
+      </TimelineCardToolbar> : null}
+      <Frame {...bodyProps}>
       <View
         ref={hoverRef}
         testID="timeline-image-wrapper"
@@ -120,7 +131,7 @@ function TimelineImage({ path, file, gallery, context }: {
                 <Image source={{ uri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
               </Pressable>
             </View>
-            {showExpand ? (
+            {showExpand && !timelineCard ? (
               <Pressable
                 testID="timeline-image-expand"
                 accessibilityLabel={openLabel}
@@ -153,6 +164,7 @@ function TimelineImage({ path, file, gallery, context }: {
           </Text>
         )}
       </View>
+      </Frame>
       {selection && activePath !== undefined ? (
         <ImageViewer open onClose={() => setSelection(null)} uri={activeFile?.dataUri ?? ""}
           width={activeFile?.width ?? null} height={activeFile?.height ?? null} label={activePath} tokens={tokens}
@@ -164,7 +176,7 @@ function TimelineImage({ path, file, gallery, context }: {
             next: selection.index < selection.paths.length - 1 ? () => move(1) : undefined,
           } : undefined} />
       ) : null}
-    </>
+    </Frame>
   );
 }
 
