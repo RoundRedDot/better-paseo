@@ -18,7 +18,7 @@ import type { BlockEntry, DetailsShellValue } from "../contracts";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
-import { TYPE } from "../../ui/tokens/typography";
+import { useZoomedTokens } from "../../ui/text-zoom";
 import { SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 
 /** Header height and its buttons: touch, then pointer. The phone drawer's header, two lines like the host sheet's, is 64. */
@@ -59,6 +59,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
     : { left: horizontalInset ?? space.sm, right: horizontalInset ?? space.sm };
   const tabletSide = shell.form === "side" && (Platform.OS === "ios" && Platform.isPad
     || Platform.OS !== "web" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter);
+  const pathType = useZoomedTokens(tokens).typography.mono;
   const titleStyle = [
     styles.title,
     unselectable,
@@ -68,7 +69,7 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
       : desktopSide
       ? { fontSize: tokens.typography.ui.size, fontWeight: "400" as const }
       : entry.titleMono ? { fontSize: 13, lineHeight: 18 } : { fontSize: 14, lineHeight: 20 },
-    entry.compactTitle && { fontSize: TYPE.target.compact.size, lineHeight: TYPE.target.compact.lineHeight },
+    entry.compactTitle && { fontSize: pathType.size, lineHeight: pathType.lineHeight },
     drawer && { fontWeight: "500" as const },
     { color: tokens.foreground },
   ];

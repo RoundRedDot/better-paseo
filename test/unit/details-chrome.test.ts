@@ -39,6 +39,7 @@ import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button
 import { DetailsShellContext, type BlockEntry, type DetailsShellValue } from "../../client/details/contracts";
 import { copySlots, foldCopies } from "../../client/details/chrome/copy-overflow";
 import { backToLatestText } from "../../client/details/chrome/back-to-latest";
+import { TextZoomContext } from "../../client/ui/text-zoom";
 import { DetailsHeader } from "../../client/details/chrome/details-header";
 import { StyleSheet } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -243,12 +244,17 @@ describe("details header", () => {
     expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
   });
 
-  it("renders the file preview path at the compact path size", () => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true,
-      entry: entry({ title: "/tmp/preview.log", compactTitle: true }) }), tokens }));
+  it.each([{ zoom: { scale: 0.75 }, size: 12, lineHeight: 18 },
+    { zoom: { scale: 1.25 }, size: 20, lineHeight: 30 },
+    { zoom: 17, size: 17, lineHeight: 26 }])("sizes the file path like preview text at $size", ({ zoom, size, lineHeight }) => {
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography,
+      mono: { ...tokens.typography.mono, size: 16, lineHeight: 24 } } };
+    const root = mount(h(TextZoomContext.Provider, { value: zoom }, h(DetailsHeader, {
+      shell: shell({ form: "side", pointer: true, entry: entry({ title: "/tmp/preview.log", compactTitle: true }) }),
+      tokens: sizedTokens,
+    })));
     const title = byId(root, "details-header-title").findByType("Text" as never);
-    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 12, lineHeight: 18, fontFamily: tokens.fontMono });
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: size, lineHeight, fontFamily: tokens.fontMono });
   });
 
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
