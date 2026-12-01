@@ -40,7 +40,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: "reply:[Download_APK](build%20output/app%20release.apk)_[Website](https://example.com/)",
+      prompt: "reply:[Download_APK](build%20output/app%20release.apk)_在[我的工单](https://example.com/)查看",
     });
 
     browser = await launchChrome();
@@ -63,7 +63,22 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await card.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd() : null).toBe(directory);
 
-    await page.getByRole("link", { name: "Website" }).hover();
+    const site = page.getByRole("link", { name: "我的工单" });
+    const margins = await site.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const before = element.previousSibling!;
+      const after = element.nextSibling!;
+      const range = document.createRange();
+      range.setStart(before, before.textContent!.length - 1);
+      range.setEnd(after, 2);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      return [style.marginLeft, style.marginRight];
+    });
+    expect(margins.every((value) => parseFloat(value) > 0)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("在我的工单查看");
+    await site.hover();
     const webCard = page.getByRole("dialog", { name: "example.com", exact: true });
     await webCard.getByRole("button", { name: "Open in browser" }).waitFor();
     expect(await webCard.getByRole("button", { name: "Copy link" }).isVisible()).toBe(true);

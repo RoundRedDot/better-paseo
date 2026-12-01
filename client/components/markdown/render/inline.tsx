@@ -159,7 +159,7 @@ export function renderInline(
               {children}
             </LocalLink>
           ) : (
-            renderLink(token.href, children, context, key)
+            renderLink(token.href, children, context, key, tokens[index - 1], tokens[index + 1])
           ),
         );
         return;
@@ -206,8 +206,10 @@ function renderLink(
   children: React.ReactNode[],
   context: RenderContext,
   key: string,
+  before?: Token,
+  after?: Token,
 ): React.ReactNode {
-  return <WebLink key={key} href={href} context={context}>{children}</WebLink>;
+  return <WebLink key={key} href={href} context={context} before={before} after={after}>{children}</WebLink>;
 }
 
 /** The favicon's edge for body text: a little under the font size, as Codex sets it. */
@@ -230,7 +232,9 @@ const PRESSED: TextStyle = { opacity: 0.6 };
  * so it keeps the label alone there; its native prose places the favicon
  * itself (`native-prose-source.ts`).
  */
-function WebLink({ href, context, children }: { href: string; context: RenderContext; children: React.ReactNode[] }) {
+function WebLink({ href, context, children, before, after }: {
+  href: string; context: RenderContext; children: React.ReactNode[]; before?: Token; after?: Token;
+}) {
   const [pressed, setPressed] = useState(false);
   const lookup = context.links?.favicon ?? null;
   const isWeb = Platform.OS === "web";
@@ -242,6 +246,9 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
   const favicon = site
     ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
+  const gap = context.metrics.bodySize / 4;
+  const left = isWeb && web && before && /[\p{L}\p{N}]$/u.test(before.raw.slice(-2));
+  const right = isWeb && web && after && /^[\p{L}\p{N}]/u.test(after.raw.slice(0, 2));
   return (
     <ProseSpan
       selectable
@@ -258,7 +265,9 @@ function WebLink({ href, context, children }: { href: string; context: RenderCon
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
         } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
         : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
-      style={pressed ? [context.styles.link, PRESSED] : context.styles.link}
+      style={left || right
+        ? [context.styles.link, { marginLeft: left ? gap : 0, marginRight: right ? gap : 0 }]
+        : pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
       {favicon ? [favicon, labelled(children, isWeb)] : labelled(children, isWeb)}
     </ProseSpan>

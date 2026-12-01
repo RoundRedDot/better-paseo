@@ -223,7 +223,7 @@ describe("a streamed chunk draws only what it changed", () => {
       // The site's own favicon failed: drawing its link goes through Google's lookup.
       cache.settleFavicon("https://docs.example.org", false);
       stableRpc.mockClear();
-      const before = "See [docs](https://docs.example.org/a) here.\n\nAnd [more](https://example.org/b).\n\nFour";
+      const before = "请在[文档](https://docs.example.org/a)查看。\n\nAnd [more](https://example.org/b).\n\nFour";
       expect(textsDrawn(before, `${before}th grows`)).toEqual(["Fourth grows"]);
       expect(stableRpc).toHaveBeenCalledWith({ host: "docs.example.org" });
     } finally {

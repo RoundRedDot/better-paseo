@@ -81,6 +81,21 @@ describe("prose web links", () => {
     });
   }
 
+  it("spaces web links beside prose without inserting selectable characters", async () => {
+    os.__rnMockOS = "web";
+    for (const [source, left, right] of [
+      ["在[我的工单](https://example.com)查看", 4, 4],
+      ["在 [我的工单](https://example.com) 查看", 0, 0],
+      ["[我的工单](https://example.com)查看", 0, 4],
+      ["在[我的工单](https://example.com)", 4, 0],
+    ] as const) {
+      const renderer = await render(source);
+      const style = flat(links(renderer)[0]!.props.style);
+      expect([style.marginLeft ?? 0, style.marginRight ?? 0]).toEqual([left, right]);
+      await act(async () => renderer.unmount());
+    }
+  });
+
   it("opens the address when pressed, and dims while held on native", async () => {
     os.__rnMockOS = "android";
     const open = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
