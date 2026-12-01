@@ -41,6 +41,7 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
   }),
 }));
 const rowHovers = vi.hoisted(() => [] as Array<{ enter(): void; leave(): void }>);
+const imageRead = vi.hoisted(() => vi.fn());
 const imageSizes = vi.hoisted(() => new Map<string, { width: number; height: number }>());
 vi.mock("../../client/web", () => ({
   bindRowHover: (_node: unknown, enter: () => void, leave: () => void) => {
@@ -62,8 +63,9 @@ vi.mock("../../client/image-file", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/image-file")>();
   return {
     ...actual,
-    useImageFile: (path?: string) => {
+    useImageFile: (path?: string, cwd?: string | null) => {
       if (!path) return null;
+      imageRead(path, cwd);
       const size = imageSizes.get(path) ?? { width: 40, height: 30 };
       return {
         dataUri: `data:image/png;base64,${path.endsWith("/a.png") ? "AAAA" : "BBBB"}`,
@@ -75,6 +77,7 @@ vi.mock("../../client/image-file", async (importOriginal) => {
 import { StyleSheet } from "react-native";
 import { LocalImage } from "../../client/components/markdown/render/local-image";
 import { buildThemeTokens, radiusV2, space } from "../../client/components/theme-tokens";
+import { PathContext } from "../../client/ui/path-text";
 import { ImageViewer } from "../../client/components/image-viewer";
 import { ImagePreview } from "../../client/components/image-preview";
 import { ToolCallout } from "../../client/components/tool-callouts";
@@ -242,6 +245,24 @@ describe("an image's viewer from the timeline", () => {
 });
 
 describe("a timeline reply gallery", () => {
+  it("reads the thumbnail and the next image from the task directory", async () => {
+    const cwd = "/workspace/task";
+    const first = "../shots/a.png";
+    const next = "../shots/b.png";
+    const renderer = render(React.createElement(PathContext.Provider, {
+      value: { cwd, roots: [], mode: "relative" },
+    }, React.createElement(LocalImage, { path: first, context: { tokens, imagePaths: [first, next] } })));
+    try {
+      expect(imageRead).toHaveBeenCalledWith(first, cwd);
+      openViewer(renderer);
+      await press(viewerButton(renderer, "Next image"));
+      expect(imageRead).toHaveBeenCalledWith(next, cwd);
+      expect(renderer.root.findByType(ImageViewer).props.path).toBe("/workspace/shots/b.png");
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("starts at the pressed image, moves by button and arrow, and uses the active path", async () => {
     device.touchFirst = true;
     const earlier = "/tmp/shots/earlier.png";

@@ -38,6 +38,10 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     const filename = "app release.apk";
     const file = path.join(directory, filename);
     fs.mkdirSync(directory, { recursive: true });
+    const firstImage = "build output/first.png";
+    const nextImage = "build output/next.png";
+    fs.copyFileSync(path.resolve(__dirname, "../../assets/icon.png"), path.join(cwd, firstImage));
+    fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/system.png"), path.join(cwd, nextImage));
     const html = path.join(directory, "report page.html");
     fs.writeFileSync(html, "<title>Report</title>");
     fs.writeFileSync(file, "");
@@ -124,6 +128,25 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
     await reply.getByRole("link", { name: "我的工单" }).hover();
     await webCard.getByRole("button", { name: "Copy link" }).waitFor();
+    const images = await connection.api.agents.create({
+      config: { provider: "bp-footer/footer" }, cwd, title: "Relative images",
+      prompt: "reply:![First](build%20output/first.png)_![Next](build%20output/next.png)",
+    });
+    await page.goto(`${web.url}/h/${serverId}/agent/${images.id}`);
+    await page.getByTestId("timeline-image-frame").getByRole("button", { name: "Open the image full screen" }).first().click();
+    await page.getByRole("button", { name: "Next image", exact: true }).click();
+    await page.getByRole("button", { name: "Open file", exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(path.join(cwd!, nextImage));
+    await page.getByRole("button", { name: "Close the image" }).click();
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await page.getByTestId(`task-card-${images.id}`).click();
+    await page.getByTestId("detail-tab-messages").click();
+    const imageReply = page.getByTestId("detail-message-text");
+    await imageReply.getByRole("img", { name: firstImage, exact: true }).waitFor();
+    await imageReply.getByRole("button", { name: "Open the image full screen" }).first().click();
+    await page.getByRole("button", { name: "Open file", exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(path.join(cwd!, firstImage));
+    await page.getByRole("button", { name: "Close the image" }).click();
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
     await browser?.close();

@@ -18,9 +18,9 @@ type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath"
 
 /** A paragraph's local image, drawn as a block between the surrounding prose. */
 export function LocalImage({ path, context }: { path: string; context: ImageContext }) {
-  const file = useImageFile(path, null);
   const reveal = context.onRevealPath;
   const paths = useContext(PathContext);
+  const file = useImageFile(path, paths.cwd ?? null);
   const fallbackHome = useHomeDirectory(paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
@@ -49,7 +49,7 @@ function TimelineImage({ path, file, gallery, context }: {
   const paths = useContext(PathContext);
   const [selection, setSelection] = useState<{ paths: readonly string[]; index: number } | null>(null);
   const activePath = selection?.paths[selection.index];
-  const loaded = useImageFile(activePath === path ? undefined : activePath, null);
+  const loaded = useImageFile(activePath === path ? undefined : activePath, paths.cwd ?? null);
   const activeFile = activePath === path ? file : loaded;
   const hoverRef = useRef<View>(null);
   const { hovered, hoverProps } = useHover(hoverRef);
