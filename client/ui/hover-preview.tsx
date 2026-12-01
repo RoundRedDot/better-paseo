@@ -305,8 +305,6 @@ export function HoverPreview(props: {
   wraps?: boolean;
   /** Override automatic disabling: true forces wrapping; false keeps the control enabled. */
   wrapDisabled?: boolean;
-  /** A lighter scrim and tighter shadow for previews of inline content. */
-  nativeAppearance?: "subtle";
   children: ReactNode;
 }) {
   return Platform.OS === "web" ? <WebPreview {...props} /> : <PressPreview {...props} />;
@@ -449,14 +447,14 @@ function panelLook(tokens: ExtendedThemeTokens, floating = true) {
  * foreground at low alpha darkens whatever is under it, so the edge stays a
  * crisp line on the backdrop, and a tighter shadow keeps it from smearing.
  */
-function pressLook(tokens: ExtendedThemeTokens, subtle: boolean) {
+function pressLook(tokens: ExtendedThemeTokens) {
   return {
-    backgroundColor: subtle ? tokens.v2.surface1 : tokens.surface0,
+    backgroundColor: tokens.surface0,
     ...floatEdge(withAlpha(tokens.foreground, tokens.isDark ? 0.18 : 0.14), cssShadow({
       ...tokens.v2.elevation.overlay,
-      shadowOffset: { width: 0, height: subtle ? 3 : 4 },
-      shadowRadius: subtle ? 10 : 12,
-      shadowOpacity: subtle ? (tokens.isDark ? 0.24 : 0.08) : (tokens.isDark ? 0.3 : 0.12),
+      shadowOffset: { width: 0, height: 4 },
+      shadowRadius: 12,
+      shadowOpacity: tokens.isDark ? 0.3 : 0.12,
     })),
   };
 }
@@ -470,12 +468,11 @@ function pressLook(tokens: ExtendedThemeTokens, subtle: boolean) {
  * panel or Android's back button closes it. The panel stays hidden until the
  * row and the safe area are measured, so it never flashes at the wrong size.
  */
-function PressPreview({ preview, tokens, wraps = true, wrapDisabled = false, nativeAppearance, children }: {
+function PressPreview({ preview, tokens, wraps = true, wrapDisabled = false, children }: {
   preview: ReturnType<typeof useHoverPreview>;
   tokens: ExtendedThemeTokens;
   wraps?: boolean;
   wrapDisabled?: boolean;
-  nativeAppearance?: "subtle";
   children: ReactNode;
 }) {
   const [modalShown, setModalShown] = useState(false);
@@ -563,15 +560,13 @@ function PressPreview({ preview, tokens, wraps = true, wrapDisabled = false, nat
     toolbar: toolbarResponder(drag.current),
     edges: previewEdgeResponders(drag.current),
   }), []);
-  const subtle = nativeAppearance === "subtle";
-  const scrim = subtle ? (tokens.isDark ? 0.16 : 0.08) : 0.2;
   return (
     <Modal visible transparent animationType="none" onShow={() => setModalShown(true)} onRequestClose={close} statusBarTranslucent>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close preview"
         onPress={close}
-        style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha("#000000", scrim) }]}
+        style={[StyleSheet.absoluteFill, styles.backdrop]}
       />
       <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, entrance]}>
         <SafeInset pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -594,7 +589,7 @@ function PressPreview({ preview, tokens, wraps = true, wrapDisabled = false, nat
                     accessibilityViewIsModal
                     onLayout={onPanelLayout}
                     style={[
-                      styles.panel, styles.pressPanel, pressLook(tokens, subtle),
+                      styles.panel, styles.pressPanel, pressLook(tokens),
                       // Centred in the band until its own height is known; then the same
                       // spot, absolutely, so a drag can move it without a jump.
                       dragging
@@ -1333,6 +1328,7 @@ const styles = StyleSheet.create({
   // grow with the window; text still scrolls inside the same box.
   bodyFill: { flexGrow: 1 },
   hoverBody: { paddingTop: PREVIEW_HEADER.bodyInset },
+  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.2)" },
   stage: {
     flex: 1,
     alignItems: "center",

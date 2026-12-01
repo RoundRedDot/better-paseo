@@ -45,7 +45,7 @@ const { TaskList, TaskListPreview, useTaskListPanel } = await import("../../clie
 const { TaskActivityRow } = await import("../../client/components/task-activity-row");
 const { DisclosureHeader } = await import("../../client/ui/disclosure-header");
 const { HoverPreview, HoverPreviewContext, useHoverPreview } = await import("../../client/ui/hover-preview");
-const { buildThemeTokens } = await import("../../client/components/theme-tokens");
+const { buildThemeTokens, radiusV2 } = await import("../../client/components/theme-tokens");
 const { TextZoomContext } = await import("../../client/ui/text-zoom");
 const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,10 +53,9 @@ const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("..
 type Renderer = ReturnType<typeof TestRenderer.create>;
 type Node = Renderer["root"];
 
-const colors = { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
+const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
   foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
-  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" };
-const tokens = buildThemeTokens(colors);
+  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" } as never);
 
 const LONG = "Teach the release script to skip the changelog step when the branch only touches docs and tests";
 const data = {
@@ -128,6 +127,34 @@ describe("in the details panel", () => {
 });
 
 describe("a tapped task title", () => {
+  it.each(["ios", "android"])("draws the pressed task cell using the theme on %s", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    state.hover = false;
+    const root = mount(React.createElement(TaskList, { data, tokens, compact: true })).root;
+    const task = () => title(root, LONG);
+    const cell = (text: string) => {
+      let node = title(root, text).parent!;
+      while ((node.type as unknown) !== "View") node = node.parent!;
+      return flat(node.props.style);
+    };
+
+    expect(task().props.suppressHighlighting).toBe(true);
+    expect(cell(LONG).backgroundColor).toBeUndefined();
+    act(() => task().props.onPressIn());
+    expect(cell(LONG)).toMatchObject({ backgroundColor: tokens.row.hover, borderRadius: radiusV2.block });
+    expect(cell("Read the code").backgroundColor).toBeUndefined();
+    act(() => task().props.onLongPress());
+    expect(panels(root)).toHaveLength(1);
+    act(() => task().props.onPressOut());
+    expect(cell(LONG).backgroundColor).toBeUndefined();
+
+    const slot = root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Set Read the code status");
+    act(() => slot.props.onPressIn());
+    expect(cell("Read the code")).toMatchObject({ backgroundColor: tokens.row.hover, borderRadius: radiusV2.block });
+    act(() => slot.props.onPressOut());
+    expect(cell("Read the code").backgroundColor).toBeUndefined();
+  });
+
   it("wraps in full and folds again, one task at a time", () => {
     const root = mount(React.createElement(TaskList, { data, tokens })).root;
     expect(titles(root).map((node) => node.props.numberOfLines)).toEqual([1, 1, 1]);
@@ -283,23 +310,6 @@ describe("the checklist's floating panel", () => {
     expect(panels(again)).toHaveLength(1);
     // The phone keeps the window button too.
     expect(popOut(again)).toHaveLength(1);
-  });
-
-  it.each([
-    { os: "ios", surface0: "#fff", surface1: "#fafafa", foreground: "#111", scrim: 0.08, shadow: 0.08 },
-    { os: "android", surface0: "#161616", surface1: "#212121", foreground: "#eee", scrim: 0.16, shadow: 0.24 },
-  ])("uses a soft native preview palette on $os", ({ os, surface0, surface1, foreground, scrim, shadow }) => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
-    state.hover = false;
-    const theme = buildThemeTokens({ ...colors, surface0, surface1, foreground });
-    const root = mount(React.createElement(TaskList, { data, tokens: theme })).root;
-    act(() => title(root, LONG).props.onLongPress());
-
-    const backdrop = root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Close preview");
-    expect(flat(backdrop.props.style).backgroundColor).toBe(`rgba(0, 0, 0, ${scrim})`);
-    const previewStyle = flat(panels(root)[0]!.props.style);
-    expect(previewStyle.backgroundColor).toBe(surface1);
-    expect(previewStyle.boxShadow).toBe(`0px 3px 10px rgba(0, 0, 0, ${shadow})`);
   });
 
   it("binds the header's hover to a panel its caller keeps", () => {

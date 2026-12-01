@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } 
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { View, Text, Pressable, StyleSheet, Platform, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { space } from "./theme-tokens";
+import { radiusV2, space } from "./theme-tokens";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionSurface } from "./selection-actions";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -192,6 +192,7 @@ function TaskListContent({
   const tasks = useMemo(() => applyTaskOverrides(data.tasks, overrides), [data.tasks, overrides]);
   const [expandedBlockedId, setExpandedBlockedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(NO_EXPANDED);
+  const [pressedTaskId, setPressedTaskId] = useState<string | null>(null);
   const unwrapped = full && !usePreviewWraps();
   const own = useTaskListPanel(!shared && !full && !detailsEnabled);
   const panel = shared ?? own;
@@ -248,6 +249,10 @@ function TaskListContent({
         },
         rowClosed: {
           height: rowHeight,
+        },
+        rowPressed: {
+          backgroundColor: tokens.row.hover,
+          borderRadius: radiusV2.block,
         },
         // A wrapped title grows the row; its first line sits where a closed
         // row's one line does, and the icon and meta stay on that line.
@@ -520,6 +525,10 @@ function TaskListContent({
         const isBlocked = task.status === "blocked";
         const isBlockedOpen = expandedBlockedId === task.id;
         const isOpen = full || expanded.has(task.id);
+        const pressFeedback = !web && !full ? {
+          onPressIn: () => setPressedTaskId(task.id),
+          onPressOut: () => setPressedTaskId((pressed) => pressed === task.id ? null : pressed),
+        } : undefined;
         const mark = isActive ? (
           <View style={styles.activeRing}><RunningDot color={tokens.accent} accessibilityLabel="In progress" /></View>
         ) : isDone ? (
@@ -533,7 +542,7 @@ function TaskListContent({
         return (
           <View key={task.id}>
             {index < tasks.length - 1 ? <View pointerEvents="none" testID="task-connector" style={[styles.connector, styles.connectorBetween]} /> : null}
-            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed]}>
+            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed, pressFeedback && pressedTaskId === task.id && styles.rowPressed]}>
               {full ? (
                 <View style={[styles.slot, styles.slotOpen]}>{mark}</View>
               ) : (
@@ -543,6 +552,7 @@ function TaskListContent({
                   onPress={() => toggleStatus(task)}
                   onLongPress={longPress}
                   delayLongPress={detailsEnabled ? 500 : undefined}
+                  {...pressFeedback}
                   style={[styles.slot, isOpen && styles.slotOpen]}
                 >
                   {mark}
@@ -562,6 +572,8 @@ function TaskListContent({
                       onPress: () => toggleExpanded(task.id),
                       onLongPress: longPress,
                       delayLongPress: detailsEnabled ? 500 : undefined,
+                      suppressHighlighting: !web,
+                      ...pressFeedback,
                     })}
                 style={[styles.title, unwrapped ? styles.titleUnwrapped : styles.titleFill, isDone && styles.titleDone, loading && { opacity: 0.55 }]}
               >
@@ -573,6 +585,8 @@ function TaskListContent({
                   accessibilityRole="button"
                   accessibilityState={{ expanded: isBlockedOpen }}
                   onPress={() => setExpandedBlockedId(isBlockedOpen ? null : task.id)}
+                  suppressHighlighting={Boolean(pressFeedback)}
+                  {...pressFeedback}
                   style={[styles.blocked, isOpen && styles.firstLine]}
                 >
                   Blocked
@@ -625,7 +639,7 @@ export function TaskListPanel({ panel, data, tokens, compact = false, translatio
 }) {
   if (!panel.open) return null;
   return (
-    <HoverPreview preview={panel} tokens={tokens} nativeAppearance="subtle">
+    <HoverPreview preview={panel} tokens={tokens}>
       <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />
     </HoverPreview>
   );
