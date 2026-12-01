@@ -501,8 +501,12 @@ async function main() {
     } else {
       console.log("build-client: not a Paseo staging directory, so the highlighter stays unbundled and node_modules stays");
     }
+    // esbuild keeps its service process running from node_modules/@esbuild/<platform>,
+    // and Windows refuses to delete a running executable (EPERM). Stop it first; the
+    // retries cover the moment until the killed process lets go of the file.
+    if (remove.length > 0) await loadEsbuild(ROOT).stop();
     // Last, once everything is written: this removes the script itself too.
-    for (const entry of remove) rmSync(path.join(ROOT, entry), { recursive: true, force: true });
+    for (const entry of remove) rmSync(path.join(ROOT, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (remove.length > 0) console.log(`build-client: removed ${remove.join(", ")}`);
   } else if (outIndex >= 0) {
     const out = path.resolve(args[outIndex + 1] ?? "");
