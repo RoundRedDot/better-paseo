@@ -127,10 +127,15 @@ describe("in the details panel", () => {
 });
 
 describe("a tapped task title", () => {
-  it.each(["ios", "android"])("draws the pressed task cell using the theme on %s", (os) => {
+  const darkTokens = buildThemeTokens({ ...tokens.hostTheme.colors, surface0: "#161818", foreground: "#f4f4f5" });
+  it.each([
+    { os: "ios", theme: tokens, fill: tokens.row.hover },
+    { os: "android", theme: tokens, fill: tokens.row.hover },
+    { os: "ios", theme: darkTokens, fill: "rgba(244, 244, 245, 0.05)" },
+  ])("draws the pressed task cell using the theme on $os (dark=$theme.isDark)", ({ os, theme, fill }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     state.hover = false;
-    const root = mount(React.createElement(TaskList, { data, tokens, compact: true })).root;
+    const root = mount(React.createElement(TaskList, { data, tokens: theme, compact: true })).root;
     const task = () => title(root, LONG);
     const cell = (text: string) => {
       let node = title(root, text).parent!;
@@ -141,7 +146,7 @@ describe("a tapped task title", () => {
     expect(task().props.suppressHighlighting).toBe(true);
     expect(cell(LONG).backgroundColor).toBeUndefined();
     act(() => task().props.onPressIn());
-    expect(cell(LONG)).toMatchObject({ backgroundColor: tokens.row.hover, borderRadius: radiusV2.block });
+    expect(cell(LONG)).toMatchObject({ backgroundColor: fill, borderRadius: radiusV2.block });
     expect(cell("Read the code").backgroundColor).toBeUndefined();
     act(() => task().props.onLongPress());
     expect(panels(root)).toHaveLength(1);
@@ -150,7 +155,7 @@ describe("a tapped task title", () => {
 
     const slot = root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Set Read the code status");
     act(() => slot.props.onPressIn());
-    expect(cell("Read the code")).toMatchObject({ backgroundColor: tokens.row.hover, borderRadius: radiusV2.block });
+    expect(cell("Read the code")).toMatchObject({ backgroundColor: fill, borderRadius: radiusV2.block });
     act(() => slot.props.onPressOut());
     expect(cell("Read the code").backgroundColor).toBeUndefined();
   });

@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } 
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { View, Text, Pressable, StyleSheet, Platform, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { radiusV2, space } from "./theme-tokens";
+import { radiusV2, space, withAlpha } from "./theme-tokens";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionSurface } from "./selection-actions";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -251,7 +251,7 @@ function TaskListContent({
           height: rowHeight,
         },
         rowPressed: {
-          backgroundColor: tokens.row.hover,
+          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.05) : tokens.row.hover,
           borderRadius: radiusV2.block,
         },
         // A wrapped title grows the row; its first line sits where a closed
