@@ -503,7 +503,7 @@ describe("agent note above the question", () => {
       const store = createQuestionDialogStore();
       const current = asked();
       const send = vi.fn(async (_state: import("../../client/tasks/actions/question-dialog").QuestionDialogState) => {});
-      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={send} theme={theme} language="zh" />); });
+      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} cardById={() => current} submit={send} theme={theme} language="zh" />); });
       await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-fields"); });
       expect(translateRpc).not.toHaveBeenCalled();
       await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
