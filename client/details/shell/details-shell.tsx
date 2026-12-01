@@ -133,8 +133,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
   const cwd = useRef<string | undefined>(undefined);
-  const reveal = useCallback((path: string) => {
-    revealWithSetting(revealPath, toast, cwd.current ?? "", path);
+  const reveal = useCallback((path: string, onMissing?: () => void) => {
+    revealWithSetting(revealPath, toast, cwd.current ?? "", path, onMissing);
   }, [revealPath, toast]);
   const paths = usePathContextValue(agentId, reveal);
   cwd.current = paths.cwd;

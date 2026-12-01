@@ -287,7 +287,7 @@ describe("favicon updates reach only what shows that site", () => {
     expect(apk!.props.dataSet).toMatchObject({ bclinkhref: "file:/repo/build/app release.apk", bclinkpane: "pane-test" });
     expect(notes!.props.dataSet.bclinkhref).toBe("file:/home/alice/notes/plan.md");
     await act(async () => apk!.props.onPress());
-    expect(reveal).toHaveBeenCalledWith("/repo/build/app release.apk");
+    expect(reveal).toHaveBeenCalledWith("/repo/build/app release.apk", expect.any(Function));
     await act(async () => renderer.unmount());
   });
 

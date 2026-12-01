@@ -231,8 +231,8 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   // arrive absolute (PathText resolves them); errors are shown in a toast.
   const pathCwdRef = useRef<string | undefined>(undefined);
   const handleRevealPath = useCallback(
-    (path: string) => {
-      revealWithSetting(revealPath, toast, pathCwdRef.current ?? "", path);
+    (path: string, onMissing?: () => void) => {
+      revealWithSetting(revealPath, toast, pathCwdRef.current ?? "", path, onMissing);
     },
     [revealPath, toast],
   );
@@ -642,8 +642,8 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const cwd = useAgent(agentId, (agent) => agent.cwd);
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
-  const onRevealPath = useCallback((path: string) => {
-    revealWithSetting(revealPath, toast, cwd ?? "", path);
+  const onRevealPath = useCallback((path: string, onMissing?: () => void) => {
+    revealWithSetting(revealPath, toast, cwd ?? "", path, onMissing);
   }, [cwd, revealPath, toast]);
   const probe = probeCard("assistant", textItemKey("assistant", item.data.text), false);
   const hostSlotKey = useRef(`assistant:${agentId}:${timestamp.getTime()}:${item.data.blockIndex ?? "block"}`).current;
@@ -735,8 +735,8 @@ function LiveAssistantMessageRenderer({
   const toast = useToast();
   const cwd = useAgent(agentId, (agent) => agent.cwd);
   const handleRevealPath = useCallback(
-    (path: string) => {
-      revealWithSetting(revealPath, toast, cwd ?? "", path);
+    (path: string, onMissing?: () => void) => {
+      revealWithSetting(revealPath, toast, cwd ?? "", path, onMissing);
     },
     [cwd, revealPath, toast],
   );

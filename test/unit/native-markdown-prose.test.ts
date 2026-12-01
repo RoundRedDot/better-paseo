@@ -57,7 +57,7 @@ describe("native prose source", () => {
     const source = nativeProseSource(inline("[**docs**](https://example.com) `src/a.ts:42` [file](file:///tmp/a%20b.md) ![alt](https://example.com/a.png) [bad](javascript:alert)"));
     expect(source.links).toEqual([
       { kind: "url", target: "https://example.com" }, { kind: "path", target: "src/a.ts:42" },
-      { kind: "file", target: "/tmp/a b.md" }, { kind: "url", target: "https://example.com/a.png" },
+      { kind: "file", target: "/tmp/a b.md", copyLabel: "file" }, { kind: "url", target: "https://example.com/a.png" },
       { kind: "url", target: "javascript:alert" },
     ]);
     expect(source.markdown).toContain("[**docs**](bc-prose://0)");
@@ -248,7 +248,7 @@ describe("iOS Markdown prose", () => {
     detailsApi.close("ios-file");
     resetEnhancerPreferences();
   });
-  it("reports a missing inline code path on a phone without opening the details drawer", async () => {
+  it("copies a missing inline code path on a phone without opening the details drawer", async () => {
     const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
     const { BlockPlacementContext } = await import("../../client/details/contracts");
     const { detailsApi, readDetails } = await import("../../client/details/details-store");
@@ -271,14 +271,34 @@ describe("iOS Markdown prose", () => {
       expect(readDetails(agentId).openId).toBeNull();
       await act(async () => finish({ path, text: null, bytes: null, error: "ENOENT", errorKind: "missing" }));
       expect(readDetails(agentId).openId).toBeNull();
-      expect(toastError).toHaveBeenCalledExactlyOnceWith(`daemon 主机上没有这个文件：${path}`);
-      expect(copy).not.toHaveBeenCalled();
+      expect(copy).toHaveBeenCalledExactlyOnceWith("claude-code/settings.json", { feedback: "toast" });
+      expect(toastError).not.toHaveBeenCalled();
     } finally {
       act(() => renderer?.unmount());
       detailsApi.close(agentId);
       resetTextFiles();
       resetEnhancerPreferences();
     }
+  });
+
+  it("copies the pressed code verbatim when the daemon cannot reveal it", async () => {
+    const { revealWithSetting } = await import("../../client/i18n/file-open-error");
+    os.__rnMockOS = "web";
+    input.hover = true;
+    const open = vi.fn(async () => ({ error: "No such file or folder", errorKind: "missing" as const }));
+    const reveal = (path: string, onMissing?: () => void) =>
+      revealWithSetting(open, { error: toastError }, "/project", path, onMissing);
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project", reveal } },
+      React.createElement(MarkdownProse, { context, tokens: inline("`feat/ring`") })));
+    });
+    const link = renderer.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.onPress)[0]!;
+    await act(async () => link.props.onPress());
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/project/feat/ring" }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith("feat/ring", { feedback: "toast" });
+    expect(toastError).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it("opens the complete local Markdown destination on desktop", async () => {

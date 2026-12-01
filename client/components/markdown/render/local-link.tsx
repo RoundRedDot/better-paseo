@@ -25,11 +25,13 @@ import { fileLinkCardTarget } from "../../link-card-model";
  */
 export function LocalLink({
   path,
+  label = path,
   context,
   children,
   spacing,
 }: {
   path: string;
+  label?: string;
   context: RenderContext;
   children: ReactNode;
   spacing?: TextStyle;
@@ -56,16 +58,20 @@ export function LocalLink({
       accessibilityLabel={absolutePath}
       accessibilityHint={browser ? "Opens in the default browser" : copies ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
+        const onMissing = () => void copy(label, { feedback: "toast" });
         if (browser) {
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
-            .then((result) => { if (result.error) toast.error(fileOpenError(result)); })
+            .then((result) => {
+              if (result.errorKind === "missing") return onMissing();
+              if (result.error) toast.error(fileOpenError(result));
+            })
             .catch((error: unknown) => toast.error(String(error)));
           return;
         }
         // A text file opens in the details panel, on a phone as well.
-        if (preview?.(absolutePath)) return;
+        if (preview?.(absolutePath, onMissing)) return;
         if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
-        else reveal(absolutePath);
+        else reveal(absolutePath, onMissing);
       }}
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,

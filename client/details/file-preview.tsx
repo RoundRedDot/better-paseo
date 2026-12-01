@@ -90,7 +90,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
  * Null where there is no panel (block details off, or outside a timeline
  * row), or when a known path cannot be previewed.
  */
-export function useFilePreview(context: FilePreviewContext, knownPath?: string): ((absolutePath: string) => boolean) | null {
+export function useFilePreview(context: FilePreviewContext, knownPath?: string): ((absolutePath: string, onMissing?: () => void) => boolean) | null {
   const placement = useContext(BlockPlacementContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
@@ -103,7 +103,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
-  return (target) => {
+  return (target, onMissing) => {
     const absolutePath = textPreviewPath(target, cwd);
     if (!absolutePath) return false;
     const request = {};
@@ -113,6 +113,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       pendingOpens.delete(agentId);
       if (!file) return;
       if (file.status === "error") {
+        if (file.errorKind === "missing" && onMissing) return onMissing();
         const language = getEnhancerPreferences().language;
         const message = fileErrorText(file.errorKind, file.error, language);
         const separator = resolveLanguage(language) === "zh" ? "：" : ": ";

@@ -37,7 +37,7 @@ export interface PathContextValue {
   home?: string;
   mode: PathDisplayMode;
   /** `file.reveal` with an absolute path; absent where the renderer has none. */
-  reveal?(absolutePath: string): void;
+  reveal?(absolutePath: string, onMissing?: () => void): void;
 }
 
 const NO_ROOTS: PathContextValue = { roots: [], mode: "relative" };
@@ -52,7 +52,7 @@ export const PathContext = createContext<PathContextValue>(NO_ROOTS);
  */
 export function usePathContextValue(
   agentId: string,
-  reveal?: (absolutePath: string) => void,
+  reveal?: (absolutePath: string, onMissing?: () => void) => void,
 ): PathContextValue {
   const cwd = useAgent(agentId, (agent) => agent.cwd) ?? undefined;
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId) ?? "";
@@ -82,7 +82,7 @@ export function PathProvider({
   children,
 }: {
   agentId: string;
-  reveal?: (absolutePath: string) => void;
+  reveal?: (absolutePath: string, onMissing?: () => void) => void;
   children: ReactNode;
 }) {
   const value = usePathContextValue(agentId, reveal);
@@ -109,13 +109,13 @@ export interface PathTextProps {
    */
   inline?: boolean;
   /** Overrides the context's `reveal`. */
-  onReveal?(absolutePath: string): void;
+  onReveal?(absolutePath: string, onMissing?: () => void): void;
   /**
    * Runs first on a press, on touch as well; returning true consumes it (a
    * text file opening in the details panel). Otherwise the press reveals or
    * copies as usual.
    */
-  onOpen?(absolutePath: string): boolean;
+  onOpen?(absolutePath: string, onMissing?: () => void): boolean;
   /** Characters before middle truncation; defaults to 40 compact / 72 desktop. */
   budget?: number;
   /**
@@ -223,8 +223,10 @@ export function PathText({
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
   const onPress = () => {
-    if (onOpen?.(formatted.absolutePath)) return;
+    const onMissing = inline ? () => void copy(path, { feedback: "toast" }) : undefined;
+    if (onOpen?.(formatted.absolutePath, onMissing)) return;
     if (touchFirst || !reveal) copyAbsolute();
+    else if (onMissing) reveal(formatted.absolutePath, onMissing);
     else reveal(formatted.absolutePath);
   };
 

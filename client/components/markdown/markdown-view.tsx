@@ -65,7 +65,7 @@ export interface MarkdownViewProps {
   /** The timeline reply’s file images, including across virtual rows. */
   imagePaths?: readonly string[];
   /** Press on a file path in the prose. */
-  onRevealPath?: (path: string) => void;
+  onRevealPath?: (path: string, onMissing?: () => void) => void;
   /** Debug only: names this message so the perf probes can track it across chunks. */
   probeId?: string;
 }

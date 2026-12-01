@@ -310,11 +310,12 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
   // Kept the same across renders: a new one would draw the prose again.
   const reveal = useRef({ revealPath, toast, words, language: props.language, cwd });
   reveal.current = { revealPath, toast, words, language: props.language, cwd };
-  const onRevealPath = useCallback((path: string) => {
+  const onRevealPath = useCallback((path: string, onMissing?: () => void) => {
     const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
     const fail = (error: string) => notice.error(text.openLinkError(error));
     open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
       .then((result) => {
+        if (result.errorKind === "missing" && onMissing) return onMissing();
         if (result.error) fail(fileOpenError(result, language));
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
