@@ -157,7 +157,11 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
       <View testID="markdown-code-card" style={[timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
         <TimelineCardToolbar testID="markdown-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
-        <View style={{ paddingHorizontal: space.md, paddingBottom: rendered && shownLines.length > MARKDOWN_FOLD_LINES ? 0 : space.sm }}>
+        <View style={{
+          paddingHorizontal: space.md,
+          paddingTop: space.xs,
+          paddingBottom: rendered && shownLines.length > MARKDOWN_FOLD_LINES ? space.xs : space.md,
+        }}>
           {rendered ? (
             <FoldedText id={`${id}-fold`} language={resolveLanguage(preferences.language)} tokens={tokens}
               line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={shownLines.length}

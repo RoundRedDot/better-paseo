@@ -224,8 +224,12 @@ describe("Markdown code block inline", () => {
 
     const closedFrames = frames();
     const closedLine = closedFrames.get(line())!;
+    const card = closedFrames.get(hosts("markdown-code-card")[0]!)!;
+    const toolbar = closedFrames.get(hosts("markdown-code-toolbar")[0]!)!;
     expect(closedLine).toEqual(streamingLine);
     expect(closedLine.width).toBe(320 - 2 * space.md);
+    expect(closedLine.top - toolbar.top - toolbar.height).toBe(space.xs);
+    expect(card.top + card.height - closedLine.top - closedLine.height).toBeCloseTo(space.md);
     for (const action of ["View rendered", "Open Markdown in a window", "Copy code"]) {
       const frame = closedFrames.get(buttons(action)[0]!)!;
       expect(frame.top + frame.height).toBeLessThanOrEqual(closedLine.top);
@@ -238,6 +242,13 @@ describe("Markdown code block inline", () => {
     expect(inlineView()).toHaveLength(1);
     expect(inlineView()[0]!.props.text).toBe("plain line");
     expect(inlineView()[0]!.props.blockSelection).toBe(false);
+    const frames = measureHostTree(renderer.root, { width: 320 });
+    const line = renderer.root.find((node) => String(node.type) === "Text" && node.children.join("") === "plain line");
+    const body = frames.get(line)!;
+    const toolbar = frames.get(hosts("markdown-code-toolbar")[0]!)!;
+    const card = frames.get(hosts("markdown-code-card")[0]!)!;
+    expect(body.top - toolbar.top - toolbar.height).toBe(space.xs);
+    expect(card.top + card.height - body.top - body.height).toBeCloseTo(space.md);
   });
 
   it.each(["", "text", "txt", "plaintext"])("renders a %s fence whose source reads as Markdown", (language) => {
