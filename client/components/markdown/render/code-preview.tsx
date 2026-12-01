@@ -87,7 +87,6 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   const rendered = inlineChoice ?? rendersMarkdownInline(language, code);
   const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : code;
   const shownLines = useMemo(() => shown.split("\n"), [shown]);
-  const lines = useMemo(() => code.split("\n"), [code]);
   const [unfolded, setUnfolded] = useState(false);
   const renderContent = () => (
     <>
@@ -95,15 +94,19 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
         <ToolbarButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
           onPress={() => setRaw((value) => !value)} tokens={tokens} />
       }>
-        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        <>
+          {closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}
+          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        </>
       </HoverPreviewHeader>
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
+        {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
         {raw ? (
-          <PreviewLines text={code} lines={lines} tokens={tokens}
+          <PreviewLines text={shown} lines={shownLines} tokens={tokens}
             style={{ color: tokens.foreground, fontFamily: tokens.fontMono,
               fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} />
         ) : (
-          <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
+          <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
             size={metrics.bodySize} onRevealPath={onRevealPath} />
         )}
       </HoverPreviewBody>
