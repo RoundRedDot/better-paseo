@@ -56,6 +56,9 @@ import { SidePanel, sideWidth } from "./side-panel";
 import type { Entrance } from "./bottom-panel";
 import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../../shared/preferences-settings";
 
+// Keep the scale of saved sizes when the initial and reset value changes.
+const DETAILS_FONT_SIZE_REFERENCE = 14;
+
 /** Where the open block sits among the navigable blocks: 1-based, 0 when it is not one. */
 export function navigationOf(list: readonly BlockEntry[], id: string): { index: number; count: number; first: string | null } {
   const navigable = list.filter((entry) => entry.navigable && entry.hasBody);
@@ -123,7 +126,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const host = useHostList(agentId, anchor);
   // "Open in panel" asks for the side: make room in the timeline as work details do.
   const reserveTimeline = entry.reserveTimeline === true || docked;
-  const layout = useDetailsLayout(pointer, host, reserveTimeline);
+  const layout = useDetailsLayout(pointer, host, reserveTimeline, paneRef);
   const [insets, insetProbe] = useSafeInsets();
   const lockList = useListScrollLock();
   const revealPath = useRpc(revealPathRpc);
@@ -216,7 +219,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const previousShadow = useRef(new Animated.Value(0)).current;
   const nextShadow = useRef(new Animated.Value(0)).current;
   const panelWidth = form === "side" ? sideWidth(layout.stage, fullscreen)
-    : form === "floating" ? floatingWidth(layout.stage.width)
+    : form === "floating" ? floatingWidth(layout.stage.width, layout.stage.gutter)
       : layout.stage.width;
   const timelineSpace = useRef<ReturnType<typeof bindTimelineSpace> | null>(null);
   useLayoutEffect(() => {
@@ -368,8 +371,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const window = useWindowDimensions();
   const proseScale = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter ? 1 : 7 / 8;
   const textSize = liveZoom ?? detailsFontSize;
-  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * proseScale * textSize / DETAILS_FONT_SIZE_DEFAULT)
-    : textSize === DETAILS_FONT_SIZE_DEFAULT ? 0 : { scale: textSize / DETAILS_FONT_SIZE_DEFAULT },
+  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * proseScale * textSize / DETAILS_FONT_SIZE_REFERENCE)
+    : textSize === DETAILS_FONT_SIZE_REFERENCE ? 0 : { scale: textSize / DETAILS_FONT_SIZE_REFERENCE },
   [zooms, tokens.typography.content.size, proseScale, textSize]);
   const zoomRef = useRef(textSize);
   zoomRef.current = textSize;
@@ -486,6 +489,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     </TranslationSettingsParentCloseContext.Provider>
   );
 
+  const phoneDrawer = Platform.OS !== "web" && form === "drawer";
+  const panelStage = phoneDrawer ? { ...layout.stage, width: window.width } : layout.stage;
   const ready = layout.ready && (shownPanel.current || form === layout.form);
   if (ready && insets !== null) shownPanel.current = true;
   const frame = insets === null || !ready ? null : form === "side" ? (
@@ -499,7 +504,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
       leaving={leaving}
       onExited={onExited}
       wide={fullscreen}
-      resizable={pointer && Platform.OS === "web" || Platform.OS === "ios" && Platform.isPad}
+      resizable={pointer && Platform.OS === "web" || Platform.OS === "ios" && Platform.isPad
+        || Platform.OS === "android" && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter}
       onResizeStart={() => { if (fullscreen) detailsApi.setFullscreen(agentId, false); }}
       onWidthChange={(width) => timelineSpace.current?.setWidth(width)}
       onOutside={close}
@@ -511,7 +517,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     blockId: entry.id,
     body: bodyScroll,
     tokens,
-    stage: layout.stage,
+    stage: panelStage,
     insets,
     detent,
     reduced,
@@ -528,20 +534,23 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     children: content,
   });
 
+  // The side panel slides in from its pane's right edge: clip the stage to the
+  // pane so the panel never draws over a split pane beside it.
   const stage = (
-    <Animated.View testID="details-stage" pointerEvents="box-none" style={[StyleSheet.absoluteFill, { left: layout.left, width: layout.stage.width, opacity: formFade }] as never}>
+    <Animated.View testID="details-stage" pointerEvents="box-none" style={[StyleSheet.absoluteFill,
+      { left: phoneDrawer ? 0 : layout.left, width: panelStage.width, opacity: formFade }, form === "side" ? styles.clip : null] as never}>
       {frame}
     </Animated.View>
   );
   if (Platform.OS === "web") {
     return <>
-      <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} style={styles.paneProbe} />
+      <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} collapsable={false} style={styles.paneProbe} />
       <WebLayer layerRef={layerRef} catches={form === "drawer"}>{stage}</WebLayer>
     </>;
   }
   return (
     <>
-      <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} style={styles.paneProbe} />
+      <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} collapsable={false} style={styles.paneProbe} />
       <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={close}>
         <View ref={layerRef} testID="details-layer" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           {insetProbe}
@@ -573,6 +582,7 @@ function WebLayer({ layerRef, catches, children }: {
 
 const styles = StyleSheet.create({
   paneProbe: { width: "100%", height: 0 },
+  clip: { overflow: "hidden" },
   content: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
   swipeHint: { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
   swipePrevious: { left: 8 },

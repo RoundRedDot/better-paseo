@@ -21,6 +21,11 @@ vi.mock("../../server/editor-target", async (actual) => {
 });
 vi.mock("node:child_process", async (actual) => ({ ...(await actual<typeof import("node:child_process")>()), spawn }));
 
+const browser = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../server/open-process", async (actual) => ({
+  ...(await actual<typeof import("../../server/open-process")>()), openInBrowser: browser,
+}));
+
 type Handler = (input: unknown) => Promise<unknown>;
 
 let root = "";
@@ -83,6 +88,22 @@ describe("file.reveal on macOS", () => {
     expect(spawn).toHaveBeenLastCalledWith("open", [join(root, "Better Paseo Icon.html")], expect.anything());
     spawn.mockClear();
   });
+  it("opens HTML in the browser independently of the editor and rejects other targets", async () => {
+    settings.app = "zed";
+    try {
+      const reveal = await revealHandler();
+      const page = "Better Paseo Icon.html";
+      await expect(reveal({ cwd: root, path: page, browser: true })).resolves.toMatchObject({ error: null });
+      expect(browser).toHaveBeenCalledWith(join(root, page));
+      for (const path of ["notes.md", "src", "missing.html"]) {
+        await expect(reveal({ cwd: root, path, browser: true })).resolves.toMatchObject({ revealed: null });
+      }
+      expect(browser).toHaveBeenCalledTimes(1);
+    } finally {
+      settings.app = "system";
+    }
+  });
+
   it("opens a file in its default app and only reveals an executable", async () => {
     const reveal = await revealHandler();
     await expect(reveal({ cwd: root, path: "notes.md:3" })).resolves.toEqual({ revealed: join(root, "notes.md"), error: null });
@@ -349,4 +370,52 @@ it.each([
     settings.app = "system";
     Object.defineProperty(process, "platform", nativePlatform);
   }
+});
+
+describe("file.reveal for a path written relative to a neighbouring checkout", () => {
+  const nativePlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  let work = "";
+  let agent = "";
+  beforeAll(async () => {
+    work = join(root, "work");
+    agent = join(work, "app");
+    await mkdir(join(agent, "src"), { recursive: true });
+    await mkdir(join(work, "media", "design", "project"), { recursive: true });
+    await writeFile(join(work, "media", "design", "notes.md"), "# beside\n");
+    await mkdir(join(work, "a", "shared"), { recursive: true });
+    await mkdir(join(work, "b", "shared"), { recursive: true });
+    await mkdir(join(work, ".hidden", "secret"), { recursive: true });
+  });
+  beforeEach(() => { Object.defineProperty(process, "platform", { ...nativePlatform, value: "darwin" }); spawn.mockClear(); });
+  afterEach(() => { Object.defineProperty(process, "platform", nativePlatform); });
+
+  it("opens the one neighbouring folder that has the path", async () => {
+    const reveal = await revealHandler();
+    const project = join(work, "media", "design", "project");
+    await expect(reveal({ cwd: agent, path: join(agent, "design", "project") + "/" })).resolves.toEqual({ revealed: project, error: null });
+    expect(spawn).toHaveBeenLastCalledWith("open", [project], expect.anything());
+    await expect(reveal({ cwd: agent, path: "design/project" })).resolves.toEqual({ revealed: project, error: null });
+  });
+
+  it("reports a missing path, and does not guess between neighbours or look in hidden folders", async () => {
+    const reveal = await revealHandler();
+    for (const path of ["shared", "secret", "nowhere/at/all"]) {
+      // The fixture's home has a space, so the reported path is cut there like any selector.
+      await expect(reveal({ cwd: agent, path: join(agent, path) })).resolves.toEqual({
+        revealed: null, error: expect.stringMatching(/^No such file or folder: \//), errorKind: "missing",
+      });
+    }
+    // A path outside the working directory is not searched for.
+    await expect(reveal({ cwd: join(agent, "src"), path: join(agent, "design", "project") })).resolves.toMatchObject({ errorKind: "missing" });
+    // The search stops below home.
+    await expect(reveal({ cwd: work, path: join(work, "notes.md") })).resolves.toMatchObject({ errorKind: "missing" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("previews a text file found beside the working directory", async () => {
+    const read = await revealHandler("file.text");
+    await expect(read({ cwd: agent, path: join(agent, "design", "notes.md") })).resolves.toMatchObject({
+      path: join(work, "media", "design", "notes.md"), text: "# beside\n", error: null,
+    });
+  });
 });

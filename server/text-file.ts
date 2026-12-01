@@ -1,0 +1,77 @@
+import { open, realpath, stat, type FileHandle } from "node:fs/promises";
+import { previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
+
+/**
+ * Past this the panel would hold more text than anyone reads in it, and the
+ * whole file travels through the relay on every open. The editor is one press
+ * away for anything larger.
+ */
+export const MAX_TEXT_BYTES = 1024 * 1024;
+
+export type TextFileResult =
+  | { text: string; bytes: number }
+  | { error: string; errorKind: TextFileErrorKind; bytes?: number };
+
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+/** Reads `target` (absolute) as UTF-8 text, refusing folders, large files and binary data. */
+export async function readTextFile(target: string, limit = MAX_TEXT_BYTES): Promise<TextFileResult> {
+  let handle: FileHandle | null = null;
+  try {
+    let entry;
+    try {
+      entry = await stat(target);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      return { error: message(error), errorKind: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "read_failed" };
+    }
+    if (!entry.isFile()) return { error: "Not a file", errorKind: "not_file" };
+    if (entry.size > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: entry.size };
+    handle = await open(target, "r");
+    // At most one byte past the limit: the file may have grown since `stat`.
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: length };
+    const bytes = buffer.subarray(0, length);
+    if (bytes.includes(0)) return { error: "Not a text file", errorKind: "binary", bytes: bytes.length };
+    let text: string;
+    try {
+      text = decoder.decode(bytes);
+    } catch {
+      return { error: "Not a text file", errorKind: "binary", bytes: bytes.length };
+    }
+    // A byte order mark is not part of the text.
+    return { text: text.startsWith("﻿") ? text.slice(1) : text, bytes: bytes.length };
+  } catch (error) {
+    return { error: message(error), errorKind: "read_failed" };
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * `readTextFile` for a link the client asked about: only a known text type,
+ * judged by the link and by the file it resolves to, so a `notes.md` that
+ * links to a key file is refused.
+ */
+export async function previewTextFile(target: string, limit = MAX_TEXT_BYTES): Promise<TextFileResult> {
+  if (!previewsAsText(target)) return { error: "Not a text file type", errorKind: "unsupported" };
+  let real: string;
+  try {
+    real = await realpath(target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { error: message(error), errorKind: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "read_failed" };
+  }
+  if (real !== target && !previewsAsText(real)) return { error: "Not a text file type", errorKind: "unsupported" };
+  return readTextFile(real, limit);
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

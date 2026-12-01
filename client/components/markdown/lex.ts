@@ -6,7 +6,7 @@
  * of a streaming reply, or the same snippet in another message, is never
  * lexed twice. Pure module: no React.
  */
-import { Lexer, type MarkedOptions, type Token } from "../../vendor/marked";
+import { Lexer, type MarkedOptions, type Token, type TokenizerThis } from "../../vendor/marked";
 import { perfCount, perfOn } from "../../debug/perf";
 import { insightStart, insightTokenizer } from "./insight";
 import { codexBlockStart, codexBlockTokenizer, codexInlineStart, codexInlineTokenizer } from "./codex";
@@ -46,6 +46,29 @@ function mathStart(src: string): number | undefined {
   return match[0].startsWith("\n") ? match.index + 1 : match.index;
 }
 
+const BARE_URL_START = /^(?:(?:https?|ftp):\/\/|www\.)/i;
+
+/**
+ * CJK and full-width punctuation: dashes, curly quotes, the ellipsis, the CJK
+ * symbols block (、。「」…) and the full-width forms (，：；！？（）…).
+ * A URL never contains these unencoded, but a Chinese sentence puts one right
+ * after a URL without a space.
+ */
+const WIDE_PUNCTUATION = /[\u2014\u2018-\u201f\u2026\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/;
+
+/**
+ * A bare URL that stops at CJK punctuation. GFM's extended autolink runs to
+ * the next space or `<`, so in `打开 http://a.io/x，然后看。` the link would take
+ * `，然后看。` too. Only the URL is cut: the rest goes back to the lexer, so its
+ * markdown still renders. CJK letters are left in the URL (`/wiki/中文`).
+ */
+function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
+  if (this.lexer.state.inLink || !BARE_URL_START.test(src)) return undefined;
+  const stop = src.search(WIDE_PUNCTUATION);
+  if (stop < 0) return undefined;
+  return this.lexer.options.tokenizer?.url(src.slice(0, stop)) ?? undefined;
+}
+
 /**
  * The options every lexer in the engine uses. Extensions are given in the
  * shape `marked.use` would build, so no global marked instance is touched.
@@ -56,7 +79,7 @@ export const LEXER_OPTIONS: MarkedOptions = {
     renderers: {},
     childTokens: {},
     block: [mathTokenizer as never, insightTokenizer, codexBlockTokenizer as never],
-    inline: [codexInlineTokenizer as never],
+    inline: [bareUrlTokenizer as never, codexInlineTokenizer as never],
     startBlock: [mathStart, insightStart, codexBlockStart],
     startInline: [codexInlineStart],
   },
@@ -67,7 +90,7 @@ const LITERAL_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {}, childTokens: {},
     block: [mathTokenizer as never, insightTokenizer],
-    inline: [],
+    inline: [bareUrlTokenizer as never],
     startBlock: [mathStart, insightStart],
     startInline: [],
   },

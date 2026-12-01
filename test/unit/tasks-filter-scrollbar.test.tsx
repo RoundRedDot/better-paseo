@@ -2,7 +2,7 @@ vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => un
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
-import { Animated } from "react-native";
+import { Animated, LayoutAnimation, StyleSheet } from "react-native";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
@@ -178,7 +178,7 @@ describe("filter sheet groups", () => {
     expect(toggle("filter-sheet-agents-toggle").props.accessibilityState.expanded).toBe(false);
     expect(toggle("filter-sheet-labels-toggle").props.accessibilityState.expanded).toBe(true);
     expect(toggle("filter-sheet-agents-content").props.accessibilityElementsHidden).toBe(true);
-    expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toValue: 0, duration: 140, useNativeDriver: false }));
+    expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toValue: 0, duration: 140, useNativeDriver: true }));
     act(() => toggle("filter-sheet-labels-toggle").props.onPress());
     expect(choices()).toHaveLength(3);
     act(() => toggle("filter-sheet-agents-toggle").props.onPress());
@@ -188,6 +188,77 @@ describe("filter sheet groups", () => {
     expect(setParams).not.toHaveBeenCalled();
     expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: 180 }));
     timing.mockRestore();
+  });
+});
+
+describe("filter sheet fold motion", () => {
+  it("configures the native layout transaction before the group's state flips, and fades on the native driver", () => {
+    const find = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const seen: string[] = [];
+    // The transaction must be configured while the committed tree still shows the old state.
+    const configure = vi.spyOn(LayoutAnimation, "configureNext").mockImplementation((config) => { seen.push(`${(config as { duration: number }).duration}:${find("filter-sheet-agents-toggle").props.accessibilityState.expanded}`); });
+    const timing = vi.spyOn(Animated, "timing");
+    render(board, { agents: [{ id: "codex", label: "Codex", count: 1, on: false }], labels: [], workspaceGroups: [] });
+    const content = () => find("filter-sheet-agents-content");
+    expect(StyleSheet.flatten(content().props.style)).toMatchObject({ height: 0, overflow: "hidden" });
+    act(() => find("filter-sheet-agents-toggle").props.onPress());
+    expect(seen).toEqual(["180:false"]);
+    expect(find("filter-sheet-agents-toggle").props.accessibilityState.expanded).toBe(true);
+    // Height follows the state directly: no JS-driven height animation.
+    expect(StyleSheet.flatten(content().props.style).height).toBeUndefined();
+    expect(timing.mock.calls.every(([, config]) => (config as { useNativeDriver: boolean }).useNativeDriver)).toBe(true);
+    act(() => find("filter-sheet-agents-toggle").props.onPress());
+    expect(configure).toHaveBeenLastCalledWith(expect.objectContaining({ duration: 140 }));
+    expect(StyleSheet.flatten(content().props.style).height).toBe(0);
+    configure.mockRestore();
+    timing.mockRestore();
+  });
+
+  it("keeps the measured height animation on web, where no layout transaction exists", () => {
+    vi.stubGlobal("__rnMockOS", "web");
+    const configure = vi.spyOn(LayoutAnimation, "configureNext");
+    const timing = vi.spyOn(Animated, "timing");
+    render(board, { agents: [{ id: "codex", label: "Codex", count: 1, on: false }], labels: [], workspaceGroups: [] });
+    const find = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    act(() => find("filter-sheet-agents-toggle").props.onPress());
+    expect(configure).not.toHaveBeenCalled();
+    expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: 180, useNativeDriver: false }));
+    configure.mockRestore();
+    timing.mockRestore();
+  });
+
+  it("does not configure a layout transaction with reduced motion", async () => {
+    const motion = await import("../../client/ui/use-reduced-motion");
+    const reduced = vi.spyOn(motion, "useReducedMotion").mockReturnValue(true);
+    const configure = vi.spyOn(LayoutAnimation, "configureNext");
+    render(board, { agents: [], labels: [], workspaceGroups: [] });
+    act(() => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-agents-toggle").props.onPress());
+    expect(configure).not.toHaveBeenCalled();
+    configure.mockRestore();
+    reduced.mockRestore();
+  });
+});
+
+describe("filter sheet row highlight", () => {
+  it.each([true, false])("draws group titles, switches and sort rows as a rounded rectangle that bleeds past the content edge (phone: %s)", (phone) => {
+    act(() => {
+      renderer = TestRenderer.create(<FilterSheetBody board={board} theme={theme} options={{ agents: [], labels: [], workspaceGroups: [] }} phone={phone} showEmptyGroupsToggle onDone={() => {}} />);
+    });
+    const find = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    act(() => find("filter-sheet-sort-group-toggle").props.onPress());
+    const pressable = (match: (props: Record<string, unknown>) => boolean) => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && match(node.props))[0]!;
+    const rows = [
+      ...["filter-sheet-agents-toggle", "filter-sheet-workspaces-toggle", "filter-sheet-empty-groups"].map((id) => pressable((props) => props.testID === id)),
+      pressable((props) => props.accessibilityRole === "menuitem"),
+    ];
+    for (const row of rows) {
+      expect(StyleSheet.flatten(row.props.style)).toMatchObject({ marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 6 });
+    }
+    // A fold's clip widens by the same bleed so the rows inside keep their corners.
+    expect(StyleSheet.flatten(find("filter-sheet-sort-group-content").props.style).marginHorizontal).toBe(-8);
+    // The phone sheet's content line and the narrow web panel's padding are both 16.
+    expect(StyleSheet.flatten(find("filter-sheet-workspace-header").props.style).paddingHorizontal).toBe(16);
+    expect(StyleSheet.flatten(find("filter-sheet-footer").props.style).paddingHorizontal).toBe(16);
   });
 });
 

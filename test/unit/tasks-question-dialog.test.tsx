@@ -439,9 +439,9 @@ describe("agent note above the question", () => {
     expect(shown()).toContain("需要处理两项");
     expect(shown()).not.toContain("等待方案确认");
     expect(shown()).not.toContain("---");
-    const translate = tree!.root.findByType(InlineTranslation);
-    expect(translate.props).toMatchObject({ agentId: current.id, kind: "assistant_message" });
-    expect(translate.props.text).toContain("需要处理两项");
+    const [translate] = tree!.root.findAllByType(InlineTranslation).filter((node) => node.props.kind === "assistant_message");
+    expect(translate!.props).toMatchObject({ agentId: current.id, kind: "assistant_message" });
+    expect(translate!.props.text).toContain("需要处理两项");
     const translateButton = host("task-question-note-translate");
     const copyButton = host("task-question-note-copy");
     await act(async () => { translateButton.props.onHoverIn(); copyButton.props.onHoverIn(); });
@@ -492,6 +492,36 @@ describe("agent note above the question", () => {
       expect(shown()).toContain("需要处理两项");
       expect(shown()).not.toContain("Translated note");
       expect(translateRpc).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => resetTranslationSettingsStoreForTests());
+    }
+  });
+
+  it("translates the question, its header and every option, then restores them, while answers keep the original labels", async () => {
+    translateRpc.mockReset().mockImplementation(async (input: { text: string; sourceKind: string; agentId: string }) => ({ state: "done", translation: `T(${input.text})`, targetLanguageCode: "zh-CN", origin: "https://api.example.test", model: "model" }));
+    try {
+      const store = createQuestionDialogStore();
+      const current = asked();
+      const send = vi.fn(async (_state: import("../../client/tasks/actions/question-dialog").QuestionDialogState) => {});
+      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={send} theme={theme} language="zh" />); });
+      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-fields"); });
+      expect(translateRpc).not.toHaveBeenCalled();
+      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
+      const q = current.permission!.questions![0]!;
+      const originals = [q.header, q.question, ...q.options.flatMap((option) => [option.label, option.description ?? ""])].filter(Boolean);
+      await vi.waitFor(() => originals.forEach((text) => expect(shown()).toContain(JSON.stringify(`T(${text})`).slice(1, -1))));
+      expect(translateRpc).toHaveBeenCalledTimes(originals.length);
+      expect(translateRpc.mock.calls.map(([input]) => [input.sourceKind, input.agentId])).toEqual(originals.map(() => ["tool_output", current.id]));
+      await act(async () => host("task-question-option-0-0").props.onPress());
+      expect(host("task-question-option-0-0").props.accessibilityLabel).toBe(q.options[0]!.label);
+      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
+      expect(shown()).not.toContain("T(");
+      expect(shown()).toContain(q.options[0]!.label);
+      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
+      expect(shown()).toContain("T(");
+      expect(translateRpc).toHaveBeenCalledTimes(originals.length);
+      await act(async () => host("task-question-submit").props.onPress());
+      expect(questionAnswers(send.mock.calls[0]![0].permission.questions!, send.mock.calls[0]![0].draft)).toEqual({ [q.header!]: q.options[0]!.label });
     } finally {
       await act(async () => resetTranslationSettingsStoreForTests());
     }

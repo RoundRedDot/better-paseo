@@ -57,6 +57,7 @@ import { TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { StyleSheet, View } from "./helpers/rn-mock";
 import { getEnhancerPreferences, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { PREVIEW_HANDOVER_MS } from "../../client/ui/preview-memory";
+import { PREVIEW_HEADER, scrollEdgeShadow } from "../../client/ui/tokens/float";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let preview!: ReturnType<typeof useHoverPreview>;
@@ -428,10 +429,10 @@ describe("line wrap in the desktop preview", () => {
     foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
     statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
   let own!: ReturnType<typeof useHoverPreview>;
-  function Panel({ wraps = true, paged = true }: { wraps?: boolean; paged?: boolean }) {
+  function Panel({ wraps = true, paged = true, bodyKey = "body" }: { wraps?: boolean; paged?: boolean; bodyKey?: string }) {
     own = useHoverPreview(true);
     const header = React.createElement(HoverPreviewHeader, { key: "header", tokens, icon: React.createElement("ToolIcon"), left: paged ? React.createElement("Pager") : undefined, children: React.createElement("Toolbar") });
-    const body = React.createElement(HoverPreviewBody, { key: "body", children: React.createElement("Text", null, "a long line") });
+    const body = React.createElement(HoverPreviewBody, { key: bodyKey, children: React.createElement("Text", null, "a long line") });
     return React.createElement(HoverPreview, { preview: { ...own, open: true }, tokens, wraps, children: [header, body] });
   }
   const button = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" &&
@@ -439,6 +440,55 @@ describe("line wrap in the desktop preview", () => {
   const icon = () => button().find((node) => (node.type as unknown) === "Icon").props.name;
   const sideways = () => renderer.root.findAll((node) =>
     (node.type as unknown) === "Animated.ScrollView" && node.props.horizontal === true);
+
+  it("puts the top inset inside the scrolling body in either wrap mode", () => {
+    act(() => { renderer = TestRenderer.create(React.createElement(Panel)); });
+    const body = renderer.root.findByProps({ testID: "hover-preview-body" });
+    const expectContentInset = () => {
+      const style = StyleSheet.flatten(body.props.style);
+      expect(style.paddingTop).toBe(PREVIEW_HEADER.bodyInset);
+      expect(style.marginTop ?? 0).toBe(0);
+    };
+    expectContentInset();
+    act(() => button().props.onPress());
+    expect(sideways()).toHaveLength(1);
+    expectContentInset();
+  });
+
+  it("casts a shadow only while the preview body is scrolled under the header", () => {
+    const listeners = new Set<() => void>();
+    const body = {
+      scrollTop: 0,
+      addEventListener(type: string, listener: () => void) {
+        if (type === "scroll") listeners.add(listener);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        if (type === "scroll") listeners.delete(listener);
+      },
+    };
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(Panel), {
+        createNodeMock: ({ props }) => (props as { testID?: string }).testID === "hover-preview-body" ? body : null,
+      });
+    });
+    const shadow = () => StyleSheet.flatten(renderer.root.findByProps({ testID: "hover-preview-header" }).props.style).boxShadow;
+    const scrollTo = (offset: number) => act(() => {
+      body.scrollTop = offset;
+      listeners.forEach((listener) => listener());
+    });
+    expect(shadow()).toBeUndefined();
+    scrollTo(60);
+    // The one scroll edge every popup's header casts (the DOM panels read it through `preview-panel-dom.ts`).
+    expect(shadow()).toBe(scrollEdgeShadow(tokens.isDark));
+    scrollTo(0);
+    expect(shadow()).toBeUndefined();
+    scrollTo(60);
+    act(() => {
+      body.scrollTop = 0;
+      renderer.update(React.createElement(Panel, { bodyKey: "replacement" }));
+    });
+    expect(shadow()).toBeUndefined();
+  });
 
   it("keeps a disabled wrap slot before a newly added pager and retains its hover name", () => {
     act(() => { renderer = TestRenderer.create(React.createElement(Panel, { paged: false })); });

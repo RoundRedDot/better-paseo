@@ -27,6 +27,7 @@ import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { updateEnhancerPreferences, resetEnhancerPreferences } from "../../client/preferences";
 import { StyleSheet } from "./helpers/rn-mock";
 import { PreviewLines } from "../../client/ui/preview-lines";
+import { FoldedText } from "../../client/tasks/cards/folded-text";
 import { HoverPreviewContext } from "../../client/ui/hover-preview";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlockList } from "../../client/details/block-registry";
@@ -199,7 +200,99 @@ describe("Markdown code window", () => {
   it("does not offer another window for a fence rendered inside the preview", () => {
     platform.__rnMockOS = "web";
     render("markdown", "# Outer\n\n~~~md\n# Inner\n~~~");
+    // Inline, the outer block renders and its inner fence is a block of its own.
+    expect(buttons("Open Markdown in a window")).toHaveLength(2);
     press("Open Markdown in a window");
+    expect(buttons("Open Markdown in a window")).toHaveLength(2);
+  });
+});
+
+describe("Markdown code block inline", () => {
+  const prompt = "Read only.\n\n## Task\n\nRead `REPORT.md`.\n\n- one\n- two";
+  const inlineText = () => renderer.root.findAll((node) => String(node.type) === "Text" && node.children.includes("Markdown"));
+  const inlineView = () => renderer.root.findAll((node) => node.type === MarkdownView).slice(1);
+
+  it.each(["md", "markdown"])("renders %s fences by default", (language) => {
+    platform.__rnMockOS = "web";
+    render(language, "plain line");
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineView()[0]!.props.text).toBe("plain line");
+    expect(inlineView()[0]!.props.blockSelection).toBe(false);
+  });
+
+  it.each(["", "text", "txt", "plaintext"])("renders a %s fence whose source reads as Markdown", (language) => {
+    platform.__rnMockOS = "web";
+    render(language, prompt);
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineText()).toHaveLength(1);
+    expect(buttons("View source")).toHaveLength(1);
+    expect(buttons("Copy code")).toHaveLength(1);
     expect(buttons("Open Markdown in a window")).toHaveLength(1);
+  });
+
+  it.each([
+    "line one\nline two\n- not a heading",
+    "# a shell comment\nls -la",
+    "ERROR at 12:00\n  stack frame",
+  ])("keeps plain text raw: %j", (text) => {
+    platform.__rnMockOS = "web";
+    render("text", text);
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(1);
+  });
+
+  it("switches between the rendered and the raw block", () => {
+    platform.__rnMockOS = "web";
+    render("text", prompt);
+    press("View source");
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(1);
+    press("View rendered");
+    expect(inlineView()).toHaveLength(1);
+  });
+
+  it("renders a streaming md fence without its actions until it closes", () => {
+    platform.__rnMockOS = "web";
+    render("md", "# Writing\n\n- one", false);
+    expect(inlineView()).toHaveLength(1);
+    expect(inlineView()[0]!.props.streaming).toBe(true);
+    expect(buttons("View source")).toHaveLength(0);
+    expect(buttons("Copy code")).toHaveLength(0);
+  });
+
+  it.each(["web", "ios", "android"])("folds a block over ten source lines like a task message body on %s", (os) => {
+    platform.__rnMockOS = os;
+    render("md", source);
+    const fold = () => renderer.root.findByType(FoldedText);
+    const more = () => renderer.root.findAll((node) => node.props.testID?.endsWith("-fold-more") && typeof node.props.onPress === "function")[0]!;
+    const label = () => more().findAll((node) => String(node.type) === "Text").map((node) => node.children.join(""));
+    // The host's chat keeps its bottom in view: an animated clip would bounce the rows under it.
+    expect(fold().props).toMatchObject({ limit: 10, total: 24, long: true, expanded: false, fadeColor: tokens.v2.surfaceCode, animate: false });
+    expect(label()).toEqual(["Show all · 24 lines"]);
+    act(() => more().props.onPress());
+    expect(fold().props.expanded).toBe(true);
+    expect(label()).toEqual(["Show less"]);
+    act(() => more().props.onPress());
+    expect(fold().props.expanded).toBe(false);
+  });
+
+  it("leaves a block of ten lines open", () => {
+    platform.__rnMockOS = "web";
+    render("md", "# Title\n\n" + Array.from({ length: 8 }, (_, i) => `Line ${i}`).join("\n"));
+    expect(renderer.root.findByType(FoldedText).props.long).toBe(false);
+    expect(renderer.root.findAll((node) => node.props.testID?.endsWith("-fold-more"))).toHaveLength(0);
+  });
+
+  it("labels the fold in Chinese when the settings say so", () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ language: "zh" });
+    render("md", source);
+    expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.children.join("") === "展开全部 · 共 24 行").length).toBeGreaterThan(0);
+  });
+
+  it("leaves other languages to the code block", () => {
+    render("ts", "# not markdown\n- `x`");
+    expect(inlineView()).toHaveLength(0);
+    expect(buttons("View rendered")).toHaveLength(0);
   });
 });

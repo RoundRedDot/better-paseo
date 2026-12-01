@@ -64,9 +64,4 @@ function run(value: Animated.Value, to: number, ms: number, done: (() => void) |
   return animation;
 }
 
-/** The panel's elevation (design 5.6): #000 at 12% (light) or 50% (dark), y 8, blur 32. */
-export function panelShadow(isDark: boolean, up = false): string {
-  return `0px ${up ? -8 : 8}px 32px rgba(0, 0, 0, ${isDark ? 0.5 : 0.12})`;
-}
-
 export const isWeb = () => Platform.OS === "web";

@@ -50,6 +50,7 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
+import { MENU } from "../../client/ui/menu/menu-model";
 import { ToolbarCopyButton } from "../../client/ui/toolbar-button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,8 +69,9 @@ function render(element: React.ReactElement, placed = true) {
       if (!state.handlers.has(key)) state.handlers.set(key, new Set()); state.handlers.get(key)!.add(fn);
     },
     removeEventListener: (key: string, fn: (event: unknown) => void) => state.handlers.get(key)?.delete(fn),
-    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover,
-    ownerDocument: { addEventListener() {}, removeEventListener() {} },
+    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover, style: {}, matches: () => true,
+    contains: () => false,
+    ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: { addEventListener() {}, removeEventListener() {}, getSelection: () => null } },
   }) }); });
   return renderer!;
 }
@@ -161,6 +163,22 @@ describe("details row press zones and registration", () => {
     act(() => path().props.onLongPress()); expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
     expect(state.copy).not.toHaveBeenCalled();
   });
+  it("marks only the path label for the web hover dashes while a pointer is over it", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    render(<PathText path="/w/a.ts" tokens={tokens} />);
+    const label = () => renderer!.root.find((node) => String(node.type) === "Text" && textOf(node) === "/w/a.ts");
+    const move = (event: "pointerenter" | "pointerleave", pointerType: "mouse" | "touch") => {
+      act(() => state.handlers.get(event)!.forEach((fn) => fn({ pointerType, clientX: 20, clientY: 200 })));
+    };
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "touch");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "mouse");
+    expect(label().props.dataSet).toMatchObject({ pmono: "", bcpathhover: "" });
+    expect(StyleSheet.flatten(label().props.style).textDecorationLine).toBeUndefined();
+    move("pointerleave", "mouse");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+  });
   it("gives an inert row only a 120 ms press and Copy title", () => {
     vi.useFakeTimers(); const toggle = vi.fn(); render(header({ inert: true, onToggle: toggle, detailsTitle: "No output" }));
     expect(buttons().some((node) => node.props.testID === "details-chevron")).toBe(false);
@@ -199,11 +217,11 @@ describe("details row press zones and registration", () => {
     act(() => row().props.onLongPress()); expect(menuLabels()).toEqual([]);
     act(() => row().props.onTouchStart({ nativeEvent: { pageX: 50, pageY: 200 } }));
     act(() => row().props.onLongPress()); expect(menuLabels()).toHaveLength(3);
+    // The plugin's one menu (the task board's): 6 pt rounded rows, a fill under the hovered one.
     const item = buttons("Copy command")[0]!;
-    const itemStyle = StyleSheet.flatten(item.props.style);
-    expect(itemStyle.borderRadius).toBe(Number(itemStyle.height) / 2);
+    expect(StyleSheet.flatten(item.props.style).borderRadius).toBe(MENU.rowRadius);
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).not.toBe("transparent");
     expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(renderer!.root.findByType("Modal" as never).props.animationType).toBe("none");
     act(() => buttons("Close menu")[0]!.props.onPress());
@@ -215,8 +233,8 @@ describe("details row press zones and registration", () => {
     act(() => state.handlers.get("contextmenu")!.forEach((fn) => fn(event)));
     expect(event.preventDefault).toHaveBeenCalled(); expect(state.showPopover).toHaveBeenCalledOnce();
     expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
-    act(() => buttons("Close menu")[0]!.props.onPress()); expect(state.hidePopover).toHaveBeenCalledOnce();
     act(() => renderer!.unmount()); renderer = undefined;
+    expect(state.hidePopover).toHaveBeenCalledOnce();
     expect(state.handlers.get("contextmenu")!.size).toBe(0);
   });
   it("copies the requested item and expands a folded row or collapses an opened one", async () => {
@@ -248,6 +266,9 @@ const fixtures: Array<[string, ToolCallView, string[]]> = [
   } }), ["Copy result", "Copy arguments"]],
 ];
 describe("tool menu copy order", () => {
+  it("uses the copy icon for a search query", () => {
+    expect(toolRowCopyItems(fixtures[3]![1], (path) => path)[0]).toMatchObject({ id: "query", icon: "Copy" });
+  });
   it("keeps a step number in the same hover and press area as the tool row", () => {
     const data = fixtures[0]![1];
     render(<ToolCallout data={data} tokens={tokens} leading={{ width: 24, content: <React.Fragment>12</React.Fragment> }} />, false);
@@ -370,13 +391,22 @@ describe("other detail callers", () => {
     }));
     render(<TaskList data={{ ...todo, tasks }} tokens={tokens} compact={compact} />);
     const progress = () => renderer!.root.findAll((node) => node.props.accessibilityRole === "progressbar");
+    const headerOrder = () => row().findAll((node) =>
+      (String(node.type) === "Text" && ["Tasks", "1/4", "4/4", "All done"].includes(textOf(node))) ||
+      (String(node.type) === "View" && (
+        node.props.accessibilityRole === "progressbar" || node.props.name === "CircleCheck" ||
+        (node.children.length === 0 && StyleSheet.flatten(node.props.style)?.flex === 1)
+      ))
+    ).map((node) => textOf(node) || node.props.accessibilityRole || node.props.name || "spacer");
     expect(progress()[0]!.props.accessibilityValue).toEqual({ min: 0, max: 4, now: 1 });
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "1/4", "progressbar"]);
     const chevron = renderer!.root.find((node) => node.props.testID === "details-chevron");
     act(() => chevron.props.onPress({ stopPropagation() {} }));
     expect(progress()[0]!.props.accessibilityValue.now).toBe(1);
     act(() => renderer!.update(wrap(<TaskList data={{ ...todo, tasks: tasks.map((task) => ({ ...task, status: "completed" })) }} tokens={tokens} compact={compact} />)));
     expect(progress()).toHaveLength(0);
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.name === "CircleCheck" && node.props.color === tokens.success)).toHaveLength(1);
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "4/4", "All done", "CircleCheck"]);
   });
   it("opens the checklist row menu from a task title instead of the old press preview", () => {
     render(<TaskList data={todo} tokens={tokens} />);
@@ -426,9 +456,8 @@ describe("current marker", () => {
     act(() => button.props.onHoverIn());
     const look = StyleSheet.flatten(button.props.style);
     expect(look).toMatchObject({ width: 24, height: 24, alignItems: "center", justifyContent: "center" });
-    const fill = StyleSheet.flatten(button.findByProps({ testID: "toolbar-icon-fill" }).props.style);
-    expect(fill).toMatchObject({ width: 24, height: 24, borderRadius: 12, backgroundColor: tokens.surface2 });
-    expect(fill.backgroundColor).toMatch(/^rgba\(/);
+    expect(look.borderRadius).toBe(6);
+    expect(look.backgroundColor).toMatch(/^rgba\(/);
   });
   it.each([[false, 200], [true, 120]] as const)("mounts only on selection and preserves close, fade and reopening (reduced=%s)", (reduced, duration) => {
     vi.useFakeTimers(); state.reduced = reduced;

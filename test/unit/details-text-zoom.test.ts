@@ -168,11 +168,12 @@ describe("in the drawer", () => {
 
 describe("detailsFontSize", () => {
   it("defaults to 14 and stores a whole absolute size within 9–26", () => {
-    expect(DEFAULT_PREFERENCES.detailsFontSize).toBe(14);
+    expect(DEFAULT_PREFERENCES.detailsFontSize).toBe(13);
+    expect(parsePreferences({ detailsFontSize: 14 }).detailsFontSize).toBe(14);
     expect(parsePreferences({ detailsFontSize: 17.4 }).detailsFontSize).toBe(17);
     expect(parsePreferences({ detailsFontSize: 40 }).detailsFontSize).toBe(26);
     expect(parsePreferences({ detailsFontSize: -9 }).detailsFontSize).toBe(9);
-    expect(parsePreferences({ detailsFontSize: "big" }).detailsFontSize).toBe(14);
+    expect(parsePreferences({ detailsFontSize: "big" }).detailsFontSize).toBe(13);
     expect(parsePreferences({ detailsTextZoom: 3 })).not.toHaveProperty("detailsTextZoom");
   });
 

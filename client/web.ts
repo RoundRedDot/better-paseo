@@ -23,6 +23,11 @@ export function writeDevicePreference(key: string, value: string): void {
 
 export { PREVIEW_REVEAL } from "./ui/tokens/motion";
 
+/** The used CSS width, with the fractions React Native Web's onLayout rounds away. */
+export function webLayoutWidth(node: unknown): number {
+  return Number.parseFloat(getComputedStyle(node as HTMLElement).width);
+}
+
 /** Composite board navigation takes DOM focus off the previously clicked card. */
 export function focusTaskBoard(node: unknown): void {
   if (Platform.OS !== "web") return;
@@ -876,30 +881,75 @@ export function linesFit(body: HTMLElement): boolean {
  * chat list, the table's own scroller) or touches outside it. Interactive
  * details can opt to keep their own scrolling region open. Bound only while
  * it is open. Web only.
+ *
+ * With `keepOnScroll` scrolling never closes it (a selection that rides the
+ * page): only a press elsewhere does. A mouse press on a scrollbar is a scroll,
+ * and a touch counts once it lifts as a tap, since a touch that moves, lingers
+ * or is taken by the browser is a scroll or a hold.
  */
 export function bindTouchDismiss(node: unknown, close: () => void, options: {
   allowInsideScroll?: boolean;
   /** A press outside that should not close it. */
   keep?: (event: PointerEvent) => boolean;
+  keepOnScroll?: boolean;
 } = {}): () => void {
   if (Platform.OS !== "web") return () => {};
   const element = node as HTMLElement | null;
   if (!element) return () => {};
   const doc = element.ownerDocument;
   const view = doc.defaultView!;
-  const outside = (event: PointerEvent) => {
-    if (!element.contains(event.target as Node) && !options.keep?.(event)) close();
-  };
+  const outside = (event: PointerEvent) => !element.contains(event.target as Node) && !options.keep?.(event);
+  if (options.keepOnScroll) {
+    let touch: { id: number; x: number; y: number; time: number } | null = null;
+    const down = (event: PointerEvent) => {
+      touch = null;
+      if (!outside(event)) return;
+      if (event.pointerType !== "mouse") touch = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+      else if (!onScrollbar(event)) close();
+    };
+    const up = (event: PointerEvent) => {
+      const start = touch;
+      touch = null;
+      if (start && start.id === event.pointerId && event.timeStamp - start.time < TAP_MAX_MS
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= TAP_SLOP) close();
+    };
+    const cancel = () => { touch = null; };
+    doc.addEventListener("pointerdown", down, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", cancel, true);
+    return () => {
+      doc.removeEventListener("pointerdown", down, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", cancel, true);
+    };
+  }
+  const press = (event: PointerEvent) => { if (outside(event)) close(); };
   const scroll = (event: Event) => {
     if (options.allowInsideScroll && element.contains(event.target as Node)) return;
     close();
   };
   view.addEventListener("scroll", scroll, true);
-  doc.addEventListener("pointerdown", outside, true);
+  doc.addEventListener("pointerdown", press, true);
   return () => {
     view.removeEventListener("scroll", scroll, true);
-    doc.removeEventListener("pointerdown", outside, true);
+    doc.removeEventListener("pointerdown", press, true);
   };
+}
+
+/** A touch that lifts within this long and this near where it began is a tap; a hold starts at 350 ms. */
+const TAP_MAX_MS = 300;
+const TAP_SLOP = 8;
+
+/**
+ * A press on the pressed element's own scrollbar: past its content box, where
+ * a classic scrollbar sits. An overlay scrollbar takes no room and reads as
+ * content.
+ */
+function onScrollbar(event: PointerEvent): boolean {
+  const target = event.target as HTMLElement | null;
+  if (!target || typeof target.clientWidth !== "number" || typeof event.offsetX !== "number") return false;
+  return (target.scrollHeight > target.clientHeight && target.clientWidth > 0 && event.offsetX >= target.clientWidth)
+    || (target.scrollWidth > target.clientWidth && target.clientHeight > 0 && event.offsetY >= target.clientHeight);
 }
 
 /** Keeps a long press on the element from raising iOS Safari's callout. Web only. */

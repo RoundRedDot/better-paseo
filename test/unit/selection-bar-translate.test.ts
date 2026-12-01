@@ -8,7 +8,7 @@ vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => null, useRpc: () => 
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
-const { useSelectionActions, createMessageTranslationBar } = await import("../../client/components/selection-actions");
+const { useSelectionActions, createMessageTranslationBar, selectionMenuTarget } = await import("../../client/components/selection-actions");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 const {
@@ -76,6 +76,7 @@ class ElementMock extends EventTarget {
   all(predicate: (node: ElementMock) => boolean): ElementMock[] {
     return this.children.flatMap((child) => [...(predicate(child) ? [child] : []), ...child.all(predicate)]);
   }
+  querySelectorAll(selector: string) { return this.all((node) => node.matches(selector)); }
   querySelector(selector: string) { return this.all((node) => node.matches(selector))[0] ?? null; }
   click() { this.dispatchEvent(new Event("click")); }
 }
@@ -396,6 +397,41 @@ describe("selection bar Translate", () => {
     expect(call.mock.calls.map((args) => args[0].text)).toEqual(["First", "Second", "First", "Second"]);
     expect(panel().querySelector(".panel-body")?.textContent).toBe("壱\n\n弐");
   });
+  it.each(["selection bar", "right-click selection", "code selection bar"])(
+    "inserts from the %s and moves the caret to a new line",
+    (entry) => {
+      class Composer extends ElementMock {
+        value = "Existing draft";
+        selectionStart = 0;
+        selectionEnd = 0;
+        focus() {}
+        getClientRects() { return [{}]; }
+        setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
+      }
+      const input = new Composer();
+      body.appendChild(input);
+      Object.assign(body, { querySelectorAll: () => [input] });
+      vi.stubGlobal("HTMLTextAreaElement", Composer);
+      vi.stubGlobal("HTMLInputElement", class {});
+      Object.assign(doc, { execCommand: (_command: string, _ui: boolean, snippet: string) => {
+        input.value = input.value.slice(0, input.selectionStart) + snippet + input.value.slice(input.selectionEnd);
+        return true;
+      } });
+      const node = surface(null);
+      if (entry === "code selection bar") node.dataset.bccode = "";
+      select("left > right\nsecond line", node);
+      if (entry === "right-click selection") {
+        expect(selectionMenuTarget({ x: 130, y: 205 })?.quote?.()).toBe(true);
+      } else button("Add to chat")!.click();
+
+      const snippet = entry === "code selection bar"
+        ? "```\nleft > right\nsecond line\n```\n"
+        : "left > right\nsecond line\n";
+      expect(input.value).toBe(snippet + "Existing draft");
+      expect(input.selectionStart).toBe(snippet.length);
+    },
+  );
+
   it("offers copy and translate in a details sidebar and restores Add to chat in the conversation", async () => {
     const scope = { agentId: "agent-1", kind: "assistant_message" as const, streaming: false };
     const sidebar = new ElementMock();
@@ -491,7 +527,9 @@ describe("selection bar Translate", () => {
     popup.dispose();
   });
   it("draws the translation panel as the hover preview: corner, shadow, header strip and buttons", async () => {
-    const { FLOAT, floatShadow, PREVIEW_HEADER, previewHeaderLook } = await import("../../client/ui/tokens/float");
+    const { FLOAT, floatShadow, PREVIEW_HEADER, scrollEdgeShadow } = await import("../../client/ui/tokens/float");
+    const { previewPanelCss, previewPanelVars } = await import("../../client/ui/preview-panel-dom");
+    const { edgeShadow, edgeTone } = await import("../../client/ui/edge");
     act(() => renderer?.unmount());
     renderer = undefined;
     const anchor = Object.assign(new ElementMock(), {
@@ -500,21 +538,55 @@ describe("selection bar Translate", () => {
     body.appendChild(anchor);
     const popup = createMessageTranslationBar(anchor as unknown as HTMLElement, tokens, { close: vi.fn(), retry: vi.fn(), settings: vi.fn() }, "Original");
     popup.setView({ status: "done", result: done("译文") as never });
-    const head = previewHeaderLook(tokens);
-    expect(host().style.getPropertyValue("--bc-panel-shadow")).toBe(floatShadow(tokens));
-    expect(host().style.getPropertyValue("--bc-panel-head-bg")).toBe(head.backgroundColor);
-    expect(host().style.getPropertyValue("--bc-panel-head-border")).toBe(head.borderBottomColor);
+    // The panel's shadow carries its half-point edge as the first ring (`ui/edge.ts`).
+    expect(host().style.getPropertyValue("--bc-panel-shadow")).toBe(edgeShadow(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)));
+    // The hover preview's header, buttons and scroll body, from the one shared module.
+    for (const [name, value] of previewPanelVars(tokens)) expect(host().style.getPropertyValue(name)).toBe(value);
+    expect(host().style.getPropertyValue("--bc-preview-head-shadow")).toBe(scrollEdgeShadow(tokens.isDark));
     const css = host().all((node) => node.textContent.includes(".bar.translating"))[0]!.textContent.replace(/\s+/g, " ");
     expect(css).toContain(`.bar.translating { width: var(--bc-panel-width); padding: 0; border-radius: ${FLOAT.radius}px; box-shadow: var(--bc-panel-shadow); }`);
-    expect(css).toContain(`padding: ${PREVIEW_HEADER.paddingY}px ${PREVIEW_HEADER.paddingX}px; border-bottom: ${PREVIEW_HEADER.border}px solid var(--bc-panel-head-border);`);
+    const shared = previewPanelCss({ head: ".bar.translating .row", button: ".bar.translating :is(.row, .panel-actions) .btn", body: ".panel-body", bodyBottom: 0 })
+      .replace(/\s+/g, " ").trim();
+    expect(css).toContain(shared);
+    expect(shared).toContain(`padding: ${PREVIEW_HEADER.paddingY}px ${PREVIEW_HEADER.paddingX}px; border-bottom: ${PREVIEW_HEADER.border}px solid var(--bc-preview-head-border);`);
+    // The body's top inset is inside its scroller, so text scrolls up under the header.
+    expect(shared).toContain(`padding: ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.bodyInset}px 0px;`);
+    expect(css).toContain(`padding: 0 ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.footerInset}px;`);
+    // The host's thin scrollbar, not a scrollbar of its own.
+    expect(shared).toContain("scrollbar-width: thin; scrollbar-color: var(--bc-preview-thumb) transparent;");
+    expect(css).not.toContain("::-webkit-scrollbar");
     for (const name of ["panel-toggle", "panel-settings"]) {
       expect(css).toContain(`.row .${name} { ${name === "panel-settings" ? "margin-left: auto; " : ""}padding: 0; width: ${FLOAT.item}px; height: ${FLOAT.item}px;`);
     }
     expect(css).toContain(`.panel-actions .btn { position: relative; width: ${FLOAT.item}px; height: ${FLOAT.item}px;`);
     expect(css).not.toMatch(/28px/);
-    // Less inset under the footer: its buttons already pad their icons.
-    expect(css).toContain(`padding: ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.bodyInset}px ${PREVIEW_HEADER.footerInset}px;`);
     expect(PREVIEW_HEADER.footerInset).toBeLessThan(PREVIEW_HEADER.bodyInset);
+    popup.dispose();
+  });
+  it("casts the header's shadow only while the translation is scrolled under it", () => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    const anchor = Object.assign(new ElementMock(), {
+      getBoundingClientRect: () => ({ left: 120, top: 200, bottom: 220, width: 100, height: 20 }),
+    });
+    body.appendChild(anchor);
+    const popup = createMessageTranslationBar(anchor as unknown as HTMLElement, tokens, { close: vi.fn(), retry: vi.fn(), settings: vi.fn() }, "Original");
+    popup.setView({ status: "done", result: done("译文") as never });
+    const header = host().all((node) => node.matches(".row"))[0]!;
+    const scroller = () => host().all((node) => node.className.startsWith("panel-body"))[0]! as ElementMock & { scrollTop?: number };
+    const scrollTo = (offset: number) => { scroller().scrollTop = offset; scroller().dispatchEvent(new Event("scroll")); };
+    expect(header.getAttribute("data-scrolled")).toBeNull();
+    scrollTo(40);
+    expect(header.getAttribute("data-scrolled")).toBe("");
+    scrollTo(0);
+    expect(header.getAttribute("data-scrolled")).toBeNull();
+    scrollTo(40);
+    // A redraw puts in a new body at its top, and the header goes flat with it.
+    popup.setView({ status: "done", result: done("新的译文") as never });
+    expect(header.getAttribute("data-scrolled")).toBeNull();
+    scrollTo(40);
+    popup.setView({ status: "running" } as never);
+    expect(header.getAttribute("data-scrolled")).toBeNull();
     popup.dispose();
   });
   it("shows a free service's greyscale logo before its name once the daemon sends it", async () => {

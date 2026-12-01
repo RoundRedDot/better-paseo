@@ -1,0 +1,8 @@
+{
+  "name": "bp-footer-provider",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TEST ONLY Paseo plugin: an agent provider whose turns lay out replies, calls and follow-up runs on command, for Better Paseo's reply footer integration test",
+  "license": "MIT",
+  "type": "module"
+}

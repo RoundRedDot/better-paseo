@@ -2,7 +2,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
-vi.mock("react-native", async () => ({ ...await import("./helpers/rn-mock"), Platform: { OS: "web" } }));
+vi.mock("react-native", async () => ({ ...await import("./helpers/rn-mock"), Platform: { OS: "web", select: (options: Record<string, unknown>) => options.web ?? options.default } }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon" }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({ noteHover() {}, useInputCapabilities: () => ({ hover: true, touch: false }) }));
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
@@ -21,17 +21,18 @@ function fire(target: EventTarget, type: string, eventTarget?: unknown, pointerT
   act(() => { target.dispatchEvent(event); });
 }
 const row = () => renderer.root.findByType("Pressable" as never);
+const actions = () => row().findByProps({ testID: "timeline-row-actions" });
 const lit = () => (row().props.style as unknown[]).some(style => (style as { backgroundColor?: string })?.backgroundColor === tokens.row.hover);
 function enter() {
   // Both versions enter the real row; the regression begins after entry.
   if (row().props.onMouseEnter) act(() => row().props.onMouseEnter());
   else fire(node, "pointerenter");
   expect(lit()).toBe(true);
-  expect(renderer.root.findAllByType("Action" as never)).toHaveLength(1);
+  expect(actions().props.pointerEvents).toBe("auto");
 }
 function expectRest() {
   expect(lit()).toBe(false);
-  expect(renderer.root.findAllByType("Action" as never)).toHaveLength(0);
+  expect(actions().props.pointerEvents).toBe("none");
   expect(renderer.root.findAllByType("Icon" as never)).toHaveLength(0);
 }
 beforeEach(() => {
@@ -86,7 +87,7 @@ describe("row hover recovery", () => {
     fire(node, "pointerenter");
     expect(lit()).toBe(false);
     expect(renderer.root.findAllByType("Icon" as never)).toHaveLength(0);
-    expect(renderer.root.findAllByType("Action" as never)).toHaveLength(1);
+    expect(actions().props.pointerEvents).toBe("auto");
     fire(node, "pointerleave");
     expectRest();
     expect(row().props.disabled).toBe(true);

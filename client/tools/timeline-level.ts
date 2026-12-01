@@ -4,6 +4,23 @@ import { classifyTool } from "./classify";
 import { foldsIntoFileCard } from "./standard-fold";
 
 const QUESTION_NAMES = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question"]);
+const PLAN_NAMES = new Set(["plan_approval", "exitplanmode", "exit_plan_mode", "createplan", "create_plan", "cursor/create_plan"]);
+const CREATE_PLAN_TITLE = /^create plan(?::|$)/i;
+
+export function isCursorPlanTitle(title: string | undefined): title is string {
+  return title !== undefined && CREATE_PLAN_TITLE.test(title);
+}
+
+/** Cursor's ACP Create Plan call can arrive under the generic name "other". */
+export function cursorPlanTitle(item: ToolCallTimelineItem): string | undefined {
+  if (item.name.toLowerCase() !== "other") return undefined;
+  const { detail, metadata } = item;
+  if (detail.type !== "plain_text" && detail.type !== "unknown") return undefined;
+  const label = detail.type === "plain_text" ? detail.label?.trim() : undefined;
+  if (isCursorPlanTitle(label)) return label;
+  const title = typeof metadata?.title === "string" ? metadata.title.trim() : undefined;
+  if (isCursorPlanTitle(title)) return title;
+}
 
 /**
  * Visibility depends only on the call and the preferences, so history and
@@ -13,7 +30,8 @@ const QUESTION_NAMES = new Set(["askuserquestion", "request_user_input", "reques
 export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel, foldEdits = false): boolean {
   if (level === "detailed") return true;
   const name = item.name.toLowerCase();
-  if (name === "agent_message" || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions) || item.detail.type === "plan" || (name === "plan_approval" || name === "exitplanmode" || name === "exit_plan_mode")) return true;
+  if (name === "agent_message" || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
+  if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || cursorPlanTitle(item)) return true;
   if (level === "simple" && name !== "hub") return false;
   const tool = classifyTool({ name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });
   // The hub jobs row also feeds the existing background-work card.

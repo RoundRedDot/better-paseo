@@ -1,4 +1,4 @@
-import { SHEET_BODY_INSET, SHEET_TOOLBAR_INSET } from "../ui/tokens/sheet";
+import { SHEET_EDGE, sheetIconRowInset } from "../ui/tokens/sheet";
 import React, { useContext, useMemo, useState, type ReactNode } from "react";
 import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMarkBitmap } from "../components/marks";
@@ -142,7 +142,7 @@ export function SelectionTranslationPanel({ view, original, tokens, onRetry, onC
           </SelectionTranslationContext.Provider>
         </ScrollView>
       ) : null}
-      <View testID="translation-footer" style={styles.actions}>
+      <View testID="translation-footer" style={sheet ? [styles.actions, styles.sheetFooter] : styles.actions}>
         <View testID="translation-footer-info" style={styles.headerInfo}>
           <Icon icon={TRANSLATE_ICON} size={12} color={muted} />
           <Text testID="translation-language" selectable={false} numberOfLines={1}
@@ -195,9 +195,11 @@ function ModelMark({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 12, paddingVertical: 10, gap: PANEL_GAP },
-  sheetPanel: { paddingHorizontal: SHEET_BODY_INSET },
-  sheetHeader: { marginHorizontal: SHEET_TOOLBAR_INSET - SHEET_BODY_INSET },
-  sheetDivider: { marginHorizontal: -SHEET_BODY_INSET },
+  sheetPanel: { paddingHorizontal: SHEET_EDGE },
+  // The header's and the footer's 28 buttons put their icons, not their boxes, on the sheet's content line.
+  sheetHeader: { marginHorizontal: sheetIconRowInset(TRANSLATION_TOOLBAR_METRICS) - SHEET_EDGE },
+  sheetFooter: { marginRight: sheetIconRowInset(TRANSLATION_TOOLBAR_METRICS) - SHEET_EDGE },
+  sheetDivider: { marginHorizontal: -SHEET_EDGE },
   sheetBody: { marginTop: -PANEL_GAP, overflow: "hidden" },
   sheetBodyContent: { paddingTop: PANEL_GAP },
   header: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, zIndex: 1 },

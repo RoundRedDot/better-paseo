@@ -14,6 +14,7 @@ export interface MdBlockProps {
   /** The tail of a reply that is still streaming. */
   open: boolean;
   first: boolean;
+  openingRuleMargin: number;
   context: RenderContext;
   /** Key prefix for the nodes inside, unique within the message. */
   id: string;
@@ -24,7 +25,7 @@ export interface MdBlockProps {
  * render context, so a block that is finished renders once and then never
  * again while the rest of the reply streams in (plan §3.1 item 3).
  */
-function MdBlockBody({ raw, open, first, context, id }: MdBlockProps) {
+function MdBlockBody({ raw, open, first, openingRuleMargin, context, id }: MdBlockProps) {
   // Debug only: a block rendering again after it rendered as a finished
   // (non-tail) block is the cost this component exists to remove.
   const finishedBefore = useRef(false);
@@ -42,7 +43,7 @@ function MdBlockBody({ raw, open, first, context, id }: MdBlockProps) {
   // before it reads, so a block holding one is drawn whole every time.
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, raw));
-  const nodes = renderBlocks(tokens, context, id, { first, open, reuse });
+  const nodes = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
   if (Platform.OS === "web") {
     return <span data-bcblock="" style={{ display: "contents" }}>{nodes}</span>;
   }
@@ -63,6 +64,7 @@ function sameBlock(prev: MdBlockProps, next: MdBlockProps): boolean {
     prev.raw === next.raw &&
     prev.open === next.open &&
     prev.first === next.first &&
+    prev.openingRuleMargin === next.openingRuleMargin &&
     prev.context === next.context &&
     prev.id === next.id
   );

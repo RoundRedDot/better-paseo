@@ -4,50 +4,67 @@
  * the form is chosen again only once the window has held its size for
  * 150 ms, so dragging a window's edge does not flip it between forms.
  *
- * The host list's horizontal bounds keep the panel inside its timeline pane.
+ * The host list's bounds keep the panel inside its timeline pane.
  * A probe in the timeline remeasures when the pane changes independently of
  * the window (for example when the host sidebar opens).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions, type View } from "react-native";
 import type { DetailsForm } from "../contracts";
 import { DETAILS_BREAKPOINTS, detailsForm } from "../layout-model";
 import { DETAILS_MOTION } from "./motion";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import type { HostList } from "./timeline-sync";
 
 export interface DetailsLayout {
-  stage: { width: number; height: number; sideSpace?: number };
+  stage: { width: number; height: number; sideSpace?: number; gutter?: number; viewportTop?: number };
   form: DetailsForm;
   ready: boolean;
   left: number;
   measure(): void;
 }
 
-export function useDetailsLayout(pointer: boolean, host: HostList | null, reserveTimeline = false): DetailsLayout {
+/** The host's native timeline viewport, outside the row's padding and max width. */
+function nativeTimelineViewport(probe: View | null | undefined): DOMRect | null {
+  for (let parent = probe?.parentElement; parent; parent = parent.parentElement) {
+    if (parent.id === "agent-chat-scroll-native-virtualized") return parent.getBoundingClientRect();
+  }
+  return null;
+}
+
+export function useDetailsLayout(pointer: boolean, host: HostList | null, reserveTimeline = false, probe?: React.RefObject<View | null>): DetailsLayout {
   const { width, height } = useWindowDimensions();
   const [settled, setSettled] = useState({ width, height });
   const [measurement, setMeasurement] = useState<{
-    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean } | null; ready: boolean;
+    bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; viewportTop?: number } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
-    if (!host) return;
-    void host.viewport().then((box) => {
+    const node = probe?.current;
+    const viewport = !host && Platform.OS !== "web" ? nativeTimelineViewport(node) : null;
+    const read = host ? host.viewport() : viewport ? Promise.resolve(viewport) : Platform.OS !== "web" && node
+      ? new Promise<{ left: number; right: number }>((resolve) => {
+        node.measureInWindow((x, _y, paneWidth) => resolve({ left: x, right: x + paneWidth }));
+      }) : null;
+    if (!read) return;
+    void read.then((box) => {
       if (box?.left === undefined || box.right === undefined) {
         setMeasurement((current) => current.ready ? current : { ...current, ready: true });
         return;
       }
-      const left = Math.max(0, Math.ceil(box.left));
-      const right = Math.min(width, Math.floor(box.right));
+      const left = Math.max(0, viewport ? box.left : Math.ceil(box.left));
+      const right = Math.min(width, viewport ? box.right : Math.floor(box.right));
       if (right <= left) {
         setMeasurement((current) => current.ready ? current : { ...current, ready: true });
         return;
       }
-      const contentRight = box.contentRight;
-      const canReserveTimeline = box.canReserveTimeline;
-      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline
-        ? current : { bounds: { left, right, contentRight, canReserveTimeline }, ready: true });
+      const contentRight = "contentRight" in box ? box.contentRight : undefined;
+      const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
+      const content = !host && !viewport;
+      const viewportTop = Platform.OS !== "web" && "top" in box ? box.top : undefined;
+      setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop
+        ? current : { bounds: { left, right, contentRight, canReserveTimeline, content, viewportTop }, ready: true });
     });
-  }, [host, width]);
+  }, [host, probe, width]);
   useEffect(measure, [measure, height]);
   useEffect(() => host?.observeResize?.(measure), [host, measure]);
   useEffect(() => {
@@ -73,5 +90,6 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
     return next;
   }, [settled.width, settled.height, sidebar, pointer, sideSpace]);
   const ready = !(Platform.OS === "web" && pointer && width >= DETAILS_BREAKPOINTS.sideEnter && host) || measurement.ready;
-  return { stage: { width: paneWidth, height, sideSpace }, left, form, ready, measure };
+  const gutter = bounds?.content ? 0 : Platform.OS === "web" ? undefined : TABLET_SHEET.sideGap;
+  return { stage: { width: paneWidth, height, sideSpace, gutter, viewportTop: bounds?.viewportTop }, left, form, ready, measure };
 }

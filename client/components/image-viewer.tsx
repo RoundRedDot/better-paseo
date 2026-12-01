@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Modal,
   View,
+  Text,
   Image,
   StyleSheet,
   Platform,
@@ -16,6 +17,8 @@ import { SafeInset } from "../ui/safe-inset";
 import { useCopy } from "../ui/use-copy";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { SpokenLabelsContext, ToolbarItem, TooltipAlignContext } from "../ui/toolbar-button";
+import { toolbarLabel } from "../i18n/toolbar-strings";
+import { useEnhancerPreferences } from "../preferences";
 import { space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import {
@@ -45,6 +48,8 @@ interface ImageViewerProps {
    * device only: from a phone it would open a window on the desktop.
    */
   onReveal?: () => void;
+  message?: string;
+  navigation?: { previous?: () => void; next?: () => void };
 }
 
 const IS_WEB = Platform.OS === "web";
@@ -123,10 +128,11 @@ function distance([a, b]: Pair): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal }: ImageViewerProps) {
-  const [natural, setNatural] = useState<ViewportSize | null>(
-    width && height ? { width, height } : null,
-  );
+function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal, message, navigation }: ImageViewerProps) {
+  const [decoded, setDecoded] = useState<{ uri: string; size: ViewportSize } | null>(null);
+  const natural = useMemo(() => width && height ? { width, height } : decoded?.uri === uri ? decoded.size : null,
+    [width, height, decoded, uri]);
+  const { language } = useEnhancerPreferences();
   const [viewport, setViewport] = useState<ViewportSize | null>(null);
   const [transform, setTransform] = useState<ViewportTransform>(FIT_TRANSFORM);
   const [dragging, setDragging] = useState(false);
@@ -135,16 +141,15 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   const dismissOffset = useRef(new Animated.Value(0)).current;
   const capabilities = useInputCapabilities();
   const touchFirst = capabilities.touch && !capabilities.hover;
-  const { copied, copy } = useCopy();
 
   // A header that gave no size still leaves the decoded image to ask.
   useEffect(() => {
-    if (natural) return;
+    if (!uri || natural) return;
     let live = true;
     Image.getSize(
       uri,
       (w, h) => {
-        if (live && w > 0 && h > 0) setNatural({ width: w, height: h });
+        if (live && w > 0 && h > 0) setDecoded({ uri, size: { width: w, height: h } });
       },
       () => {},
     );
@@ -153,9 +158,10 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
     };
   }, [natural, uri]);
 
+  const fitPadding = navigation ? (IS_WEB ? 40 : 52) : GUTTER;
   const fitted = useMemo(
-    () => (natural && viewport ? fitContentSize(natural, viewport, { padding: GUTTER, upscale: false }) : null),
-    [natural, viewport],
+    () => (natural && viewport ? fitContentSize(natural, viewport, { padding: fitPadding, upscale: false }) : null),
+    [natural, viewport, fitPadding],
   );
 
   // The responder and the wheel listener are made once; they read the
@@ -169,7 +175,7 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   }, []);
   const reset = useCallback(() => commit(FIT_TRANSFORM), [commit]);
 
-  useEffect(() => reset(), [fitted, reset]);
+  useLayoutEffect(() => reset(), [uri, fitted, reset]);
 
   const zoomAt = useCallback(
     (scale: number, focalPoint: ViewportPoint) => {
@@ -202,7 +208,11 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   const responder = useMemo(() => {
     const press = (point: ViewportPoint) => {
       const { transform: current, fitted: content, viewport: room } = live.current;
-      if (!content || !room) return;
+      if (!room) return;
+      if (!content) {
+        live.current.onClose();
+        return;
+      }
       const inside = isPointInsideTransformedContent({
         point,
         transform: current,
@@ -352,6 +362,25 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
     return () => node.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
+  const previous = navigation?.previous;
+  const next = navigation?.next;
+  const hasNavigation = navigation !== undefined;
+  useEffect(() => {
+    if (!IS_WEB || !hasNavigation) return;
+    const node = canvasRef.current as unknown as HTMLElement | null;
+    const doc = node?.ownerDocument;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "ArrowLeft") previous?.();
+      if (event.key === "ArrowRight") next?.();
+    };
+    doc?.addEventListener("keydown", onKeyDown, true);
+    return () => doc?.removeEventListener("keydown", onKeyDown, true);
+  }, [hasNavigation, previous, next]);
+
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width: w, height: h } = event.nativeEvent.layout;
     if (w > 0 && h > 0) setViewport({ width: w, height: h });
@@ -365,31 +394,16 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
       icon: "ZoomIn",
       label: "Zoom in",
       onPress: () => zoomFromCenter(ZOOM_STEP),
-      disabled: transform.scale >= LIMITS.maxScale,
+      disabled: !uri || transform.scale >= LIMITS.maxScale,
     },
     {
       icon: "ZoomOut",
       label: "Zoom out",
       onPress: () => zoomFromCenter(1 / ZOOM_STEP),
-      disabled: transform.scale <= LIMITS.minScale,
+      disabled: !uri || transform.scale <= LIMITS.minScale,
     },
     { icon: "Scan", label: "Reset zoom", onPress: reset, disabled: transform.scale === 1 },
   ];
-  // The file button does what it says: a path press does the same (`PathText`).
-  // On touch it copies, with the toast and the button's own check, because
-  // the toast may sit under this modal.
-  if (touchFirst && path) {
-    actions.push({
-      key: "file",
-      icon: copied ? "Check" : "Copy",
-      label: copied ? "Copied" : "Copy path",
-      onPress: () => void copy(path, { feedback: "icon", label: "Copy path" }),
-    });
-  } else if (!touchFirst && onReveal) {
-    actions.push({ key: "file", icon: "ExternalLink", label: "Open file", onPress: onReveal });
-  }
-  actions.push({ icon: "X", label: "Close the image", onPress: onClose });
-
   const backdropOpacity = dismissOffset.interpolate({
     inputRange: [-DISMISS_DISTANCE * 3, 0, DISMISS_DISTANCE * 3],
     outputRange: [0.2, 1, 0.2],
@@ -409,7 +423,7 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
             style={[styles.canvas, IS_WEB && ({ cursor, touchAction: "none", userSelect: "none" } as never)]}
             {...responder.panHandlers}
           >
-            {fitted ? (
+            {uri && fitted ? (
               <Animated.View pointerEvents="none" style={{ transform: [{ translateY: dismissOffset }] }}>
                 <View
                   style={{
@@ -421,6 +435,8 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
                   <Image source={{ uri }} style={styles.image} resizeMode="contain" />
                 </View>
               </Animated.View>
+            ) : message ? (
+              <Text style={{ color: "white", fontFamily: tokens.fontUi }}>{toolbarLabel(message, language)}</Text>
             ) : null}
           </View>
           {/* Spoken in the reader's language, as the details toolbar is: on a
@@ -428,11 +444,26 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
               shows under it, lined up with its right edge so the last ones
               stay on screen. */}
           <SpokenLabelsContext.Provider value>
+            {navigation ? (
+              <View style={styles.navigation} pointerEvents="box-none">
+                <ToolbarButton action={{ icon: "ChevronLeft", label: "Previous image (←)",
+                  accessibilityLabel: "Previous image", onPress: () => previous?.(), disabled: !previous }}
+                  tokens={tokens} align="start" />
+                <ToolbarButton action={{ icon: "ChevronRight", label: "Next image (→)",
+                  accessibilityLabel: "Next image", onPress: () => next?.(), disabled: !next }}
+                  tokens={tokens} align="end" />
+              </View>
+            ) : null}
             <TooltipAlignContext.Provider value="end">
               <View style={styles.toolbar} pointerEvents="box-none">
                 {actions.map((action) => (
-                  <ToolbarButton key={action.key ?? action.label} action={action} tokens={tokens} />
+                  <ToolbarButton key={action.label} action={action} tokens={tokens} />
                 ))}
+                {touchFirst && path ? <CopyPathButton key={path} path={path} tokens={tokens} /> : null}
+                {!touchFirst && onReveal ? (
+                  <ToolbarButton action={{ icon: "ExternalLink", label: "Open file", onPress: onReveal }} tokens={tokens} />
+                ) : null}
+                <ToolbarButton action={{ icon: "X", label: "Close the image", onPress: onClose }} tokens={tokens} />
               </View>
             </TooltipAlignContext.Provider>
           </SpokenLabelsContext.Provider>
@@ -442,11 +473,19 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   );
 }
 
+function CopyPathButton({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {
+  const { copied, copy } = useCopy();
+  return <ToolbarButton action={{
+    icon: copied ? "Check" : "Copy",
+    label: copied ? "Copied" : "Copy path",
+    onPress: () => void copy(path, { feedback: "icon", label: "Copy path" }),
+  }} tokens={tokens} />;
+}
+
 interface ToolbarAction {
-  /** Defaults to the label; a button whose label changes keeps its own. */
-  key?: string;
   icon: string;
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
 }
@@ -456,10 +495,12 @@ interface ToolbarAction {
  * label, in the viewer's own look: a filled circle that reads on the black
  * backdrop, larger on a phone.
  */
-function ToolbarButton({ action, tokens }: { action: ToolbarAction; tokens: ExtendedThemeTokens }) {
+function ToolbarButton({ action, tokens, align }: { action: ToolbarAction; tokens: ExtendedThemeTokens; align?: "start" | "end" }) {
   return (
     <ToolbarItem
       label={action.label}
+      accessibilityLabel={action.accessibilityLabel}
+      align={align}
       disabled={action.disabled}
       onPress={action.onPress}
       hitSlop={IS_WEB ? 4 : 6}
@@ -502,6 +543,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   image: { width: "100%", height: "100%" },
+  navigation: {
+    ...FILL, flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: IS_WEB ? space.md : space.sm,
+  },
   toolbar: {
     position: "absolute",
     top: space.md,

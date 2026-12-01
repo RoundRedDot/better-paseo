@@ -16,7 +16,13 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     useToast: () => ({ show: clipboard.show, error: clipboard.error }),
   };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useAgent: () => undefined, useWorkspace: () => undefined }));
+const homeState = vi.hoisted(() => ({ host: {}, home: "/home/alice" }));
+vi.mock("@getpaseo/plugin/client", () => ({
+  useAgent: () => undefined,
+  useWorkspace: () => undefined,
+  usePaseo: () => homeState.host,
+  useRpc: () => async () => ({ home: homeState.home }),
+}));
 vi.mock("../../client/ui/use-input-capabilities", () => ({
   noteHover() {},
   useInputCapabilities: () => ({ hover: true, touch: false, compact: false, native: false }),
@@ -86,6 +92,20 @@ describe("home path display", () => {
     const copy = button.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Copy path");
     await act(async () => copy.props.onPress());
     expect(clipboard.copyText).toHaveBeenCalledWith(path);
+    act(() => renderer.unmount());
+  });
+  it("shortens the daemon home directory even outside PathContext.Provider", async () => {
+    const path = "/home/alice/project/a.ts";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(PathText, { path, tokens }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const label = renderer.root.find((node) => (node.type as unknown) === "Text");
+    expect(label.children.join("")).toBe("~/project/a.ts");
+    const button = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === path);
+    expect(button).toBeTruthy();
     act(() => renderer.unmount());
   });
 });

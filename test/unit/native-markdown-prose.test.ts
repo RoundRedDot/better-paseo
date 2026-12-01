@@ -4,6 +4,9 @@ import { Lexer } from "../../client/vendor/marked";
 import { nativeProseSource, escapeProse, groupNativeParagraphs, nativeBlockSource, nativeList } from "../../client/components/markdown/render/native-prose-source";
 
 const copy = vi.hoisted(() => vi.fn(async () => true));
+const readText = vi.hoisted(() => vi.fn(async ({ path }: { path: string }) => ({ path, text: "file contents" as string | null, bytes: 13 as number | null, error: null as string | null, errorKind: undefined as "missing" | undefined })));
+const openPath = vi.hoisted(() => vi.fn(async () => ({ error: null })));
+const toastError = vi.hoisted(() => vi.fn());
 const input = vi.hoisted(() => ({ hover: false }));
 vi.mock("../../client/ui/use-input-capabilities", () => ({
   useInputCapabilities: () => ({ hover: input.hover, touch: !input.hover, compact: false, native: !input.hover }),
@@ -13,9 +16,9 @@ vi.mock("../../client/ui/use-copy", () => ({ useCopy: () => ({ copy }) }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
-    Modal: rn.View, TextInput: rn.TextInput };
+    Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error: toastError }) };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -61,6 +64,26 @@ describe("native prose source", () => {
     expect(source.markdown).toContain("[`src/a.ts:42`](bc-prose://1)");
     expect(source.markdown).not.toContain("![");
   });
+  it("puts a favicon before a web link only where the policy allows, and lists every web host", () => {
+    const tokens = inline("[RRD-1](https://linear.app/x/issue/RRD-1) [gh](https://www.github.com/a) [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
+    const plain = nativeProseSource(tokens);
+    expect(plain.markdown).not.toContain("favicon");
+    expect(plain.hosts).toEqual(["https://linear.app", "https://www.github.com"]);
+    const placed = nativeProseSource(tokens, (site) => site === "https://linear.app" ? "https://linear.app/favicon.ico" : null);
+    expect(placed.markdown).toContain("\u2060![](https://linear.app/favicon.ico)\u00a0[**RRD\\-1**](bc-prose://0)");
+    // Never an image inside a link: UIKit's text drag throws on a long press.
+    expect(placed.markdown).not.toMatch(/\[[^\]]*!\[/);
+    expect(placed.markdown).toContain("[**gh**](bc-prose://1)");
+    expect(placed.links[0]).toEqual({ kind: "url", target: "https://linear.app/x/issue/RRD-1" });
+    expect(nativeBlockSource(Lexer.lex("- [gh](https://github.com/a)"), (site) => `${site}/favicon.ico`).markdown)
+      .toBe("- \u2060![](https://github.com/favicon.ico)\u00a0[**gh**](bc-prose://0)");
+  });
+  it("bolds a link's label once, even when the label is already bold", () => {
+    expect(nativeProseSource(inline("[**docs** and more](https://example.com)")).markdown)
+      .toBe("[**docs and more**](bc-prose://0)");
+    expect(nativeProseSource(inline("**see [docs](https://example.com)**")).markdown)
+      .toBe("**see [docs](bc-prose://0)**");
+  });
   it("links a CJK path code span like an ASCII one", () => {
     const path = "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf";
     const source = nativeProseSource(inline(`PDF 已放在 \`${path}\`。`));
@@ -77,9 +100,9 @@ describe("native prose source", () => {
   });
   it("preserves ordered starts, nesting and link indices across grouped paragraphs", () => {
     const source = nativeBlockSource(Lexer.lex("3. [first](https://example.com)\n4. second\n   - nested\n\nAfter [last](https://example.org)", { gfm: true }));
-    expect(source.markdown).toContain("3. [first](bc-prose://0)\n4. second");
+    expect(source.markdown).toContain("3. [**first**](bc-prose://0)\n4. second");
     expect(source.markdown).toContain("   - nested");
-    expect(source.markdown).toContain("After [last](bc-prose://1)");
+    expect(source.markdown).toContain("After [**last**](bc-prose://1)");
   });
   it("retains the existing renderer for custom list markers, loose items and checkboxes", () => {
     for (const source of ["- outer\n  - inner", "- first\n\n- second", "- [x] done", "- item\n  ```txt\n  code\n  ```"]) {
@@ -173,6 +196,23 @@ describe("iOS Markdown prose", () => {
     expect(open).toHaveBeenCalledTimes(1);
     await act(async () => renderer.unmount());
   });
+  it("adds a link's favicon only once it is known to load, and never underlines", async () => {
+    const { Image } = await import("react-native");
+    const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch")
+      .mockImplementation(async (uri) => uri === "https://loads.example.com/favicon.ico");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownProse, { context, style: context.styles.paragraph,
+      tokens: inline("[a](https://loads.example.com/a) and [b](https://fails.example.com/b)") }));
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(prefetch).toHaveBeenCalledWith("https://loads.example.com/favicon.ico");
+    expect(prefetch).toHaveBeenCalledWith("https://fails.example.com/favicon.ico");
+    const props = native(renderer)[0]!.props;
+    expect(props.markdown).toBe("\u2060![](https://loads.example.com/favicon.ico)\u00a0[**a**](bc-prose://0) and [**b**](bc-prose://1)");
+    expect(props.markdownStyle.link).toMatchObject({ underline: false, color: tokens.link });
+    expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
+    await act(async () => renderer.unmount());
+  });
   it("preserves spaces in a local Markdown link when pressed", async () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
@@ -183,6 +223,64 @@ describe("iOS Markdown prose", () => {
     expect(copy).toHaveBeenCalledWith("/project/docs/Better Paseo Icon.html", expect.objectContaining({ label: "Copy path" }));
     await act(async () => renderer.unmount());
   });
+  it("opens a text file link in the details panel on a phone instead of copying it", async () => {
+    const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
+    const { BlockPlacementContext } = await import("../../client/details/contracts");
+    const { detailsApi, readDetails } = await import("../../client/details/details-store");
+    os.__rnMockOS = "ios";
+    updateEnhancerPreferences({ blockDetails: true });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project" } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "ios-file", at: 1, kind: "activity" } },
+        React.createElement(MarkdownProse, { context, tokens: inline("[plan](notes/plan.md) [shot](shot.pdf) `claude-code/settings.json:3`") }))));
+    });
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
+    expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/notes/plan.md");
+    expect(copy).not.toHaveBeenCalled();
+    // A path in inline code opens the same way, without its line number.
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://2" } }));
+    expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/claude-code/settings.json");
+    expect(copy).not.toHaveBeenCalled();
+    await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://1" } }));
+    expect(copy).toHaveBeenCalledWith("/project/shot.pdf", expect.objectContaining({ label: "Copy path" }));
+    await act(async () => renderer.unmount());
+    detailsApi.close("ios-file");
+    resetEnhancerPreferences();
+  });
+  it("reports a missing inline code path on a phone without opening the details drawer", async () => {
+    const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
+    const { BlockPlacementContext } = await import("../../client/details/contracts");
+    const { detailsApi, readDetails } = await import("../../client/details/details-store");
+    const { resetTextFiles } = await import("../../client/details/text-file-store");
+    os.__rnMockOS = "ios";
+    updateEnhancerPreferences({ blockDetails: true, language: "zh" });
+    const path = "/project/claude-code/settings.json";
+    let finish!: (reply: Awaited<ReturnType<typeof readText>>) => void;
+    readText.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const agentId = "ios-missing-file";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      act(() => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+        { value: { roots: [], mode: "relative", cwd: "/project" } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId, at: 1, kind: "activity" } },
+          React.createElement(MarkdownProse, { context, tokens: inline("打开 `claude-code/settings.json`") }))));
+      });
+      act(() => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
+      expect(readText).toHaveBeenCalledExactlyOnceWith({ cwd: "/project", path });
+      expect(readDetails(agentId).openId).toBeNull();
+      await act(async () => finish({ path, text: null, bytes: null, error: "ENOENT", errorKind: "missing" }));
+      expect(readDetails(agentId).openId).toBeNull();
+      expect(toastError).toHaveBeenCalledExactlyOnceWith(`daemon 主机上没有这个文件：${path}`);
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount());
+      detailsApi.close(agentId);
+      resetTextFiles();
+      resetEnhancerPreferences();
+    }
+  });
+
   it("opens the complete local Markdown destination on desktop", async () => {
     os.__rnMockOS = "web";
     input.hover = true;
@@ -194,7 +292,8 @@ describe("iOS Markdown prose", () => {
     });
     const link = renderer.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.onPress)[0]!;
     await act(async () => link.props.onPress());
-    expect(reveal).toHaveBeenCalledWith("/tmp/Better Paseo Icon.html");
+    expect(openPath).toHaveBeenCalledWith({ cwd: "/project", path: "/tmp/Better Paseo Icon.html", browser: true });
+    expect(reveal).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
   for (const platform of ["web", "android"]) it(`keeps ${platform} on the existing inline renderer`, async () => {

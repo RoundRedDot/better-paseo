@@ -1,5 +1,6 @@
-import { isAssistantPlaceholder } from "./assistant-text";
+import { isAssistantPlaceholder, isSystemErrorReply } from "./assistant-text";
 import { splitBlockTokens } from "./components/markdown/blocks";
+import { replyImagePaths } from "./components/markdown/render/local-path";
 import { parseSystemEnvelope } from "./system-envelope";
 import { lexBlockTokens } from "./components/markdown/lex";
 import type { Token, Tokens } from "./vendor/marked";
@@ -11,6 +12,7 @@ export interface AssistantRowData {
   /** Only the last row carries the original text for copy and turn attribution. */
   messageText?: string;
   listContinuation?: boolean;
+  imagePaths?: string[];
 }
 
 function historyBlockRows(text: string): Array<{ text: string; listContinuation?: boolean }> {
@@ -85,7 +87,7 @@ export function hasBrowserPromptFence(text: string): boolean {
   return false;
 }
 
-const DIRECTIVE_MARKER = /::(?:browser-complete|code-comment|artifact-template)\{|:codex-file-citation\{/;
+const DIRECTIVE_MARKER = /::(?:browser-complete|code-comment|artifact-template|created-thread)\{|:::writing\{|:codex-file-citation\{|:codex-followup\[/;
 
 /**
  * Whether the Codex lexer read a block directive (a card, a review, an output
@@ -104,7 +106,7 @@ const CODE_OR_HTML = /^(?: {4}|\t)|^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*(?:`{3
 // A table delimiter row, with or without pipes, or a rule: the line before or after may be a table cell.
 const TABLE_OR_RULE = /\||^[ \t]*[-:][-: \t]*$/;
 // Every block directive carries attributes; an empty one is plain text.
-const TOP_DIRECTIVE = /^ {0,3}(?:::(?:browser-complete|code-comment|artifact-template)\{\s*[\w-]+=|:codex-file-citation\{[^\n]*purpose=["']?output)/;
+const TOP_DIRECTIVE = /^ {0,3}(?:::(?:browser-complete|code-comment|artifact-template|created-thread)\{\s*[\w-]+=|:::writing\{\s*[\w-]+=|:codex-file-citation\{[^\n]*purpose=["']?output)/;
 
 /**
  * A top-level directive line before anything that could open code or raw
@@ -136,12 +138,14 @@ export function assistantRows(text: string, phase: string) {
   if (isAssistantPlaceholder(text)) return [];
   // Definitions and their references share a lexer context, as do system cards.
   const blocks = phase === "complete" && text.length > 16_384 &&
-    !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text)
+    !/^ {0,3}\[[^\]]+\]:/m.test(text) && !parseSystemEnvelope(text) && !isSystemErrorReply(text)
     ? historyRows(text) : [{ text }];
+  const imagePaths = blocks.length > 1 ? [...replyImagePaths(text, true)] : [];
   return blocks.map((block, index) => ({
     type: "plugin" as const, kind: "omp-assistant", version: 1,
     data: {
       ...block, phase,
+      ...(imagePaths.length > 0 ? { imagePaths } : {}),
       ...(blocks.length > 1 ? { blockIndex: index,
         ...(index === blocks.length - 1 ? { messageText: text } : {}) } : {}),
     } satisfies AssistantRowData,

@@ -13,10 +13,13 @@ import { z } from "zod";
  * The server sees every turn start and end, whether or not a client is open,
  * and keeps them on disk.
  */
-export const turnUsageSchema = z.object({
+export const turnTokensSchema = z.object({
   inputTokens: z.number().optional(),
   cachedInputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
+});
+
+export const turnUsageSchema = turnTokensSchema.extend({
   totalCostUsd: z.number().optional(),
   contextWindowMaxTokens: z.number().optional(),
   contextWindowUsedTokens: z.number().optional(),
@@ -50,6 +53,8 @@ export const lastTurnSchema = z.object({
   agentId: z.string(),
   startedAt: z.number().optional(),
   endedAt: z.number(),
+  /** Token counts from this turn. Earlier turns are never used here. */
+  tokens: turnTokensSchema.optional(),
   /** The recorded turn's `error`. */
   error: z.string().optional(),
   /**
@@ -63,7 +68,7 @@ export type LastTurn = z.output<typeof lastTurnSchema>;
 
 /**
  * Each agent's latest recorded turn, for the Tasks board's "last turn" time
- * and the cost a running card shows.
+ * and token counts, plus the latest reported cost.
  * The agent's `updatedAt` moves whenever the daemon touches it (a resume, a
  * mode change), so it cannot say when a turn ended. Agents without a record
  * are left out.

@@ -48,6 +48,11 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
     const firstIds = new Set(first.entries.map((workspace) => workspace.id));
     const early = first.entries[0]!;
     const late = all.find((workspace) => !firstIds.has(workspace.id))!;
+    const backgroundCwd = path.join(dirs, "background");
+    fs.mkdirSync(backgroundCwd);
+    await paseo(["workspace", "create", "--isolation", "local", "--path", backgroundCwd, "--background", "--home", daemon.home]);
+    const background = (await listAllWorkspaces(setup.api)).find((workspace) => workspace.workspaceDirectory === backgroundCwd)!;
+    expect(background.background).toBe(true);
     // Archived with no agents yet: the agent seeded below outlives it, as Paseo allows.
     const archivedWorkspace = first.entries[1]!;
     await paseo(["workspace", "archive", archivedWorkspace.id, "--home", daemon.home]);
@@ -86,6 +91,8 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
     seed("workspace-archived", archivedWorkspace, { requiresAttention: true, attentionReason: "finished" });
     seed("parent", early, {});
     seed("child", early, { requiresAttention: true, attentionReason: "finished", labels: { "paseo.parent-agent-id": ids.parent! } });
+    seed("background-worker", background, { labels: { "paseo-bots.session-role": "dispatched-worker", "paseo-bots.asked-in": ids.parent! } });
+    seed("background-helper", background, {});
     seed("translation-helper", early, { labels: { "better-paseo.purpose": "timeline-translation" } });
     for (let index = 0; index < EXTRA_UNREAD; index += 1) {
       // Older than the done window: only the attention list brings these to review, not a done page.
@@ -128,6 +135,7 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
   it("reads past the first page of the workspace list", () => {
     expect(laneOf("review-late-workspace")).toBe("review");
     expect(laneOf("done-late-workspace")).toBe("done");
+    expect(board.current.byId.get(ids["done-late-workspace"]!)?.autoReadTimeline).toBe(false);
   });
 
   it("reads past the first page of the unread list", () => {
@@ -142,6 +150,8 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
     expect(laneOf("archived-old-task")).toBe("archived");
     expect(laneOf("child")).toBe("review");
     expect(laneOf("parent")).toBe("done");
+    expect(laneOf("background-worker")).toBe("done");
+    expect(laneOf("background-helper")).toBeUndefined();
   });
 
   it("keeps old and orphaned tasks off the active lanes", () => {

@@ -14,7 +14,7 @@ import { perfCount } from "../debug/perf";
 import { CopyButton } from "../ui/copy-button";
 import { ToolbarButton } from "../ui/toolbar-button";
 import { useHover } from "../ui/use-hover";
-import { iconHoverSize } from "../ui/icon-hover-size";
+import { timelineActionFill, timelineActionRadius, timelineActionSize } from "../ui/timeline-actions";
 import { SelectableSpan } from "../ui/prose-text";
 import { useZoomedTokens } from "../ui/text-zoom";
 import type { HighlightLine, HighlightToken } from "../../shared/highlight-rpc";
@@ -57,6 +57,8 @@ interface SyntaxHighlightProps {
   bare?: boolean;
   /** Opens this Markdown code block in the preview window. */
   onOpenPreview?: () => void;
+  /** Switches this Markdown code block to its rendered form. */
+  onRender?: () => void;
 }
 
 /** A block longer than this mounts its first rows only, then appends on request. */
@@ -516,6 +518,7 @@ export function SyntaxHighlightBlock({
   initialLines,
   bare = false,
   onOpenPreview,
+  onRender,
 }: SyntaxHighlightProps) {
   const tokens = useZoomedTokens(given);
   const lines = useMemo(() => code.trimEnd().split("\n"), [code]);
@@ -567,6 +570,7 @@ export function SyntaxHighlightBlock({
   // block still offers it, pinned to the first line's end; a bare one sits in
   // a tool body whose row already copies.
   const floatingCopy = !hasHeader && !bare && highlight;
+  const extraActions = (onOpenPreview ? 1 : 0) + (onRender ? 1 : 0);
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -618,7 +622,7 @@ export function SyntaxHighlightBlock({
         // A fixed slot: Wrap and Copy fill it once the fence closes, and the
         // filename never re-truncates when they appear.
         actions: {
-          width: ACTION_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0),
+          width: ACTION_SLOT + extraActions * (COPY_BOX + space.xs),
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -638,7 +642,7 @@ export function SyntaxHighlightBlock({
           paddingHorizontal: bare ? 0 : space.md,
           // Reserved whether or not Copy is drawn yet, so the lines do not
           // reflow when the fence closes.
-          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0) : bare ? 0 : space.md,
+          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + extraActions * (COPY_BOX + space.xs) : bare ? 0 : space.md,
           paddingTop: hasHeader ? 2 : bare ? 0 : space.sm,
           paddingBottom: bare ? 0 : space.sm,
         },
@@ -674,7 +678,7 @@ export function SyntaxHighlightBlock({
           color: tokens.foreground,
         },
       }),
-    [tokens, compact, hasHeader, bare, Boolean(onOpenPreview)],
+    [tokens, compact, hasHeader, bare, extraActions],
   );
 
   const largestLineNumber = useMemo(() => {
@@ -800,8 +804,9 @@ export function SyntaxHighlightBlock({
                     tokens={tokens}
                   />
                 ) : null}
-                {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-                <CopyButton text={code} tokens={tokens} label="Copy code" />
+                {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
+                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
+                <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
               </>
             ) : null}
           </View>
@@ -819,8 +824,9 @@ export function SyntaxHighlightBlock({
       </View>
       {floatingCopy ? (
         <View style={styles.floatingCopy}>
-          {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-          <CopyButton text={code} tokens={tokens} label="Copy code" />
+          {onRender ? <ToolbarButton timelineAction icon="FileText" label="View rendered" onPress={onRender} tokens={tokens} /> : null}
+                {onOpenPreview ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
+          <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
         </View>
       ) : null}
       <FoldFooter
@@ -905,7 +911,6 @@ function ToggleIconButton({
 }) {
   const { hovered, hoverProps } = useHover();
   const iconSize = TYPE.button.size + 1;
-  const fill = iconHoverSize(iconSize);
   return (
     <Pressable
       accessibilityRole="button"
@@ -920,11 +925,11 @@ function ToggleIconButton({
       {({ pressed }) => (
         <View pointerEvents="none" testID={hovered || pressed ? "block-icon-hover" : undefined}
           style={hovered || pressed ? {
-            width: fill, height: fill, borderRadius: fill / 2,
+            width: timelineActionSize, height: timelineActionSize, borderRadius: timelineActionRadius,
             alignItems: "center", justifyContent: "center",
-            backgroundColor: tokens.v2.surface2,
+            backgroundColor: timelineActionFill(tokens, pressed),
           } : toggleStyles.icon}>
-          <Icon name={icon} size={iconSize} color={tokens.foregroundMuted} />
+          <Icon name={icon} size={iconSize} color={hovered || pressed ? tokens.foreground : tokens.foregroundMuted} />
         </View>
       )}
     </Pressable>
@@ -933,9 +938,9 @@ function ToggleIconButton({
 
 const toggleStyles = StyleSheet.create({
   button: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: timelineActionSize,
+    height: timelineActionSize,
+    borderRadius: timelineActionRadius,
     alignItems: "center",
     justifyContent: "center",
   },

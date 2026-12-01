@@ -6,7 +6,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   copyText: vi.fn(async () => {}),
   useToast: () => ({ show() {}, error() {} }),
 }));
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }) }));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
@@ -123,7 +123,7 @@ describe("Codex messages", () => {
       let tree!: ReturnType<typeof TestRenderer.create>;
       act(() => { tree = TestRenderer.create(<MarkdownView codexDirectives text={source} tokens={tokens} variant="document" />); });
       try {
-        for (const id of ["codex-browser", "codex-file-output", "codex-review", "codex-template", "codex-memory"]) {
+        for (const id of ["codex-browser", "codex-file-group", "codex-review", "codex-template", "codex-memory"]) {
           expect(tree.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === id)).toHaveLength(1);
         }
         expect(JSON.stringify(tree.toJSON())).toContain("report.pdf");

@@ -119,6 +119,7 @@ interface ToolSlot {
 }
 
 interface AgentTimeline {
+  agentId: string;
   entries: Set<Entry>;
   /** Groups as last computed; rebuilt on first read once `stale`. */
   slots: Map<Entry, ToolSlot>;
@@ -315,6 +316,75 @@ function* drawn(timeline: AgentTimeline): Iterable<Entry> {
 }
 
 const timelines = new Map<string, AgentTimeline>();
+
+/**
+ * The newest arrival among complete items each agent has drawn, kept after
+ * they unmount. The native list is virtualized: the item below a row
+ * unmounts once it scrolls about two screens away, and judged by the mounted
+ * items alone the row then had nothing below it. Every row at the edge of
+ * the mounted window flipped its bottom gap each time the list mounted or
+ * unmounted its neighbour, so it redrew and changed height while the reader
+ * scrolled, and the list re-laid out every row after it. A complete item
+ * stays in the timeline, so a row older than one has something below it
+ * whether or not it is mounted. Items still streaming do not count: they can
+ * be replaced, and the newest row must keep its gap above the composer.
+ */
+const newestSettled = new Map<string, Array<{ key: string; at: number }>>();
+/** Distinct items kept per agent: enough to look past a run's own members. */
+const SETTLED_KEPT = 4;
+
+/**
+ * Where each complete item of each agent sits and whether it is a row, in
+ * place order, kept after it unmounts and dropped once the chat leaves the
+ * screen (as `newestSettled`). A reply or thought asks what comes right after
+ * it (`nextEntryIsRow`), and that item is often the one the list unmounted.
+ */
+const settledPlaces = new Map<string, Array<Position & { key: string }>>();
+
+function notePlace(agentId: string, key: string, entry: Entry): void {
+  const places = settledPlaces.get(agentId) ?? [];
+  if (places.some((place) => place.key === key)) return;
+  const place = { key, at: entry.at, order: entry.order, row: entry.row };
+  places.splice(lowerBound(places.length, (i) => compare(places[i]!, place) > 0), 0, place);
+  settledPlaces.set(agentId, places);
+}
+
+/** The first complete item's place strictly after `self`, mounted or not; null when none is known. */
+function nextSettledPlace(agentId: string, self: { at: number; order: number }): Position | null {
+  const places = settledPlaces.get(agentId);
+  if (!places) return null;
+  const index = lowerBound(places.length, (i) => compare(places[i]!, self) > 0);
+  const first = places[index];
+  if (!first) return null;
+  let row = true;
+  for (let i = index; i < places.length && compare(places[i]!, first) === 0; i++) row &&= places[i]!.row;
+  return { at: first.at, order: first.order, row };
+}
+
+function noteSettled(agentId: string, entry: Entry): void {
+  const key = entry.callId ?? entry.settledKey;
+  if (entry.settledKey === undefined || key === undefined) return;
+  notePlace(agentId, key, entry);
+  const kept = newestSettled.get(agentId) ?? [];
+  const known = kept.find((item) => item.key === key);
+  if (known) known.at = Math.max(known.at, entry.at);
+  else kept.push({ key, at: entry.at });
+  kept.sort((a, b) => b.at - a.at);
+  newestSettled.set(agentId, kept.slice(0, SETTLED_KEPT));
+}
+
+/**
+ * True when a complete item of this agent other than `own` (the row's own
+ * call, its copies and the rest of its run) arrived after `at`, mounted or
+ * not. False when that is unknown: the mounted items then decide.
+ */
+function settledAfter(agentId: string, at: number, own: ReadonlySet<string>): boolean {
+  for (const item of newestSettled.get(agentId) ?? []) {
+    if (own.has(item.key)) continue;
+    return at < item.at;
+  }
+  return false;
+}
 const listeners = new Map<string, Set<() => void>>();
 const pendingTimelines = new Set<AgentTimeline>();
 const pendingAgents = new Set<string>();
@@ -598,7 +668,12 @@ function toolSlots(timeline: AgentTimeline): Map<Entry, ToolSlot> {
       for (const copy of copies.get(member) ?? []) last = Math.max(last, position.get(copy)!);
     }
     const lowest = ordered[last]!;
-    run.anythingBelow = lowest.at < newestAt!;
+    const own = new Set<string>();
+    for (const member of run.members) {
+      const key = member.callId ?? member.settledKey;
+      if (key !== undefined) own.add(key);
+    }
+    run.anythingBelow = lowest.at < newestAt! || settledAfter(timeline.agentId, lowest.at, own);
     if (!run.anythingBelow && lowest.callId !== undefined) {
       const ties = lowest.settledKey === undefined ? callTies : settledTies;
       const same = ties.byKey.get(tieKey(lowest)!);
@@ -676,10 +751,11 @@ export function registerTimelineEntry(
 function addEntry(agentId: string, entry: Entry): () => void {
   let timeline = timelines.get(agentId);
   if (!timeline) {
-    timeline = { entries: new Set(), slots: new Map(), stale: true, superseded: new Set(), repeated: new Set() };
+    timeline = { agentId, entries: new Set(), slots: new Map(), stale: true, superseded: new Set(), repeated: new Set() };
     timelines.set(agentId, timeline);
   }
   timeline.entries.add(entry);
+  noteSettled(agentId, entry);
   timeline.lowest = undefined;
   timeline.lookup = undefined;
   timeline.unplacedTie = undefined;
@@ -688,7 +764,8 @@ function addEntry(agentId: string, entry: Entry): () => void {
   return () => {
     const current = timelines.get(agentId);
     if (current?.entries.delete(entry)) {
-      if (current.entries.size === 0) timelines.delete(agentId);
+      // The chat is gone from screen: the next mount learns afresh.
+      if (current.entries.size === 0) { timelines.delete(agentId); newestSettled.delete(agentId); settledPlaces.delete(agentId); }
       current.lowest = undefined;
       current.lookup = undefined;
       current.unplacedTie = undefined;
@@ -885,6 +962,7 @@ interface TiesByKind {
 }
 
 interface TimelineLookup {
+  ordered: Entry[];
   positions: Position[];
   newest: Map<number, TiesByKind>;
 }
@@ -931,8 +1009,35 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
     ties.total++;
     ties.byKey.set(key, (ties.byKey.get(key) ?? 0) + 1);
   }
-  timeline.lookup = { positions, newest };
+  timeline.lookup = { ordered, positions, newest };
   return timeline.lookup;
+}
+
+/** A tool's completion can stamp it after a reply even when the host lays it above. */
+function renderedRowBelow(ordered: readonly Entry[], expected: Position, reply: ViewBox): boolean {
+  const inColumn = (box: ViewBox | null | undefined): box is ViewBox =>
+    box != null && box.height > 0 && Math.abs(box.left - reply.left) <= 1 && Math.abs(box.width - reply.width) <= 1;
+  const first = lowerBound(ordered.length, (i) => compare(ordered[i]!, expected) >= 0);
+  let foundAbove = false;
+  for (let i = first; i < ordered.length && compare(ordered[i]!, expected) === 0; i++) {
+    const box = ordered[i]!.measure?.();
+    if (!inColumn(box)) continue;
+    if (box.top >= reply.top) return true;
+    foundAbove = true;
+  }
+  if (!foundAbove) return true;
+
+  // The timestamp order disagrees with the layout. Read the first visible
+  // neighbour in this column, skipping the reply itself and empty tool copies.
+  let nextTop = Infinity;
+  let row = false;
+  for (const entry of ordered) {
+    const box = entry.measure?.();
+    if (!inColumn(box) || box.top <= reply.top || box.top > nextTop) continue;
+    row = box.top === nextTop ? row && entry.row : entry.row;
+    nextTop = box.top;
+  }
+  return row;
 }
 
 /**
@@ -942,13 +1047,21 @@ function timelineLookup(timeline: AgentTimeline): TimelineLookup {
  * it (the reply is the newest, or the next row is not mounted) is false: the
  * gap stays.
  */
-export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind): boolean {
-  const timeline = timelines.get(agentId);
-  if (!timeline) return false;
-  const { positions } = timelineLookup(timeline);
+export function nextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, measure?: () => ViewBox | null): boolean {
   const self = { at, order: KIND_ORDER[kind] };
-  const index = lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0);
-  return positions[index]?.row ?? false;
+  // A complete item the list unmounted still comes next: judged by the
+  // mounted items alone, a reply at the edge of the mounted window flipped
+  // its gap, redrew and changed height every time its neighbour mounted or
+  // unmounted while the reader scrolled.
+  const remembered = nextSettledPlace(agentId, self);
+  const timeline = timelines.get(agentId);
+  const lookup = timeline ? timelineLookup(timeline) : undefined;
+  const positions = lookup?.positions ?? [];
+  const mounted = positions[lowerBound(positions.length, (i) => compare(positions[i]!, self) > 0)];
+  const next = mounted && (!remembered || compare(mounted, remembered) <= 0) ? mounted : remembered;
+  if (!next?.row) return false;
+  const reply = measure?.();
+  return !reply || reply.height === 0 || !lookup || renderedRowBelow(lookup.ordered, next, reply);
 }
 
 /**
@@ -965,6 +1078,8 @@ export function hasEntryAfter(
   settledKey?: string,
   callId?: string,
 ): boolean {
+  const ownKey = callId ?? settledKey;
+  if (settledAfter(agentId, at, new Set(ownKey === undefined ? [] : [ownKey]))) return true;
   const timeline = timelines.get(agentId);
   if (!timeline) return false;
   const { newest, positions } = timelineLookup(timeline);
@@ -1023,8 +1138,11 @@ export function useTimelineEntry(
 }
 
 /** `nextEntryIsRow`, kept current as rows mount and unmount; pinned to false unless `follow`. */
-export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true): boolean {
-  const getSnapshot = useCallback(() => nextEntryIsRow(agentId, at, kind), [agentId, at, kind]);
+export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true, view?: RefObject<unknown>): boolean {
+  const getSnapshot = useCallback(
+    () => nextEntryIsRow(agentId, at, kind, view ? () => viewBox(view.current) : undefined),
+    [agentId, at, kind, view],
+  );
   const subscribeAgent = useCallback((listener: () => void) => subscribe(agentId, listener), [agentId]);
   const snapshot = follow ? getSnapshot : notFollowed;
   return useSyncExternalStore(subscribeAgent, snapshot, snapshot);

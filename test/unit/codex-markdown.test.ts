@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBlockCache, splitBlocks } from "../../client/components/markdown/blocks";
 import { lexBlock } from "../../client/components/markdown/lex";
-import { codexPath } from "../../client/components/markdown/codex";
+import { codexPath, urlFileName, type CodexToken } from "../../client/components/markdown/codex";
 
 const browser = '::browser-complete{title="验证候选版翻译成功"}';
 const review = '::code-comment{title="[P1] Fix it" body="Use a \\"safe\\" value." file="/repo/a.ts" start=10 end=12 priority=1}';
@@ -22,7 +22,7 @@ describe("Codex directives", () => {
     ] });
   });
   it("keeps code and malformed or unknown directives literal", () => {
-    for (const source of [`\`\`\`text\n${browser}\n\`\`\``, `\`${citation}\``, '::browser-complete{title="unfinished', ':codex-file-citation{purpose="source"}', ':codex-file-citation{path="https://example.com/report.pdf" purpose="output"}', ':codex-file-citation{path="/repo/report.pdf" purpose="source" mode="live"}', '::other{title="x"}']) {
+    for (const source of [`\`\`\`text\n${browser}\n\`\`\``, `\`${citation}\``, '::browser-complete{title="unfinished', ':codex-file-citation{purpose="source"}', '::created-thread{}', '::other{title="x"}']) {
       expect(JSON.stringify(lexBlock(source))).not.toContain('"type":"codex"');
     }
   });
@@ -135,5 +135,87 @@ describe("Codex directives", () => {
     expect(splitBlocks(text, cache, true)).toEqual(splitBlocks(text, undefined, true));
     expect(splitBlocks(text, cache, false)).toEqual(splitBlocks(text, undefined, false));
     expect(splitBlocks(text, cache, true)).toEqual(splitBlocks(text, undefined, true));
+  });
+});
+
+const essay = ':::writing{variant="document" id="73148"}\n第一次学骑自行车\n\n每当看见小区里的小朋友骑着自行车经过，我就十分羡慕。\n\n夕阳把我的影子拉得长长的。\n:::';
+
+describe("Codex writing blocks", () => {
+  it("reads a writing block across its paragraphs, up to the closing line", () => {
+    const tokens = lexBlock(`写好了：\n\n${essay}\n\nAfter.`);
+    const writing = tokens.find((token) => token.type === "codex");
+    // marked folds the single newline after the closing line into it.
+    expect(writing).toMatchObject({ kind: "writing", raw: `${essay}\n\n`, closed: true, attrs: { variant: "document", id: "73148" } });
+    const section = (writing as unknown as CodexToken).sections![0]!;
+    expect(section.label).toBeNull();
+    expect(section.tokens.filter((token) => token.type === "paragraph")).toHaveLength(3);
+    expect(tokens.at(-1)).toMatchObject({ type: "paragraph", raw: "After." });
+  });
+  it("splits a reply so the whole block stays one block", () => {
+    const source = `写好了：\n\n${essay}\n\nAfter.`;
+    expect(splitBlocks(source)).toEqual(["写好了：\n\n", `${essay}\n\n`, "After."]);
+  });
+  it("takes the rest of a reply while the closing line is still to come", () => {
+    const open = essay.slice(0, essay.lastIndexOf("\n:::"));
+    expect(lexBlock(open)[0]).toMatchObject({ type: "codex", kind: "writing", closed: false, raw: open });
+  });
+  it("shows a header still arriving as an empty writing card, and a broken one as text", () => {
+    expect(lexBlock(':::writing{variant="docu')[0]).toMatchObject({ type: "codex", kind: "writing", closed: false, sections: [] });
+    expect(lexBlock(':::writing{variant="document\nBody')[0]?.type).not.toBe("codex");
+    expect(lexBlock(':::writing{variant="document"} trailing\nBody\n:::')[0]?.type).not.toBe("codex");
+  });
+  it("ignores a closing line inside a fence, and leaves a fenced writing block as code", () => {
+    const fenced = ':::writing{variant="standard" id="1"}\n```\n:::\n```\nDone.\n:::';
+    const token = lexBlock(fenced)[0] as unknown as CodexToken;
+    expect(token).toMatchObject({ kind: "writing", closed: true, raw: fenced });
+    expect(token.sections![0]!.text).toContain("Done.");
+    expect(JSON.stringify(lexBlock(`\`\`\`text\n${essay}\n\`\`\``))).not.toContain('"type":"codex"');
+  });
+  it("splits two or more tones into alternatives and drops a single marker", () => {
+    const toned = ':::writing{variant="chat_message" id="2"}\n---tone 正式\n各位家长好。\n\n---tone 亲切\n大家好呀！\n:::';
+    const token = lexBlock(toned)[0] as unknown as CodexToken;
+    expect(token.sections!.map((section) => [section.label, section.text.trim()])).toEqual([["正式", "各位家长好。"], ["亲切", "大家好呀！"]]);
+    const single = lexBlock(':::writing{variant="chat_message" id="3"}\n---tone 正式\n各位家长好。\n:::')[0] as unknown as CodexToken;
+    expect(single.sections!.map((section) => [section.label, section.text.trim()])).toEqual([[null, "各位家长好。"]]);
+  });
+  it("keeps the streamed split equal to a fresh one", () => {
+    const source = `Intro.\n\n${essay}\n\nAfter.\n\n:codex-file-citation{path="/repo/a.pdf" purpose="output"}\n\n:codex-file-citation{path="/repo/b.png" purpose="output"}\n\nEnd.`;
+    const cache = createBlockCache();
+    for (let end = 1; end <= source.length; end++) {
+      const part = source.slice(0, end);
+      expect(splitBlocks(part, cache), `prefix ${end}`).toEqual(splitBlocks(part));
+      expect(splitBlocks(part, cache).join("")).toBe(part);
+    }
+  });
+});
+
+describe("Codex output files, follow-ups and created threads", () => {
+  it("joins output files on consecutive lines into one block", () => {
+    const a = ':codex-file-citation{path="/repo/a.pdf" purpose="output"}';
+    const b = ':codex-file-citation{path="/repo/b.xlsx" purpose="output"}';
+    expect(splitBlocks(`Done.\n\n${a}\n\n${b}\n\nAfter.`)).toEqual(["Done.\n\n", `${a}\n\n${b}\n\n`, "After."]);
+  });
+  it("names what a citation points at", () => {
+    const read = (path: string, extra = "") => lexBlock(`:codex-file-citation{path="${path}" purpose="output"${extra}}`)[0];
+    expect(read("https://example.com/files/report.pdf")).toMatchObject({ kind: "citation", target: "url" });
+    expect(read("/repo/report.pdf", ' mode="live"')).toMatchObject({ kind: "citation", target: "local" });
+    expect(read("//server/share/report.pdf")).toMatchObject({ kind: "citation", target: "name" });
+    expect(urlFileName("https://example.com/files/%E6%8A%A5%E5%91%8A.pdf")).toBe("报告.pdf");
+    expect(urlFileName("https://example.com/")).toBe("example.com");
+  });
+  it("reads a list of follow-ups as one block, and one inside other text inline", () => {
+    const list = '还可以：\n- :codex-followup[改成三年级版本]{prompt="把作文改成适合三年级的版本"}\n- :codex-followup[导出 PDF]{prompt="导出成 A4 PDF"}\n\nAfter.';
+    const tokens = lexBlock(list);
+    expect(tokens.find((token) => token.type === "codex")).toMatchObject({ kind: "followups", items: [
+      { label: "改成三年级版本", prompt: "把作文改成适合三年级的版本" }, { label: "导出 PDF", prompt: "导出成 A4 PDF" },
+    ] });
+    const mixed = JSON.stringify(lexBlock('- First item\n- :codex-followup[Next]{prompt="Do \\"next\\""}'));
+    expect(mixed).toContain('"kind":"followup"');
+    expect(mixed).toContain('Do \\"next\\"');
+  });
+  it("reads a created thread and leaves one without an id as text", () => {
+    expect(lexBlock('::created-thread{threadId="abc"}')[0]).toMatchObject({ type: "codex", kind: "thread" });
+    expect(lexBlock('::created-thread{clientThreadId="q1"}')[0]).toMatchObject({ type: "codex", kind: "thread" });
+    expect(lexBlock('::created-thread{other="x"}')[0]?.type).not.toBe("codex");
   });
 });

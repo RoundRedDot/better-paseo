@@ -1,6 +1,6 @@
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -9,6 +9,7 @@ import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskContr
 import type { cardStrings } from "./strings";
 import { useTitleUpdateControl, useTitleUpdateState } from "../actions/title-update";
 import { useRevealedTitle } from "./title-reveal";
+import { SpinnerRing } from "./status-icon";
 
 export function TaskRenameDialog(props: {
   agentId: string;
@@ -72,8 +73,8 @@ export function TaskRenameDialog(props: {
         setError(null);
         preview.start(props.agentId);
       }}
-      style={{ minHeight: taskControlHeight(mobile ? 44 : 32, scale), paddingHorizontal: 12, flex: mobile ? undefined : 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: mobile ? 22 : 12, borderWidth: mobile ? 1 : 0, borderColor: colors.border, backgroundColor: mobile ? undefined : colors.surface2, opacity: autoDisabled ? 0.5 : 1 }}>
-      {generating ? <ActivityIndicator testID="task-rename-title-loading" size="small" color={colors.foreground} /> : <Icon name="Sparkles" size={18} color={colors.foreground} />}
+      style={mobile ? { ...sheetButtonStyle({ grow: false, minHeight: taskControlHeight(44, scale), accent: colors.accent, surface2: colors.surface2 }), opacity: autoDisabled ? 0.5 : 1 } : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, backgroundColor: colors.surface2, opacity: autoDisabled ? 0.5 : 1 }}>
+      {generating ? <SpinnerRing size={18} color={colors.foreground} testID="task-rename-title-loading" /> : <Icon name="Sparkles" size={18} color={colors.foreground} />}
       <Text style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{props.strings.generateTitle}</Text>
     </Pressable>
   ) : null;
@@ -82,7 +83,7 @@ export function TaskRenameDialog(props: {
       <Modal.Content scrollable={!mobile} contentContainerStyle={mobile ? { flex: 1, minHeight: 0, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 16, gap: 0 } : undefined}>
         <TasksTypography theme={props.theme}>
           <View style={mobile ? { flex: 1, minHeight: 0 } : { gap: 16 }} testID="task-rename-dialog">
-            <InputContainer {...(mobile ? { style: { flex: 1 }, contentContainerStyle: { flexGrow: 1, paddingVertical: 16, paddingHorizontal: SHEET_BODY_INSET, gap: 16 }, keyboardShouldPersistTaps: "handled" as const } : { style: { gap: 16 } })}>
+            <InputContainer {...(mobile ? { style: { flex: 1 }, contentContainerStyle: { flexGrow: 1, paddingVertical: 16, paddingHorizontal: SHEET_SURFACE_INSET, gap: 16 }, keyboardShouldPersistTaps: "handled" as const } : { style: { gap: 16 } })}>
               <TextInput
               testID="task-rename-input"
               accessibilityLabel={props.strings.titleLabel}
@@ -97,19 +98,19 @@ export function TaskRenameDialog(props: {
               returnKeyType="done"
               submitBehavior="submit"
               onSubmitEditing={() => void save()}
-              style={{ width: "100%", minHeight: taskControlHeight(44, scale), height: Platform.OS === "web" ? Math.max(taskControlHeight(44, scale), contentHeight) : undefined, ...(mobile ? { flex: 1, textAlignVertical: "top" as const } : { textAlignVertical: "center" as const }), lineHeight: inputLineHeight, includeFontPadding: false, paddingHorizontal: 12, paddingVertical: Math.max(10, (taskControlHeight(44, scale) - inputLineHeight - 2) / 2), borderWidth: 1, borderRadius: 8, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0, fontSize: Math.round(F.base * scale) }}
+              style={{ width: "100%", minHeight: taskControlHeight(44, scale), height: Platform.OS === "web" ? Math.max(taskControlHeight(44, scale), contentHeight) : undefined, ...(mobile ? { flex: 1, textAlignVertical: "top" as const } : { textAlignVertical: "center" as const }), lineHeight: inputLineHeight, includeFontPadding: false, paddingHorizontal: mobile ? SHEET_SURFACE_PADDING : 12, paddingVertical: Math.max(10, (taskControlHeight(44, scale) - inputLineHeight - 2) / 2), borderWidth: 1, borderRadius: 8, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0, fontSize: Math.round(F.base * scale) }}
             />
-              {error ? <Text accessibilityRole="alert" style={{ fontSize: F.sm, color: colors.statusDanger }}>{error}</Text> : null}
-              {props.blockedReason || props.autoTitleBlockedReason ? <Text accessibilityRole="alert" testID="task-rename-unavailable" style={{ fontSize: F.sm, color: colors.statusWarning }}>{props.blockedReason ?? props.autoTitleBlockedReason}</Text> : null}
+              {error ? <Text accessibilityRole="alert" style={{ fontSize: F.sm, color: colors.statusDanger, paddingHorizontal: mobile ? SHEET_SURFACE_PADDING : 0 }}>{error}</Text> : null}
+              {props.blockedReason || props.autoTitleBlockedReason ? <Text accessibilityRole="alert" testID="task-rename-unavailable" style={{ fontSize: F.sm, color: colors.statusWarning, paddingHorizontal: mobile ? SHEET_SURFACE_PADDING : 0 }}>{props.blockedReason ?? props.autoTitleBlockedReason}</Text> : null}
             </InputContainer>
-            <View testID="task-rename-actions" style={mobile ? { paddingTop: 12, paddingHorizontal: SHEET_BODY_INSET, flexDirection: "row", gap: 10, borderTopWidth: 1, borderTopColor: colors.border } : { flexDirection: "row", gap: 8 }}>
+            <View testID="task-rename-actions" style={mobile ? sheetFooterStyle(colors.surface2) : { flexDirection: "row", gap: 8 }}>
               {!mobile ? automatic : null}
               <Pressable accessibilityRole="button" accessibilityLabel={props.strings.cancelTitle} disabled={pending} onPress={props.onClose}
-                style={{ minHeight: taskControlHeight(mobile ? 44 : 32, scale), paddingHorizontal: mobile ? 18 : 12, flex: mobile ? undefined : 1, justifyContent: "center", alignItems: "center", borderRadius: mobile ? 22 : 12, borderWidth: mobile ? 1 : 0, borderColor: colors.border, backgroundColor: mobile ? undefined : colors.surface2, opacity: pending ? 0.5 : 1 }}>
+                style={mobile ? { ...sheetButtonStyle({ grow: false, minHeight: taskControlHeight(44, scale), accent: colors.accent, surface2: colors.surface2 }), opacity: pending ? 0.5 : 1 } : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flex: 1, justifyContent: "center", alignItems: "center", borderRadius: 12, backgroundColor: colors.surface2, opacity: pending ? 0.5 : 1 }}>
                 <Text style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{props.strings.cancelTitle}</Text>
               </Pressable>
               <Pressable testID="task-rename-save" accessibilityRole="button" accessibilityLabel={props.strings.saveTitle} accessibilityState={{ disabled, busy: pending }} disabled={disabled} onPress={() => void save()}
-                style={{ minHeight: taskControlHeight(mobile ? 44 : 32, scale), paddingHorizontal: mobile ? 16 : 12, flex: 1, justifyContent: "center", alignItems: "center", borderRadius: mobile ? 22 : 12, backgroundColor: colors.accent, opacity: disabled ? 0.5 : 1 }}>
+                style={mobile ? { ...sheetButtonStyle({ primary: true, minHeight: taskControlHeight(44, scale), accent: colors.accent, surface2: colors.surface2 }), opacity: disabled ? 0.5 : 1 } : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flex: 1, justifyContent: "center", alignItems: "center", borderRadius: 12, backgroundColor: colors.accent, opacity: disabled ? 0.5 : 1 }}>
                 <Text style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.accentForeground }}>{pending ? props.strings.savingTitle : props.strings.saveTitle}</Text>
               </Pressable>
               {mobile ? automatic : null}

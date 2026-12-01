@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Platform, Pressable, ScrollView, View, type LayoutChangeEvent, type TextLayoutEvent } from "react-native";
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type TextLayoutEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginIcon } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -14,6 +14,7 @@ import { cardStrings } from "./strings";
 import type { TasksLanguage } from "../i18n";
 import type { TaskTokens } from "./tokens";
 import { panelChrome } from "./panel";
+import { EDGE_WIDTH, floatEdge } from "../../ui/edge";
 
 /** Return the original string when inactive: no wrapper, layout or font changes. */
 export function highlightText(text: string, query: string, dark: boolean, branch = false): ReactNode {
@@ -373,9 +374,9 @@ export function SearchHitSummary(props: {
             role="dialog"
             accessibilityLabel={strings.dialog}
             testID="task-search-popover"
-            style={{ ...panelChrome(props.theme), borderWidth: 1, borderColor: tokens.borderStrong, borderRadius: 10, marginHorizontal: 7, boxShadow: tokens.isDark ? "0px 8px 20px rgba(0, 0, 0, 0.42), 0px 2px 6px rgba(0, 0, 0, 0.24)" : "0px 8px 20px rgba(32, 38, 52, 0.20), 0px 2px 6px rgba(32, 38, 52, 0.10)", opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}
+            style={{ ...panelChrome(props.theme), ...floatEdge(tokens.borderStrong, tokens.isDark ? "0px 8px 20px rgba(0, 0, 0, 0.42), 0px 2px 6px rgba(0, 0, 0, 0.24)" : "0px 8px 20px rgba(32, 38, 52, 0.20), 0px 2px 6px rgba(32, 38, 52, 0.10)"), borderRadius: 10, marginHorizontal: 7, opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) }] }}
           >
-            <View pointerEvents="none" testID="task-search-popover-arrow" style={{ position: "absolute", left: 24, ...(placement === "below" ? { top: -6, borderTopWidth: 1, borderLeftWidth: 1, backgroundColor: tokens.surface1 } : { bottom: -6, borderBottomWidth: 1, borderRightWidth: 1, backgroundColor: panelChrome(props.theme).backgroundColor }), width: 10, height: 10, borderColor: tokens.borderStrong, transform: [{ rotate: "45deg" }] }} />
+            <View pointerEvents="none" testID="task-search-popover-arrow" style={{ position: "absolute", left: 24, ...(placement === "below" ? { top: -6, backgroundColor: tokens.surface1 } : { bottom: -6, backgroundColor: panelChrome(props.theme).backgroundColor }), ...arrowEdge(placement, tokens.borderStrong), width: 10, height: 10, transform: [{ rotate: "45deg" }] }} />
             <View style={{ maxHeight: 400, borderRadius: 9, overflow: "hidden" }}>
               {header}
               <ScrollView testID="task-search-popover-content" style={{ flexShrink: 1 }}>{body}</ScrollView>
@@ -386,4 +387,20 @@ export function SearchHitSummary(props: {
       ) : null}
     </Pressable>
   );
+}
+
+/**
+ * The pointer's two outer sides, half a point like the panel's edge: on web
+ * an inset shadow offset toward those sides (a border under 1 CSS px draws a
+ * whole pixel there), on native a hairline border.
+ */
+function arrowEdge(placement: "above" | "below", color: string): object {
+  const below = placement === "below";
+  if (Platform.OS === "web") {
+    const offset = below ? EDGE_WIDTH : -EDGE_WIDTH;
+    return { boxShadow: `inset ${offset}px ${offset}px 0px 0px ${color}` };
+  }
+  return below
+    ? { borderTopWidth: StyleSheet.hairlineWidth, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: color }
+    : { borderBottomWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, borderColor: color };
 }

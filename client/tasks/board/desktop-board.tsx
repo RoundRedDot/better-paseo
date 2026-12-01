@@ -15,7 +15,7 @@ import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
-import { CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
 import { CollapsedArrivalMarker, createCollapsedArrivals, useCollapsedArrivals, type CollapsedArrivals } from "./collapsed-arrivals";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards } from "./new-cards";
 import { useFlash } from "./breathing";
@@ -24,7 +24,7 @@ import { TabletToolbar } from "./tablet-toolbar";
 import { buildFilterOptions } from "./filter-options";
 import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
-import { menuChrome } from "./menu-model";
+import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -32,6 +32,7 @@ import { laneChurn } from "./lane-motion-plan";
 import { LaneSwap, useLaneSlide, useLaneWidth } from "./lane-resize";
 import {
   NO_SELECTION,
+  SHEET,
   SIDEBAR,
   TABLET_SIDEBAR,
   tabletSidebarWidth,
@@ -55,6 +56,9 @@ import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-
 import { focusedTaskCardId, focusTaskBoard } from "../../web";
 import { tasksSettingsOpener } from "./enabled";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
+import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -220,6 +224,7 @@ export function DesktopBoard(props: {
   // the remembered open state stays the wide board's. Selecting a card
   // also shows a closed sidebar for the moment, as a floating panel.
   const touch = Platform.OS !== "web";
+  const sidebarMin = touch ? TABLET_SIDEBAR.min : SIDEBAR.min;
   const [preference, setPreferenceState] = useState<SidebarPreference>(readSidebarPreference);
   const setPreference = useCallback((update: (current: SidebarPreference) => SidebarPreference) => {
     setPreferenceState((current) => {
@@ -248,19 +253,28 @@ export function DesktopBoard(props: {
   const inline = open && !floating;
   // Too narrow to float beside the lanes: the details rise from the bottom instead, and the lanes make room under them.
   const inSheet = floating && mode === "sheet";
+  const [boardInsets, boardInsetProbe] = useSafeInsets("view");
+  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : androidContentBottomPad(0);
+  const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
+  const sheetArea = Math.max(0, boardHeight - sheetBottom);
+  const lastSheetFit = useRef<number>(SHEET.half);
+  if (inSheet) {
+    lastSheetFit.current = touch && boardHeight <= SHEET.shortArea && selection.id !== null ? SHEET.shortDetailFit : SHEET.half;
+  }
+  const sheetFit = lastSheetFit.current;
   const tabletFloating = touch && floating && !inSheet;
   useEffect(() => {
     if (!tabletFloating) setFloatingDragWidth(null);
   }, [tabletFloating]);
   // The lanes make room once the sheet has slid in and keep it until it has slid out: their render waits for the sheet to stand still.
   const [sheetShown, setSheetShown] = useState(false);
-  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(boardHeight, detent) : 0;
+  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(sheetArea, detent, sheetFit) + sheetBottom : 0;
   // The lanes read it from here: a new room once the sheet is in, out or at another height drew every lane again (50-95 ms on an Android foldable).
   const [laneRoom] = useState(createLaneRoom);
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
   const panelWidth = tabletFloating
     ? tabletSidebarWidth(boardWidth, floatingDragWidth ?? preference.floatingWidth)
-    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline");
+    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline", sidebarMin);
   const lanesWidth = Math.max(0, boardWidth - (inline ? panelWidth + SIDEBAR.gap : 0));
   const laneSizing = touch ? "stable" : "fit";
   const laneWidth = boardLaneLayout(boardWidth, laneOrder, collapsed, board.laneWidth, lanesWidth, laneSizing).laneWidth;
@@ -331,8 +345,8 @@ export function DesktopBoard(props: {
   // not the sidebar's (`boardLaneLayout`).
   const dragViewRef = useRef<(width: number) => string>(() => "");
   dragViewRef.current = (width: number) => {
-    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating") - SIDEBAR.gap);
-    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline") - SIDEBAR.gap);
+    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating", sidebarMin) - SIDEBAR.gap);
+    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline", sidebarMin) - SIDEBAR.gap);
     const lanes = boardLaneLayout(boardWidth, archivedSwitch.drawn, collapsedState, board.laneWidth, viewport, laneSizing);
     return `${lanes.scroll}${lanesInView(laneOrder, collapsed, lanes.laneWidth, rowScrollX.current, viewport)}`;
   };
@@ -352,8 +366,8 @@ export function DesktopBoard(props: {
     floatingView.current = view;
     setFloatingDragWidth(width);
   }, []);
-  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline"), []);
-  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating"), []);
+  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline", sidebarMin), [sidebarMin]);
+  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating", sidebarMin), [sidebarMin]);
   // The view the board last drew for the dragged width.
   const dragView = useRef<string | null>(null);
   // `drawn`: the column already took the width on the page. The board then
@@ -765,6 +779,7 @@ export function DesktopBoard(props: {
           setBoardHeight(Math.floor(event.nativeEvent.layout.height));
         }}
       >
+        {Platform.OS === "ios" && mode === "sheet" ? boardInsetProbe : null}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} {...(touch ? null : blankPress)}>
           <LaneMotionProvider value={motion}>
             {boardWidth > 0 ? (
@@ -825,7 +840,9 @@ export function DesktopBoard(props: {
         {mode === "sheet" ? (
           <BoardSheet
             ref={sheetRef}
-            area={boardHeight}
+            area={sheetArea}
+            bottomInset={sheetBottom}
+            fit={sheetFit}
             open={inSheet}
             detent={detent}
             onDetent={setDetent}
@@ -863,6 +880,7 @@ export function DesktopBoard(props: {
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
         />
       ) : null}
+      {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + sheetRoom} /> : null}
       <BoardTips root={rootRef} theme={theme} color={colors.foreground} />
     </View>
   );
@@ -1063,7 +1081,7 @@ function SidebarColumn(props: {
   const pan = useMemo(() => {
     let touchX = 0;
     let startWidth = 0;
-    const widthAt = (event: GestureResponderEvent) => live.current.fit(clampWidth(startWidth + touchX - event.nativeEvent.pageX));
+    const widthAt = (event: GestureResponderEvent) => live.current.fit(startWidth + touchX - event.nativeEvent.pageX);
     return PanResponder.create({
       onStartShouldSetPanResponderCapture: (event) => {
         touchX = event.nativeEvent.pageX;
@@ -1171,17 +1189,17 @@ function SidebarColumn(props: {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={props.label}
-      accessibilityValue={{ min: SIDEBAR.min, max: props.fit(SIDEBAR.max), now: props.width }}
+      accessibilityValue={{ min: props.fit(0), max: props.fit(SIDEBAR.max), now: props.width }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(event) => {
         const action = event.nativeEvent.actionName;
         if (action !== "increment" && action !== "decrement") return;
-        props.onResize(props.fit(clampWidth(props.width + (action === "increment" ? 20 : -20))));
+        props.onResize(props.fit(props.width + (action === "increment" ? 20 : -20)));
       }}
       testID="sidebar-resize"
       style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
     >
-      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
     </View>
   );
   if (!props.open && (!mounted || reduced)) return null;
@@ -1204,7 +1222,7 @@ function SidebarColumn(props: {
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,
-        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0, boxShadow: sidebarShadow(taskTokens(props.theme).isDark) }),
+        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
         ...(Platform.OS === "web" ? {
           opacity: 1,
@@ -1212,6 +1230,8 @@ function SidebarColumn(props: {
         } : null),
       }}
     >
+      {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+        isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
       {props.children}
     </Animated.View>
@@ -1332,10 +1352,12 @@ function FloatingSidebar(props: {
           borderWidth: props.flushRight ? 0 : HAIRLINE,
           borderColor: chrome.border,
           backgroundColor: props.flushRight ? props.theme.colors.surface0 : boardPalette(props.theme).panel,
-          boxShadow: sidebarShadow(taskTokens(props.theme).isDark),
+          ...(!props.flushRight ? { boxShadow: sidebarShadow(taskTokens(props.theme).isDark) } : null),
           zIndex: 20,
         } as object}
       >
+        {props.flushRight ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+          isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
         {props.resize ? (
           <View
             ref={handleRef}
@@ -1355,7 +1377,7 @@ function FloatingSidebar(props: {
             testID="floating-sidebar-resize"
             style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
           >
-            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
         ) : null}
         {props.children}
@@ -1641,8 +1663,11 @@ function DesktopLaneView(props: DesktopLaneProps) {
   );
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { focusIndex, currentRef, callbacks } = props;
-  const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ focusIndex, highlighted, stop, read, fields, currentRef }), [focusIndex, highlighted, stop, read, fields, currentRef]);
+  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const extraData = useMemo(
+    () => ({ focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentRef }),
+    [focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentRef],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: TaskCard; index: number }) => (
       <CardCell

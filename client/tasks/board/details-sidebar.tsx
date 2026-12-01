@@ -4,6 +4,7 @@ import { selectionWithoutComposer } from "../../components/selection-actions";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { SHEET_EDGE, SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { getPaseoClient, useHosts, type PluginHostSummary } from "@getpaseo/plugin/client";
@@ -148,10 +149,11 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const tabs = props.tabs === true && card !== undefined;
   const columns = !tabs && props.scrollAll === true && card !== undefined && layout.wide;
   const short = !tabs && !columns && (props.scrollAll === true || layout.short);
+  const tabletSheet = props.touch && props.scrollAll === true;
   const content = (
     <>
       {menu && board.cardById(menu.id, menu.hostId) ? <SidebarCardMenu board={board} card={board.cardById(menu.id, menu.hostId)!} theme={theme} point={menu.point} onClose={() => setMenu(null)} /> : null}
-      {showStats ? <StatsCard board={board} options={options!} theme={theme} tokens={tokens} onLane={props.onLane} touch={props.touch} /> : null}
+      {showStats ? <StatsCard board={board} options={options!} theme={theme} tokens={tokens} onLane={props.onLane} touch={props.touch} tabletSheet={tabletSheet} /> : null}
       {card ? (
         <SidebarDetails
           board={board}
@@ -175,11 +177,11 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
           scrollHeader={tabs && (props.touch || layout.short || props.scrollAll === true)}
         />
       ) : (
-        <GroupCard board={board} options={options!} theme={theme} tokens={tokens} touch={props.touch} />
+        <GroupCard board={board} options={options!} theme={theme} tokens={tokens} touch={props.touch} tabletSheet={tabletSheet} />
       )}
     </>
   );
-  const sheetActions = !tabs && card && props.onSheetClose && !requestInSection(card, board.buttonsFor(card)) ? <SheetFoot><DetailActionBar {...detailActions(board, card)} theme={theme} sidebar onClose={props.onSheetClose} /></SheetFoot> : null;
+  const sheetActions = !tabs && card && props.onSheetClose && !requestInSection(card, board.buttonsFor(card)) ? <SheetFoot><DetailActionBar {...detailActions(board, card)} theme={theme} sidebar onClose={props.onSheetClose} horizontalInset={Platform.OS === "web" ? undefined : SHEET_EDGE - SHEET_SURFACE_INSET} /></SheetFoot> : null;
   // Whether the column's size can change what it draws. A touch card in tabs
   // (the tablet's sheet and floating panel) ignores it: there the layout that
   // follows a card's first frame only drew the whole card again, the same,
@@ -265,13 +267,16 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
     ? null
     : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
-  // Generating a title is a write on this board's host: a remote card has none here.
-  const titles = remoteCard(board, card) ? undefined : board.callbacks.titleUpdates;
+  // A remote card's title and files live on its own host: a write or
+  // `file.reveal` here would land on this daemon.
+  const remote = remoteCard(board, card);
+  const titles = remote ? undefined : board.callbacks.titleUpdates;
   return (<>
     <PreferenceSyncSlot />
     <TaskDetailCards
       key={props.tabs ? `${card.hostId ?? ""}|${card.id}` : undefined}
       translationAgentId={translationSession(board, card)}
+      localFiles={!remote}
       {...detailActions(board, card)}
       searchQuery={board.params.query}
       theme={props.theme}
@@ -327,7 +332,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     childrenOnly: !card.stoppable,
     read: !remote && !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
     unread: !remote && card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: !remote && card.archived === "agent" && callbacks.onUnarchive ? () => callbacks.onUnarchive?.(card.id) : undefined,
+    unarchive: !remote && card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
     archive: !remote && card.lane === "done" && !card.archived && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;
@@ -410,9 +415,10 @@ const SHEET_COLUMNS = 640;
 
 /** Under this height the sidebar scrolls as one instead of holding the details' header still. */
 const SHORT_COLUMN = 640;
+const SHEET_SECTION = { borderWidth: 0, borderRadius: 0, boxShadow: "none" } as const;
 
 /** The board's lanes' counts after the filters, each with its lane's mark; a press shows the lane. */
-function StatsCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; onLane(lane: LaneId): void; touch: boolean }) {
+function StatsCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; onLane(lane: LaneId): void; touch: boolean; tabletSheet: boolean }) {
   const { board, options, tokens } = props;
   const scale = useTasksFontScale();
   const [rowWidth, setRowWidth] = useState(0);
@@ -427,7 +433,13 @@ function StatsCard(props: { board: BoardController; options: ShownFilterOptions;
     : F.base;
   const summary = filterSummary(board.params, board.defaults, options, board.strings);
   return (
-    <DetailCard tokens={tokens} style={{ paddingHorizontal: 8, paddingTop: 8, paddingBottom: props.touch ? 4 : 8, gap: 6 }} testID="sidebar-stats">
+    <DetailCard tokens={tokens} style={{
+      paddingHorizontal: props.tabletSheet ? 4 : 8,
+      paddingTop: 8,
+      paddingBottom: props.touch && !props.tabletSheet ? 4 : 8,
+      gap: 6,
+      ...(props.tabletSheet ? { ...SHEET_SECTION, borderBottomWidth: StyleSheet.hairlineWidth } : null),
+    }} testID="sidebar-stats">
       <View style={{ paddingHorizontal: 4, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <View style={{ flexShrink: 0 }}>
           <RollingTotal board={board} style={{ fontSize: F.base, fontWeight: "600", color: tokens.foreground, fontVariant: ["tabular-nums"] }} />
@@ -577,7 +589,7 @@ interface GroupRow {
  * (every loaded card, including done and archived), a row a filter; those at
  * 0 too while `board.showEmptyGroups` is on.
  */
-function GroupCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; touch: boolean }) {
+function GroupCard(props: { board: BoardController; options: ShownFilterOptions; theme: PluginTheme; tokens: TaskTokens; touch: boolean; tabletSheet: boolean }) {
   const home = useHomeDirectory();
   const { board, options, tokens } = props;
   const strings = board.strings.sidebar;
@@ -669,12 +681,13 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
   }, [kind, options, board, tokens, home, hosts, showEmpty]);
   const words = searchWords(query);
   const visibleRows = rows.filter((row) => matchesSearch([row.label, row.detail], words));
+  const inset = props.tabletSheet ? SHEET_SURFACE_PADDING : 10;
   useRequestProjectIcons([...new Set(rows.flatMap((row) => (row.iconFor ? [row.iconFor] : [])))], board.tasks.requestProjectIcon);
 
   return (
-    <DetailCard tokens={tokens} style={{ flexShrink: 1, minHeight: 0, paddingTop: 12, paddingBottom: 8 }} testID="sidebar-groups">
-      <SegmentRow labels={strings.groups} kind={kind} onKind={setKind} showLabels={showLabels} onFit={reportFit} tokens={tokens} touch={props.touch} />
-      <View style={{ paddingHorizontal: 10, paddingBottom: 8 }}>
+    <DetailCard tokens={tokens} style={{ flexShrink: 1, minHeight: 0, paddingTop: props.tabletSheet ? 4 : 12, paddingBottom: 8, ...(props.tabletSheet ? SHEET_SECTION : null) }} testID="sidebar-groups">
+      <SegmentRow labels={strings.groups} kind={kind} onKind={setKind} showLabels={showLabels} onFit={reportFit} tokens={tokens} touch={props.touch} inset={inset} />
+      <View style={{ paddingHorizontal: inset, paddingBottom: 8 }}>
         <View testID="sidebar-groups-search" style={{ height: taskControlHeight(props.touch ? 36 : 28, scale), flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: searchFocused ? props.theme.colors.foregroundMuted : props.theme.colors.border }}>
           <Icon name="Search" size={13} color={tokens.foregroundMuted} />
           <TextInput
@@ -702,7 +715,7 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
         {visibleRows.length === 0 ? (
           <Text style={{ paddingHorizontal: DETAIL_CARD.padH, paddingVertical: 12, fontSize: F.sm, color: tokens.foregroundMuted }}>{words.length ? board.strings.menuSearch.empty : strings.noGroups}</Text>
         ) : (
-          visibleRows.map((row) => <GroupRowView key={row.id} row={row} tokens={tokens} touch={props.touch} />)
+          visibleRows.map((row) => <GroupRowView key={row.id} row={row} tokens={tokens} touch={props.touch} tabletSheet={props.tabletSheet} />)
         )}
       </ScrollView>
     </DetailCard>
@@ -723,7 +736,6 @@ function Initial(props: { name: string; tokens: TaskTokens }) {
 }
 
 const SEGMENT_GAP = 6;
-const SEGMENT_ROW_PAD = 10;
 
 /**
  * The group tabs' row. It alone is measured: the five tabs share it equally
@@ -738,14 +750,15 @@ function SegmentRow(props: {
   onFit(id: GroupKind, key: string, fits: boolean): void;
   tokens: TaskTokens;
   touch: boolean;
+  inset: number;
 }) {
   const [rowWidth, setRowWidth] = useState<number | null>(null);
-  const width = rowWidth === null ? null : (rowWidth - 2 * SEGMENT_ROW_PAD - SEGMENT_GAP * (GROUP_KINDS.length - 1)) / GROUP_KINDS.length;
+  const width = rowWidth === null ? null : (rowWidth - 2 * props.inset - SEGMENT_GAP * (GROUP_KINDS.length - 1)) / GROUP_KINDS.length;
   return (
     <View
       testID="sidebar-group-tabs"
       onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
-      style={{ flexDirection: "row", gap: SEGMENT_GAP, paddingHorizontal: SEGMENT_ROW_PAD, paddingBottom: 10 }}
+      style={{ flexDirection: "row", gap: SEGMENT_GAP, paddingHorizontal: props.inset, paddingBottom: 10 }}
     >
       {GROUP_KINDS.map((id) => (
         <Segment key={id} id={id} icon={FILTER_ICONS[id]} label={props.labels[id]} width={width} showLabel={props.showLabels} onFit={props.onFit} on={props.kind === id} tokens={props.tokens} touch={props.touch} onPress={() => props.onKind(id)} />
@@ -835,7 +848,7 @@ function Segment(props: {
   );
 }
 
-function GroupRowView(props: { row: GroupRow; tokens: TaskTokens; touch: boolean }) {
+function GroupRowView(props: { row: GroupRow; tokens: TaskTokens; touch: boolean; tabletSheet: boolean }) {
   const { row, tokens } = props;
   const scale = useTasksFontScale();
   const { hovered, hoverProps } = useHover();
@@ -858,8 +871,8 @@ function GroupRowView(props: { row: GroupRow; tokens: TaskTokens; touch: boolean
           height: taskControlHeight(row.detail ? (props.touch ? 56 : 48) : (props.touch ? 44 : 36), scale),
           marginVertical: 2,
           // The scrollbar's gutter takes the right margin (`detail-scrollbar.ts`); off web the gutter is 0 and the margin stays 6.
-          marginLeft: 6,
-          marginRight: 6 - detailGutter("inset"),
+          marginLeft: props.tabletSheet ? 0 : 6,
+          marginRight: props.tabletSheet ? 0 : 6 - detailGutter("inset"),
           paddingHorizontal: 8,
           borderRadius: 6,
           flexDirection: "row",

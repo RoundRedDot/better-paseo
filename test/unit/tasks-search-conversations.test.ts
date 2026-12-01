@@ -4,7 +4,7 @@ import { sampleCards } from "../../client/tasks/sample-cards";
 import type { TaskCard } from "../../client/tasks/model";
 import type { ConversationSearchPage } from "../../shared/conversation-search";
 
-const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, children: [] });
+const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, autoReadTimeline: !closed, children: [] });
 const page: ConversationSearchPage = { match: null, nextCursor: null, unavailable: false, error: null };
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const deferred = () => {
@@ -159,5 +159,33 @@ describe("incremental conversation search", () => {
     expect(maps.size).toBe(2);
     store.configure([], "");
     expect(store.messages().size).toBe(0);
+  });
+
+  it("skips cold cards and child owners, then requeues fresh eligibility without losing matches", async () => {
+    const parent = { ...card("parent"), autoReadTimeline: false };
+    const child = { ...card("child"), autoReadTimeline: true, subagent: { subtitle: null }, parent: { id: parent.id, title: "Parent", missing: false, archived: false } };
+    const cold = { ...card("cold"), autoReadTimeline: false };
+    const cached = card("cached");
+    const result = deferred();
+    const load = vi.fn().mockResolvedValueOnce({ ...page, match: "cached target" }).mockImplementationOnce(() => result.promise).mockResolvedValue({ ...page, match: "target" });
+    const store = createConversationSearch(load);
+    store.configure([cached, parent, child, cold], "target");
+    await settle();
+    expect(load.mock.calls.map(([input]) => input.agentId)).toEqual(["cached"]);
+    expect(store.read()).toEqual({ pending: 0, loaded: 1 });
+    await store.retryCard(cold);
+    expect(load).toHaveBeenCalledTimes(1);
+    store.configure([{ ...cached, autoReadTimeline: false }, parent, child, { ...cold, autoReadTimeline: true }], "target");
+    await settle();
+    expect(load.mock.calls[1]?.[0].agentId).toBe(cold.id);
+    store.configure([cached, parent, child, cold], "target");
+    result.resolve({ ...page, nextCursor: { epoch: "history", seq: 16 } });
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect([...store.messages()]).toEqual([[cached.id, "cached target"]]);
+    store.configure([cached, { ...parent, autoReadTimeline: true }, child, cold], "target");
+    await settle();
+    expect(load).toHaveBeenCalledWith({ agentId: child.id, parentAgentId: parent.id, query: "target" });
+    expect(store.read()).toEqual({ pending: 0, loaded: 3 });
   });
 });

@@ -1,4 +1,4 @@
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -22,6 +22,8 @@ import { tipProps } from "./card-hints";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { selectionColorProps } from "../../components/text-selection";
+import { TranslationGroup, translatedField, translationGroupState, type TranslationField } from "../../translation/group";
+import { InlineTranslateButton, InlineTranslationNotice } from "../../translation/inline";
 
 export function TaskQuestionDialog(props: {
   store: QuestionDialogStore;
@@ -116,13 +118,16 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const branch = branchPillColors(tokens);
   const prose = { fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground };
   const meta = { fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: colors.foregroundMuted };
+  // In a phone sheet the text sits on the content line and its surfaces (the card, options, the field) reach past it.
+  const sheet = !props.inline && Platform.OS !== "web";
+  const bleed = sheet ? SHEET_SURFACE_BLEED : null;
   const content = <>
             {multiple && props.compact ? <View testID="task-question-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2 }}>
               <HoverControl base={colors.surface0} foreground={colors.foreground} {...tipProps(words.previous)} accessibilityRole="button" accessibilityLabel={words.previous} disabled={index === 0} onPress={() => selectQuestion(index - 1)} style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", opacity: index === 0 ? 0.4 : 1 }}><Icon name="ChevronLeft" size={18} color={colors.foregroundMuted} /></HoverControl>
               <Text style={[meta, { textAlign: "center" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text>
               <HoverControl base={colors.surface0} foreground={colors.foreground} {...tipProps(words.next)} accessibilityRole="button" accessibilityLabel={words.next} disabled={index === questions!.length - 1} onPress={() => selectQuestion(index + 1)} style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", opacity: index === questions!.length - 1 ? 0.4 : 1 }}><Icon name="ChevronRight" size={18} color={colors.foregroundMuted} /></HoverControl>
             </View> : null}
-            {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
+            {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, ...bleed, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
                 {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => props.onOpen?.(card.id, card.hostId)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
@@ -136,9 +141,18 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             {multiple ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><View accessibilityRole="tablist" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}>
               {questions!.map((q, i) => <HoverControl base={colors.surface0} foreground={colors.foreground} key={i} testID={`task-question-tab-${i}`} accessibilityRole="tab" accessibilityState={{ selected: i === index }} onPress={() => selectQuestion(i)} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 2, borderBottomColor: i === index ? colors.accent : "transparent" }}><Text style={[meta, { color: i === index ? colors.foreground : colors.foregroundMuted, fontWeight: "600" }]}>{words.question(i + 1)}{answered[i] ? " ✓" : ""}</Text></HoverControl>)}
             </View></ScrollView> : null}
-            {questions?.map((q, i) => i !== index ? null : <View key={i} testID="task-question-field" style={{ gap: 10 }}>
-              <Text style={meta}>{q.header} · {q.options.length ? q.multiSelect ? words.multiple : words.single : words.text}</Text>
-              <Text selectable {...selectionColorProps()} style={[prose, { fontWeight: "600" }]}>{q.question}</Text>
+            {questions ? <TranslationGroup key={state.key} agentId={translationAgentId} fields={questionTranslationFields(questions)}>{(translations) => {
+              const group = translationGroupState(translations);
+              const translated = (id: string, text: string) => translatedField(translations, `${index}:${id}`, text);
+              return questions.map((q, i) => i !== index ? null : <View key={i} testID="task-question-field" style={{ gap: 10 }}>
+              <View style={{ gap: 4 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}>
+                  <Text style={[meta, { flex: 1 }]}>{q.header ? translated("header", q.header) : q.header} · {q.options.length ? q.multiSelect ? words.multiple : words.single : words.text}</Text>
+                  {group ? <InlineTranslateButton state={group} theme={props.theme} base={colors.surface0} testID="task-question-translate" /> : null}
+                </View>
+                {group ? <InlineTranslationNotice state={group} theme={props.theme} /> : null}
+              </View>
+              <Text selectable {...selectionColorProps()} style={[prose, { fontWeight: "600" }]}>{translated("question", q.question)}</Text>
               {q.options.map((option, optionIndex) => {
                 const checked = state.draft.selections[index]?.includes(optionIndex) === true;
                 return <HoverControl base={checked ? colors.surface2 : colors.surface0} foreground={colors.foreground} rest={checked ? colors.surface2 : colors.surface0} key={optionIndex} testID={`task-question-option-${index}-${optionIndex}`} accessibilityRole={q.multiSelect ? "checkbox" : "radio"}
@@ -148,11 +162,11 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                     props.store.change({ selections: { ...state.draft.selections, [index]: q.multiSelect ? checked ? previous.filter((value) => value !== optionIndex) : [...previous, optionIndex] : checked ? [] : [optionIndex] },
                       texts: q.multiSelect ? state.draft.texts : { ...state.draft.texts, [index]: "" } });
                   }}
-                  style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 12, minHeight: taskControlHeight(44, scale), borderWidth: 1, borderRadius: 8, borderColor: checked ? colors.accent : colors.border, backgroundColor: checked ? colors.surface2 : colors.surface0, opacity: disabled ? 0.6 : 1 }}>
+                  style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 12, ...bleed, minHeight: taskControlHeight(44, scale), borderWidth: 1, borderRadius: 8, borderColor: checked ? colors.accent : colors.border, backgroundColor: checked ? colors.surface2 : colors.surface0, opacity: disabled ? 0.6 : 1 }}>
                   <View style={{ paddingTop: 2 }}><QuestionSelectionMark multiSelect={q.multiSelect} selected={checked} size={18} accent={colors.accent} accentForeground={colors.accentForeground} muted={colors.foregroundMuted} /></View>
                   <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                    <Text style={prose}>{option.label}</Text>
-                    {option.description ? <Text style={meta}>{option.description}</Text> : null}
+                    <Text style={prose}>{translated(`option-${optionIndex}`, option.label)}</Text>
+                    {option.description ? <Text style={meta}>{translated(`description-${optionIndex}`, option.description)}</Text> : null}
                     {option.preview ? <QuestionPreview text={option.preview} language={props.language} color={colors.foreground} accent={colors.accent} background={checked ? colors.surface2 : colors.surface0} /> : null}
                   </View>
                 </HoverControl>;
@@ -164,9 +178,10 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                 autoCorrect={!q.isSecret} autoCapitalize="none"
                 onChangeText={(value) => props.store.change({ texts: { ...state.draft.texts, [index]: value }, selections: q.multiSelect ? state.draft.selections : { ...state.draft.selections, [index]: [] } })}
                 style={{ minHeight: taskControlHeight(44, scale), borderWidth: 1, borderRadius: 8, backgroundColor: colors.surface0, color: colors.foreground,
-                  fontSize: Math.round(F.base * scale), lineHeight: Math.round(HOST_LINE.base * scale), padding: 12, textAlignVertical: "top" }} /> : null}
+                  fontSize: Math.round(F.base * scale), lineHeight: Math.round(HOST_LINE.base * scale), padding: 12, ...bleed, textAlignVertical: "top" }} /> : null}
               {q.allowEmpty && q.options.length === 0 ? <Text style={meta}>{words.optional}</Text> : null}
-            </View>)}
+            </View>);
+            }}</TranslationGroup> : null}
             {!questions ? <Text selectable {...selectionColorProps()} style={prose}>{state.permission.summary ?? state.permission.title}</Text> : null}
             {stale || !supported ? <Text accessibilityRole="alert" style={[meta, { color: colors.statusWarning }]}>{stale ? words.changed : words.unsupported}</Text> : null}
             {!draftSupported ? <Text accessibilityRole="alert" style={[meta, { color: colors.statusWarning }]}>{words.codexComma}</Text> : null}
@@ -175,21 +190,36 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
           </>;
   return <TasksTypography theme={props.theme}>
         <View testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
-          {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: Platform.OS === "web" ? 16 : SHEET_BODY_INSET, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
-          <View testID="task-question-actions" style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, paddingHorizontal: props.inline || Platform.OS === "web" ? 16 : SHEET_BODY_INSET, borderTopWidth: 1, borderTopColor: colors.border }}>
+          {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
+          <View testID="task-question-actions" style={sheet ? { ...sheetFooterStyle(colors.surface2), flexWrap: "wrap", paddingBottom: 16 } : { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             {multiple && !props.compact ? <Text testID="task-question-answer-count" style={[meta, { alignSelf: "center", marginRight: "auto" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
             <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2} {...tipProps(state.submitted ? words.close : cardStrings(props.language).cancelTitle)} testID="task-question-close" accessibilityRole="button" disabled={state.pending} onPress={props.inline ? props.store.reset : props.store.close}
-              style={{ ...(props.compact ? { flexGrow: 1, flexBasis: 0 } : { marginLeft: "auto" }), minWidth: 100, minHeight: taskControlHeight(44, scale), padding: 12, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2 }}>
+              style={{ ...(props.compact ? { flexGrow: 1, flexBasis: 0 } : { marginLeft: "auto" }), minWidth: 100, minHeight: taskControlHeight(44, scale), padding: 12, borderRadius: sheet ? 999 : 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2 }}>
               <Text style={prose}>{state.submitted ? words.close : cardStrings(props.language).cancelTitle}</Text>
             </HoverControl>
             {!state.submitted ? <HoverControl base={colors.accent} foreground={colors.foreground} rest={colors.accent} {...tipProps(canAdvance ? words.next : words.submit)} testID="task-question-submit" accessibilityRole="button" accessibilityState={{ disabled: !(canSubmit || canAdvance), busy: state.pending }} disabled={!(canSubmit || canAdvance)}
               onPress={() => { if (canAdvance) { const next = answered.findIndex((value, i) => i > index && !value); selectQuestion(next < 0 ? answered.findIndex((value) => !value) : next); return; } void props.store.submit(props.submit, props.cards); }}
-              style={{ ...(props.compact ? { flexGrow: 1, flexBasis: 0 } : {}), minWidth: 100, minHeight: taskControlHeight(44, scale), padding: 12, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: canSubmit || canAdvance ? 1 : 0.5 }}>
+              style={{ ...(props.compact ? { flexGrow: 1, flexBasis: 0 } : {}), minWidth: 100, minHeight: taskControlHeight(44, scale), padding: 12, borderRadius: sheet ? 999 : 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: canSubmit || canAdvance ? 1 : 0.5 }}>
               {state.pending ? <ActivityIndicator color={colors.accentForeground} /> : <Text style={[prose, { color: colors.accentForeground }]}>{canAdvance ? words.next : words.submit}</Text>}
             </HoverControl> : null}
           </View>
         </View>
       </TasksTypography>;
+}
+
+/** Every question's prose, one request each, so a translation stays tied to its field; answers keep the original labels. */
+function questionTranslationFields(questions: NonNullable<QuestionDialogState["permission"]["questions"]>): TranslationField[] {
+  const fields: TranslationField[] = [];
+  questions.forEach((item, questionIndex) => {
+    const add = (id: string, text: string | undefined) => { if (text?.trim()) fields.push({ id: `${questionIndex}:${id}`, text, kind: "tool_output" }); };
+    add("header", item.header);
+    add("question", item.question);
+    item.options.forEach((option, i) => {
+      add(`option-${i}`, option.label);
+      add(`description-${i}`, option.description);
+    });
+  });
+  return fields;
 }
 
 function QuestionTextInput({ borderColor, focusColor, onFocusChange, onReveal, style, ...props }: React.ComponentProps<typeof TextInput> & { borderColor: string; focusColor: string; onFocusChange(focused: boolean): void; onReveal(): void }) {

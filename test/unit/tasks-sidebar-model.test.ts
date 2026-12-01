@@ -10,6 +10,7 @@ import {
   clampWidth,
   escapeStep,
   readSidebarPreference,
+  parseSidebarPreference,
   resetSidebarPreference,
   selectionReducer,
   sidebarMode,
@@ -81,9 +82,25 @@ describe("sidebar width", () => {
     expect(tabletSidebarWidth(460, 480)).toBe(436);
   });
 
-  it.each([210, 220, 239, 240, 260, 280, 300, 319])("allows a %i pt tablet floating sidebar", (width) => {
+  it.each([240, 260, 280, 300, 319])("allows a %i pt tablet floating sidebar", (width) => {
     expect(tabletSidebarWidth(900, width)).toBe(width);
-    expect(tabletSidebarWidth(900, 209)).toBe(210);
+    expect(tabletSidebarWidth(900, 209)).toBe(240);
+  });
+  it.each(["inline", "floating"] as const)("clamps a native %s sidebar at 240 without changing desktop", (mode) => {
+    expect(sidebarWidth(2000, 200, mode, 240)).toBe(240);
+    expect(sidebarWidth(2000, 240, mode, 240)).toBe(240);
+    expect(sidebarWidth(2000, 240, mode)).toBe(260);
+  });
+  it.each(["ios", "android", "web"])("reads a saved narrow sidebar width for %s", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    try {
+      expect(parseSidebarPreference({ open: true, width: 240, floatingWidth: 210 }))
+        .toEqual({ open: true, width: os === "web" ? 260 : 240, floatingWidth: 240 });
+      expect(parseSidebarPreference({ open: true, width: 200, floatingWidth: 200 }))
+        .toEqual({ open: true, width: os === "web" ? 260 : 240, floatingWidth: 240 });
+    } finally {
+      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
+    }
   });
   it.each(["inline", "floating"] as const)("keeps the user's width up to 800 px while there is room in %s mode", (mode) => {
     expect(sidebarWidth(2000, 380, mode)).toBe(380);

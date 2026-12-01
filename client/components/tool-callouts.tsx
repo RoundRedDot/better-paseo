@@ -7,6 +7,7 @@ import { radiusV2, space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { HubCallout } from "./hub-callout";
 import { PaseoToolCallout, AgentStatusView } from "./paseo-tool-callouts";
+import { isCursorPlanTitle } from "../tools/timeline-level";
 import { SubAgentView } from "./agent-operation-views";
 import { AgentRowTarget, useAgentRowTarget } from "./agent-row-target";
 import { permissionBorder } from "./agent-card-content";
@@ -32,7 +33,7 @@ import { RunningDot } from "../ui/running-dot";
 import { exitMark, parseExitMeta } from "../ui/exit-mark";
 import { useCopy } from "../ui/use-copy";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
-import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
+import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext } from "../ui/hover-preview";
 import { ToolPager } from "../ui/tool-pager";
 import { readUserQuestions } from "../tools/user-questions";
 import { UserQuestions } from "./user-questions";
@@ -53,7 +54,8 @@ import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
-import { BlockPlacementContext, type CopyItem } from "../details/contracts";
+import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
+import { useFilePreview } from "../details/file-preview";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { TranslationGroup, translationGroupState } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
@@ -63,6 +65,8 @@ import { useHostLanguageVersion } from "../i18n/host-language";
 import { useEnhancerPreferences } from "../preferences";
 import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { selectionColorProps } from "./text-selection";
+import { Favicon, FaviconStack, OpenLinkButton, WebLinkTarget, WebResultRow } from "./web-favicon";
+import { distinctHosts, parseWebLink } from "../tools/web-link";
 
 /**
  * The muted icon a settled call shows in the row's status slot: one Lucide
@@ -209,6 +213,8 @@ export function ToolCallout({
   const placement = useContext(BlockPlacementContext);
   // A work step in the details panel pins its opened row under the toolbar.
   const stickyStep = useContext(StickyStepContext);
+  const shell = useContext(DetailsShellContext);
+  const sideWorkStep = Boolean(stickyStep) && shell?.form === "side";
   const stickySource = useContext(DetailsStickySourceContext);
   const selectionScope = useContext(SelectionTranslationContext);
   const scopeData = Platform.OS === "web" ? selectionScopeDataSet(selectionScope) : null;
@@ -218,11 +224,13 @@ export function ToolCallout({
     return () => bindSelectionScopeElement(node, null);
   }, [selectionScope]);
   const [localExpanded, setLocalExpanded] = useState(defaultExpanded);
+  const planTitle = (data.name?.toLowerCase() === "other" ? data.label : data.name)?.trim();
+  const cursorPlan = isCursorPlanTitle(planTitle) && !groupCalls;
   // A body that would only repeat the row is never shown, whatever the store says.
   const budget = compact ? DISCLOSURE_HEADER.targetBudget.compact : DISCLOSURE_HEADER.targetBudget.desktop;
   const hasDetail = useMemo(
-    () => (groupCalls ?? [data]).some((call) => toolHasDetail(call, budget)),
-    [data, groupCalls, budget],
+    () => (cursorPlan && Boolean(data.text)) || (groupCalls ?? [data]).some((call) => toolHasDetail(call, budget)),
+    [cursorPlan, data, groupCalls, budget],
   );
   const expanded = hasDetail && (controlledExpanded ?? localExpanded);
   const setExpanded = onExpandedChange ?? setLocalExpanded;
@@ -239,7 +247,7 @@ export function ToolCallout({
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
   const compaction = data.name === "compaction" && data.tool === "activity";
-  const verb = summary.agent || data.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb;
+  const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb;
   const summaryMeta = compaction ? summary.meta.map((entry) => toolbarLabel(entry, language)) : summary.meta;
   const iconName = useMemo(() => toolCallIconName(data), [data]);
   const agentTarget = useAgentRowTarget(summary);
@@ -269,8 +277,16 @@ export function ToolCallout({
   const tone = running ? "active" : "quiet";
   // On a phone a created agent's row shows its harness as the grey mark, not as words.
   const provider = compact ? summary.agent?.provider : undefined;
+  // A web search for an address (Codex opening a page) names the site first:
+  // its favicon in the icon slot, the domain, and an arrow out to the page.
+  const webSearch = !groupCalls && data.tool === "search" && data.search?.toolName === "web_search" ? data.search : undefined;
+  const webQuery = webSearch && parseWebLink(webSearch.query) ? webSearch.query : undefined;
+  const webHosts = useMemo(() => distinctHosts(webSearch?.webResults?.map((row) => row.url) ?? []), [webSearch]);
+  const webHost = webQuery ? parseWebLink(webQuery)?.host : undefined;
   const statusIcon = running ? (
     <RunningDot color={tokens.accent} />
+  ) : webHost && !failed ? (
+    <Favicon host={webHost} size={DISCLOSURE_HEADER.icon} tokens={tokens} />
   ) : (
     <RowIcon name={provider ? `provider:${provider}` : summary.agent?.icon ?? iconName}
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
@@ -279,6 +295,9 @@ export function ToolCallout({
   const target =
     summary.agent ? (
       <AgentRowTarget summary={summary} tokens={tokens} />
+    ) : webQuery ? (
+      <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
+        fontSize={tokens.typography.block.target.size} lineHeight={tokens.typography.block.target.lineHeight} />
     ) : summary.targetIsPath && summary.target ? (
       <PathText
         path={summary.target}
@@ -303,9 +322,13 @@ export function ToolCallout({
   });
   const metaLead = summary.metaPath ? (
     <MetaPath path={summary.metaPath} tokens={tokens} compact={compact} />
+  ) : webQuery ? (
+    <OpenLinkButton href={webQuery} compact={compact} />
+  ) : webHosts.length > 0 ? (
+    <FaviconStack hosts={webHosts} tokens={tokens} />
   ) : undefined;
 
-  // Mounted only while the row shows its actions, so the plan is built then.
+  // Keep the copy slots in the row so showing them does not move the metadata.
   const actions = <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />;
 
   // A read of an image is drawn as the picture, which has no lines to wrap.
@@ -367,12 +390,14 @@ export function ToolCallout({
       tokens={tokens}
       compact={compact}
       leading={leading}
+      cellPaddingY={stickyStep ? space.xs : undefined}
       tone={tone}
       inert={!hasDetail}
       icon={statusIcon}
       iconIsStatus={running || failed}
       verb={verb}
-      keepVerb={Boolean(summary.agent)}
+      fitVerb={cursorPlan && Boolean(summary.target)}
+      keepVerb={Boolean(summary.agent || cursorPlan)}
       verbColor={agentStateColor}
       metaFont={summary.agent ? "ui" : "mono"}
       target={target}
@@ -387,7 +412,7 @@ export function ToolCallout({
       previewWraps={!drawsImage}
       pressPreview={!viewsImage}
       previewKey={previewKey}
-      detailsTitle={{ text: summary.agent ? [verb, agentTarget.text].filter(Boolean).join(" · ")
+      detailsTitle={{ text: cursorPlan ? verb : summary.agent ? [verb, agentTarget.text].filter(Boolean).join(" · ")
         : groupCalls ? [summary.verb, summary.targetIsPath && summary.target ? shortenHome(summary.target, pathContext.home) : summary.target].filter(Boolean).join(" ")
         : data.shell?.command || data.command || (summary.targetIsPath && data.filePath ? shortenHome(data.filePath, pathContext.home) : undefined) || summary.target || verb,
         mono: !summary.agent && Boolean(summary.targetIsPath || data.command || data.shell?.command) }}
@@ -409,11 +434,13 @@ export function ToolCallout({
       )}
     />
   );
+  const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
+    && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
-    <FadeIn style={[styles.body, leading && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
+    <FadeIn style={[styles.body, leading && !sideWorkStep && { marginLeft: leading.width }, { backgroundColor: tokens.row.outputBg },
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
-        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={styles.bodyInner}>
+        {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
         {groupCalls ? (
           <GroupedToolDetails calls={groupCalls} tokens={tokens} compact={compact} imageFile={imageFile}
             revealFile={revealFile} displayPath={displayPath} />
@@ -573,7 +600,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
         {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
-        {data.filePath ? <PreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
+        {data.filePath ? <ToolPreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
         {data.agentStatus ? <AgentStatusView data={(raw ? data : bodyData).agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
           subAgent ? <SubAgentView data={raw ? data : bodyData} tokens={tokens} raw={raw} compact={rest.compact} /> :
           agentTool ? <PaseoToolCallout data={(raw ? data : bodyData).paseo!} tokens={tokens} raw={raw} compact={rest.compact} error={data.error} translationAgentId={translationAgentId} /> :
@@ -608,11 +635,21 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
         pager={<ToolPager index={index} count={calls.length} onChange={setIndex} tokens={tokens} />}
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody streaming={streaming}>
-        {path ? <PreviewPath path={path} tokens={tokens} /> : null}
+        {path ? <ToolPreviewPath path={path} tokens={tokens} /> : null}
         <GroupedCallBody key={calls[index]!.callId} call={calls[index]!} {...rest} preview onViewImage={onViewImage} />
       </HoverPreviewBody>
     </>
   );
+}
+
+function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {
+  const preview = useContext(PreviewActionsContext);
+  const chrome = useContext(PreviewChromeContext);
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  const onOpen = open ? () => {
+    if (open(path) && chrome === "hover") preview?.close();
+  } : undefined;
+  return <PreviewPath path={path} tokens={tokens} onOpen={onOpen} />;
 }
 
 /**
@@ -657,7 +694,7 @@ const COPY_ICON: Record<CopyActionId, string> = {
   url: "Link",
   command: "SquareTerminal",
   "command-output": "ClipboardCopy",
-  query: "Search",
+  query: "Copy",
   summary: "MessageSquareText",
   files: "List",
   patch: "FileDiff",
@@ -831,19 +868,20 @@ const styles = StyleSheet.create({
     ...selectableSurface,
   },
   // An opened call: one surface1 slab under the row, full width, no frame.
-  // Nothing clips it: the padding keeps its content off the rounded corners,
-  // and a path's hover tooltip has to rise out over the row above.
+  // Nothing clips it: a path's hover tooltip has to rise out over the row above.
   body: {
     marginTop: 2,
     marginBottom: 6,
     borderRadius: radiusV2.block,
   },
   bodyInner: {
-    paddingVertical: space.sm,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
     paddingHorizontal: space.md,
     gap: space.sm,
     ...selectableSurface,
   },
+  commandBodyInner: { paddingTop: 0 },
 });
 
 /* ------------------------------------------------------------------ bodies */
@@ -888,6 +926,7 @@ function CodeHeaderPath({
   compact: boolean;
   onReveal?: () => void;
 }) {
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } });
   return (
     <View style={codeHeaderStyles.row}>
       <PathText
@@ -895,6 +934,7 @@ function CodeHeaderPath({
         tokens={tokens}
         compact={compact}
         onReveal={onReveal ? () => onReveal() : undefined}
+        onOpen={open ?? undefined}
         style={{ fontSize: tokens.typography.block.meta.size }}
       />
       {suffix ? (
@@ -1168,15 +1208,14 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
               ) : null}
             </View>
           ) : null}
+          {/* Codex reports an opened page by its address alone: draw it as its one result. */}
+          {!data.search.webResults && data.search.toolName === "web_search" && parseWebLink(data.search.query) ? (
+            <WebResultRow title="" url={parseWebLink(data.search.query)!.href} tokens={tokens}
+              titleStyle={styles.plainText} metaSize={tokens.typography.block.meta.size} />
+          ) : null}
           {data.search.webResults?.map((row, index) => (
-            <View key={`${index}:${row.url}`} style={styles.webRow}>
-              <SelectableText numberOfLines={1} style={styles.plainText}>
-                {row.title}
-              </SelectableText>
-              <SelectableText {...(codeSurface as object)} numberOfLines={1} style={[styles.monoText, styles.mutedColor]}>
-                {row.url}
-              </SelectableText>
-            </View>
+            <WebResultRow key={`${index}:${row.url}`} title={row.title} url={row.url} tokens={tokens}
+              titleStyle={styles.plainText} metaSize={tokens.typography.block.meta.size} />
           ))}
           {/* A web search's own answer: markdown prose, drawn as a fetch's result is. */}
           {data.search.annotations ? (
@@ -1189,7 +1228,8 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
               </SelectableText>
             </View>
           ) : null}
-          {!data.search.files && !data.search.webResults && !data.search.annotations && !data.search.content ? (
+          {!data.search.files && !data.search.webResults && !data.search.annotations && !data.search.content
+            && !(data.search.toolName === "web_search" && parseWebLink(data.search.query)) ? (
             <Text style={styles.silentText}>{isRunning ? "Searching…" : "No results."}</Text>
           ) : null}
         </View>
@@ -1339,7 +1379,6 @@ interface BodyStyles {
   inlineRow: ViewStyle;
   flex: ViewStyle;
   fileRow: ViewStyle;
-  webRow: ViewStyle;
   terminalWindow: ViewStyle;
   terminalOutput: TextStyle;
   commandLine: TextStyle;
@@ -1365,7 +1404,6 @@ function useBodyStyles(tokens: ExtendedThemeTokens, compact: boolean): BodyStyle
         inlineRow: { flexDirection: "row", alignItems: "center", gap: 6 },
         flex: { flex: 1, minWidth: 0 },
         fileRow: { height: compact ? 28 : 24, justifyContent: "center" },
-        webRow: { gap: 1 },
         // The opened body is already the code surface (S7 3.1): command
         // output sits on it directly, with no inner panel.
         terminalWindow: {
@@ -1383,7 +1421,7 @@ function useBodyStyles(tokens: ExtendedThemeTokens, compact: boolean): BodyStyle
           lineHeight: tokens.typography.mono.lineHeight,
           color: tokens.row.outputText,
         },
-        commandBand: { marginBottom: space.xs },
+        commandBand: { marginBottom: space.xs, paddingRight: space.xs },
         // A UITextView paints its own white unless told otherwise.
         clear: { backgroundColor: "transparent" },
         silentText: {

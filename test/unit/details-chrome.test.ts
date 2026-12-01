@@ -4,6 +4,7 @@
  * and toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md, tables 5.2, 5.8, 5.9).
  * The shell is stubbed: slice B provides `DetailsShellContext` in the app.
  */
+import { MENU } from "../../client/ui/menu/menu-model";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -148,7 +149,7 @@ describe("details header", () => {
     const title = byId(root, "details-header-title").findByType("Text" as never);
     expect(textOf(title)).toBe("npm run build");
     expect(title.props.numberOfLines).toBe(1);
-    expect(title.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: tokens.fontMono, fontSize: 13 })]));
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontFamily: tokens.fontMono, fontSize: 13 });
     const subtitle = byId(root, "details-header-subtitle");
     expect(textOf(subtitle)).toBe("Exit code 1 · 2.1s · 6 / 15");
     const status = subtitle.findAll((node) => (node.type as unknown) === "Text" && textOf(node) === "Exit code 1");
@@ -222,16 +223,38 @@ describe("details header", () => {
     expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
   });
 
-  it.each([true, false])("fits a desktop side header with titleMono=%s into the host's 36-point header", (titleMono) => {
+  it.each(["ios", "android"])("aligns the %s tablet side header with the host while keeping touch controls", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const root = mount(details(rowPreview(callout(bash)), shell({ form: "side" })));
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({
+      minHeight: 44, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(44);
+    expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
+  });
+
+  it.each(["ios", "android"])("uses host screen-title typography and color for a %s tablet side title", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const sizedTokens = { ...tokens, foreground: "#123456", fontUi: "custom-ui",
+      typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size: 18 } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", entry: entry({ titleMono: false }) }), tokens: sizedTokens }));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 18, fontWeight: "300", color: "#123456", fontFamily: undefined });
+    expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
+  });
+
+  it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true, entry: entry({ titleMono }) }), tokens }));
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true, entry: entry({ titleMono }) }), tokens: sizedTokens }));
     const header = StyleSheet.flatten(byId(root, "details-header").props.style);
     const title = byId(root, "details-header-title").findByType("Text" as never);
     const subtitle = byId(root, "details-header-subtitle").findAllByType("Text" as never)[0]!;
     const titleStyle = StyleSheet.flatten(title.props.style);
     const subtitleStyle = StyleSheet.flatten(subtitle.props.style);
     expect(header).toMatchObject({ minHeight: 36, paddingVertical: 0, borderBottomWidth: 1 });
-    expect(titleStyle.lineHeight).toBe(18);
+    expect(titleStyle).toMatchObject({ fontSize: size, fontWeight: "400", fontFamily: titleMono ? tokens.fontMono : tokens.fontUi });
+    expect(titleStyle.lineHeight).toBeUndefined();
     expect(subtitleStyle.lineHeight).toBe(16);
     expect(title.props.numberOfLines).toBe(1);
   });
@@ -428,14 +451,14 @@ describe("details toolbar", () => {
   it("offers desktop text size steps and reset in the toolbar", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const commit = vi.fn();
-    const value = shell({ pointer: true, zoom: { base: 14, current: () => 14, preview() {}, commit } });
+    const value = shell({ pointer: true, zoom: { base: 13, current: () => 13, preview() {}, commit } });
     const root = mount(details(rowPreview(callout(bash)), value));
     const start = byId(root, "details-toolbar-start");
     expect(labels(start).slice(0, 4)).toEqual(["Do not wrap lines", "Decrease text size", "Reset zoom", "Increase text size"]);
     act(() => find(root, "Increase text size").props.onPress());
     act(() => find(root, "Decrease text size").props.onPress());
     act(() => find(root, "Reset zoom").props.onPress());
-    expect(commit.mock.calls).toEqual([[15], [13], [14]]);
+    expect(commit.mock.calls).toEqual([[14], [12], [13]]);
     act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(find(root, "Decrease text size").props.disabled).toBe(true);
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
@@ -444,18 +467,25 @@ describe("details toolbar", () => {
 });
 
 describe("copy overflow", () => {
-  it.each(["ios", "android", "web"])("uses symmetric drawer insets and fits three command copies at 320pt on %s", (os) => {
+  it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 326pt on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = 320;
     screen.height = 640;
     const root = mount(details(rowPreview(callout(bash)), shell({ form: "drawer" })));
-    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 4 });
+    // 36 buttons around 18 icons: 7 + 9 puts the first and last icons 16 in, on the body's line.
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 7 });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ paddingLeft: 14, paddingRight: 7 });
+    // Two lines like the host sheet's header: the title (weight 500) over the status and place.
+    const title = byId(root, "details-header-title");
+    expect(StyleSheet.flatten(title.parent!.props.style)).toMatchObject({ flexDirection: "column" });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ minHeight: 64 });
     const body = hosts(root, "hover-preview-body")[0]!;
     expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
-      .toMatchObject({ paddingHorizontal: 8 });
-    layout(root, 320, 188);
+      .toMatchObject({ paddingHorizontal: 16 });
+    // 2 × 7 insets + a 188 left group + 8 + three 36 copies with two 4 gaps.
+    layout(root, 326, 188);
     expect(copyLabels(root)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
-    layout(root, 319, 188);
+    layout(root, 325, 188);
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "More"]);
   });
 
@@ -471,9 +501,10 @@ describe("copy overflow", () => {
     const menu = byId(root, "details-copy-menu");
     expect(labels(menu)).toEqual(["Copy output", "Copy command and output"]);
     const item = find(menu, "Copy output");
-    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ minHeight: 36, borderRadius: 18 });
+    // The plugin's one menu row, as a task card's and a timeline row's menu draw it.
+    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ borderRadius: MENU.rowRadius, marginHorizontal: MENU.inset });
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).not.toBe("transparent");
     await act(async () => find(menu, "Copy output").props.onPress());
     expect(clipboard.copyText).toHaveBeenLastCalledWith(expect.stringContaining("vite v5.4.8 building for production..."));
     expect(hosts(root, "details-copy-menu")).toHaveLength(0);

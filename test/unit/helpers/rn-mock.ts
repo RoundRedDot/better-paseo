@@ -26,7 +26,9 @@ function resolve<T>(value: T | ((state: { pressed: boolean; hovered: boolean }) 
 
 export const View = host("View");
 export const Text = host("Text");
-export const Image = host("Image");
+// `Image.prefetch` as React Native has it; tests have no network, so nothing
+// loads unless a test stubs it.
+export const Image = Object.assign(host("Image"), { prefetch: async (_uri: string): Promise<boolean> => false });
 export const ScrollView = host("ScrollView");
 export const TextInput = host("TextInput");
 export const SafeAreaView = host("SafeAreaView");

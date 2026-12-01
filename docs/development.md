@@ -74,7 +74,7 @@ the plugin catalog, decrypted in JS behind the relay), so its size shows as the
 "This plugin surface is unavailable." pause on a phone. The manifest's last
 build step, `node scripts/build-client.mjs --install`, runs on installs and
 updates from Git or npm (never for a directory source, and never on reload) and
-writes two files into the install:
+writes these into the install:
 
 - `index.client.ts`, which Paseo takes before `index.client.tsx`: the bundle,
   minified with the host's options and carried in a string the file evaluates
@@ -84,14 +84,42 @@ writes two files into the install:
   sidebar entry or its settings first show (`tasksChunkRpc`), and the client
   keeps its code on the JS global by build id, so a reconnect evaluates it
   again without asking (`client/tasks/chunk/remote-chunk.ts`).
+- `server/highlight-dependencies.ts`, replaced by its own bundle: Shiki, its
+  grammars and its themes. With that bundled the server needs no package of
+  the plugin's own, so the script then removes `node_modules`, most of the
+  install. Installed server code may therefore import, outside that file, only
+  what the host provides: Node builtins, `@getpaseo/plugin*`, `zod`, and
+  `@getpaseo/protocol/*` for types only. Paseo resolves type-only imports too,
+  so any other package would fail every install and update;
+  `test/unit/install-server-imports.test.ts` checks this.
+- `THIRD-PARTY-NOTICES.txt`: the version and license of every third-party
+  package in the client bundle, the Tasks chunk and the highlighter bundle,
+  and the upstream licenses of the grammars and themes. The build fails on a
+  package without a license, or a bundled file it cannot credit to a package.
+  The grammar and theme licenses come from the NOTICE files of `tm-grammars`
+  and `tm-themes`, which are dev dependencies and absent at install, so the
+  sections needed live in `licenses/highlight-grammars-themes.txt`, written by
+  `node scripts/highlight-notices.mjs`. Rerun it after adding or dropping a
+  grammar or theme, or updating Shiki; a unit test fails while it is stale.
+
+Last, the install removes what it does not read at runtime (`INSTALL_PRUNE` in
+`scripts/build-client.mjs`): the client source, already inside `index.client.ts`,
+the tests, the docs and the build tools. Paseo clones the whole repository and
+has no way to leave paths out, so this only saves disk; the clone itself is
+unchanged. It keeps the manifest, the icon, `tsconfig.json` (Paseo reads it for
+its import checks) and the server source Paseo compiles at every start. Every
+top-level entry is on one of the two lists (`INSTALL_KEEP`), and a unit test
+fails on one that is not, or on server code that reaches a removed path.
 
 Modules both halves need stay in the bundle and reach the chunk by id
 (`bc-tasks-shared`), so there is one enabled store, one board session and one
 language. In a checkout, in tests and for a directory install, `chunk/source.ts`
 imports the chunk directly and nothing is generated. `node scripts/build-client.mjs`
 prints the sizes; `--out <dir>` writes the files elsewhere. `--install` refuses
-to run outside Paseo's staging directory: an `index.client.ts` left in a
-checkout would shadow the source. To try an install build on a private daemon,
+to run outside Paseo's staging directory (`.staging/<uuid>/checkout`, or
+`.staging/<uuid>/node_modules/<package>`): an `index.client.ts` left in a
+checkout would shadow the source. With `--force` it writes only the first two
+files, and keeps the highlighter source and removes nothing. To try an install build on a private daemon,
 commit, then `paseo --home <home> plugin install git:file://<checkout> --ref <full sha>`.
 
 ## Hermes check
@@ -151,6 +179,6 @@ Unit-test fixtures and pure test helpers stay under `test/`, so plugin tests do 
 
 ## Plugin directory release information
 
-The Version tab uses the marketplace's reviewed Git commit as its target. It reads `versions.json` from `RoundRedDot/better-paseo-assets` for full Git hash, version and 12-digit build mappings. Release notes live in separate `changelogs/v<version>.json` files. Each file contains bilingual `versionNotes` snapshots keyed by build. Keep the earlier hash mappings and snapshots when adding a build with the same version; append its new user-visible changes to that version's existing notes. A new version starts with its own changes. Settings selects the newest snapshot at or before the marketplace build and shows up to three versions. A plugin update also publishes a same-named GitHub release before the registry pull request.
+The Version tab uses the marketplace's reviewed Git commit as its target. It reads `versions.json` from `RoundRedDot/better-paseo-assets` for full Git hash, version and 12-digit build mappings. Release notes live in separate `changelogs/v<version>.json` files. Each file contains bilingual `versionNotes` snapshots keyed by build. Keep the earlier hash mappings and snapshots when adding a build with the same version; append its new user-visible changes to that version's existing notes. A new version starts with its own changes. A snapshot may also carry `markdown: { zh, en }`, that language's GitHub release body in Markdown (headings, paragraphs, inline code, links). Settings renders it in Markdown under the version number; a snapshot without it shows its plain `zh` / `en` lines as a bullet list. Keep the plain lines either way: older plugin versions read only them. Settings selects the newest snapshot at or before the marketplace build and shows up to three versions. A plugin update also publishes a same-named GitHub release before the registry pull request.
 
 For each release, set `package.json` `build` to the Singapore time in `YYYYMMDDHHmm` format before the version commit. After committing, map that exact commit hash to the same version and build in `versions.json`, and publish the JSON before the plugin commit is deployed. Deploy and pin that same hash. Do not deploy its parent and do not add the parent to the map in its place. Version comparison uses the three version components first and the build number only when they match. Two releases with the same version within one minute have the same build and cannot be ordered by this scheme. An installed hash missing from `versions.json` has no version, so Settings cannot tell whether the marketplace commit is newer.

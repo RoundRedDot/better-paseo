@@ -29,13 +29,13 @@ const NAV_BAR = { min: 8, max: 64 } as const;
 /**
  * The navigation bar a Modal must keep its content above on Android, in dp.
  * A Modal that stops above the bar (its stage shorter than the screen) needs
- * nothing. One that reaches under it reads the bar from the gap between the
- * screen and the app's window, which leaves the bar out (and on some devices
- * the status bar too). An edge-to-edge window leaves nothing out, so the gap
- * is 0: then the gesture bar's 24, which a three-button bar (48) exceeds.
+ * nothing. A full-screen stage uses the native navigation-bar inset, including
+ * zero on a display without system navigation. Without a native reading, the
+ * window's gap can reveal the bar; an edge-to-edge window leaves no such gap.
  */
-export function androidBottomInset(stage: number, screenHeight: number, windowHeight: number, statusBar: number): number {
+export function androidBottomInset(stage: number, screenHeight: number, windowHeight: number, statusBar: number, systemInset: number | null = null): number {
   if (stage < screenHeight - 1) return 0;
+  if (systemInset !== null) return systemInset;
   let gap = Math.round(screenHeight - windowHeight);
   if (gap > NAV_BAR.max && gap - statusBar >= NAV_BAR.min && gap - statusBar <= NAV_BAR.max) gap -= Math.round(statusBar);
   return gap >= NAV_BAR.min && gap <= NAV_BAR.max ? gap : ANDROID_NAV_FALLBACK;
@@ -79,20 +79,20 @@ export function androidContentBottomPad(designPad = 4): number {
 let known: Insets | null = Platform.OS === "web" ? NONE : null;
 
 /** The insets, null on native until the probe has laid out once. */
-export function useSafeInsets(): [Insets | null, React.ReactNode] {
-  const [insets, setInsets] = useState<Insets | null>(() => (Platform.OS === "web" ? NONE : known));
+export function useSafeInsets(scope: "window" | "view" = "window"): [Insets | null, React.ReactNode] {
+  const [insets, setInsets] = useState<Insets | null>(() => Platform.OS === "web" ? NONE : scope === "window" ? known : null);
   const stage = useRef<number | null>(null);
   const inner = useRef<{ y: number; height: number } | null>(null);
   const settle = useCallback(() => {
     if (stage.current === null || !inner.current) return;
     const top = Math.max(0, Math.round(inner.current.y));
     const bottom = Platform.OS === "android"
-      ? androidBottomInset(stage.current, Dimensions.get("screen").height, Dimensions.get("window").height, StatusBar.currentHeight ?? 0)
+      ? androidBottomInset(stage.current, Dimensions.get("screen").height, Dimensions.get("window").height, StatusBar.currentHeight ?? 0, androidWindowBottomInset())
       : Math.max(0, Math.round(stage.current - inner.current.y - inner.current.height));
     const next = { top, bottom };
-    known = next;
+    if (scope === "window") known = next;
     setInsets((current) => (current && current.top === top && current.bottom === bottom ? current : next));
-  }, []);
+  }, [scope]);
   const onStage = useCallback((event: LayoutChangeEvent) => {
     stage.current = event.nativeEvent.layout.height;
     settle();
@@ -106,7 +106,7 @@ export function useSafeInsets(): [Insets | null, React.ReactNode] {
   const probe = (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={onStage}>
       <SafeInset pointerEvents="none" style={styles.fill}>
-        <View testID="details-inset-probe" style={styles.fill} onLayout={onInner} />
+        <View testID={scope === "window" ? "details-inset-probe" : "board-inset-probe"} style={styles.fill} onLayout={onInner} />
       </SafeInset>
     </View>
   );

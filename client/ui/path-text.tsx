@@ -5,6 +5,8 @@ import { useAgent, useWorkspace } from "@getpaseo/plugin/client";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { radiusV2, space } from "../components/theme-tokens";
 import { codeSurface } from "../components/host-font-escape";
+import { ensureLinkHoverStyle } from "../components/markdown/render/link-hover";
+import { surfaceProps } from "../components/view-props";
 import { unselectable } from "../components/selection";
 import { ProseSpan } from "./prose-text";
 import { useHomeDirectory } from "../state/home-directory";
@@ -90,6 +92,7 @@ export function PathProvider({
 /** Full path appears after the pointer rests this long (plan §3.9 item 4). */
 const TOOLTIP_DELAY_MS = 400;
 const BUDGET = { desktop: 72, compact: 40 } as const;
+const hoveredPathSurface = surfaceProps(codeSurface, { dataSet: { bcpathhover: "" } } as object);
 
 export interface PathTextProps {
   path: string;
@@ -107,6 +110,12 @@ export interface PathTextProps {
   inline?: boolean;
   /** Overrides the context's `reveal`. */
   onReveal?(absolutePath: string): void;
+  /**
+   * Runs first on a press, on touch as well; returning true consumes it (a
+   * text file opening in the details panel). Otherwise the press reveals or
+   * copies as usual.
+   */
+  onOpen?(absolutePath: string): boolean;
   /** Characters before middle truncation; defaults to 40 compact / 72 desktop. */
   budget?: number;
   /**
@@ -148,6 +157,7 @@ export function PathText({
   verbatim = false,
   inline = false,
   onReveal,
+  onOpen,
   budget,
   copyOnHover = true,
   boldName = false,
@@ -155,7 +165,12 @@ export function PathText({
   fit = false,
   grow = false,
 }: PathTextProps) {
-  const context = useContext(PathContext);
+  const outerContext = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(!verbatim && outerContext.home === undefined);
+  const context = useMemo(
+    () => outerContext.home === undefined && fallbackHome !== undefined ? { ...outerContext, home: fallbackHome } : outerContext,
+    [outerContext, fallbackHome],
+  );
   const capabilities = useInputCapabilities(compact);
   const { copied, copy } = useCopy();
   const [tooltip, setTooltip] = useState<TooltipPlacement | null>(null);
@@ -208,6 +223,7 @@ export function PathText({
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
   const onPress = () => {
+    if (onOpen?.(formatted.absolutePath)) return;
     if (touchFirst || !reveal) copyAbsolute();
     else reveal(formatted.absolutePath);
   };
@@ -238,6 +254,8 @@ export function PathText({
     );
   }
 
+  const webHover = Platform.OS === "web" && hovered;
+  if (webHover) ensureLinkHoverStyle(tokens.link);
   const pressable = (
     <>
       <Pressable
@@ -254,10 +272,10 @@ export function PathText({
         style={styles.row}
       >
         <Text
-          {...(codeSurface as object)}
+          {...((webHover ? hoveredPathSurface : codeSurface) as object)}
           selectable={false}
           numberOfLines={1}
-          style={[...textStyle, unselectable, hovered && styles.hovered]}
+          style={[...textStyle, unselectable, hovered && !webHover && styles.hovered]}
         >
           {label ? <Text style={{ color: palette?.meta ?? tokens.foregroundMuted }}>{`${label}/`}</Text> : null}
           {boldName ? <>{shown.slice(0, nameStart)}<Text style={{ fontWeight: "700" }}>{shown.slice(nameStart)}</Text></> : shown}
@@ -359,6 +377,7 @@ const styles = StyleSheet.create({
   },
   hovered: {
     textDecorationLine: "underline",
+    textDecorationStyle: "dashed",
   },
   copyIcon: {
     width: COPY_ICON,
