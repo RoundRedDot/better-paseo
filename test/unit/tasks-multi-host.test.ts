@@ -1,8 +1,8 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
-import type { PaseoApi, PaseoAgentListOptions } from "@getpaseo/client";
-import { filterLanes, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
+import type { PaseoApi, PaseoAgentListOptions, PaseoProject } from "@getpaseo/client";
+import { filterLanes, setReadMarksLoader, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { useMultiHostTasks } from "../../client/tasks/data/multi-host";
 import { EMPTY_FILTERS, LANE_ORDER, workspaceKey } from "../../client/tasks/model";
 import { at, createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
@@ -268,6 +268,122 @@ describe("multi-host board", () => {
     }
   });
 
+  it("never reads another host's same-id parent when the owner is disconnected", async () => {
+    const local = createFakePaseo({
+      agents: [makeAgent({ id: "agent-dup", workspaceId: "ws-shared", status: "running", updatedAt: at(1) })],
+      workspaces: [makeWorkspace({ id: "ws-shared" })],
+    });
+    const remote = createFakePaseo({
+      agents: [makeAgent({ id: "agent-dup", workspaceId: "ws-shared", status: "running", updatedAt: at(2) })],
+      workspaces: [makeWorkspace({ id: "ws-shared" })],
+    });
+    hostState.hosts = [
+      { serverId: LOCAL, label: "Here", status: "online" },
+      { serverId: REMOTE, label: "Remote", status: "online" },
+    ];
+    hostState.clients = new Map<string, unknown>([[LOCAL, local.paseo], [REMOTE, remote.paseo]]);
+    const mounted = mount(local);
+    const refreshes = (fake: Fake) => fake.calls.filter((call) => call.method === "agents.ref.refresh").length;
+    const settle = async () => act(async () => {
+      for (let index = 0; index < 12; index += 1) await Promise.resolve();
+    });
+    await mounted.render();
+    try {
+      const localBefore = refreshes(local);
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "offline" },
+      ];
+      await mounted.rerender();
+      mounted.current.resolveParent("agent-dup", REMOTE);
+      await settle();
+      expect(refreshes(local)).toBe(localBefore);
+      await expect(mounted.current.refreshParent("agent-dup", REMOTE)).resolves.toBeNull();
+      await settle();
+      expect(refreshes(local)).toBe(localBefore);
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "online" },
+      ];
+      await mounted.rerender();
+      const remoteBefore = refreshes(remote);
+      mounted.current.resolveParent("agent-dup", REMOTE);
+      await settle();
+      expect(refreshes(remote)).toBe(remoteBefore + 1);
+      expect(refreshes(local)).toBe(localBefore);
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it("fetches a project's icon from its owner host only, never a same-id local project", async () => {
+    const project: PaseoProject = {
+      projectId: "prj-shared",
+      projectKey: "prj-shared",
+      projectDisplayName: "Shared",
+      projectRootPath: "/Users/dev/code/shared",
+      projectKind: "git",
+      projectIconRevision: "rev-1",
+    };
+    const local = createFakePaseo({
+      agents: [makeAgent({ id: "local-agent", workspaceId: "ws-local", status: "running", updatedAt: at(1) })],
+      workspaces: [makeWorkspace({ id: "ws-local", projectId: "prj-shared" })],
+      projects: [project],
+      withLabelsAndIcons: true,
+    });
+    const remote = createFakePaseo({
+      agents: [makeAgent({ id: "remote-agent", workspaceId: "ws-remote", status: "running", updatedAt: at(2) })],
+      workspaces: [makeWorkspace({ id: "ws-remote", projectId: "prj-shared" })],
+      projects: [project],
+      withLabelsAndIcons: true,
+    });
+    hostState.hosts = [
+      { serverId: LOCAL, label: "Here", status: "online" },
+      { serverId: REMOTE, label: "Remote", status: "online" },
+    ];
+    hostState.clients = new Map<string, unknown>([[LOCAL, local.paseo], [REMOTE, remote.paseo]]);
+    const mounted = mount(local);
+    const iconReads = (fake: Fake) => fake.calls.filter((call) => call.method === "projects.icon").length;
+    const settle = async () => act(async () => {
+      for (let index = 0; index < 12; index += 1) await Promise.resolve();
+    });
+    await mounted.render();
+    try {
+      const localBefore = iconReads(local);
+      const remoteBefore = iconReads(remote);
+      mounted.current.requestProjectIcon("prj-shared", REMOTE);
+      await settle();
+      expect(iconReads(remote)).toBe(remoteBefore + 1);
+      expect(iconReads(local)).toBe(localBefore);
+
+      // A disconnected owner fetches nothing: its project is not the local one of the same id.
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "offline" },
+      ];
+      await mounted.rerender();
+      const localBeforeOffline = iconReads(local);
+      const remoteBeforeOffline = iconReads(remote);
+      mounted.current.requestProjectIcon("prj-shared", REMOTE);
+      await settle();
+      expect(iconReads(remote)).toBe(remoteBeforeOffline);
+      expect(iconReads(local)).toBe(localBeforeOffline);
+
+      // Back online, the owner answers again; the local host still never does.
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "online" },
+      ];
+      await mounted.rerender();
+      mounted.current.requestProjectIcon("prj-shared", REMOTE);
+      await settle();
+      expect(iconReads(remote)).toBe(remoteBeforeOffline + 1);
+      expect(iconReads(local)).toBe(localBeforeOffline);
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
   it("keeps two hosts' workspaces with the same id apart", async () => {
     const local = createFakePaseo({
       agents: [makeAgent({ id: "agent-local", workspaceId: "ws-shared", status: "running", updatedAt: at(1) })],
@@ -292,6 +408,84 @@ describe("multi-host board", () => {
     } finally {
       await mounted.unmount();
     }
+  });
+
+  it("keeps one host's read marks off another host's same-id card", async () => {
+    const attention = { status: "idle" as const, requiresAttention: true, attentionReason: "finished" as const, lastUserMessageAt: at(1), updatedAt: at(1) };
+    const local = createFakePaseo({
+      agents: [makeAgent({ id: "agent-dup", workspaceId: "ws-shared", ...attention })],
+      workspaces: [makeWorkspace({ id: "ws-shared" })],
+    });
+    const remote = createFakePaseo({
+      agents: [makeAgent({ id: "agent-dup", workspaceId: "ws-shared", ...attention })],
+      workspaces: [makeWorkspace({ id: "ws-shared" })],
+    });
+    hostState.hosts = [
+      { serverId: LOCAL, label: "Here", status: "online" },
+      { serverId: REMOTE, label: "Remote", status: "online" },
+    ];
+    hostState.clients = new Map<string, unknown>([[LOCAL, local.paseo], [REMOTE, remote.paseo]]);
+    const mark = vi.fn(async () => [{ agentId: "agent-dup", readAt: at(2) }]);
+    setReadMarksLoader(mark);
+    const mounted = mount(local);
+    await mounted.render();
+    try {
+      mounted.current.refreshReads();
+      await act(async () => {
+        for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      });
+      // The installation's mark answers for the local daemon only: the remote
+      // host's same-id card is still waiting, and its store never asked.
+      expect(mounted.current.lanes.done.cards.filter((card) => card.id === "agent-dup").map((card) => card.hostId)).toEqual([LOCAL]);
+      expect(mounted.current.lanes.review.cards.filter((card) => card.id === "agent-dup").map((card) => card.hostId)).toEqual([REMOTE]);
+      expect(mark).toHaveBeenCalledTimes(1);
+    } finally {
+      setReadMarksLoader(null);
+      await mounted.unmount();
+    }
+  });
+
+  it("omits a host whose client cannot be borrowed, and adds it back on reconnect", async () => {
+    const local = localFake();
+    const remote = remoteFake();
+    const beforeRelease = vi.fn();
+    hostState.hosts = [
+      { serverId: LOCAL, label: "Here", status: "online" },
+      { serverId: REMOTE, label: "Remote", status: "online" },
+    ];
+    // The host list is a moment ahead of the client table: borrowing throws.
+    hostState.clients = new Map<string, unknown>([[LOCAL, local.paseo]]);
+    const mounted = mount(local, undefined, beforeRelease);
+    await mounted.render();
+    try {
+      expect(mounted.current.byId.has("local-agent")).toBe(true);
+      expect(mounted.current.byId.has("remote-running")).toBe(false);
+      // Healthy local work is unaffected while the remote is skipped.
+      const localBefore = local.calls.filter((call) => call.method === "agents.ref.refresh").length;
+      mounted.current.resolveParent("local-agent", LOCAL);
+      await act(async () => {
+        for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      });
+      expect(local.calls.filter((call) => call.method === "agents.ref.refresh").length).toBe(localBefore + 1);
+      // The status changes, then the client is available: the host comes back.
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "offline" },
+      ];
+      await mounted.rerender();
+      hostState.hosts = [
+        { serverId: LOCAL, label: "Here", status: "online" },
+        { serverId: REMOTE, label: "Remote", status: "online" },
+      ];
+      hostState.clients.set(REMOTE, remote.paseo);
+      await mounted.rerender();
+      expect(mounted.current.byId.get("remote-running")?.hostId).toBe(REMOTE);
+    } finally {
+      await mounted.unmount();
+    }
+    // The linger reaches this installation's client only, never the borrowed one.
+    expect(beforeRelease).toHaveBeenCalled();
+    expect(beforeRelease.mock.calls.every(([api]) => api === local.paseo)).toBe(true);
   });
 
   it("drops an offline host's cards and brings them back when it reconnects", async () => {

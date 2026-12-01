@@ -8,6 +8,9 @@ vi.mock("react-native", async () => import("./helpers/rn-mock"));
 const hover = vi.hoisted(() => new Map<string, () => void>());
 const contextMenus = vi.hoisted(() => new Map<string, (point: { x: number; y: number }) => void>());
 const actions = vi.hoisted(() => ({ copy: vi.fn(), reveal: vi.fn(async () => ({ error: null })) }));
+const hosts = vi.hoisted(() => ({ current: [] as Array<{ serverId: string; label: string; status: string }> }));
+const hostClients = vi.hoisted(() => ({ calls: [] as string[], byHost: new Map<string, unknown>() }));
+const detailReads = vi.hoisted(() => ({ firstPrompt: vi.fn(), lastMessage: vi.fn(), human: vi.fn(), session: vi.fn(), subagent: vi.fn(), todo: vi.fn() }));
 vi.mock("../../client/web", async (original) => ({
   ...await original<object>(),
   bindContextMenu: (node: { props: { testID?: string } } | null, open: (point: { x: number; y: number }) => void) => {
@@ -25,7 +28,13 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useRpc: () => actions.reveal,
   usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
-  useHosts: () => [],
+  useHosts: () => hosts.current,
+  getPaseoClient: (serverId: string) => {
+    hostClients.calls.push(serverId);
+    const client = hostClients.byHost.get(serverId);
+    if (!client) throw new Error(`Host ${serverId} is not available`);
+    return client;
+  },
 }));
 // Node has no matchMedia, which reads as touch and hides Open folder; these are mouse sidebars.
 vi.mock("../../client/ui/use-input-capabilities", async (original) => ({
@@ -43,15 +52,34 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   };
 });
 vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView: () => null }));
-vi.mock("../../client/tasks/data/first-prompt", () => ({ useFirstPrompt: () => null }));
-vi.mock("../../client/tasks/data/last-message", () => ({ useLastMessage: () => ({ prompt: { state: "idle" }, load() {} }), lastMessageVersion: () => "", useLiveReplyCount: () => 0 }));
-vi.mock("../../client/tasks/data/last-human-message", () => ({ useLastHumanMessage: () => ({ prompt: { state: "idle" }, load() {} }), lastHumanMessageVersion: () => "" }));
-vi.mock("../../client/tasks/data/session-tokens", () => ({ useSessionTokens: () => null }));
-vi.mock("../../client/tasks/data/subagent-timeline", () => ({ useSubagentTimeline: () => ({ firstPrompt: null, lastMessage: null }) }));
+vi.mock("../../client/tasks/data/first-prompt", () => ({
+  useFirstPrompt: (api: unknown, id: string, auto: boolean) => {
+    detailReads.firstPrompt(api, id, auto);
+    return auto ? { prompt: { state: "ready", text: "Prompt" }, load() {} } : { prompt: { state: "idle" }, load() {} };
+  },
+}));
+vi.mock("../../client/tasks/data/last-message", () => ({
+  useLastMessage: (api: unknown, id: string, version: string, auto: boolean, live: boolean) => { detailReads.lastMessage(api, id, version, auto, live); return { prompt: { state: "idle" }, load() {} }; },
+  lastMessageVersion: () => "",
+  useLiveReplyCount: () => 0,
+}));
+vi.mock("../../client/tasks/data/last-human-message", () => ({
+  useLastHumanMessage: (api: unknown, id: string, version: string, auto: boolean) => { detailReads.human(api, id, version, auto); return { prompt: { state: "idle" }, load() {} }; },
+  lastHumanMessageVersion: () => "",
+}));
+vi.mock("../../client/tasks/data/session-tokens", () => ({
+  useSessionTokens: (id: string, active: boolean) => { detailReads.session(id, active); return null; },
+}));
+vi.mock("../../client/tasks/data/subagent-timeline", () => ({
+  useSubagentTimeline: (input: unknown, auto: boolean) => { detailReads.subagent(input, auto); return { firstPrompt: { prompt: { state: "idle" }, load() {} }, lastMessage: { prompt: { state: "idle" }, load() {} } }; },
+}));
+vi.mock("../../client/tasks/data/todo-summary", () => ({
+  useTodoSummary: (api: unknown, id: string, enabled: boolean) => { detailReads.todo(api, id, enabled); return null; },
+}));
 vi.mock("../../client/tasks/board/board-parts", () => ({ RollingCount: () => null, RollingTotal: () => null }));
 
 import { StyleSheet } from "react-native";
-import { DetailsSidebar } from "../../client/tasks/board/details-sidebar";
+import { DetailsSidebar, translationSession, useDetailReads } from "../../client/tasks/board/details-sidebar";
 import { EMPTY_PARAMS } from "../../client/tasks/board/params";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import type { BoardController } from "../../client/tasks/board/use-board";
@@ -62,7 +90,7 @@ import { TaskDetailCards, type TaskDetailCardsProps } from "../../client/tasks/c
 import { detailColors } from "../../client/tasks/cards/detail-charts";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { taskTokens } from "../../client/tasks/cards/tokens";
-import { LANE_ORDER } from "../../client/tasks/model";
+import { LANE_ORDER, type TaskCard } from "../../client/tasks/model";
 import { previewSampleCards } from "../../client/tasks/sample-cards";
 import { createTitleUpdateControl } from "../../client/tasks/actions/title-update";
 
@@ -80,6 +108,9 @@ beforeEach(() => {
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   resetSectionChoices();
   vi.clearAllMocks();
+  hosts.current = [];
+  hostClients.calls.length = 0;
+  hostClients.byHost.clear();
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
@@ -122,6 +153,47 @@ function details(language: "zh" | "en", id = "sample-running", overrides: Partia
     lastMessage: { prompt: { state: "idle" }, load() {} },
     ...overrides,
   };
+}
+
+/** A board whose cards may come from several hosts, with the controls the details read. */
+function detailBoard(cards: TaskCard[], overrides: { hostId?: string; callbacks?: BoardController["callbacks"]; paseo?: unknown } = {}) {
+  const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id) }]));
+  return {
+    hostId: overrides.hostId ?? "host-local",
+    language: "en",
+    strings: BOARD_STRINGS.en,
+    params: EMPTY_PARAMS,
+    defaults: { hideSubtasks: false, doneWindow: "24h" },
+    scope: {},
+    lanes,
+    laneOrder: LANE_ORDER,
+    visible: true,
+    showEmptyGroups: false,
+    total: cards.length,
+    tasks: { lanes, byId: new Map(cards.map((card) => [card.id, card])), ready: true, workspaces: [], providers: [], labels: [], requestProjectIcon() {}, resolveParent: vi.fn() },
+    paseo: overrides.paseo ?? { name: "local" },
+    cardById: (id: string, hostId?: string) => cards.find((card) => card.id === id && (hostId === undefined || card.hostId === hostId)),
+    setParams: vi.fn(),
+    stop: { phase: () => "idle" },
+    read: { available: false },
+    unread: undefined,
+    unarchive: { available: false },
+    archive: { pending: () => false, press: vi.fn() },
+    buttonsFor: () => [],
+    submitQuestions: vi.fn(),
+    questionDialog: { open: vi.fn(), close: vi.fn() },
+    callbacks: overrides.callbacks ?? {},
+  } as unknown as BoardController;
+}
+
+function detailsAt(board: BoardController, id: string, hostId?: string) {
+  return <DetailsSidebar board={board} theme={THEME} selection={{ id, hostId, tab: "info", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats={false} />;
+}
+
+/** What the details read, without drawing them: proves a disabled read never reaches another host. */
+function ReadsProbe(props: { board: BoardController; card: TaskCard }) {
+  const reads = useDetailReads(props.board, props.card);
+  return React.createElement("reads", { testID: "reads" }, [reads.firstPrompt, reads.lastMessage, reads.humanMessage, reads.todo, reads.questionContext].map((value) => value === null ? "none" : "read").join(","));
 }
 
 describe("sidebar action tips", () => {
@@ -499,6 +571,160 @@ describe("sidebar action tips", () => {
     globals.__rnMockOS = os;
     const root = await render(<TaskDetailCards {...details("zh", "sample-running", { touch: true })} />);
     expect(root.findAll((node) => typeof node.type === "string" && node.props.dataSet?.bctip)).toHaveLength(0);
+  });
+});
+
+describe("host-scoped details", () => {
+  const runningSample = () => previewSampleCards(NOW).find((card) => card.id === "sample-running")!;
+  const doneSample = () => previewSampleCards(NOW).find((card) => card.id === "sample-done")!;
+
+  it("shows the chosen host's same-id card and reads that host's client", async () => {
+    const alpha = { ...runningSample(), id: "shared", hostId: "host-a", hostLabel: "Alpha", title: "Alpha task" };
+    const beta = { ...runningSample(), id: "shared", hostId: "host-b", hostLabel: "Beta", title: "Beta task" };
+    const clientA = { name: "a" };
+    const clientB = { name: "b" };
+    hosts.current = [{ serverId: "host-a", label: "Alpha", status: "online" }, { serverId: "host-b", label: "Beta", status: "online" }];
+    hostClients.byHost.set("host-a", clientA).set("host-b", clientB);
+    const board = detailBoard([alpha, beta]);
+    const root = await render(detailsAt(board, "shared", "host-a"));
+    expect(host(root, "detail-title").children.join("")).toBe("Alpha task");
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(clientA, "shared", true);
+    // A remote card's text is not translated on this host: no inline switch is offered.
+    expect(translationSession(board, alpha)).toBeUndefined();
+    expect(root.findAll((node) => node.props?.testID === "detail-prompt-translate")).toHaveLength(0);
+    await act(async () => renderer!.update(detailsAt(board, "shared", "host-b")));
+    expect(host(renderer!.root, "detail-title").children.join("")).toBe("Beta task");
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(clientB, "shared", true);
+    const used = [...detailReads.firstPrompt.mock.calls, ...detailReads.lastMessage.mock.calls, ...detailReads.human.mock.calls].map((call) => call[0]);
+    expect(used).not.toContain(board.paseo);
+  });
+
+  it("reads nothing when a remote card's host is missing, and still opens that host", async () => {
+    const remote = { ...runningSample(), id: "shared", hostId: "host-remote", title: "Remote task" };
+    const local = { name: "local" };
+    const board = detailBoard([remote], { paseo: local });
+    const root = await render(<ReadsProbe board={board} card={remote} />);
+    expect(host(root, "reads").children.join("")).toBe("none,none,none,none,none");
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(undefined, "shared", false);
+    expect(detailReads.lastMessage).toHaveBeenLastCalledWith(undefined, "shared", "", false, false);
+    expect(detailReads.human).toHaveBeenLastCalledWith(undefined, "shared", "|", false);
+    expect(detailReads.todo).toHaveBeenLastCalledWith(undefined, "shared", false);
+    expect(detailReads.session).toHaveBeenLastCalledWith("shared", false);
+    expect(hostClients.calls).toEqual([]);
+    const onOpen = vi.fn();
+    const boardWithOpen = detailBoard([remote], { paseo: local, callbacks: { onOpen, onReveal: vi.fn() } });
+    const drawn = await render(detailsAt(boardWithOpen, "shared", "host-remote"));
+    // No message section, so no Load button that would read something this host does not own.
+    expect(drawn.findAll((node) => node.props?.testID === "detail-prompt-load")).toHaveLength(0);
+    await act(async () => host(drawn, "detail-open").props.onPress());
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("shared", "host-remote");
+  });
+
+  it("does not read a remote subagent's timeline through this host", async () => {
+    const client = { name: "remote" };
+    hosts.current = [{ serverId: "host-remote", label: "Remote", status: "online" }];
+    hostClients.byHost.set("host-remote", client);
+    const remote = {
+      ...runningSample(),
+      id: "shared",
+      hostId: "host-remote",
+      subagent: { subtitle: null },
+      parent: { id: "parent", title: "Parent", missing: false, archived: false },
+      status: "running" as const,
+    };
+    const board = detailBoard([remote]);
+    const root = await render(<ReadsProbe board={board} card={remote} />);
+    expect(host(root, "reads").children.join("")).toBe("none,none,none,none,none");
+    expect(detailReads.subagent).toHaveBeenLastCalledWith({ id: "", parentId: "", running: false, version: "" }, false);
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(client, "", false);
+  });
+
+  it("keeps daemon writes and title updates off a remote card, and keeps them local", async () => {
+    const running = { ...runningSample(), id: "shared", hostId: "host-remote", title: "Remote running" };
+    const done = { ...doneSample(), id: "done-shared", hostId: "host-remote", title: "Remote done" };
+    const titleUpdates = createTitleUpdateControl(() => new Promise(() => {}));
+    titleUpdates.start("shared");
+    const onOpen = vi.fn();
+    const callbacks = { onOpen, onReveal: vi.fn(), onStop: vi.fn(), onArchive: vi.fn(), onUnarchive: vi.fn(), onRead: vi.fn(), onUnread: vi.fn(), titleUpdates };
+    const board = detailBoard([running, done], { callbacks });
+    const root = await render(detailsAt(board, "shared", "host-remote"));
+    expect(root.findAll((node) => node.props?.testID === "detail-stop")).toHaveLength(0);
+    expect(root.findAll((node) => node.props?.testID === "task-title-update-shimmer")).toHaveLength(0);
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    const doneRoot = await render(detailsAt(board, "done-shared", "host-remote"));
+    expect(doneRoot.findAll((node) => node.props?.testID === "detail-archive")).toHaveLength(0);
+    expect(doneRoot.findAll((node) => node.props?.testID === "detail-unread")).toHaveLength(0);
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    // The same card on this host keeps its Stop and its title's pending state.
+    const localTitle = createTitleUpdateControl(() => new Promise(() => {}));
+    localTitle.start("shared");
+    const local = { ...runningSample(), id: "shared", hostId: undefined, title: "Local running" };
+    const localBoard = detailBoard([local], { callbacks: { ...callbacks, titleUpdates: localTitle } });
+    const localRoot = await render(detailsAt(localBoard, "shared"));
+    expect(host(localRoot, "detail-stop")).toBeTruthy();
+    expect(host(localRoot, "task-title-update-shimmer")).toBeTruthy();
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(localBoard.paseo, "shared", true);
+    // Local details keep their translation switch.
+    expect(translationSession(localBoard, local)).toBe("shared");
+    expect(host(localRoot, "detail-prompt-translate")).toBeTruthy();
+  });
+
+  it("drops a remote card's reads when its host goes offline and restores only that host's reads", async () => {
+    const remote = { ...runningSample(), id: "shared", hostId: "host-remote", title: "Remote task" };
+    const client = { name: "remote" };
+    hosts.current = [{ serverId: "host-remote", label: "Remote", status: "online" }];
+    hostClients.byHost.set("host-remote", client);
+    const onOpen = vi.fn();
+    const board = detailBoard([remote], { callbacks: { onOpen, onReveal: vi.fn() } });
+    const root = await render(detailsAt(board, "shared", "host-remote"));
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(client, "shared", true);
+    expect(host(root, "detail-prompt-copy")).toBeTruthy();
+    // Offline: no read of this host's same-id card, and the old remote text is gone.
+    hosts.current = [{ serverId: "host-remote", label: "Remote", status: "offline" }];
+    await act(async () => renderer!.update(detailsAt(board, "shared", "host-remote")));
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(undefined, "shared", false);
+    expect(renderer!.root.findAll((node) => node.props?.testID === "detail-prompt-copy")).toHaveLength(0);
+    expect(renderer!.root.findAll((node) => node.props?.testID === "detail-prompt-load")).toHaveLength(0);
+    // Reconnect: only the owning host's client reads again, and no action replays.
+    hosts.current = [{ serverId: "host-remote", label: "Remote", status: "online" }];
+    await act(async () => renderer!.update(detailsAt(board, "shared", "host-remote")));
+    expect(detailReads.firstPrompt).toHaveBeenLastCalledWith(client, "shared", true);
+    expect(host(renderer!.root, "detail-prompt-copy")).toBeTruthy();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("reveals a remote parent with the target host after the parent-id slot", async () => {
+    const parentId = "shared-parent";
+    const localParent = { ...runningSample(), id: parentId, hostId: undefined, title: "Local parent" };
+    const remoteParent = { ...runningSample(), id: parentId, hostId: "host-remote", title: "Remote parent" };
+    const remoteChild = {
+      ...runningSample(),
+      id: "remote-child",
+      hostId: "host-remote",
+      parent: { id: parentId, title: remoteParent.title, missing: false, archived: false },
+    };
+    const onReveal = vi.fn();
+    const board = detailBoard([localParent, remoteParent, remoteChild], { callbacks: { onReveal } });
+    const root = await render(detailsAt(board, remoteChild.id, remoteChild.hostId));
+    await act(async () => host(root, "detail-menu").props.onPress());
+    const revealParent = root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === cardStrings("en").revealParentCard && node.props.accessibilityRole === "menuitem");
+    await act(async () => revealParent.props.onPress());
+    expect(onReveal).toHaveBeenCalledExactlyOnceWith(parentId, undefined, "host-remote");
+  });
+
+  it("reads the parent again when the same parent id belongs to another host", async () => {
+    const parent = { id: "shared-parent", title: null, missing: true, archived: null };
+    const localChild = { ...runningSample(), id: "shared-child", hostId: undefined, parent };
+    const remoteChild = { ...runningSample(), id: "shared-child", hostId: "host-remote", parent };
+    const board = detailBoard([localChild, remoteChild]);
+    await render(detailsAt(board, "shared-child"));
+    expect(board.tasks.resolveParent).toHaveBeenNthCalledWith(1, parent.id, undefined);
+    await act(async () => renderer!.update(detailsAt(board, "shared-child", "host-remote")));
+    // The same id names another daemon's parent: the host is part of the lookup.
+    expect(board.tasks.resolveParent).toHaveBeenNthCalledWith(2, parent.id, "host-remote");
+    expect(board.tasks.resolveParent).toHaveBeenCalledTimes(2);
   });
 });
 

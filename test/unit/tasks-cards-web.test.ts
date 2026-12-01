@@ -256,7 +256,7 @@ describe("TaskCardView on web", () => {
   it("uses the card surface for error-dismiss hover", async () => {
     const tokens = taskTokens(THEME);
     const card = { ...sampleCards(NOW).find((item) => item.id === "sample-failed")!, error: "API error: limit reached" };
-    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card, current: true })));
+    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card, current: true, hostId: card.hostId })));
     const button = () => renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "关闭错误提示");
     const style = () => Object.assign({}, ...[button().props.style].flat(Infinity).filter(Boolean));
     expect(style().backgroundColor).toBe("transparent");
@@ -371,7 +371,7 @@ describe("TaskCardView on web", () => {
     expect(surface.props.focusable).not.toBe(false);
     expect(surface.props.disabled).toBeFalsy();
     surface.props.onPress();
-    expect(onOpen).toHaveBeenCalledWith("sample-running");
+    expect(onOpen).toHaveBeenCalledWith("sample-running", "host-remote-2");
 
     const toggle = root.find((node) => typeof node.type === "string" && node.props.accessibilityState?.expanded === false);
     await act(async () => toggle.props.onPress());
@@ -689,7 +689,7 @@ describe("TaskCardView on web", () => {
     const buttons = overlay.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
     expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(["归档", "打开"]);
     await act(async () => buttons[0]!.props.onPress());
-    expect(onArchive).toHaveBeenCalledWith("sample-done");
+    expect(onArchive).toHaveBeenCalledWith("sample-done", undefined, "host-remote");
     expect(onOpen).not.toHaveBeenCalled();
 
     await act(async () => renderer.update(React.createElement(TaskCardView, props("sample-done", { onOpen, onArchive, archivePending: true }))));
@@ -724,7 +724,7 @@ describe("TaskCardView on web", () => {
     const buttons = overlay.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
     expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(["取消归档"]);
     await act(async () => buttons[0]!.props.onPress());
-    expect(onUnarchive).toHaveBeenCalledWith(card.id);
+    expect(onUnarchive).toHaveBeenCalledWith(card.id, "host-remote");
     expect(onOpen).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
@@ -791,7 +791,7 @@ describe("TaskCardView on web", () => {
     expect(jump().props.disabled).toBe(false);
     expect(jump().props.style.opacity).toBe(1);
     jump().props.onPress();
-    expect(onOpen).toHaveBeenCalledWith("sample-child-1");
+    expect(onOpen).toHaveBeenCalledWith("sample-child-1", "host-remote-2");
     // The menu is still open: the card never lost its hover.
     expect(texts(root)).toContain("连同子任务一起停止");
     await act(async () => renderer.unmount());
@@ -1013,7 +1013,7 @@ describe("TaskCardView right-click menu", () => {
     expect(rows(done.root).at(-1)).toBe("归档");
     expect(rows(done.root)).not.toContain("保持未读");
     await choose(done.root, "归档");
-    expect(onArchive).toHaveBeenCalledWith("sample-done");
+    expect(onArchive).toHaveBeenCalledWith("sample-done", undefined, "host-remote");
     await act(async () => done.update(React.createElement(TaskCardView, props("sample-done", { onArchive, archivePending: true }))));
     await act(async () => contextMenus.get("task-card-sample-done")!({ x: 0, y: 0 }, null));
     expect(rows(done.root)).not.toContain("归档");
@@ -1086,7 +1086,7 @@ describe("TaskCardView details", () => {
     click("sample-running", 1);
     click("sample-running", 2);
     expect(chosen()).toEqual(["sample-running"]);
-    expect(onOpen).toHaveBeenCalledWith("sample-running");
+    expect(onOpen).toHaveBeenCalledWith("sample-running", "host-remote-2");
 
     // The first click brought in the panel and scrolled the lanes: the second
     // click lands on the panel or on another card, and still opens the first card.

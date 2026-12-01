@@ -5,6 +5,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
+import { cardDomId, cardRef, parseCardRef, withCardHost } from "../cards/task-card";
 import { LANE_ORDER, LANE_STATUS, isHistoryLane, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -412,7 +413,8 @@ export function DesktopBoard(props: {
       const { board: current } = latest.current;
       const location = findCard(current.lanes, agentId, hostId);
       if (!location) {
-        if (current.tasks.byId.has(agentId)) current.toastMessage(current.strings.hiddenByFilters);
+        const known = hostId ? current.cardById(agentId, hostId) : current.tasks.byId.get(agentId);
+        if (known) current.toastMessage(current.strings.hiddenByFilters);
         else current.tasks.resolveParent(agentId, hostId);
         return;
       }
@@ -499,12 +501,13 @@ export function DesktopBoard(props: {
       if (active && active !== document.body && root && !root.contains(active)) return;
       if (isTyping(active)) return;
       const now = latest.current;
-      const domCardId = focusedTaskCardId(root);
-      const keyFocus = domCardId ? findCard(now.board.lanes, domCardId) : now.focus;
+      const domCardRef = focusedTaskCardId(root);
+      const domCard = domCardRef ? parseCardRef(domCardRef) : null;
+      const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.hostId) : now.focus;
       if (!event.isComposing && !now.menu && ((event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu")) {
         const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? now.board.cardById(now.selection.id, now.selection.hostId) : null;
         if (!card) return;
-        const node = document.getElementById(`task-card-${card.id}`);
+        const node = document.getElementById(cardDomId(card));
         if (!node || !root?.contains(node)) return;
         event.preventDefault();
         if (event.repeat) return;
@@ -514,7 +517,7 @@ export function DesktopBoard(props: {
         return;
       }
       // Enter and Space on toolbar/sidebar/inner-card controls belong to those controls.
-      if ((event.key === "Enter" || event.key === " ") && active && active !== document.body && active !== root && !domCardId) return;
+      if ((event.key === "Enter" || event.key === " ") && active && active !== document.body && active !== root && !domCard) return;
       if (event.key === "Escape" && now.menu) {
         setMenu(null);
         event.preventDefault();
@@ -565,7 +568,7 @@ export function DesktopBoard(props: {
         if (!event.repeat) {
           if (now.open && now.selection.id === card.id && now.selection.hostId === card.hostId) {
             focusTaskBoard(root);
-            setFocus(findCard(now.board.lanes, card.id));
+            setFocus(findCard(now.board.lanes, card.id, card.hostId));
             dispatch({ type: "clear" });
           } else showCard(card, true);
         }
@@ -579,7 +582,7 @@ export function DesktopBoard(props: {
       setFocus(result.focus);
       if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
         const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) dispatch({ type: "click", id: card.id });
+        if (card) dispatch({ type: "click", id: card.id, hostId: card.hostId });
       }
       if (result.effect === "search") {
         if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
@@ -587,7 +590,7 @@ export function DesktopBoard(props: {
       }
       if (result.effect === "open" && result.focus) {
         const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) now.board.callbacks.onOpen?.(card.id);
+        if (card) withCardHost(now.board.callbacks.onOpen, card, card.id);
       }
       if (result.effect === "cancel") {
         for (const id of LANE_ORDER) {
@@ -689,7 +692,7 @@ export function DesktopBoard(props: {
       onSheetClose={inSheet ? closeSheet : undefined}
     />
   );
-  const activeCardId = focus ? `task-card-${lanes[focus.lane].cards[focus.index]!.id}` : undefined;
+  const activeCardId = focus ? cardDomId(lanes[focus.lane].cards[focus.index]!) : undefined;
   const filterBody = (touch || sheetMode) && filtersOpen && options ? (
     <FilterSheetBody
       board={live}
@@ -797,7 +800,7 @@ export function DesktopBoard(props: {
                       callbacks={callbacks}
                       theme={theme}
                       focusIndex={focus?.lane === id ? focus.index : null}
-                      currentId={open && selectedLane === id ? selection.id : null}
+                      currentRef={open && selectedLane === id && selection.id !== null ? cardRef({ id: selection.id, hostId: selection.hostId }) : null}
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}
@@ -1501,7 +1504,7 @@ interface DesktopLaneProps {
   theme: PluginTheme;
   focusIndex: number | null;
   /** The card the sidebar shows. */
-  currentId: string | null;
+  currentRef: string | null;
   listRef(list: NativeFlatList<TaskCard> | null): void;
   breathing: Animated.Value;
   /** The bottom sheet's height over the lanes: the list scrolls its last card above it. */
@@ -1637,9 +1640,9 @@ function DesktopLaneView(props: DesktopLaneProps) {
     [publish],
   );
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
-  const { focusIndex, currentId, callbacks } = props;
+  const { focusIndex, currentRef, callbacks } = props;
   const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ focusIndex, highlighted, stop, read, fields, currentId }), [focusIndex, highlighted, stop, read, fields, currentId]);
+  const extraData = useMemo(() => ({ focusIndex, highlighted, stop, read, fields, currentRef }), [focusIndex, highlighted, stop, read, fields, currentRef]);
   const renderItem = useCallback(
     ({ item, index }: { item: TaskCard; index: number }) => (
       <CardCell
@@ -1648,12 +1651,12 @@ function DesktopLaneView(props: DesktopLaneProps) {
         theme={theme}
         compact={false}
         focused={focusIndex === index}
-        current={currentId === item.id}
+        current={currentRef === cardRef(item)}
         fresh={isFresh(item.id)}
         callbacks={callbacks}
       />
     ),
-    [board, theme, focusIndex, currentId, isFresh, callbacks],
+    [board, theme, focusIndex, currentRef, isFresh, callbacks],
   );
 
   // Taps that a quick swipe starting on them must not fire (see `useTap`).
@@ -1774,7 +1777,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           style={covered ? HIDDEN : undefined}
           viewabilityConfigCallbackPairs={seen.viewabilityConfigCallbackPairs}
           data={lane.cards}
-          keyExtractor={(card) => card.id}
+          keyExtractor={cardRef}
           extraData={extraData}
           renderItem={renderItem}
           ItemSeparatorComponent={Separator}

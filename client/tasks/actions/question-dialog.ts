@@ -2,8 +2,12 @@ import type { PaseoApi } from "@getpaseo/client";
 import type { TaskCard, TaskPermission } from "../model";
 import { EMPTY_QUESTION_DRAFT, type QuestionDraft } from "../question-form";
 
+/**
+ * A request's identity includes its host: two daemons can know the same
+ * agent id, request id and questions, and are still different questions.
+ */
 export function questionRequestKey(card: TaskCard): string {
-  return JSON.stringify([card.id, card.permission?.requestId, card.permission?.questions]);
+  return JSON.stringify([card.hostId ?? null, card.id, card.permission?.requestId, card.permission?.questions]);
 }
 
 export interface QuestionDialogState {

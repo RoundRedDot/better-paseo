@@ -23,6 +23,7 @@ import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, request
 import { panelChrome } from "../cards/panel";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
+import { withCardHost } from "../cards/task-card";
 import { LANE_STATUS, isHistoryLane, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
@@ -45,7 +46,7 @@ import { SearchQueryChip } from "./filter-bar";
 import { PhoneSearch } from "./phone-search";
 import { defaultLane, laneAfter, swallowsTap, swipeStep, tabsOverflow, type TabBox } from "./navigation";
 import { activeFilterCount, rememberLane, rememberedLane, rememberPhoneLaneOffset, rememberedPhoneLaneOffset, rememberPhoneTabsOffset, rememberedPhoneTabsOffset, resolveBoardParams } from "./params";
-import { sameDetailsBoard, useDetailReads, useParentTitle } from "./details-sidebar";
+import { remoteCard, sameDetailsBoard, translationSession, useDetailReads, useParentTitle } from "./details-sidebar";
 import { LANE_EMPTY_ICON, sortLabel } from "./strings";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
@@ -73,7 +74,7 @@ const SHEET_BODY = { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 16, gap
 const SHEET_FILTER_BODY = { ...SHEET_BODY, flex: 1, minHeight: 0 } as const;
 
 type Sheet = { kind: "filters"; focus?: "sort" } | { kind: "details"; selection: SidebarSelection; scrollBack: DetailScrollOffsets[]; initialScroll?: DetailScrollOffsets } | null;
-type DetailNavigation = Exclude<SelectionAction, { type: "jump" }> | { type: "jump"; id: string; offsets: DetailScrollOffsets };
+type DetailNavigation = Exclude<SelectionAction, { type: "jump" }> | { type: "jump"; id: string; hostId?: string; offsets: DetailScrollOffsets };
 
 /** The phone board (prototype 04): one lane at a time behind a tab bar, swiped or tapped. */
 export function PhoneBoard(props: {
@@ -297,7 +298,7 @@ export function PhoneBoard(props: {
     reveal(agentId, hostId) {
       const location = findCard(board.lanes, agentId, hostId);
       if (!location) {
-        if (tasks.byId.has(agentId)) board.toastMessage(strings.hiddenByFilters);
+        if (board.cardById(agentId, hostId)) board.toastMessage(strings.hiddenByFilters);
         else tasks.resolveParent(agentId, hostId);
         return;
       }
@@ -343,8 +344,9 @@ export function PhoneBoard(props: {
   const backCard = backId ? board.cardById(backId, back?.hostId) : undefined;
   // The details' neighbours in their lane, for the sheet's stepper: the body itself draws again only for its card.
   const detailsList = detailsCard ? board.lanes[detailsCard.lane]?.cards ?? [] : [];
-  const detailsIndex = detailsCard ? detailsList.findIndex((item) => item.id === detailsCard.id) : -1;
-  const showDetails = useCallback((id: string) => setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id }), scrollBack: [] }), []);
+  // The same id on another host is another card: the stepper works from this one's own row.
+  const detailsIndex = detailsCard ? detailsList.findIndex((item) => item.id === detailsCard.id && item.hostId === detailsCard.hostId) : -1;
+  const showDetails = useCallback((id: string, hostId?: string) => setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id, hostId }), scrollBack: [] }), []);
   const closeDetailsSheet = useCallback(() => setSheet(null), []);
   const navigateDetails = useCallback((action: DetailNavigation) => setSheet((current) => {
     if (current?.kind !== "details") return current;
@@ -356,9 +358,9 @@ export function PhoneBoard(props: {
   }), []);
   const openFromDetails = useMemo(() => {
     const onOpen = board.callbacks.onOpen;
-    return onOpen ? (agentId: string) => {
+    return onOpen ? (agentId: string, targetHostId?: string) => {
       setSheet(null);
-      onOpen(agentId);
+      onOpen(agentId, targetHostId);
     } : undefined;
   }, [board.callbacks.onOpen]);
   const warning = taskTokens(theme).status.warning;
@@ -571,7 +573,7 @@ export function PhoneBoard(props: {
               {leaving.cards.map((card) => (
                 <CardCell
                   board={board}
-                  key={card.id}
+                  key={`${card.hostId ?? ""}|${card.id}`}
                   card={card}
                   theme={theme}
                   compact
@@ -632,7 +634,9 @@ export function PhoneBoard(props: {
           index={detailsIndex}
           count={detailsList.length}
           previousId={detailsList[detailsIndex - 1]?.id ?? null}
+          previousHostId={detailsList[detailsIndex - 1]?.hostId}
           nextId={detailsList[detailsIndex + 1]?.id ?? null}
+          nextHostId={detailsList[detailsIndex + 1]?.hostId}
           onShow={showDetails}
           selection={selection}
           initialScroll={sheet?.kind === "details" ? sheet.initialScroll : undefined}
@@ -658,14 +662,17 @@ interface DetailsSheetBodyProps {
   /** The card's place in its lane and the lane's length, for the stepper; -1 when the filters leave it out. */
   index: number;
   count: number;
+  /** The stepper's neighbours as their identities: a card's object may move while its row stays the same. */
   previousId: string | null;
+  previousHostId?: string;
   nextId: string | null;
-  onShow(id: string): void;
+  nextHostId?: string;
+  onShow(id: string, hostId?: string): void;
   selection: SidebarSelection;
   initialScroll?: DetailScrollOffsets;
   backTitle?: string;
   navigate(action: DetailNavigation): void;
-  onOpen?(agentId: string): void;
+  onOpen?(agentId: string, targetHostId?: string): void;
   onCloseSheet(): void;
   edge: ReturnType<typeof createDetailChrome>;
   inlineFooter: boolean;
@@ -703,11 +710,15 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const colors = theme.colors;
   useParentTitle(board, card);
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
+  const remote = remoteCard(board, card);
+  // Open asks the card's own host: two daemons may know the same agent id.
+  const open = props.onOpen;
+  const openHere = open ? (agentId: string) => withCardHost(open, card, agentId) : undefined;
   const step = (delta: number) => {
-    const next = delta < 0 ? props.previousId : props.nextId;
-    if (next) props.onShow(next);
+    const id = delta < 0 ? props.previousId : props.nextId;
+    if (id) props.onShow(id, delta < 0 ? props.previousHostId : props.nextHostId);
   };
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  const stopAvailable = !remote && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
@@ -728,8 +739,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
       <View style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_BODY_INSET, paddingTop: 4, paddingBottom: 12 }}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
-          key={card.id}
-          translationAgentId={card.subagent ? card.parent?.id : card.id}
+          key={`${card.hostId ?? ""}|${card.id}`}
+          translationAgentId={translationSession(board, card)}
           searchQuery={board.params.query}
           card={card}
           theme={theme}
@@ -747,24 +758,24 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           actions={false}
           questionActionsInHeader
           clock={board.clock}
-          onOpen={props.onOpen}
+          onOpen={openHere}
           stop={stop}
           questionDialog={board.questionDialog}
           submitQuestions={board.submitQuestions}
           permissionButtons={board.buttonsFor(card)}
           onPermission={onPermission}
-          onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
-          titleUpdates={board.callbacks.titleUpdates}
+          onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, hostId: card.hostId, offsets })}
+          titleUpdates={remote ? undefined : board.callbacks.titleUpdates}
           todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
           lastMessage={lastMessage}
           questionContext={questionContext}
           sessionTokens={sessionTokens}
-          unarchive={board.unarchive.available ? board.unarchive : null}
-          archive={board.archive}
-          markRead={board.read.available ? board.read : null}
-          markUnread={board.unread ?? null}
+          unarchive={!remote && board.unarchive.available ? board.unarchive : null}
+          archive={remote ? null : board.archive}
+          markRead={!remote && board.read.available ? board.read : null}
+          markUnread={remote ? null : board.unread ?? null}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
@@ -776,9 +787,12 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge">) {
   const { card, board, theme } = props;
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  const remote = remoteCard(board, card);
+  const stopAvailable = !remote && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
+  const open = props.onOpen;
+  const onOpen = open ? (agentId: string) => withCardHost(open, card, agentId) : undefined;
   return <EdgeActionBar
         chrome={props.edge}
         scrollHeader
@@ -788,14 +802,14 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         theme={theme}
         language={board.language}
         strings={board.strings.sidebar}
-        onOpen={props.onOpen}
+        onOpen={onOpen}
         stop={stop}
         permissionButtons={board.buttonsFor(card)}
         onPermission={onPermission}
-        unarchive={board.unarchive.available ? board.unarchive : null}
-        archive={board.archive}
-        markRead={board.read.available ? board.read : null}
-        markUnread={board.unread ?? null}
+        unarchive={!remote && board.unarchive.available ? board.unarchive : null}
+        archive={remote ? null : board.archive}
+        markRead={!remote && board.read.available ? board.read : null}
+        markUnread={remote ? null : board.unread ?? null}
       />;
 }
 
@@ -1096,7 +1110,8 @@ const PhoneLane = memo(function PhoneLane(props: {
       style={covered ? { opacity: 0 } : undefined}
       viewabilityConfigCallbackPairs={seen.viewabilityConfigCallbackPairs}
       data={lane.cards}
-      keyExtractor={(card) => card.id}
+      // Rows are host-qualified: two hosts may list the same agent id.
+      keyExtractor={(card) => `${card.hostId ?? ""}|${card.id}`}
       extraData={extraData}
       renderItem={renderItem}
       ItemSeparatorComponent={Separator}

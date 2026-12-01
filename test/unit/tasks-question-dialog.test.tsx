@@ -6,6 +6,7 @@ import "./helpers/quiet-renderer";
 vi.hoisted(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 const translateRpc = vi.hoisted(() => vi.fn());
 const providerHost = vi.hoisted(() => ({}));
+const remoteHosts = vi.hoisted(() => new Map<string, unknown>());
 const modalRenders = vi.hoisted(() => ({ count: 0 }));
 const keyboard = vi.hoisted(() => ({ hide: undefined as (() => void) | undefined, show: undefined as (() => void) | undefined, blur: vi.fn(), scrollToEnd: vi.fn() }));
 vi.mock("react-native", async () => {
@@ -20,6 +21,11 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ status: "loading" }),
   usePaseo: () => providerHost,
   useRpc: () => translateRpc,
+  getPaseoClient: (serverId: string) => {
+    const client = remoteHosts.get(serverId);
+    if (!client) throw new Error(`${serverId} offline`);
+    return client;
+  },
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
@@ -55,7 +61,7 @@ function card(input = { questions: [question] }): TaskCard {
     permission: { requestId: "original-request", kind: "question", name: "AskUserQuestion", title: "Question", summary: question.question, actions: [], remaining: 0, questions: parseTaskQuestions(input) } };
 }
 let tree: ReactTestRenderer | undefined;
-afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; delete (globalThis as { __rnMockOS?: string }).__rnMockOS; });
+afterEach(async () => { if (tree) await act(async () => tree!.unmount()); tree = undefined; remoteHosts.clear(); delete (globalThis as { __rnMockOS?: string }).__rnMockOS; });
 const host = (id: string) => tree!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
 
 describe("task question form protocol", () => {
@@ -99,7 +105,7 @@ describe("task question dialog", () => {
     const submit = send ?? (async (state) => {
       await respondToPermission(fake.paseo, current.id, { key: "form", label: "", variant: "secondary", kind: "respond", action: { behavior: "allow", id: null }, answers: questionAnswers(state.permission.questions!, state.draft) }, state.permission.requestId);
     });
-    const render = () => <TaskQuestionDialog store={store} cardById={() => current} submit={submit} theme={theme} language="zh" />;
+    const render = () => <TaskQuestionDialog store={store} hostId={current.hostId} cardById={() => current} submit={submit} theme={theme} language="zh" />;
     await act(async () => { store.open(current); tree = TestRenderer.create(render()); });
     return { store, fake, update: async (next: TaskCard) => { current = next; await act(async () => tree!.update(render())); } };
   }
@@ -120,7 +126,7 @@ describe("task question dialog", () => {
     const cards = [first, second];
     const store = createQuestionDialogStore();
     const send = vi.fn(async () => {});
-    await act(async () => { store.open(first); tree = TestRenderer.create(<TaskQuestionDialog store={store} cards={cards} cardById={(id) => cards.find((item) => item.id === id)} submit={send} theme={theme} language="zh" />); });
+    await act(async () => { store.open(first); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={first.hostId} cards={cards} cardById={(id, hostId) => cards.find((item) => item.id === id && item.hostId === hostId)} submit={send} theme={theme} language="zh" />); });
     expect(host("task-question-card-pager")).toBeDefined();
     expect(host("task-question-tab-1")).toBeDefined();
     await act(async () => host("task-question-option-0-0").props.onPress());
@@ -254,7 +260,7 @@ describe("task question dialog", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     const current = card({ questions: [question, { ...question, header: "Second" }] });
     const store = createQuestionDialogStore();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={async () => {}} theme={theme} language="zh" compact />); });
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} cardById={() => current} submit={async () => {}} theme={theme} language="zh" compact />); });
     expect(host("task-question-pager")).toBeDefined();
     await act(async () => host("task-question-input-0").props.onChangeText("First"));
     const next = tree!.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "下一个");
@@ -267,10 +273,10 @@ describe("task question dialog", () => {
     const current = card();
     const store = createQuestionDialogStore();
     const onOpen = vi.fn();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={async () => {}} theme={theme} language="zh" onOpen={onOpen} />); });
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} cardById={() => current} submit={async () => {}} theme={theme} language="zh" onOpen={onOpen} />); });
     expect(JSON.stringify(tree!.toJSON())).not.toContain(current.id);
     await act(async () => host("task-question-open").props.onPress());
-    expect(onOpen).toHaveBeenCalledWith(current.id);
+    expect(onOpen).toHaveBeenCalledWith(current.id, current.hostId);
   });
   it("closes after submitting an answer and prevents resubmission before snapshots catch up", async () => {
     const { store, fake } = await mount();
@@ -407,7 +413,7 @@ describe("agent note above the question", () => {
   async function open(paseo: unknown) {
     const store = createQuestionDialogStore();
     const current = asked();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
   }
 
   it.each(["codex", "claude"])("renders the question note using the %s timeline rules", async (provider) => {
@@ -416,7 +422,7 @@ describe("agent note above the question", () => {
     const { paseo } = timeline([{ error: null, entries }]);
     const current = { ...asked(), provider };
     const store = createQuestionDialogStore();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
     expect(shown()).toContain("Finished");
     expect(tree!.root.findByType(MarkdownView).props).toMatchObject({ text: directive, codexDirectives: provider === "codex" });
     if (provider === "codex") expect(shown()).not.toContain("::browser-complete");
@@ -426,7 +432,7 @@ describe("agent note above the question", () => {
     const { refetch, paseo } = timeline([{ error: null, entries: rows }]);
     const store = createQuestionDialogStore();
     const current = asked();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
     await act(async () => { await vi.waitFor(() => expect(refetch).toHaveBeenCalledOnce()); });
     expect(host("task-question-note")).toBeDefined();
     expect(shown()).toContain("Agent 说明");
@@ -450,6 +456,23 @@ describe("agent note above the question", () => {
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
+  it("does not send a remote question note to local translation", async () => {
+    const { paseo } = timeline([{ error: null, entries: rows }]);
+    const current = { ...asked(), hostId: "remote" };
+    remoteHosts.set("remote", paseo);
+    const store = createQuestionDialogStore();
+    await act(async () => {
+      store.open(current);
+      tree = TestRenderer.create(
+        <TaskQuestionDialog store={store} hostId="local" paseo={providerHost as never}
+          cardById={(id, hostId) => id === current.id && hostId === "remote" ? current : undefined}
+          submit={vi.fn(async () => {})} theme={theme} language="zh" />,
+      );
+    });
+    await act(async () => { await vi.waitFor(() => expect(host("task-question-note")).toBeDefined()); });
+    expect(tree!.root.findAllByType(InlineTranslation)).toHaveLength(0);
+    expect(tree!.root.findAllByType(SelectionTranslationScope)).toHaveLength(0);
+  });
 
   it("translates the note in place and restores the original without disturbing the answer", async () => {
     translateRpc.mockReset().mockResolvedValue({ state: "done", translation: "Translated note", targetLanguageCode: "zh-CN", origin: "https://api.example.test", model: "model" });
@@ -457,7 +480,7 @@ describe("agent note above the question", () => {
       const { paseo } = timeline([{ error: null, entries: rows }]);
       const store = createQuestionDialogStore();
       const current = asked();
-      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} hostId={current.hostId} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
       await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-note"); });
       await act(async () => host("task-question-option-0-0").props.onPress());
       await act(async () => host("task-question-note-translate").props.onPress({ stopPropagation() {} }));

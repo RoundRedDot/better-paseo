@@ -80,6 +80,7 @@ const en = {
   allHosts: "All hosts",
   remoteHostStopHint: "Open tab to stop on remote host",
   remoteHostActionHint: "Open this task on its host to change it",
+  remoteHostUnavailable: "The task's host is unavailable. Reconnect it and try again.",
   labels: "Labels",
   /** The applied filter's chip. */
   hideSubtasks: "Hide subtasks",
@@ -287,6 +288,7 @@ const zh: typeof en = {
   allHosts: "全部主机",
   remoteHostStopHint: "在远程主机打开 tab 以停止",
   remoteHostActionHint: "请在该任务所在的主机打开它再修改",
+  remoteHostUnavailable: "任务所在主机不可用，请重新连接后再试。",
   labels: "标签",
   hideSubtasks: "隐藏子任务",
   showSubtasks: "显示子任务",

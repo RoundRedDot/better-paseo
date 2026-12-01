@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { getPaseoClient } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
 import type { DoneWindow } from "../../../shared/tasks-settings";
@@ -11,6 +12,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { liftStyle, scaleStyle, surfaceLift, type LiftSize, type PressInput } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { TaskCardView, taskTokens, type CardCallbacks } from "../cards";
+import { cardDomId } from "../cards/task-card";
 import { useTodoSummary } from "../data/todo-summary";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
@@ -429,6 +431,12 @@ export function CardCell(props: CardCellProps) {
   const { card, board } = props;
   const query = board.params.query.trim();
   const parent = card.subagent && card.parent ? board.cardById(card.parent.id, card.hostId) : undefined;
+  // The timeline read behind a card's plan runs on the card's own daemon. An
+  // unreachable host gets none, rather than this host's agent with the same id.
+  let paseo: BoardController["paseo"] | undefined = board.paseo;
+  if (card.hostId && card.hostId !== board.hostId) {
+    try { paseo = getPaseoClient(card.hostId); } catch { paseo = undefined; }
+  }
   return (
     <CardCellView
       card={card}
@@ -440,7 +448,7 @@ export function CardCell(props: CardCellProps) {
       register={props.register}
       copy={props.copy ?? false}
       callbacks={props.callbacks ?? board.callbacks}
-      paseo={board.paseo}
+      paseo={paseo}
       hostId={board.hostId}
       visible={board.visible}
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
@@ -477,7 +485,7 @@ interface CardCellViewProps {
   register?(agentId: string, node: unknown): void;
   copy: boolean;
   callbacks: CardCallbacks;
-  paseo: BoardController["paseo"];
+  paseo: BoardController["paseo"] | undefined;
   hostId: string;
   visible: boolean;
   todoOn: boolean;
@@ -528,9 +536,10 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
   const projectId = card.location.projectIcon === null ? card.location.projectId : null;
+  const projectHostId = card.hostId;
   useEffect(() => {
-    if (requestIcon && projectId) requestIcon(projectId);
-  }, [requestIcon, projectId]);
+    if (requestIcon && projectId) requestIcon(projectId, projectHostId);
+  }, [requestIcon, projectId, projectHostId]);
   // The slot is what the lane motion measures; the card inside it is what moves.
   return (
     <View ref={nodeRef} collapsable={false}>
@@ -557,7 +566,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             unarchivePending={props.unarchivePending}
             archivePending={props.archivePending}
             focused={props.focused}
-            focusId={props.copy ? undefined : `task-card-${card.id}`}
+            focusId={props.copy ? undefined : cardDomId(card)}
             current={props.current}
             highlighted={props.highlighted}
             clock={props.clock}

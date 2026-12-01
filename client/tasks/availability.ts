@@ -14,10 +14,28 @@ export function taskOperationIssue(card: TaskCard, operation: TaskOperation): Ta
   return card.availability?.blocked[operation];
 }
 
+const REMOTE_ISSUE: TaskIssue = { code: "unsupported", detail: null };
+
+/**
+ * A remote card's daemon-local writes go through this host's plugin RPC or
+ * CLI, which cannot reach the other daemon. They are blocked here, without a
+ * visible warning: the card still opens on its own host. Permission answers
+ * are not blocked; those already use the owning host's client.
+ */
+const REMOTE_BLOCKED: TaskAvailability = {
+  issue: null,
+  blocked: { rename: REMOTE_ISSUE, autoTitle: REMOTE_ISSUE, unarchive: REMOTE_ISSUE, archive: REMOTE_ISSUE, read: REMOTE_ISSUE },
+};
+
 /** Unchanged cards retain their identity when a periodic check returns the same facts. */
 export function withTaskAvailability(tasks: TasksHandle, states: ReadonlyMap<string, TaskAvailability>, cache: WeakMap<TaskCard, TaskCard>, hostId?: string): TasksHandle {
   const decorate = (card: TaskCard) => {
-    if (hostId && card.hostId && card.hostId !== hostId) return card;
+    if (hostId && card.hostId && card.hostId !== hostId) {
+      const previous = cache.get(card);
+      const next = previous?.availability === REMOTE_BLOCKED ? previous : { ...card, availability: REMOTE_BLOCKED };
+      cache.set(card, next);
+      return next;
+    }
     const availability = states.get(card.id) ?? CHECKING;
     const previous = cache.get(card);
     const next = availability.issue === null && Object.keys(availability.blocked).length === 0 ? card : previous?.availability === availability ? previous : { ...card, availability };
@@ -83,10 +101,15 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   const get = useCallback(() => store.get(hostId), [store, hostId]);
   const states = useSyncExternalStore(store.subscribe, get, get);
   const cache = useMemo(() => new WeakMap<TaskCard, TaskCard>(), []);
-  const cards = new Map(tasks.byId);
-  for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) cards.set(card.id, card);
-  const localCards = [...cards.values()].filter((card) => !card.hostId || card.hostId === hostId);
-  const key = JSON.stringify(localCards.map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
+  const localCards = new Map<string, TaskCard>();
+  for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) {
+    if (!card.hostId || card.hostId === hostId) localCards.set(card.id, card);
+  }
+  for (const [id, card] of tasks.byId) {
+    if ((!card.hostId || card.hostId === hostId) && !localCards.has(id)) localCards.set(id, card);
+  }
+  const localCardList = [...localCards.values()];
+  const key = JSON.stringify(localCardList.map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
   const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>) => store.apply(hostId, entries), [store, hostId]);
   useEffect(() => {
     if (!visible) return;
@@ -110,10 +133,15 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
     return () => { cancelled = true; clearTimeout(timer); };
   }, [key, visible, apply]);
   const check = useCallback(async (agentId: string, operation: TaskOperation) => {
-    const card = tasksRef.current.byId.get(agentId);
-    if (card?.hostId && card.hostId !== hostId) {
-      return undefined;
+    let card: TaskCard | undefined;
+    for (const lane of LANE_ORDER) {
+      card = tasksRef.current.lanes[lane].cards.find((candidate) =>
+        candidate.id === agentId && (!candidate.hostId || candidate.hostId === hostId),
+      );
+      if (card) break;
     }
+    card ??= tasksRef.current.byId.get(agentId);
+    if (!card || card.hostId && card.hostId !== hostId) return undefined;
     try {
       const result = await latest.current({ agentIds: [agentId] });
       apply(result.entries);

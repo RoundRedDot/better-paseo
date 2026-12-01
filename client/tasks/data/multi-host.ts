@@ -16,6 +16,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import { getPaseoClient, useHosts, type PluginHostSummary } from "@getpaseo/plugin/client";
 import { LANE_ORDER, workspaceKey, type LaneId, type LaneModel, type TaskCard, type TaskLabel } from "../model";
 import {
+  getRemoteStore,
   getStore,
   laneCompare,
   type TasksHandle,
@@ -38,7 +39,8 @@ export interface MultiHostControls {
   refreshParent(agentId: string, hostId?: string): Promise<boolean | null>;
   refreshReads(): void;
   refreshUnreads(): void;
-  requestProjectIcon(projectId: string): void;
+  /** `hostId` names the daemon that owns the project; without one, every host is asked. */
+  requestProjectIcon(projectId: string, hostId?: string): void;
 }
 
 /** The local host's label until `useHosts` names it. */
@@ -232,15 +234,27 @@ export function useMultiHostTasks(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [hostKey, currentHostId, selectionKey],
   );
-  const clients = useMemo(
-    () =>
-      targets.map((host) => ({
-        host,
-        client: host.serverId === currentHostId ? paseo : getPaseoClient(host.serverId),
-      })),
-    [targets, currentHostId, paseo],
+  const clients = useMemo(() => {
+    const out: Array<{ host: HostTarget; client: PaseoApi }> = [];
+    for (const host of targets) {
+      if (host.serverId === currentHostId) {
+        out.push({ host, client: paseo });
+        continue;
+      }
+      // The host list may be a moment stale: a client that cannot be borrowed
+      // is left out of this board, never replaced by another host's.
+      try {
+        out.push({ host, client: getPaseoClient(host.serverId) });
+      } catch {
+        // Back on the next host-list change, when `targets` is rebuilt.
+      }
+    }
+    return out;
+  }, [targets, currentHostId, paseo]);
+  const stores = useMemo(
+    () => clients.map(({ host, client }) => ({ host, client, store: host.serverId === currentHostId ? getStore(client) : getRemoteStore(client) })),
+    [clients, currentHostId],
   );
-  const stores = useMemo(() => clients.map(({ host, client }) => ({ host, client, store: getStore(client) })), [clients]);
 
   const archived = options.includeDone && options.includeArchived === true;
   useLayoutEffect(() => {
@@ -261,11 +275,13 @@ export function useMultiHostTasks(
     () => (listener: () => void) => {
       const releases = stores.map(({ store }) => store.subscribe(listener, { board: true, done: includeDone, historyScan: "board" }));
       return () => {
-        for (const { client } of stores) beforeRelease?.(client);
+        // The linger is this installation's: taking it on a borrowed client
+        // would open a plugin-enabled store for a daemon it does not serve.
+        beforeRelease?.(paseo);
         for (const release of releases) release();
       };
     },
-    [stores, includeDone, beforeRelease],
+    [stores, includeDone, beforeRelease, paseo],
   );
 
   const controls = useMemo<MultiHostControls>(() => ({
@@ -281,12 +297,19 @@ export function useMultiHostTasks(
       }
     },
     resolveParent(agentId, hostId) {
-      const store = storeForHost(stores, hostId) ?? storeOfCard(stores, options, agentId);
+      // An owner miss is not another host's permission: a disconnected daemon's
+      // same-id parent must stay unread until that daemon is back.
+      if (hostId) {
+        storeForHost(stores, hostId)?.resolveParent(agentId);
+        return;
+      }
+      const store = storeOfCard(stores, options, agentId);
       if (store) store.resolveParent(agentId);
       else for (const entry of stores) entry.store.resolveParent(agentId);
     },
     async refreshParent(agentId, hostId) {
-      const store = storeForHost(stores, hostId) ?? storeOfCard(stores, options, agentId);
+      if (hostId) return storeForHost(stores, hostId)?.refreshParent(agentId) ?? null;
+      const store = storeOfCard(stores, options, agentId);
       if (store) return store.refreshParent(agentId);
       const results = await Promise.all(stores.map((entry) => entry.store.refreshParent(agentId)));
       return results.find((result) => result !== null) ?? null;
@@ -297,7 +320,13 @@ export function useMultiHostTasks(
     refreshUnreads() {
       for (const { store } of stores) store.refreshUnreads();
     },
-    requestProjectIcon(projectId) {
+    requestProjectIcon(projectId, hostId) {
+      // The project belongs to one daemon: an owner miss is not another
+      // host's permission, so a disconnected host fetches nothing here.
+      if (hostId) {
+        storeForHost(stores, hostId)?.requestProjectIcon(projectId);
+        return;
+      }
       for (const { store } of stores) store.requestProjectIcon(projectId);
     },
   }), [stores, options.doneWindow, options.includeDone, options.includeArchived]);

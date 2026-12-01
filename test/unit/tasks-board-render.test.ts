@@ -89,6 +89,11 @@ const host = vi.hoisted(() => ({
   liveTasks: null as unknown,
   /** The sample handle the data mock exports; the board's multi-host hook returns it. */
   boardHandle: null as TasksHandle | null,
+  /** A remote host's client, or a host that refuses to connect. */
+  remoteClients: new Map<string, unknown>(),
+  /** Remote hosts the fake client table refuses, as after a disconnect. */
+  offlineHosts: new Set<string>(),
+  availabilityBlock: null as { code: string; detail: string | null } | null,
 }));
 // The details read a card's first prompt from its timeline: one stable client whose timelines are empty.
 const paseo = vi.hoisted(() => ({
@@ -100,8 +105,13 @@ const paseo = vi.hoisted(() => ({
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => paseo,
   useHosts: () => [],
-  getPaseoClient: () => paseo,
-  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop }),
+  getPaseoClient: (serverId?: string) => {
+    if (!serverId || serverId === "host-1") return paseo;
+    const client = host.remoteClients.get(serverId);
+    if (!client || host.offlineHosts.has(serverId)) throw new Error(`${serverId} is offline`);
+    return client;
+  },
+  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: host.availabilityBlock ? { archive: host.availabilityBlock } : {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop }),
   useSettings: (definition: { id: string }) => {
     if (definition.id === "presentation" || definition.id === "timeline-translation") return { status: "loading" };
     const values = definition.id === "title-generation" ? host.titleSettings : host.settings;
@@ -137,9 +147,11 @@ vi.mock("../../client/tasks/data", async (importOriginal) => {
   // The lanes are built by filtering the samples per lane, which the compiler cannot see through.
   const sample = handle as unknown as TasksHandle;
   host.boardHandle = sample;
+  const openedTask = vi.fn(actual.openedTask);
   return {
     ...actual,
     __handle: handle,
+    openedTask,
     // A test that sets `host.liveTasks` draws the board from the real store over that fake daemon.
     useTasks: (_paseo: unknown, options: Parameters<typeof actual.useTasks>[1]) => (host.liveTasks ? actual.useTasks(host.liveTasks as never, options) : handle),
     useTaskCounts: (_paseo: unknown, _review: boolean, scope?: unknown) => {
@@ -477,6 +489,9 @@ beforeEach(() => {
   host.rowRenders = 0;
   host.laneRowRenders = {};
   host.liveTasks = null;
+  host.remoteClients.clear();
+  host.offlineHosts.clear();
+  host.availabilityBlock = null;
   resetBoardSessions();
   // The board keeps its last route in `sessionStorage` (a reload's filters);
   // a run keeps that storage between tests, so each starts from no route.
@@ -4117,6 +4132,147 @@ describe("Tasks board, desktop", () => {
     expect(child.props.onUnarchive).toBeUndefined();
   });
 
+  it("opens and answers a same-id card on its owning host, and fails closed when that host is gone", async () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const opened = vi.mocked(data.openedTask);
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const local = { ...base, id: "shared-agent", hostId: "host-1", hostLabel: "Local", title: "Local twin", lane: "done" as const, status: "done" as const };
+    const remote = { ...base, id: "shared-agent", hostId: "host-2", hostLabel: "Studio", title: "Remote twin", lane: "review" as const, status: "unread" as const };
+    const respond = vi.fn(async () => {});
+    const timeline = { refetch: async () => ({ error: null, entries: [], hasOlder: false }), subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) };
+    host.remoteClients.set("host-2", { agents: { ref: () => ({ respondToPermission: respond, timeline }) } });
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(remote.id, remote);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      const views = () => cards().filter((node) => node.props.card.id === "shared-agent");
+      const remoteView = views().find((node) => node.props.card.hostId === "host-2")!;
+      const localView = views().find((node) => node.props.card.hostId === "host-1")!;
+      const staleOpen = remoteView.props.onOpen;
+
+      // Same id, two daemons: Open and an answer each use the pressed card's host.
+      act(() => remoteView.props.onOpen(remoteView.props.card.id, "host-2"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-agent" });
+      expect(opened).not.toHaveBeenCalled();
+      act(() => localView.props.onOpen(localView.props.card.id, "host-1"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-1", agentId: "shared-agent" });
+      expect(opened).toHaveBeenCalledExactlyOnceWith(paseo, "shared-agent");
+      // A remote Review twin cannot suppress the local Archive preflight.
+      const archive = vi.fn(async () => {});
+      const ref = vi.spyOn(paseo.agents, "ref").mockReturnValue({ archive } as never);
+      host.availabilityBlock = { code: "directory_missing", detail: null };
+      act(() => localView.props.onArchive(localView.props.card.id, undefined, "host-1"));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      expect(archive).not.toHaveBeenCalled();
+      expect(host.toast).toHaveBeenLastCalledWith("Working directory missing");
+      host.availabilityBlock = null;
+      act(() => localView.props.onArchive(localView.props.card.id, undefined, "host-1"));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      ref.mockRestore();
+      expect(archive).toHaveBeenCalledOnce();
+      expect(host.toast).not.toHaveBeenCalledWith(BOARD_STRINGS.en.remoteHostActionHint);
+
+      // The archive preflight above toasted; a remote permission posts instead.
+      host.toast.mockClear();
+      const allow = remoteView.props.permissionButtons.find((button: { kind: string }) => button.kind === "respond");
+      await act(async () => remoteView.props.onPermission(remoteView.props.card, allow));
+      await act(async () => { await Promise.resolve(); });
+      expect(respond).toHaveBeenCalledExactlyOnceWith({ requestId: "perm-1", response: { behavior: "allow" } });
+      expect(host.toast).not.toHaveBeenCalled();
+
+      // The host drops: nothing replays locally, and the same-id local card is never touched.
+      host.offlineHosts.add("host-2");
+      await act(async () => remoteView.props.onPermission(remoteView.props.card, allow));
+      await act(async () => { await Promise.resolve(); });
+      expect(host.toast).toHaveBeenLastCalledWith(BOARD_STRINGS.en.remoteHostUnavailable);
+      expect(respond).toHaveBeenCalledOnce();
+
+      // A callback kept from before a relayout still points at the host it was made for.
+      handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input, cards: [] } };
+      handle.byId = new Map(handle.byId).set(local.id, local);
+      await act(async () => { renderer!.update(screen(false)); });
+      act(() => staleOpen("shared-agent", "host-2"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-agent" });
+      expect(opened).toHaveBeenCalledOnce();
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
+  });
+
+  it("submits a same-id remote question to its owning host, not the local twin", async () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const permission = {
+      requestId: "shared-question", kind: "question" as const, name: "request_user_input_async", title: "Question", summary: "Confirm?", actions: [], remaining: 0,
+      questions: [{ header: "Question 1", question: "Confirm?", multiSelect: false, options: [{ label: "Keep" }, { label: "Reject" }], allowOther: true }],
+    };
+    const remote = { ...base, id: "shared-question-agent", hostId: "host-2", hostLabel: "Studio", permission };
+    // A local twin in a later lane, so id-only lookups would still pick the remote card.
+    const local = { ...base, id: "shared-question-agent", hostId: "host-1", hostLabel: "Local", lane: "done" as const, status: "done" as const, permission: null };
+    const respond = vi.fn(async () => {});
+    const timeline = { refetch: async () => ({ error: null, entries: [], hasOlder: false }), subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) };
+    host.remoteClients.set("host-2", { agents: { ref: () => ({ respondToPermission: respond, timeline }) } });
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      const view = cards().find((node) => node.props.card.hostId === "host-2");
+      expect(view).toBeTruthy();
+      const button = view!.props.permissionButtons.find((entry: { kind: string }) => entry.kind === "question");
+      await act(async () => view!.props.onPermission(view!.props.card, button));
+      // The dialog reads the remote card and its Open keeps that host.
+      await act(async () => hostsById("task-question-open")[0]!.props.onPress());
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-question-agent" });
+      await act(async () => hostsById("task-question-option-0-1")[0]!.props.onPress());
+      await act(async () => hostsById("task-question-submit")[0]!.props.onPress());
+      expect(respond).toHaveBeenCalledExactlyOnceWith({ requestId: "shared-question", response: { behavior: "allow", updatedInput: { answers: { "Question 1": "Reject" } } } });
+      expect(host.toast).not.toHaveBeenCalled();
+    } finally {
+      act(() => questionDialogStore(paseo as never).close());
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
+  });
+
+  it("opens the DOM-focused card's owner when two hosts share its id", () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const local = { ...base, id: "shared-dom", hostId: "host-1", hostLabel: "Local", lane: "done" as const, status: "done" as const };
+    const remote = { ...base, id: "shared-dom", hostId: "host-2", hostLabel: "Studio" };
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      const { focus, key } = renderFocusBoard();
+      focus(`host-2\u001fshared-dom`);
+      key("Enter");
+      expect(openAgent.mock.calls).toEqual([[{ serverId: "host-2", agentId: "shared-dom" }]]);
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
+  });
+
   it.each([false, true])("opens a hidden subtask's details from its parent (compact: %s)", (compact) => {
     act(() => { renderer = TestRenderer.create(screen(compact, { q: "ring", sub: "1" })); });
     if (!compact) layOut(1600);
@@ -6708,8 +6864,29 @@ describe("Tasks board, project icons", () => {
       renderer = TestRenderer.create(screen(false));
     });
     layOut(1600);
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
     expect(cards()[0]!.props).toMatchObject({ language: "en", animated: true, hostId: "host-1" });
+  });
+
+  it("asks the owning host for a remote card's project icon", () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.running.cards[0]!;
+    const remote = { ...base, id: "remote-icon", hostId: "host-2", hostLabel: "Studio" };
+    handle.lanes = { ...handle.lanes, running: { ...handle.lanes.running, cards: [remote] } };
+    handle.byId = new Map(handle.byId).set(remote.id, remote);
+    try {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      act(() => {
+        renderer = TestRenderer.create(screen(false));
+      });
+      layOut(1600);
+      // The project belongs to the card's daemon, not this board's.
+      expect(requestProjectIcon()).toHaveBeenCalledWith(base.location.projectId, "host-2");
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
   });
 
   it.each(["ios", "android"])("asks for rendered cards' icons on %s when the field is on", (os) => {
@@ -6717,7 +6894,7 @@ describe("Tasks board, project icons", () => {
     act(() => {
       renderer = TestRenderer.create(screen(true));
     });
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
     expect(hostsById("project-icon-generated").length).toBeGreaterThan(0);
   });
 

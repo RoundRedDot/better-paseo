@@ -118,8 +118,8 @@ export interface TasksHandle extends TasksSnapshot {
   refreshReads(): void;
   /** Read the server's unread marks again, as after a Mark unread. */
   refreshUnreads(): void;
-  /** Fetch the icon for a visible card's project. */
-  requestProjectIcon(projectId: string): void;
+  /** Fetch the icon for a visible card's project. `hostId` picks the daemon that owns it. */
+  requestProjectIcon(projectId: string, hostId?: string): void;
 }
 
 type AgentPlacement = PaseoAgentListResult["entries"][number]["project"] | null;
@@ -1099,10 +1099,20 @@ export interface TaskStore {
 }
 
 const stores = new WeakMap<PaseoApi, TaskStore>();
+/** Borrowed hosts' stores: the same API as `stores` would key, but SDK-only and outside this installation's holds. */
+const remoteStores = new WeakMap<PaseoApi, TaskStore>();
+/** APIs known to belong to another daemon, so an owner-less call cannot reach this installation's RPCs. */
+const borrowedApis = new WeakSet<PaseoApi>();
 /** Stores with a warm hold, so turning the board off can drop them all. */
 const heldStores = new Set<TaskStore>();
 
-function createStore(api: PaseoApi): TaskStore {
+/**
+ * One host's data. A borrowed (remote) host's store is SDK-only: the
+ * plugin server's installation RPCs answer for this installation's daemon,
+ * not that host, so every loader path is off there — otherwise a mark on one
+ * host's agent would move another host's same-id card.
+ */
+function createStore(api: PaseoApi, installationRpc = true): TaskStore {
   const listeners = new Set<() => void>();
   const entries = new Map<string, AgentEntry>();
   const sourceMembers = new Map<string, Set<string>>();
@@ -2717,7 +2727,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a tick so one snapshot's agents go together.
    */
   function requestLastTurnFor(agent: PaseoAgent) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!installationRpc || !lastTurnLoader || boardConsumers === 0) return;
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
@@ -2739,7 +2749,7 @@ function createStore(api: PaseoApi): TaskStore {
    * `turns.last` waits for a record still being written.
    */
   function askAfterTurnEnd(agentId: string) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!installationRpc || !lastTurnLoader || boardConsumers === 0) return;
     const run = generation;
     setTimeout(() => {
       if (run !== generation || !entries.has(agentId)) return;
@@ -2749,7 +2759,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function flushLastTurns(run: number) {
-    const loader = lastTurnLoader;
+    const loader = installationRpc ? lastTurnLoader : null;
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
@@ -2793,7 +2803,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
-    if (!subagentLoader || consumers === 0) return;
+    if (!installationRpc || !subagentLoader || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -2807,7 +2817,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function readSubagents(run: number) {
-    const loader = subagentLoader;
+    const loader = installationRpc ? subagentLoader : null;
     if (!loader || subagentReading) return;
     subagentReading = true;
     try {
@@ -2866,7 +2876,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's inferred origins; a changed one relinks its card to the parent it names. */
   async function readOrigins(run: number) {
-    const loader = parentOriginsLoader;
+    const loader = installationRpc ? parentOriginsLoader : null;
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
@@ -2896,7 +2906,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
-    const loader = readMarksLoader;
+    const loader = installationRpc ? readMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -2928,7 +2938,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's unread marks; a changed one moves a done card back to review. */
   async function readUnreads(run: number) {
-    const loader = unreadMarksLoader;
+    const loader = installationRpc ? unreadMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3421,7 +3431,7 @@ function createStore(api: PaseoApi): TaskStore {
    * shows on the next board. Without either, labels keep stand-in colors.
    */
   async function readLabelDefinitions(run: Run) {
-    const loader = labelDefinitionsLoader;
+    const loader = installationRpc ? labelDefinitionsLoader : null;
     if (!loader) return;
     try {
       const labels = await loader();
@@ -4320,7 +4330,7 @@ function createStore(api: PaseoApi): TaskStore {
    * or older server puts the mark back.
    */
   function openedAgent(id: string): void {
-    const clearer = unreadClearer;
+    const clearer = installationRpc ? unreadClearer : null;
     if (!clearer) return;
     if (unreadMarks.delete(id)) {
       batchUpdates(() => {
@@ -4379,7 +4389,7 @@ function createStore(api: PaseoApi): TaskStore {
           const settle = (icons: Map<string, ProjectIconData | null>) => {
             for (const [id, waiting] of batch) for (const done of waiting) done(icons.get(id) ?? null);
           };
-          const loader = projectIconsLoader;
+          const loader = installationRpc ? projectIconsLoader : null;
           if (!loader) return settle(new Map());
           // A server that cannot read the icons leaves the generated ones: an icon is not worth a board error.
           loader([...batch.keys()]).then(
@@ -4394,7 +4404,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   function requestProjectIcon(projectId: string) {
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
-    if (typeof iconApi.icon !== "function" && !projectIconsLoader) return;
+    if (typeof iconApi.icon !== "function" && (!installationRpc || !projectIconsLoader)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;
     const cached = projectIcons.get(projectId);
     if (cached?.revision === revision) return;
@@ -4679,6 +4689,22 @@ export function getStore(api: PaseoApi): TaskStore {
 }
 
 /**
+ * A borrowed host's store: the same per-API cache, but SDK-only. Its reads
+ * are the daemon's own lists and snapshots; none of this installation's
+ * plugin-server loaders (marks, subagents, turns, origins, labels, icons)
+ * answer for it, so a same-id local mark cannot move its cards.
+ */
+export function getRemoteStore(api: PaseoApi): TaskStore {
+  borrowedApis.add(api);
+  let store = remoteStores.get(api);
+  if (!store) {
+    store = createStore(api, false);
+    remoteStores.set(api, store);
+  }
+  return store;
+}
+
+/**
  * All lanes, all subscriptions. The board screen calls this once.
  * `beforeRelease` runs as the board lets go, before its subscriptions could
  * close: a warm hold taken there keeps them open.
@@ -4732,9 +4758,10 @@ export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number |
  * for this host the server is still told.
  */
 export function openedTask(paseo: PaseoApi, agentId: string): void {
-  const store = stores.get(paseo);
+  const store = stores.get(paseo) ?? remoteStores.get(paseo);
   if (store) store.openedAgent(agentId);
-  else void unreadClearer?.([agentId]).catch(() => {});
+  // A borrowed host's mark is not this installation's to clear: no API is no local fallback.
+  else if (!borrowedApis.has(paseo)) void unreadClearer?.([agentId]).catch(() => {});
 }
 
 export function hasTasksHold(paseo: PaseoApi, reason: TasksHoldReason): boolean {

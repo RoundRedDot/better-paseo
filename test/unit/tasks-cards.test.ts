@@ -556,6 +556,25 @@ it("offers the same restore action beside a card title after the reveal", async 
   expect(restore).toHaveBeenCalledExactlyOnceWith({ agentId: card.id, title: "New title", previousTitle: "Original" });
 });
 
+it("keeps generated titles and their undo off a card from another host", async () => {
+  const control = createTitleUpdateControl(async () => ({ state: "done", title: "New title", previousTitle: "Original" }), undefined, async () => ({ ok: true, error: null }));
+  const local = { ...sampleCards(NOW)[0]!, hostId: "host-1" };
+  const remote = { ...local, hostId: "host-2" };
+  const localTree = await render(cardElement(local, { titleUpdates: control, hostId: "host-1", animated: false }));
+  await act(async () => { control.start(local.id); await Promise.resolve(); });
+  expect(hostByTestId(localTree.root, `task-title-undo-${local.id}`).props.accessibilityLabel).toBe(cardStrings("zh").undoTitle);
+  await act(async () => localTree.unmount());
+
+  const remoteControl = createTitleUpdateControl(async () => ({ state: "done", title: "Remote title", previousTitle: "Original" }), undefined, async () => ({ ok: true, error: null }));
+  const remoteTree = await render(cardElement(remote, { titleUpdates: remoteControl, hostId: "host-1", animated: false }));
+  await act(async () => { remoteControl.start(remote.id); await Promise.resolve(); });
+  // The title control is this board's daemon: a remote card neither shows its
+  // generated title nor offers an undo that would write through the wrong host.
+  expect(texts(remoteTree.root)).toContain(remote.title);
+  expect(remoteTree.root.findAll((node) => typeof node.type === "string" && String(node.props.testID).startsWith(`task-title-undo-${remote.id}`))).toHaveLength(0);
+  await act(async () => remoteTree.unmount());
+});
+
 it("keeps title-generation progress and failure visible on the card after its menu closes", async () => {
   let fail!: (error: Error) => void;
   const control = createTitleUpdateControl(() => new Promise((_resolve, reject) => { fail = reject; }));
@@ -1575,6 +1594,20 @@ describe("TaskCardView rows", () => {
     await act(async () => { tree.update(cardElement({ ...card, error: "A new error" })); });
     expect(hostByTestId(tree.root, "task-card-reason")).toBeDefined();
     await act(async () => { tree.unmount(); stop(); });
+  });
+
+  it("hides error dismissal on a card from another host, and keeps it on the local twin", async () => {
+    const rpc = vi.fn(async (contract: { name: string }) => contract.name === "tasks.error-dismissals" ? { entries: [] } : { dismissedAt: Date.now() });
+    let stop!: () => void;
+    await act(async () => { stop = startErrorDismissals({ rpc } as unknown as PluginClientContext); });
+    const local = { ...sample("sample-failed"), hostId: "host-1", id: "same-error" };
+    const remote = { ...local, hostId: "host-2" };
+    const remoteTree = await render(cardElement(remote, { hostId: "host-1" }));
+    expect(remoteTree.root.findAll((node) => node.props.accessibilityLabel === "关闭错误提示")).toHaveLength(0);
+    const localTree = await render(cardElement(local, { hostId: "host-1" }));
+    expect(byLabel(localTree.root, "关闭错误提示")).toBeDefined();
+    expect(rpc.mock.calls.some(([contract]) => contract.name === "tasks.dismiss-error")).toBe(false);
+    await act(async () => { remoteTree.unmount(); localTree.unmount(); stop(); });
   });
 
   it.each([LIGHT, DARK])("draws API errors in danger red on a done card", async (theme) => {

@@ -155,6 +155,7 @@ export function firstPromptMessage(entries: readonly { timestamp?: string; item:
 }
 
 const stores = new WeakMap<object, Store>();
+const noSubscribe = () => () => {};
 
 export function firstPromptStoreFor(api: PaseoApi | Api): Store {
   let store = stores.get(api);
@@ -165,17 +166,20 @@ export function firstPromptStoreFor(api: PaseoApi | Api): Store {
 /**
  * A card's first prompt. `auto` reads it as soon as the card shows;
  * otherwise it waits for `load()`. Reading a closed agent resumes it.
+ *
+ * `api` is the client of the card's own host. Absent (a host that cannot be
+ * reached), the card reads nothing: never this board's host for the same id.
  */
-export function useFirstPrompt(api: PaseoApi, agentId: string, auto: boolean): { prompt: FirstPrompt; load(): void } {
-  const store = firstPromptStoreFor(api);
-  useLayoutEffect(() => { if (auto) store.retain(agentId); }, [store, agentId, auto]);
+export function useFirstPrompt(api: PaseoApi | undefined, agentId: string, auto: boolean): { prompt: FirstPrompt; load(): void } {
+  const store = api ? firstPromptStoreFor(api) : null;
+  useLayoutEffect(() => { if (store && auto) store.retain(agentId); }, [store, agentId, auto]);
   // Until this commit's request runs, an auto read shows what it will: no draw of the state it replaces at once.
   const asked = useRef<{ store: Store; agentId: string } | null>(null);
-  const snapshot = () => (auto && (asked.current?.store !== store || asked.current.agentId !== agentId) ? store.readRequestedForDetails(agentId) : store.readForDetails(agentId));
-  const prompt = useSyncExternalStore(store.subscribe, snapshot, snapshot);
+  const snapshot = () => (!store ? IDLE : auto && (asked.current?.store !== store || asked.current.agentId !== agentId) ? store.readRequestedForDetails(agentId) : store.readForDetails(agentId));
+  const prompt = useSyncExternalStore(store?.subscribe ?? noSubscribe, snapshot, snapshot);
   useLayoutEffect(() => {
-    if (auto) store.request(agentId);
-    asked.current = auto ? { store, agentId } : null;
+    if (store && auto) store.request(agentId);
+    asked.current = store && auto ? { store, agentId } : null;
   }, [store, agentId, auto]);
-  return { prompt, load: () => store.request(agentId) };
+  return { prompt, load: () => { void store?.request(agentId); } };
 }

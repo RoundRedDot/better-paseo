@@ -744,7 +744,7 @@ describe("phone card action bar under native (Yoga) layout", () => {
       const card = { ...sample("sample-running"), title: language === "zh" ? "很长的任务标题用于验证自动更新后的按钮和渐变显示" : "A long task title to verify the undo button and fading" };
       const control = createTitleUpdateControl(async () => ({ state: "done", title: card.title, previousTitle: "Previous" }), undefined, async () => ({ ok: true, error: null }));
       await act(async () => {
-        renderer = TestRenderer.create(React.createElement(TasksTypographyScale, { factor: textScale, children: phoneCard(card, language, { titleUpdates: control, animated: false }) }));
+        renderer = TestRenderer.create(React.createElement(TasksTypographyScale, { factor: textScale, children: phoneCard(card, language, { titleUpdates: control, animated: false, hostId: card.hostId }) }));
       });
       const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
       const row = () => host("task-card-title-row");
