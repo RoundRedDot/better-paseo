@@ -1122,7 +1122,7 @@ interface Controller {
   refs: number;
   hasTranslation(): boolean;
   /** Translate the live selection in the bar's panel, as its Translate button does. */
-  translateSelection(): void;
+  translateSelection(snapshot: Snapshot): void;
   dispose(): void;
 }
 
@@ -1160,17 +1160,26 @@ export interface SelectionMenuTarget {
  * The live selection, when a right click at `point` landed on it; null when
  * there is none or the click fell outside it, so the menu acts on the block.
  */
-export function selectionMenuTarget(point: { x: number; y: number }): SelectionMenuTarget | null {
+export function selectionMenuTarget(point: { x: number; y: number }, details?: { body: HTMLElement; tokens: ExtendedThemeTokens }): SelectionMenuTarget | null {
   const snapshot = readSelection();
   if (!snapshot) return null;
   const inside = snapshot.rects.some((rect) =>
     point.x >= rect.left - 1 && point.x <= rect.right + 1 && point.y >= rect.top - 1 && point.y <= rect.bottom + 1);
-  if (!inside) return null;
-  const live = controller;
+  if (details && (!details.body.contains(snapshot.surface) || !details.body.contains(snapshot.endSurface))) return null;
+  if (!inside) {
+    // A gutter drag highlights the line numbers too, outside the DOM text range.
+    const band = details && snapshot.surface.querySelector('[data-testid="preview-gutter-selection"]')?.getBoundingClientRect();
+    if (!band || point.x < band.left || point.x > band.right || point.y < band.top || point.y > band.bottom) return null;
+  }
+  const canTranslate = snapshot.scope && translationOffered() && (controller || details);
   return {
-    text: snapshot.text,
-    quote: snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
-    translate: snapshot.scope && live && translationOffered() ? () => live.translateSelection() : null,
+    text: details ? String(window.getSelection()) : snapshot.text,
+    quote: !details && snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
+    translate: canTranslate ? () => {
+      const live = controller ?? (controller = startController());
+      if (details) live.bar.setTheme(details.tokens);
+      live.translateSelection(snapshot);
+    } : null,
   };
 }
 
@@ -1339,8 +1348,7 @@ function startController(): Controller {
     if (started.refs === 0) started.dispose();
   };
 
-  const translate = () => {
-    const snapshot = readSelection();
+  const translate = (snapshot = readSelection()) => {
     if (!snapshot?.scope) return;
     // A second press on the same selection keeps its panel; Retry re-runs.
     if (translation && sameSelection(translation.snapshot, snapshot)) return;
@@ -1506,15 +1514,14 @@ function startController(): Controller {
     bar,
     refs: 0,
     hasTranslation: () => translation !== null,
-    translateSelection() {
+    translateSelection(snapshot) {
       // A right click put the bar away; the menu's Translate brings it back with its panel.
       dismissed = false;
-      const snapshot = readSelection();
-      const anchor = snapshot && visibleRect(snapshot);
-      if (!snapshot?.scope || !anchor) return;
+      const anchor = visibleRect(snapshot);
+      if (!snapshot.scope || !anchor) return;
       bar.setSelectionActions(snapshot.canAddToChat, true);
       bar.show(anchor);
-      translate();
+      translate(snapshot);
     },
     dispose() {
       release();

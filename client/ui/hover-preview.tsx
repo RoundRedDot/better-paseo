@@ -6,7 +6,9 @@ import {
 } from "react-native";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { radiusV2, space, withAlpha } from "../components/theme-tokens";
-import { selectionSurface } from "../components/selection-actions";
+import { ReplyBlockMenu } from "../components/reply-block-menu";
+import { useBlockContextMenu } from "../components/use-block-context-menu";
+import { selectionMenuTarget, selectionSurface } from "../components/selection-actions";
 import { surfaceProps } from "../components/view-props";
 import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { bindPreviewMaximize, bindPreviewPointer, watchNextPointerMove, watchPointerOutside, dropSelectionIn, openPreviewLayer } from "../web";
@@ -1007,6 +1009,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
         ) : (
           <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && styles.sideScroll, horizontalInset, rightPadding]}>
             <DetailsStickySourceContext.Provider value={webSticky}>{content}</DetailsStickySourceContext.Provider>
+            {wrap && <DetailsSelectionMenu key={memoryKey} body={webBody} tokens={wrap.tokens} />}
           </View>
         )}
         {pill}
@@ -1037,6 +1040,16 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
       {content}
     </View>
   );
+}
+
+function DetailsSelectionMenu({ body, tokens }: { body: React.RefObject<View | null>; tokens: ExtendedThemeTokens }) {
+  const [menu, close] = useBlockContextMenu(body, (point) => {
+    const element = body.current as unknown as HTMLElement | null;
+    return element && selectionMenuTarget(point, { body: element, tokens });
+  });
+  if (!menu) return null;
+  return <ReplyBlockMenu point={menu.point} selection={menu.data} plainText="" markdown="" codexDirectives={false}
+    translation={null} element={null} tokens={tokens} onClose={close} />;
 }
 
 /**

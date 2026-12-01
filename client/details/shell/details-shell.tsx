@@ -23,6 +23,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
+import { SelectionTranslationScope } from "../../translation/ui";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { useBlock, useBlockList } from "../block-registry";
 import { closeDetailsIfCurrent, detailsApi, useDetails } from "../details-store";
@@ -459,7 +460,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
                   <TextZoomContext.Provider value={textZoom}>
                     <View style={styles.content}>
                       <Animated.View testID="details-content" style={[styles.content, { opacity: slideOpacity, transform: [{ translateX: slide }] }] as never}>
-                        {entry.render()}
+                        {Platform.OS === "web" ? <SelectionTranslationScope agentId={agentId} kind={entry.kind === "thought" ? "reasoning" : "tool_output"} streaming={false}>
+                          {entry.render()}
+                        </SelectionTranslationScope> : entry.render()}
                       </Animated.View>
                       {form === "drawer" || touch ? <>
                         <Animated.View testID="details-swipe-previous" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
