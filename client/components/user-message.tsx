@@ -122,6 +122,7 @@ export function UserMessage({
         fontSize: size,
         lineHeight: Math.round(size * 1.4),
         color: tokens.userText,
+        ...(IS_WEB ? { overflowWrap: "anywhere" } : null),
       },
       imageRow: {
         marginTop: space.sm,
