@@ -228,7 +228,7 @@ describe("Markdown code block inline", () => {
     const toolbar = closedFrames.get(hosts("markdown-code-toolbar")[0]!)!;
     expect(closedLine).toEqual(streamingLine);
     expect(closedLine.width).toBe(320 - 2 * space.md);
-    expect(closedLine.top - toolbar.top - toolbar.height).toBe(space.xs);
+    expect(closedLine.top - toolbar.top - toolbar.height).toBe(space.sm);
     expect(card.top + card.height - closedLine.top - closedLine.height).toBeCloseTo(space.md);
     for (const action of ["View rendered", "Open Markdown in a window", "Copy code"]) {
       const frame = closedFrames.get(buttons(action)[0]!)!;
@@ -247,7 +247,7 @@ describe("Markdown code block inline", () => {
     const body = frames.get(line)!;
     const toolbar = frames.get(hosts("markdown-code-toolbar")[0]!)!;
     const card = frames.get(hosts("markdown-code-card")[0]!)!;
-    expect(body.top - toolbar.top - toolbar.height).toBe(space.xs);
+    expect(body.top - toolbar.top - toolbar.height).toBe(space.sm);
     expect(card.top + card.height - body.top - body.height).toBeCloseTo(space.md);
   });
 

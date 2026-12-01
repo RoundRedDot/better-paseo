@@ -159,7 +159,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
         <View style={{
           paddingHorizontal: space.md,
-          paddingTop: space.xs,
+          paddingTop: space.sm,
           paddingBottom: rendered && shownLines.length > MARKDOWN_FOLD_LINES ? space.xs : space.md,
         }}>
           {rendered ? (
