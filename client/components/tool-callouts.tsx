@@ -304,6 +304,7 @@ function ToolCalloutContent({
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
   );
 
+  const TargetPath = data.tool === "write" ? WriteTitlePath : PathText;
   const target =
     summary.agent ? (
       <AgentRowTarget summary={summary} tokens={tokens} />
@@ -311,7 +312,7 @@ function ToolCalloutContent({
       <WebLinkTarget href={webQuery} tokens={tokens} budget={budget}
         fontSize={tokens.typography.block.target.size} lineHeight={tokens.typography.block.target.lineHeight} />
     ) : summary.targetIsPath && summary.target ? (
-      <PathText
+      <TargetPath
         path={summary.target}
         tokens={tokens}
         compact={compact}
@@ -678,6 +679,12 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
       </HoverPreviewBody>
     </>
   );
+}
+
+function WriteTitlePath(props: React.ComponentProps<typeof PathText>) {
+  const { tokens, path } = props;
+  const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
+  return <PathText {...props} onOpen={open ?? undefined} />;
 }
 
 function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {

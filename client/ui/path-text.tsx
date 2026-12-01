@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useAgent, useWorkspace } from "@getpaseo/plugin/client";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
@@ -222,9 +222,13 @@ export function PathText({
   }, [tooltip]);
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
-  const onPress = () => {
+  const onPress = (event?: GestureResponderEvent) => {
     const onMissing = inline ? () => void copy(path, { feedback: "toast" }) : undefined;
-    if (onOpen?.(formatted.absolutePath, onMissing)) return;
+    if (onOpen?.(formatted.absolutePath, onMissing)) {
+      event?.stopPropagation();
+      return;
+    }
+    if (!inline && rowBodyPress) return rowBodyPress(event);
     if (touchFirst || !reveal) copyAbsolute();
     else if (onMissing) reveal(formatted.absolutePath, onMissing);
     else reveal(formatted.absolutePath);
@@ -266,7 +270,7 @@ export function PathText({
         accessibilityRole={button.accessibilityRole}
         accessibilityLabel={formatted.absolutePath}
         accessibilityHint={touchFirst || !reveal ? "Copies the path" : "Opens or reveals the path"}
-        onPress={rowBodyPress ?? onPress}
+        onPress={onPress}
         delayLongPress={rowBodyPress ? 500 : undefined}
         onLongPress={rowLongPress ?? (capabilities.touch ? copyAbsolute : undefined)}
         {...(Platform.OS === "web" ? null : hoverProps)}

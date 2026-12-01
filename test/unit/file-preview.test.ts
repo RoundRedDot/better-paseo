@@ -320,6 +320,34 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
+  it("opens a Write title path while the chevron independently toggles its content", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    const path = ".agents/references/工作手法.md";
+    const absolute = `/repo/${path}`;
+    const data = classifyTool({ name: "Write", status: "completed",
+      detail: { type: "write", filePath: path, content: "# Guide" } });
+    const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/repo", reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+        React.createElement(ToolCallout, { data, tokens, previewKey: "write-row" })));
+    act(() => { renderer = TestRenderer.create(tree); });
+    const row = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined)[0]!;
+    const toggle = () => act(() => renderer!.root.findByProps({ testID: "details-chevron" }).props.onPress({ stopPropagation() {} }));
+    for (const expanded of [false, true]) {
+      const title = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === absolute)[0]!;
+      await act(async () => title.props.onPress({ stopPropagation() {} }));
+      expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: absolute });
+      expect(readDetails("file-agent").openId).toBe(`file-agent:file:${absolute}`);
+      expect(row().props["aria-expanded"]).toBe(expanded);
+      expect(reveal).not.toHaveBeenCalled();
+      act(() => detailsApi.close("file-agent"));
+      state.read.mockClear();
+      toggle();
+      expect(row().props["aria-expanded"]).toBe(!expanded);
+    }
+  });
+
   it("opens the file in the details panel when pressing CodeHeaderPath inside an expanded tool call", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
