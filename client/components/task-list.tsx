@@ -251,11 +251,11 @@ function TaskListContent({
           height: rowHeight,
         },
         rowPressed: {
-          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.12) : tokens.row.hover,
+          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.22) : tokens.row.hover,
           borderRadius: radiusV2.block,
         },
         rowExpanded: {
-          backgroundColor: tokens.row.hover,
+          backgroundColor: withAlpha(tokens.foreground, 0.16),
           borderRadius: radiusV2.block,
         },
         // A wrapped title grows the row; its first line sits where a closed

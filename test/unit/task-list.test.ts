@@ -131,7 +131,7 @@ describe("a tapped task title", () => {
   it.each([
     { os: "ios", theme: tokens, fill: tokens.row.hover },
     { os: "android", theme: tokens, fill: tokens.row.hover },
-    { os: "ios", theme: darkTokens, fill: "rgba(244, 244, 245, 0.12)" },
+    { os: "ios", theme: darkTokens, fill: "rgba(244, 244, 245, 0.22)" },
   ])("draws the pressed task cell using the theme on $os (dark=$theme.isDark)", ({ os, theme, fill }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     state.hover = false;
@@ -152,7 +152,7 @@ describe("a tapped task title", () => {
     act(() => task().props.onPress());
     expect(task().props.accessibilityState.expanded).toBe(true);
     if (theme.isDark) {
-      expect(cell(LONG)).toMatchObject({ backgroundColor: theme.row.hover, borderRadius: radiusV2.block });
+      expect(cell(LONG)).toMatchObject({ backgroundColor: "rgba(244, 244, 245, 0.16)", borderRadius: radiusV2.block });
     } else {
       expect(cell(LONG).backgroundColor).toBeUndefined();
     }
