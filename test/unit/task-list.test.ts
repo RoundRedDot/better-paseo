@@ -53,9 +53,10 @@ const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("..
 type Renderer = ReturnType<typeof TestRenderer.create>;
 type Node = Renderer["root"];
 
-const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
+const colors = { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
   foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
-  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" } as never);
+  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" };
+const tokens = buildThemeTokens(colors);
 
 const LONG = "Teach the release script to skip the changelog step when the branch only touches docs and tests";
 const data = {
@@ -282,6 +283,23 @@ describe("the checklist's floating panel", () => {
     expect(panels(again)).toHaveLength(1);
     // The phone keeps the window button too.
     expect(popOut(again)).toHaveLength(1);
+  });
+
+  it.each([
+    { os: "ios", surface0: "#fff", surface1: "#fafafa", foreground: "#111", scrim: 0.08, shadow: 0.08 },
+    { os: "android", surface0: "#161616", surface1: "#212121", foreground: "#eee", scrim: 0.16, shadow: 0.24 },
+  ])("uses a soft native preview palette on $os", ({ os, surface0, surface1, foreground, scrim, shadow }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    state.hover = false;
+    const theme = buildThemeTokens({ ...colors, surface0, surface1, foreground });
+    const root = mount(React.createElement(TaskList, { data, tokens: theme })).root;
+    act(() => title(root, LONG).props.onLongPress());
+
+    const backdrop = root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Close preview");
+    expect(flat(backdrop.props.style).backgroundColor).toBe(`rgba(0, 0, 0, ${scrim})`);
+    const previewStyle = flat(panels(root)[0]!.props.style);
+    expect(previewStyle.backgroundColor).toBe(surface1);
+    expect(previewStyle.boxShadow).toBe(`0px 3px 10px rgba(0, 0, 0, ${shadow})`);
   });
 
   it("binds the header's hover to a panel its caller keeps", () => {

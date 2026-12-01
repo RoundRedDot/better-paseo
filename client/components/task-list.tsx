@@ -625,7 +625,7 @@ export function TaskListPanel({ panel, data, tokens, compact = false, translatio
 }) {
   if (!panel.open) return null;
   return (
-    <HoverPreview preview={panel} tokens={tokens}>
+    <HoverPreview preview={panel} tokens={tokens} nativeAppearance="subtle">
       <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />
     </HoverPreview>
   );
