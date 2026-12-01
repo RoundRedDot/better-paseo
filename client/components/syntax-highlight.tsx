@@ -235,7 +235,9 @@ const codeBlockMargin = (compact: boolean) => compact ? space.xs : space.sm;
  */
 export function codeBlockFirstLineCenter(code: string, language: string, compact: boolean, monoLineHeight: number): number {
   const lines = code.trimEnd().split("\n");
-  const header = codeLanguageLabel(language === "diff" || looksLikeUnifiedDiff(lines) ? "diff" : language) !== "";
+  const label = codeLanguageLabel(language === "diff" || looksLikeUnifiedDiff(lines) ? "diff" : language);
+  // An unlabelled Markdown fence has an action bar on native.
+  const header = label !== "" || Platform.OS !== "web";
   return codeBlockMargin(compact) + (header ? CODE_HEADER_HEIGHT / 2 : space.sm + monoLineHeight / 2);
 }
 
@@ -562,13 +564,13 @@ export function SyntaxHighlightBlock({
 
   const mono = tokens.typography.mono;
   const languageLabel = codeLanguageLabel(isDiff ? "diff" : language, filename);
-  const hasHeader = Boolean(filename || filenameNode !== undefined || languageLabel);
-  // Blocks start wrapped; the reader can opt into sideways scrolling for
-  // this block only. Plain text has no header to hold the toggle, so it wraps.
-  const scroll = scrollX && !wrapped && hasHeader;
-  // Plain text names nothing, so it has no header to carry Copy. A framed
-  // block still offers it, pinned to the first line's end; a bare one sits in
-  // a tool body whose row already copies.
+  const hasLabel = Boolean(filename || filenameNode !== undefined || languageLabel);
+  const actionHeader = Platform.OS !== "web" && !bare && onRender !== undefined;
+  const hasHeader = hasLabel || actionHeader;
+  // Labelled blocks can switch from wrapping to sideways scrolling.
+  const scroll = scrollX && !wrapped && hasLabel;
+  // A framed block without an action bar pins Copy beside its first line.
+  // A bare block is inside a tool body whose row already copies.
   const floatingCopy = !hasHeader && !bare && highlight;
   const extraActions = (onOpenPreview ? 1 : 0) + (onRender ? 1 : 0);
   const styles = useMemo(
@@ -774,7 +776,7 @@ export function SyntaxHighlightBlock({
       {hasHeader && (
         <View style={styles.header}>
           {languageLabel ? <Text style={styles.language}>{languageLabel}</Text> : null}
-          {filenameNode !== undefined ? (
+          {!hasLabel ? <View style={styles.filenameSlot} /> : filenameNode !== undefined ? (
             <View style={styles.filenameSlot}>{filenameNode}</View>
           ) : filename && onRevealFile ? (
             <Pressable
@@ -795,7 +797,7 @@ export function SyntaxHighlightBlock({
           <View style={styles.actions}>
             {highlight ? (
               <>
-                {scrollX ? (
+                {scrollX && hasLabel ? (
                   <ToggleIconButton
                     icon={wrapped ? "WrapText" : "AlignLeft"}
                     label={wrapped ? "Do not wrap lines" : "Wrap lines"}

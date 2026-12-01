@@ -23,7 +23,7 @@ vi.mock("../../client/web", async (original) => ({
   },
 }));
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
-import { buildThemeTokens } from "../../client/components/theme-tokens";
+import { buildThemeTokens, space } from "../../client/components/theme-tokens";
 import { updateEnhancerPreferences, resetEnhancerPreferences } from "../../client/preferences";
 import { StyleSheet } from "./helpers/rn-mock";
 import { PreviewLines } from "../../client/ui/preview-lines";
@@ -32,6 +32,7 @@ import { HoverPreviewContext } from "../../client/ui/hover-preview";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlockList } from "../../client/details/block-registry";
 import { SelectionTranslationContext, selectionScopeFromDataset } from "../../client/translation/selection";
+import { measureHostTree } from "./helpers/yoga-host-layout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const platform = globalThis as { __rnMockOS?: string };
@@ -211,6 +212,25 @@ describe("Markdown code block inline", () => {
   const prompt = "Read only.\n\n## Task\n\nRead `REPORT.md`.\n\n- one\n- two";
   const inlineText = () => renderer.root.findAll((node) => String(node.type) === "Text" && node.children.includes("Markdown"));
   const inlineView = () => renderer.root.findAll((node) => node.type === MarkdownView).slice(1);
+
+  it.each(["ios", "android"])("gives raw text the full code body width on %s", (os) => {
+    platform.__rnMockOS = os;
+    const text = "请阅读交接文档，再从下一步继续处理当前工作。";
+    render("", text, false);
+    const line = () => renderer.root.find((node) => String(node.type) === "Text" && node.children.join("") === text);
+    const frames = () => measureHostTree(renderer.root, { width: 320, wrapText: true, wordWrap: true });
+    const streamingLine = frames().get(line())!;
+    act(() => renderer.update(view(`\`\`\`\n${text}\n\`\`\``)));
+
+    const closedFrames = frames();
+    const closedLine = closedFrames.get(line())!;
+    expect(closedLine).toEqual(streamingLine);
+    expect(closedLine.width).toBe(320 - 2 * space.md);
+    for (const action of ["View rendered", "Open Markdown in a window", "Copy code"]) {
+      const frame = closedFrames.get(buttons(action)[0]!)!;
+      expect(frame.top + frame.height).toBeLessThanOrEqual(closedLine.top);
+    }
+  });
 
   it.each(["md", "markdown"])("renders %s fences by default", (language) => {
     platform.__rnMockOS = "web";
