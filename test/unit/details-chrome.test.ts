@@ -243,6 +243,14 @@ describe("details header", () => {
     expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
   });
 
+  it("renders the file preview path at the compact path size", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true,
+      entry: entry({ title: "/tmp/preview.log", compactTitle: true }) }), tokens }));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 12, lineHeight: 18, fontFamily: tokens.fontMono });
+  });
+
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };

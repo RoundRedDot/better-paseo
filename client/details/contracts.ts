@@ -61,6 +61,7 @@ export interface BlockEntry {
   /** Header title (single line, tap to expand to 4), mono for commands and paths. */
   title: string;
   titleMono: boolean;
+  compactTitle?: boolean;
   /** Header subtitle parts, joined with " · ": status, duration. The index "i / n" is added by the shell. */
   subtitle: readonly string[];
   /** Status tone of the subtitle's first part. */

@@ -75,7 +75,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
   };
   const entry: BlockEntry = {
     id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
-    title, titleMono: true, subtitle: [],
+    title, titleMono: true, compactTitle: true, subtitle: [],
     // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
     render: () => <FilePreview agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
