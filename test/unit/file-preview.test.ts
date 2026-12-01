@@ -42,7 +42,7 @@ import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../clien
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
-import { previewsAsText } from "../../client/details/file-preview";
+import { SidebarFilePanel, previewsAsText } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
 import { PathContext } from "../../client/ui/path-text";
@@ -161,6 +161,28 @@ describe("file links in the timeline", () => {
     await act(async () => { link.props.onPress(); });
   };
   const texts = (node: TestRenderer.ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : texts(child)).join("");
+
+  it("opens sidebar files in place and discards the preview on a task switch", async () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: true });
+    const sidebar = (task: string) => React.createElement(SidebarFilePanel, { key: task },
+      React.createElement(MarkdownView, { text: "[Results](/repo/run.xcresult) [Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal }));
+    act(() => { renderer = TestRenderer.create(sidebar("first")); });
+    await pressLink("/repo/run.xcresult");
+    const panel = () => renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
+    expect(texts(panel())).toContain("/repo/run.xcresult");
+    expect(state.read).not.toHaveBeenCalled();
+    const button = (label: string) => panel().findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!;
+    act(() => button("Open containing folder").props.onPress());
+    expect(reveal).toHaveBeenCalledWith("/repo");
+    act(() => button("Close preview").props.onPress());
+    expect(panel()).toBeUndefined();
+    await pressLink("/repo/notes.md");
+    expect(texts(panel())).toContain("Body text");
+    act(() => renderer!.update(sidebar("next")));
+    expect(panel()).toBeUndefined();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
 
   it.each(["web", "ios"])("opens a Markdown file in the details panel and renders it (%s)", async (os) => {
     updateEnhancerPreferences({ blockDetails: true });

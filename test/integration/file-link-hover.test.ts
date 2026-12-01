@@ -43,13 +43,15 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     fs.copyFileSync(path.resolve(__dirname, "../../assets/icon.png"), path.join(cwd, firstImage));
     fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/system.png"), path.join(cwd, nextImage));
     const html = path.join(directory, "report page.html");
+    fs.mkdirSync(path.join(directory, "verification.xcresult"));
+    fs.writeFileSync(path.join(directory, "notes.md"), "# Sidebar report");
     fs.writeFileSync(html, "<title>Report</title>");
     fs.writeFileSync(file, "");
     fs.truncateSync(file, 198 * 1024 * 1024);
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)_已提交至[`abcdef0`](https://github.com/example/project/commit/abcdef0)。",
+      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)_已提交至[`abcdef0`](https://github.com/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。",
     });
 
     browser = await launchChrome();
@@ -115,6 +117,17 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await page.getByTestId(`task-card-${agent.id}`).click();
     await page.getByTestId("detail-tab-messages").click();
     const reply = page.getByTestId("detail-message-text");
+    const panel = page.getByTestId("sidebar-file-panel");
+    const bundle = path.join(directory, "verification.xcresult");
+    await reply.getByRole("link", { name: bundle, exact: true }).click();
+    await panel.getByText(bundle, { exact: true }).waitFor();
+    fs.unlinkSync(opened);
+    await panel.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
+    await panel.getByRole("button", { name: "Close preview" }).click();
+    await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
+    await panel.getByText("Sidebar report", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "Close preview" }).click();
     const report = reply.getByRole("link", { name: html, exact: true });
     await report.hover();
     await page.getByRole("dialog", { name: path.basename(html), exact: true }).waitFor();

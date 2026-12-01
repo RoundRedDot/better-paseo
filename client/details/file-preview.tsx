@@ -1,5 +1,5 @@
-import React, { useContext, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import React, { createContext, useContext, useMemo, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
@@ -8,10 +8,12 @@ import { registerBlock } from "./block-registry";
 import { detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import type { RenderContext } from "../components/markdown/render/context";
+import { resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
-import { HoverPreviewBody, HoverPreviewHeader } from "../ui/hover-preview";
+import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
 import { ToolbarButton, ToolbarCopyButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
+import { selectionColorProps } from "../components/text-selection";
 import { PathContext } from "../ui/path-text";
 import { shortenHome } from "../paths/format-path";
 import { useHomeDirectory } from "../state/home-directory";
@@ -60,6 +62,23 @@ interface PreviewTarget {
   reveal: ((path: string) => void) | undefined;
 }
 
+type SidebarFile = Pick<PreviewTarget, "path" | "context" | "reveal"> & { bundle: boolean };
+const SidebarFileContext = createContext<((file: SidebarFile) => void) | null>(null);
+
+/** The board owns this panel for the lifetime of the selected task. */
+export function SidebarFilePanel({ children }: { children?: React.ReactNode }) {
+  const [file, open] = useState<SidebarFile | null>(null);
+  const close = () => open(null);
+  return <SidebarFileContext.Provider value={open}>
+    {children}
+    {file ? <View testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { backgroundColor: file.context.tokens.v2.surface0 }]}>
+      <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, fill: true }}>
+        <FilePreview key={file.path} {...file} />
+      </PreviewActionsContext.Provider>
+    </View> : null}
+  </SidebarFileContext.Provider>;
+}
+
 // Links in separate rows share the details panel for their agent.
 const pendingOpens = new Map<string, object>();
 
@@ -86,26 +105,37 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
 }
 
 /**
- * A press on a text file path in a timeline row opens it in the details panel.
- * Null where there is no panel (block details off, or outside a timeline
- * row), or when a known path cannot be previewed.
+ * Routes a file press to the enclosing task sidebar or timeline details panel.
  */
 export function useFilePreview(context: FilePreviewContext, knownPath?: string): ((absolutePath: string, onMissing?: () => void) => boolean) | null {
   const placement = useContext(BlockPlacementContext);
+  const sidebar = useContext(SidebarFileContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
   const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
   const toast = useToast();
-  if (!placement || !blockDetails) return null;
-  const { agentId, at } = placement;
+  if ((!placement && !sidebar) || !blockDetails) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
   return (target, onMissing) => {
+    if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
+      const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
+      sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
+      return true;
+    }
     const absolutePath = textPreviewPath(target, cwd);
     if (!absolutePath) return false;
+    if (sidebar) {
+      const path = resolveLocalLink(absolutePath, cwd);
+      sidebar({ path, context, reveal, bundle: false });
+      void loadTextFile(path, (target) => read({ cwd, path: target }));
+      return true;
+    }
+    if (!placement) return false;
+    const { agentId, at } = placement;
     const request = {};
     pendingOpens.set(agentId, request);
     void loadTextFile(absolutePath, (path) => read({ cwd, path })).then((file) => {
@@ -143,14 +173,15 @@ function folderOf(path: string): string {
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
 
-function FilePreview({ agentId, at, path, context, reveal }: { agentId: string; at: number; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
   // A relative link inside the file names a file beside it.
   const outer = useContext(PathContext);
-  const paths = useMemo(() => ({ ...outer, cwd: folderOf(path), reveal: reveal ?? outer.reveal }), [outer, path, reveal]);
-  const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const file = useTextFile(path);
+  const shownPath = file?.status === "ready" && file.path ? file.path : path;
+  const paths = useMemo(() => ({ ...outer, cwd: folderOf(shownPath), reveal: reveal ?? outer.reveal }), [outer, shownPath, reveal]);
+  const placement = useMemo(() => agentId ? { agentId, at, kind: "tool" as const } : null, [agentId, at]);
   const markdown = isMarkdownPath(path);
   const [raw, setRaw] = useState(false);
   const text = file?.text ?? null;
@@ -158,7 +189,9 @@ function FilePreview({ agentId, at, path, context, reveal }: { agentId: string; 
   const mono = { color: tokens.foreground, fontFamily: tokens.fontMono,
     fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight };
   let body: React.ReactNode;
-  if (text !== null && markdown && !raw) {
+  if (bundle) {
+    body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
+  } else if (text !== null && markdown && !raw) {
     body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
   } else if (text !== null) {
     body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
@@ -170,13 +203,13 @@ function FilePreview({ agentId, at, path, context, reveal }: { agentId: string; 
     </View>;
   }
   return <>
-    <HoverPreviewHeader tokens={tokens} icon="FileText" left={markdown && text !== null ? (
+    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={markdown && text !== null ? (
       <ToolbarButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
         onPress={() => setRaw((value) => !value)} tokens={tokens} />
     ) : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
-        {reveal ? <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(path)} tokens={tokens} /> : null}
+        {reveal ? <ToolbarButton icon="ExternalLink" label={bundle ? "Open containing folder" : "Open file"} onPress={() => reveal(bundle ? folderOf(path) : shownPath)} tokens={tokens} /> : null}
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>

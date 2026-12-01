@@ -1,3 +1,4 @@
+import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useTodoSummary } from "../data/todo-summary";
 import { selectionWithoutComposer } from "../../components/selection-actions";
@@ -191,20 +192,24 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
     return (
       <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0 }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
         {/* Keyed by the card: a jump to the parent or back starts at the top. */}
-        <SheetScrollRoom>
-          <ScrollView key={selection.id ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
-            {content}
-          </ScrollView>
-        </SheetScrollRoom>
-        {sheetActions}
+        <SidebarFilePanel key={selection.id}>
+          <SheetScrollRoom>
+            <ScrollView key={selection.id ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
+              {content}
+            </ScrollView>
+          </SheetScrollRoom>
+          {sheetActions}
+        </SidebarFilePanel>
       </View>
     );
   }
   return (
     <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0, gap: DETAIL_CARD.gap }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
       {/* A tabbed card gives up the room inside, above its own foot. */}
-      {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
-      {sheetActions}
+      <SidebarFilePanel key={selection.id}>
+        {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
+        {sheetActions}
+      </SidebarFilePanel>
     </View>
   );
 }
