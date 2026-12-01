@@ -19,7 +19,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 import { PathContext } from "../../client/ui/path-text";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
-import { ReasoningCard } from "../../client/components/reasoning-trace";
+import { ReasoningCard, ReasoningSections } from "../../client/components/reasoning-trace";
 import { DisclosureHeader, RowIcon } from "../../client/ui/disclosure-header";
 import { AlwaysWrapPreview, HoverPreviewHeader, PreviewPanelSample } from "../../client/ui/hover-preview";
 import { ToolbarButton } from "../../client/ui/toolbar-button";
@@ -426,6 +426,28 @@ describe("full hover preview content", () => {
     act(() => header.update(React.createElement(HoverPreviewHeader, { tokens })));
     expect(header.root.findAllByProps({ testID: "hover-preview-streaming" })).toHaveLength(0);
     act(() => header.unmount());
+  });
+
+  it.each([false, true])("folds a measured reasoning paragraph and remembers its toggle (streaming %s)", (streaming) => {
+    const storeKey = `reasoning-fold-${streaming}`;
+    const element = React.createElement(ReasoningSections, {
+      text: "A long plain reasoning paragraph. ".repeat(35), tokens, storeKey, streaming,
+    });
+    let row!: ReturnType<typeof TestRenderer.create>;
+    const mount = () => {
+      act(() => { row = TestRenderer.create(element); });
+      const measure = row.root.findByProps({ testID: `${storeKey}:p:0-measure` });
+      act(() => measure.props.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+    };
+    const button = () => row.root.findByProps({ testID: `${storeKey}:p:0-more` });
+    mount();
+    expect(button().props.accessibilityState.expanded).toBe(streaming);
+    expect(row.root.findAllByProps({ testID: `${storeKey}:p:0-fade` }).length > 0).toBe(!streaming);
+    act(() => button().props.onPress());
+    act(() => row.unmount());
+    mount();
+    expect(button().props.accessibilityState.expanded).toBe(!streaming);
+    act(() => row.unmount());
   });
 
   it("shows a streaming thought's dot and its latest text in the hover and maximized preview", () => {
