@@ -251,7 +251,11 @@ function TaskListContent({
           height: rowHeight,
         },
         rowPressed: {
-          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.05) : tokens.row.hover,
+          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.12) : tokens.row.hover,
+          borderRadius: radiusV2.block,
+        },
+        rowExpanded: {
+          backgroundColor: tokens.row.hover,
           borderRadius: radiusV2.block,
         },
         // A wrapped title grows the row; its first line sits where a closed
@@ -529,6 +533,9 @@ function TaskListContent({
           onPressIn: () => setPressedTaskId(task.id),
           onPressOut: () => setPressedTaskId((pressed) => pressed === task.id ? null : pressed),
         } : undefined;
+        const rowHighlight = pressFeedback && (pressedTaskId === task.id
+          ? styles.rowPressed
+          : tokens.isDark && isOpen && styles.rowExpanded);
         const mark = isActive ? (
           <View style={styles.activeRing}><RunningDot color={tokens.accent} accessibilityLabel="In progress" /></View>
         ) : isDone ? (
@@ -542,7 +549,7 @@ function TaskListContent({
         return (
           <View key={task.id}>
             {index < tasks.length - 1 ? <View pointerEvents="none" testID="task-connector" style={[styles.connector, styles.connectorBetween]} /> : null}
-            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed, pressFeedback && pressedTaskId === task.id && styles.rowPressed]}>
+            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed, rowHighlight]}>
               {full ? (
                 <View style={[styles.slot, styles.slotOpen]}>{mark}</View>
               ) : (
