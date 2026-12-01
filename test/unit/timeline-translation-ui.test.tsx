@@ -1146,12 +1146,12 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     select(1);
     expect(button("Copy selected block")).toHaveLength(1);
     const menu = renderer!.root.findByProps({ testID: "markdown-block-menu" });
-    expect(StyleSheet.flatten(menu.props.style)).toMatchObject({ minHeight: 34, borderWidth: StyleSheet.hairlineWidth });
+    expect(StyleSheet.flatten(menu.props.style)).toMatchObject({ height: 40, borderWidth: 1 });
     for (const label of ["Copy selected block", "Translate selected block"]) {
-      expect(StyleSheet.flatten(button(label)[0]!.props.style)).toMatchObject({ paddingHorizontal: 8 });
+      expect(StyleSheet.flatten(button(label)[0]!.props.style)).toMatchObject({ paddingHorizontal: 14 });
     }
     const separator = renderer!.root.findByProps({ testID: "translation-menu-separator" });
-    expect(StyleSheet.flatten(separator.props.style)).toMatchObject({ width: StyleSheet.hairlineWidth, height: 12 });
+    expect(StyleSheet.flatten(separator.props.style)).toMatchObject({ width: 0.5, height: 16 });
     expect(mocks.rpc).not.toHaveBeenCalled();
     await act(async () => button("Translate selected block")[0]!.props.onPress());
     await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledOnce());

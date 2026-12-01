@@ -58,6 +58,7 @@ const enable = (enabled: boolean) => publishTranslationSettings({ ...DEFAULT_TIM
 describe("phone line selection menu", () => {
   it("offers Copy alone outside a conversation", () => {
     render(false);
+    expect(renderer!.root.findAllByProps({ testID: "translation-menu-separator" })).toHaveLength(0);
     expect(button("Copy selected lines")).toHaveLength(1);
     expect(button("Translate selected lines")).toHaveLength(0);
   });

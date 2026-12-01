@@ -1,3 +1,4 @@
+import { capsuleCells } from "../ui/capsule-cells";
 import { composerQuoteText } from "../ui/chat-composer";
 import { useEffect } from "react";
 import { Platform } from "react-native";
@@ -8,7 +9,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE } from "../ui/tokens/float";
 import { previewPanelCss, previewPanelVars, watchPreviewScroll } from "../ui/preview-panel-dom";
 import { UI_SCALE } from "../ui/tokens/typography";
-import { CARD_RADIUS, CARD_SHADOW } from "../ui/tokens/card";
+import { CARD_SHADOW } from "../ui/tokens/card";
 import { getEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -351,7 +352,7 @@ const BAR_CSS = `
   padding: ${FLOAT.inset}px;
   /* The edge is a half-point ring in the shadows (\`ui/edge.ts\`): a border under 1 CSS px draws a whole pixel. */
   border: 0;
-  border-radius: ${CARD_RADIUS}px;
+  border-radius: ${FLOAT.capsuleRadius}px;
   box-shadow: var(--bc-bar-shadow);
   background-color: var(--bc-bar-bg);
   font-size: 12px;
@@ -368,7 +369,7 @@ const BAR_CSS = `
   align-items: center;
   gap: ${FLOAT.inset}px;
 }
-.row-separator { width: 0.5px; height: 16px; flex: 0 0 auto; background-color: var(--bc-bar-border); }
+.row-separator { width: ${FLOAT.dividerWidth}px; height: ${FLOAT.dividerHeight}px; flex: 0 0 auto; background-color: var(--bc-bar-border); }
 .bar.standalone .selection-action { display: none; }
 .drag-handle { display: none; flex: 1 1 auto; min-width: 24px; align-self: stretch; cursor: move; align-items: center; padding-left: 8px; color: var(--bc-bar-text); font-size: 13px; font-weight: 600; }
 .bar.translating .drag-handle { display: flex; }
@@ -515,7 +516,7 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
   flex: 0 0 auto;
   transition: background-color 100ms ${FLOAT_EASE.out};
 }
-.row .btn { border-radius: ${CARD_RADIUS - FLOAT.inset - 1}px; }
+.row .btn { border-radius: ${FLOAT.cellRadius}px; }
 .btn:hover { background-color: var(--bc-bar-hover); }
 .btn:active { background-color: var(--bc-bar-pressed); }
 .btn:focus { outline: none; }
@@ -640,7 +641,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   };
 
   const makeButton = (
-    parent: HTMLElement,
+    parent: HTMLElement | null,
     label: string,
     icon: IconName,
     onPress: (button: HTMLButtonElement) => void,
@@ -653,7 +654,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     button.dataset.icon = icon;
     paint(button, label, icon);
     button.addEventListener("click", () => onPress(button));
-    parent.appendChild(button);
+    parent?.appendChild(button);
     return button;
   };
 
@@ -671,7 +672,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     doneTimer = window.setTimeout(actions.done, DONE_MS);
   };
 
-  const copyButton = makeButton(row, "Copy", "copy", (button) => {
+  const copyButton = makeButton(null, "Copy", "copy", (button) => {
     const snapshot = actions.snapshot();
     if (!snapshot) return;
     void copyText(snapshot.text);
@@ -679,13 +680,15 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   });
   copyButton.classList.add("selection-action");
 
-  const copySeparator = document.createElement("div");
-  copySeparator.className = "row-separator";
-  copySeparator.classList.add("selection-action");
-  copySeparator.setAttribute("aria-hidden", "true");
-  row.appendChild(copySeparator);
+  const makeDivider = () => {
+    const divider = document.createElement("div");
+    divider.className = "row-separator";
+    divider.classList.add("selection-action");
+    divider.setAttribute("aria-hidden", "true");
+    return divider;
+  };
 
-  const addButton = makeButton(row, "Add to chat", "add", (button) => {
+  const addButton = makeButton(null, "Add to chat", "add", (button) => {
     const snapshot = actions.snapshot();
     if (!snapshot?.canAddToChat) return;
     const snippet = snapshot.isCode ? "```\n" + snapshot.text + "\n```" : snapshot.text;
@@ -700,16 +703,15 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   });
   addButton.classList.add("selection-action");
 
-  const separator = document.createElement("div");
-  separator.className = "row-separator";
-  separator.classList.add("selection-action");
-  separator.setAttribute("aria-hidden", "true");
-  separator.hidden = true;
-  row.appendChild(separator);
-  const translateButton = makeButton(row, "Translate", "translate", () => actions.translate());
+  const translateButton = makeButton(null, "Translate", "translate", () => actions.translate());
   translateButton.classList.add("translate-action");
   if (!standalone) translateButton.classList.add("selection-action");
   translateButton.hidden = !standalone;
+  const copySeparator = makeDivider();
+  const separator = makeDivider();
+  const cells = capsuleCells<HTMLElement>([copyButton, addButton, translateButton], (index) => index === 1 ? copySeparator : separator);
+  for (const cell of cells) row.appendChild(cell);
+  separator.hidden = true;
   const heading = document.createElement("div");
   heading.className = "panel-heading";
   heading.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.translate}</svg>`;

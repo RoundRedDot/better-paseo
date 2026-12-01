@@ -17,6 +17,11 @@ const ITEM_HEIGHT = 24;
 export const FLOAT = {
   /** The frame's height, its border included; also the closed table control's side. */
   control: 30,
+  capsuleRadius: radiusV2.menu,
+  cellRadius: radiusV2.menu - 1,
+  touchHeight: 40,
+  dividerWidth: 0.5,
+  dividerHeight: 16,
   item: ITEM_HEIGHT,
   /** Between an item and the frame's inner edge, and between two items. */
   inset: 2,

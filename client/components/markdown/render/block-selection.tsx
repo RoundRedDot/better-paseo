@@ -1,18 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Animated, Platform, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import type { Token, Tokens } from "../../../vendor/marked";
 import type { ExtendedThemeTokens } from "../../theme-tokens";
-import { useCopy } from "../../../ui/use-copy";
 import { ScrollStickyContext, pinnedTranslate } from "../../../ui/scroll-sticky";
+import { SelectionCapsule } from "../../../ui/selection-capsule";
 import { space } from "../../theme-tokens";
-import { floatPressed } from "../../../ui/tokens/float";
-import { useEnhancerPreferences } from "../../../preferences";
-import { toolbarLabel } from "../../../i18n/toolbar-strings";
-import { SelectionTranslationContext, selectionViewLoading, useSelectionTranslation, type SelectionTranslationScopeValue } from "../../../translation/selection";
-import { SelectionTranslationPanel, TranslationSheet, TRANSLATE_ICON } from "../../../translation/ui";
-import { useTranslationSettingsState } from "../../../translation/settings-store";
-import { SpinnerRing } from "../../../tasks/cards/status-icon";
 import { inlineText } from "./inline";
 import type { CodexToken } from "../codex";
 import { localImagePath } from "./local-path";
@@ -32,7 +24,6 @@ export function blockSelectionPlatform(os: string = Platform.OS): boolean {
 const DOUBLE_TAP_MS = 300;
 /** A finger resting this long is a hold: the platform's own range selection, a press elsewhere. */
 const HOLD_MS = 350;
-const MENU_ICON_SIZE = 13;
 type Tap = TapPoint;
 
 export const BlockSelectionContext = createContext<{ selected: boolean; cancel(): void } | null>(null);
@@ -162,27 +153,8 @@ export function BlockSelection({ source, blocks, tokens, children }: {
 function BlockCopyMenu({ text, tokens, dismiss, block }: {
   text: string; tokens: ExtendedThemeTokens; dismiss(): void; block: RefObject<View | null>;
 }) {
-  const scope = useContext(SelectionTranslationContext);
-  const settings = useTranslationSettingsState();
-  // Off in settings hides Translate; any other state explains itself in the popup.
-  const translatable = scope !== null && !(settings.status === "ready" && !settings.values.enabled);
   const pin = usePinnedMenu(block);
-  const { copy } = useCopy();
-  const { language } = useEnhancerPreferences();
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const copyButton = <Pressable accessibilityRole="button" accessibilityLabel="Copy selected block"
-    style={({ pressed }) => [styles.item, pressed && { backgroundColor: floatPressed(tokens) }]}
-    onPress={() => { void copy(text, { feedback: "toast" }).then((ok) => { if (ok && mounted.current) dismiss(); }); }}>
-    <Icon name="Copy" size={MENU_ICON_SIZE} color={tokens.foregroundMuted} />
-    <Text selectable={false} style={[styles.label, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
-      {toolbarLabel("Copy selected", language)}
-    </Text>
-  </Pressable>;
-  const menuStyle = [styles.menu, tokens.v2.elevation.overlay, { backgroundColor: tokens.surface0, borderColor: tokens.v2.border }];
-  const menu = translatable
-    ? <BlockTranslate scope={scope} text={text} tokens={tokens} dismiss={dismiss} copyButton={copyButton} menuStyle={menuStyle} />
-    : <View testID="markdown-block-menu" style={menuStyle}>{copyButton}</View>;
+  const menu = <SelectionCapsule subject="block" text={text} tokens={tokens} dismiss={dismiss} />;
   // A press on the menu is its own: the block would take it for a tap or a hold and drop the selection.
   const own = (event: GestureResponderEvent) => event.stopPropagation();
   return pin.motion
@@ -227,47 +199,7 @@ function usePinnedMenu(block: RefObject<View | null>): { motion?: object; onLayo
 /** The gap under a scroller's top a pinned table corner keeps (`STICKY_CORNER_GAP`). */
 const PINNED_GAP = space.sm;
 
-function BlockTranslate({ scope, text, tokens, dismiss, copyButton, menuStyle }: {
-  scope: SelectionTranslationScopeValue;
-  text: string;
-  tokens: ExtendedThemeTokens;
-  dismiss(): void;
-  copyButton: React.ReactNode;
-  menuStyle: React.ComponentProps<typeof View>["style"];
-}) {
-  const { language } = useEnhancerPreferences();
-  const { view, start } = useSelectionTranslation(scope, text);
-  const loading = selectionViewLoading(view);
-  // Once shown, the sheet stays through Retry and closes with the selection.
-  const [opened, setOpened] = useState(false);
-  const sheet = view !== null && (opened || !loading);
-  if (sheet && !opened) setOpened(true);
-  return <>
-    {!sheet ? <View testID="markdown-block-menu" style={menuStyle}>
-      {copyButton}
-      <View testID="translation-menu-separator" accessible={false} style={[styles.separator, { backgroundColor: tokens.v2.border }]} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Translate selected block" accessibilityState={{ busy: loading }}
-        style={({ pressed }) => [styles.item, pressed && { backgroundColor: floatPressed(tokens) }]}
-        onPress={loading ? undefined : start}>
-        {loading ? <SpinnerRing size={MENU_ICON_SIZE} color={tokens.foregroundMuted} testID="selected-block-translate-spinner" />
-          : <Icon icon={TRANSLATE_ICON} size={MENU_ICON_SIZE} color={tokens.foregroundMuted} />}
-        <Text selectable={false} style={[styles.label, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
-          {toolbarLabel("Translate", language)}
-        </Text>
-      </Pressable>
-    </View> : null}
-    {sheet ? <TranslationSheet close={dismiss}>
-      <SelectionTranslationPanel original={text} view={view} tokens={tokens} onRetry={start} onClose={dismiss} sheet />
-    </TranslationSheet> : null}
-  </>;
-}
-
 const styles = StyleSheet.create({
   block: { position: "relative" },
   slot: { position: "absolute", top: 0, right: 0, zIndex: 2 },
-  menu: { minHeight: 34, padding: 2, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10,
-    flexDirection: "row", alignItems: "stretch" },
-  separator: { width: StyleSheet.hairlineWidth, height: 12, alignSelf: "center" },
-  item: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, flexDirection: "row", alignItems: "center", gap: 4 },
-  label: { fontSize: 12, fontWeight: "500" },
 });
