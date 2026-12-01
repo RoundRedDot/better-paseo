@@ -49,7 +49,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)",
+      prompt: "reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)_已提交至[`abcdef0`](https://github.com/example/project/commit/abcdef0)。",
     });
 
     browser = await launchChrome();
@@ -128,6 +128,23 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
     await reply.getByRole("link", { name: "我的工单" }).hover();
     await webCard.getByRole("button", { name: "Copy link" }).waitFor();
+    await page.mouse.move(0, 0);
+    await webCard.waitFor({ state: "hidden" });
+    const commit = reply.getByRole("link", { name: "abcdef0" });
+    await commit.hover();
+    await page.getByRole("dialog", { name: "github.com", exact: true }).waitFor();
+    const underline = await commit.evaluate((element) => {
+      const label = element.querySelector("[data-bclinklabel]")!;
+      const chip = label.querySelector("[data-pmono]")!;
+      const style = getComputedStyle(label);
+      const height = parseFloat(style.backgroundSize.split(" ")[1]!);
+      return {
+        chipBackground: getComputedStyle(chip).backgroundImage,
+        gap: label.getBoundingClientRect().bottom - height - chip.getBoundingClientRect().bottom,
+      };
+    });
+    expect(underline.chipBackground).toBe("none");
+    expect(underline.gap).toBeGreaterThanOrEqual(2);
     const images = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "Relative images",
       prompt: "reply:![First](build%20output/first.png)_![Next](build%20output/next.png)",

@@ -144,7 +144,7 @@ describe("prose web links", () => {
     expect(flat(chip.props.style).backgroundColor).toBe(webTokens.v2.surface2);
     const rule = linkHoverRule(webTokens.link);
     expect(rule.match(/background-image:/g)).toHaveLength(1);
-    expect(rule).not.toContain("[data-pmono]");
+    expect(rule).toContain("[data-bclinklabel]:has([data-pmono]) { padding-bottom: 3px; }");
     await act(async () => renderer.unmount());
   });
 
@@ -155,7 +155,7 @@ describe("prose web links", () => {
     const head = { appendChild: vi.fn() };
     vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
     ensureLinkHoverStyle("#2F5FB3");
-    expect(style.textContent).not.toContain("[data-pmono]");
+    expect(style.textContent).not.toContain("[data-bclinklabel] [data-pmono]");
     expect(style.textContent).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
     expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
     // A second theme on the page adds its own rule; the first one stays.
