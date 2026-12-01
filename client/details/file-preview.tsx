@@ -48,7 +48,7 @@ export function fileErrorText(errorKind: TextFileErrorKind | null, error: string
   return errorKind === "read_failed" ? `${message}: ${error}` : message;
 }
 
-type FilePreviewContext = Pick<RenderContext, "tokens" | "variant" | "onRevealPath"> & {
+type FilePreviewContext = Pick<RenderContext, "tokens" | "variant" | "onRevealPath" | "localFiles"> & {
   metrics: Pick<RenderContext["metrics"], "bodySize">;
 };
 
@@ -94,11 +94,12 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const placement = useContext(BlockPlacementContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
-  const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
+  const enabled = placement !== null && blockDetails && context.localFiles !== false;
+  const fallbackHome = useHomeDirectory(enabled && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
   const toast = useToast();
-  if (!placement || !blockDetails) return null;
+  if (!enabled || !placement) return null;
   const { agentId, at } = placement;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
