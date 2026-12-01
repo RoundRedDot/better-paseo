@@ -700,6 +700,9 @@ describe("timeline translation", () => {
     { label: "unlabelled diff fence", text: "```\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n```", data: {}, size: 15, variant: "document" as const, first: "Diff" },
     { label: "code block after a rule", text: "---\n\n```ts\nconst first = 1;\n```", data: {}, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "continued code block", text: "```ts\nconst first = 1;\n```", data: { blockIndex: 1 }, size: 15, variant: "document" as const, first: "TypeScript" },
+    { label: "table", text: "| First | b |\n|---|---|\n| 1 | 2 |\n\nafter", data: {}, size: 15, variant: "document" as const, first: "First" },
+    { label: "table at a larger size in terminal", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 22, variant: "terminal" as const, first: "First" },
+    { label: "table on Android", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 17, variant: "document" as const, platform: "android" as const, first: "First" },
   ])("centers the translation button on the first line of a $label", async ({ text, data, size, variant, ...rest }) => {
     const platform = "platform" in rest ? rest.platform : "web";
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
@@ -742,12 +745,14 @@ describe("timeline translation", () => {
     expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
   });
 
-  it("puts a standalone fence and a table's translation in their own toolbars", async () => {
+  it("keeps the fence toolbar and the table corner menu in a mixed reply", async () => {
     await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
       assistantProps({ text: "```md\n# Example\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |", phase: "complete" }) as never)); });
     expect(renderer!.root.findAll((node) => node.props.testID === "reply-translation-slot")).toHaveLength(0);
     const actions = renderer!.root.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
-    expect(actions).toEqual(expect.arrayContaining(["Translate", "Translate table"]));
+    expect(actions).toContain("Translate");
+    const corner = renderer!.root.findByProps({ testID: "table-sticky-corner" });
+    expect(corner.findAll((node) => String(node.type) === "View" && node.props.testID === "table-native-copy-slot")).toHaveLength(1);
   });
 
   it("keeps the writing frame and translates only the document body", async () => {

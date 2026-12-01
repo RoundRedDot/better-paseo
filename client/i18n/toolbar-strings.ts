@@ -95,7 +95,6 @@ const ZH: Readonly<Record<string, string>> = {
   "The image could not be read.": "无法读取图片。",
   "Close menu": "关闭菜单",
   Code: "代码",
-  Table: "表格",
   Image: "图片",
   Insight: "洞见",
   "Plain text": "纯文本",

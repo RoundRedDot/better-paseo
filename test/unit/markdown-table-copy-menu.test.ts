@@ -474,10 +474,6 @@ describe("Markdown table copy menu", () => {
     act(() => selectedCopy().props.onHoverOut());
     expect(fill().backgroundColor).toBe("transparent");
     const row = renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "table-selection-menu-row")[0]!;
-    const actions = row.findAll((node) => String(node.type) === "Pressable");
-    expect(actions.length).toBeGreaterThan(2);
-    expect(row.findAll((node) => String(node.type) === "View" && node.props.testID === "translation-menu-separator"))
-      .toHaveLength(actions.length - 1);
     // As tall as the frame, so the 28 fill is centred, 1 from its top and its bottom.
     expect(StyleSheet.flatten(row.props.style)).toMatchObject({ paddingHorizontal: 1, gap: 2, height: 30, alignItems: "center" });
   });
