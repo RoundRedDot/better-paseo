@@ -521,10 +521,14 @@ const noSubscription = () => () => {};
 
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
+  // First prompts are read on the board's own daemon, which knows nothing of a
+  // remote twin with the same id: it neither renders that prompt nor listens
+  // to the local coverage. The card's title and metadata still search.
+  const remote = !!card.hostId && card.hostId !== props.hostId;
   const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy, card.autoReadTimeline === true);
   const searchPrompt = useSyncExternalStore(
-    query ? searchStatus.subscribe : noSubscription,
-    () => query ? searchStatus.prompt(card) : undefined,
+    query && !remote ? searchStatus.subscribe : noSubscription,
+    () => query && !remote ? searchStatus.prompt(card) : undefined,
     () => undefined,
   );
   const nodeRef = useRef<View>(null);

@@ -321,15 +321,12 @@ export function useMultiHostTasks(
       for (const { store } of stores) store.refreshUnreads();
     },
     requestProjectIcon(projectId, hostId) {
-      // The project belongs to one daemon: an owner miss is not another
-      // host's permission, so a disconnected host fetches nothing here.
-      if (hostId) {
-        storeForHost(stores, hostId)?.requestProjectIcon(projectId);
-        return;
-      }
-      for (const { store } of stores) store.requestProjectIcon(projectId);
+      // The project belongs to one daemon. An absent host is this board's
+      // local one, never a broadcast; an owner miss (offline, disconnected)
+      // is not another host's permission, so nothing is fetched.
+      storeForHost(stores, hostId ?? currentHostId)?.requestProjectIcon(projectId);
     },
-  }), [stores, options.doneWindow, options.includeDone, options.includeArchived]);
+  }), [stores, currentHostId, options.doneWindow, options.includeDone, options.includeArchived]);
 
   const getSnapshot = useMemo(
     () => () =>

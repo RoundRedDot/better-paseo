@@ -356,14 +356,19 @@ export function useBoard(
   }, []);
 
   const clock = useBoardClock(visible);
-  // Whether an agent still runs or waits, for the stop's check that it took.
+  // Stop asks this host's CLI and checks this host's agents. The merged `byId`
+  // is first-wins in lane order, where a remote same-id twin can sort first;
+  // resolve the stop's cards from this board's own copies only.
+  const ownedById = useMemo(() => ownedCardsById(tasks.lanes, hostId, tasks.byId), [tasks.lanes, tasks.byId, hostId]);
+  const ownedByIdRef = useRef(ownedById);
+  ownedByIdRef.current = ownedById;
   const byIdRef = useRef(tasks.byId);
   byIdRef.current = tasks.byId;
   const isActive = useCallback((agentId: string) => {
-    const card = byIdRef.current.get(agentId);
+    const card = ownedByIdRef.current.get(agentId);
     return card !== undefined && (turnRunning(card) || card.lane === "needs_input");
   }, []);
-  const stop = useStopControl({ cardById: (id) => byIdRef.current.get(id), isActive, toast });
+  const stop = useStopControl({ cardById: (id) => ownedByIdRef.current.get(id), isActive, toast });
   const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
@@ -829,6 +834,24 @@ export function useBoard(
   const boardRef = useRef<BoardController>(board);
   if ((Object.keys(board) as (keyof BoardController)[]).some((key) => board[key] !== boardRef.current[key])) boardRef.current = board;
   return boardRef.current;
+}
+
+/**
+ * The cards this board owns, by id. Stop and its verification run this host's
+ * CLI on this host's agents, so they resolve from these copies: the merged
+ * `byId` is first-wins in lane order, where a remote agent named like a local
+ * one can sort first and hand over its own family. Lanes win over the merged
+ * map (they hold every copy), and the merged map still carries cards no lane
+ * shows, such as a background child.
+ */
+export function ownedCardsById(lanes: Record<LaneId, LaneModel>, hostId: string, merged?: ReadonlyMap<string, TaskCard>): Map<string, TaskCard> {
+  const owned = new Map<string, TaskCard>();
+  const add = (card: TaskCard) => {
+    if (!card.hostId || card.hostId === hostId) owned.set(card.id, card);
+  };
+  if (merged) for (const card of merged.values()) add(card);
+  for (const id of LANE_ORDER) for (const card of lanes[id].cards) add(card);
+  return owned;
 }
 
 /** Per lane, how many of its cards the filters leave out. */

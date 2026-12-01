@@ -784,6 +784,31 @@ describe("search coverage render isolation", () => {
   });
 });
 
+describe("host-zoned card search", () => {
+  it("never gives a remote twin the local first prompt", async () => {
+    // The data module's sample handle: the test file's stand-in for a daemon.
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input!.cards[0]!;
+    const local: TaskCard = { ...base, id: "twin-search", title: "twin probe", closed: false, autoReadTimeline: true, hostId: "host-1" };
+    const remote: TaskCard = { ...base, id: "twin-search", title: "twin probe", closed: false, autoReadTimeline: true, hostId: "host-2" };
+    handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input!, cards: [local, remote] } };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false, { q: "twin probe" })); });
+      layOut(1600);
+      // Both cards match by title; only this daemon's card reads the local timeline prompt.
+      const shown = renderer!.root.findAllByType(TaskCardView).filter((node) => node.props.card.id === "twin-search");
+      expect(shown.map((node) => node.props.card.hostId)).toEqual(["host-1", "host-2"]);
+      expect(shown[0]!.props.searchPrompt).toBeDefined();
+      expect(shown[1]!.props.searchPrompt).toBeUndefined();
+    } finally {
+      act(() => renderer?.unmount()); renderer = undefined;
+      handle.lanes = saved.lanes; handle.byId = saved.byId;
+    }
+  });
+});
+
 describe("Tasks search coverage and centred toolbar", () => {
   beforeEach(() => {
     const Value = Animated.Value;

@@ -77,6 +77,21 @@ describe("filter sheet reset", () => {
     expect(calls).toEqual(["close", "settings"]);
   });
 
+  it("requests each project icon from its owning daemon", () => {
+    const requestProjectIcon = vi.fn();
+    const controller = { ...board, tasks: { ...board.tasks, requestProjectIcon } } as unknown as BoardController;
+    render(controller, {
+      agents: [],
+      labels: [],
+      workspaceGroups: [
+        { projectId: "prj-local", projectName: "Local", projectKey: null, projectIcon: null, projectPath: "/local", items: [{ id: "ws-local", label: "Local", count: 1, on: false }] },
+        { hostId: "host-2", projectId: "prj-remote", projectName: "Remote", projectKey: null, projectIcon: null, projectPath: "/remote", items: [{ id: "ws-remote", label: "Remote", count: 1, on: false }] },
+      ],
+    });
+    expect(requestProjectIcon).toHaveBeenCalledWith("prj-local", undefined);
+    expect(requestProjectIcon).toHaveBeenCalledWith("prj-remote", "host-2");
+  });
+
   it.each(["ios", "android", "web"])("clears active filters and keeps sorting on %s", (os) => {
     vi.stubGlobal("__rnMockOS", os);
     const params: BoardParams = {

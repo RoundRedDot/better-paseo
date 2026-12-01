@@ -131,6 +131,15 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
   );
 }
 
+/**
+ * The details sidebar hands `(agentId, parentId?, targetHostId?)`: its subtask
+ * jump and its way back carry the card's host third. The board's reveal takes
+ * that host second, so swap the slots rather than dropping the host.
+ */
+export function revealForSidebar(reveal: (agentId: string, hostId?: string) => void): (agentId: string, parentId?: string, targetHostId?: string) => void {
+  return (agentId, _parentId, targetHostId) => reveal(agentId, targetHostId);
+}
+
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
   screen: PluginScreenProps;
@@ -439,6 +448,7 @@ export function DesktopBoard(props: {
     },
     [setCollapsed, scrollTo],
   );
+  const revealFromSidebar = useMemo(() => revealForSidebar(reveal), [reveal]);
 
   props.handlers.current = {
     reveal,
@@ -697,7 +707,7 @@ export function DesktopBoard(props: {
       selection={selection}
       dispatch={dispatch}
       onLane={showLane}
-      onReveal={reveal}
+      onReveal={revealFromSidebar}
       touch={touch}
       stats={!(inSheet && selection.id !== null)}
       scrollAll={inSheet}

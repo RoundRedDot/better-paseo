@@ -38,13 +38,14 @@ import {
 } from "../../client/tasks/board/navigation";
 import { activeChips, buildFilterOptions, cardFilterState, filterToCard, searchWorkspaceGroups, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, projectOptions, shownFilterOptions, toggleProject, type ChipGroup } from "../../client/tasks/board/filter-options";
 import { boardPalette, buttonOutline, cubicBezier } from "../../client/tasks/board/board-style";
-import { hiddenSubtaskCount, holdRevealingTitles, keepSameLanes, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
+import { hiddenSubtaskCount, holdRevealingTitles, keepSameLanes, ownedCardsById, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
+import { stopTargets } from "../../client/tasks/actions/stop-targets";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
@@ -723,6 +724,35 @@ describe("stopped manually", () => {
     expect(withStopReasons(lanes, new Set(["sample-running"]), "x")).toBe(lanes);
     expect(withStopReasons(lanes, stopped, "已手动停止").review.cards.find((card) => card.id === "sample-unread")).toBe(unread);
     expect(withStopReasons(lanes, new Set(), "x")).toBe(lanes);
+  });
+});
+
+describe("stop targets", () => {
+  const template = sampleCards(Date.parse("2026-10-20T12:00:00Z")).find((card) => card.id === "sample-running")!;
+
+  it("resolves a stop from this board's copies, never a remote twin that sorted first", () => {
+    const family = [{ ...template.children[0]!, id: "child", status: "running" as const }];
+    const local = { ...template, id: "twin", hostId: "local-host", subagent: undefined, stoppable: true, children: family };
+    const remote = { ...local, hostId: "remote-host", children: [...family, { ...family[0]!, id: "foreign" }] };
+    const child = { ...template, id: "child", hostId: "local-host", subagent: undefined, stoppable: true, children: [] };
+    const foreign = { ...template, id: "foreign", hostId: "remote-host", subagent: undefined, stoppable: true, children: [] };
+    const all = handle().lanes;
+    const lanes = { ...all, running: { ...all.running, cards: [remote, foreign, child, local] } };
+    // The merged map is first-wins in lane order: here the remote twin sorts first.
+    const merged = new Map<string, TaskCard>();
+    for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) if (!merged.has(card.id)) merged.set(card.id, card);
+    expect(merged.get("twin")!.hostId).toBe("remote-host");
+    const owned = ownedCardsById(lanes, "local-host", merged);
+    expect(owned.get("twin")!.hostId).toBe("local-host");
+    expect(owned.has("foreign")).toBe(false);
+    // Children traverse this host's cards only: the twin's own family never reaches the CLI.
+    expect(stopTargets(owned.get("twin")!, true, (id) => owned.get(id))).toEqual(["twin", "child"]);
+  });
+
+  it("keeps a background child the lanes do not show", () => {
+    const merged = new Map<string, TaskCard>([["hidden-helper", { ...template, id: "hidden-helper", hostId: "local-host", subagent: undefined, children: [] }]]);
+    expect(ownedCardsById(handle().lanes, "local-host", merged).get("hidden-helper")?.id).toBe("hidden-helper");
+    expect(ownedCardsById(handle().lanes, "local-host", merged).has("sample-child-1")).toBe(true);
   });
 });
 

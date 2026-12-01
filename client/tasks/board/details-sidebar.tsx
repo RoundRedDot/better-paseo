@@ -29,7 +29,7 @@ import { DEFAULT_LOCAL_LABEL } from "../data/multi-host";
 import { useSubagentTimeline } from "../data/subagent-timeline";
 import { FILTER_GROUP_ORDER, FILTER_ICONS, buildFilterOptions, clearedParams, filterSummary, shownFilterOptions, toggleProject, type FilterOption, type ShownFilterOptions } from "./filter-options";
 import { RollingCount, RollingTotal } from "./board-parts";
-import { useRequestProjectIcons } from "./project-icons";
+import { useRequestProjectIcons, type ProjectIconRequest } from "./project-icons";
 import { toggleItem } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { SelectionAction, SidebarSelection } from "./sidebar-model";
@@ -579,8 +579,8 @@ interface GroupRow {
   lead: React.ReactNode | ((fill: string) => React.ReactNode);
   /** Muted second line: a project's path or a workspace's project. */
   detail?: string;
-  /** A project row whose uploaded icon is not loaded yet. */
-  iconFor?: string;
+  /** A project row whose uploaded icon is not loaded yet: its daemon's raw id, and that daemon. */
+  iconFor?: ProjectIconRequest;
   toggle(): void;
 }
 
@@ -661,8 +661,8 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
         .flatMap((group) =>
           group.items.map((item) => ({
             ...pick(item),
-            lead: group.projectId ? <ProjectIcon location={group} size={16} hostId={board.hostId} /> : <Initial name={item.label} tokens={tokens} />,
-            iconFor: group.projectId && group.projectIcon === null ? group.projectId : undefined,
+            lead: group.projectId ? <ProjectIcon location={group} size={16} hostId={group.hostId ?? board.hostId} /> : <Initial name={item.label} tokens={tokens} />,
+            iconFor: group.projectId && group.projectIcon === null ? { projectId: group.projectId, hostId: group.hostId } : undefined,
             detail: group.projectId ? group.projectName : undefined,
             toggle: () => board.setParams((params) => ({ ...params, workspaceIds: toggleItem(params.workspaceIds, item.id) })),
           })),
@@ -672,8 +672,9 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
     return options.projects
       .map((project) => ({
         ...pick(project),
-        lead: <ProjectIcon location={project.group} size={16} hostId={board.hostId} />,
-        iconFor: project.group.projectIcon === null ? project.id : undefined,
+        lead: <ProjectIcon location={project.group} size={16} hostId={project.group.hostId ?? board.hostId} />,
+        // The row's id is the encoded filter key; the icon is the daemon's raw project id.
+        iconFor: project.group.projectIcon === null ? { projectId: project.group.projectId, hostId: project.group.hostId } : undefined,
         detail: project.group.projectPath ? tildePath(project.group.projectPath, home) : undefined,
         toggle: () => board.setParams((params) => toggleProject(params, project)),
       }))
@@ -682,7 +683,7 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
   const words = searchWords(query);
   const visibleRows = rows.filter((row) => matchesSearch([row.label, row.detail], words));
   const inset = props.tabletSheet ? SHEET_SURFACE_PADDING : 10;
-  useRequestProjectIcons([...new Set(rows.flatMap((row) => (row.iconFor ? [row.iconFor] : [])))], board.tasks.requestProjectIcon);
+  useRequestProjectIcons(rows.flatMap((row) => (row.iconFor ? [row.iconFor] : [])), board.tasks.requestProjectIcon);
 
   return (
     <DetailCard tokens={tokens} style={{ flexShrink: 1, minHeight: 0, paddingTop: props.tabletSheet ? 4 : 12, paddingBottom: 8, ...(props.tabletSheet ? SHEET_SECTION : null) }} testID="sidebar-groups">

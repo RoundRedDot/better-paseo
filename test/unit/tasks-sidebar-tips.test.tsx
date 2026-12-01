@@ -398,6 +398,30 @@ describe("sidebar action tips", () => {
     expect(board.setParams).toHaveBeenCalledTimes(2);
   });
 
+  it("requests project icons by raw id and owning daemon from the group lists", async () => {
+    const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
+    const requestProjectIcon = vi.fn();
+    const board = {
+      hostId: "host-1",
+      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, showEmptyGroups: true,
+      tasks: {
+        lanes, providers: [], labels: [],
+        workspaces: [
+          { id: "w-local", name: "Local", projectId: "prj-local", projectName: "Local", projectIcon: null },
+          { id: "w-remote", name: "Remote", projectId: "prj-remote", projectName: "Remote", projectIcon: null, hostId: "host-2" },
+        ],
+        requestProjectIcon,
+      },
+      setParams: vi.fn(), callbacks: {}, cardById: () => undefined,
+    } as unknown as BoardController;
+    const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: null, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats={false} />);
+    // The project tab's row id is the encoded filter key; the icon request is the daemon's raw project id.
+    await act(async () => host(root, "sidebar-group-tab-FolderKanban").props.onPress());
+    expect(requestProjectIcon).toHaveBeenCalledWith("prj-local", undefined);
+    expect(requestProjectIcon).toHaveBeenCalledWith("prj-remote", "host-2");
+    expect(requestProjectIcon).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])("searches and clears all four group lists independently (touch=%s)", async (touch) => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const board = {

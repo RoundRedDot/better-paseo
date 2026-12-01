@@ -379,6 +379,18 @@ describe("multi-host board", () => {
       await settle();
       expect(iconReads(remote)).toBe(remoteBeforeOffline + 1);
       expect(iconReads(local)).toBe(localBeforeOffline);
+
+      // A bare id is this board's local project, never a broadcast to every host.
+      mounted.current.requestProjectIcon("prj-shared");
+      await settle();
+      expect(iconReads(local)).toBe(localBeforeOffline + 1);
+      expect(iconReads(remote)).toBe(remoteBeforeOffline + 1);
+
+      // An unknown owner fails closed too.
+      mounted.current.requestProjectIcon("prj-shared", "host-missing");
+      await settle();
+      expect(iconReads(local)).toBe(localBeforeOffline + 1);
+      expect(iconReads(remote)).toBe(remoteBeforeOffline + 1);
     } finally {
       await mounted.unmount();
     }
