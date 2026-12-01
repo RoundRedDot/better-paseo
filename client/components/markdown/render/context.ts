@@ -32,4 +32,11 @@ export interface RenderContext {
   imagePaths?: readonly string[];
   /** Press on a path in the prose; absent: `PathText` falls back to its context. */
   onRevealPath?: (path: string) => void;
+  /**
+   * The prose's files are on this daemon: a path press reveals one, an HTML
+   * link opens in this host's browser, a text file previews. False for a
+   * remote task's prose, whose files belong to another daemon; the links then
+   * copy their path instead.
+   */
+  localFiles?: boolean;
 }

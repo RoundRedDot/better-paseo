@@ -247,7 +247,8 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const { tokens, metrics } = context;
   const zh = useZh();
   const paths = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const localFiles = context.localFiles !== false;
+  const fallbackHome = useHomeDirectory(localFiles && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
@@ -261,10 +262,10 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const absolute = local === null ? null : resolveLocalLink(local, paths.cwd);
   const name = target === "url" ? urlFileName(raw) : codexFileName(local ?? raw);
   const kind = fileKind(name, token.attrs.artifact_kind);
-  const stat = useFileStat(absolute, paths.cwd ?? "");
-  const image = useImageFile(absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, null);
+  const stat = useFileStat(localFiles ? absolute : null, paths.cwd ?? "");
+  const image = useImageFile(localFiles && absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, null);
   const missing = stat?.exists === false;
-  const reveal = context.onRevealPath ?? paths.reveal;
+  const reveal = localFiles ? (context.onRevealPath ?? paths.reveal) : undefined;
   const touch = capabilities.touch && !capabilities.hover;
   const folder = absolute === null ? null : parentOf(absolute);
   const where = target === "url" ? (() => { try { return new URL(raw).host; } catch { return null; } })()
@@ -275,7 +276,7 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   const open = () => {
     if (target === "url") return openLink(raw);
     if (absolute === null || missing) return;
-    if (preview?.(absolute)) return;
+    if (localFiles && preview?.(absolute)) return;
     if (touch || !reveal) void copy(absolute, { feedback: "toast", label: pick(zh, "复制路径", "Copy path") });
     else reveal(absolute);
   };

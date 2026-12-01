@@ -86,7 +86,7 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
               fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} />
         ) : (
           <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
-            size={metrics.bodySize} onRevealPath={onRevealPath} />
+            size={metrics.bodySize} onRevealPath={onRevealPath} localFiles={context.localFiles} />
         )}
       </HoverPreviewBody>
     </>
@@ -149,7 +149,7 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
               long={lines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
               touch={capabilities.touch} animate={false} onToggle={() => setUnfolded((was) => !was)}>
               <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
-                size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
+                size={metrics.bodySize} onRevealPath={onRevealPath} localFiles={context.localFiles} blockSelection={false} />
             </FoldedText>
           </View>
         </View>

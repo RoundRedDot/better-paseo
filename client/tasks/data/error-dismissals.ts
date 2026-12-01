@@ -47,12 +47,16 @@ export function isErrorDismissed(card: TaskCard, entry: Entry | undefined): bool
   return !!entry && entry.error === card.error && errorTime(card) <= entry.dismissedAt;
 }
 
-export function useErrorDismissal(card: TaskCard): [boolean, () => Promise<void>] {
-  useEffect(() => { if (card.error && !card.stoppedManually) loadDismissals(); }, [card.error, card.stoppedManually]);
+export function useErrorDismissal(card: TaskCard, boardHostId?: string): [boolean, () => Promise<void>] {
+  // The dismissal RPC and its cache belong to this plugin server. A card from
+  // another daemon has no local dismissal, even when its id collides.
+  const remote = card.hostId !== undefined && card.hostId !== boardHostId;
+  useEffect(() => { if (!remote && card.error && !card.stoppedManually) loadDismissals(); }, [remote, card.error, card.stoppedManually]);
   const subscribe = useCallback((listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, []);
-  const snapshot = useCallback(() => isErrorDismissed(card, entries.get(card.id)), [card]);
+  const snapshot = useCallback(() => remote ? false : isErrorDismissed(card, entries.get(card.id)), [remote, card]);
   const hidden = useSyncExternalStore(subscribe, snapshot, snapshot);
   const dismiss = useCallback(async () => {
+    if (remote) throw new Error("This task's host owns its errors; open it there.");
     if (!client || !card.error) throw new Error("Could not reach the plugin server.");
     const current = client;
     const run = generation;
@@ -60,6 +64,6 @@ export function useErrorDismissal(card: TaskCard): [boolean, () => Promise<void>
     if (run !== generation) return;
     entries.set(card.id, entry);
     notify();
-  }, [card]);
+  }, [remote, card]);
   return [hidden, dismiss];
 }

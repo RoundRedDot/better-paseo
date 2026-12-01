@@ -47,6 +47,7 @@ import { CardContextMenu } from "./card-menu";
 import { PlanViewButton, TaskPlanDialog } from "./plan-dialog";
 import { bindContextMenu, openToolbarDetailsLayer } from "../../web";
 import { ArchivedTag, parentTag } from "./archived-tag";
+import { HostTag } from "./host-tag";
 import { CascadeMenu, MENU, type MenuSection } from "../../ui/menu/cascade-menu";
 import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { layoutMenu } from "../../ui/menu/menu-model";
@@ -70,28 +71,32 @@ import { highlightText, SearchHitSummary, useSearchClip } from "./search-highlig
 export interface CardCallbacks {
   titleUpdates?: TitleUpdateControl;
   onSearchPromptRetry?(card: TaskCard): void;
-  /** Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab. */
-  onOpen?(agentId: string): void;
+  /**
+   * Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without
+   * navigation: hide Open tab. `targetHostId`: the card's host, so an agent id
+   * two hosts share still opens the card that was pressed.
+   */
+  onOpen?(agentId: string, targetHostId?: string): void;
   /**
    * Scroll the board to a card and highlight it (child → parent link).
    * `parentId`: a provider subagent's parent, whose tab opens instead while
    * the subagent has no card on the board.
    */
-  onReveal(agentId: string, parentId?: string): void;
+  onReveal(agentId: string, parentId?: string, hostId?: string): void;
   /**
    * Stop, if the card is stoppable and Stop is available. `dialog`: a context
    * menu's Stop, which asks in a dialog instead of arming the button.
    */
   onStop?(card: TaskCard, options?: { withChildren?: boolean; dialog?: boolean }): void;
-  onCancelStop?(agentId: string): void;
+  onCancelStop?(agentId: string, targetHostId?: string): void;
   /** Mark read, if the card is readable and the server reaches the daemon. */
   onRead?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
   /** Unarchive an archived task, if the daemon's CLI is reachable (as for Stop). */
-  onUnarchive?(agentId: string): void;
+  onUnarchive?(agentId: string, targetHostId?: string): void;
   /** Archive a done task, as Paseo's own Archive does. */
-  onArchive?(agentId: string, scope?: "self" | "tree"): void;
+  onArchive?(agentId: string, scope?: "self" | "tree", targetHostId?: string): void;
   onPermission?(card: TaskCard, button: PermissionButton): void;
   /** Request the details sheet or sidebar. */
   onDetails?(card: TaskCard): void;
@@ -106,6 +111,43 @@ export interface CardCallbacks {
    * opening its tab; on desktop a second click right after opens the tab.
    */
   onSelect?(card: TaskCard): void;
+}
+
+/** Web DOM and focus keys for a card, exact-owner even when two hosts share its id. */
+export function cardRef(card: Pick<TaskCard, "id" | "hostId">): string {
+  return card.hostId ? `${card.hostId}\u001f${card.id}` : card.id;
+}
+
+/** The card a DOM/focus key names; a legacy bare id has no host. */
+export function parseCardRef(ref: string): { id: string; hostId?: string } {
+  const at = ref.indexOf("\u001f");
+  return at < 0 ? { id: ref } : { id: ref.slice(at + 1), hostId: ref.slice(0, at) };
+}
+
+export function cardDomId(card: Pick<TaskCard, "id" | "hostId">): string {
+  return `task-card-${cardRef(card)}`;
+}
+
+/**
+ * Calls a card callback with the card's host after its own arguments, and
+ * with none when the card carries no host, so local callbacks keep their
+ * original call shape. A callback with a same-id remote card never acts on
+ * the local daemon.
+ */
+export function withCardHost<Args extends unknown[]>(
+  callback: ((...args: Args) => void) | undefined,
+  card: TaskCard,
+  ...args: Args
+): void {
+  if (!callback) return;
+  if (card.hostId) {
+    (callback as unknown as (...args: [...Args, string]) => void)(...args, card.hostId);
+    return;
+  }
+  // A placeholder for the host slot (Archive's scope) is not part of the old call.
+  const plain: unknown[] = [...args];
+  while (plain.length > 0 && plain[plain.length - 1] === undefined) plain.pop();
+  (callback as unknown as (...args: unknown[]) => void)(...plain);
 }
 
 export interface TaskCardViewProps extends CardCallbacks {
@@ -187,11 +229,11 @@ const LONG_PRESS_MS = 450;
  * capture listener on the document takes that second click, wherever it lands,
  * and opens the card the first one chose. Any other click disarms it.
  */
-let armedOpen: { id: string; open(agentId: string): void } | null = null;
+let armedOpen: { card: TaskCard; open: NonNullable<CardCallbacks["onOpen"]> } | null = null;
 let doubleClickListening = false;
 
-function armDoubleClick(id: string, open: (agentId: string) => void) {
-  armedOpen = { id, open };
+function armDoubleClick(card: TaskCard, open: NonNullable<CardCallbacks["onOpen"]>) {
+  armedOpen = { card, open };
   if (doubleClickListening || typeof document === "undefined") return;
   doubleClickListening = true;
   document.addEventListener(
@@ -203,7 +245,7 @@ function armDoubleClick(id: string, open: (agentId: string) => void) {
       if (!armed || event.detail !== 2) return;
       event.preventDefault();
       event.stopPropagation();
-      armed.open(armed.id);
+      withCardHost(armed.open, armed.card, armed.card.id);
     },
     true,
   );
@@ -593,6 +635,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   const { card, fields, compact, theme } = props;
+  // Title generation, rename, undo and error dismissal run through this
+  // board's daemon. A remote card gets none of them locally.
+  const remoteCard = card.hostId !== undefined && card.hostId !== props.hostId;
+  const titleControl = remoteCard ? undefined : props.titleUpdates;
   const scale = useTasksFontScale();
   const fontScale = useWindowDimensions().fontScale;
   const tokens = taskTokens(theme);
@@ -601,8 +647,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const language = props.language ?? preferred;
   const strings = cardStrings(language);
   const toast = useToast();
-  const [errorDismissed, dismissError] = useErrorDismissal(card);
-  const titleUpdate = useTitleUpdateState(props.titleUpdates, card.id);
+  const [errorDismissed, dismissError] = useErrorDismissal(card, props.hostId);
+  const titleUpdate = useTitleUpdateState(titleControl, card.id);
   // The title streams in under the sweep, then holds until the rename reaches the card.
   const streamedTitle = titleUpdate.state === "running" ? titleUpdate.text?.replace(/\s+/g, " ").trim() : undefined;
   const shownTitle = useRevealedTitle(streamedTitle || (titleUpdate.state === "done" ? titleUpdate.title : card.title),
@@ -611,12 +657,12 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const previousTitle = useRef(card.title);
   useEffect(() => {
     if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) {
-      props.titleUpdates?.finishReveal(card.id);
-      if (card.title === titleUpdate.title || previousTitle.current !== card.title) props.titleUpdates?.dismiss(card.id);
+      titleControl?.finishReveal(card.id);
+      if (card.title === titleUpdate.title || previousTitle.current !== card.title) titleControl?.dismiss(card.id);
     }
-    if (titleUpdate.state === "error" && previousTitle.current !== card.title) props.titleUpdates?.dismiss(card.id);
+    if (titleUpdate.state === "error" && previousTitle.current !== card.title) titleControl?.dismiss(card.id);
     previousTitle.current = card.title;
-  }, [card.title, card.id, props.titleUpdates, titleUpdate, shownTitle]);
+  }, [card.title, card.id, titleControl, titleUpdate, shownTitle]);
   const m = compact ? PHONE : DESKTOP;
   const titleIconSize = Math.round(m.titleSize * scale) * fontScale;
   const iconSlot = Math.max(m.iconSlot, titleIconSize);
@@ -654,8 +700,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const [ringOpen, setRingOpen] = useState(false);
   // The warning corner's hint is open (hovered, focused or pinned): the card rises over the next one.
   const [cornerOpen, setCornerOpen] = useState(false);
-  // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
-  const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
+  // The meta row's widths while a context ring shares it: the row, its text, the host and archived tags.
+  const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0, host: 0 });
   // Right click and tablet long press keep their window point.
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | "touch" | null>(null);
   // "View plan": the plan request it was opened on, so a newer plan closes it.
@@ -692,7 +738,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     wasHovered.current = hovered;
     if (hovered || menuOpen) return;
     const current = latest.current;
-    if (current.stopPhase === "confirming") current.onCancelStop?.(current.card.id);
+    if (current.stopPhase === "confirming") withCardHost(current.onCancelStop, current.card, current.card.id);
   }, [hovered, menuOpen]);
 
   // A failed card stands out in danger red; the highlight and the sidebar's card still win.
@@ -856,12 +902,18 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     ? [{ borderTopWidth: 0 }, buttonOutline(look.failedBorder, { right: null, bottom: null, left: null })]
     : null;
 
+  // A card from another host says which one, while the Host switch is on and the
+  // board knows its own host; this board's own cards need no tag.
+  const hostLabel =
+    fields.host && props.hostId !== undefined && card.hostLabel && card.hostId !== undefined && card.hostId !== null && card.hostId !== props.hostId
+      ? card.hostLabel
+      : null;
   const location = card.location;
   const metaParts: string[] = [];
   if (layout.project && location.projectName) metaParts.push(location.projectName);
   if (layout.workspace && location.workspaceName) metaParts.push(location.workspaceName);
   const metaText = query ? searchBreadcrumb(layout.project ? location.projectName ?? "" : "", layout.workspace ? location.workspaceName ?? "" : "", query, metaWidth ? Math.floor(metaWidth / (m.metaSize * scale * 0.65)) : 35) : metaParts.join(SEPARATOR);
-  const hasMeta = metaText !== "" || card.parent !== null;
+  const hasMeta = metaText !== "" || card.parent !== null || hostLabel !== null;
   const corner = cornerLayout(m, scale, borderWidth);
   const hit = issue ? warningHit(m, hasMeta ? m.metaLine : m.titleLine, scale) : null;
 
@@ -909,7 +961,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           setMetaFit((was) => (was[key] === width ? was : { ...was, [key]: width }));
         }
       : undefined;
-  const tagSpace = shownParentTag !== null ? metaFit.tag + ARCHIVED_TAG_GAP : 0;
+  const tagSpace = (shownParentTag !== null ? metaFit.tag + ARCHIVED_TAG_GAP : 0) + (hostLabel !== null ? metaFit.host + (metaText ? ARCHIVED_TAG_GAP : 0) : 0);
   const metaCut = clip && metaFit.row > 0 && metaFit.text + tagSpace >= metaFit.row - 0.5;
   const clipText = clip ? CLIP_TEXT : null;
   const metaRow = hasMeta ? (
@@ -956,7 +1008,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.revealParent}
-              onPress={() => props.onReveal(card.parent!.id)}
+              onPress={() => props.onReveal(card.parent!.id, undefined, card.hostId)}
               {...parentHover.hoverProps}
               style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: PARENT_SHRINK, minWidth: 0, overflow: "hidden" }}
               testID="task-card-meta-parent"
@@ -976,6 +1028,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           ) : null}
           {metaCut ? <EdgeFade color={background} /> : null}
         </View>
+        {hostLabel !== null ? (
+          <View style={{ marginLeft: metaText || parentLabel !== null ? ARCHIVED_TAG_GAP : 0, flexShrink: 0 }} onLayout={fit("host")}>
+            <HostTag tokens={tokens} label={hostLabel} testID="task-card-host" />
+          </View>
+        ) : null}
         {shownParentTag !== null ? (
           <View {...tipProps(pair(strings.details.parent, shownParentTag.label))} style={{ marginLeft: ARCHIVED_TAG_GAP, flexShrink: 0 }} onLayout={fit("tag")} testID="task-card-meta-parent-tag-tip">
             <ArchivedTag tokens={tokens} label={shownParentTag.label} icon={shownParentTag.icon} testID="task-card-meta-archived" />
@@ -1047,7 +1104,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </Text>}
       {hasMeta ? null : ringFor(m.titleLine)}
       <View pointerEvents="box-none" style={{ position: "absolute", right: -6, top: 0 }}>
-        <TitleUndo agentId={card.id} control={props.titleUpdates} tokens={tokens} language={language} touch={compact || TOUCH} fadeColor={background} />
+        <TitleUndo agentId={card.id} control={titleControl} tokens={tokens} language={language} touch={compact || TOUCH} fadeColor={background} />
       </View>
     </View>
   );
@@ -1329,7 +1386,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       hint={hint("action-unarchive", () => strings.details.unarchive)}
       tokens={tokens}
       compact={onPhone}
-      onPress={() => props.onUnarchive?.(card.id)}
+      onPress={() => withCardHost(props.onUnarchive, card, card.id)}
       testID="task-card-unarchive"
     />
   );
@@ -1353,7 +1410,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       compact={onPhone} hug={hug} line={buttonHeight} menuOpen={archiveMenuOpen} count={archiveChildren.length} theme={theme}
       menuLeft={canOpen} hint={hint("action-archive", () => strings.details.archive)}
       onToggleMenu={() => setArchiveMenuOpen((open) => !open)} onCloseMenu={() => setArchiveMenuOpen(false)}
-      onPick={(scope) => { setArchiveMenuOpen(false); props.onArchive?.(card.id, scope); }}
+      onPick={(scope) => { setArchiveMenuOpen(false); withCardHost(props.onArchive, card, card.id, scope); }}
       closeMenuLabel={toolbarLabel("Close menu", language)} />
   ) : (
     <CardButton
@@ -1366,7 +1423,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       tokens={tokens}
       compact={onPhone}
       hug={hug}
-      onPress={() => props.onArchive?.(card.id)}
+      onPress={() => withCardHost(props.onArchive, card, card.id, undefined)}
       testID="task-card-archive"
     />
   );
@@ -1378,7 +1435,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       hint={hint("action-open-parent", () => strings.openParent)}
       tokens={tokens}
       compact={onPhone}
-      onPress={() => props.onOpen?.(card.parent!.id)}
+      onPress={() => withCardHost(props.onOpen, card, card.parent!.id)}
       testID="task-card-open-parent"
     />
   );
@@ -1397,7 +1454,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           hint={hint("action-open", () => strings.openTab)}
           tokens={tokens}
           compact={false}
-          onPress={() => props.onOpen?.(card.id)}
+          onPress={() => withCardHost(props.onOpen, card, card.id)}
           testID="task-card-open-tab"
         />
       ) : null}
@@ -1513,7 +1570,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         <Text numberOfLines={3} style={text(m.blockSize, m.blockLine, failureColor)}>{formatCardError(card.error!, card.provider, language, errorNow)}</Text>
         {failureAction ? <Text testID="task-card-error-action" style={[text(m.blockSize, m.blockLine, muted), { marginTop: 4 }]}>{failureAction}</Text> : null}
       </View>
-      {!card.stoppedManually && !card.subagent ? (
+      {!remoteCard && !card.stoppedManually && !card.subagent ? (
         // The cross sits with the error text. The phone keeps a 44 target through hit slop.
         <ErrorDismissButton label={strings.dismissTaskError} size={taskControlHeight(compact ? 36 : 24, scale)} hitSlop={compact ? 4 : 8} iconSize={m.icon} color={failureColor} background={background} tokens={tokens} onPress={(event) => {
           event.stopPropagation();
@@ -1619,7 +1676,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             <SubtaskRow
               key={child.id}
               child={child}
-              titleUpdates={props.titleUpdates}
+              titleUpdates={titleControl}
               theme={theme}
               tokens={tokens}
               touch={compact || TOUCH}
@@ -1635,8 +1692,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               language={language}
               now={props.now}
               clock={props.clock}
-              onPress={() => props.onReveal(child.id, card.id)}
-              onOpen={props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
+              onPress={() => props.onReveal(child.id, card.id, card.hostId)}
+              onOpen={props.onOpen ? () => withCardHost(props.onOpen, card, child.kind === "provider" ? card.id : child.id) : undefined}
             />
           ))}
         </View>
@@ -1672,7 +1729,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             hint={hint("action-open", () => strings.openTab)}
             tokens={tokens}
             compact
-            onPress={() => props.onOpen?.(card.id)}
+            onPress={() => withCardHost(props.onOpen, card, card.id)}
             testID="task-card-open-tab"
           />
         ) : null}
@@ -1687,11 +1744,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         // nothing here; Enter on a focused card counts 0 and only chooses it.
         const clicks = (event?.nativeEvent as { detail?: number } | undefined)?.detail ?? 0;
         if (WEB && clicks >= 2) return;
-        if (WEB && clicks === 1 && props.onOpen) armDoubleClick(card.id, props.onOpen);
+        if (WEB && clicks === 1 && props.onOpen) armDoubleClick(card, props.onOpen);
         props.onSelect?.(card);
       }
     : props.onOpen
-      ? () => props.onOpen?.(card.id)
+      ? () => withCardHost(props.onOpen, card, card.id)
       : undefined;
 
   const hiddenHitsRow = hasHiddenHits && !minimalSummary ? <SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal={false} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !searchPromptUnavailable && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} /> : null;
@@ -1716,7 +1773,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       {titleRow}
       {titleUpdate.state === "error" ? <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4, gap: 8 }}>
         <Text accessibilityRole="alert" numberOfLines={3} testID="task-title-update-error" style={[text(F.sm, HOST_LINE.sm, tokens.danger), { flex: 1 }]}>{strings.autoTitleFailed(titleUpdate.error)}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={strings.dismissTitleError} hitSlop={8} style={{ minWidth: taskControlHeight(compact ? 44 : 28, scale), minHeight: taskControlHeight(compact ? 44 : 28, scale), alignItems: "center", justifyContent: "center" }} onPress={() => props.titleUpdates?.dismiss(card.id)}><Icon name="X" size={16} color={tokens.foregroundMuted} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={strings.dismissTitleError} hitSlop={8} style={{ minWidth: taskControlHeight(compact ? 44 : 28, scale), minHeight: taskControlHeight(compact ? 44 : 28, scale), alignItems: "center", justifyContent: "center" }} onPress={() => titleControl?.dismiss(card.id)}><Icon name="X" size={16} color={tokens.foregroundMuted} /></Pressable>
       </View> : null}
     </>
   );
@@ -1765,8 +1822,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     <>
       <Pressable
         {...CONTAINER_ROLE}
-        nativeID={props.focusId}
-        {...(WEB ? { dataSet: { bctaskcard: card.id } } : null)}
+        nativeID={props.focusId ?? cardDomId(card)}
+        {...(WEB ? { dataSet: { bctaskcard: cardRef(card) } } : null)}
         accessibilityLabel={card.title}
         accessibilityHint={[card.subagent ? strings.subagentCard : null, query && searchHits.length ? `${strings.searchHits.count(searchHits.length, query)}: ${searchHits.map((hit) => `${strings.searchHits.fields[hit.field]}: ${hit.snippet}`).join("; ")}` : null].filter(Boolean).join(". ") || undefined}
         onPress={cardPress.guard(pressBody)}
@@ -1821,11 +1878,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           strings={strings}
           theme={theme}
           actions={{
-            autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
+            autoTitle: titleControl ? () => titleControl.start(card.id) : undefined,
             autoTitlePending: updatingTitle,
-            open: props.onOpen && ownTab ? () => props.onOpen?.(card.id) : undefined,
-            openParent: parentOpens ? () => props.onOpen?.(card.parent!.id) : undefined,
-            revealParent: card.parent ? () => props.onReveal(card.parent!.id) : undefined,
+            open: props.onOpen && ownTab ? () => withCardHost(props.onOpen, card, card.id) : undefined,
+            openParent: parentOpens ? () => withCardHost(props.onOpen, card, card.parent!.id) : undefined,
+            revealParent: card.parent ? () => props.onReveal(card.parent!.id, undefined, card.hostId) : undefined,
             // Stop asks in a dialog first: there is no button to arm.
             stop: canStop && props.stopPhase !== "stopping"
               ? (withChildren) => {
@@ -1838,8 +1895,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
-            unarchive: canUnarchive && !unarchivePending ? () => props.onUnarchive?.(card.id) : undefined,
-            archive: canArchive && !archivePending ? () => props.onArchive?.(card.id) : undefined,
+            unarchive: canUnarchive && !unarchivePending ? () => withCardHost(props.onUnarchive, card, card.id) : undefined,
+            archive: canArchive && !archivePending ? () => withCardHost(props.onArchive, card, card.id, undefined) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}
           onClose={() => setMenuAt(null)}

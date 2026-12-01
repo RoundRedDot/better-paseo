@@ -1909,6 +1909,7 @@ describe("Tasks data store", () => {
         workspaceIds: [],
         providers: [],
         labels: [],
+        hostIds: [],
         hideSubtasks: false,
       }).running.cards.map((card) => card.id)).toEqual(["running-early", "running-late"]);
     } finally {
@@ -2233,6 +2234,7 @@ describe("Tasks data store", () => {
       workspaceIds: [],
       providers: [],
       labels: [],
+      hostIds: [],
       hideSubtasks: true,
     };
 
@@ -2287,7 +2289,7 @@ describe("Tasks data store", () => {
     const parent: TaskCard = { ...sample, id: "parent", title: "Parent", lane: "archived", children: [], provider: "parent-provider" };
     const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", provider: "child-provider", parent: { id: "parent", title: "Parent", missing: false, archived: false, detached: true } };
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "archived" ? [parent, child] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
-    const filters = { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true };
+    const filters = { query: "", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true };
     const folded = filterLanes(lanes, filters);
     expect(folded.archived.cards.map((card) => card.id)).toEqual(["parent"]);
     expect(folded.archived.cards[0]?.children.map((row) => row.id)).toEqual(["child"]);
@@ -2307,7 +2309,7 @@ describe("Tasks data store", () => {
     const root: TaskCard = { ...sample, id: "root", title: "Root", lane: "archived", children: [row(parent)], provider: "root-provider" };
     const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", provider: "child-provider", parent: { id: "parent", title: "Parent", missing: false, archived: true, detached: true } };
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "archived" ? [root, parent, child] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
-    const filters = { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true };
+    const filters = { query: "", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true };
     const hidden = filterLanes(lanes, filters);
     // The parent shows only as the root's row, so the child cannot fold into it.
     expect(hidden.archived.cards.map((card) => card.id)).toEqual(["root", "child"]);
@@ -5460,7 +5462,7 @@ describe("Tasks data store", () => {
       const noSubagents = { ...lanes, running: { ...lanes.running, cards: [early, late] } };
       expect(withSubagentCards(noSubagents)).toBe(noSubagents);
 
-      const filters = { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true };
+      const filters = { query: "", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true };
       const hidden = filterLanes(withCards, filters);
       expect(hidden.running.cards.map((card) => card.id)).toEqual(["early", "parent", "late"]);
       expect(hidden.review.cards.map((card) => card.id)).toEqual(["a"]);
@@ -5468,6 +5470,35 @@ describe("Tasks data store", () => {
       // An archived parent's subagents get no card.
       const archived = { ...lanes, running: empty("running"), archived: { ...lanes.archived, cards: [{ ...parent, lane: "archived" as const }] } };
       expect(withSubagentCards(archived)).toBe(archived);
+    });
+
+    it("gives a subagent's card the host whose daemon reads its timeline", () => {
+      const empty = (id: LaneId): LaneModel => ({ id, cards: [], hasMore: false, loading: false });
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, empty(id)])) as Record<LaneId, LaneModel>;
+      const remote = withSubagents({ ...doneCard(), lane: "running", status: "running", hostId: "host-2" }, [subagent("a")]);
+      lanes.running = { ...lanes.running, cards: [remote] };
+      expect(withSubagentCards(lanes).review.cards[0]).toMatchObject({ id: "a", hostId: "host-2" });
+      // A single-host board's card stays host-less, as before.
+      const local = withSubagents({ ...doneCard(), lane: "running", status: "running" }, [subagent("a")]);
+      lanes.running = { ...lanes.running, cards: [local] };
+      expect(withSubagentCards(lanes).review.cards[0]?.hostId).toBeUndefined();
+    });
+
+    it("keeps a first message's match on the host that read it", () => {
+      const empty = (id: LaneId): LaneModel => ({ id, cards: [], hasMore: false, loading: false });
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, empty(id)])) as Record<LaneId, LaneModel>;
+      const filters = { query: "xylophone", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true };
+      const messages = new Map([["twin", "Xylophone"]]);
+      const local: TaskCard = { ...doneCard(), id: "twin", hostId: "host-1" };
+      const remote: TaskCard = { ...doneCard(), id: "twin", hostId: "host-2" };
+      lanes.done = { ...lanes.done, cards: [local, remote] };
+      // The local first message never matches the remote twin; each card's own text still does.
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual(["host-1"]);
+      lanes.done = { ...lanes.done, cards: [local, { ...remote, title: "Xylophone task" }] };
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual(["host-1", "host-2"]);
+      // A card without a host belongs to the reading host, as on a single-host board.
+      lanes.done = { ...lanes.done, cards: [{ ...doneCard(), id: "twin" }, { ...remote, title: "Xylophone task" }] };
+      expect(filterLanes(lanes, filters, messages, undefined, "host-1").done.cards.map((card) => card.hostId)).toEqual([undefined, "host-2"]);
     });
 
     it("reads the type off the facts line where the descriptor has no title, and names no inherited model", () => {

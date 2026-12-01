@@ -198,6 +198,7 @@ export function renderInline(
 /** A path in inline code: a text file opens in the details panel, as a file link does. */
 function CodePath({ path, context, style }: { path: string; context: RenderContext; style: TextStyle }) {
   const preview = useFilePreview(context);
+  if (context.localFiles === false) return <LocalLink path={path} context={context} spacing={style}>{path}</LocalLink>;
   return <PathText path={path} tokens={context.tokens} verbatim inline
     onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
 }

@@ -38,13 +38,14 @@ import {
 } from "../../client/tasks/board/navigation";
 import { activeChips, buildFilterOptions, cardFilterState, filterToCard, searchWorkspaceGroups, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, projectOptions, shownFilterOptions, toggleProject, type ChipGroup } from "../../client/tasks/board/filter-options";
 import { boardPalette, buttonOutline, cubicBezier } from "../../client/tasks/board/board-style";
-import { hiddenSubtaskCount, holdRevealingTitles, keepSameLanes, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
+import { hiddenSubtaskCount, holdRevealingTitles, keepSameLanes, ownedCardsById, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
+import { stopTargets } from "../../client/tasks/actions/stop-targets";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
@@ -154,6 +155,7 @@ describe("board params", () => {
       workspaceIds: ["wks_1", "wks,2"],
       providers: ["claude", "codex"],
       labels: ["上游 PR", "a/b%c"],
+      hostIds: ["host_a", "host,b"],
       hideSubtasks: false,
       doneWindow: "7d",
       sort: { key: "branch", direction: "desc" },
@@ -173,6 +175,18 @@ describe("board params", () => {
     expect(isEmptyParams({ q: "x" })).toBe(false);
   });
 
+  it("carries host ids as the h param and decodes them back", () => {
+    expect(EMPTY_PARAMS.hostIds).toEqual([]);
+    const params: BoardParams = { ...EMPTY_PARAMS, hostIds: ["host_a", "host,b"] };
+    const encoded = encodeBoardParams(params);
+    expect(encoded).toEqual({ h: "host_a,host%2Cb" });
+    expect(decodeBoardParams(encoded).hostIds).toEqual(["host_a", "host,b"]);
+    expect(decodeBoardParams({ h: "%E0%A4%A,host_a,,host_a" }).hostIds).toEqual(["host_a"]);
+    expect(isEmptyParams({ h: "host_a" })).toBe(false);
+    expect(resolveBoardParams(params, defaults).filters.hostIds).toEqual(["host_a", "host,b"]);
+    expect(activeFilterCount(params, defaults)).toBe(2);
+  });
+
   it("decodes garbage to empty values without throwing", () => {
     expect(decodeBoardParams(undefined)).toEqual(EMPTY_PARAMS);
     expect(decodeBoardParams({ ws: "%E0%A4%A,ok,,ok", sub: "maybe", win: "1y", tabs: "true" })).toEqual({
@@ -183,7 +197,7 @@ describe("board params", () => {
 
   it("resolves switches that follow the settings", () => {
     expect(resolveBoardParams(EMPTY_PARAMS, { hideSubtasks: true, doneWindow: "all" })).toEqual({
-      filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true },
+      filters: { query: "", workspaceIds: [], providers: [], labels: [], hostIds: [], hideSubtasks: true },
       doneWindow: "all",
     });
     expect(resolveBoardParams({ ...EMPTY_PARAMS, hideSubtasks: false, doneWindow: "7d" }, { hideSubtasks: true, doneWindow: "all" }).doneWindow).toBe("7d");
@@ -710,6 +724,35 @@ describe("stopped manually", () => {
     expect(withStopReasons(lanes, new Set(["sample-running"]), "x")).toBe(lanes);
     expect(withStopReasons(lanes, stopped, "已手动停止").review.cards.find((card) => card.id === "sample-unread")).toBe(unread);
     expect(withStopReasons(lanes, new Set(), "x")).toBe(lanes);
+  });
+});
+
+describe("stop targets", () => {
+  const template = sampleCards(Date.parse("2026-10-20T12:00:00Z")).find((card) => card.id === "sample-running")!;
+
+  it("resolves a stop from this board's copies, never a remote twin that sorted first", () => {
+    const family = [{ ...template.children[0]!, id: "child", status: "running" as const }];
+    const local = { ...template, id: "twin", hostId: "local-host", subagent: undefined, stoppable: true, children: family };
+    const remote = { ...local, hostId: "remote-host", children: [...family, { ...family[0]!, id: "foreign" }] };
+    const child = { ...template, id: "child", hostId: "local-host", subagent: undefined, stoppable: true, children: [] };
+    const foreign = { ...template, id: "foreign", hostId: "remote-host", subagent: undefined, stoppable: true, children: [] };
+    const all = handle().lanes;
+    const lanes = { ...all, running: { ...all.running, cards: [remote, foreign, child, local] } };
+    // The merged map is first-wins in lane order: here the remote twin sorts first.
+    const merged = new Map<string, TaskCard>();
+    for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) if (!merged.has(card.id)) merged.set(card.id, card);
+    expect(merged.get("twin")!.hostId).toBe("remote-host");
+    const owned = ownedCardsById(lanes, "local-host", merged);
+    expect(owned.get("twin")!.hostId).toBe("local-host");
+    expect(owned.has("foreign")).toBe(false);
+    // Children traverse this host's cards only: the twin's own family never reaches the CLI.
+    expect(stopTargets(owned.get("twin")!, true, (id) => owned.get(id))).toEqual(["twin", "child"]);
+  });
+
+  it("keeps a background child the lanes do not show", () => {
+    const merged = new Map<string, TaskCard>([["hidden-helper", { ...template, id: "hidden-helper", hostId: "local-host", subagent: undefined, children: [] }]]);
+    expect(ownedCardsById(handle().lanes, "local-host", merged).get("hidden-helper")?.id).toBe("hidden-helper");
+    expect(ownedCardsById(handle().lanes, "local-host", merged).has("sample-child-1")).toBe(true);
   });
 });
 

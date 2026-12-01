@@ -77,8 +77,11 @@ export function lastHumanMessageVersion(card: Parameters<typeof lastMessageVersi
 }
 
 const stores = new WeakMap<object, ReturnType<typeof createLastHumanMessageStore>>();
+const noSubscribe = () => () => {};
+const IDLE: LastHumanMessage = { state: "idle" };
 
-function storeFor(api: PaseoApi | Api) {
+function storeFor(api: PaseoApi | Api | undefined) {
+  if (!api) return undefined;
   let store = stores.get(api);
   if (!store) stores.set(api, (store = createLastHumanMessageStore(api as Api)));
   return store;
@@ -88,16 +91,19 @@ function storeFor(api: PaseoApi | Api) {
  * A card's last message from a person. `auto` reads it as the card shows and
  * again when someone sends; otherwise it waits for `load()`. Reading a
  * closed agent resumes it.
+ *
+ * `api` is the card's own host; absent reads nothing rather than another
+ * host's agent with the same id.
  */
-export function useLastHumanMessage(api: PaseoApi, agentId: string, version: string, auto: boolean): { prompt: LastHumanMessage; load(): void } {
+export function useLastHumanMessage(api: PaseoApi | undefined, agentId: string, version: string, auto: boolean): { prompt: LastHumanMessage; load(): void } {
   const store = storeFor(api);
   // Until this commit's request runs, an auto read shows what it will: no draw of the state it replaces at once.
-  const asked = useRef<{ store: typeof store; agentId: string; version: string } | null>(null);
-  const snapshot = () => (auto && (asked.current?.store !== store || asked.current.agentId !== agentId || asked.current.version !== version) ? store.readRequested(agentId, version) : store.read(agentId));
-  const prompt = useSyncExternalStore(store.subscribe, snapshot, snapshot);
+  const asked = useRef<{ store: NonNullable<typeof store>; agentId: string; version: string } | null>(null);
+  const snapshot = () => (!store ? IDLE : auto && (asked.current?.store !== store || asked.current.agentId !== agentId || asked.current.version !== version) ? store.readRequested(agentId, version) : store.read(agentId));
+  const prompt = useSyncExternalStore(store?.subscribe ?? noSubscribe, snapshot, snapshot);
   useLayoutEffect(() => {
-    if (auto) store.request(agentId, version);
-    asked.current = auto ? { store, agentId, version } : null;
+    if (store && auto) store.request(agentId, version);
+    asked.current = store && auto ? { store, agentId, version } : null;
   }, [store, agentId, version, auto]);
-  return { prompt, load: () => store.request(agentId, version) };
+  return { prompt, load: () => { void store?.request(agentId, version); } };
 }

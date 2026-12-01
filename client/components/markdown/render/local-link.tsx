@@ -37,15 +37,18 @@ export function LocalLink({
   const pathContext = useContext(PathContext);
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
+  // A remote task's files live on its own daemon: no reveal, no browser, no preview here.
+  const localFiles = context.localFiles !== false;
   const absolutePath = resolveLocalLink(path, pathContext.cwd);
-  const reveal = context.onRevealPath ?? pathContext.reveal;
-  const preview = useFilePreview(context);
+  const reveal = localFiles ? (context.onRevealPath ?? pathContext.reveal) : undefined;
+  const previewFile = useFilePreview(context);
+  const preview = localFiles ? previewFile : null;
   const copies = (capabilities.touch && !capabilities.hover) || !reveal;
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
-  const browser = web && capabilities.hover && isHtmlPath(absolutePath);
-  const target = web && context.links ? fileLinkCardTarget(absolutePath, pathContext.home) : null;
+  const browser = localFiles && web && capabilities.hover && isHtmlPath(absolutePath);
+  const target = localFiles && web && context.links ? fileLinkCardTarget(absolutePath, pathContext.home) : null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.

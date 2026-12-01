@@ -238,6 +238,12 @@ export interface TaskDetailCardsProps extends TimeSource {
   titleUpdates?: TitleUpdateControl;
   /** The real session whose settings and model translate this card's messages. */
   translationAgentId?: string;
+  /**
+   * The task's files are on this host. A remote card's paths are drawn as
+   * everywhere, but revealing one, and the folder button, run `file.reveal`
+   * on this daemon instead of the card's: both are left out.
+   */
+  localFiles?: boolean;
   /** The task's first prompt, read from its timeline; absent leaves the section out (the settings preview). */
   firstPrompt?: { prompt: FirstPrompt; load(): void } | null;
   /** The last message a person sent, read back from the timeline's tail; absent (or the first prompt again) leaves the section out. */
@@ -307,11 +313,13 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
   // machine, as the chat's do, instead of copying its path.
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
+  const localFiles = props.localFiles !== false;
   // Kept the same across renders: a new one would draw the prose again.
-  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd });
-  reveal.current = { revealPath, toast, words, language: props.language, cwd };
+  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd, localFiles });
+  reveal.current = { revealPath, toast, words, language: props.language, cwd, localFiles };
   const onRevealPath = useCallback((path: string) => {
-    const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
+    const { revealPath: open, toast: notice, words: text, language, cwd, localFiles: local } = reveal.current;
+    if (!local) return;
     const fail = (error: string) => notice.error(text.openLinkError(error));
     open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
       .then((result) => {
@@ -319,7 +327,7 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
-  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: localFiles ? onRevealPath : undefined }), [cwd, home, mode, localFiles, onRevealPath]);
   return <PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider>;
 }
 
@@ -1475,7 +1483,7 @@ function Properties(props: Inner) {
   const details = cardText.details;
   const location = card.location;
   const input = useInputCapabilities();
-  const canOpenFolder = Platform.OS === "web" && !props.touch && !input.touch;
+  const canOpenFolder = props.localFiles !== false && Platform.OS === "web" && !props.touch && !input.touch;
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
   const openFolder = async () => {
@@ -1493,7 +1501,20 @@ function Properties(props: Inner) {
   };
   const common = { m, tokens, language: props.language, wide, searchQuery: props.searchQuery };
   const rows: React.ReactNode[] = [];
-
+  if (card.hostLabel) {
+    rows.push(
+      <PropertyRow
+        {...common}
+        key="host"
+        label={details.host}
+        icon="Server"
+        value={card.hostLabel}
+        strong
+        lines={1}
+        testID="detail-host"
+      />,
+    );
+  }
   const placeName = location.projectName ?? location.workspaceName;
   if (placeName) {
     const kind = location.workspaceKind;
@@ -2028,7 +2049,7 @@ function TimelineTextBody(props: Inner & {
   const text = props.translation?.active && props.translation.view?.status === "done" ? props.translation.view.result.translation : prompt.text;
   const lines = errorLines(text);
   const long = lines.length > PROMPT_LINES || text.length > 600;
-  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
+  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} localFiles={props.localFiles} />;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
       <View style={props.translation?.active && props.translation.view && ["running", "settings-loading", "config-loading"].includes(props.translation.view.status) ? { opacity: 0.55 } : undefined}>

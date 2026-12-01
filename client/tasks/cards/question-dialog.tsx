@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { getPaseoClient } from "@getpaseo/plugin/client";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
 import type { TaskCard } from "../model";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
@@ -26,13 +27,15 @@ import { InlineTranslateButton, InlineTranslationNotice } from "../../translatio
 
 export function TaskQuestionDialog(props: {
   store: QuestionDialogStore;
-  cardById(id: string): TaskCard | undefined;
+  cardById(id: string, hostId?: string): TaskCard | undefined;
   submit(state: QuestionDialogState): Promise<void>;
   theme: PluginTheme;
   language: TasksLanguage;
   compact?: boolean;
-  onOpen?(id: string): void;
+  onOpen?(id: string, targetHostId?: string): void;
   cards?: TaskCard[];
+  /** This board's host, so a remote question is read through its own client. */
+  hostId?: string;
   /** Reads the agent's note above the question; none without it. */
   paseo?: Parameters<typeof useQuestionContext>[0];
 }) {
@@ -78,10 +81,18 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
 
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
-  const card = props.cardById(state.agentId);
-  const translationAgentId = card ? card.subagent ? card.parent?.id : card.id : undefined;
+  // The question's card, never a local card with the same id.
+  const card = props.cardById(state.agentId, state.hostId);
+  const localOwner = card ? (!card.hostId || card.hostId === props.hostId) : (!state.hostId || state.hostId === props.hostId);
+  const translationAgentId = card && localOwner ? card.subagent ? card.parent?.id : card.id : undefined;
+  // A remote card's note reads on its own daemon, through its client; an
+  // unreachable host gets none rather than the local agent with the same id.
+  let paseo = props.paseo;
+  if (state.hostId && state.hostId !== props.hostId) {
+    try { paseo = getPaseoClient(state.hostId); } catch { paseo = undefined; }
+  }
   // The dialog reads the note itself; the details pass theirs in.
-  const ownContext = useQuestionContext(props.inline ? undefined : props.paseo, state.agentId, state.permission);
+  const ownContext = useQuestionContext(props.inline ? undefined : paseo, state.agentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -118,7 +129,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             </View> : null}
             {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, ...bleed, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
-                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => props.onOpen?.(card.id)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
+                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => props.onOpen?.(card.id, card.hostId)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>

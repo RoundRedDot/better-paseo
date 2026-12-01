@@ -30,7 +30,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: () => null, ScrollView: (props: React.ComponentProps<typeof rn.ScrollView>) => <rn.ScrollView {...props} />, copyText: vi.fn(), useToast: () => ({ show() {}, error() {} }) };
 });
 vi.mock("../../client/components/markdown/markdown-view", () => ({
-  MarkdownView: () => <PathContext.Consumer>{(paths) => <span data-cwd={paths.cwd} />}</PathContext.Consumer>,
+  MarkdownView: (props: { localFiles?: boolean }) => <PathContext.Consumer>{(paths) => <span data-cwd={paths.cwd} data-reveal={paths.reveal ? "yes" : "no"} data-local-files={props.localFiles === false ? "no" : "yes"} />}</PathContext.Consumer>,
 }));
 import { PathContext } from "../../client/ui/path-text";
 
@@ -101,6 +101,20 @@ describe("details columns", () => {
       await act(async () => { if (renderer) renderer.update(details); else renderer = TestRenderer.create(details); });
       for (const section of ["detail-prompt", "detail-human", "detail-message"]) {
         expect(host(renderer!.root, section).findByType("span").props["data-cwd"]).toBe(cwd);
+      }
+    }
+  });
+
+  it("keeps a remote card's files on its own host", async () => {
+    const base = props(false);
+    const message = (text: string) => ({ prompt: { state: "ready" as const, text }, load() {} });
+    for (const localFiles of [true, false]) {
+      const details = <TaskDetailCards {...base} localFiles={localFiles} firstPrompt={message("First")} lastMessage={message("Reply")} />;
+      await act(async () => { if (renderer) renderer.update(details); else renderer = TestRenderer.create(details); });
+      for (const section of ["detail-prompt", "detail-message"]) {
+        const span = host(renderer!.root, section).findByType("span");
+        expect(span.props["data-reveal"]).toBe(localFiles ? "yes" : "no");
+        expect(span.props["data-local-files"]).toBe(localFiles ? "yes" : "no");
       }
     }
   });

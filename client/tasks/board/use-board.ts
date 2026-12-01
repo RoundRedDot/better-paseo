@@ -2,15 +2,17 @@ import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "react-native";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useSettings, getPaseoClient } from "@getpaseo/plugin/client";
 import { useTitleUpdateControl } from "../actions/title-update";
 import { TITLE_GENERATION_SETTINGS } from "../../../shared/title-generation";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
+import { cardRef } from "../cards/task-card";
 import type { CardCallbacks, TaskClock } from "../cards";
-import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
+import { filterLanes, openedTask, setTasksArchivedLane, withSubagentCards, type TasksHandle } from "../data";
+import { useMultiHostTasks } from "../data/multi-host";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
@@ -87,8 +89,12 @@ export interface BoardController {
   setSearchCancelled(cancelled: boolean): void;
   fullConversationSearch: boolean;
   setFullConversationSearch(on: boolean): void;
-  /** A card by id, a provider subagent's included (`tasks.byId` has only the agents'), filtered out or not. */
-  cardById(id: string): TaskCard | undefined;
+  /**
+   * A card by id, a provider subagent's included (`tasks.byId` has only the
+   * agents'), filtered out or not. `hostId` picks between two hosts that
+   * know the same id; without it the local host's card wins.
+   */
+  cardById(id: string, hostId?: string): TaskCard | undefined;
   /** Per lane, the cards the filters leave out, so the lane can say why its count is below the sidebar's. */
   hidden: Record<LaneId, number>;
   /** While subtasks are hidden: the waiting, running and review cards that leaves out, for the subtasks switch's badge. */
@@ -119,7 +125,7 @@ export interface BoardController {
   submitQuestions(state: QuestionDialogState): Promise<void>;
   buttonsFor(card: TaskCard): PermissionButton[];
   /** Fetch a rendered card's project icon; undefined when the field is off. */
-  requestIcon: ((projectId: string) => void) | undefined;
+  requestIcon: ((projectId: string, hostId?: string) => void) | undefined;
   highlighted: string | null;
   highlight(agentId: string): void;
   toastMessage(message: string): void;
@@ -144,7 +150,7 @@ export const NOTICE_MS = 4000;
 
 /** The layout's own answers to a parent link and a details request. */
 export interface BoardLayoutHandlers {
-  reveal(agentId: string): void;
+  reveal(agentId: string, hostId?: string): void;
   /** `parent`: the card whose subtask row asked for these details, to go back to. */
   details(card: TaskCard, preview?: boolean, parent?: string): void;
 }
@@ -313,7 +319,8 @@ export function useBoard(
   // Closed, the board's data stays warm a while, so a quick reopen sends nothing.
   // After a reconnect the last cards stand in until the store is ready.
   const visible = useBoardVisible(rootRef, compact);
-  const availability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
+  const rawTasks = useMultiHostTasks(paseo, hostId, options, filters.hostIds, lingerBoard);
+  const availability = useTaskAvailability(useCarriedTasks(hostId, options, rawTasks), visible, hostId);
   const tasks = availability.tasks;
   const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled);
   useEffect(() => {
@@ -349,14 +356,19 @@ export function useBoard(
   }, []);
 
   const clock = useBoardClock(visible);
-  // Whether an agent still runs or waits, for the stop's check that it took.
+  // Stop asks this host's CLI and checks this host's agents. The merged `byId`
+  // is first-wins in lane order, where a remote same-id twin can sort first;
+  // resolve the stop's cards from this board's own copies only.
+  const ownedById = useMemo(() => ownedCardsById(tasks.lanes, hostId, tasks.byId), [tasks.lanes, tasks.byId, hostId]);
+  const ownedByIdRef = useRef(ownedById);
+  ownedByIdRef.current = ownedById;
   const byIdRef = useRef(tasks.byId);
   byIdRef.current = tasks.byId;
   const isActive = useCallback((agentId: string) => {
-    const card = byIdRef.current.get(agentId);
+    const card = ownedByIdRef.current.get(agentId);
     return card !== undefined && (turnRunning(card) || card.lane === "needs_input");
   }, []);
-  const stop = useStopControl({ cardById: (id) => byIdRef.current.get(id), isActive, toast });
+  const stop = useStopControl({ cardById: (id) => ownedByIdRef.current.get(id), isActive, toast });
   const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
@@ -374,19 +386,21 @@ export function useBoard(
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
   const automaticTitles = titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
   const turnsRunning = useRef<ReadonlySet<string> | null>(null);
+  // Observe only active tasks owned by this board. A remote same-id twin is
+  // neither a local title job nor a reason to suppress one.
   useEffect(() => {
     if (!tasks.ready) return;
     const running = new Set<string>();
-    for (const [id, card] of tasks.byId) if (turnRunning(card)) running.add(id);
+    for (const [id, card] of tasks.byId) {
+      if ((!card.hostId || card.hostId === hostId) && turnRunning(card)) running.add(id);
+    }
     if (turnsRunning.current) {
-      for (const id of running) {
-        if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
-      }
+      for (const id of running) if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
       // Filtered subscriptions can remove a card before its next snapshot arrives.
       for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
     }
     turnsRunning.current = running;
-  }, [tasks.byId, tasks.ready, automaticTitles, titleUpdates]);
+  }, [tasks.byId, tasks.ready, automaticTitles, titleUpdates, hostId]);
   const revealingTitles = useSyncExternalStore(titleUpdates.subscribe, titleUpdates.revealing, titleUpdates.revealing);
   const previousTitleLanes = useRef(tasks.lanes);
   const titleLanes = useMemo(() => holdRevealingTitles(previousTitleLanes.current, tasks.lanes, revealingTitles), [tasks.lanes, revealingTitles]);
@@ -395,11 +409,27 @@ export function useBoard(
   const stoppedIds = useMemo(() => restoredStops(stoppedManually, restored, tasks.byId), [stoppedManually, restored, tasks.byId]);
   // Every card the board can draw: the store's, with a card for each provider subagent.
   const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
+  // First prompts and conversations are read through this board's own daemon,
+  // so those reads get only the cards it owns: a remote twin's id is never
+  // asked of the local store. Metadata search still runs over every card.
+  const searchCards = useMemo(() => {
+    let narrowed = false;
+    const out: Record<LaneId, LaneModel> = { ...unfiltered };
+    for (const lane of LANE_ORDER) {
+      const cards = unfiltered[lane].cards;
+      const owned = cards.filter((card) => !card.hostId || card.hostId === hostId);
+      if (owned.length === cards.length) continue;
+      out[lane] = { ...unfiltered[lane], cards: owned };
+      narrowed = true;
+    }
+    return narrowed ? out : unfiltered;
+  }, [unfiltered, hostId]);
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
-  const firstPrompts = useSearchFirstPrompts(paseo, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
-  const conversations = useSearchConversations(paseo, unfiltered, fullConversationSearch ? filters.query : "", !searchCancelled);
+  const firstPrompts = useSearchFirstPrompts(paseo, searchCards, filters.query, !searchCancelled && !fullConversationSearch);
+  const conversations = useSearchConversations(paseo, searchCards, fullConversationSearch ? filters.query : "", !searchCancelled);
   const search = fullConversationSearch ? conversations : firstPrompts;
-  const filtered = useMemo(() => filterLanes(unfiltered, filters, search.messages, home), [unfiltered, filters, search.messages, home]);
+  // The match's host rides along: a local first message never matches a remote twin.
+  const filtered = useMemo(() => filterLanes(unfiltered, filters, search.messages, home, hostId), [unfiltered, filters, search.messages, home, hostId]);
   // The order is taken when the sort or the cards change, never on a clock
   // tick, so a duration sort does not reshuffle every second.
   const sort = params.sort;
@@ -414,8 +444,8 @@ export function useBoard(
   const hidden = useMemo(() => keepSameCounts(hiddenRef.current, hiddenCounts(unfiltered, filtered)), [unfiltered, filtered]);
   hiddenRef.current = hidden;
   const hiddenSubtasks = useMemo(
-    () => (filters.hideSubtasks ? hiddenSubtaskCount(unfiltered, filtered, filters, search.messages, home) : 0),
-    [unfiltered, filtered, filters, search.messages, home],
+    () => (filters.hideSubtasks ? hiddenSubtaskCount(unfiltered, filtered, filters, search.messages, home, hostId) : 0),
+    [unfiltered, filtered, filters, search.messages, home, hostId],
   );
   const total = laneOrder.reduce((sum, id) => sum + lanes[id].cards.length, 0);
   // Switching the archived lane rearranges the lanes as a filter does, twice when it turns on: at once, and when the list with archived agents lands.
@@ -471,7 +501,11 @@ export function useBoard(
     checkingWritesRef.current = next;
     setCheckingWrites(next);
   }, []);
-  const write = useCallback((agentId: string, operation: TaskOperation, action: () => void) => {
+  const write = useCallback((agentId: string, operation: TaskOperation, action: () => void, targetHostId?: string) => {
+    if (targetHostId && targetHostId !== hostId) {
+      action();
+      return;
+    }
     const key = `${operation}:${agentId}`;
     if (checkingWritesRef.current.has(key)) return;
     const current = latest.current;
@@ -486,7 +520,7 @@ export function useBoard(
     }).finally(() => {
       if (mountedRef.current) setCheckingWrite(key, false);
     });
-  }, [setCheckingWrite]);
+  }, [setCheckingWrite, hostId]);
   const setLaneWidth = useCallback((width: LaneWidth) => {
     void updateDevice({ laneWidth: width }).catch(() => latest.current.toast.error(latest.current.strings.laneWidth.saveFailed));
   }, [updateDevice]);
@@ -502,10 +536,10 @@ export function useBoard(
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
   }, [updateDevice]);
-  // The subagents' cards by id, filtered out or not: the store's `byId` has only the agents'.
+  // The subagents' cards by host and id, filtered out or not: the store's `byId` has only the agents'.
   const subagentCards = useMemo(() => {
     const out = new Map<string, TaskCard>();
-    for (const id of LANE_ORDER) for (const card of unfiltered[id].cards) if (card.subagent) out.set(card.id, card);
+    for (const id of LANE_ORDER) for (const card of unfiltered[id].cards) if (card.subagent) out.set(cardRef(card), card);
     return out;
   }, [unfiltered]);
   const subagentCardsRef = useRef(subagentCards);
@@ -514,20 +548,71 @@ export function useBoard(
   const historicalParents = useMemo(() => {
     const out = new Map<string, TaskCard>();
     for (const card of filtered.archived.cards) {
-      const original = tasks.byId.get(card.id);
-      if (original && card.children.length > original.children.length) out.set(card.id, card);
+      let original: TaskCard | undefined;
+      for (const lane of LANE_ORDER) {
+        original = tasks.lanes[lane].cards.find((entry) => entry.id === card.id && entry.hostId === card.hostId);
+        if (original) break;
+      }
+      if (original && card.children.length > original.children.length) out.set(cardRef(card), card);
     }
     return out;
-  }, [filtered.archived.cards, tasks.byId]);
+  }, [filtered.archived.cards, tasks.lanes]);
   const historicalParentsRef = useRef(historicalParents);
   historicalParentsRef.current = historicalParents;
   // Stable, reading the refs, so a lane's memo does not draw it again for it.
-  const cardById = useCallback((id: string) => historicalParentsRef.current.get(id) ?? byIdRef.current.get(id) ?? subagentCardsRef.current.get(id), []);
+  const cardById = useCallback((id: string, ownerHostId?: string) => {
+    const matches = (card: TaskCard) => card.id === id && (ownerHostId === undefined || card.hostId === ownerHostId);
+    if (ownerHostId !== undefined) {
+      for (const lane of LANE_ORDER) {
+        const card = latest.current.tasks.lanes[lane].cards.find(matches);
+        if (card) return card;
+      }
+      for (const card of subagentCardsRef.current.values()) if (matches(card)) return card;
+      return historicalParentsRef.current.get(cardRef({ id, hostId: ownerHostId }));
+    }
+    for (const card of historicalParentsRef.current.values()) if (matches(card)) return card;
+    const agent = byIdRef.current.get(id);
+    if (agent && matches(agent)) return agent;
+    for (const card of subagentCardsRef.current.values()) if (matches(card)) return card;
+    return undefined;
+  }, []);
+  // The client a card's actions belong to: its own daemon, or this board's.
+  // A remote host that cannot be reached has no stand-in: the caller fails closed.
+  const clientFor = useCallback((targetHostId?: string): PaseoApi | null => {
+    if (!targetHostId || targetHostId === latest.current.props.host.id) return latest.current.paseo;
+    try {
+      return getPaseoClient(targetHostId);
+    } catch {
+      return null;
+    }
+  }, []);
+  /**
+   * The host that owns a card, if it is not this board's. A known host id is
+   * authoritative. A bare id is looked up in every lane, including a remote
+   * card that collides with a local one, so an unqualified write can never
+   * land on the local daemon by accident.
+   */
+  const remoteCard = useCallback((card: TaskCard | string, targetHostId?: string): string | null => {
+    const local = latest.current.props.host.id;
+    if (targetHostId) return targetHostId !== local ? targetHostId : null;
+    if (typeof card !== "string") return card.hostId && card.hostId !== local ? card.hostId : null;
+    let foreign: string | null = null;
+    const consider = (candidate: TaskCard | undefined) => {
+      if (!foreign && candidate?.id === card && candidate.hostId && candidate.hostId !== local) foreign = candidate.hostId;
+    };
+    for (const lane of LANE_ORDER) for (const candidate of latest.current.tasks.lanes[lane].cards) consider(candidate);
+    for (const candidate of subagentCardsRef.current.values()) consider(candidate);
+    consider(historicalParentsRef.current.get(card));
+    return foreign;
+  }, []);
+
   const toastMessage = useCallback((message: string) => latest.current.toast.show(message), []);
-  const open = useCallback((id: string) => {
+  const open = useCallback((id: string, targetHostId?: string) => {
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
-    const agentId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
-    const card = byIdRef.current.get(agentId);
+    // The host id is authoritative: an id collision never falls back to the local card.
+    const opener = cardById(id, targetHostId);
+    const agentId = opener?.subagent ? opener.parent?.id ?? id : id;
+    const card = cardById(agentId, opener?.hostId ?? targetHostId);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -535,90 +620,162 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
-    navigation.openAgent({ agentId });
-    // Opened is seen: a task marked unread does not stay in review.
-    openedTask(latest.current.paseo, agentId);
-  }, []);
-  const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
+    const owner = opener?.hostId ?? card?.hostId ?? targetHostId ?? hostId;
+    navigation.openAgent({ serverId: owner, agentId });
+    // Opened is seen: a task marked unread does not stay in review. The unread
+    // clearer is the current host's plugin RPC, so a remote card must not use it.
+    if (owner === latest.current.props.host.id) openedTask(latest.current.paseo, agentId);
+  }, [cardById, hostId]);
+  const requestProjectIcon = useCallback((projectId: string, ownerHostId?: string) => latest.current.tasks.requestProjectIcon(projectId, ownerHostId), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
   const questionDialog = useMemo(() => questionDialogStore(paseo).fork(), [paseo]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = latest.current;
-    await submitQuestion(current.paseo, state, current.language, (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
-  }, []);
+    const remoteHost = remoteCard(state.agentId, state.hostId);
+    const client = remoteHost ? clientFor(remoteHost) : current.paseo;
+    if (!client) throw new Error(current.strings.remoteHostUnavailable);
+    const local = !remoteHost;
+    // Local permission revalidation must resolve the owner's card explicitly,
+    // not whichever same-id card the merged byId map happens to expose.
+    const localCard = (id: string) => {
+      for (const lane of LANE_ORDER) {
+        const card = current.tasks.lanes[lane].cards.find((entry) =>
+          entry.id === id && (!entry.hostId || entry.hostId === current.props.host.id),
+        );
+        if (card) return card;
+      }
+      const card = current.tasks.byId.get(id);
+      return card && (!card.hostId || card.hostId === current.props.host.id) ? card : undefined;
+    };
+    await submitQuestion(
+      client,
+      state,
+      current.language,
+      (id) => local ? localCard(id) : cardById(id, remoteHost ?? undefined),
+      (id) => local ? current.availability.check(id, "permission") : Promise.resolve(undefined),
+    );
+  }, [cardById, clientFor, remoteCard]);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
   const callbacks = useMemo<CardCallbacks>(
     () => ({
+      // The card and details bind the host before they start a title; a remote
+      // card never receives this control, so a local twin is not blocked.
       titleUpdates,
       onSearchPromptRetry: (card) => {
+        // Both search reads go through this daemon; a remote card's prompt lives on its own host.
+        if (remoteCard(card)) {
+          latest.current.toast.error(latest.current.strings.remoteHostActionHint);
+          return;
+        }
         if (latest.current.fullConversationSearch) {
           void conversations.status.retryCard(card);
           return;
         }
         void retrySearchPrompt(latest.current.paseo, card, cardById);
       },
+      // Card callbacks that carry a host do so after their other arguments,
+      // so existing callers without one keep compiling.
       onOpen: hasNavigation ? open : undefined,
-      onReveal: (agentId, parentId) => {
-        if (parentId && !findCard(latest.current.lanes, agentId)) {
-          const card = cardById(agentId);
+      onReveal: (agentId, parentId, targetHostId) => {
+        if (parentId && !findCard(latest.current.lanes, agentId, targetHostId)) {
+          const card = cardById(agentId, targetHostId);
           if (card) handlers.current?.details(card, true, parentId);
-          else open(parentId);
+          else open(parentId, targetHostId);
           return;
         }
-        handlers.current?.reveal(agentId);
+        handlers.current?.reveal(agentId, targetHostId);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
-      onStop: stopAvailable ? (card, stopOptions) => latest.current.stop.press(card, stopOptions) : undefined,
-      onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
+      onStop: stopAvailable
+        ? (card, stopOptions) => {
+            // The local host's CLI stops local agents only: a remote card's Stop lives in its own tab.
+            if (card.hostId && card.hostId !== latest.current.props.host.id) {
+              latest.current.toast.error(latest.current.strings.remoteHostStopHint);
+              return;
+            }
+            latest.current.stop.press(card, stopOptions);
+          }
+        : undefined,
+      onCancelStop: (agentId, targetHostId) => remoteCard(agentId, targetHostId) ? latest.current.toast.error(latest.current.strings.remoteHostActionHint) : latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
-      onRead: readAvailable ? (card) => write(card.id, "read", () => latest.current.read.press(card)) : undefined,
+      onRead: readAvailable ? (card) => remoteCard(card) ? latest.current.toast.error(latest.current.strings.remoteHostActionHint) : write(card.id, "read", () => latest.current.read.press(card)) : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
-      onUnread: (card) => latest.current.unread.press(card),
-      onUnarchive: unarchiveAvailable ? (agentId) => write(agentId, "unarchive", () => latest.current.unarchive.press(agentId)) : undefined,
-      onArchive: (agentId, scope) => write(agentId, "archive", () => latest.current.archive.press(agentId, scope)),
+      onUnread: (card) => remoteCard(card) ? latest.current.toast.error(latest.current.strings.remoteHostActionHint) : latest.current.unread.press(card),
+      onUnarchive: unarchiveAvailable
+        ? (agentId, targetHostId) => {
+            // The details menu passes a bare id for the card it shows: the local
+            // twin must not be blocked by a remote card that shares its id.
+            const shown = targetHostId === undefined ? cardById(agentId) : undefined;
+            if (shown ? remoteCard(shown) : remoteCard(agentId, targetHostId)) {
+              latest.current.toast.error(latest.current.strings.remoteHostActionHint);
+              return;
+            }
+            write(agentId, "unarchive", () => latest.current.unarchive.press(agentId));
+          }
+        : undefined,
+      onArchive: (agentId, scope, targetHostId) => {
+        const shown = targetHostId === undefined ? cardById(agentId) : undefined;
+        if (shown ? remoteCard(shown) : remoteCard(agentId, targetHostId)) {
+          latest.current.toast.error(latest.current.strings.remoteHostActionHint);
+          return;
+        }
+        write(agentId, "archive", () => latest.current.archive.press(agentId, scope));
+      },
+
       onPermission: (card, button) => {
         if (button.kind === "question") {
-          const current = cardById(card.id);
+          // The card of that host, even when another host knows the same id.
+          const current = cardById(card.id, card.hostId);
           if (current) questionDialog.open(current);
           return;
         }
         if (button.kind === "open") {
-          open(card.id);
+          open(card.id, card.hostId);
           return;
         }
         const requestId = card.permission?.requestId;
         if (!requestId) return;
         write(card.id, "permission", () => {
-          void respondToPermission(latest.current.paseo, card.id, button, requestId).catch((error: unknown) =>
+          // A remote card's request lives on its own daemon; the local client cannot answer it,
+          // and an unreachable host fails closed rather than answering a same-id local agent.
+          const target = clientFor(card.hostId);
+          if (!target) {
+            latest.current.toast.error(latest.current.strings.remoteHostUnavailable);
+            return;
+          }
+          void respondToPermission(target, card.id, button, requestId).catch((error: unknown) =>
             latest.current.toast.error(latest.current.strings.answerFailed(errorText(error))),
           );
-        });
+        }, card.hostId);
       },
       onDetails: (card) => handlers.current?.details(card),
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, questionDialog],
+    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, clientFor, conversations.status, questionDialog, remoteCard],
   );
 
   const guardedRead = useMemo(() => ({
     ...read,
     pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(`read:${agentId}`),
-    press: (card: TaskCard) => write(card.id, "read", () => read.press(card)),
-  }), [read, write, checkingWrites]);
+    press: (card: TaskCard) => remoteCard(card) ? latest.current.toast.error(latest.current.strings.remoteHostActionHint) : write(card.id, "read", () => read.press(card)),
+  }), [read, write, remoteCard, checkingWrites]);
+  // The details hide these controls for a remote card and only pass a bare id,
+  // so the control is bound to this board's host. The merged proxy's same-id
+  // remote twin must not block, or move, a known local card.
   const guardedUnarchive = useMemo(() => ({
     ...unarchive,
     pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(`unarchive:${agentId}`),
-    press: (agentId: string) => write(agentId, "unarchive", () => unarchive.press(agentId)),
-  }), [unarchive, write, checkingWrites]);
+    press: (agentId: string) => write(agentId, "unarchive", () => unarchive.press(agentId), hostId),
+  }), [unarchive, write, hostId, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
     pending: (agentId: string) => archive.pending(agentId) || checkingWrites.has(`archive:${agentId}`),
-    press: (agentId: string) => write(agentId, "archive", () => archive.press(agentId)),
-  }), [archive, write, checkingWrites]);
+    press: (agentId: string) => write(agentId, "archive", () => archive.press(agentId), hostId),
+  }), [archive, write, hostId, checkingWrites]);
 
   const board = {
     hostId,
@@ -679,6 +836,24 @@ export function useBoard(
   return boardRef.current;
 }
 
+/**
+ * The cards this board owns, by id. Stop and its verification run this host's
+ * CLI on this host's agents, so they resolve from these copies: the merged
+ * `byId` is first-wins in lane order, where a remote agent named like a local
+ * one can sort first and hand over its own family. Lanes win over the merged
+ * map (they hold every copy), and the merged map still carries cards no lane
+ * shows, such as a background child.
+ */
+export function ownedCardsById(lanes: Record<LaneId, LaneModel>, hostId: string, merged?: ReadonlyMap<string, TaskCard>): Map<string, TaskCard> {
+  const owned = new Map<string, TaskCard>();
+  const add = (card: TaskCard) => {
+    if (!card.hostId || card.hostId === hostId) owned.set(card.id, card);
+  };
+  if (merged) for (const card of merged.values()) add(card);
+  for (const id of LANE_ORDER) for (const card of lanes[id].cards) add(card);
+  return owned;
+}
+
 /** Per lane, how many of its cards the filters leave out. */
 export function hiddenCounts(all: Record<LaneId, LaneModel>, shown: Record<LaneId, LaneModel>): Record<LaneId, number> {
   const out = {} as Record<LaneId, number>;
@@ -694,10 +869,10 @@ const PENDING_LANES: readonly LaneId[] = ["needs_input", "running", "review"];
  * with subtasks shown, less what shows. The gap between the sidebar's
  * numbers and the lanes' while the switch is off.
  */
-export function hiddenSubtaskCount(all: Record<LaneId, LaneModel>, shown: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): number {
+export function hiddenSubtaskCount(all: Record<LaneId, LaneModel>, shown: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string, searchHost?: string): number {
   const pending = {} as Record<LaneId, LaneModel>;
   for (const id of LANE_ORDER) pending[id] = PENDING_LANES.includes(id) ? all[id] : { ...all[id], cards: [] };
-  const withSubtasks = filterLanes(pending, { ...filters, hideSubtasks: false }, firstMessages, home);
+  const withSubtasks = filterLanes(pending, { ...filters, hideSubtasks: false }, firstMessages, home, searchHost);
   return PENDING_LANES.reduce((sum, id) => sum + Math.max(0, withSubtasks[id].cards.length - shown[id].cards.length), 0);
 }
 
@@ -706,9 +881,9 @@ function keepSameCounts(last: Record<LaneId, number> | null, next: Record<LaneId
 }
 
 /** Where a card sits in the filtered lanes, or null when the filters hide it. */
-export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string): { lane: LaneId; index: number } | null {
+export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string, hostId?: string): { lane: LaneId; index: number } | null {
   for (const id of LANE_ORDER) {
-    const index = lanes[id].cards.findIndex((card) => card.id === agentId);
+    const index = lanes[id].cards.findIndex((card) => card.id === agentId && (hostId === undefined || card.hostId === hostId));
     if (index >= 0) return { lane: id, index };
   }
   return null;

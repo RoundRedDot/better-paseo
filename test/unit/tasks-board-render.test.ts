@@ -4,6 +4,7 @@ import { resetAgentUpdatesForTests } from "../../client/agent-updates";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
+import type { TasksHandle } from "../../client/tasks/data";
 import "./helpers/quiet-renderer";
 import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
 import * as todoSummary from "../../client/tasks/data/todo-summary";
@@ -86,6 +87,13 @@ const host = vi.hoisted(() => ({
   laneRowRenders: {} as Record<string, number>,
   /** A fake daemon's API: the board then reads the real store (`useTasks`) instead of the samples. */
   liveTasks: null as unknown,
+  /** The sample handle the data mock exports; the board's multi-host hook returns it. */
+  boardHandle: null as TasksHandle | null,
+  /** A remote host's client, or a host that refuses to connect. */
+  remoteClients: new Map<string, unknown>(),
+  /** Remote hosts the fake client table refuses, as after a disconnect. */
+  offlineHosts: new Set<string>(),
+  availabilityBlock: null as { code: string; detail: string | null } | null,
   /** Optional override for RPC calls in board render tests. */
   rpc: null as ((name: string, input: unknown) => Promise<unknown>) | null,
 }));
@@ -98,9 +106,16 @@ const paseo = vi.hoisted(() => ({
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => paseo,
+  useHosts: () => [],
+  getPaseoClient: (serverId?: string) => {
+    if (!serverId || serverId === "host-1") return paseo;
+    const client = host.remoteClients.get(serverId);
+    if (!client || host.offlineHosts.has(serverId)) throw new Error(`${serverId} is offline`);
+    return client;
+  },
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => {
     if (host.rpc) return host.rpc(contract.name, input);
-    return Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop });
+    return Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: host.availabilityBlock ? { archive: host.availabilityBlock } : {} } })) } : contract.name === "settings.agent-updates" ? host.agentUpdates : contract.name === "settings.update-check" ? host.updateState : { stop: host.canStop });
   },
   useSettings: (definition: { id: string }) => {
     if (definition.id === "presentation" || definition.id === "timeline-translation") return { status: "loading" };
@@ -132,16 +147,39 @@ vi.mock("../../client/tasks/data", async (importOriginal) => {
     resolveParent: vi.fn(),
     refreshParent: vi.fn(async () => false),
     requestProjectIcon: vi.fn(),
+    refreshReads: vi.fn(),
   };
+  // The lanes are built by filtering the samples per lane, which the compiler cannot see through.
+  const sample = handle as unknown as TasksHandle;
+  host.boardHandle = sample;
+  const openedTask = vi.fn(actual.openedTask);
   return {
     ...actual,
     __handle: handle,
+    openedTask,
     // A test that sets `host.liveTasks` draws the board from the real store over that fake daemon.
     useTasks: (_paseo: unknown, options: Parameters<typeof actual.useTasks>[1]) => (host.liveTasks ? actual.useTasks(host.liveTasks as never, options) : handle),
     useTaskCounts: (_paseo: unknown, _review: boolean, scope?: unknown) => {
       host.countScope = scope ?? null;
       return { ...(host.counts ?? handle.counts), ready: true };
     },
+  };
+});
+
+// The board reads its cards through the multi-host aggregator; the samples above stand in for it.
+// A mock factory is hoisted, so the real module comes through `importOriginal` rather than a static import.
+vi.mock("../../client/tasks/data/multi-host", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/tasks/data/multi-host")>();
+  const data = await import("../../client/tasks/data");
+  return {
+    ...actual,
+    useMultiHostTasks: ((paseo: unknown, hostId: string, options: Parameters<typeof actual.useMultiHostTasks>[2], selected?: readonly string[], beforeRelease?: (paseo: never) => void) => {
+      // A live fake daemon (`host.liveTasks`) keeps the real store through the real aggregator.
+      if (host.liveTasks) return actual.useMultiHostTasks(host.liveTasks as never, hostId, options, selected, beforeRelease as never);
+      const handle = data.useTasks(paseo as never, options as never) ?? host.boardHandle;
+      if (!handle) throw new Error("board handle not initialised");
+      return handle;
+    }) as typeof actual.useMultiHostTasks,
   };
 });
 
@@ -457,8 +495,14 @@ beforeEach(() => {
   host.rowRenders = 0;
   host.laneRowRenders = {};
   host.liveTasks = null;
+  host.remoteClients.clear();
+  host.offlineHosts.clear();
+  host.availabilityBlock = null;
   host.rpc = null;
   resetBoardSessions();
+  // The board keeps its last route in `sessionStorage` (a reload's filters);
+  // a run keeps that storage between tests, so each starts from no route.
+  if (typeof sessionStorage !== "undefined") sessionStorage.clear();
   resetNewCards();
   resetSidebarPreference();
   vi.useFakeTimers();
@@ -736,6 +780,31 @@ describe("search coverage render isolation", () => {
     } finally {
       act(() => renderer?.unmount()); renderer = undefined;
       handle.lanes = saved.lanes; handle.byId = saved.byId; ref.mockRestore();
+    }
+  });
+});
+
+describe("host-zoned card search", () => {
+  it("never gives a remote twin the local first prompt", async () => {
+    // The data module's sample handle: the test file's stand-in for a daemon.
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard> } }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input!.cards[0]!;
+    const local: TaskCard = { ...base, id: "twin-search", title: "twin probe", closed: false, autoReadTimeline: true, hostId: "host-1" };
+    const remote: TaskCard = { ...base, id: "twin-search", title: "twin probe", closed: false, autoReadTimeline: true, hostId: "host-2" };
+    handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input!, cards: [local, remote] } };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false, { q: "twin probe" })); });
+      layOut(1600);
+      // Both cards match by title; only this daemon's card reads the local timeline prompt.
+      const shown = renderer!.root.findAllByType(TaskCardView).filter((node) => node.props.card.id === "twin-search");
+      expect(shown.map((node) => node.props.card.hostId)).toEqual(["host-1", "host-2"]);
+      expect(shown[0]!.props.searchPrompt).toBeDefined();
+      expect(shown[1]!.props.searchPrompt).toBeUndefined();
+    } finally {
+      act(() => renderer?.unmount()); renderer = undefined;
+      handle.lanes = saved.lanes; handle.byId = saved.byId;
     }
   });
 });
@@ -2771,20 +2840,20 @@ describe("Tasks board, desktop", () => {
     if (os === "ios") toggleSidebarControl();
     const layout = (node: ReactTestInstance, width: number) => act(() => node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } } }));
     const tabs = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "tab");
-    expect(tabs().map((tab) => tab.props.accessibilityLabel)).toEqual((["agent", "label", "project", "workspace"] as const).map((kind) => BOARD_STRINGS[language].sidebar.groups[kind]));
+    expect(tabs().map((tab) => tab.props.accessibilityLabel)).toEqual((["host", "agent", "label", "project", "workspace"] as const).map((kind) => BOARD_STRINGS[language].sidebar.groups[kind]));
     const labels = () => hostsById("sidebar-group-tab-label");
     const measureTab = (tab: ReactTestInstance, width: number) => layout(tab.find((node) => (node.type as unknown) === "Text" && node.props.testID === "sidebar-group-tab-measure"), width);
-    // The tabs share their row equally, so it alone is laid out: four tabs `width` wide.
+    // The tabs share their row equally, so it alone is laid out: five tabs `width` wide.
     expect(tabs()[0]!.props.onLayout).toBeUndefined();
-    const tabsAt = (width: number) => layout(hostsById("sidebar-group-tabs")[0]!, 4 * width + 2 * 10 + 3 * 6);
+    const tabsAt = (width: number) => layout(hostsById("sidebar-group-tabs")[0]!, 5 * width + 2 * 10 + 4 * 6);
     expect(labels()).toHaveLength(0);
     // Three short labels fit, but the longest still forces the entire row to icons.
     tabsAt(100);
-    tabs().forEach((tab, index) => measureTab(tab, index === 2 ? 90 : 40));
+    tabs().forEach((tab, index) => measureTab(tab, index === 4 ? 90 : 40));
     expect(labels()).toHaveLength(0);
-    measureTab(tabs()[2]!, 60);
-    expect(labels()).toHaveLength(4);
-    for (const kind of ["agent", "project", "workspace", "label"] as const) {
+    measureTab(tabs()[4]!, 60);
+    expect(labels()).toHaveLength(5);
+    for (const kind of ["host", "agent", "label", "project", "workspace"] as const) {
       const word = BOARD_STRINGS[language].sidebar.groups[kind];
       const tab = () => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "tab" && node.props.accessibilityLabel === word);
       const measure = () => tab().find((node) => (node.type as unknown) === "Text" && node.props.testID === "sidebar-group-tab-measure");
@@ -2804,22 +2873,22 @@ describe("Tasks board, desktop", () => {
       expect(measure()).toBe(measurement);
       expect(StyleSheet.flatten(measure().props.style).fontWeight).toBe("500");
       tabsAt(120);
-      expect(labels()).toHaveLength(4);
+      expect(labels()).toHaveLength(5);
       expect(textOf(label()[0]!)).toBe(word);
       // An updated measurement (font or translation) can hide the label without a resize.
       layout(measure(), 140);
       expect(labels()).toHaveLength(0);
       layout(measure(), 60);
-      expect(labels()).toHaveLength(4);
+      expect(labels()).toHaveLength(5);
     }
     // A new language or font size invalidates the whole row until remeasured.
     act(() => renderer!.update(screen(false, {}, { ...(theme as object), typography: { fontSize: { ui: base + 2 } } })));
     expect(labels()).toHaveLength(0);
     tabs().forEach((tab) => measureTab(tab, 60));
-    expect(labels()).toHaveLength(4);
+    expect(labels()).toHaveLength(5);
   });
 
-  it("keeps all four icon-only group tabs equal and their labels stable through repeated clicks", () => {
+  it("keeps all five icon-only group tabs equal and their labels stable through repeated clicks", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     act(() => { renderer = TestRenderer.create(screen(false)); });
     layOut(900);
@@ -2828,7 +2897,7 @@ describe("Tasks board, desktop", () => {
     const layout = (node: ReactTestInstance, width: number) => node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } } });
     act(() => {
       tabs().forEach((tab, index) => layout(tab.find((node) => (node.type as unknown) === "Text" && node.props.testID === "sidebar-group-tab-measure"), 60 + index * 20));
-      layout(hostsById("sidebar-group-tabs")[0]!, 4 * 50 + 2 * 10 + 3 * 6);
+      layout(hostsById("sidebar-group-tabs")[0]!, 5 * 50 + 2 * 10 + 4 * 6);
     });
     const labels = () => hostsById("sidebar-group-tab-label");
     const sizes = () => tabs().map((tab) => {
@@ -2837,22 +2906,22 @@ describe("Tasks board, desktop", () => {
     });
     expect(labels()).toHaveLength(0);
     const original = sizes();
-    expect(original).toHaveLength(4);
+    expect(original).toHaveLength(5);
     expect(original.every((size) => size.flexBasis === 0 && size.flexGrow === 1)).toBe(true);
     expect(original.every((size) => JSON.stringify(size) === JSON.stringify(original[0]))).toBe(true);
     const measurements = hostsById("sidebar-group-tab-measure");
-    for (const index of [1, 2, 3, 0, 2, 0]) {
+    for (const index of [1, 2, 3, 4, 0, 2]) {
       act(() => tabs()[index]!.props.onPress());
       expect(labels()).toHaveLength(0);
       expect(sizes()).toEqual(original);
       expect(hostsById("sidebar-group-tab-measure")).toEqual(measurements);
       expect(tabs()[index]!.props.accessibilityState).toEqual({ selected: true });
     }
-    act(() => layout(hostsById("sidebar-group-tabs")[0]!, 4 * 180 + 2 * 10 + 3 * 6));
-    expect(labels()).toHaveLength(4);
+    act(() => layout(hostsById("sidebar-group-tabs")[0]!, 5 * 180 + 2 * 10 + 4 * 6));
+    expect(labels()).toHaveLength(5);
     const textStyles = labels().map((node) => StyleSheet.flatten(node.props.style));
     act(() => tabs()[1]!.props.onPress());
-    expect(labels()).toHaveLength(4);
+    expect(labels()).toHaveLength(5);
     expect(labels().map((node) => StyleSheet.flatten(node.props.style).fontWeight)).toEqual(textStyles.map((style) => style.fontWeight));
   });
 
@@ -2872,6 +2941,54 @@ describe("Tasks board, desktop", () => {
     expect(row().props.accessibilityState).toEqual({ checked: true });
     act(() => row().props.onPress());
     expect(lastBoardParams("host-1").workspaceIds).toEqual([]);
+  });
+
+  it("counts the active cards by host in the sidebar's groups, an 'All hosts' row a filter", () => {
+    // The data mock's handle, as the board reads the samples through it.
+    const fake = data as unknown as { __handle: { lanes: Record<string, { cards: unknown[] }> } };
+    const total = (["needs_input", "running", "review", "done", "archived"] as const).reduce((sum, lane) => sum + fake.__handle.lanes[lane]!.cards.length, 0);
+    act(() => {
+      renderer = TestRenderer.create(screen(false));
+    });
+    layOut(2000);
+    const groups = () => renderer!.root.findByProps({ testID: "sidebar-groups" });
+    const rows = () => groups().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "checkbox" && typeof node.props.onPress === "function");
+    act(() => groups().findByProps({ accessibilityRole: "tab", accessibilityLabel: "Host" }).props.onPress());
+    // No host is listed yet: the board's own host stands in, and no sample card is tagged with one.
+    expect(rows().map((node) => node.props.accessibilityLabel)).toEqual([`All hosts ${total}`, "This host 0"]);
+    expect(rows().map((node) => node.props.accessibilityState)).toEqual([{ checked: true }, { checked: false }]);
+    act(() => rows()[1]!.props.onPress());
+    expect(lastBoardParams("host-1").hostIds).toEqual(["host-1"]);
+    expect(rows().map((node) => node.props.accessibilityState)).toEqual([{ checked: false }, { checked: true }]);
+    act(() => rows()[0]!.props.onPress());
+    expect(lastBoardParams("host-1").hostIds).toEqual([]);
+    // A host with no card is listed until the switch hides it; the selected one stays.
+    act(() => rows()[1]!.props.onPress());
+    act(() => { void deviceTasksStore().update({ showEmptyGroups: false }); renderer!.update(screen(false)); });
+    expect(rows().map((node) => node.props.accessibilityLabel)).toEqual([`All hosts ${total}`, "This host 0"]);
+    act(() => rows()[0]!.props.onPress());
+    expect(rows().map((node) => node.props.accessibilityLabel)).toEqual([`All hosts ${total}`]);
+    act(() => { void deviceTasksStore().update({ showEmptyGroups: true }); renderer!.update(screen(false)); });
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("counts a host's cards from the loaded board when the aggregator tags them", () => {
+    // The data mock's handle, as the board reads the samples through it.
+    const fake = data as unknown as { __handle: { byId: Map<string, TaskCard> } };
+    const saved = fake.__handle.byId;
+    fake.__handle.byId = new Map([...saved].map(([id, card]) => [id, { ...card, hostId: "host-1" }]));
+    try {
+      act(() => {
+        renderer = TestRenderer.create(screen(false));
+      });
+      layOut(2000);
+      const groups = () => renderer!.root.findByProps({ testID: "sidebar-groups" });
+      act(() => groups().findByProps({ accessibilityRole: "tab", accessibilityLabel: "Host" }).props.onPress());
+      const rows = () => groups().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "checkbox" && typeof node.props.onPress === "function");
+      expect(rows().map((node) => node.props.accessibilityLabel)).toEqual([`All hosts ${saved.size}`, `This host ${saved.size}`]);
+    } finally {
+      fake.__handle.byId = saved;
+    }
   });
 
   it("draws the sidebar's label rows with a solid tag whose hole follows the row's fill", () => {
@@ -2921,7 +3038,7 @@ describe("Tasks board, desktop", () => {
         expect(fill(groups())).toBe(cardFill);
       }
       // The rows ask for the uploaded icon themselves: their project may have no card on screen.
-      expect(handle.requestProjectIcon).toHaveBeenCalledWith("prj_sample");
+      expect(handle.requestProjectIcon).toHaveBeenCalledWith("prj_sample", undefined);
     } finally {
       handle.workspaces = saved;
     }
@@ -4121,7 +4238,7 @@ describe("Tasks board, desktop", () => {
     layOut(1600);
     const child = cards().find((card) => card.props.card.id === "sample-child-1")!;
     act(() => child.props.onOpen("sample-child-1"));
-    expect(openAgent).toHaveBeenCalledWith({ agentId: "sample-child-1" });
+    expect(openAgent).toHaveBeenCalledWith({ serverId: "host-1", agentId: "sample-child-1" });
     act(() => child.props.onReveal("sample-running"));
     expect(host.toast).toHaveBeenCalledWith("Hidden by the current filters");
     expect(child.props.fields).toEqual(DEFAULT_TASKS_SETTINGS.card);
@@ -4130,6 +4247,147 @@ describe("Tasks board, desktop", () => {
     expect(child.props.onStop).toBeUndefined();
     // Nor Unarchive, which runs through the same CLI.
     expect(child.props.onUnarchive).toBeUndefined();
+  });
+
+  it("opens and answers a same-id card on its owning host, and fails closed when that host is gone", async () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const opened = vi.mocked(data.openedTask);
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const local = { ...base, id: "shared-agent", hostId: "host-1", hostLabel: "Local", title: "Local twin", lane: "done" as const, status: "done" as const };
+    const remote = { ...base, id: "shared-agent", hostId: "host-2", hostLabel: "Studio", title: "Remote twin", lane: "review" as const, status: "unread" as const };
+    const respond = vi.fn(async () => {});
+    const timeline = { refetch: async () => ({ error: null, entries: [], hasOlder: false }), subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) };
+    host.remoteClients.set("host-2", { agents: { ref: () => ({ respondToPermission: respond, timeline }) } });
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(remote.id, remote);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      const views = () => cards().filter((node) => node.props.card.id === "shared-agent");
+      const remoteView = views().find((node) => node.props.card.hostId === "host-2")!;
+      const localView = views().find((node) => node.props.card.hostId === "host-1")!;
+      const staleOpen = remoteView.props.onOpen;
+
+      // Same id, two daemons: Open and an answer each use the pressed card's host.
+      act(() => remoteView.props.onOpen(remoteView.props.card.id, "host-2"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-agent" });
+      expect(opened).not.toHaveBeenCalled();
+      act(() => localView.props.onOpen(localView.props.card.id, "host-1"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-1", agentId: "shared-agent" });
+      expect(opened).toHaveBeenCalledExactlyOnceWith(paseo, "shared-agent");
+      // A remote Review twin cannot suppress the local Archive preflight.
+      const archive = vi.fn(async () => {});
+      const ref = vi.spyOn(paseo.agents, "ref").mockReturnValue({ archive } as never);
+      host.availabilityBlock = { code: "directory_missing", detail: null };
+      act(() => localView.props.onArchive(localView.props.card.id, undefined, "host-1"));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      expect(archive).not.toHaveBeenCalled();
+      expect(host.toast).toHaveBeenLastCalledWith("Working directory missing");
+      host.availabilityBlock = null;
+      act(() => localView.props.onArchive(localView.props.card.id, undefined, "host-1"));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      ref.mockRestore();
+      expect(archive).toHaveBeenCalledOnce();
+      expect(host.toast).not.toHaveBeenCalledWith(BOARD_STRINGS.en.remoteHostActionHint);
+
+      // The archive preflight above toasted; a remote permission posts instead.
+      host.toast.mockClear();
+      const allow = remoteView.props.permissionButtons.find((button: { kind: string }) => button.kind === "respond");
+      await act(async () => remoteView.props.onPermission(remoteView.props.card, allow));
+      await act(async () => { await Promise.resolve(); });
+      expect(respond).toHaveBeenCalledExactlyOnceWith({ requestId: "perm-1", response: { behavior: "allow" } });
+      expect(host.toast).not.toHaveBeenCalled();
+
+      // The host drops: nothing replays locally, and the same-id local card is never touched.
+      host.offlineHosts.add("host-2");
+      await act(async () => remoteView.props.onPermission(remoteView.props.card, allow));
+      await act(async () => { await Promise.resolve(); });
+      expect(host.toast).toHaveBeenLastCalledWith(BOARD_STRINGS.en.remoteHostUnavailable);
+      expect(respond).toHaveBeenCalledOnce();
+
+      // A callback kept from before a relayout still points at the host it was made for.
+      handle.lanes = { ...handle.lanes, needs_input: { ...handle.lanes.needs_input, cards: [] } };
+      handle.byId = new Map(handle.byId).set(local.id, local);
+      await act(async () => { renderer!.update(screen(false)); });
+      act(() => staleOpen("shared-agent", "host-2"));
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-agent" });
+      expect(opened).toHaveBeenCalledOnce();
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
+  });
+
+  it("submits a same-id remote question to its owning host, not the local twin", async () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const permission = {
+      requestId: "shared-question", kind: "question" as const, name: "request_user_input_async", title: "Question", summary: "Confirm?", actions: [], remaining: 0,
+      questions: [{ header: "Question 1", question: "Confirm?", multiSelect: false, options: [{ label: "Keep" }, { label: "Reject" }], allowOther: true }],
+    };
+    const remote = { ...base, id: "shared-question-agent", hostId: "host-2", hostLabel: "Studio", permission };
+    // A local twin in a later lane, so id-only lookups would still pick the remote card.
+    const local = { ...base, id: "shared-question-agent", hostId: "host-1", hostLabel: "Local", lane: "done" as const, status: "done" as const, permission: null };
+    const respond = vi.fn(async () => {});
+    const timeline = { refetch: async () => ({ error: null, entries: [], hasOlder: false }), subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) };
+    host.remoteClients.set("host-2", { agents: { ref: () => ({ respondToPermission: respond, timeline }) } });
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      const view = cards().find((node) => node.props.card.hostId === "host-2");
+      expect(view).toBeTruthy();
+      const button = view!.props.permissionButtons.find((entry: { kind: string }) => entry.kind === "question");
+      await act(async () => view!.props.onPermission(view!.props.card, button));
+      // The dialog reads the remote card and its Open keeps that host.
+      await act(async () => hostsById("task-question-open")[0]!.props.onPress());
+      expect(openAgent).toHaveBeenLastCalledWith({ serverId: "host-2", agentId: "shared-question-agent" });
+      await act(async () => hostsById("task-question-option-0-1")[0]!.props.onPress());
+      await act(async () => hostsById("task-question-submit")[0]!.props.onPress());
+      expect(respond).toHaveBeenCalledExactlyOnceWith({ requestId: "shared-question", response: { behavior: "allow", updatedInput: { answers: { "Question 1": "Reject" } } } });
+      expect(host.toast).not.toHaveBeenCalled();
+    } finally {
+      act(() => questionDialogStore(paseo as never).close());
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
+  });
+
+  it("opens the DOM-focused card's owner when two hosts share its id", () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.needs_input.cards[0]!;
+    const local = { ...base, id: "shared-dom", hostId: "host-1", hostLabel: "Local", lane: "done" as const, status: "done" as const };
+    const remote = { ...base, id: "shared-dom", hostId: "host-2", hostLabel: "Studio" };
+    handle.lanes = {
+      ...handle.lanes,
+      needs_input: { ...handle.lanes.needs_input, cards: [remote] },
+      done: { ...handle.lanes.done, cards: [local] },
+    };
+    handle.byId = new Map(handle.byId).set(local.id, local);
+    try {
+      const { focus, key } = renderFocusBoard();
+      focus(`host-2\u001fshared-dom`);
+      key("Enter");
+      expect(openAgent.mock.calls).toEqual([[{ serverId: "host-2", agentId: "shared-dom" }]]);
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
   });
 
   it.each([false, true])("opens a hidden subtask's details from its parent (compact: %s)", (compact) => {
@@ -4357,7 +4615,7 @@ describe("Tasks board, desktop", () => {
         card.props.onOpen("sample-done");
         await Promise.resolve();
       });
-      expect(openAgent).toHaveBeenCalledWith({ agentId: "sample-done" });
+      expect(openAgent).toHaveBeenCalledWith({ serverId: "host-1", agentId: "sample-done" });
       // Opened is seen: a task marked unread does not come back to review.
       expect(clearer).toHaveBeenCalledWith(["sample-done"]);
     } finally {
@@ -4412,7 +4670,7 @@ describe("Tasks board, desktop", () => {
       expect(title()).toBe(next.title);
       expect(openAgent).not.toHaveBeenCalled();
       key("Enter");
-      expect(openAgent).toHaveBeenCalledWith({ agentId: next.id });
+      expect(openAgent).toHaveBeenCalledWith({ serverId: "host-1", agentId: next.id });
       key("Escape");
       expect(hostsById("detail-title")).toHaveLength(0);
       if (panel !== "sidebar-inline") expect(hostsById(panel)).toHaveLength(0);
@@ -4495,7 +4753,7 @@ describe("Tasks board, desktop", () => {
       expect(open.stopPropagation).toHaveBeenCalledTimes(1);
       expect(doc.activeElement).toBe(root);
       expect(board().props["aria-activedescendant"]).toBe("task-card-sample-done");
-      expect(openAgent.mock.calls).toEqual([[{ agentId: "sample-done" }]]);
+      expect(openAgent.mock.calls).toEqual([[{ serverId: "host-1", agentId: "sample-done" }]]);
       key(" ");
       expect(cards().some((card) => card.props.current)).toBe(false);
       expect(cards().filter((card) => card.props.focused).map((card) => card.props.card.id)).toEqual(["sample-done"]);
@@ -4573,7 +4831,7 @@ describe("Tasks board, desktop", () => {
       expect(hostsById("detail-title")).toHaveLength(0);
       const open = key("Enter", true);
       expect(open.stopPropagation).toHaveBeenCalledTimes(1);
-      expect(openAgent.mock.calls).toEqual([[{ agentId: focused.props.card.id }]]);
+      expect(openAgent.mock.calls).toEqual([[{ serverId: "host-1", agentId: focused.props.card.id }]]);
     } finally {
       act(() => renderer?.unmount());
       renderer = undefined;
@@ -4798,7 +5056,7 @@ describe("Tasks board, desktop", () => {
     const controls = () => view("filter-bar-controls");
     const group = () => hostParentOf(controls())!;
     const words = () => controls().findAll((node) => (node.type as unknown) === "Text").map(textOf);
-    expect(words()).toEqual(["Agent", "Labels", "Project", "Workspace"]);
+    expect(words()).toEqual(["Host", "Agent", "Labels", "Project", "Workspace"]);
     const dividers = () => ["board-switches-divider", "lane-width-divider", "done-window-divider"].flatMap(hostsById);
     expect(dividers()).toHaveLength(3);
 
@@ -4810,15 +5068,15 @@ describe("Tasks board, desktop", () => {
     expect(dividers()).toHaveLength(0);
     expect(view("filter-bar-end").findAll((node) => (node.type as unknown) === "Text" && textOf(node) === "Sort")).toHaveLength(0);
     const named = (bar: ReactTestInstance) => bar.findAll((node) => (node.type as unknown) === "Pressable").map((node) => node.props.accessibilityLabel);
-    expect(named(controls())).toEqual(["Agent", "Labels", "Project", "Workspace"]);
+    expect(named(controls())).toEqual(["Host", "Agent", "Labels", "Project", "Workspace"]);
     expect(named(view("filter-bar-end"))).toContain("Sort");
 
-    // Restoring five labels also restores each chevron and rectangular padding: 5 * (40 + 27) = 335.
+    // Restoring six labels also restores each chevron and rectangular padding: 6 * (40 + 27) = 402.
     const hidden = view("filter-bar-words");
     expect(hidden.props["aria-hidden"]).toBe(true);
     expect(StyleSheet.flatten(hidden.props.style)).toMatchObject({ position: "absolute", opacity: 0 });
     const dropped = hidden.findAll((node) => (node.type as unknown) === "Text");
-    expect(dropped.map(textOf)).toEqual(["Agent", "Labels", "Project", "Workspace", "Sort"]);
+    expect(dropped.map(textOf)).toEqual(["Host", "Agent", "Labels", "Project", "Workspace", "Sort"]);
     lay(controls(), { width: 300 });
     lay(view("filter-bar-end"), { width: 300 });
     for (const text of dropped) act(() => text.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 40, height: 18 } } }));
@@ -4834,8 +5092,8 @@ describe("Tasks board, desktop", () => {
     lay(group(), { width: 675 });
     expect(words()).toEqual([]);
     expect(dividers()).toHaveLength(0);
-    // 300 + 335 + 3 * (1 + 8 + 10), plus the 12pt slack, fits at 704.
-    lay(group(), { width: 704 });
+    // 300 + 402 + 3 * (1 + 8 + 10), plus the 12pt slack, fits at 795.
+    lay(group(), { width: 800 });
     expect(words()).toEqual(expect.arrayContaining(["Project", "Labels"]));
     expect(dividers()).toHaveLength(3);
     expect(renderer!.root.findAll((node) => node.props.testID === "filter-bar-words")).toHaveLength(0);
@@ -6870,8 +7128,29 @@ describe("Tasks board, project icons", () => {
       renderer = TestRenderer.create(screen(false));
     });
     layOut(1600);
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
     expect(cards()[0]!.props).toMatchObject({ language: "en", animated: true, hostId: "host-1" });
+  });
+
+  it("asks the owning host for a remote card's project icon", () => {
+    const handle = (data as unknown as { __handle: TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const base = handle.lanes.running.cards[0]!;
+    const remote = { ...base, id: "remote-icon", hostId: "host-2", hostLabel: "Studio" };
+    handle.lanes = { ...handle.lanes, running: { ...handle.lanes.running, cards: [remote] } };
+    handle.byId = new Map(handle.byId).set(remote.id, remote);
+    try {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      act(() => {
+        renderer = TestRenderer.create(screen(false));
+      });
+      layOut(1600);
+      // The project belongs to the card's daemon, not this board's.
+      expect(requestProjectIcon()).toHaveBeenCalledWith(base.location.projectId, "host-2");
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
+    }
   });
 
   it.each(["ios", "android"])("asks for rendered cards' icons on %s when the field is on", (os) => {
@@ -6879,7 +7158,7 @@ describe("Tasks board, project icons", () => {
     act(() => {
       renderer = TestRenderer.create(screen(true));
     });
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
     expect(hostsById("project-icon-generated").length).toBeGreaterThan(0);
   });
 
@@ -6913,7 +7192,7 @@ describe("Tasks board, project icons", () => {
     for (const label of ["Project", "Workspace"]) {
       requestProjectIcon().mockClear();
       act(() => pill(label).props.onPress());
-      expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+      expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", undefined);
       act(() => pill(label).props.onPress());
     }
   });

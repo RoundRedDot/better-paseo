@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { getPaseoClient } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
 import type { DoneWindow } from "../../../shared/tasks-settings";
@@ -11,6 +12,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { liftStyle, scaleStyle, surfaceLift, type LiftSize, type PressInput } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { TaskCardView, taskTokens, type CardCallbacks } from "../cards";
+import { cardDomId } from "../cards/task-card";
 import { panelChrome } from "../cards/panel";
 import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
@@ -431,6 +433,16 @@ export interface CardCellProps {
 export function CardCell(props: CardCellProps) {
   const { card, board } = props;
   const query = board.params.query.trim();
+  // Pending flags are this daemon's, keyed by agent id: a remote card with the
+  // same id would wear the local one's spinner. Display only — the action
+  // still goes to the card's host, which the controller routes.
+  const remote = !!card.hostId && card.hostId !== board.hostId;
+  // The timeline read behind a card's plan runs on the card's own daemon. An
+  // unreachable host gets none, rather than this host's agent with the same id.
+  let paseo: BoardController["paseo"] | undefined = board.paseo;
+  if (card.hostId && card.hostId !== board.hostId) {
+    try { paseo = getPaseoClient(card.hostId); } catch { paseo = undefined; }
+  }
   return (
     <CardCellView
       card={card}
@@ -442,13 +454,13 @@ export function CardCell(props: CardCellProps) {
       register={props.register}
       copy={props.copy ?? false}
       callbacks={props.callbacks ?? board.callbacks}
-      paseo={board.paseo}
+      paseo={paseo}
       hostId={board.hostId}
       visible={board.visible}
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
       query={query}
       searchStatus={board.searchStatus}
-      searchPromptUnavailable={!searchTimelineEligible(card, board.cardById)}
+      searchPromptUnavailable={!searchTimelineEligible(card, (id) => board.cardById(id, card.hostId))}
       requestIcon={board.requestIcon}
       fields={board.fields}
       titleLines={board.titleLines === "all" ? null : Number(board.titleLines)}
@@ -458,10 +470,10 @@ export function CardCell(props: CardCellProps) {
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
       stopPhase={board.stop.phase(card.id)}
-      readPending={board.read.pending(card.id)}
-      unreadPending={board.unread?.pending(card.id) ?? false}
-      unarchivePending={board.unarchive.pending(card.id)}
-      archivePending={board.archive.pending(card.id)}
+      readPending={!remote && board.read.pending(card.id)}
+      unreadPending={!remote && (board.unread?.pending(card.id) ?? false)}
+      unarchivePending={!remote && board.unarchive.pending(card.id)}
+      archivePending={!remote && board.archive.pending(card.id)}
       highlighted={board.highlighted === card.id}
       clock={board.clock}
       language={board.language}
@@ -479,7 +491,7 @@ interface CardCellViewProps {
   register?(agentId: string, node: unknown): void;
   copy: boolean;
   callbacks: CardCallbacks;
-  paseo: BoardController["paseo"];
+  paseo: BoardController["paseo"] | undefined;
   hostId: string;
   visible: boolean;
   todoOn: boolean;
@@ -509,10 +521,14 @@ const noSubscription = () => () => {};
 
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
+  // First prompts are read on the board's own daemon, which knows nothing of a
+  // remote twin with the same id: it neither renders that prompt nor listens
+  // to the local coverage. The card's title and metadata still search.
+  const remote = !!card.hostId && card.hostId !== props.hostId;
   const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy, card.autoReadTimeline === true);
   const searchPrompt = useSyncExternalStore(
-    query ? searchStatus.subscribe : noSubscription,
-    () => query ? searchStatus.prompt(card) : undefined,
+    query && !remote ? searchStatus.subscribe : noSubscription,
+    () => query && !remote ? searchStatus.prompt(card) : undefined,
     () => undefined,
   );
   const nodeRef = useRef<View>(null);
@@ -530,9 +546,10 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
   const projectId = card.location.projectIcon === null ? card.location.projectId : null;
+  const projectHostId = card.hostId;
   useEffect(() => {
-    if (requestIcon && projectId) requestIcon(projectId);
-  }, [requestIcon, projectId]);
+    if (requestIcon && projectId) requestIcon(projectId, projectHostId);
+  }, [requestIcon, projectId, projectHostId]);
   // The slot is what the lane motion measures; the card inside it is what moves.
   return (
     <View ref={nodeRef} collapsable={false}>
@@ -559,7 +576,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             unarchivePending={props.unarchivePending}
             archivePending={props.archivePending}
             focused={props.focused}
-            focusId={props.copy ? undefined : `task-card-${card.id}`}
+            focusId={props.copy ? undefined : cardDomId(card)}
             current={props.current}
             highlighted={props.highlighted}
             clock={props.clock}

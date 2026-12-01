@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
-vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => vi.fn() }));
+vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => vi.fn(), useHosts: () => [] }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: () => null,
   TextInput: () => null,

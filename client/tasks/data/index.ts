@@ -26,7 +26,7 @@ import { resolveTasksLanguage } from "../i18n";
 import { fallbackLabelColor } from "../label-colors";
 import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
-import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, isHistoryLane, settledAt, workspaceKey, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -40,6 +40,8 @@ export interface WorkspaceOption {
   folder?: string | null;
   /** The project's root directory, the project filter's second line. */
   projectPath?: string | null;
+  /** The host whose daemon listed it; absent when the board reads one host. */
+  hostId?: string;
 }
 
 export interface TasksOptions {
@@ -109,16 +111,16 @@ export interface TasksHandle extends TasksSnapshot {
   refresh(): Promise<TasksRefreshResult>;
   /** Fetch the done lane's next page (50), which the archived lane shares. */
   loadMoreDone(): void;
-  /** Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`. */
-  resolveParent(agentId: string): void;
+  /** Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`. `hostId` picks the daemon that owns the id. */
+  resolveParent(agentId: string, hostId?: string): void;
   /** Read the parent again, as after an unarchive: whether it is archived, or null when it is gone. */
-  refreshParent(agentId: string): Promise<boolean | null>;
+  refreshParent(agentId: string, hostId?: string): Promise<boolean | null>;
   /** Read the server's read marks again, as after a Mark read. */
   refreshReads(): void;
   /** Read the server's unread marks again, as after a Mark unread. */
   refreshUnreads(): void;
-  /** Fetch the icon for a visible card's project. */
-  requestProjectIcon(projectId: string): void;
+  /** Fetch the icon for a visible card's project. `hostId` picks the daemon that owns it. */
+  requestProjectIcon(projectId: string, hostId?: string): void;
 }
 
 type AgentPlacement = PaseoAgentListResult["entries"][number]["project"] | null;
@@ -724,7 +726,7 @@ function archivedOrderAt(card: TaskCard): string {
 }
 
 /** A lane's default order: waiting and running oldest first, the rest newest first. Archived is by archive time. */
-function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
+export function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
   if (lane === "needs_input") return (left, right) => timestamp(left.timing.attentionAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.attentionAt, Number.POSITIVE_INFINITY);
   if (lane === "running") return (left, right) => timestamp(left.timing.turnStartedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.turnStartedAt, Number.POSITIVE_INFINITY);
   if (lane === "review") return (left, right) => timestamp(right.timing.attentionAt ?? right.timing.updatedAt, Number.NEGATIVE_INFINITY) - timestamp(left.timing.attentionAt ?? left.timing.updatedAt, Number.NEGATIVE_INFINITY);
@@ -773,6 +775,8 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         modelLabel: facts?.model ?? null,
         thinkingLabel: facts?.thinking ?? null,
         modeLabel: null,
+        // A subagent's timeline lives on its parent's daemon, whose card names the host.
+        hostId: parent.hostId,
         location: parent.location,
         labels: parent.labels,
         timing: child.timing!,
@@ -1137,7 +1141,7 @@ interface WarmHold {
   historyScan: boolean;
 }
 
-interface TaskStore {
+export interface TaskStore {
   subscribe(listener: () => void, demand: TasksDemand): () => void;
   setHistoryWindow(owner: object, window: DoneWindow | undefined): void;
   /** Keep the board's subscriptions open for `reason`: until `ms` from now, or with no deadline when null. */
@@ -1159,10 +1163,20 @@ interface TaskStore {
 }
 
 const stores = new WeakMap<PaseoApi, TaskStore>();
+/** Borrowed hosts' stores: the same API as `stores` would key, but SDK-only and outside this installation's holds. */
+const remoteStores = new WeakMap<PaseoApi, TaskStore>();
+/** APIs known to belong to another daemon, so an owner-less call cannot reach this installation's RPCs. */
+const borrowedApis = new WeakSet<PaseoApi>();
 /** Stores with a warm hold, so turning the board off can drop them all. */
 const heldStores = new Set<TaskStore>();
 
-function createStore(api: PaseoApi): TaskStore {
+/**
+ * One host's data. A borrowed (remote) host's store is SDK-only: the
+ * plugin server's installation RPCs answer for this installation's daemon,
+ * not that host, so every loader path is off there — otherwise a mark on one
+ * host's agent would move another host's same-id card.
+ */
+function createStore(api: PaseoApi, installationRpc = true): TaskStore {
   const listeners = new Set<() => void>();
   const entries = new Map<string, AgentEntry>();
   const sourceMembers = new Map<string, Set<string>>();
@@ -2801,7 +2815,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a tick so one snapshot's agents go together.
    */
   function requestLastTurnFor(agent: PaseoAgent) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!installationRpc || !lastTurnLoader || boardConsumers === 0) return;
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
@@ -2840,7 +2854,7 @@ function createStore(api: PaseoApi): TaskStore {
    * `turns.last` waits for a record still being written.
    */
   function askAfterTurnEnd(agentId: string) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!installationRpc || !lastTurnLoader || boardConsumers === 0) return;
     const run = generation;
     setTimeout(() => {
       if (run !== generation || !entries.has(agentId)) return;
@@ -2850,7 +2864,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function flushLastTurns(run: number) {
-    const loader = lastTurnLoader;
+    const loader = installationRpc ? lastTurnLoader : null;
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
@@ -2943,7 +2957,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
-    if (!subagentLoader || consumers === 0) return;
+    if (!installationRpc || !subagentLoader || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -2957,7 +2971,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function readSubagents(run: number) {
-    const loader = subagentLoader;
+    const loader = installationRpc ? subagentLoader : null;
     if (!loader || subagentReading) return;
     subagentReading = true;
     try {
@@ -3019,7 +3033,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's inferred origins; a changed one relinks its card to the parent it names. */
   async function readOrigins(run: number) {
-    const loader = parentOriginsLoader;
+    const loader = installationRpc ? parentOriginsLoader : null;
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
@@ -3049,7 +3063,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
-    const loader = readMarksLoader;
+    const loader = installationRpc ? readMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3081,7 +3095,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's unread marks; a changed one moves a done card back to review. */
   async function readUnreads(run: number) {
-    const loader = unreadMarksLoader;
+    const loader = installationRpc ? unreadMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3592,7 +3606,7 @@ function createStore(api: PaseoApi): TaskStore {
    * shows on the next board. Without either, labels keep stand-in colors.
    */
   async function readLabelDefinitions(run: Run) {
-    const loader = labelDefinitionsLoader;
+    const loader = installationRpc ? labelDefinitionsLoader : null;
     if (!loader) return;
     try {
       const labels = await loader();
@@ -4492,7 +4506,7 @@ function createStore(api: PaseoApi): TaskStore {
    * or older server puts the mark back.
    */
   function openedAgent(id: string): void {
-    const clearer = unreadClearer;
+    const clearer = installationRpc ? unreadClearer : null;
     if (!clearer) return;
     if (unreadMarks.delete(id)) {
       batchUpdates(() => {
@@ -4551,7 +4565,7 @@ function createStore(api: PaseoApi): TaskStore {
           const settle = (icons: Map<string, ProjectIconData | null>) => {
             for (const [id, waiting] of batch) for (const done of waiting) done(icons.get(id) ?? null);
           };
-          const loader = projectIconsLoader;
+          const loader = installationRpc ? projectIconsLoader : null;
           if (!loader) return settle(new Map());
           // A server that cannot read the icons leaves the generated ones: an icon is not worth a board error.
           loader([...batch.keys()]).then(
@@ -4566,7 +4580,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   function requestProjectIcon(projectId: string) {
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
-    if (typeof iconApi.icon !== "function" && !projectIconsLoader) return;
+    if (typeof iconApi.icon !== "function" && (!installationRpc || !projectIconsLoader)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;
     const cached = projectIcons.get(projectId);
     if (cached?.revision === revision) return;
@@ -4841,11 +4855,27 @@ function createStore(api: PaseoApi): TaskStore {
   return store;
 }
 
-function getStore(api: PaseoApi): TaskStore {
+export function getStore(api: PaseoApi): TaskStore {
   let store = stores.get(api);
   if (!store) {
     store = createStore(api);
     stores.set(api, store);
+  }
+  return store;
+}
+
+/**
+ * A borrowed host's store: the same per-API cache, but SDK-only. Its reads
+ * are the daemon's own lists and snapshots; none of this installation's
+ * plugin-server loaders (marks, subagents, turns, origins, labels, icons)
+ * answer for it, so a same-id local mark cannot move its cards.
+ */
+export function getRemoteStore(api: PaseoApi): TaskStore {
+  borrowedApis.add(api);
+  let store = remoteStores.get(api);
+  if (!store) {
+    store = createStore(api, false);
+    remoteStores.set(api, store);
   }
   return store;
 }
@@ -4904,9 +4934,10 @@ export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number |
  * for this host the server is still told.
  */
 export function openedTask(paseo: PaseoApi, agentId: string): void {
-  const store = stores.get(paseo);
+  const store = stores.get(paseo) ?? remoteStores.get(paseo);
   if (store) store.openedAgent(agentId);
-  else void unreadClearer?.([agentId]).catch(() => {});
+  // A borrowed host's mark is not this installation's to clear: no API is no local fallback.
+  else if (!borrowedApis.has(paseo)) void unreadClearer?.([agentId]).catch(() => {});
 }
 
 export function hasTasksHold(paseo: PaseoApi, reason: TasksHoldReason): boolean {
@@ -4954,11 +4985,17 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  * one needs a person, so it keeps its own card unless its parent's card is in
  * the same lane and already shows it.
  */
-export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
+export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string, searchHost?: string): Record<LaneId, LaneModel> {
   const query = filters.query.trim().toLowerCase();
   const matches = (card: TaskCard) => {
-    return matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
-      (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
+    // First prompts and conversations are read on one host's daemon: its match
+    // never reaches a same-id card another host owns. A card without a host is
+    // that host's, as on a single-host board.
+    const firstMessage = firstMessages && (searchHost === undefined || card.hostId === undefined || card.hostId === searchHost) ? firstMessages.get(card.id) : undefined;
+    return matchesTaskSearch(card, query, firstMessage, home) &&
+      (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(workspaceKey(card.hostId, card.location.workspaceId)))) &&
+      // A card without a host is a single-host board's, which a host filter does not narrow.
+      (filters.hostIds.length === 0 || card.hostId === undefined || filters.hostIds.includes(card.hostId)) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));
   };

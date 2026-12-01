@@ -182,8 +182,8 @@ function renderBlock(
     }
 
     case "paragraph": {
-      const parts = splitLocalImages(token.tokens);
-      if (parts.some((part) => part.kind === "image")) {
+      const parts = context.localFiles === false ? null : splitLocalImages(token.tokens);
+      if (parts?.some((part) => part.kind === "image")) {
         return (
           <View key={key}>
             {parts.map((part, index) =>

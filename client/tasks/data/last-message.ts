@@ -273,22 +273,27 @@ export function createLiveLastMessageStore(api: LiveApi) {
 }
 
 const stores = new WeakMap<object, ReturnType<typeof createLiveLastMessageStore>>();
+const noSubscribe = () => () => {};
 
-function storeFor(api: PaseoApi) {
+function storeFor(api: PaseoApi | undefined) {
+  if (!api) return undefined;
   let store = stores.get(api);
   if (!store) stores.set(api, (store = createLiveLastMessageStore(api)));
   return store;
 }
 
-/** The visible running reply observes live chunks. Otherwise `auto` reads the tail once, including an agent the daemon has not loaded. */
-export function useLastMessage(api: PaseoApi, agentId: string, version: string, auto: boolean, live = false): { prompt: LastMessage; load(): void } {
+/**
+ * The visible running reply observes live chunks. Otherwise `auto` reads the tail once, including an agent the daemon has not loaded.
+ * `api` is the card's own host; absent reads nothing rather than another host's agent with the same id.
+ */
+export function useLastMessage(api: PaseoApi | undefined, agentId: string, version: string, auto: boolean, live = false): { prompt: LastMessage; load(): void } {
   const store = storeFor(api);
   // Until this commit's tail read runs, an auto read shows what it will. A live reply waits for its subscription, so it shows what is held.
-  const asked = useRef<{ store: typeof store; agentId: string; version: string } | null>(null);
-  const snapshot = () => (auto && !live && (asked.current?.store !== store || asked.current.agentId !== agentId || asked.current.version !== version) ? store.readRequested(agentId, version) : store.read(agentId));
-  const prompt = useSyncExternalStore(store.subscribe, snapshot, snapshot);
+  const asked = useRef<{ store: NonNullable<typeof store>; agentId: string; version: string } | null>(null);
+  const snapshot = () => (!store ? IDLE : auto && !live && (asked.current?.store !== store || asked.current.agentId !== agentId || asked.current.version !== version) ? store.readRequested(agentId, version) : store.read(agentId));
+  const prompt = useSyncExternalStore(store?.subscribe ?? noSubscribe, snapshot, snapshot);
   useEffect(() => {
-    if (!live || !agentId) return;
+    if (!store || !live || !agentId) return;
     const release = store.watch(agentId);
     let watching = true;
     // Establish observation before reading history so no chunk falls between them.
@@ -298,8 +303,8 @@ export function useLastMessage(api: PaseoApi, agentId: string, version: string, 
     return () => { watching = false; release(); };
   }, [store, agentId, live, version]);
   useLayoutEffect(() => {
-    if (auto && !live) store.request(agentId, version);
-    asked.current = auto && !live ? { store, agentId, version } : null;
+    if (store && auto && !live) store.request(agentId, version);
+    asked.current = store && auto && !live ? { store, agentId, version } : null;
   }, [store, agentId, version, auto, live]);
-  return { prompt, load: () => store.request(agentId, version) };
+  return { prompt, load: () => { void store?.request(agentId, version); } };
 }

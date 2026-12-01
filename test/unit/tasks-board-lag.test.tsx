@@ -2,6 +2,7 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act } from "react-test-renderer";
 import "./helpers/quiet-renderer";
+import { revealForSidebar } from "../../client/tasks/board/desktop-board";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
@@ -40,6 +41,14 @@ describe("useLaggedWhile", () => {
     act(() => { vi.advanceTimersByTime(500); });
     expect(seen.length).toBe(renders);
     act(() => renderer!.unmount());
+  });
+});
+
+describe("revealForSidebar", () => {
+  it("forwards the sidebar's target host, its third argument, instead of treating it as a parent", () => {
+    const reveal = vi.fn();
+    revealForSidebar(reveal)("agent", undefined, "host-remote");
+    expect(reveal).toHaveBeenCalledExactlyOnceWith("agent", "host-remote");
   });
 });
 

@@ -11,6 +11,8 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 const state = vi.hoisted(() => ({
   read: vi.fn(async (_input: { cwd: string; path: string }) => ({ path: "", text: "# Plan\n\nBody text" as string | null, bytes: 18, error: null as string | null })),
   browser: vi.fn(async () => ({ error: null })),
+  image: vi.fn(async () => ({ error: null })),
+  stat: vi.fn(async () => ({ exists: true })),
   hover: false,
   copy: vi.fn(async (_text: string) => {}),
 }));
@@ -31,6 +33,8 @@ vi.mock("@getpaseo/plugin/client", () => ({
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
     if (rpc?.name === "file.text") return state.read;
+    if (rpc?.name === "file.image") return state.image;
+    if (rpc?.name === "file.stat") return state.stat;
     return async () => ({});
   },
   usePaseo: () => paseoHost, useSettings: () => ({ status: "loading" }),
@@ -145,15 +149,17 @@ describe("file links in the timeline", () => {
     state.read.mockClear();
     state.copy.mockClear();
     state.browser.mockClear();
+    state.image.mockClear();
+    state.stat.mockClear();
     state.hover = false;
     resetTextFiles();
     resetEnhancerPreferences();
   });
-  const render = (text: string) => {
+  const render = (text: string, localFiles = true, codexDirectives = false) => {
     platform.__rnMockOS = "web";
     act(() => {
       renderer = TestRenderer.create(React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
-        React.createElement(MarkdownView, { text, tokens, variant: "document", onRevealPath: reveal })));
+        React.createElement(MarkdownView, { text, tokens, variant: "document", onRevealPath: reveal, localFiles, codexDirectives })));
     });
   };
   const pressLink = async (path: string) => {
@@ -161,6 +167,20 @@ describe("file links in the timeline", () => {
     await act(async () => { link.props.onPress(); });
   };
   const texts = (node: TestRenderer.ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : texts(child)).join("");
+
+  it("copies remote file paths without loading images or opening files on this daemon", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    state.hover = true;
+    render("[report](/tmp/remote-report.html)\n\n![diagram](/tmp/remote-diagram.png)\n\n::file{path=\"/tmp/remote-output.png\"}", false, true);
+    await pressLink("/tmp/remote-report.html");
+    await pressLink("/tmp/remote-diagram.png");
+    expect(state.copy.mock.calls).toEqual([["/tmp/remote-report.html"], ["/tmp/remote-diagram.png"]]);
+    expect(state.browser).not.toHaveBeenCalled();
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.image).not.toHaveBeenCalled();
+    expect(state.stat).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+  });
 
   it.each(["web", "ios"])("opens a Markdown file in the details panel and renders it (%s)", async (os) => {
     updateEnhancerPreferences({ blockDetails: true });
