@@ -203,6 +203,16 @@ function desktopComposer(available = true) {
 }
 
 describe("Markdown table copy menu", () => {
+  it.each([false, true])("separates the available whole-table and cell actions (translation scope: %s)", (scoped) => {
+    render(SOURCE, undefined, scoped);
+    const dividers = () => renderer!.root.findAll((node) => String(node.type) === "View"
+      && node.props.testID === "translation-menu-separator");
+    act(() => entry("Copy as Markdown").props.onHoverIn());
+    expect(dividers()).toHaveLength(scoped ? 3 : 2);
+    doubleClick(2);
+    expect(dividers()).toHaveLength(scoped ? 3 : 2);
+  });
+
   it("binds cell selection to the frame and marks only header and body cells", () => {
     render();
     const cells = renderer!.root.findAll((node) => String(node.type) === "Text"
