@@ -106,6 +106,24 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     const webCard = page.getByRole("dialog", { name: "example.com", exact: true });
     await webCard.getByRole("button", { name: "Open in browser" }).waitFor();
     expect(await webCard.getByRole("button", { name: "Copy link" }).isVisible()).toBe(true);
+    await page.setViewportSize({ width: 1800, height: 1050 });
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await page.getByTestId(`task-card-${agent.id}`).click();
+    await page.getByTestId("detail-tab-messages").click();
+    const reply = page.getByTestId("detail-message-text");
+    const report = reply.getByRole("link", { name: html, exact: true });
+    await report.hover();
+    await page.getByRole("dialog", { name: path.basename(html), exact: true }).waitFor();
+    fs.unlinkSync(opened);
+    await report.click();
+    await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
+      "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
+    ]);
+    await reply.getByRole("link", { name: file, exact: true }).hover();
+    await card.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
+    await reply.getByRole("link", { name: "我的工单" }).hover();
+    await webCard.getByRole("button", { name: "Copy link" }).waitFor();
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
     await browser?.close();

@@ -8,6 +8,8 @@ import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { revealPathRpc } from "../../../shared/file-rpc";
 import { fileOpenError } from "../../i18n/file-open-error";
+import { PathContext } from "../../ui/path-text";
+import { pathRootsFor } from "../../paths/format-path";
 import { openLink } from "../../components/open-link";
 import { MarkdownView } from "../../components/markdown/markdown-view";
 import { ScrollStickyContext, useScrollSticky, type StickyScroll } from "../../ui/scroll-sticky";
@@ -296,7 +298,32 @@ function createMessageOrder() {
 }
 
 /** The details card: the header and the lead block, then the sections. */
-export function TaskDetailCards(given: TaskDetailCardsProps) {
+export function TaskDetailCards(props: TaskDetailCardsProps) {
+  const cwd = props.card.location.cwd;
+  const home = useHomeDirectory();
+  const mode = useEnhancerPreferences().pathDisplay;
+  const words = cardStrings(props.language).details;
+  // A file link opens in its default app (a folder in Finder) on the daemon's
+  // machine, as the chat's do, instead of copying its path.
+  const revealPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  // Kept the same across renders: a new one would draw the prose again.
+  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd });
+  reveal.current = { revealPath, toast, words, language: props.language, cwd };
+  const onRevealPath = useCallback((path: string) => {
+    const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
+    const fail = (error: string) => notice.error(text.openLinkError(error));
+    open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
+      .then((result) => {
+        if (result.error) fail(fileOpenError(result, language));
+      })
+      .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
+  }, []);
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
+  return <PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider>;
+}
+
+function TaskDetailContent(given: TaskDetailCardsProps) {
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   const opened = opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // A person's only message is the first prompt, which its own section shows.
@@ -1972,22 +1999,7 @@ function TimelineTextBody(props: Inner & {
   const streaming = props.streaming === true;
   const changes = useTextChanges(props.card.id, props.flash === true && !streaming && first?.prompt.state === "ready" ? first.prompt.text : null);
   const flashOpacity = useFlash(changes, 0, 1);
-  // A file link opens in its default app (a folder in Finder) on the daemon's
-  // machine, as the chat's do, instead of copying its path.
-  const revealPath = useRpc(revealPathRpc);
-  const toast = useToast();
-  // Kept the same across renders: a new one would draw the prose again.
-  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd: props.card.location.cwd });
-  reveal.current = { revealPath, toast, words, language: props.language, cwd: props.card.location.cwd };
-  const onRevealPath = useCallback((path: string) => {
-    const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
-    const fail = (error: string) => notice.error(text.openLinkError(error));
-    open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
-      .then((result) => {
-        if (result.error) fail(fileOpenError(result, language));
-      })
-      .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
-  }, []);
+  const { reveal: onRevealPath } = React.useContext(PathContext);
   const renderText = useMemo(() => query ? (text: string) => highlightText(text, query, tokens.isDark) : undefined, [query, tokens.isDark]);
   if (!first) return null;
   const tabletSidebar = props.touch === true && props.tabs === true && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;

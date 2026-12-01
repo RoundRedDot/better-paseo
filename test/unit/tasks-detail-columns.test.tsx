@@ -29,7 +29,10 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("react-native");
   return { Icon: () => null, ScrollView: (props: React.ComponentProps<typeof rn.ScrollView>) => <rn.ScrollView {...props} />, copyText: vi.fn(), useToast: () => ({ show() {}, error() {} }) };
 });
-vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView: () => null }));
+vi.mock("../../client/components/markdown/markdown-view", () => ({
+  MarkdownView: () => <PathContext.Consumer>{(paths) => <span data-cwd={paths.cwd} />}</PathContext.Consumer>,
+}));
+import { PathContext } from "../../client/ui/path-text";
 
 import { TaskDetailCards, type TaskDetailCardsProps } from "../../client/tasks/cards/detail-cards";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -89,6 +92,19 @@ function order(root: ReactTestInstance) {
 }
 
 describe("details columns", () => {
+  it("resolves all sidebar messages against the selected task directory", async () => {
+    const base = props(false);
+    const message = (text: string) => ({ prompt: { state: "ready" as const, text }, load() {} });
+    for (const cwd of ["/workspace/first", "/workspace/second"]) {
+      const details = <TaskDetailCards {...base} tabs card={{ ...base.card, id: cwd, location: { ...base.card.location, cwd } }}
+        firstPrompt={message("First")} humanMessage={message("Follow-up")} lastMessage={message("Reply")} />;
+      await act(async () => { if (renderer) renderer.update(details); else renderer = TestRenderer.create(details); });
+      for (const section of ["detail-prompt", "detail-human", "detail-message"]) {
+        expect(host(renderer!.root, section).findByType("span").props["data-cwd"]).toBe(cwd);
+      }
+    }
+  });
+
   it.each([{ tabs: true, columns: false }, { tabs: false, columns: true }, { tabs: false, columns: false }])("shows and updates the plan in details ($tabs, $columns)", async (layout) => {
     const todo = { completed: 1, total: 2, items: [{ text: "First step", completed: true }, { text: "A long second step", status: "in_progress" }] };
     const base = { ...props(false), ...layout, todo, initialTab: "info" as const };
