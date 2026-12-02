@@ -807,6 +807,7 @@ function LiveAssistantMessageRenderer({
             variant={preferences.markdownVariant}
             tone={warningReply ? "warning" : "default"}
             compact={layout.compact}
+            streaming={streaming}
             onRevealPath={handleRevealPath}
             imagePaths={imagePaths}
             probeId={`assistant:${timestamp.getTime()}`}
