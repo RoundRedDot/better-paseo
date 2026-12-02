@@ -739,6 +739,27 @@ describe("whole detail translations", () => {
     expect(host.rpc.mock.calls[2]![0]).toEqual(expect.objectContaining({ text: "Updated result" }));
   });
 
+  it("dims the preview's content while its translation runs", async () => {
+    configured();
+    let finish!: () => void;
+    host.rpc.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ state: "done", translation: "译文", targetLanguageCode: "zh-CN", origin: "https://example.test", model: "test" });
+    }));
+    const data = classifyTool({ callId: "create-dim", name: "paseo.create_agent", status: "completed", detail: {
+      type: "unknown", input: { title: "Review", provider: "cursor", initialPrompt: prompt }, output: agentId,
+    } });
+    await act(async () => { renderer = TestRenderer.create(draw(data)); });
+    const opacity = () => StyleSheet.flatten(renderer!.root.findByProps({ testID: "tool-preview-content" }).props.style)?.opacity;
+    expect(opacity()).toBeUndefined();
+    await act(async () => translateButton("create-agent-prompt-translate").props.onPress({ stopPropagation() {} }));
+    expect(opacity()).toBe(0.55);
+    // The toolbar does not dim with the text.
+    expect(renderer!.root.findByProps({ testID: "tool-preview-content" }).findAllByProps({ testID: "create-agent-prompt-translate" })).toHaveLength(0);
+    await act(async () => { finish(); });
+    expect(opacity()).toBeUndefined();
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文");
+  });
+
   it("keeps the original raw text after translating a create prompt", async () => {
     configured();
     const data = classifyTool({ callId: "create-raw", name: "paseo.create_agent", status: "completed", detail: {

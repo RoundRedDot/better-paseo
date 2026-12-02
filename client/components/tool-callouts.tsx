@@ -65,7 +65,7 @@ import { useZoomedTokens } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { useHostLanguageVersion } from "../i18n/host-language";
 import { useEnhancerPreferences } from "../preferences";
-import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
+import { bindSelectionScopeElement, selectionScopeDataSet, selectionViewLoading, SelectionTranslationContext } from "../translation/selection";
 import { selectionColorProps } from "./text-selection";
 import { Favicon, FaviconStack, OpenLinkButton, WebLinkTarget, WebResultRow } from "./web-favicon";
 import { distinctHosts, parseWebLink } from "../tools/web-link";
@@ -546,6 +546,9 @@ function ToolCalloutContent({
   );
 }
 
+/** The look of text whose translation is on its way (`live-renderers.tsx` dims a block the same). */
+const TRANSLATING = { opacity: 0.55 };
+
 function translatedToolField(state: InlineTranslationState | undefined): string | undefined {
   return state?.active && state.view?.status === "done" ? state.view.result.translation : undefined;
 }
@@ -625,6 +628,9 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
     if (state?.active && state.view?.status === "done") values[id] = state.view.result.translation;
   }
   const bodyData = translatedTool(data, values);
+  // While a translation runs the text it will replace steps back, as a block's does.
+  const group = raw ? undefined : translationGroupState(translations);
+  const translating = Boolean(group?.active && selectionViewLoading(group.view));
   const questions = useMemo(() => readUserQuestions(data), [data]);
   if (questions) {
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={translationAgentId}
@@ -642,6 +648,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
         meta={drawsImage ? <ImageMeta file={imageFile ?? null} tokens={tokens} /> : undefined} />
       <HoverPreviewBody key={markdown && !raw ? "markdown" : "raw"} streaming={streaming}>
         {!raw && Object.entries(translations).map(([id, state]) => state ? <InlineTranslationNoticeWithTokens key={id} state={state} tokens={tokens} /> : null)}
+        <View testID="tool-preview-content" style={[styles.contentColumn, translating && TRANSLATING]}>
         {data.filePath ? <ToolPreviewPath path={resolvePath(data.filePath)} tokens={tokens} /> : null}
         {data.agentStatus ? <AgentStatusView data={(raw ? data : bodyData).agentStatus!} tokens={tokens} raw={raw} compact={rest.compact} translationAgentId={translationAgentId} /> :
           subAgent ? <SubAgentView data={raw ? data : bodyData} tokens={tokens} raw={raw} compact={rest.compact} /> :
@@ -649,6 +656,7 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
           markdown && !raw ? <MarkdownView text={data.code!} tokens={tokens} variant="document"
           streaming={streaming} size={blockProseBase(tokens.typography)} /> : <ToolBody data={bodyData} {...rest} preview />}
         {data.error && !drawsOwnError(data) ? <PreviewError text={data.error} tokens={tokens} quiet={data.rejected} /> : null}
+        </View>
       </HoverPreviewBody>
     </>
   );
@@ -930,6 +938,8 @@ const styles = StyleSheet.create({
     ...selectableSurface,
   },
   commandBodyInner: { paddingTop: 0 },
+  // Holds a preview's parts so a running translation dims them together; spaced as the body is.
+  contentColumn: { gap: space.sm },
 });
 
 /* ------------------------------------------------------------------ bodies */

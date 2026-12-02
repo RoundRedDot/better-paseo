@@ -105,9 +105,16 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
 }
 
 /**
+ * Opens a file in the panel; false when it cannot preview as text. A failed
+ * read calls `onMissing` for a missing file and `onUnreadable` for any other
+ * failure; without them the read fails with a toast.
+ */
+export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
+
+/**
  * Routes a file press to the enclosing task sidebar or timeline details panel.
  */
-export function useFilePreview(context: FilePreviewContext, knownPath?: string): ((absolutePath: string, onMissing?: () => void) => boolean) | null {
+export function useFilePreview(context: FilePreviewContext, knownPath?: string): FilePreviewOpen | null {
   const placement = useContext(BlockPlacementContext);
   const sidebar = useContext(SidebarFileContext);
   const paths = useContext(PathContext);
@@ -120,7 +127,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
-  return (target, onMissing) => {
+  return (target, onMissing, onUnreadable) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
@@ -144,6 +151,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       if (!file) return;
       if (file.status === "error") {
         if (file.errorKind === "missing" && onMissing) return onMissing();
+        if (onUnreadable) return onUnreadable();
         const language = getEnhancerPreferences().language;
         const message = fileErrorText(file.errorKind, file.error, language);
         const separator = resolveLanguage(language) === "zh" ? "：" : ": ";

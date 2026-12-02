@@ -6,7 +6,10 @@ import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const translate = vi.hoisted(() => ({ rpc: (() => Promise.resolve(null)) as (...args: unknown[]) => Promise<unknown> }));
-vi.mock("@getpaseo/plugin/client", () => ({ useAgent: () => undefined, useWorkspace: () => undefined,
+const agentCwd = vi.hoisted(() => ({ cwd: undefined as string | undefined }));
+vi.mock("@getpaseo/plugin/client", () => ({
+  useAgent: (_id: string, pick: (agent: { cwd?: string; workspaceId?: string }) => unknown) => agentCwd.cwd ? pick({ cwd: agentCwd.cwd }) : undefined,
+  useWorkspace: () => undefined,
   useRpc: () => translate.rpc, usePaseo: () => null, useSettings: () => ({ data: undefined, status: "loading" }) }));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: "Icon", useToast: () => ({ show() {}, error() {} }) }));
 const caps = vi.hoisted(() => ({ hover: false }));
@@ -51,6 +54,7 @@ import { SELECTION_SCOPE_ATTRIBUTES, SelectionTranslationContext } from "../../c
 import { DetailsStickySourceContext, StickyStepContext, StickyStripeContext } from "../../client/details/sticky-step";
 import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { resetTranslationStoreForTests } from "../../client/translation/store";
+import { resetTextFiles } from "../../client/details/text-file-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc", foreground: "#111",
@@ -102,6 +106,7 @@ afterEach(() => {
   act(() => renderer.unmount()); detailsApi.close("agent"); resetDisclosureStore(); resetWorkFilterStore(); vi.restoreAllMocks();
   caps.hover = false; delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   translate.rpc = () => Promise.resolve(null); resetTranslationSettingsStoreForTests(); resetTranslationStoreForTests();
+  agentCwd.cwd = undefined; resetTextFiles();
 });
 
 /** The form the details shell settles on for a window, written back to the store as the shell does. */
@@ -147,6 +152,14 @@ describe("turn work card", () => {
     expect(path.props.dataSet).toMatchObject({ pmono: "" });
     // Summed edit events, per file: a.ts was edited twice (+2 −1 each).
     expect(shown).toContain("+4");
+    // Each path carries its own edit count in a round badge, even a file with no line counts.
+    const badge = (path: string) => renderer.root.findByProps({ testID: `work-file-edits:agent:${path}` });
+    expect(badge("a.ts").props.accessibilityLabel).toBe("编辑了 2 次");
+    expect(badge("a.ts").findByType("Text" as never).props.children).toBe(2);
+    expect(badge("b.ts").findByType("Text" as never).props.children).toBe(1);
+    expect(badge("c.ts").findByType("Text" as never).props.children).toBe(1);
+    const fill = StyleSheet.flatten(badge("a.ts").props.style);
+    expect(fill.borderRadius).toBe(fill.height / 2);
     expect(byType("ToolCallout")).toHaveLength(0);
     expect(byType("FileEditsPreview")).toHaveLength(0);
     expect(shown.some((text) => text.includes("SECRET OUTPUT"))).toBe(false);
@@ -590,6 +603,51 @@ describe("turn work card", () => {
     expect(renderer.root.findAll((node) => node.props?.testID === "work-file:agent:c.ts" && typeof node.props.onPress === "function")).toHaveLength(0);
     pressText("查看变更");
     expect(openId).toBe("agent:work:r:10000:done:file:a.ts");
+  });
+
+  describe("a path opens the whole file, its count the changes", () => {
+    function mountIn(cwd: string, reply: (path: string) => unknown) {
+      agentCwd.cwd = cwd;
+      const reads: string[] = [];
+      translate.rpc = (input) => { const { path } = input as { path: string }; reads.push(path); return Promise.resolve(reply(path)); };
+      const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+      act(() => renderer.unmount());
+      act(() => { renderer = TestRenderer.create(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn()} store={store} tokens={tokens} compact={false} /></>); });
+      pressText("已编辑 4 个文件");
+      return reads;
+    }
+    const press = (testID: string) => act(() => { renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === testID).props.onPress(); });
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    it("opens the file as it is now from the path", async () => {
+      const reads = mountIn("/repo", (path) => ({ path, text: "whole\n", bytes: 6, error: null }));
+      press("work-file:agent:b.ts");
+      await settle();
+      expect(reads).toEqual(["/repo/b.ts"]);
+      expect(openId).toBe("agent:file:/repo/b.ts");
+    });
+
+    it("opens the turn's changes from the count", () => {
+      const reads = mountIn("/repo", (path) => ({ path, text: "whole\n", bytes: 6, error: null }));
+      press("work-file-changes:agent:b.ts");
+      expect(reads).toEqual([]);
+      expect(openId).toBe("agent:work:r:10000:done:file:b.ts");
+    });
+
+    it.each(["missing", "too_large", "binary"] as const)("opens the changes when the file is %s", async (errorKind) => {
+      mountIn("/repo", () => ({ text: null, bytes: null, error: errorKind, errorKind }));
+      press("work-file:agent:b.ts");
+      await settle();
+      expect(openId).toBe("agent:work:r:10000:done:file:b.ts");
+    });
+
+    it("opens the whole file even for a file the turn has no diff for", async () => {
+      mountIn("/repo", (path) => ({ path, text: "x\n", bytes: 2, error: null }));
+      expect(renderer.root.findAll((node) => node.props?.testID === "work-file-changes:agent:c.ts")).toHaveLength(0);
+      press("work-file:agent:c.ts");
+      await settle();
+      expect(openId).toBe("agent:file:/repo/c.ts");
+    });
   });
 
   it("does not follow the tool detail preference", () => {

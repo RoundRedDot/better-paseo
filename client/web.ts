@@ -601,6 +601,9 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   // newest reply. The reader is still reading, so the panel neither closes
   // nor follows its row away from the pointer.
   let settled: number | null = null;
+  // Where a panel above its row last opened, and whether the pointer is in it.
+  let heldTop: number | null = null;
+  let pointerInside = false;
   // When a key that scrolls the page last went down outside the panel. A
   // scroll right after it is the reader's; a wheel or a press outside closes
   // the panel on its own.
@@ -655,13 +658,26 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
       return;
     }
     const rect = row.getBoundingClientRect();
+    // A panel above its row hangs from the row, so a change in its height
+    // (a translation, the raw toggle) would move its toolbar off the pointer
+    // and the pointer out of the panel, which closes it. While the pointer is
+    // in it, its top stays and its height runs down to the row at most.
+    if (!below && pointerInside && heldTop !== null) {
+      panel.style.maxHeight = `${Math.max(0, Math.min(PREVIEW_LIMIT.maxHeight, rect.top - 6 - heldTop))}px`;
+      panel.style.top = `${heldTop}px`;
+      return;
+    }
     const room = view.innerHeight - rect.bottom - 14;
     const above = rect.top - 14;
     below = room >= Math.min(PREVIEW_LIMIT.maxHeight, panel.scrollHeight) || room >= above;
     panel.style.maxHeight = `${Math.max(0, Math.min(PREVIEW_LIMIT.maxHeight, below ? room : above))}px`;
-    panel.style.top = `${below ? rect.bottom + 6 : Math.max(8, rect.top - panel.getBoundingClientRect().height - 6)}px`;
+    const top = below ? rect.bottom + 6 : Math.max(8, rect.top - panel.getBoundingClientRect().height - 6);
+    heldTop = below ? null : top;
+    panel.style.top = `${top}px`;
   };
   panel.showPopover();
+  // Reopened for a remounted row, the panel can come up under a resting pointer.
+  pointerInside = typeof panel.matches === "function" && panel.matches(":hover");
   position();
   const body = panel.querySelector<HTMLElement>('[data-testid="hover-preview-body"]');
   const measure = () => {
@@ -751,6 +767,11 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
       close();
     } else if (SCROLL_KEYS.has(event.key) && !panel.contains(event.target as Node) && !editable(event.target)) scrollKeyAt = Date.now();
   };
+  const onPanelEnter = () => { pointerInside = true; };
+  const onPanelLeave = () => {
+    pointerInside = false;
+    measure();
+  };
   const onResize = () => { if (floating()) measure(); else close(); };
   const onBlur = () => { if (!floating()) close(); };
   view.addEventListener("scroll", onScroll, true);
@@ -759,7 +780,11 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   view.addEventListener("blur", onBlur);
   panel.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   panel.ownerDocument.addEventListener("keydown", onKey, true);
+  panel.addEventListener("mouseenter", onPanelEnter);
+  panel.addEventListener("mouseleave", onPanelLeave);
   return () => {
+    panel.removeEventListener("mouseenter", onPanelEnter);
+    panel.removeEventListener("mouseleave", onPanelLeave);
     view.removeEventListener("scroll", onScroll, true);
     view.removeEventListener("wheel", onWheel, true);
     view.removeEventListener("resize", onResize);
