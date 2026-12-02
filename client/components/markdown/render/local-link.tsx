@@ -12,8 +12,7 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 import { useFilePreview } from "../../../details/file-preview";
-import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
-import { fileLinkCardTarget } from "../../link-card-model";
+import { fileLinkCardData } from "../../link-card-model";
 
 /**
  * Desktop HTML links open in the daemon host’s default browser. Other text opens in the
@@ -47,7 +46,6 @@ export function LocalLink({
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
   const browser = web && capabilities.hover && isHtmlPath(absolutePath);
-  const target = web && context.links ? fileLinkCardTarget(absolutePath, pathContext.home) : null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -77,11 +75,7 @@ export function LocalLink({
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,
         bcdash: dashKey(context.tokens.link),
-        ...(target && context.links ? {
-          bcfilehome: pathContext.home,
-          [LINK_HREF_ATTRIBUTE.slice("data-".length)]: target,
-          [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
-        } : null),
+        ...(context.links && fileLinkCardData(absolutePath, pathContext.home, context.links.pane)),
       } } : null)}
       style={spacing ? [context.styles.link, spacing] : context.styles.link}
     >

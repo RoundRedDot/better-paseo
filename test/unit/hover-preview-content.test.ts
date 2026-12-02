@@ -16,7 +16,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useRpc: () => () => Promise.resolve(null), usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
 }));
-import { PathContext } from "../../client/ui/path-text";
+import { PathContext, PathText } from "../../client/ui/path-text";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
 import { ReasoningCard, ReasoningSections } from "../../client/components/reasoning-trace";
@@ -624,6 +624,7 @@ describe("preview line numbers and shading", () => {
     act(() => { row = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true, onExpandedChange: () => {} })); });
     const block = row.root.findByType(SyntaxHighlightBlock);
     expect(block.props).toMatchObject({ code: " keep\n-old\n+new", language: "diff", showLineNumbers: false });
+    expect(block.findByType(PathText).props.hoverPreview).toBe(false);
     expect(textOf(row.toJSON())).not.toContain("[Edit: diff applied]");
     act(() => row.unmount());
   });

@@ -988,12 +988,14 @@ function CodeHeaderPath({
   tokens,
   compact,
   onReveal,
+  hoverPreview,
 }: {
   path: string;
   suffix?: string;
   tokens: ExtendedThemeTokens;
   compact: boolean;
   onReveal?: () => void;
+  hoverPreview?: boolean;
 }) {
   const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } });
   return (
@@ -1002,6 +1004,7 @@ function CodeHeaderPath({
         path={path}
         tokens={tokens}
         compact={compact}
+        hoverPreview={hoverPreview}
         onReveal={onReveal ? () => onReveal() : undefined}
         onOpen={open ?? undefined}
         style={{ fontSize: tokens.typography.block.meta.size }}
@@ -1247,7 +1250,7 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
           filename={displayPath}
           filenameNode={
             data.filePath ? (
-              <CodeHeaderPath path={data.filePath} tokens={tokens} compact={compact} onReveal={revealFile} />
+              <CodeHeaderPath path={data.filePath} tokens={tokens} compact={compact} onReveal={revealFile} hoverPreview={false} />
             ) : undefined
           }
           tokens={tokens}

@@ -19,7 +19,7 @@ import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 import { InlineFavicon } from "../../inline-favicon";
 
-import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
+import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card-model";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 export { inlineText } from "./inline-text";
@@ -120,7 +120,8 @@ export function renderInline(
         );
         return;
       case "link": {
-        const children = renderInline(token.tokens, context, key, inBold);
+        // A code path in a link's label must not replace its destination on hover.
+        const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold);
         const local = localPath(token.href);
         const spacing = inlineLinkSpacing(tokens[index - 1], tokens[index + 1], context.metrics.bodySize);
         out.push(
@@ -168,7 +169,7 @@ export function renderInline(
 function CodePath({ path, context, style }: { path: string; context: RenderContext; style: TextStyle }) {
   const preview = useFilePreview(context);
   return <PathText path={path} tokens={context.tokens} verbatim inline
-    onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
+    linkCardPane={context.links?.pane} onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
 }
 
 function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {

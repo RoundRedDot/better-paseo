@@ -5,6 +5,7 @@ import { useAgent, useWorkspace } from "@getpaseo/plugin/client";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { radiusV2, space } from "../components/theme-tokens";
 import { codeSurface } from "../components/host-font-escape";
+import { fileLinkCardData } from "../components/link-card-model";
 import { ensureLinkHoverStyle } from "../components/markdown/render/link-hover";
 import { surfaceProps } from "../components/view-props";
 import { unselectable } from "../components/selection";
@@ -104,9 +105,11 @@ export interface PathTextProps {
   verbatim?: boolean;
   /**
    * A bare pressable `Text` for use inside a paragraph: press only, no
-   * long-press (the surrounding text is selectable), no hover extras.
+   * long-press (the surrounding text is selectable).
    */
   inline?: boolean;
+  /** Enables the page's file card for an inline path in this pane. */
+  linkCardPane?: string;
   /** Overrides the context's `reveal`. */
   onReveal?(absolutePath: string, onMissing?: () => void): void;
   /**
@@ -129,6 +132,8 @@ export interface PathTextProps {
    * no wrapper view is needed around it.
    */
   grow?: boolean;
+  /** Show the full-path popup on hover. */
+  hoverPreview?: boolean;
   /** Show the hover copy icon. Off when the surrounding row has its own. */
   copyOnHover?: boolean;
   /** Emphasize the final path segment. */
@@ -155,9 +160,11 @@ export function PathText({
   compact = false,
   verbatim = false,
   inline = false,
+  linkCardPane,
   onReveal,
   onOpen,
   budget,
+  hoverPreview = true,
   copyOnHover = true,
   boldName = false,
   style,
@@ -174,7 +181,7 @@ export function PathText({
   const { copied, copy } = useCopy();
   const [tooltip, setTooltip] = useState<TooltipPlacement | null>(null);
   const rowRef = useRef<View>(null);
-  const preview = useHoverPreview(!inline);
+  const preview = useHoverPreview(!inline && hoverPreview);
   // Web binds the path's whole DOM region, its copy icon included: RNW ends a
   // Pressable's hover as the pointer moves onto a nested one, and the icon,
   // pressable only while the path is hovered, went dead under the pointer.
@@ -207,13 +214,13 @@ export function PathText({
   const strict = measured !== null;
 
   useEffect(() => {
-    if (!hovered || !capabilities.hover || inline || Platform.OS === "web") {
+    if (!hoverPreview || !hovered || !capabilities.hover || inline || Platform.OS === "web") {
       setTooltip(null);
       return;
     }
     const timer = setTimeout(() => setTooltip(placeTooltip(rowRef.current)), TOOLTIP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [hovered, capabilities.hover, inline]);
+  }, [hoverPreview, hovered, capabilities.hover, inline]);
 
   useEffect(() => {
     if (tooltip !== "below" || Platform.OS !== "web") return;
@@ -248,9 +255,12 @@ export function PathText({
   ];
 
   if (inline) {
+    const cardData = Platform.OS === "web" && linkCardPane
+      ? fileLinkCardData(formatted.absolutePath, context.home, linkCardPane) : undefined;
+    const inlineSurface = cardData ? surfaceProps(codeSurface, { dataSet: cardData } as object) : codeSurface;
     return (
       <ProseSpan
-        {...(codeSurface as object)}
+        {...(inlineSurface as object)}
         accessibilityRole="link"
         accessibilityLabel={formatted.absolutePath}
         onPress={onPress}

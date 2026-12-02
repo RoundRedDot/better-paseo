@@ -20,7 +20,8 @@ import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
 import { edgeShadow, edgeTone } from "../ui/edge";
 import {
-  cardTitle, fileLinkCardText, forgetPaneTitles, LINK_CARD, linkFragmentIndex, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
+  cardTitle, fileLinkCardText, forgetPaneTitles, LINK_CARD, LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE,
+  linkFragmentIndex, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
 } from "./link-card-model";
 
 /**
@@ -48,12 +49,6 @@ export interface LinkCardConfig {
 
 /** How often an open card checks that its link is still there and unchanged. */
 const LINK_WATCH_MS = 400;
-
-/** The data attribute a web link names its pane in (`paneIdFor`). */
-export const LINK_PANE_ATTRIBUTE = "data-bclinkpane";
-
-/** The data attribute carrying a web address or a tagged file path. */
-export const LINK_HREF_ATTRIBUTE = "data-bclinkhref";
 
 const CSS = `
 :host { all: initial; }

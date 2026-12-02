@@ -148,6 +148,30 @@ describe("prose web links", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("anchors file cards on inline code paths while retaining their code styling and click target", async () => {
+    os.__rnMockOS = "web";
+    const reveal = vi.fn();
+    const renderer = await render("已配置 `~/.config/app/settings.conf` 和 `~/.config/app/config`，见 `src/main.ts:12`，运行 `app --help`。", {
+      roots: [], cwd: "/tmp/project", home: "/home/alice", mode: "relative", reveal,
+    });
+    const paths = links(renderer);
+    expect(paths.map(({ props }) => props.dataSet)).toEqual([
+      { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/home/alice/.config/app/settings.conf", bclinkpane: "pane-test" },
+      { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/home/alice/.config/app/config", bclinkpane: "pane-test" },
+      { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/tmp/project/src/main.ts", bclinkpane: "pane-test" },
+    ]);
+    expect(paths.map(({ props }) => props.children)).toEqual(["~/.config/app/settings.conf", "~/.config/app/config", "src/main.ts:12"]);
+    paths[1]!.props.onPress();
+    expect(reveal).toHaveBeenCalledWith("~/.config/app/config", expect.any(Function));
+    await act(async () => renderer.unmount());
+
+    const labelledLink = await render("[`src/main.ts`](https://example.com/source)", {
+      roots: [], cwd: "/tmp/project", mode: "relative",
+    });
+    expect(links(labelledLink).map(({ props }) => props.dataSet.bclinkhref)).toEqual(["https://example.com/source", undefined]);
+    await act(async () => labelledLink.unmount());
+  });
+
   it("replaces a hover rule an older build left, and keeps one rule per link colour", () => {
     const style = { id: "", textContent: "[data-bclinklabel] [data-pmono] { background-image: linear-gradient(blue, blue); }",
       attrs: { "data-version": "3" } as Record<string, string>,
