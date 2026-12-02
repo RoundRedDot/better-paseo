@@ -2325,6 +2325,21 @@ describe("TaskCardView actions", () => {
     expect(tree.root.findAll((node) => node.props.testID === "task-card-archive")).toHaveLength(0);
   });
 
+  it("puts Archive between Mark read and Open on a review task, on desktop and phone", async () => {
+    const onArchive = vi.fn();
+    for (const id of ["sample-unread", "sample-failed"]) {
+      const review = { ...sample(id), readable: true };
+      const tree = await render(cardElement(review, { onOpen: vi.fn(), onArchive, onRead: vi.fn() }));
+      expect(texts(hostByTestId(tree.root, "task-card-control-row"))).toEqual(["标为已读", "归档", "打开"]);
+      hostByTestId(tree.root, "task-card-archive").props.onPress();
+      expect(onArchive).toHaveBeenLastCalledWith(id);
+
+      await act(async () => tree.update(cardElement(review, { compact: true, onOpen: vi.fn(), onArchive, onRead: vi.fn() })));
+      expect(texts(hostByTestId(tree.root, "task-card-actions"))).toEqual(["标为已读", "归档", "打开"]);
+      await act(async () => tree.unmount());
+    }
+  });
+
   it("puts Mark unread before Archive on a done task", async () => {
     const onUnread = vi.fn();
     const done = sample("sample-done");
@@ -3378,7 +3393,7 @@ describe("TaskDetailCards", () => {
     };
     const native = await render(details(sample("sample-done"), { scrollBody: true }));
     expect(hostByTestId(native.root, "detail-body-scroll").props.showsVerticalScrollIndicator).toBe(true);
-    expect(sectionPad(native.root)).toMatchObject({ divider: { marginLeft: 12, marginRight: 12 }, body: { paddingLeft: 6, paddingRight: 6 } });
+    expect(sectionPad(native.root)).toMatchObject({ divider: { marginLeft: 16, marginRight: 16 }, body: { paddingLeft: 10, paddingRight: 10 } });
     await act(async () => native.unmount());
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     try {
@@ -3386,8 +3401,8 @@ describe("TaskDetailCards", () => {
       const scroll = hostByTestId(web.root, "detail-body-scroll");
       expect(scroll.props).toMatchObject({ showsVerticalScrollIndicator: true, dataSet: { bcdetails: "inset" } });
       // The scrollbar's 6 gutter comes out of the right padding: the text keeps the header's edge.
-      expect(sectionPad(web.root)).toMatchObject({ divider: { marginLeft: 12, marginRight: 6 }, body: { paddingLeft: 6, paddingRight: 0 } });
-      expect(flat(hostByTestId(web.root, "detail-header").props.style)).toMatchObject({ paddingLeft: 12, paddingRight: 12 });
+      expect(sectionPad(web.root)).toMatchObject({ divider: { marginLeft: 16, marginRight: 10 }, body: { paddingLeft: 10, paddingRight: 4 } });
+      expect(flat(hostByTestId(web.root, "detail-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
       await act(async () => web.unmount());
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
@@ -3668,6 +3683,16 @@ describe("TaskDetailCards", () => {
     expect(tree.root.findAll((node) => node.props.testID === "detail-archive")).toHaveLength(0);
     await act(async () => tree.update(details({ ...done, lane: "archived", status: "archived", archived: "agent" }, { archive })));
     expect(tree.root.findAll((node) => node.props.testID === "detail-archive")).toHaveLength(0);
+  });
+
+  it("offers Archive in a review task's header", async () => {
+    const archive = { pending: vi.fn(() => false), press: vi.fn() };
+    const review = sample("sample-unread");
+    const tree = await render(details(review, { onOpen: vi.fn(), archive }));
+    const order = hostByTestId(tree.root, "detail-actions").findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string" && /^detail-(open|archive)$/.test(node.props.testID)).map((node) => node.props.testID);
+    expect(order).toEqual(["detail-open", "detail-archive"]);
+    await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
+    expect(archive.press).toHaveBeenCalledWith(review.id);
   });
 
   it("offers Mark unread immediately left of Archive in a done task's header", async () => {

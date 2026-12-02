@@ -15,6 +15,7 @@ import { MarkdownView } from "../../components/markdown/markdown-view";
 import { ScrollStickyContext, useScrollSticky, type StickyScroll } from "../../ui/scroll-sticky";
 import { DETAILS_BREAKPOINTS } from "../../details/layout-model";
 import { useSelectionActions } from "../../components/selection-actions";
+import { NoComposerContext } from "../../ui/chat-composer";
 import { SyncedLoader } from "../../ui/synced-loader";
 import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { SelectionTranslationScope } from "../../translation/ui";
@@ -34,7 +35,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -123,7 +124,7 @@ import { SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 export const DETAIL_CARD = {
   radius: 12,
   gap: 8,
-  padH: 12,
+  padH: 16,
   padV: 6,
   row: 32,
   listRow: 30,
@@ -321,7 +322,7 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
   const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
-  return <PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider>;
+  return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
 }
 
 function TaskDetailContent(given: TaskDetailCardsProps) {
@@ -465,7 +466,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     const TabPages = props.touch ? React.Fragment : View;
     const tabBar = (
       // Sticky headers replace their direct child's style and call its onLayout: both stay props of the anchor element.
-      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} inset={m === SHEET_CARD ? m.padH : 10} onLayout={props.scrollHeader ? (event) => {
+      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} inset={m === SHEET_CARD ? m.padH : m.padH - 2} onLayout={props.scrollHeader ? (event) => {
         const { y, height } = event.nativeEvent.layout;
         chrome.set({ tabTop: y, tabHeight: height });
       } : undefined}>
@@ -574,7 +575,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         )}
         {props.actions !== false && !questionInHeader ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
-            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : undefined} smallTablet={tabletSheet && Platform.OS === "android"} /></View>
+            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : m === SHEET_CARD ? undefined : m.padH} smallTablet={tabletSheet && Platform.OS === "android"} /></View>
           </SheetFoot>
         ) : null}
       </View>
@@ -2477,11 +2478,6 @@ export type DetailRead = { pending(agentId: string): boolean; press(card: TaskCa
 /** Mark read takes Stop's place, as on the card: a card in review is never stoppable. */
 function readable(card: TaskCard, stop: string | null, read: DetailRead | null | undefined): DetailRead | null {
   return !stop && card.readable === true ? read ?? null : null;
-}
-
-/** A done task, not archived: Archive is offered for it. */
-function archivable(card: TaskCard): boolean {
-  return card.lane === "done" && !card.archived;
 }
 
 /** A done task of our own, not a provider subagent: Mark unread is offered for it. */

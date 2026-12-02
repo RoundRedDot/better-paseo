@@ -49,7 +49,7 @@ await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
-const { ChatComposerContext } = await import("../../client/ui/chat-composer");
+const { ChatComposerContext, NoComposerContext } = await import("../../client/ui/chat-composer");
 const { SelectionTranslationContext } = await import("../../client/translation/selection");
 const { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, translationSettingsSync } = await import("../../client/translation/settings-store");
 const { getEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
@@ -71,13 +71,14 @@ let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 type TestInstance = ReturnType<typeof TestRenderer.create>["root"];
 let previousLanguage = getEnhancerPreferences().language;
 
-function render(text = SOURCE, composer?: { appendText(text: string): boolean }, scoped = false) {
+function render(text = SOURCE, composer?: { appendText(text: string): boolean }, scoped = false, noComposer = false) {
   act(() => {
     renderer = TestRenderer.create(
       React.createElement(SelectionTranslationContext.Provider, {
         value: scoped ? { agentId: "table-agent", kind: "assistant_message", streaming: false } : null,
-      }, React.createElement(ChatComposerContext.Provider, { value: composer },
-        React.createElement(MarkdownView, { text, tokens, variant: "document" }))),
+      }, React.createElement(NoComposerContext.Provider, { value: noComposer },
+        React.createElement(ChatComposerContext.Provider, { value: composer },
+          React.createElement(MarkdownView, { text, tokens, variant: "document" })))),
       { createNodeMock: (element) => domNode((element.props as { style?: unknown; testID?: string }).style,
         (element.props as { testID?: string }).testID) },
     );
@@ -377,6 +378,19 @@ describe("Markdown table copy menu", () => {
     expect(appendText).not.toHaveBeenCalled();
     expect(copyText).not.toHaveBeenCalled();
     expect(selectedCells()).toHaveLength(0);
+  });
+
+  it("leaves out Quote and Add to chat where no message box belongs, as in the Tasks details", () => {
+    render(SOURCE, { appendText: vi.fn(() => true) }, false, true);
+    const labelled = (label: string) => renderer!.root.findAll((node) => String(node.type) === "Pressable"
+      && node.props.accessibilityLabel === label);
+    act(() => entry("Copy as Markdown").props.onHoverIn());
+    expect(labelled("Copy as image")).toHaveLength(1);
+    expect(labelled("Quote")).toHaveLength(0);
+    doubleClick(2);
+    desktopComposer();
+    expect(selectionRow()).toBeDefined();
+    expect(labelled("Add to chat")).toHaveLength(0);
   });
 
   it("shows both actions on desktop without the unreleased host composer capability", () => {

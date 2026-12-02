@@ -294,6 +294,11 @@ export function opensInPaseo(card: { archived?: "agent" | "workspace" }): boolea
   return card.archived !== "agent";
 }
 
+/** A finished task, in review or done and not archived: Archive is offered for it. */
+export function archivable(card: Pick<TaskCard, "lane" | "archived">): boolean {
+  return (card.lane === "review" || card.lane === "done") && !card.archived;
+}
+
 /** Its parent's tab opens in Paseo: an archived parent's would not, for the same reason. */
 export function parentOpensInPaseo(card: { parent: TaskParentRef | null }): boolean {
   return card.parent !== null && !card.parent.archivedAs && card.parent.archived !== true;

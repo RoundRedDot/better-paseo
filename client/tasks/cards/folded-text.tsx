@@ -62,6 +62,12 @@ export function FoldedText(props: {
   const progress = useRef(new Animated.Value(props.expanded ? 1 : 0)).current;
   /** Where `progress` rests; null while an animation was cut short. */
   const target = useRef<boolean | null>(props.expanded);
+  /**
+   * Whether the fold rests wide open. An open fold drops its clip, so what the
+   * text draws past its box (a table menu's shadow on its left) shows whole;
+   * it clips again only to fold or while it moves.
+   */
+  const [restsOpen, setRestsOpen] = useState(props.expanded);
   const limit = props.limit * props.line;
   // Android's text box keeps a few font-padding pixels past its lines; count
   // whole lines so a title that just fits five stays whole.
@@ -73,13 +79,19 @@ export function FoldedText(props: {
     if (reduced || !long || !measured) {
       target.current = props.expanded;
       progress.setValue(props.expanded ? 1 : 0);
+      setRestsOpen(props.expanded);
       return;
     }
     if (target.current === props.expanded) return;
     target.current = props.expanded;
-    const animation = Animated.timing(progress, { toValue: props.expanded ? 1 : 0, duration: props.expanded ? 180 : 140, easing: MOTION.ease, useNativeDriver: false, isInteraction: false });
+    setRestsOpen(false);
+    const opening = props.expanded;
+    const animation = Animated.timing(progress, { toValue: opening ? 1 : 0, duration: opening ? 180 : 140, easing: MOTION.ease, useNativeDriver: false, isInteraction: false });
     let done = false;
-    animation.start(({ finished }) => { done = finished; });
+    animation.start(({ finished }) => {
+      done = finished;
+      if (finished && opening) setRestsOpen(true);
+    });
     return () => {
       if (done) return;
       animation.stop();
@@ -92,7 +104,7 @@ export function FoldedText(props: {
   }, [props.expanded, long, reduced, progress, measured]);
   const folded = long && !props.expanded;
   const overflow = clipOverflow();
-  const style = !long || (props.expanded && (reduced || height === null)) ? null
+  const style = !long || (props.expanded && (restsOpen || reduced || height === null)) ? null
     : reduced || height === null ? { maxHeight: limit, overflow }
     : { maxHeight: progress.interpolate({ inputRange: [0, 1], outputRange: [Math.min(limit, height), height] }), overflow };
   const total = props.total ?? (height === null ? 0 : Math.max(1, Math.round(height / props.line)));

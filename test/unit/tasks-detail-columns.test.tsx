@@ -245,6 +245,8 @@ describe("details columns", () => {
     });
     expect(StyleSheet.flatten(host(renderer!.root, "detail-action-bar").props.style).paddingTop).toBe((os === "android" && sheet ? 6 : 10) + (os === "web" ? 0 : 4));
     expect(StyleSheet.flatten(host(renderer!.root, "detail-action-bar-frame").props.style).paddingBottom).toBe(os === "android" && sheet ? 6 : 10);
+    // A tablet sidebar's buttons start on its text's 16 line; a tablet sheet keeps the phone sheet's.
+    expect(StyleSheet.flatten(host(renderer!.root, "detail-action-bar").props.style).paddingHorizontal).toBe(sheet ? 8 : 16);
     expect(StyleSheet.flatten(host(renderer!.root, "detail-bar-open").props.style).height).toBe(os === "web" ? 34 : 36);
   });
   it.each(["ios", "android", "web"])("keeps the status toolbar above the scrolling header and sticky tabs on %s", async (os) => {

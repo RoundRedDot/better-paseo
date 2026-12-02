@@ -983,7 +983,9 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     }} />
   ) : null;
   if (details) {
-    const horizontalInset = fullBleed ? styles.fullBleed : shell?.form === "drawer" ? styles.drawerInset : undefined;
+    // Text sits 16 in on every form: on the drawer's content line, and in the
+    // side and floating panels as in the Tasks details sidebar.
+    const horizontalInset = fullBleed ? styles.fullBleed : shell?.form === "drawer" ? styles.drawerInset : styles.panelInset;
     const rightPadding = rightInset === undefined ? undefined : { paddingRight: rightInset };
     // The drawer's and the floating panel's pull, on the body alone.
     const pan = shell && shell.form !== "side" ? report?.panHandlers() : undefined;
@@ -1363,6 +1365,7 @@ const styles = StyleSheet.create({
   pressBodyContent: { padding: space.md, gap: space.sm },
   fullBleed: { paddingHorizontal: 0 },
   drawerInset: { paddingHorizontal: SHEET_EDGE },
+  panelInset: { paddingHorizontal: space.lg },
   unwrappedScroll: { flexGrow: 1 },
   unwrapped: { flexGrow: 1, gap: space.sm },
   stepsColumn: { gap: space.sm },

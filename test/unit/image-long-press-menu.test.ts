@@ -32,7 +32,7 @@ vi.mock("../../client/image-file", async (importOriginal) => {
 import { LocalImage } from "../../client/components/markdown/render/local-image";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { PathContext } from "../../client/ui/path-text";
-import { ChatComposerContext, type ChatComposer } from "../../client/ui/chat-composer";
+import { ChatComposerContext, NoComposerContext, type ChatComposer } from "../../client/ui/chat-composer";
 import { dismissSelections } from "../../client/components/markdown/render/selection-taps";
 import { resetEnhancerPreferences } from "../../client/preferences";
 
@@ -48,13 +48,14 @@ beforeEach(() => {
   resetEnhancerPreferences();
 });
 
-function render(composer?: ChatComposer) {
+function render(composer?: ChatComposer, noComposer = false) {
   const path = "../shots/a.png";
   let renderer!: ReturnType<typeof TestRenderer.create>;
   act(() => {
-    renderer = TestRenderer.create(React.createElement(ChatComposerContext.Provider, { value: composer },
-      React.createElement(PathContext.Provider, { value: { cwd: "/workspace/task", roots: [], mode: "relative" } },
-        React.createElement(LocalImage, { path, context: { tokens, imagePaths: [path] } }))));
+    renderer = TestRenderer.create(React.createElement(NoComposerContext.Provider, { value: noComposer },
+      React.createElement(ChatComposerContext.Provider, { value: composer },
+        React.createElement(PathContext.Provider, { value: { cwd: "/workspace/task", roots: [], mode: "relative" } },
+          React.createElement(LocalImage, { path, context: { tokens, imagePaths: [path] } })))));
   });
   return renderer;
 }
@@ -80,6 +81,16 @@ describe("an image's long-press menu", () => {
     expect(labels).toEqual(["Copy path", "Quote"]);
     act(() => dismissSelections());
     expect(menuOpen(renderer)).toBe(false);
+    act(() => renderer.unmount());
+  });
+
+  it("leaves out Quote where no message box belongs, as in the Tasks details", () => {
+    const renderer = render({ appendText: vi.fn(() => true) }, true);
+    act(() => thumbnail(renderer).props.onLongPress());
+    const labels = renderer.root.findAll((node) => (node.type as unknown) === "Pressable" && /^timeline-image-/.test(String(node.props.testID)))
+      .map((node) => node.props.accessibilityLabel);
+    expect(labels).toEqual(["Copy path"]);
+    expect(byId(renderer, "translation-menu-separator")).toHaveLength(0);
     act(() => renderer.unmount());
   });
 

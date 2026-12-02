@@ -17,7 +17,7 @@ import { UI_SCALE } from "../../../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { bindTouchDismiss, suppressTouchCallout, webLayoutWidth } from "../../../web";
-import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
+import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { insertIntoComposer } from "../../selection-actions";
 import { SelectionTranslationContext, useSelectionTranslation, type SelectionTranslationScopeValue } from "../../../translation/selection";
 import { useTranslationSettingsState } from "../../../translation/settings-store";
@@ -155,6 +155,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: 
 }) {
   const { copy, copyWith } = useCopy();
   const composer = useContext(ChatComposerContext);
+  const noComposer = useContext(NoComposerContext);
   const { language } = useEnhancerPreferences();
   const settings = useTranslationSettingsState();
   const translate = onTranslate && !(settings.status === "ready" && !settings.values.enabled);
@@ -257,7 +258,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: 
                   </SelectedEntry>
                 </Animated.View>
               ) : null}
-              {Platform.OS === "web" || composer ? (
+              {!noComposer && (Platform.OS === "web" || composer) ? (
                 <Animated.View style={revealStyle}>
                   <SelectedEntry open={open} tokens={tokens} label={open ? "Add to chat" : undefined}
                     icon={<Icon name="MessageSquarePlus" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
@@ -342,6 +343,7 @@ function ExpandingMenu({ source, writeImage, tokens, trigger, onTranslate }: {
   trigger: "hover" | "longPress";
 }) {
   const anchorRef = useRef<View>(null);
+  const noComposer = useContext(NoComposerContext);
   const rowRef = useRef<View>(null);
   // Bound to the whole control, so the pointer moving between entries keeps it open.
   const { hovered, hoverProps } = useHover(anchorRef);
@@ -429,17 +431,19 @@ function ExpandingMenu({ source, writeImage, tokens, trigger, onTranslate }: {
             focus={focus}
             tokens={tokens}
           />
-          <Entry
-            icon="TextQuote"
-            label={QUOTE_LABEL}
-            copied={false}
-            open={open}
-            motion={motion}
-            onPress={quote}
-            onHoverIn={hoverProps.onHoverIn}
-            focus={focus}
-            tokens={tokens}
-          />
+          {noComposer ? null : (
+            <Entry
+              icon="TextQuote"
+              label={QUOTE_LABEL}
+              copied={false}
+              open={open}
+              motion={motion}
+              onPress={quote}
+              onHoverIn={hoverProps.onHoverIn}
+              focus={focus}
+              tokens={tokens}
+            />
+          )}
           {onTranslate ? (
             <Entry
               icon={TRANSLATE_ICON}

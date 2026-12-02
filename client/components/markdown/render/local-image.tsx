@@ -18,7 +18,7 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { CapsuleCells } from "../../../ui/capsule-cells";
 import { useCopy } from "../../../ui/use-copy";
 import { unselectable } from "../../selection";
-import { ChatComposerContext, composerQuoteText } from "../../../ui/chat-composer";
+import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { dismissSelections, holdSelection } from "./selection-taps";
 type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
 
@@ -191,6 +191,7 @@ export function ImageMenu({ path, tokens, dismiss }: { path: string; tokens: Ima
   const { copy } = useCopy();
   const toast = useToast();
   const composer = useContext(ChatComposerContext);
+  const noComposer = useContext(NoComposerContext);
   const { language } = useEnhancerPreferences();
   const entry = (key: string, icon: "Copy" | "TextQuote", label: string, onPress: () => void) => (
     <Pressable key={key} testID={key} accessibilityRole="button" accessibilityLabel={toolbarLabel(label, language)} onPress={onPress}
@@ -211,7 +212,7 @@ export function ImageMenu({ path, tokens, dismiss }: { path: string; tokens: Ima
           entry("timeline-image-copy-path", "Copy", "Copy path", () => {
             void copy(path, { feedback: "toast", label: "Copy path" }).then((ok) => { if (ok) dismiss(); });
           }),
-          entry("timeline-image-quote", "TextQuote", "Quote", () => {
+          noComposer ? null : entry("timeline-image-quote", "TextQuote", "Quote", () => {
             if (composer?.appendText(composerQuoteText(path))) {
               toast.show(toolbarLabel("Quoted in the message box", language));
               dismiss();

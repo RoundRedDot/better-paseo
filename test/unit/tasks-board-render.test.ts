@@ -2219,9 +2219,9 @@ describe("Tasks board, desktop", () => {
     const filters = StyleSheet.flatten(hostsById("filter-bar")[0]!.props.style);
     expect(sidebar).toMatchObject(sidebarSurface("#ffffff", false));
     expect(sidebar.borderLeftWidth ?? 0).toBe(0);
-    expect(sidebar.paddingLeft).toBe(6);
+    expect(sidebar.paddingLeft).toBe(12);
     expect(sidebar.paddingRight + sidebar.right).toBe(filters.paddingRight);
-    expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(370);
+    expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(364);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(2000 - 380 - 12);
   });
 
@@ -4050,7 +4050,7 @@ describe("Tasks board, desktop", () => {
     toggleSidebarControl();
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(380);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(12);
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(6);
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(12);
     expect(hostsById("sidebar-resize")).toHaveLength(1);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
   });

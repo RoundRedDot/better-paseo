@@ -1215,7 +1215,7 @@ function SidebarColumn(props: {
         right: SIDEBAR.gap,
         width,
         // Include the outer margin in the right inset to match the toolbar's 16 pt.
-        ...(Platform.OS === "web" ? { paddingLeft: 6, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
+        ...(Platform.OS === "web" ? { paddingLeft: 12, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,

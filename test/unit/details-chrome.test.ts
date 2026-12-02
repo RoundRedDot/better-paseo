@@ -480,6 +480,17 @@ describe("details toolbar", () => {
   });
 });
 
+describe("body inset", () => {
+  it.each(["ios", "android", "web"].flatMap((os) => (["side", "floating"] as const).map((form) => [os, form] as const)))(
+    "keeps the %s %s panel's text 16 from each side, like the Tasks details sidebar", (os, form) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const root = mount(details(rowPreview(callout(bash)), shell({ form })));
+      const body = hosts(root, "hover-preview-body")[0]!;
+      expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
+        .toMatchObject({ paddingHorizontal: 16 });
+    });
+});
+
 describe("copy overflow", () => {
   it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 326pt on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
