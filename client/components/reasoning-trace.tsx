@@ -1,6 +1,8 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useTranslationSettingsState } from "../translation/settings-store";
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { radiusV2, space } from "./theme-tokens";
+import { space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionSurface } from "./selection-actions";
@@ -31,23 +33,17 @@ import {
 } from "../reasoning/segment";
 import { plainInline, reasoningHeaderText } from "../reasoning/preview";
 import { toolbarLabel } from "../i18n/toolbar-strings";
+import { FoldedText } from "../tasks/cards/folded-text";
+import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
 import { fitsRow } from "../tools/detail";
 import { CLAMPED_LINES, splitBodyRuns, type BodyRun } from "../reasoning/paragraphs";
 import { TYPE, blockProseBase } from "../ui/tokens/typography";
 import { selectionColorProps } from "./text-selection";
 
-/** Four lines of a thought's body: quiet compact Markdown at the block's size. */
-function clampHeight(tokens: ExtendedThemeTokens): number {
-  return variantMetrics("compact", blockProseBase(tokens.typography), false, true).bodyLineHeight * CLAMPED_LINES;
-}
-
 function copyTextOf(text: string): string {
   return copyPlan({ kind: "reasoning", text }).primary?.text ?? "";
 }
-
-/** "Show more" is 28 tall; this brings it to a 44pt target on touch. */
-const MORE_SLOP = 8;
 
 // --- Body ------------------------------------------------------------------
 
@@ -66,39 +62,29 @@ interface LongParagraphProps {
  * choice lives in the disclosure store, so remounting into history keeps it.
  */
 function LongParagraph({ text, tokens, storeKey, live }: LongParagraphProps) {
+  const { language } = useEnhancerPreferences();
+  const { touch } = useInputCapabilities();
+  const size = blockProseBase(tokens.typography);
   const [liveAtMount] = useState(live);
   const [open, setOpen] = useDisclosure(storeKey, liveAtMount);
   useLayoutEffect(() => {
     if (liveAtMount && getDisclosure(storeKey) === undefined) setDisclosure(storeKey, true);
   }, [liveAtMount, storeKey]);
   return (
-    <View>
-      <View style={open ? null : { maxHeight: clampHeight(tokens), overflow: "hidden" }}>
-        <MarkdownView text={text} tokens={tokens} variant="compact" collapseCode quiet size={blockProseBase(tokens.typography)} />
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOpen(!open)}
-        hitSlop={MORE_SLOP}
-        style={styles.moreButton}
-      >
-        <Text
-          selectable={false}
-          style={[
-            styles.moreText,
-            unselectable,
-            {
-              color: tokens.foregroundMuted,
-              fontFamily: tokens.fontUi,
-              fontSize: tokens.typography.block.button.size,
-              lineHeight: tokens.typography.block.button.lineHeight,
-            },
-          ]}
-        >
-          {open ? "Show less" : "Show more"}
-        </Text>
-      </Pressable>
-    </View>
+    <FoldedText
+      id={storeKey}
+      language={resolveLanguage(language)}
+      tokens={tokens}
+      line={variantMetrics("compact", size, false, true).bodyLineHeight}
+      limit={CLAMPED_LINES}
+      expanded={open}
+      fadeColor={tokens.v2.surface0}
+      touch={touch}
+      animate={false}
+      onToggle={() => setOpen(!open)}
+    >
+      <MarkdownView text={text} tokens={tokens} variant="compact" collapseCode quiet size={size} />
+    </FoldedText>
   );
 }
 
@@ -178,7 +164,7 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
   if (section.title === null) {
     return <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
   }
-  const showCopy = !capabilities.hover || hovered;
+  const { visible: showCopy, focusProps } = useTimelineActionVisibility(!capabilities.hover || hovered);
   return (
     <View style={styles.section}>
       <Pressable accessible={false} focusable={false} {...hoverProps} style={styles.sectionTitleRow}>
@@ -197,8 +183,8 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
           {section.title}
         </Text>
         {/* Always laid out, only hidden, so revealing it moves nothing. */}
-        <View style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
-          <CopyButton text={copySource} tokens={tokens} label="Copy section" />
+        <View {...focusProps} style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
+          <CopyButton timelineAction text={copySource} tokens={tokens} label="Copy section" />
         </View>
       </Pressable>
       {section.body ? (
@@ -361,6 +347,8 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
 }
 
 function ReasoningCardContent({ segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+  const translationSettings = useTranslationSettingsState();
+  const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
   const segmentation = useMemo(() => translated === null ? originalSegmentation : segmentReasoning(translated), [originalSegmentation, translated]);
   const label = reasoningHeaderText(segmentation, streaming, durationMs);
@@ -430,8 +418,9 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
       }
       meta={label.meta.map((part) => toolbarLabel(part, language))}
       actionsActive={inline?.active}
+      actionsOnTouch={showTranslate}
       actions={<>
-        {translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
+        {showTranslate && translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
         <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
       </>}
       onLongPress={onLongPress}
@@ -568,15 +557,5 @@ const styles = StyleSheet.create({
   },
   hidden: {
     opacity: 0,
-  },
-  moreButton: {
-    alignSelf: "flex-start",
-    height: 28,
-    justifyContent: "center",
-  },
-  moreText: {
-    fontSize: TYPE.button.size,
-    lineHeight: TYPE.button.lineHeight,
-    fontWeight: "500",
   },
 });

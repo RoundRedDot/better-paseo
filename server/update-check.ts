@@ -53,10 +53,10 @@ const releasesSchema = z.object({
   releases: z.array(z.object({ hash: sha, version, build: z.number().int().min(100_000_000_000).max(999_999_999_999) })),
 });
 const notesSchema = z.object({
-  versionNotes: z.array(z.object({ version, build: z.number().int().min(100_000_000_000).max(999_999_999_999), zh: z.array(z.string().min(1)).min(1), en: z.array(z.string().min(1)).min(1) }))
+  versionNotes: z.array(z.object({ version, build: z.number().int().min(100_000_000_000).max(999_999_999_999), zh: z.array(z.string().min(1)).min(1), en: z.array(z.string().min(1)).min(1), markdown: z.object({ zh: z.string().min(1), en: z.string().min(1) }).optional() }))
     .refine((entries) => new Set(entries.map((entry) => `${entry.version}:${entry.build}`)).size === entries.length),
 });
-type Notes = { status: "available"; releases: Array<{ version: string; zh: string[]; en: string[] }> } | { status: "missing" | "unavailable" };
+type Notes = { status: "available"; releases: Array<{ version: string; zh: string[]; en: string[]; markdown?: { zh: string; en: string } }> } | { status: "missing" | "unavailable" };
 
 type Versions = { status: "available"; current: string | null; latest: string | null; currentBuild: number | null; latestBuild: number | null } | { status: "unavailable" };
 
@@ -146,7 +146,7 @@ export function createUpdateCheck(deps = { fetchVersion: fetch, connect: connect
         const recent = published && eligible.some((entry) => entry.version === published.version) ? eligible
           .filter((entry) => !eligible.some((other) => other.version === entry.version && other.build > entry.build))
           .sort((a, b) => isNewerVersion(a.version, b.version, 0, 0) ? 1 : isNewerVersion(b.version, a.version, 0, 0) ? -1 : 0)
-          .slice(0, 3).map(({ version, zh, en }) => ({ version, zh, en })) : [];
+          .slice(0, 3).map(({ version, zh, en, markdown }) => markdown ? { version, zh, en, markdown } : { version, zh, en }) : [];
         notes = recent.length > 0 ? { status: "available", releases: recent } : { status: "missing" };
       } catch {
       }

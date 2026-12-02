@@ -124,8 +124,8 @@ export interface CardTokens {
   archiveText: string;
 }
 
-const STATUS_LIGHT = { running: "#268ae0", warning: "#b37824", success: "#299f51", danger: "#f12e2f" } as const;
-const STATUS_DARK = { running: "#5caaf6", warning: "#db932e", success: "#35c264", danger: "#f7796d" } as const;
+export const STATUS_LIGHT = { running: "#268ae0", warning: "#b37824", success: "#299f51", danger: "#f12e2f" } as const;
+export const STATUS_DARK = { running: "#5caaf6", warning: "#db932e", success: "#35c264", danger: "#f7796d" } as const;
 /** Archive's yellow, kept clear of the warning orange: Tailwind yellow-500, yellow-400 on a dark theme. */
 const ARCHIVE_LIGHT = "#eab308";
 const ARCHIVE_DARK = "#facc15";

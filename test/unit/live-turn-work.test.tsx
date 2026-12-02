@@ -48,6 +48,7 @@ import { DisclosureHeader } from "../../client/ui/disclosure-header";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
+import { updateEnhancerPreferences } from "../../client/preferences";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -119,6 +120,24 @@ beforeEach(() => { runtime.agent = { ...runtime.agent, status: "running" }; rese
 afterEach(() => { expect(runtime.listeners.size).toBe(0); });
 
 describe("standard level work card while a turn runs", () => {
+  it("takes handed-off edits and commands out of a mounted work card and restores them on clear", async () => {
+    const harness = setup([prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t"), call(edit("w1", "b.ts"), 3, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(replyRow(harness.agentId, 4, "Fix", "streaming")); });
+    await act(flush);
+    try {
+      await act(async () => harness.live(shell("c1", "running"), "t"));
+      expect(cards(renderer)[0]?.props.work).toMatchObject({ files: [{ path: "a.ts" }, { path: "b.ts" }], current: { callId: "c1" } });
+      await act(async () => updateEnhancerPreferences({ passThroughTools: "Edit, Bash" }));
+      expect(cards(renderer)).toHaveLength(0);
+      await act(async () => updateEnhancerPreferences({ passThroughTools: "" }));
+      expect(cards(renderer)[0]?.props.work).toMatchObject({ files: [{ path: "a.ts" }, { path: "b.ts" }], current: { callId: "c1" } });
+    } finally {
+      await act(async () => renderer.unmount());
+      updateEnhancerPreferences({ passThroughTools: "" });
+    }
+  });
+
   // The rows mount the details shell, which takes its form from the window: a phone's drawer, a desktop's side panel.
   it.each([[390, "drawer"], [1280, "side"]] as const)(
     "shows finished edits on the streaming reply, and keeps that card in place when the turn ends (%s pt, %s)", async (width, form) => {

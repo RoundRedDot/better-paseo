@@ -64,12 +64,16 @@ paseo.sh/plugins 上的公开列表安装的是 getpaseo/plugins 中钉住的提
 
 ## 安装构建
 
-每次应用重新连接时都会重新下载所有插件的客户端包（位于插件清单内，在 relay 后面由 JS 解密），在手机上这会体现为「This plugin surface is unavailable.」的短暂等待。插件清单的最后一步构建命令 `node scripts/build-client.mjs --install` 会在从 Git 或 npm 安装与更新时执行（本地目录源不会执行，重载时也不会执行），并向安装目录写入两个文件：
+每次应用重新连接时都会重新下载所有插件的客户端包（位于插件清单内，在 relay 后面由 JS 解密），在手机上这会体现为「This plugin surface is unavailable.」的短暂等待。插件清单的最后一步构建命令 `node scripts/build-client.mjs --install` 会在从 Git 或 npm 安装与更新时执行（本地目录源不会执行，重载时也不会执行），并在安装目录中生成以下内容：
 
 - `index.client.ts`：Paseo 优先加载此文件而非 `index.client.tsx`。它包含使用宿主选项压缩后的 bundle，存放在一个字符串中并通过 `new Function` 执行，避免宿主自身编译器重新输出。
 - `server/tasks-chunk.ts`：Tasks 看板的代码（`client/tasks/chunk/entry.ts`），已从主 bundle 中剥离。当看板、侧栏入口或设置首次展示时由插件服务端下发（`tasksChunkRpc`），客户端按构建 ID 保存在全局作用域，重连时无需重新拉取直接执行（`client/tasks/chunk/remote-chunk.ts`）。
+- `server/highlight-dependencies.ts`：替换为它自己的 bundle（Shiki 及其语法和主题）。打包之后服务端不再需要插件自己的任何包，脚本随即删除占安装体积大头的 `node_modules`。因此在安装后的服务端代码里，除了这个文件，只能导入宿主提供的模块：Node 内置模块、`@getpaseo/plugin*`、`zod`，以及仅作类型导入的 `@getpaseo/protocol/*`。Paseo 编译时连类型导入也会解析，导入其他包会让每一次安装和更新都失败；`test/unit/install-server-imports.test.ts` 负责检查这一点。
+- `THIRD-PARTY-NOTICES.txt`：客户端 bundle、Tasks chunk 和高亮 bundle 中每个第三方包的版本与许可证，以及语法和主题的上游许可证。找不到许可证，或无法判断某个被打包的文件属于哪个包时，构建直接失败。语法和主题的上游许可证来自 `tm-grammars` 和 `tm-themes` 的 NOTICE；这两个包是 devDependency，安装时不存在，所以所需章节保存在仓库的 `licenses/highlight-grammars-themes.txt` 中，由 `node scripts/highlight-notices.mjs` 生成。增删语法或主题、升级 Shiki 之后要重新生成，单测会检查它是否最新。
 
-两部分共用的模块保留在主 bundle 中，并通过 ID（`bc-tasks-shared`）注入到 chunk 中，确保全局只有一份启用状态存储、一个看板会话和一套语言配置。在源码检出目录、测试环境以及本地目录安装中，`chunk/source.ts` 直接导入 chunk，不生成多余文件。运行 `node scripts/build-client.mjs` 会打印各文件大小；`--out <dir>` 可将文件输出至指定目录。`--install` 拒绝在 Paseo 的暂存目录（staging directory）之外运行：若在源码检出目录留下 `index.client.ts` 会遮蔽源码。若要在私有 daemon 上测试安装构建，请先提交，然后执行：
+最后，安装构建会删除运行时用不到的内容（`scripts/build-client.mjs` 中的 `INSTALL_PRUNE`）：已打进 `index.client.ts` 的客户端源码、测试、文档和构建工具。Paseo 会克隆整个仓库，且无法排除路径，所以这一步只节省磁盘，克隆本身不变。保留的是 manifest、图标、`tsconfig.json`（Paseo 做 import 检查时会读）以及 Paseo 每次启动都要编译的服务端源码。每个顶层条目都必须归入删除或保留（`INSTALL_KEEP`）其中一边，单测会在出现未归类的条目、或服务端代码引用了被删路径时失败。
+
+两部分共用的模块保留在主 bundle 中，并通过 ID（`bc-tasks-shared`）注入到 chunk 中，确保全局只有一份启用状态存储、一个看板会话和一套语言配置。在源码检出目录、测试环境以及本地目录安装中，`chunk/source.ts` 直接导入 chunk，不生成多余文件。运行 `node scripts/build-client.mjs` 会打印各文件大小；`--out <dir>` 可将文件输出至指定目录。`--install` 拒绝在 Paseo 的暂存目录（staging directory，即 `.staging/<uuid>/checkout` 或 `.staging/<uuid>/node_modules/<包名>`）之外运行：若在源码检出目录留下 `index.client.ts` 会遮蔽源码。加 `--force` 时只写入前两个文件，不替换高亮源码，也不删除任何内容。若要在私有 daemon 上测试安装构建，请先提交，然后执行：
 `paseo --home <home> plugin install git:file://<checkout> --ref <full sha>`。
 
 ## Hermes 检查
@@ -96,6 +100,6 @@ paseo.sh/plugins 上的公开列表安装的是 getpaseo/plugins 中钉住的提
 
 ## 插件市场版本与发布信息
 
-「版本」选项卡以插件市场审核过的 Git 提交为基准。它从 `RoundRedDot/better-paseo-assets` 读取 `versions.json`，获取完整的 Git hash、版本号及 12 位构建号映射。版本更新日志保存在各 `changelogs/v<version>.json` 文件中，每个文件包含按构建号索引的双语 `versionNotes` 快照。当为同一版本新增构建时，保留先前的 hash 映射与快照，并将面向用户的新变动追加到该版本的现有说明中。新版本号则从新条目开始。设置页面会选择不晚于市场构建号的最新快照，并最多显示 3 个版本。在提交市场注册表 PR 之前，插件更新还需发布同名的 GitHub Release。
+「版本」选项卡以插件市场审核过的 Git 提交为基准。它从 `RoundRedDot/better-paseo-assets` 读取 `versions.json`，获取完整的 Git hash、版本号及 12 位构建号映射。版本更新日志保存在各 `changelogs/v<version>.json` 文件中，每个文件包含按构建号索引的双语 `versionNotes` 快照。当为同一版本新增构建时，保留先前的 hash 映射与快照，并将面向用户的新变动追加到该版本的现有说明中。新版本号则从新条目开始。快照可以另带 `markdown: { zh, en }`，内容是对应语言的 GitHub Release 正文 Markdown（小标题、段落、行内代码、链接）。设置页按版本号分组，用 Markdown 渲染这一字段；没有这一字段的快照把 `zh` / `en` 纯文本行显示为列表。两种情况都保留纯文本行，旧版插件只读取它们。设置页面会选择不晚于市场构建号的最新快照，并最多显示 3 个版本。在提交市场注册表 PR 之前，插件更新还需发布同名的 GitHub Release。
 
 每次发布前，在版本提交前将 `package.json` 中的 `build` 设置为新加坡时间（格式为 `YYYYMMDDHHmm`）。提交后，将该精确的 commit hash 映射到 `versions.json` 中的同一版本与构建号，并在部署插件提交之前发布该 JSON。部署并钉住该完全相同的 hash。切勿部署其父提交，也不得用父提交替代其写入映射表。版本比对优先按三段式版本号判断，仅在版本号相同时才比较构建号。一分钟内发布的相同版本号构建号相同，在此机制下无法分出先后。若已安装的 hash 未在 `versions.json` 中登记，则视作缺失版本信息，设置页面将无法判断市场提交是否更新。

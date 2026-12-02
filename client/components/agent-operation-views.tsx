@@ -138,7 +138,7 @@ export function PermissionRequest({ testID, title, agentId, description, command
       {title ? <Text selectable {...selectionColorProps()} style={[styles.permissionTitle, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{translatedField(states, "title", title)}</Text> : null}
       {agentId ? <Text selectable {...selectionColorProps()} numberOfLines={1} style={[styles.permissionAgent, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>
         {live.title ?? shortAgentId(agentId)}</Text> : null}
-      {group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} testID="permission-translate" /> : null}
+      {group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="permission-translate" /> : null}
     </View>
     {group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
     {description ? <AgentMarkdown text={translatedField(states, "description", description)} tokens={tokens} mobile={mobile} /> : null}
@@ -182,7 +182,7 @@ function PermissionQuestionView({ question, index, total, tokens, mobile, transl
         {total > 1 ? <Text style={[styles.questionHeader, prose]}>{`${index + 1}/${total}`}</Text> : null}
         {question.header && !/^Question \d+$/.test(question.header) ? <Text style={[styles.questionHeader, prose]}>{translatedField(states, "header", question.header)}</Text> : null}
         <Text style={[styles.questionMode, muted]}>{mode}</Text>
-        {group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} testID={`permission-question-${index}-translate`} /> : null}
+        {group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID={`permission-question-${index}-translate`} /> : null}
       </View>
       {group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
       <MarkdownView text={translatedField(states, "question", question.question)} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />

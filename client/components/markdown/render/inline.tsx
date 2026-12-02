@@ -1,16 +1,25 @@
-import React from "react";
+import React, { useState } from "react";
+import { Platform, type TextStyle } from "react-native";
 import { INCOMPLETE_IMAGE_PLACEHOLDER } from "remend";
 import type { Token, Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
 import { PathText } from "../../../ui/path-text";
+import { useFilePreview } from "../../../details/file-preview";
 import { CHAR_RATIO_DIGIT, CHAR_RATIO_MONO, CODE_CHIP_PADDING } from "./styles";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
 import { localPath } from "./local-path";
-import { LocalLink } from "./local-link";
+import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
+import { InlineFollowup } from "./codex-cards";
+import { parseWebLink } from "../../../tools/web-link";
+import { publicHost } from "../../../../shared/public-host";
+import { InlineFavicon } from "../../inline-favicon";
+
+import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
+import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
 /** The visible text of an inline run, for measuring and summaries. */
 export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
@@ -69,9 +78,22 @@ export function renderInline(
       case "codex": {
         const citation = token as unknown as CodexToken;
         if (context.literalCodex) { out.push(citation.raw); return; }
+        if (citation.kind === "followup") {
+          const item = citation.items?.[0];
+          if (item) out.push(<InlineFollowup key={key} item={item} context={context} />);
+          return;
+        }
         const label = citationLabel(citation);
-        const path = codexPath(citation.attrs.path!)!;
-        out.push(<LocalLink key={key} path={path} context={context}><ProseSpan style={{ backgroundColor: context.tokens.v2.surface1, color: context.tokens.foregroundMuted }}>{label}</ProseSpan></LocalLink>);
+        const chip = { backgroundColor: context.tokens.v2.surface1, color: context.tokens.foregroundMuted };
+        if (citation.target === "url") {
+          const url = citation.attrs.path!;
+          out.push(<ProseSpan key={key} accessibilityRole="link" onPress={() => openLink(url)} style={context.styles.link}>
+            <ProseSpan style={chip}>{label}</ProseSpan></ProseSpan>);
+          return;
+        }
+        const path = citation.target === "name" ? null : codexPath(citation.attrs.path!);
+        if (path === null) { out.push(<ProseSpan key={key} style={chip}>{label}</ProseSpan>); return; }
+        out.push(<LocalLink key={key} path={path} context={context}><ProseSpan style={chip}>{label}</ProseSpan></LocalLink>);
         return;
       }
       case "text":
@@ -98,17 +120,7 @@ export function renderInline(
             out.push(<LocalLink key={key} path={token.text} context={context}><ProseSpan style={codeStyle}>{context.renderText(token.text)}</ProseSpan></LocalLink>);
             return;
           }
-          out.push(
-            <PathText
-              key={key}
-              path={token.text}
-              tokens={context.tokens}
-              verbatim
-              inline
-              onReveal={context.onRevealPath}
-              style={codeStyle}
-            />,
-          );
+          out.push(<CodePath key={key} path={token.text} context={context} style={codeStyle} />);
           return;
         }
         out.push(
@@ -141,13 +153,14 @@ export function renderInline(
       case "link": {
         const children = renderInline(token.tokens, context, key, inBold);
         const local = localPath(token.href);
+        const spacing = inlineLinkSpacing(tokens[index - 1], tokens[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
-            <LocalLink key={key} path={local} context={context}>
+            <LocalLink key={key} path={local} context={context} spacing={spacing}>
               {children}
             </LocalLink>
           ) : (
-            renderLink(token.href, children, context, key)
+            <WebLink key={key} href={token.href} context={context} spacing={spacing}>{children}</WebLink>
           ),
         );
         return;
@@ -172,7 +185,7 @@ export function renderInline(
           );
           return;
         }
-        out.push(renderLink(token.href, [label], context, key));
+        out.push(<WebLink key={key} href={token.href} context={context}>{[label]}</WebLink>);
         return;
       }
       default:
@@ -182,25 +195,75 @@ export function renderInline(
   return out;
 }
 
-function renderLink(
-  href: string,
-  children: React.ReactNode[],
-  context: RenderContext,
-  key: string,
-): React.ReactNode {
-  // `onPress` on a Text, not a Pressable wrapper: a link sits mid sentence, and
-  // a View there would break the line box and drop the text out of the
-  // paragraph's selection range. No `href`: React Native Web would render a
-  // real anchor and the click would navigate the app window itself.
+/** A path in inline code: a text file opens in the details panel, as a file link does. */
+function CodePath({ path, context, style }: { path: string; context: RenderContext; style: TextStyle }) {
+  const preview = useFilePreview(context);
+  return <PathText path={path} tokens={context.tokens} verbatim inline
+    onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
+}
+
+function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {
+  if (Platform.OS !== "web") return;
+  const left = before && /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2));
+  const right = after && /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)) && after.type !== "br" && after.type !== "link";
+  if (left || right) return { marginLeft: left ? bodySize / 4 : 0, marginRight: right ? bodySize / 4 : 0 };
+}
+
+/** The favicon's edge for body text: a little under the font size, as Codex sets it. */
+export function linkFaviconSize(bodySize: number): number {
+  return Math.max(12, Math.round(bodySize * 0.875));
+}
+
+const PRESSED: TextStyle = { opacity: 0.6 };
+
+/**
+ * A web address in prose: the site's favicon, then the label, in the link
+ * colour. `onPress` on a Text, not a Pressable wrapper: a link sits mid
+ * sentence, and a View there would break the line box and drop the text out
+ * of the paragraph's selection range. No `href`: React Native Web would
+ * render a real anchor and the click would navigate the app window itself.
+ *
+ * The favicon is a fixed-size view inside the run: React Native Web lays it
+ * out `inline-flex`, Android as an inline attachment. iOS reaches this only
+ * on its plain-text fallback (`RNUITextView` runs), which cannot hold a view,
+ * so it keeps the label alone there; its native prose places the favicon
+ * itself (`native-prose-source.ts`).
+ */
+function WebLink({ href, context, children, spacing }: {
+  href: string; context: RenderContext; children: React.ReactNode[]; spacing?: TextStyle;
+}) {
+  const [pressed, setPressed] = useState(false);
+  const lookup = context.links?.favicon ?? null;
+  const isWeb = Platform.OS === "web";
+  if (isWeb) ensureLinkHoverStyle(context.tokens.link);
+  const web = parseWebLink(href);
+  // A favicon is asked of a public site only: a link to this machine or the
+  // local network (a dev server, a router) is never requested by drawing it.
+  const site = Platform.OS === "ios" || !web || !publicHost(new URL(web.origin).hostname) ? null : web.origin;
+  const favicon = site
+    ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
+    : null;
   return (
     <ProseSpan
-      key={key}
       selectable
       accessibilityRole="link"
       onPress={() => openLink(href)}
-      style={context.styles.link}
+      // Web dims on `:active` through the page rule; native has no rule.
+      {...(isWeb
+        // The page's link card reads the address from the link's own element;
+        // only an http(s) link has a card (a mailto: link has none).
+        ? { dataSet: web && context.links ? {
+          ...linkHoverProps.dataSet,
+          bcdash: dashKey(context.tokens.link),
+          [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
+          [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
+        } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
+        : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
+      style={spacing
+        ? [context.styles.link, spacing]
+        : pressed ? [context.styles.link, PRESSED] : context.styles.link}
     >
-      {children}
+      {favicon ? [favicon, labelled(children, isWeb)] : labelled(children, isWeb)}
     </ProseSpan>
   );
 }

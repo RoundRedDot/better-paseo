@@ -271,4 +271,35 @@ describe("TaskReplyComposer and TaskReplyDialog", () => {
     });
     expect(store.get()).toBeNull();
   });
+
+  it("preserves draft, shows inline error, and keeps dialog open when send fails", async () => {
+    const store = createReplyDialogStore();
+    const card = makeCard();
+    const send = vi.fn().mockRejectedValue(new Error("daemon disconnected"));
+
+    store.open(card.id);
+    store.setDraft(card.id, "keep this draft");
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <TaskReplyDialog
+          store={store}
+          cardById={(id) => (id === card.id ? card : undefined)}
+          send={send}
+          theme={THEME}
+          language="en"
+        />,
+      );
+    });
+
+    await act(async () => {
+      await findByTestId(renderer.root, "task-reply-send").props.onPress();
+    });
+
+    expect(store.draft(card.id)).toBe("keep this draft");
+    expect(store.isPending(card.id)).toBe(false);
+    expect(store.get()).toEqual({ agentId: card.id });
+    expect(findByTestId(renderer.root, "task-reply-error").props.children).toContain("daemon disconnected");
+  });
 });

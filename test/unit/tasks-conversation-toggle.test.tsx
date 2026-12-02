@@ -23,6 +23,27 @@ const nodes = (id: string) => tree!.root.findAll((node) => typeof node.type === 
 const switchIcons = () => nodes("search-full-conversation-toggle")[0]!.findAll((node) => typeof node.type === "string" && typeof node.props.icon?.svg === "string").map((node) => String(node.props.icon.svg));
 
 describe("full conversation switch", () => {
+  it("uses the latest eligibility when the initial query debounce ends", async () => {
+    const warm = { ...sampleCards()[0]!, id: "target-task", autoReadTimeline: true };
+    let card = warm;
+    const api = {} as never;
+    const load = vi.fn(async () => ({ match: "target", nextCursor: null, unavailable: false, error: null }));
+    setConversationSearchLoader(load);
+    function Probe() {
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === card.lane ? [card] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+      useSearchConversations(api, lanes, "target");
+      return null;
+    }
+    act(() => { tree = TestRenderer.create(<Probe />); });
+    card = { ...warm, closed: true };
+    act(() => tree!.update(<Probe />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(load).not.toHaveBeenCalled();
+    card = warm;
+    await act(async () => { tree!.update(<Probe />); });
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it("shows only an icon while retaining the full accessibility label", () => {
     const counts = { pending: 0, loaded: 0 };
     const status = { read: () => counts, subscribe: () => () => {}, prompt: () => ({ state: "idle" as const }) };
@@ -36,7 +57,7 @@ describe("full conversation switch", () => {
   });
   it.each(["en", "zh"] as const)("defaults off, toggles incrementally and releases results on clear (%s)", async (language) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const card = { ...sampleCards()[0]!, id: "target-task", closed: false };
+    const card = { ...sampleCards()[0]!, id: "target-task", closed: false, autoReadTimeline: true };
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === card.lane ? [card] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
     const refetch = vi.fn(async () => ({ error: null, entries: [{ item: { type: "user_message", text: "first prompt" } }] }));
     const api = { agents: { ref: () => ({ timeline: { refetch } }) } } as never;

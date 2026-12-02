@@ -116,6 +116,14 @@ describe("turn work card", () => {
     expect(StyleSheet.flatten(header().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(tokens.row.hover).toMatch(/^rgba\(/);
   });
+  it("leaves its bottom margin to the reply footer over a 0.17.5 host footer", () => {
+    const card = () => renderer.root.findAll((node) => (node.type as unknown) === "View" &&
+      StyleSheet.flatten(node.props.style)?.marginTop === 6)[0]!;
+    expect(StyleSheet.flatten(card().props.style).marginBottom).toBe(14);
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn()} store={store} tokens={tokens} compact={false} flushBottom /></>); });
+    expect(StyleSheet.flatten(card().props.style).marginBottom).toBe(0);
+  });
   it("closed: the work row and the file header, no paths", () => {
     const shown = texts();
     expect(shown).toEqual(["工作过程 · 7 步 · 7 次工具调用", "已编辑 4 个文件", "查看变更"]);
@@ -132,6 +140,10 @@ describe("turn work card", () => {
     expect(shown.some((text) => text.includes("撤销"))).toBe(false);
     expect(shown).not.toContain("d.ts");
     expect(shown.filter((text) => ["a.ts", "b.ts", "c.ts"].includes(text))).toHaveLength(3);
+    // Paths are monospace: on web only a code-surface mark keeps the host's UI font rule off them.
+    const path = renderer.root.findAll((node) => (node.type as unknown) === "Text" && node.children.join("") === "a.ts")[0]!;
+    expect(StyleSheet.flatten(path.props.style).fontFamily).toBe(tokens.fontMono);
+    expect(path.props.dataSet).toMatchObject({ pmono: "" });
     // Summed edit events, per file: a.ts was edited twice (+2 −1 each).
     expect(shown).toContain("+4");
     expect(byType("ToolCallout")).toHaveLength(0);
@@ -206,7 +218,7 @@ describe("turn work card", () => {
       <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
     </DetailsShellContext.Provider>); });
     const toolbar = panel.root.findByProps({ testID: "details-toolbar" });
-    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingHorizontal: form === "drawer" ? 4 : 12 });
+    expect(StyleSheet.flatten(toolbar.props.style)).toMatchObject({ paddingHorizontal: form === "drawer" ? 7 : 12 });
     const toolbarStart = panel.root.findByProps({ testID: "details-toolbar-start" });
     expect(StyleSheet.flatten(toolbarStart.props.style).gap).toBe(form === "drawer" ? 0 : 4);
     const title = panel.root.findByProps({ testID: "details-header-title" });
@@ -217,6 +229,15 @@ describe("turn work card", () => {
     expect(callouts.map((row) => row.props.leading.width)).toEqual(Array(7).fill(numberWidth + 8));
     const cells = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-cell");
     const list = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-list");
+    const intent = panel.root.find((node) => (node.type as unknown) === "Text" && node.children.includes("Check the root first, then fix the path."));
+    const translateSlot = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
+    // The phone drawer starts the intent on the sheet's 16 content line.
+    expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(form === "drawer" ? 16 : 12);
+    // The 32 slot centres a 14 icon (9 each side) and the body pads 4 for the scrollbar: the icon ends on the text's line.
+    expect(StyleSheet.flatten(translateSlot.props.style).right).toBe(form === "drawer" ? 3 : -1);
+    let wrapper = translateSlot.parent;
+    while (wrapper && StyleSheet.flatten(wrapper.props.style ?? {})?.position !== "relative") wrapper = wrapper.parent;
+    expect(StyleSheet.flatten(wrapper!.props.style).paddingRight).toBe(18);
     expect(list).toHaveLength(1);
     expect(cells.every((cell) => {
       let parent = cell.parent;
@@ -224,8 +245,8 @@ describe("turn work card", () => {
       return parent === list[0];
     })).toBe(true);
     expect(list[0]!.props.style?.gap ?? 0).toBe(0);
-    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(4));
-    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal)).toEqual(Array(7).fill(form === "drawer" ? 8 : 12));
+    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingVertical)).toEqual(Array(7).fill(undefined));
+    expect(cells.map((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal)).toEqual(Array(7).fill(form === "drawer" ? 16 : 12));
     expect(panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number")
       .map((number) => number.children.join("")))
       .toEqual(["1", "2", "3", "4", "5", "6", "7"]);
@@ -238,6 +259,45 @@ describe("turn work card", () => {
     expect(close).toBeDefined();
     act(() => { close.props.onPress(); });
     expect(openId).toBeNull();
+    act(() => panel.unmount());
+  });
+
+  it("aligns desktop sidebar chrome, prose and both widths of step numbers to the same content edges", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const extra = [edit("e5", "e.ts"), edit("e6", "f.ts"), edit("e7", "g.ts")];
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn(extra)} store={store} tokens={tokens} compact={false} /></>); });
+    pressText("工作过程 · 10 步 · 10 次工具调用");
+    const block = getBlock("agent", openId!)!;
+    const shell: DetailsShellValue = {
+      agentId: "agent", entry: block, form: "side", detent: "fit", fullscreen: false, pointer: true,
+      index: 0, count: 0, canStep: { previous: false, next: false }, step() {}, close() {},
+    };
+    let panel!: TestRenderer.ReactTestRenderer;
+    act(() => { panel = TestRenderer.create(<DetailsShellContext.Provider value={shell}>
+      <PreviewChromeContext.Provider value="details">{block.render()}</PreviewChromeContext.Provider>
+    </DetailsShellContext.Provider>); });
+    const host = (id: string) => panel.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0]!;
+    expect(StyleSheet.flatten(host("details-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
+    expect(StyleSheet.flatten(host("details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 16 });
+    expect(StyleSheet.flatten(host("work-filter").props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 16 });
+    const right = StyleSheet.flatten(host("hover-preview-body").props.style).paddingRight;
+    expect(right).toBe(4);
+    const paragraph = StyleSheet.flatten(host("work-intent-paragraph").props.style);
+    expect(paragraph).toMatchObject({ backgroundColor: tokens.v2.surface2, borderRadius: radiusV2.block,
+      paddingLeft: 10, paddingRight: 10, paddingTop: 6, paddingBottom: 6 });
+    expect(StyleSheet.flatten(host("work-intent").props.style).marginBottom).toBe(-4);
+    expect(paragraph.marginLeft + paragraph.paddingLeft).toBe(18);
+    expect(paragraph.marginRight + paragraph.paddingRight + right).toBe(18);
+    expect(paragraph.marginTop + paragraph.paddingTop).toBe(12);
+    const cell = StyleSheet.flatten(host("work-step-cell").props.style);
+    expect(cell.paddingLeft).toBe(16);
+    expect(cell.paddingRight + right).toBe(16);
+    const numbers = panel.root.findAll((node) => (node.type as unknown) === "Text" && node.props.testID === "work-step-number");
+    expect(numbers.map((number) => number.children.join("")).filter((number) => number === "1" || number === "10")).toEqual(["1", "10"]);
+    expect(numbers.every((number) => StyleSheet.flatten(number.props.style).textAlign === "left")).toBe(true);
+    const rows = panel.root.findAll((node) => (node.type as unknown) === "ToolCallout");
+    expect(new Set(rows.map((row) => row.props.leading.width)).size).toBe(1);
     act(() => panel.unmount());
   });
 
@@ -257,7 +317,7 @@ describe("turn work card", () => {
     act(() => panel.unmount());
   });
 
-  it.each([["web", true], ["web", false], ["ios", true], ["ios", false]] as const)(
+  it.each([["web", true], ["web", false], ["ios", true], ["ios", false], ["android", true], ["android", false]] as const)(
     "fills the %s details body while keeping cell and intent insets (wrap %s)", (platform, wrap) => {
       (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
       pressText("工作过程 · 7 步 · 7 次工具调用");
@@ -271,11 +331,22 @@ describe("turn work card", () => {
       const body = panel.root.findAll((node) => typeof node.type === "string" && node.props.testID === "hover-preview-body")[0]!;
       const bodyStyle = StyleSheet.flatten(platform === "web" ? body.props.style : body.props.contentContainerStyle);
       expect(bodyStyle.paddingHorizontal).toBe(0);
+      expect(bodyStyle.paddingRight).toBe(4);
       const cells = panel.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-step-cell");
       expect(cells).toHaveLength(7);
       expect(cells.every((cell) => StyleSheet.flatten(cell.props.style).paddingHorizontal === 12)).toBe(true);
       const intent = panel.root.findAll((node) => (node.type as unknown) === "Text" && node.children.includes("Check the root first, then fix the path."))[0]!;
-      expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(12);
+      if (platform === "web") {
+        const paragraph = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-paragraph");
+        const translate = paragraph.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
+        const paragraphStyle = StyleSheet.flatten(paragraph.props.style);
+        expect(paragraphStyle).toMatchObject({ display: "flow-root", paddingLeft: 16, paddingTop: 12 });
+        expect(paragraphStyle.paddingRight + bodyStyle.paddingRight).toBe(16);
+        expect(StyleSheet.flatten(translate.props.style).float).toBe("right");
+        expect(paragraph.findAll((node) => node === intent)).toHaveLength(1);
+      } else {
+        expect(StyleSheet.flatten(intent.props.style).paddingHorizontal).toBe(12);
+      }
       // Each step may pin its opened row to this body, behind its own stripe.
       const rows = panel.root.findAll((node) => (node.type as unknown) === "ToolCallout");
       expect(rows.every((row) => row.props.stickySource !== null)).toBe(true);
@@ -443,6 +514,10 @@ describe("turn work card", () => {
     draw(running);
     expect(texts()).toContain("\u5de5\u4f5c\u8fc7\u7a0b \u00b7 1 \u6b65");
     expect(lines()).toEqual(["\u6b63\u5728\u8fd0\u884c\u547d\u4ee4 npm test"]);
+    // The command is monospace: on web only a code-surface mark keeps the host's UI font rule off it.
+    const command = renderer.root.findAll((node) => (node.type as unknown) === "Text" && node.children.join("") === "npm test")[0]!;
+    expect(StyleSheet.flatten(command.props.style).fontFamily).toBe(tokens.fontMono);
+    expect(command.props.dataSet).toMatchObject({ pmono: "" });
     pressText("工作过程 · 1 步");
     expect(getBlock("agent", "agent:work:live:steps")?.title).toBe("工作过程 · 1 步 · 编辑了文件");
     expect(lines()).toEqual(["正在运行命令 npm test"]);
@@ -580,6 +655,24 @@ describe("work details filter", () => {
   const numbers = (panel: TestRenderer.ReactTestRenderer) => shownCells(panel)
     .map((cell) => cell.findAll((node) => (node.type as unknown) === "ToolCallout")[0]!.props.data.callId);
   const chip = (panel: TestRenderer.ReactTestRenderer, kind: string) => panel.root.findByProps({ testID: `work-filter:${kind}` });
+
+  it.each(["web", "ios", "android"])("returns the %s body to the top on a group change", (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    pressText("工作过程 · 7 步 · 9 次工具调用");
+    const scrollTo = vi.fn();
+    const body = { scrollTop: 240, scrollTo };
+    let panel!: TestRenderer.ReactTestRenderer;
+    act(() => { panel = TestRenderer.create(<PreviewChromeContext.Provider value="details">{getBlock("agent", openId!)!.render()}</PreviewChromeContext.Provider>, {
+      createNodeMock: (element) => (element.props as { testID?: string }).testID === "hover-preview-body" ? body : null,
+    }); });
+    act(() => chip(panel, "all").props.onPress());
+    expect(body.scrollTop).toBe(240);
+    expect(scrollTo).not.toHaveBeenCalled();
+    act(() => chip(panel, "edit").props.onPress());
+    if (platform === "web") expect(body.scrollTop).toBe(0);
+    else expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+    act(() => panel.unmount());
+  });
 
   it("groups every tool call, adding up to the card's count", () => {
     const panel = openPanel();

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { ActivityIndicator, Alert, Platform, Pressable, View, type NativeSyntheticEvent, type TextInputKeyPressEventData } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { SHEET_BODY_INSET } from "../../ui/tokens/sheet";
+import { SHEET_EDGE } from "../../ui/tokens/sheet";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
 import type { TasksLanguage } from "../i18n";
@@ -92,6 +92,8 @@ export interface TaskReplyComposerProps {
   /** Compact inline mode for the details panel; modal mode uses taller padding and action row. */
   variant: "inline" | "modal";
   touch?: boolean;
+  /** Horizontal inset for the inline composer, matching the surrounding detail card. */
+  padH?: number;
   autoFocus?: boolean;
   onSent?(): void;
   onCancel?(): void;
@@ -213,7 +215,7 @@ export function TaskReplyComposer(props: TaskReplyComposerProps) {
         isModal
           ? { gap: 12 }
           : {
-              paddingHorizontal: 12,
+              paddingHorizontal: props.padH ?? 12,
               paddingTop: 8,
               paddingBottom: 10,
               gap: 6,
@@ -391,7 +393,7 @@ export function TaskReplyDialog(props: {
 
   return (
     <Modal title={strings.reply.title} open onOpenChange={(open) => { if (!open && !pending) props.store.close(); }}>
-      <Modal.Content contentContainerStyle={mobile ? { paddingHorizontal: SHEET_BODY_INSET, paddingVertical: 12 } : undefined}>
+      <Modal.Content contentContainerStyle={mobile ? { paddingHorizontal: SHEET_EDGE, paddingVertical: 12 } : undefined}>
         <TasksTypography theme={props.theme}>
           <View style={{ gap: 12 }} testID="task-reply-dialog">
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

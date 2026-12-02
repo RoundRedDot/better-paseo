@@ -1,5 +1,6 @@
 import type { TasksLanguage } from "../i18n";
 import type { PermissionKind, StatusKind, TaskPermission, WorkspaceKind } from "../model";
+import { foldStrings } from "./fold-strings";
 
 /** The cards' own words; Chinese follows the prototype. */
 const en = {
@@ -217,10 +218,7 @@ const en = {
       turnOpenTip: (value: string) => `Last turn ${value}, not reported`,
       costShort: "Total",
       costWide: "Cost · Total",
-      costMissingShort: "Cost not reported",
-      costMissingWide: "Cost · Not reported",
       costTip: (value: string) => `Cost ${value}, total`,
-      costMissingTip: "Cost not reported",
       tokenShort: "Token",
       tokenWide: (detail: string) => `Token · ${detail}`,
       tokenMissingShort: "Token not reported",
@@ -241,8 +239,8 @@ const en = {
     moreRequests: (count: number) => `${count} more`,
     failedTitle: "Run failed",
     stoppedTitle: "Stopped manually",
-    showAll: (lines: number) => `Show all · ${lines} lines`,
-    showLess: "Show less",
+    showAll: foldStrings("en").showAll,
+    showLess: foldStrings("en").showLess,
     copyError: "Copy error",
     copy: "Copy",
     openLink: "Open link",
@@ -496,10 +494,7 @@ const zh: CardStrings = {
       turnOpenTip: (value) => `上一轮耗时 ${value}，未上报`,
       costShort: "累计",
       costWide: "费用 · 累计",
-      costMissingShort: "费用未上报",
-      costMissingWide: "费用 · 未上报",
       costTip: (value) => `费用 ${value}，累计`,
-      costMissingTip: "费用未上报",
       tokenShort: "Token",
       tokenWide: (detail) => `Token · ${detail}`,
       tokenMissingShort: "Token 未上报",
@@ -520,8 +515,8 @@ const zh: CardStrings = {
     moreRequests: (count) => `还有 ${count} 个请求`,
     failedTitle: "运行失败",
     stoppedTitle: "已手动停止",
-    showAll: (lines) => `展开全部 · 共 ${lines} 行`,
-    showLess: "收起",
+    showAll: foldStrings("zh").showAll,
+    showLess: foldStrings("zh").showLess,
     copyError: "复制错误",
     copy: "复制",
     openLink: "打开链接",

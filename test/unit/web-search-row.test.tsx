@@ -42,7 +42,8 @@ import { ToolCallout } from "../../client/components/tool-callouts";
 import { Favicon } from "../../client/components/web-favicon";
 import { classifyTool } from "../../client/tools/classify";
 import { toolHasDetail } from "../../client/tools/detail";
-import { Linking } from "./helpers/rn-mock";
+import { Linking, StyleSheet } from "./helpers/rn-mock";
+import { DISCLOSURE_HEADER } from "../../client/ui/disclosure-header";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,6 +90,7 @@ describe("web search rows", () => {
     render(<ToolCallout data={webSearch({ query: href })} tokens={tokens} compact expanded={false} onExpandedChange={toggled} />);
     const [arrow] = renderer!.root.findAll((node) => node.props.testID === "web-link-open" && typeof node.props.onPress === "function");
     expect(arrow!.props.accessibilityRole).toBe("link");
+    expect(StyleSheet.flatten(arrow!.props.style({ pressed: false })).marginLeft).toBe(-DISCLOSURE_HEADER.gap);
     expect(renderer!.root.findAll((node) => node.props.name === "ArrowUpRight").length).toBeGreaterThan(0);
     const stop = vi.fn();
     act(() => arrow!.props.onPress({ stopPropagation: stop }));

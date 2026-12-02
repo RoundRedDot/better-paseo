@@ -58,29 +58,39 @@ outside scrolling clips and within the viewport.
   (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card and a card's inner block divider
   are 1. `devicePixel()` gives one device pixel on the web.
 
-### Mobile bottom sheet spacing
+### Mobile bottom sheets
 
-Use the shared values in `client/ui/tokens/sheet.ts` for horizontal spacing inside
-plugin-controlled bottom sheets. Measure from the sheet's content edges after safe area
-handling.
+Every bottom sheet on a phone uses one geometry from `client/ui/tokens/sheet.ts`: the plugin's
+own drawers (block details, the board sheet) and the bodies it puts in the host `Modal`. Measure
+from the sheet's sides after safe area handling, to what the eye reads as the edge: the first
+character of text or the stroke of an icon, not a button's box.
 
-| Region | Left and right inset |
-| --- | --- |
-| Toolbar action groups and the phone task stepper | 4 pt (`SHEET_TOOLBAR_INSET`) |
-| Body and body-aligned footers | 8 pt (`SHEET_BODY_INSET`) |
+| What | Where it starts | Token |
+| --- | --- | --- |
+| Text, icons, chips, switches, footer buttons | 16 pt in from each side (the content line) | `SHEET_EDGE` |
+| A row of icon buttons | the content line less the room a button leaves around its icon (36 / 18: 7 pt) | `sheetIconRowInset` |
+| A surface that holds text: a card, a field, a menu row, a pressed highlight | its edge 8 pt in, its text padded back onto the line | `SHEET_SURFACE_INSET`, `SHEET_SURFACE_PADDING`, `SHEET_SURFACE_BLEED` |
+| Dividers, row stripes, the pinned step background | side to side | |
 
-- Conversation drawers use both values in the shared details toolbar and scroller. Keep the
-  wrap button next to the size controls without an extra group gap. Use the same insets when
-  calculating how many copy actions fit or when folding the size controls.
-- In Work details, align the filters, intent and step rows to the body inset. Row stripes and
-  the pinned step background reach both sheet edges. The step number column reserves space
-  for the largest step number at its rendered font size.
-- Task sheets use the body inset for cards, filter sections and dialog content. The native
-  task scrollbar borrows the right inset and restores it as content padding so cards keep
-  symmetric margins. Translation sheets and settings editors use the same body inset.
-- Component padding inside fields, buttons and cards follows each component's own rules.
-  Host-owned headers use the host layout. Anchored menus and desktop panels use their
-  existing geometry.
+- The host draws its `Modal` header (title at 24, × at 32); the plugin cannot move it, so only
+  what lies under the header follows the content line.
+- The plugin's own drawers take the host sheet's look: top corners 16 (`SHEET_CORNER`), no
+  border, a 30 × 4 `zinc600` handle in a 24 strip (`SHEET_HANDLE`) and a 45% black scrim
+  (`SHEET_SCRIM`). The board sheet keeps no scrim so the lanes above stay live.
+- The block details drawer's header is 64 tall with two lines: the title at 14 / 500 over the
+  status and place. Its icon and ‹ › × sit on the content line, as do the toolbar's first and last
+  icons. Use the toolbar's real insets when calculating how many copy actions fit or when folding
+  the size controls.
+- In Work details, the filters, intent and step rows start on the content line.
+- A footer (`sheetFooterStyle`) has 12 above its buttons, the content line at its sides and a
+  1 pt `surface2` rule on top. Its buttons (`sheetButtonStyle`) are borderless 44 pills: the
+  primary one filled with the accent, the others with `surface2`.
+- Task detail cards are surfaces at 8 pt padded 8 on a phone sheet (`sheetEdge`), so their
+  header, section rows and tabs start on the content line; the tablet sidebar and desktop keep
+  12. Hidden task cards keep the board card's own padding. The native task scrollbar borrows the surface inset and restores it as
+  content padding so cards keep symmetric margins. The phone sheet's action bar keeps the task
+  action buttons (see [Buttons](#look)) and starts them on the content line.
+- Anchored menus and desktop panels keep their own geometry.
 
 ### Surfaces and states
 
@@ -403,7 +413,8 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   fill, so the meta never moves, and their tips open above. On touch the actions show at the row's
   end only while it is open; a collapsed row opens its menu on a long press (500 ms; a 10 pt move
   cancels), which the web's context menu also opens. Menu rows use a half-height radius for
-  hover and press feedback.
+  hover and press feedback. An address row's copy and open buttons have no extra gap between
+  their target boxes; the query copy uses the `Copy` icon.
 
 ### Thoughts, todos and messages
 
@@ -459,9 +470,20 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   its temporary success icon.
 - Tables: a 1 pt frame, radius 6; the header row on `surface2` with muted weight-500 text;
   all-numeric columns right-aligned; sideways scroll with the indicator shown only while
-  scrolling. The copy control sits at the top left: on the web the expandable 30 pt frame
-  has radius 12 and opens to Copy as Markdown and Copy as image; the standalone 30 pt
-  control is circular. Their action feedback follows the icon and row rules below.
+  scrolling. The copy control sits at the top left, a 30 pt square with the menu radius (10),
+  closed or expanded. On the web it expands under the pointer (a long press on touch) to Copy
+  as Markdown, Copy as image, Quote and Translate, lifted on the float shadow; native keeps the
+  single outlined button.
+- The table's copy control pins 8 pt under the top of its scroller (under a scroller's own pinned
+  header) while the table passes beneath, and leaves with the table's end, never past it. The web
+  pins it with `position: sticky` in any scroller, the host's timeline included; iOS and Android
+  pin it in plugin-owned scrollers (block details, task details) on the native driver
+  (`client/ui/scroll-sticky.ts`). The host's native timeline gives plugins no scroll offset, so
+  there it stays at the table's corner.
+- Selected table cells (a double click or tap, or a held range) expand the same corner into
+  Copy selected, Add to chat and Translate. The entries follow the hover menu's: 1 pt in from the
+  frame and centred in it, 2 pt apart, a 28 pt rounded fill (radius 9) on hover and press with a
+  100 ms transition; on the web the open frame takes the float shadow and drops it as it closes.
 - Paths (`PathText`): a pointer press reveals the file, and hovering shows the full path after
   400 ms with an underline; a tap copies the absolute path with a toast.
 - Images: a `surfaceCode` card with a 28 header and a show/hide toggle, the canvas on `surface0`,
@@ -469,6 +491,15 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   zoom 0.25 to 8; a double tap resets, and a 96 pt drag, a flick, Escape or back closes it.
 - Selected text on the web raises a floating Copy / Add to chat bar; native uses the platform
   menu.
+- On iOS and Android a double tap selects one prose block, with a Copy selected / Translate menu
+  at its top right; in plugin-owned scrollers the menu pins as a table's copy control does.
+- A selected block or set of table cells, and its menu, stays through scrolling: a wheel, a
+  swipe, a scrollbar press, a sideways table scroll or the host nudging its list never drops it.
+  Only a press elsewhere does. On the web that is a mouse press outside the menu (not on a
+  scrollbar) or a touch tap; Escape also closes. On iOS and Android it is a tap anywhere in the
+  plugin's Markdown, or a finger resting there (where the platform's range selection begins);
+  touches on the host's own controls do not reach the plugin. A press on the menu never drops
+  it. The rules are shared in `client/components/markdown/render/selection-taps.ts`.
 - The desktop web translation popup uses the same floating bar for timeline selections and Tasks
   message translations (`client/components/selection-actions.ts`). Its scrollable translation body
   has a 4 px vertical scrollbar with a 2 px radius, a transparent track and a thumb in
@@ -1183,9 +1214,16 @@ A card that waits on a request names the request, then gives its answers.
 - The filter sheet opens in the host `Modal` on phones and narrow web boards. Tablets use a toolbar
   popover with width `menuWidth(320, scale, board.width - 24)` and height `max(0, board.height - 18)`,
   leaving room around the popover while using the available board height. Phone sections and the
-  footer use the shared 8 pt body inset. The tablet popover and narrow desktop panel use 16 pt.
-  Sections have muted `sm` titles. Chips are 32 high (radius 4, accent border and `accentSoft` when on), toggle
-  rows 48, sort rows 44, and the footer pins Reset and an accent Show pill, both 44.
+  footer start on the sheet's 16 pt content line (`SHEET_EDGE`), as do the tablet popover and
+  narrow desktop panel. Sections have muted `sm` titles. Chips are 32 high (radius 4,
+  accent border and `accentSoft` when on), toggle rows 48, sort rows 44, and the footer pins Reset
+  (a `surface2` pill) and an accent Show pill, both 44.
+- Section titles, switch rows and sort rows light up on hover and press as a rounded rectangle:
+  the fill bleeds 8 pt past the content edge on each side, padded 8 back, radius 6
+  (`radiusV2.block`). A fold's clip widens by the same 8 so the rows inside keep their corners.
+- On iOS and Android a section folds through a Fabric layout transaction configured in the press,
+  before the state update (180 ms open, 140 ms close, ease-out), with the content's fade on the
+  native driver; JS writes no height per frame. Web keeps the measured height animation.
 - While the desktop/tablet filter panel is open, its controls update immediately and lane
   rendering waits 180 ms (`SWITCH_MS + 40`) so the switch's 140 ms slide can finish. Closing the
   panel releases the latest lane state immediately; preferences still save on the control change.
@@ -1225,8 +1263,8 @@ A card that waits on a request names the request, then gives its answers.
   panel width, keeps lane widths stable and updates the lanes' visible area. Release remembers
   the width without changing the sidebar's remembered open preference; double click restores
   380. Keep this handle available after dismissing and reopening the same card's details.
-- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; radius 16 on
-  top, a 36 × 5 handle. Its bottom pad is 4. On Android that pad is the window's system bottom
+- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; the host
+  sheet's top corners (16) and handle (`SHEET_HANDLE`), no border. Its bottom pad is 4. On Android that pad is the window's system bottom
   inset (navigation or gesture bar) when the inset is larger, read from the safe-area module.
   iOS, including iPad, stays at 4.
 - On a phone or tablet sheet, on iOS and Android, place the vertical scroll indicator outside the cards.
@@ -1277,8 +1315,8 @@ A card that waits on a request names the request, then gives its answers.
 - With no card chosen, the sidebar shows stat cells (at least 56, 64 on touch, radius 8, the count
   at xl; needs input with a warning border and count) and the group card: round 28 segments (36 on
   touch) over group rows of 36 (44), radius 6, `surface2` when on.
-- A phone's details sheet has a 40 pt stepper inset 4 pt and an action bar inset 8 pt with
-  48 pt buttons (radius 12) over a hairline.
+- A phone's details sheet has a 40 pt stepper whose chevrons sit on the content line (inset 4 pt
+  for 44 pt targets around 20 pt icons) and an action bar on the content line over a hairline.
 
 ### Host sidebar counts
 

@@ -58,7 +58,7 @@ interface ImagePreviewProps {
  * The tallest a thumbnail grows. Past this the image scales down to fit; a
  * press opens it at the size of the window.
  */
-const MAX_HEIGHT = 480;
+export const MAX_IMAGE_THUMBNAIL_HEIGHT = 480;
 /**
  * The tallest a thumbnail grows inside a preview panel. On web the hover panel
  * is 360 tall (`PREVIEW_LIMIT`) and this leaves room for its toolbar, the path
@@ -244,7 +244,7 @@ export function ImagePreview({ path, file, tokens, onReveal, bleed = false, prev
   // The resting panel stays a thumbnail. Maximized, the picture takes the
   // height the window just gained instead of leaving it empty.
   const fillsPreview = preview && (panel?.maximized ?? false);
-  const maxHeight = preview ? PREVIEW_MAX_HEIGHT : MAX_HEIGHT;
+  const maxHeight = preview ? PREVIEW_MAX_HEIGHT : MAX_IMAGE_THUMBNAIL_HEIGHT;
   const frame =
     file?.width && file.height
       ? thumbnailFrame(file.width, file.height, maxHeight)

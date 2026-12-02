@@ -7,10 +7,7 @@ import { truncateMiddle } from "../paths/truncate-middle";
 import { DISCLOSURE_HEADER, RowIcon, RowText } from "../ui/disclosure-header";
 import { openLink } from "./open-link";
 import { unselectable } from "./selection";
-
-/** Hosts whose favicon failed or loaded this session: later rows skip the wait. */
-const failedHosts = new Set<string>();
-const loadedHosts = new Set<string>();
+import { faviconFailed, faviconLoaded, settleFavicon } from "./favicon-cache";
 
 /**
  * A site's favicon, asked of the site itself. A globe stands in while it
@@ -20,14 +17,14 @@ const loadedHosts = new Set<string>();
 export const Favicon = memo(function Favicon({ host, size, tokens }: {
   host: string; size: number; tokens: ExtendedThemeTokens;
 }) {
-  const [failed, setFailed] = useState(() => failedHosts.has(host));
-  const [loaded, setLoaded] = useState(() => loadedHosts.has(host));
+  const [failed, setFailed] = useState(() => faviconFailed(host));
+  const [loaded, setLoaded] = useState(() => faviconLoaded(host));
   const onError = useCallback(() => {
-    failedHosts.add(host);
+    settleFavicon(host, false);
     setFailed(true);
   }, [host]);
   const onLoad = useCallback(() => {
-    loadedHosts.add(host);
+    settleFavicon(host, true);
     setLoaded(true);
   }, [host]);
   const radius = projectIconRadius(size);
@@ -145,7 +142,7 @@ const styles = StyleSheet.create({
   // The weight a result row gives its domain, so both read as one style.
   host: { flexShrink: 0, maxWidth: "60%", fontWeight: "500" },
   path: { flexShrink: 1, minWidth: 0 },
-  open: { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginLeft: 4 },
+  open: { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginLeft: -DISCLOSURE_HEADER.gap },
   openCompact: { width: 28, height: 28 },
   result: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, borderRadius: 6 },
   resultIcon: { paddingTop: 2 },

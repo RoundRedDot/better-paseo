@@ -1,19 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle, type StyleProp, type ViewProps, type GestureResponderEvent } from "react-native";
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle, type StyleProp, type ViewProps, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { radiusV2, space } from "../components/theme-tokens";
 import { unselectable } from "../components/selection";
 import { useCopy } from "./use-copy";
 import { useHover } from "./use-hover";
+import { timelineActionFill, timelineActionRadius, timelineActionSize } from "./timeline-actions";
 import { iconHoverSize } from "./icon-hover-size";
 import { UI_SCALE } from "./tokens/typography";
 import { cssShadow } from "./tokens/css-shadow";
 import { FLOAT, floatShadow } from "./tokens/float";
+import { edgeTone, floatEdge } from "./edge";
 import { useEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { anchoredTooltipOrigin, liftStackingRow, placeTooltipNear, type DomBox, type TooltipPlacement, type WindowBox } from "./tooltip-placement";
-import { bindDetailsEscape, bindPreviewFrame, bindRowHover, bindTouchDismiss, openToolbarDetailsLayer, pinTooltipLayer, suppressTouchCallout } from "../web";
+import { bindPreviewFrame, bindRowHover, bindTouchDismiss, openToolbarDetailsLayer, pinTooltipLayer, suppressTouchCallout } from "../web";
 import type { PreviewBox } from "./preview-frame";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { SafeInset } from "./safe-inset";
@@ -42,7 +44,9 @@ export const TooltipAlignContext = createContext<TooltipAlign>("center");
  * next row; `auto` opens it above unless the list's top edge leaves no room.
  */
 export const TooltipSideContext = createContext<"below" | "above" | "auto">("below");
-export const ToolbarHoverColorContext = createContext<string | null>(null);
+export const TimelineToolbarContext = createContext(false);
+/** The turn footer's text metadata keeps the same tint-only feedback as the host footer. */
+export const ToolbarHoverTintContext = createContext(false);
 
 /**
  * The size of a toolbar's buttons and their icons. The hover panel's are 24
@@ -104,6 +108,7 @@ interface ToolbarButtonProps {
   align?: TooltipAlign;
   /** A subtle outline for a standalone button, outside a toolbar group, in the floating controls' frame. */
   outlined?: boolean;
+  timelineAction?: boolean;
 }
 
 /**
@@ -112,8 +117,10 @@ interface ToolbarButtonProps {
  */
 export function ToolbarButton({ icon, color, tokens, ...props }: ToolbarButtonProps) {
   const metrics = useContext(ToolbarMetricsContext);
+  const inTimeline = useContext(TimelineToolbarContext);
   return <ToolbarItem {...props} tokens={tokens} iconSize={metrics.icon}>
-    <Icon name={icon} size={metrics.icon} color={color ?? tokens.foregroundMuted} />
+    {({ hovered }) => <Icon name={icon} size={metrics.icon}
+      color={color ?? ((props.timelineAction || inTimeline) && hovered && !props.disabled ? tokens.foreground : tokens.foregroundMuted)} />}
   </ToolbarItem>;
 }
 
@@ -137,9 +144,11 @@ export function ToolbarItem({
   checked,
   align: alignProp,
   outlined = false,
+  timelineAction = false,
   buttonStyle,
-  hitSlop = 4,
+  hitSlop,
   accessibilityLabel = label,
+  busy,
   details,
   detailsWidth = TOOLTIP_SLOT,
   onLongPress,
@@ -163,6 +172,7 @@ export function ToolbarItem({
   pressedStyle?: (state: { pressed: boolean }) => StyleProp<ViewStyle>;
   hitSlop?: number;
   accessibilityLabel?: string;
+  busy?: boolean;
   /** Interactive hover content; a long press opens it on touch screens. */
   details?: ReactNode;
   detailsWidth?: number;
@@ -174,7 +184,11 @@ export function ToolbarItem({
   const sideMode = useContext(TooltipSideContext);
   const metrics = useContext(ToolbarMetricsContext);
   const sized = metrics.button !== TOOLBAR_METRICS.button;
-  const hoverColor = useContext(ToolbarHoverColorContext) ?? tokens.v2.surface2;
+  const inTimeline = useContext(TimelineToolbarContext);
+  const square = (timelineAction || inTimeline) && !outlined && iconBackground === undefined && Boolean(onPress);
+  const insetFill = square && sized;
+  const hoverColor = tokens.v2.surface2;
+  const tintOnly = useContext(ToolbarHoverTintContext);
   const anchorRef = useRef<View>(null);
   const detailsRef = useRef<View>(null);
   const tooltipRef = useRef<View>(null);
@@ -185,6 +199,7 @@ export function ToolbarItem({
   const align = alignProp ?? groupAlign;
   // A disabled Pressable suppresses hover; its outer slot still receives it.
   const { hovered, hoverProps } = useHover(disabled ? anchorRef : undefined);
+  const [keyFocused, setKeyFocused] = useState(false);
   const [named, setNamed] = useState(false);
   const [insideDetails, setInsideDetails] = useState(false);
   const [pressedOpen, setPressedOpen] = useState(false);
@@ -220,7 +235,7 @@ export function ToolbarItem({
     return () => { release(); doc?.removeEventListener("keydown", onKeyDown); };
   }, [details, open, closeDetails]);
   useEffect(() => {
-    if (!hovered && !insideDetails && !focused) {
+    if (!hovered && !insideDetails && !focused && !keyFocused) {
       // Leave time to cross from the trigger into the interactive bubble.
       if (details) {
         const timer = setTimeout(() => setNamed(false), 120);
@@ -234,7 +249,7 @@ export function ToolbarItem({
       setNamed(true);
     }, TOOLBAR_TOOLTIP_MS);
     return () => clearTimeout(timer);
-  }, [hovered, insideDetails, focused, details, sideMode]);
+  }, [hovered, insideDetails, focused, keyFocused, details, sideMode]);
   useEffect(() => {
     if (details || !open || sideMode !== "auto" || side !== "below" || Platform.OS !== "web") return;
     return liftStackingRow(anchorRef.current as unknown as DomBox | null);
@@ -256,18 +271,22 @@ export function ToolbarItem({
         testID={testID}
         accessibilityRole={onPress ? "button" : "image"}
         accessibilityLabel={spoken ? toolbarLabel(accessibilityLabel, preferences.language) : accessibilityLabel}
-        accessibilityState={onPress ? checked === undefined ? { disabled } : { disabled, checked } : undefined}
+        accessibilityState={onPress ? { disabled, checked, busy } : undefined}
+        aria-busy={busy}
         focusable={onPress ? undefined : false}
         disabled={disabled}
-        hitSlop={hitSlop}
-        onPress={disabled ? undefined : onPress}
+        hitSlop={hitSlop ?? (square && capabilities.touch ? (44 - metrics.button) / 2 : 4)}
+        onPress={disabled ? undefined : square && onPress ? (event) => { event?.stopPropagation?.(); onPress(event); } : onPress}
         onLongPress={!disabled && (details || onLongPress) ? () => {
           if (onLongPress) return onLongPress(anchorRef);
           setSide(sideMode === "auto" ? placeTooltipNear(anchorRef.current, Platform.OS, 320) : "below");
           setPressedOpen(true);
         } : undefined}
-        onFocus={details && capabilities.hover ? () => setFocused(true) : undefined}
-        onBlur={details ? () => setFocused(false) : undefined}
+        onFocus={details && capabilities.hover ? () => setFocused(true) : square && Platform.OS === "web" ? (event) => {
+          const node = event.currentTarget as unknown as HTMLElement;
+          setKeyFocused(node.matches(":focus-visible"));
+        } : undefined}
+        onBlur={details ? () => setFocused(false) : square ? () => setKeyFocused(false) : undefined}
         {...hoverProps}
         style={({ pressed }) => [
           styles.button,
@@ -276,22 +295,30 @@ export function ToolbarItem({
           outlined && styles.outlined,
           outlined && { borderColor: tokens.v2.border },
           buttonStyle,
+          square && { borderRadius: timelineActionRadius },
+          square && !insetFill && !disabled && (hovered || pressed || keyFocused) && { backgroundColor: timelineActionFill(tokens, pressed) },
           disabled && styles.disabled,
-          iconSize === undefined && onPress && !disabled && hovered && { backgroundColor: hoverColor },
-          iconSize === undefined && onPress && !disabled && pressed && { backgroundColor: hoverColor },
+          !square && !tintOnly && iconSize === undefined && onPress && !disabled && hovered && { backgroundColor: hoverColor },
+          !square && !tintOnly && iconSize === undefined && onPress && !disabled && pressed && { backgroundColor: hoverColor },
           pressedStyle?.({ pressed }),
         ]}
       >
         {({ pressed }) => {
-          const content = typeof children === "function" ? children({ hovered }) : children;
-          return iconSize !== undefined && onPress && (!disabled && (hovered || pressed) || iconBackground !== undefined) ? (
-            <View pointerEvents="none" testID="toolbar-icon-fill"
-              style={{ width: iconHoverSize(iconSize), height: iconHoverSize(iconSize), borderRadius: iconHoverSize(iconSize) / 2,
+          const content = typeof children === "function" ? children({ hovered: hovered || keyFocused || (square && pressed) }) : children;
+          // Keep the icon under the same noninteractive view from pointer down to up.
+          // Inserting the fill on press removes the SVG that received pointer down.
+          if (insetFill) {
+            return <View pointerEvents="none" testID="toolbar-icon-fill"
+              style={{ width: timelineActionSize, height: timelineActionSize, borderRadius: timelineActionRadius,
                 alignItems: "center", justifyContent: "center",
-                backgroundColor: !disabled && (hovered || pressed) ? hoverColor : iconBackground ?? "transparent" }}>
-              {content}
-            </View>
-          ) : content;
+                backgroundColor: !disabled && (hovered || pressed || keyFocused) ? timelineActionFill(tokens, pressed) : "transparent" }}>{content}</View>;
+          }
+          if (square || tintOnly || iconSize === undefined || !onPress) return content;
+          const diameter = iconHoverSize(iconSize);
+          return <View pointerEvents="none" testID="toolbar-icon-fill"
+            style={{ width: diameter, height: diameter, borderRadius: diameter / 2,
+              alignItems: "center", justifyContent: "center",
+              backgroundColor: !disabled && (hovered || pressed) ? hoverColor : iconBackground ?? "transparent" }}>{content}</View>;
         }}
       </Pressable>
       {pressedOpen && Platform.OS !== "web" ? (
@@ -316,37 +343,6 @@ export function ToolbarItem({
       ) : null}
     </View>
   );
-}
-
-/** A centered reading surface for long-press details. */
-export function CenteredToolbarDetails({ close, children, tokens, width = TOOLTIP_SLOT }: {
-  close(): void;
-  children: ReactNode;
-  width?: number;
-  tokens: ExtendedThemeTokens;
-}) {
-  const window = useWindowDimensions();
-  const panelRef = useRef<View>(null);
-  const [shown, setShown] = useState(Platform.OS === "web");
-  const [laidOut, setLaidOut] = useState(false);
-  useEffect(() => bindDetailsEscape(panelRef.current, close), [close]);
-  // SafeInset owns the status-bar spacing, matching the other native previews.
-  return <Modal visible transparent animationType="none" onShow={() => setShown(true)} onRequestClose={close} statusBarTranslucent>
-    <Pressable accessibilityRole="button" accessibilityLabel="Close preview"
-      onPress={close} style={StyleSheet.absoluteFill} />
-    <SafeInset pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      <View testID="footer-details-center" pointerEvents="box-none"
-        style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 8 }}>
-        <View ref={panelRef} testID="toolbar-details-panel" accessibilityViewIsModal
-          onLayout={({ nativeEvent: { layout } }) => {
-            if (layout.width > 0 && layout.height > 0) setLaidOut(true);
-          }}
-          style={{ width: Math.min(width, window.width - 16), maxWidth: "100%" }}>
-          <ToolbarDetailsFrame tokens={tokens} ready={shown && laidOut}>{children}</ToolbarDetailsFrame>
-        </View>
-      </View>
-    </SafeInset>
-  </Modal>;
 }
 
 /** The modal avoids clipping by native timeline rows; its panel stays by the pressed control. */
@@ -423,8 +419,9 @@ export function ToolbarDetailsFrame({ tokens, children, side = "above", ready = 
   const shift = Platform.OS === "web" ? DROPDOWN_REVEAL.shift : PREVIEW_REVEAL.shift;
   const entrance = usePreviewEntrance({ ready, from: side === "below" ? -shift : shift, dropdown: true });
   return <Animated.View style={[entrance, stretch && { flex: 1 }, Platform.OS === "web" && { transformOrigin: side === "below" ? "center top" : "center bottom" }]}>
-    <View testID="toolbar-details-frame" style={{ backgroundColor: tokens.surface0, borderColor: tokens.v2.border,
-      borderWidth: 1, borderRadius: FLOAT.radius, boxShadow: floatShadow(tokens), flex: stretch ? 1 : undefined }}>
+    <View testID="toolbar-details-frame" style={{ backgroundColor: tokens.surface0,
+      ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)),
+      borderRadius: FLOAT.radius, flex: stretch ? 1 : undefined }}>
       <View style={{ borderRadius: FLOAT.radius - 1, overflow: "hidden", flex: stretch ? 1 : undefined }}>{children}</View>
     </View>
   </Animated.View>;
@@ -435,7 +432,7 @@ export function ToolbarDetailsFrame({ tokens, children, side = "above", ready = 
  * text is on the clipboard. Under a `CopyOverflowContext` it draws only while
  * that toolbar has room for it and it is not empty or a repeat.
  */
-export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, outlined }: {
+export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, outlined, timelineAction }: {
   /** The raw text, or a function that builds it only when pressed. */
   text: string | (() => string);
   icon?: string;
@@ -443,6 +440,7 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
   tokens: ExtendedThemeTokens;
   align?: TooltipAlign;
   outlined?: boolean;
+  timelineAction?: boolean;
 }) {
   const { copied, copy } = useCopy();
   const onPress = useCallback(() => {
@@ -470,6 +468,7 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
       tokens={tokens}
       align={align}
       outlined={outlined}
+      timelineAction={timelineAction}
     />
   );
 }
@@ -481,13 +480,12 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
 function tooltipLook(tokens: ExtendedThemeTokens) {
   return {
     backgroundColor: tokens.surface0,
-    borderColor: tokens.v2.border,
-    boxShadow: cssShadow({
+    ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), cssShadow({
       ...tokens.v2.elevation.overlay,
       shadowOffset: { width: 0, height: 2 },
       shadowRadius: 8,
       shadowOpacity: tokens.isDark ? 0.36 : 0.12,
-    }),
+    })),
   };
 }
 
@@ -510,9 +508,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pointer: { cursor: "pointer" } as ViewStyle,
-  // A standalone button takes the floating controls' frame (float.ts), so the
-  // table's touch button matches the menu a pointer opens.
-  outlined: { width: FLOAT.control, height: FLOAT.control, borderWidth: 1, borderRadius: FLOAT.control / 2 },
+  // A standalone button takes the floating controls' frame (float.ts) and the
+  // table menu's rounded square, so the table's touch button keeps the corners
+  // of the menu a pointer opens and of the frame a selection widens it into.
+  outlined: { width: FLOAT.control, height: FLOAT.control, borderWidth: 1, borderRadius: radiusV2.menu },
   disabled: { opacity: 0.35 },
   tooltipSlot: {
     position: "absolute",

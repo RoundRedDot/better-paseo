@@ -6,6 +6,8 @@
 import { resolveLanguage, type SettingsLanguagePreference } from "./settings-strings";
 
 const ZH: Readonly<Record<string, string>> = {
+  "Background job": "后台任务",
+  Info: "信息", Warning: "警告", Error: "错误", Fatal: "严重错误",
   "Compacting context": "正在压缩上下文",
   "Compacted context": "已压缩上下文",
   manual: "手动",
@@ -32,11 +34,16 @@ const ZH: Readonly<Record<string, string>> = {
   "Sending prompt": "正在发送提示", "Sent prompt": "已发送提示", "Prompt failed": "提示发送失败", "Prompt canceled": "提示发送已取消",
   "Listing providers": "正在列出提供商", Providers: "提供商", "Listing models": "正在列出模型", Models: "模型",
   "Listing profiles": "正在列出配置", Profiles: "配置", "Inspecting provider": "正在查看提供商", Provider: "提供商",
+  "All done": "全部完成",
   Copy: "复制",
   "Copy selected": "复制选中",
   Copied: "已复制",
   "Copied instead": "已复制到剪贴板",
   "Add to chat": "添加到对话",
+  Quote: "引用",
+  "Quote selected": "引用选中",
+  "Quoted in the message box": "已引用到输入框",
+  "Translate selected": "翻译选中",
   Added: "已添加",
   "Couldn't copy": "复制失败",
   "Copy path": "复制路径",
@@ -44,6 +51,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Copy label name": "复制标签名称",
   "Copy folder name": "复制文件夹名",
   "Copy URL": "复制 URL",
+  "Copy link": "复制链接",
   "Copy command": "复制命令",
   "Copy output": "复制输出",
   "Copy command and output": "复制命令和输出",
@@ -76,7 +84,15 @@ const ZH: Readonly<Record<string, string>> = {
   "Zoom out": "缩小",
   "Reset zoom": "复原缩放",
   "Open file": "打开文件",
+  "Open containing folder": "打开所在文件夹",
   "Close the image": "关闭图片",
+  "Open the image full screen": "查看大图",
+  "Previous image": "上一张",
+  "Next image": "下一张",
+  "Previous image (←)": "上一张（←）",
+  "Next image (→)": "下一张（→）",
+  "Reading the file…": "正在读取文件…",
+  "The image could not be read.": "无法读取图片。",
   "Close menu": "关闭菜单",
   Code: "代码",
   running: "运行中",
@@ -118,6 +134,13 @@ const ZH: Readonly<Record<string, string>> = {
   "Elapsed time": "耗时",
   "Input": "输入",
   "Cached": "缓存",
+  "Model": "模型",
+  "Time": "时间",
+  "Tokens": "Token",
+  "Tap a row to copy its value": "点按一行复制它的值",
+  "Copy input tokens": "复制输入 token 数",
+  "Copy cached tokens": "复制缓存 token 数",
+  "Copy output tokens": "复制输出 token 数",
   "Output": "输出",
   "Not recorded": "未记录",
   "Copy prompt": "复制提问",
@@ -144,6 +167,9 @@ const ZH: Readonly<Record<string, string>> = {
   "Render Markdown": "渲染 Markdown",
   "Show raw text": "显示原始文本",
   "Translate": "翻译",
+  "Open in browser": "在浏览器中打开",
+  "Translate title": "翻译标题",
+  "Translate reply": "翻译回复",
   "Translating...": "翻译中…",
   "Copy translation": "复制译文",
   "Copy original": "复制原文",
@@ -163,6 +189,21 @@ const ZH: Readonly<Record<string, string>> = {
   "Set a translation endpoint and model in settings": "请先在设置中填写翻译端点和模型",
   "Translation settings changed. Translate again.": "翻译设置已变更，请重新翻译。",
 };
+
+const JOB_STATUS_ZH = new Map([
+  ["completed", "已完成"],
+  ["failed", "失败"],
+  ["error", "出错"],
+  ["canceled", "已取消"],
+  ["cancelled", "已取消"],
+  ["stopped", "已停止"],
+]);
+
+export function backgroundJobStatus(status: string, preference: SettingsLanguagePreference): string {
+  if (resolveLanguage(preference) !== "zh") return status;
+  const key = status.replace(/^has (?:been )?/, "").replace(/\.$/, "");
+  return JOB_STATUS_ZH.get(key) ?? status;
+}
 
 /** A button's English label as the reader's chosen language shows it; an unknown label stays English. */
 export function toolbarLabel(label: string, preference: SettingsLanguagePreference, locale?: string | null): string {

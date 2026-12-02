@@ -551,9 +551,10 @@ only their whole names, so `github` and `timeline` stay out.
   order, under their header. The corner menu always offers
   **Copy selected**, and **Add to chat** where Paseo lets the plugin write into the composer.
 - Each completed turn has a footer under its final reply with Copy and its time, plus the provider
-  mark, model, thinking level and observed duration when available. Hover or long-press it for a
-  **Turn details** table: agent, model, thinking level, start, end, elapsed time and input, cached
-  and output tokens. The model name copies when pressed and confirms with a toast; completed-turn
+  mark, model, thinking level and observed duration when available. Hover over it, or on a touch
+  screen tap the model or the time, for a **Turn details** bottom sheet: agent,
+  model, thinking level, start, end, elapsed time and input, cached and output tokens. With a mouse
+  the model name copies when clicked and confirms with a toast; on touch the sheet copies it. Completed-turn
   footers remain during a later run. Turn **Plugin markdown for replies** off to restore Paseo's
   full footer, including its Fork action.
 - Every local image in a reply is drawn, not only the first.
@@ -749,7 +750,7 @@ subscription, and the board's code is not fetched. Its options are listed under
   prompt, unless a turn or sub-agent fails after it.
 - **Archive** on a done card archives the agent, as Paseo's own Archive does. An archived task has
   **Unarchive** where Open was, because Paseo cannot keep an archived agent's tab open for a plugin;
-  Open returns once the task is back.
+  Open returns once the task is back. If archiving the workspace removed its worktree and Paseo can recover the workspace, Unarchive has Paseo rebuild it first, as Paseo's own Restore does.
 - On desktop and web a right-click opens the card's menu: open the tab; copy its session ID,
   title, workspace or project; Stop, Mark as read, Archive or Unarchive as the card allows.
 - **Automatically update title** generates a title without adding another card. Configure its

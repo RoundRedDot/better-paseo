@@ -15,8 +15,8 @@ import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { activeFilterCount, resolveBoardParams, toggleItem } from "./params";
 import { sortLabel } from "./strings";
 import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
-import { CascadeMenu, MenuBoundsContext } from "./menu";
-import { MENU_EDGE, menuWidth, type MenuSection } from "./menu-model";
+import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
+import { MENU_EDGE, menuWidth, type MenuSection } from "../../ui/menu/menu-model";
 import { LABEL_GAP, nextBarLayout, type BarBoxes, type BarLayout, type Box } from "./label-fit";
 import type { BoardController } from "./use-board";
 import { LaneWidthMark } from "./lane-width-mark";
@@ -804,8 +804,8 @@ function useLabelFit(dropped: readonly DroppedWord[], enabled: boolean, laneWidt
         labels = null;
         break;
       }
-      // Restoring a label also restores the chevron, two gaps and side padding.
-      labels += width + 2 * MENU_PADDING + MENU_ICON + MENU_CHEVRON + 2 * LABEL_GAP - toolbarButtonSize(scale);
+      const labeledWidth = width + MENU_ICON + MENU_CHEVRON + 2 * (MENU_PADDING + LABEL_GAP + HAIRLINE);
+      labels += labeledWidth - roundButtonSize(scale);
     }
     const control = laneControl.current;
     const measured = laneMeasure.current;

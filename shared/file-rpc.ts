@@ -2,8 +2,11 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { FILE_OPEN_APPS, FILE_OPEN_EDITOR_IDS } from "./file-open-apps";
 
-const FILE_OPEN_ERROR_KINDS = ["settings_unavailable", "settings_unsynced", "editor_unavailable", "system_opener_unavailable", "launch_failed", "launch_unconfirmed"] as const;
+const FILE_OPEN_ERROR_KINDS = ["missing", "settings_unavailable", "settings_unsynced", "editor_unavailable", "system_opener_unavailable", "launch_failed", "launch_unconfirmed"] as const;
 export type FileOpenErrorKind = (typeof FILE_OPEN_ERROR_KINDS)[number];
+
+/** The English `error` of a `missing` reply, before the absolute path. */
+export const MISSING_PREFIX = "No such file or folder: ";
 
 /**
  * Opens a file with the configured editor on the daemon's machine. The system
@@ -30,12 +33,17 @@ export const installedEditorsRpc = defineRpc({
   }),
 });
 
+export function isHtmlPath(path: string): boolean {
+  return /\.html?$/i.test(path);
+}
+
 export const revealPathRpc = defineRpc({
   // The host accepts lower-case, dotted RPC names only.
   name: "file.reveal",
   input: z.object({
     cwd: z.string(),
     path: z.string(),
+    browser: z.literal(true).optional(),
     expectedApp: z.enum(FILE_OPEN_APPS).optional(),
   }),
   output: z.object({

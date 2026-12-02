@@ -72,6 +72,23 @@ describe("market update check", () => {
     expect(await finish(check)).toMatchObject({ notes: { status: "available", releases: [{ version: "1.2.0", zh: ["旧说明", "新说明"], en: ["Old", "New"] }] } });
   });
 
+  it("passes the published Markdown through and keeps plain snapshots plain", async () => {
+    const connect = vi.fn(async () => ({ listPlugins: async () => plugins, close: async () => {} }) as never);
+    const fetchVersion = (async (url: string | URL | Request) => String(url).includes("plugins.paseo.sh") ? market() : String(url).endsWith("versions.json")
+      ? new Response(JSON.stringify({ releases: [{ hash: latest, version: "1.7.0", build: 202611260927 }, { hash: current, version: "1.6.5", build: 202611200000 }] }))
+      : String(url).endsWith("v1.7.0.json")
+        ? new Response(JSON.stringify({ versionNotes: [{ version: "1.7.0", build: 202611260927, zh: ["新"], en: ["New"], markdown: { zh: "- 新 `ui`", en: "- New `ui`" } }] }))
+        : new Response(JSON.stringify({ versionNotes: [{ version: "1.6.5", build: 202611200000, zh: ["旧"], en: ["Old"] }] }))) as typeof fetch;
+    const check = createUpdateCheck({ fetchVersion, connect });
+    check("check");
+    const result = await finish(check);
+    expect(result).toMatchObject({ notes: { status: "available", releases: [
+      { version: "1.7.0", zh: ["新"], en: ["New"], markdown: { zh: "- 新 `ui`", en: "- New `ui`" } },
+      { version: "1.6.5", zh: ["旧"], en: ["Old"] },
+    ] } });
+    expect(result.state === "done" && result.notes.status === "available" && "markdown" in result.notes.releases[1]!).toBe(false);
+  });
+
   it("does not invent a version or notes when a revision is missing", async () => {
     const connect = vi.fn(async () => ({ listPlugins: async () => plugins, close: async () => {} }) as never);
     const fetchVersion = (async (url: string | URL | Request) => String(url).includes("plugins.paseo.sh") ? market() : new Response(JSON.stringify({ releases: [{ hash: current, version: "1.0.1", build: 202610311637, notes: { zh: "- 当前", en: "- Installed" } }], versionNotes: [] }))) as typeof fetch;

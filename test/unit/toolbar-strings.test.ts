@@ -26,7 +26,9 @@ const TOOLBAR = ["Copied", "Couldn't copy", "Copy thought", "Copy section", "Cop
   "Wait until the reply finishes streaming", "Wait until the thought finishes streaming", "Loading translation settings...",
   "Translation settings are invalid", "Could not load translation settings", "Translation is turned off in settings",
   "Translation is unavailable for this conversation", "Set a translation endpoint and model in settings",
-  "Translation settings changed. Translate again."];
+  "Translation settings changed. Translate again.",
+  // A reply block's right-click menu.
+  "Quote", "Quote selected", "Translate selected", "Quoted in the message box", "Copy selected", "Show original"];
 
 describe("toolbar hover names", () => {
   it("includes the copied model name without changing its spelling", () => {

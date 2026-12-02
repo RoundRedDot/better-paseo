@@ -1,5 +1,6 @@
 import type { ExtendedThemeTokens } from "../../theme-tokens";
 import type { MarkdownStyles, MarkdownVariant, VariantMetrics } from "./styles";
+import type { LinkServices } from "../../use-link-card";
 
 /**
  * Everything a block needs besides its own source. Built once per
@@ -23,6 +24,12 @@ export interface RenderContext {
   codexDirectives?: boolean;
   literalCodex?: boolean;
   blockSelection?: boolean;
+  /**
+   * The reply's pane services for its web links (favicon lookup, pane id for
+   * the link card); absent outside a Markdown view.
+   */
+  links?: LinkServices;
+  imagePaths?: readonly string[];
   /** Press on a path in the prose; absent: `PathText` falls back to its context. */
   onRevealPath?: (path: string) => void;
 }

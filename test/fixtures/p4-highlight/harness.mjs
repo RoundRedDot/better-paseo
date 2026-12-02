@@ -18,19 +18,21 @@ export function declaration(name) {
 }
 export const aliases = declaration('ALIASES');
 export const extensions = declaration('EXTENSIONS');
-export const paths = [...source.matchAll(/import\("(@shikijs\/langs\/[^"]+)"\)/g)].map(m => m[1]);
+const engineSource = readFileSync(path.join(root, 'server/highlight-dependencies.ts'), 'utf8');
+const engineAst = ts.createSourceFile('highlight-dependencies.ts', engineSource, ts.ScriptTarget.Latest, true);
+export const paths = [...engineSource.matchAll(/import\("(@shikijs\/langs\/[^"]+)"\)/g)].map(m => m[1]);
 export const ids = paths.map(p => p.split('/').at(-1).replace('dockerfile', 'docker'));
 const require = createRequire(path.join(root, 'package.json'));
 export async function serverBundle({ observe = true, tokenizeTimeLimit } = {}) {
   const realCore = require.resolve('@shikijs/core');
-  const buildEngine = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'buildEngine');
+  const buildEngine = engineAst.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'buildEngine');
   if (!buildEngine?.body) throw new Error('buildEngine body not found');
   const body = buildEngine.body;
   // Timing-only instrumentation of the benchmark's in-memory copy; repository source is untouched.
-  const observedSource = source.slice(0, body.getStart(ast) + 1) +
+  const observedSource = engineSource.slice(0, body.getStart(engineAst) + 1) +
     'const p4Started = performance.now(); try {' +
-    source.slice(body.getStart(ast) + 1, body.end - 1) +
-    '} finally { globalThis.__p4BuildEngineMs = performance.now() - p4Started; }' + source.slice(body.end - 1);
+    engineSource.slice(body.getStart(engineAst) + 1, body.end - 1) +
+    '} finally { globalThis.__p4BuildEngineMs = performance.now() - p4Started; }' + engineSource.slice(body.end - 1);
   const tokenizeCall = tokenizeTimeLimit === undefined
     ? 'tokenize(...args)'
     : `tokenize(args[0], { ...args[1], tokenizeTimeLimit: ${JSON.stringify(tokenizeTimeLimit)} })`;
@@ -39,7 +41,7 @@ export async function serverBundle({ observe = true, tokenizeTimeLimit } = {}) {
     platform: 'node', target: 'es2022', write: false,
     external: ['@getpaseo/plugin', '@getpaseo/plugin/*', 'zod'],
     plugins: observe ? [{ name: 'observe-core', setup(b) {
-      b.onLoad({ filter: /index\.server\.ts$/ }, () => ({ contents: observedSource, loader: 'ts', resolveDir: root }));
+      b.onLoad({ filter: /highlight-dependencies\.ts$/ }, () => ({ contents: observedSource, loader: 'ts', resolveDir: root }));
       b.onResolve({ filter: /^@shikijs\/core$/ }, () => ({ path: 'core-observer', namespace: 'p4' }));
       b.onLoad({ filter: /.*/, namespace: 'p4' }, () => ({
         resolveDir: root, loader: 'js', contents: `
