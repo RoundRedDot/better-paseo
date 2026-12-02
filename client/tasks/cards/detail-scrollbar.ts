@@ -30,9 +30,9 @@ export const detailGutter = (kind: DetailScrollbarKind): number => (Platform.OS 
  */
 export const OUTSIDE_INDICATOR = SHEET_SURFACE_INSET;
 
-export function outsideIndicator(active: boolean): { marginRight: number; paddingRight: number } | null {
+export function outsideIndicator(active: boolean, room: number = OUTSIDE_INDICATOR): { marginRight: number; paddingRight: number } | null {
   if (!active || Platform.OS === "web") return null;
-  return { marginRight: -OUTSIDE_INDICATOR, paddingRight: OUTSIDE_INDICATOR };
+  return { marginRight: -room, paddingRight: room };
 }
 
 /**

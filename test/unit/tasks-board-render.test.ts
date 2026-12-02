@@ -8136,6 +8136,17 @@ describe("Tasks board, phone", () => {
     expect(openAgent).not.toHaveBeenCalled();
   });
 
+  it("puts the phone sheet card 8 under the header when no stepper stands above it", async () => {
+    await act(async () => { renderer = TestRenderer.create(screen(true)); });
+    const byLane = new Map<string, number>();
+    for (const card of cards()) byLane.set(card.props.card.lane, (byLane.get(card.props.card.lane) ?? 0) + 1);
+    const alone = cards().find((card) => byLane.get(card.props.card.lane) === 1);
+    expect(alone).toBeDefined();
+    await act(async () => alone!.props.onSelect(alone!.props.card));
+    expect(hostsById("sheet-stepper")).toHaveLength(0);
+    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 8 });
+  });
+
   it.each(["ios", "android", "web"])("shows message and info tabs with a pinned action bar in the %s phone sheet", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     await act(async () => { renderer = TestRenderer.create(screen(true)); });
@@ -8150,13 +8161,17 @@ describe("Tasks board, phone", () => {
     const scroll = hostsById("detail-tab-short-scroll")[0]!;
     const bar = hostsById("detail-action-bar")[0]!;
     expect(StyleSheet.flatten(bar.props.style).paddingBottom).toBe(os === "android" ? 4 : 0);
-    expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(os === "web" ? 0 : -8);
-    expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 8 });
-    // The cards reach 8 from the sheet's sides; the bar's buttons stand on the 16 content line.
+    // The platform indicator takes the card's whole 12 margin, clear of its edge.
+    expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(os === "web" ? 0 : -12);
+    expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 12 });
+    // The cards reach 12 from the sheet's sides; the bar's buttons stand on the 16 content line.
+    // The stepper's row already leaves room above the card: 4 under it.
+    expect(hostsById("sheet-stepper")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 4 });
     expect(StyleSheet.flatten(bar.props.style).paddingHorizontal).toBe(16);
-    // The card pads its text 8, onto the same line: the header, the section rows and the tabs.
-    expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 8 });
-    expect(StyleSheet.flatten(hostsById("detail-tabs")[0]!.props.style).paddingHorizontal).toBe(8);
+    // The card pads its text 12, 4 past that line: the header, the section rows and the tabs.
+    expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 12 });
+    expect(StyleSheet.flatten(hostsById("detail-tabs")[0]!.props.style).paddingHorizontal).toBe(12);
     expect(scroll.findAll((node) => node === bar)).toHaveLength(0);
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
     expect(hostsById("detail-prompt")).toHaveLength(1);
