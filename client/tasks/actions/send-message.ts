@@ -69,7 +69,7 @@ export function planTaskSend(
 }
 
 /** Generate a deduplication messageId for `send`. */
-export function newSendMessageId(): string {
+function newSendMessageId(): string {
   const cryptoObj = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (typeof cryptoObj?.randomUUID === "function") return cryptoObj.randomUUID();
   const hex = (count: number) => Array.from({ length: count }, () => Math.floor(Math.random() * 16).toString(16)).join("");

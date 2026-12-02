@@ -113,7 +113,7 @@ export function TaskReplyComposer(props: TaskReplyComposerProps) {
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
-  const confirmingRef = useRef(false);
+  const confirmingIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const latestCardRef = useRef(card);
   latestCardRef.current = card;
@@ -145,48 +145,57 @@ export function TaskReplyComposer(props: TaskReplyComposerProps) {
   const buttonLabel = sendButtonLabel(plan, pending, strings);
 
   const submit = useCallback(async () => {
-    if (confirmingRef.current || store.isPending(card.id)) return;
-    const text = store.draft(card.id).trim();
-    if (!text) return;
     const initialCard = latestCardRef.current;
+    const agentId = initialCard.id;
+    if (confirmingIdRef.current === agentId || store.isPending(agentId)) return;
+    const text = store.draft(agentId).trim();
+    if (!text) return;
     if (sendBlockingIssue(initialCard)) return;
     const initialPlan = planTaskSend(initialCard);
     if (initialPlan.kind === "unavailable") return;
 
-    confirmingRef.current = true;
     setError(null);
-    try {
-      if (initialPlan.kind === "confirm") {
-        const confirmed = await askSendConfirmation(initialPlan.reason, strings);
-        if (!confirmed || !mountedRef.current) return;
+    let targetCard = initialCard;
+    let targetPlan = initialPlan;
+    if (initialPlan.kind === "confirm") {
+      confirmingIdRef.current = agentId;
+      let confirmed = false;
+      try {
+        confirmed = await askSendConfirmation(initialPlan.reason, strings);
+      } finally {
+        if (confirmingIdRef.current === agentId) confirmingIdRef.current = null;
       }
+      if (!confirmed || !mountedRef.current) return;
       const currentCard = latestCardRef.current;
+      if (currentCard.id !== agentId) return;
       const currentPlan = planTaskSend(currentCard);
       if (currentPlan.kind === "unavailable" || sendBlockingIssue(currentCard)) return;
+      targetCard = currentCard;
+      targetPlan = currentPlan;
+    }
 
-      store.setPending(card.id, true);
-      await send(currentCard, text, currentPlan.options);
-      store.clearDraft(card.id);
-      store.setPending(card.id, false);
+    if (store.isPending(agentId)) return;
+    store.setPending(agentId, true);
+    try {
+      await send(targetCard, text, targetPlan.options);
+      store.clearDraft(agentId);
+      store.setPending(agentId, false);
       if (onNotify) onNotify(strings.sent);
       else hostToast.show(strings.sent);
-      if (mountedRef.current) props.onSent?.();
+      if (mountedRef.current && latestCardRef.current.id === agentId) props.onSent?.();
     } catch (failure) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || latestCardRef.current.id !== agentId) return;
       setError(strings.failed(shortError(failure)));
     } finally {
-      confirmingRef.current = false;
-      store.setPending(card.id, false);
+      store.setPending(agentId, false);
     }
-  }, [card.id, store, send, onNotify, hostToast, strings, props.onSent]);
+  }, [store, send, onNotify, hostToast, strings, props.onSent]);
 
   const handleKeyPress = useCallback(
     (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
       if (Platform.OS !== "web") return;
       const native = event.nativeEvent as TextInputKeyPressEventData & {
         shiftKey?: boolean;
-        metaKey?: boolean;
-        ctrlKey?: boolean;
         altKey?: boolean;
         isComposing?: boolean;
       };

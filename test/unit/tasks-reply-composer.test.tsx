@@ -302,4 +302,89 @@ describe("TaskReplyComposer and TaskReplyDialog", () => {
     expect(store.get()).toEqual({ agentId: card.id });
     expect(findByTestId(renderer.root, "task-reply-error").props.children).toContain("daemon disconnected");
   });
+
+  it("aborts sending if the selected card changes while confirmation is open", async () => {
+    const store = createReplyDialogStore();
+    const cardA = makeCard({ id: "agent-a", lane: "running", status: "running", provider: "gemini" });
+    const cardB = makeCard({ id: "agent-b", lane: "done", status: "done", provider: "claude" });
+    let resolveConfirm!: (value: boolean) => void;
+    confirmDialogMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveConfirm = resolve; }));
+    const send = vi.fn().mockResolvedValue(undefined);
+    store.setDraft(cardA.id, "for card A");
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <TaskReplyComposer card={cardA} store={store} send={send} theme={THEME} language="en" variant="inline" />,
+      );
+    });
+
+    let pendingSubmit!: Promise<void>;
+    await act(async () => {
+      pendingSubmit = findByTestId(renderer.root, "task-reply-send").props.onPress();
+    });
+
+    // Switch inline composer to card B before confirmation resolves.
+    await act(async () => {
+      renderer.update(
+        <TaskReplyComposer card={cardB} store={store} send={send} theme={THEME} language="en" variant="inline" />,
+      );
+    });
+
+    await act(async () => {
+      resolveConfirm(true);
+      await pendingSubmit;
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(store.draft(cardA.id)).toBe("for card A");
+  });
+
+  it("allows sending on card B while card A is in-flight and isolates card A errors", async () => {
+    const store = createReplyDialogStore();
+    const cardA = makeCard({ id: "agent-a" });
+    const cardB = makeCard({ id: "agent-b" });
+    let rejectA!: (reason?: unknown) => void;
+    const send = vi.fn((target: TaskCard) =>
+      target.id === cardA.id
+        ? new Promise<void>((_resolve, reject) => { rejectA = reject; })
+        : Promise.resolve(),
+    );
+    store.setDraft(cardA.id, "msg A");
+    store.setDraft(cardB.id, "msg B");
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <TaskReplyComposer card={cardA} store={store} send={send} theme={THEME} language="en" variant="inline" />,
+      );
+    });
+
+    let pendingA!: Promise<void>;
+    await act(async () => {
+      pendingA = findByTestId(renderer.root, "task-reply-send").props.onPress();
+    });
+    expect(store.isPending(cardA.id)).toBe(true);
+
+    // Switch to card B while card A is still sending; card B must send immediately.
+    await act(async () => {
+      renderer.update(
+        <TaskReplyComposer card={cardB} store={store} send={send} theme={THEME} language="en" variant="inline" />,
+      );
+    });
+    await act(async () => {
+      await findByTestId(renderer.root, "task-reply-send").props.onPress();
+    });
+    expect(send).toHaveBeenCalledWith(cardB, "msg B", undefined);
+    expect(store.draft(cardB.id)).toBe("");
+
+    // Card A's failure must keep card A's draft and not display an error on card B.
+    await act(async () => {
+      rejectA(new Error("card A failed"));
+      await pendingA;
+    });
+    expect(store.draft(cardA.id)).toBe("msg A");
+    expect(store.isPending(cardA.id)).toBe(false);
+    expect(renderer.root.findAll((node) => node.props?.testID === "task-reply-error")).toHaveLength(0);
+  });
 });

@@ -47,4 +47,3 @@ export { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } fro
 export { SubtaskRow, SubtaskMetadata, type SubtaskRowProps } from "./subtask-row";
 export { ProjectIcon, identityColor, projectIconRadius, projectInitial, projectViewKey } from "./project-icon";
 export { createDetailChrome } from "./detail-chrome";
-export { TaskReplyComposer, TaskReplyDialog, type TaskReplyComposerProps } from "./reply-composer";
