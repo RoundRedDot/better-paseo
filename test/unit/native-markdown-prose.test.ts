@@ -177,7 +177,7 @@ describe("iOS Markdown prose", () => {
     expect(JSON.stringify(streamed.toJSON())).toBe(JSON.stringify(complete.toJSON()));
     await act(async () => { streamed.unmount(); complete.unmount(); });
   });
-  it("copies the resolved path on touch and refuses unsafe URL schemes", async () => {
+  it("copies the displayed path and line number on touch and refuses unsafe URL schemes", async () => {
     const open = vi.spyOn(Linking, "openURL");
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
@@ -187,7 +187,7 @@ describe("iOS Markdown prose", () => {
     });
     const press = native(renderer)[0]!.props.onLinkPress;
     await act(async () => { press({ nativeEvent: { url: "bc-prose://0" } }); });
-    expect(copy).toHaveBeenCalledWith("/project/src/a.ts", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("src/a.ts:42", { feedback: "toast" });
     press({ nativeEvent: { url: "bc-prose://1" } });
     expect(open).not.toHaveBeenCalled();
     press({ nativeEvent: { url: "bc-prose://2" } });
@@ -213,14 +213,14 @@ describe("iOS Markdown prose", () => {
     expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
     await act(async () => renderer.unmount());
   });
-  it("preserves spaces in a local Markdown link when pressed", async () => {
+  it("copies the label of a local Markdown link with spaces in the destination", async () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
       { value: { roots: [], mode: "relative", cwd: "/project" } },
       React.createElement(MarkdownProse, { context, tokens: inline("[preview](<docs/Better Paseo Icon.html>)") })));
     });
     await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
-    expect(copy).toHaveBeenCalledWith("/project/docs/Better Paseo Icon.html", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("preview", { feedback: "toast" });
     await act(async () => renderer.unmount());
   });
   it("opens a text file link in the details panel on a phone instead of copying it", async () => {
@@ -243,7 +243,7 @@ describe("iOS Markdown prose", () => {
     expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/claude-code/settings.json");
     expect(copy).not.toHaveBeenCalled();
     await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://1" } }));
-    expect(copy).toHaveBeenCalledWith("/project/shot.pdf", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("shot", { feedback: "toast" });
     await act(async () => renderer.unmount());
     detailsApi.close("ios-file");
     resetEnhancerPreferences();
@@ -278,6 +278,27 @@ describe("iOS Markdown prose", () => {
       detailsApi.close(agentId);
       resetTextFiles();
       resetEnhancerPreferences();
+    }
+  });
+
+  it.each(["ios", "android"])("copies the displayed branch, line reference and link label on %s", async (platform) => {
+    os.__rnMockOS = platform;
+    const source = "`fix/ring-sync-events` `src/a.ts:42` [Test report](reports/result.pdf)";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project" } },
+      React.createElement(MarkdownProse, { context, tokens: inline(source) })));
+    });
+    try {
+      const links = renderer.root.findAll((node) => String(node.type) === "Text" && node.props.accessibilityRole === "link");
+      for (const [index, label] of ["fix/ring-sync-events", "src/a.ts:42", "Test report"].entries()) {
+        await act(async () => platform === "ios"
+          ? native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } })
+          : links[index]!.props.onPress());
+        expect(copy).toHaveBeenNthCalledWith(index + 1, label, { feedback: "toast" });
+      }
+    } finally {
+      await act(async () => renderer.unmount());
     }
   });
 

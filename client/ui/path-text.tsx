@@ -99,8 +99,7 @@ export interface PathTextProps {
   tokens: ExtendedThemeTokens;
   compact?: boolean;
   /**
-   * Draw the text as written, without making it relative; press and copy
-   * still use the resolved absolute path. For paths inside Markdown prose.
+   * Draw the text as written, without making it relative.
    */
   verbatim?: boolean;
   /**
@@ -143,7 +142,7 @@ export interface PathTextProps {
  *
  * | | hover device | touch device |
  * |---|---|---|
- * | press | reveal in the file manager | copy the absolute path + toast |
+ * | press | reveal in the file manager | copy the displayed text inline, or the absolute path in a row |
  * | long-press | — | copy the absolute path + toast; in a collapsed row, the row's preview |
  * | hover | full path after 400 ms, copy icon | — |
  *
@@ -221,24 +220,26 @@ export function PathText({
     return liftStackingRow(rowRef.current as unknown as DomBox | null);
   }, [tooltip]);
 
-  const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
-  const onPress = (event?: GestureResponderEvent) => {
-    const onMissing = inline ? () => void copy(path, { feedback: "toast" }) : undefined;
-    if (onOpen?.(formatted.absolutePath, onMissing)) {
-      event?.stopPropagation();
-      return;
-    }
-    if (!inline && rowBodyPress) return rowBodyPress(event);
-    if (touchFirst || !reveal) copyAbsolute();
-    else if (onMissing) reveal(formatted.absolutePath, onMissing);
-    else reveal(formatted.absolutePath);
-  };
-
   const shownParts = verbatim
     ? { label: null, text: strict ? fitMiddle(path.trim(), limit) : truncateMiddle(path.trim(), limit) }
     : shownPath(formatted, limit, strict);
   const label = shownParts.label;
   const shown = shownParts.text;
+
+  const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
+  const onPress = (event?: GestureResponderEvent) => {
+    const copyInline = inline ? () => void copy(touchFirst ? shown : path, { feedback: "toast" }) : undefined;
+    if (onOpen?.(formatted.absolutePath, copyInline)) {
+      event?.stopPropagation();
+      return;
+    }
+    if (!inline && rowBodyPress) return rowBodyPress(event);
+    if (touchFirst && copyInline) return copyInline();
+    if (touchFirst || !reveal) copyAbsolute();
+    else if (copyInline) reveal(formatted.absolutePath, copyInline);
+    else reveal(formatted.absolutePath);
+  };
+
   const nameStart = shown.lastIndexOf("/") + 1;
   const textStyle = [
     styles.text,

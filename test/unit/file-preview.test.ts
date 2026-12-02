@@ -286,7 +286,8 @@ describe("file links in the timeline", () => {
     // An image keeps the path press.
     await pressLink("/repo/docs/shot.png");
     expect(state.read).toHaveBeenCalledTimes(1);
-    expect([...reveal.mock.calls, ...state.copy.mock.calls].map((call) => call[0])).toEqual(["/repo/docs/shot.png"]);
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith("docs/shot.png");
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it("strips line range and hash selectors when opening file links in the details panel", async () => {
@@ -454,19 +455,18 @@ describe("file links in the timeline", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  it("keeps the path press for files the panel does not show and when block details are off", async () => {
+  it("copies the link label on touch for unsupported files and when block details are off", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     render("[report](/tmp/report.pdf)");
     await pressLink("/tmp/report.pdf");
-    // The test renderer has no hover, so the path press copies, as on a phone.
-    const pressed = () => [...reveal.mock.calls.map((call) => call[0]), ...state.copy.mock.calls.map((call) => call[0])];
-    expect(pressed()).toEqual(["/tmp/report.pdf"]);
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith("report");
     expect(state.read).not.toHaveBeenCalled();
     act(() => renderer?.unmount());
     updateEnhancerPreferences({ blockDetails: false });
     render("[plan](/tmp/plan.md)");
     await pressLink("/tmp/plan.md");
-    expect(pressed()).toEqual(["/tmp/report.pdf", "/tmp/plan.md"]);
+    expect(state.copy).toHaveBeenNthCalledWith(2, "plan");
+    expect(reveal).not.toHaveBeenCalled();
     expect(state.read).not.toHaveBeenCalled();
     expect(readDetails("file-agent").openId).toBeNull();
   });

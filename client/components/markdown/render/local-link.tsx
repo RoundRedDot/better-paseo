@@ -19,7 +19,7 @@ import { fileLinkCardTarget } from "../../link-card-model";
  * Desktop HTML links open in the daemon host’s default browser. Other text opens in the
  * details panel (`details/file-preview.tsx`), on a phone as well. Anything
  * else behaves as a path does everywhere else (plan §3.9): a pointer opens or
- * reveals the path on the host, and touch copies the absolute path, because
+ * reveals the path on the host, and touch copies the displayed label, because
  * opening would show a window on the daemon's machine rather than the phone
  * in hand.
  */
@@ -42,7 +42,7 @@ export function LocalLink({
   const absolutePath = resolveLocalLink(path, pathContext.cwd);
   const reveal = context.onRevealPath ?? pathContext.reveal;
   const preview = useFilePreview(context);
-  const copies = (capabilities.touch && !capabilities.hover) || !reveal;
+  const touchFirst = capabilities.touch && !capabilities.hover;
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
@@ -56,22 +56,23 @@ export function LocalLink({
       selectable
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
-      accessibilityHint={browser ? "Opens in the default browser" : copies ? "Copies the path" : "Opens or reveals the path"}
+      accessibilityHint={browser ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
-        const onMissing = () => void copy(label, { feedback: "toast" });
+        const copyLabel = () => void copy(label, { feedback: "toast" });
         if (browser) {
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
             .then((result) => {
-              if (result.errorKind === "missing") return onMissing();
+              if (result.errorKind === "missing") return copyLabel();
               if (result.error) toast.error(fileOpenError(result));
             })
             .catch((error: unknown) => toast.error(String(error)));
           return;
         }
         // A text file opens in the details panel, on a phone as well.
-        if (preview?.(absolutePath, onMissing)) return;
-        if (copies) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
-        else reveal(absolutePath, onMissing);
+        if (preview?.(absolutePath, copyLabel)) return;
+        if (touchFirst) return copyLabel();
+        if (!reveal) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
+        else reveal(absolutePath, copyLabel);
       }}
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,

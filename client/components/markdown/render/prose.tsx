@@ -147,11 +147,12 @@ function IOSProseWithPaths({ component: Component, nativeProps, source, context 
     if (link.kind === "url") { openLink(link.target); return; }
     const absolutePath = link.kind === "file" ? resolveLocalLink(link.target, paths.cwd) : formatPath(link.target, paths).absolutePath;
     // A text file, linked or in code, opens in the details panel.
-    const onMissing = () => void copy(link.copyLabel ?? link.target, { feedback: "toast" });
-    if (preview?.(absolutePath, onMissing)) return;
+    const copyLabel = () => void copy(link.copyLabel ?? link.target, { feedback: "toast" });
+    if (preview?.(absolutePath, copyLabel)) return;
     const reveal = context.onRevealPath ?? paths.reveal;
-    if ((capabilities.touch && !capabilities.hover) || !reveal) {
+    if (capabilities.touch && !capabilities.hover) return copyLabel();
+    if (!reveal) {
       void copy(absolutePath, { feedback: "toast", label: "Copy path" });
-    } else reveal(absolutePath, onMissing);
+    } else reveal(absolutePath, copyLabel);
   }} />;
 }
