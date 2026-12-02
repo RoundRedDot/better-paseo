@@ -34,7 +34,7 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-const QUESTION_TOOLS = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question"]);
+const QUESTION_TOOLS = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question", "ask_question"]);
 
 /**
  * A call to a tool that asks the user, by name alone. Some providers record
@@ -80,12 +80,86 @@ function resultAnswer(result: Record<string, unknown> | undefined, question: Use
   return selected ? [...selected, ...(custom ? [custom] : [])] : custom !== undefined ? [custom] : undefined;
 }
 
+/**
+ * Antigravity answers in its result text, one line per question in order:
+ * `A1: <option>`, a multi-select's options joined by ", ".
+ */
+function antigravityLineAnswers(output: string | undefined, questions: readonly UserQuestion[]): (string | string[])[] | undefined {
+  if (!output) return undefined;
+  const answers: (string | string[])[] = [];
+  for (const line of output.split("\n")) {
+    const match = /^A(\d+): (.*)$/.exec(line.trim());
+    if (!match) continue;
+    const index = Number(match[1]) - 1;
+    const question = questions[index];
+    if (!question) continue;
+    answers[index] = splitOptions(match[2]!, question) ?? match[2]!;
+  }
+  return answers.length ? answers : undefined;
+}
+
+/** The options a joined answer names, read against the labels (a label may itself hold ", "); undefined when one is not an option. */
+function splitOptions(answer: string, question: UserQuestion): string[] | undefined {
+  const labels = question.options.map((option) => option.label).sort((a, b) => b.length - a.length);
+  const selected: string[] = [];
+  let rest = answer;
+  while (rest) {
+    const label = labels.find((candidate) => rest === candidate || rest.startsWith(`${candidate}, `));
+    if (!label) return undefined;
+    selected.push(label);
+    rest = rest.slice(label.length + (rest === label ? 0 : 2));
+  }
+  return selected.length ? selected : undefined;
+}
+
+/** Antigravity's answered entries: `selected_option_ids` and a `write_in_response`. */
+function antigravityEntryAnswers(rows: unknown[], optionIds: ReadonlyMap<string, string>): (string[] | undefined)[] | undefined {
+  let any = false;
+  const answers = rows.map((value, index) => {
+    const row = record(value);
+    const ids = row?.selected_option_ids ?? row?.selectedOptionIds;
+    const custom = text(row?.write_in_response) ?? text(row?.writeInResponse);
+    const selected = Array.isArray(ids) ? ids.map((id) => typeof id === "string" ? optionIds.get(`${index}:${id}`) ?? id : undefined)
+      .filter((label): label is string => Boolean(label)) : [];
+    if (!selected.length && !custom) return undefined;
+    any = true;
+    return [...selected, ...(custom ? [custom] : [])];
+  });
+  return any ? answers : undefined;
+}
+
+/**
+ * OMP's answered ask as Paseo records it: plain text whose label is the
+ * first question and whose text is one `question\nanswer` block per
+ * question, the answer being the chosen option's text. The options it did
+ * not choose are not recorded, so each question shows the one it chose.
+ */
+function readOmpAnswerText(call: ToolCallView): UserQuestionData | undefined {
+  const name = call.name?.toLowerCase();
+  if (call.tool !== "plain_text" || (name !== "ask" && name !== "ask_user") || call.status === "running") return undefined;
+  const label = text(call.label)?.trim();
+  const body = text(call.text);
+  if (!label || !body) return undefined;
+  const blocks = body.trim().split(/\n\s*\n/).map((block) => {
+    const [question = "", ...rest] = block.split("\n");
+    return { question: question.trim(), answer: rest.join("\n").trim() };
+  });
+  if (blocks[0]?.question !== label || blocks.some((block) => !block.question || !block.answer)) return undefined;
+  return {
+    questions: blocks.map(({ question, answer }) => answer === "No selection"
+      ? { question, multiSelect: false, options: [] }
+      : { question, multiSelect: false, options: [{ label: answer }], answer, selected: [answer] }),
+    running: false,
+  };
+}
+
 /** Structured timeline metadata is provider-independent; raw inputs require a known question tool. */
 export function readUserQuestions(call: ToolCallView): UserQuestionData | undefined {
   if (!call.questionData && !QUESTION_TOOLS.has(call.name?.toLowerCase() ?? "")) return undefined;
   const input = call.questionData ?? record(jsonValue(call.input));
-  if (!Array.isArray(input?.questions) || input.questions.length === 0) return undefined;
+  if (!Array.isArray(input?.questions) || input.questions.length === 0) return call.questionData ? undefined : readOmpAnswerText(call);
   const questions: UserQuestion[] = [];
+  const optionIds = new Map<string, string>();
   for (const value of input.questions) {
     const row = record(value);
     const question = text(row?.question) ?? text(row?.title);
@@ -95,19 +169,24 @@ export function readUserQuestions(call: ToolCallView): UserQuestionData | undefi
     const rawOptions = Array.isArray(row.options) ? row.options : [];
     for (const value of rawOptions) {
       const option = record(value);
-      const label = text(value) ?? text(option?.label);
+      // Antigravity's options are `{ id, text }` when they come back with its answer.
+      const label = text(value) ?? text(option?.label) ?? text(option?.text);
       if (!label) return undefined;
       options.push({ label, description: text(option?.description), ...(text(option?.preview) ? { preview: text(option?.preview) } : {}) });
+      const id = text(option?.id);
+      if (id) optionIds.set(`${questions.length}:${id}`, label);
     }
     questions.push({ id: text(row.id), question, header: text(row.header),
-      multiSelect: row.multiSelect === true || row.multi === true || row.multiple === true || row.allowMultiple === true, options });
+      multiSelect: row.multiSelect === true || row.multi === true || row.multiple === true || row.allowMultiple === true ||
+        row.is_multi_select === true || row.isMultiSelect === true, options });
   }
 
   // The timeline can carry updated input answers or the tool's JSON output.
   const output = record(jsonValue(call.output));
   const result = record(input.result) ?? record(output?.details) ?? output;
   const answers = record(input.answers) ?? record(output?.answers);
-  const positionalAnswers = Array.isArray(input.answers) ? input.answers : Array.isArray(output?.answers) ? output.answers : undefined;
+  const positionalAnswers = Array.isArray(input.answers) ? input.answers : Array.isArray(output?.answers) ? output.answers :
+    antigravityEntryAnswers(input.questions, optionIds) ?? antigravityLineAnswers(text(call.output), questions);
   const transcriptResponse = call.questionData && call.status !== "running" && input.status !== "pending" && input.status !== "dismissed" ? text(call.text) : undefined;
   const response = text(output?.output) ?? (output?.answers ? undefined : text(call.output)) ?? transcriptResponse;
   const summary = response?.match(/^(?:Your questions have been answered|User has answered your questions): ([\s\S]*)\. You can now continue with (?:the (?:user's )?|these )answers in mind\.$/)?.[1] ??

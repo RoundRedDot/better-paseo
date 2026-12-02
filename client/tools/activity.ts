@@ -150,6 +150,17 @@ function readClaude({ name, status, detail, input }: ActivityInput): ActivityDat
       const names = readToolReferences(output);
       return names ? loadTools(names) : undefined;
     }
+    case "Monitor": {
+      // `{ type: "command", command, output: "Monitor started (task b6sjaqcty, …" }`.
+      const answer = text(record(output)?.output) ?? contentText(output);
+      const task = answer?.match(/\(task ([a-z0-9]+)/)?.[1];
+      const timeout = typeof input.timeout_ms === "number" ? input.timeout_ms / 1000 : undefined;
+      return {
+        verb: "Monitor", target: text(input.description) ?? firstLine(text(input.command)),
+        meta: [...(timeout ? [`up to ${formatSeconds(timeout)}`] : []), ...(task ? [task] : [])], icon: "Activity",
+        sections: [...section("Command", text(input.command), "code", "bash"), ...section("Result", answer, "markdown")],
+      };
+    }
     case "Skill": {
       const skill = text(detail.label) ?? text(input.skill) ?? text(input.command);
       return { verb: "Skill", target: skill, meta: [], icon: skillIcon(skill), sections: [] };
@@ -393,6 +404,8 @@ const ANTIGRAVITY_VERBS: Record<string, string> = {
 };
 
 function readAntigravity({ name, detail, input }: ActivityInput): ActivityData | undefined {
+  // Its task tool by name, with the action in the input.
+  if (name === "manage_task" && detail.type === "unknown") return readAntigravityTask(input, detail.output);
   // Antigravity names every call `other`, or `think` for its task tools; what it did is in the label.
   if (name !== "other" && name !== "think") return undefined;
   const label = text(detail.label);
@@ -409,6 +422,134 @@ function readAntigravity({ name, detail, input }: ActivityInput): ActivityData |
   const path = text(input.Path);
   if (detail.type === "unknown" && path && Object.keys(input).length === 1) {
     return { verb: "File", target: path, targetIsPath: true, meta: [], icon: "FileText", sections: [] };
+  }
+  return undefined;
+}
+
+/** `{ Action: "status" | "kill" | "list", TaskId: "<conversation>/task-22" }`: a background command it started. */
+function readAntigravityTask(input: Record<string, unknown>, output: unknown): ActivityData | undefined {
+  const action = text(input.Action)?.toLowerCase();
+  const id = text(input.TaskId);
+  const target = id?.split("/").pop();
+  const answer = contentText(output) ?? (output && typeof output === "object" ? JSON.stringify(output, null, 2) : undefined);
+  const sections = section(undefined, answer, "code");
+  switch (action) {
+    case "status": return { verb: "Task status", target, meta: [], icon: "SquareTerminal", sections };
+    case "kill": return { verb: "Stop task", target, meta: [], icon: "CircleStop", sections };
+    case "list": return { verb: "List tasks", meta: [], icon: "List", sections };
+    default: return action ? { verb: "Task", target: [action, target].filter(Boolean).join(" "), meta: [], icon: "SquareTerminal", sections } : undefined;
+  }
+}
+
+/* ------------------------------------------------------------------ Paseo */
+
+/** Paseo's tool as Claude (`mcp__paseo__x`), Codex and Antigravity (`paseo.x`) or OpenCode (`paseo_x`) name it. */
+function paseoToolName(name: string): string | undefined {
+  return /^(?:mcp__paseo__|paseo[._])([a-z_]+)$/.exec(name)?.[1];
+}
+
+/** A Paseo answer: structured, wrapped (`{ output }`), or JSON text after `key=value` lines. */
+function paseoAnswer(output: unknown): { result?: Record<string, unknown>; text?: string } {
+  const envelope = record(output);
+  const structured = record(envelope?.structuredContent) ?? (envelope && Object.keys(envelope).length === 1 ? record(envelope.output) : undefined);
+  if (structured) return { result: structured };
+  const body = typeof output === "string" ? output : text(envelope?.output) ?? contentText(output);
+  if (!body) return {};
+  for (const start of [0, body.search(/^[{]/m)]) {
+    if (start < 0) continue;
+    try {
+      const parsed = record(JSON.parse(body.slice(start)));
+      if (parsed) return { result: parsed };
+    } catch { /* not JSON from here */ }
+  }
+  return { text: body };
+}
+
+function count(text: string | undefined, key: string): number | undefined {
+  const value = text?.match(new RegExp(`^${key}=(\\d+)$`, "m"))?.[1];
+  return value ? Number(value) : undefined;
+}
+
+/** Paseo's schedule and workspace tools, which have no card of their own. */
+function readPaseoTool({ name, status, detail, input }: ActivityInput): ActivityData | undefined {
+  const tool = paseoToolName(name);
+  if (!tool || detail.type !== "unknown") return undefined;
+  const { result, text: body } = paseoAnswer(detail.output);
+  const raw = body ?? (result ? JSON.stringify(result, null, 2) : undefined);
+  const running = status === "running";
+  switch (tool) {
+    case "list_schedules": {
+      const schedules = Array.isArray(result?.schedules) ? result.schedules.map(record).filter(Boolean) as Record<string, unknown>[] : undefined;
+      return {
+        verb: "Schedules", meta: schedules ? [plural(schedules.length, "schedule")] : [], icon: "CalendarClock",
+        sections: schedules ? section(undefined, schedules.map((entry) => {
+          const label = text(entry.name) ?? text(entry.id) ?? "";
+          const state = [text(entry.status), text(entry.id) ? `\`${text(entry.id)}\`` : undefined].filter(Boolean).join(" · ");
+          return `- ${label}${state ? ` · ${state}` : ""}`;
+        }).join("\n"), "markdown") : section(undefined, raw, "code"),
+      };
+    }
+    case "inspect_schedule": {
+      const schedule = record(result?.schedule) ?? result;
+      const runs = Array.isArray(schedule?.runs) ? schedule.runs.length : count(body, "runs_count");
+      return {
+        verb: "Inspect schedule", target: text(schedule?.name) ?? text(input.id), meta: runs !== undefined ? [plural(runs, "run")] : [],
+        icon: "CalendarClock", sections: section(undefined, raw, "code"),
+      };
+    }
+    case "schedule_logs":
+      return { verb: "Schedule logs", target: text(input.id), meta: [], icon: "ScrollText", sections: section(undefined, raw, "code") };
+    case "create_schedule": case "update_schedule": case "delete_schedule": case "pause_schedule": case "resume_schedule": case "run_schedule_once": {
+      const verbs: Record<string, [string, string]> = {
+        create_schedule: ["Creating schedule", "Created schedule"], update_schedule: ["Updating schedule", "Updated schedule"],
+        delete_schedule: ["Deleting schedule", "Deleted schedule"], pause_schedule: ["Pausing schedule", "Paused schedule"],
+        resume_schedule: ["Resuming schedule", "Resumed schedule"], run_schedule_once: ["Running schedule", "Ran schedule"],
+      };
+      return { verb: verbs[tool]![running ? 0 : 1], target: text(input.name) ?? text(input.id) ?? text(result?.id), meta: [],
+        icon: "CalendarClock", sections: section(undefined, raw, "code") };
+    }
+    case "list_workspaces": {
+      const workspaces = Array.isArray(result?.workspaces) ? result.workspaces.length : undefined;
+      return { verb: "Workspaces", meta: workspaces !== undefined ? [plural(workspaces, "workspace")] : [], icon: "FolderTree",
+        sections: section(undefined, raw, "code") };
+    }
+    case "create_workspace":
+      return { verb: running ? "Creating workspace" : "Created workspace", target: text(input.name) ?? text(input.path) ?? text(result?.workspaceId),
+        meta: [], icon: "FolderPlus", sections: section(undefined, raw, "code") };
+    case "archive_workspace": {
+      const agents = Array.isArray(result?.archivedAgentIds) ? result.archivedAgentIds.length : 0;
+      return {
+        verb: running ? "Archiving workspace" : "Archived workspace", target: text(input.workspaceId) ?? text(result?.workspaceId),
+        meta: [...(agents ? [plural(agents, "agent")] : []), ...(result?.removedDirectory === true ? ["directory removed"] : [])],
+        icon: "Archive", sections: section(undefined, raw, "code"),
+      };
+    }
+  }
+  return undefined;
+}
+
+/* --------------------------------------------------------------------- OMP */
+
+function readOmp({ name, detail }: ActivityInput): ActivityData | undefined {
+  if (detail.type !== "plain_text") return undefined;
+  const body = typeof detail.text === "string" ? detail.text : undefined;
+  // Its code runner reports only what the code printed.
+  if (name === "eval" && (detail.label === undefined || detail.label === "eval")) {
+    const lines = body?.trim() ? body.trimEnd().split("\n").length : 0;
+    return { verb: "Run code", meta: lines ? [plural(lines, "line")] : [], icon: "Braces", sections: section("Output", body, "code") };
+  }
+  // A question whose questions never reached the timeline, only the answers: `User answers:\n{ … }`.
+  const answers = name === "ask" ? /^User answers:\s*([\s\S]*)$/.exec(body ?? "")?.[1]?.trim() : undefined;
+  if (answers !== undefined) {
+    let values: string[] = [];
+    try {
+      const parsed = JSON.parse(answers) as unknown;
+      const entries = record(parsed) ? Object.values(parsed as Record<string, unknown>) : Array.isArray(parsed) ? parsed : [parsed];
+      values = entries.flatMap((value) => Array.isArray(value) ? value : [value])
+        .map((value) => typeof value === "string" ? value : JSON.stringify(value));
+    } catch { values = answers ? [firstLine(answers) ?? answers] : []; }
+    return { verb: "Answered", target: values.join(", ") || undefined, meta: [], icon: "MessageCircleQuestion",
+      sections: section(undefined, answers, "code", answers.startsWith("{") || answers.startsWith("[") ? "json" : undefined) };
   }
   return undefined;
 }
@@ -436,5 +577,5 @@ function readCompaction({ status, detail }: ActivityInput): ActivityData {
 export function readActivity(call: ActivityInput): ActivityData | undefined {
   if (call.name === "compaction" && call.detail.type === "compaction") return readCompaction(call);
   if (call.name === "task_notification") return readTaskNotification(call);
-  return readClaude(call) ?? readCodex(call) ?? readGrok(call) ?? readOpenCode(call) ?? readAntigravity(call);
+  return readClaude(call) ?? readCodex(call) ?? readGrok(call) ?? readOpenCode(call) ?? readAntigravity(call) ?? readPaseoTool(call) ?? readOmp(call);
 }

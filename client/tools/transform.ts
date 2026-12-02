@@ -7,7 +7,7 @@ import type { CompactionTimelineItem, ToolCallTimelineItem } from "@getpaseo/pro
 import { toolErrorText } from "./error-text";
 import { isUndrawnCall } from "./undrawn-call";
 import { timelineQuestionData } from "./user-questions";
-import { agentMessageFromDetail, agentMessageSchema, senderlessAgentMessage } from "./agent-message";
+import { agentMessageFromDetail, agentMessageSchema, agentNoticeMessage, senderlessAgentMessage } from "./agent-message";
 import { cursorPlanTitle, showToolAtLevel } from "./timeline-level";
 import { standardFoldActive } from "./standard-fold";
 import { leavesToolToOtherPlugins } from "./pass-through";
@@ -59,7 +59,8 @@ export function transformToolCall({ item, phase }: {
   if (item.type !== "tool_call") return undefined;
   // The host's provenance when it passes it on; otherwise the notification's own status line.
   const provenance = item.name === "agent_message"
-    ? (item as { agentMessage?: unknown }).agentMessage ?? agentMessageFromDetail(item.detail) : undefined;
+    ? (item as { agentMessage?: unknown }).agentMessage ?? agentMessageFromDetail(item.detail)
+    : agentNoticeMessage(item.name, item.detail);
   const message = provenance !== undefined ? agentMessageSchema.safeParse(provenance) : undefined;
   // A provenance that does not parse stays with the host. A plain message
   // with none is claimed; its row reads the sender back.

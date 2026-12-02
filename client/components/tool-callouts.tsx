@@ -38,6 +38,8 @@ import { AlwaysWrapPreview, HoverPreviewBody, HoverPreviewHeader, PreviewActions
 import { ToolPager } from "../ui/tool-pager";
 import { readUserQuestions } from "../tools/user-questions";
 import { UserQuestions } from "./user-questions";
+import { readStepList } from "../tools/step-list";
+import { StepListView } from "./step-list-view";
 import { PreviewLines } from "../ui/preview-lines";
 import { CommandBand, PreviewPath } from "../ui/command-band";
 import { CommandFontProbe } from "../debug/font-probe";
@@ -117,6 +119,7 @@ export function toolIconName(tool: ToolKind): string {
 export function toolCallIconName(call: ToolCallView): string {
   if (call.activity) return call.activity.icon;
   if (readUserQuestions(call)) return "MessageCircleQuestion";
+  if (readStepList(call)) return "ListChecks";
   // An explicit MCP name identifies its service even without a typed MCP body.
   const mcp = call.mcp ?? (call.name?.startsWith("mcp__") ? readMcpName(call.name, "", undefined) : undefined);
   const shell = call.tool === "bash" || call.tool === "shell";
@@ -257,7 +260,7 @@ function ToolCalloutContent({
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
   const compaction = data.name === "compaction" && data.tool === "activity";
-  const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" ? toolbarLabel(summary.verb, language) : summary.verb;
+  const verb = cursorPlan ? planTitle : summary.agent || data.tool === "activity" || summary.translateVerb ? toolbarLabel(summary.verb, language) : summary.verb;
   const summaryMeta = compaction ? summary.meta.map((entry) => toolbarLabel(entry, language)) : summary.meta;
   const iconName = useMemo(() => toolCallIconName(data), [data]);
   const agentTarget = useAgentRowTarget(summary);
@@ -647,6 +650,13 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
         title={data.name ?? "Questions"} streaming={streaming} pager={controls} fitControls />}>
       {data.error ? <PreviewError text={data.error} tokens={tokens} /> : null}
     </UserQuestions>;
+  }
+  const steps = readStepList(data);
+  if (steps) {
+    return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={rest.compact} running={streaming}
+      translationAgentId={translationAgentId} rawBody={<ToolBody data={data} {...rest} preview raw />}
+      renderHeader={(controls) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
+        title={data.name ?? "Steps"} streaming={streaming} pager={controls} fitControls />} />;
   }
   const content = (
     <>
@@ -1074,6 +1084,12 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={questionTranslationAgentId}
       rawBody={<ToolBody data={data} tokens={tokens} compact={compact} preview={preview} raw />} />;
   }
+  const steps = raw ? undefined : readStepList(data);
+  if (steps) {
+    return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={compact}
+      translationAgentId={questionTranslationAgentId}
+      rawBody={<ToolBody data={data} tokens={tokens} compact={compact} preview={preview} raw />} />;
+  }
   if (raw && data.questionData) {
     return <SyntaxHighlightBlock code={stringifyValue(data.questionData) ?? ""} language="json" tokens={tokens} compact bare />;
   }
@@ -1181,14 +1197,17 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
       {data.tool === "mcp" && data.mcp && (
         <View style={styles.section}>
           {data.mcp.transport ? <Text style={styles.sectionTitle}>{data.mcp.transport}</Text> : null}
-          <Text style={styles.sectionTitle}>Input parameters</Text>
-          <SyntaxHighlightBlock
-            bare
-            code={JSON.stringify(data.mcp.arguments, null, 2)}
-            language="json"
-            tokens={tokens}
-            compact
-          />
+          {/* No arguments reported (Antigravity sends none): no empty `{}` block. */}
+          {Object.keys(data.mcp.arguments ?? {}).length > 0 ? <>
+            <Text style={styles.sectionTitle}>Input parameters</Text>
+            <SyntaxHighlightBlock
+              bare
+              code={JSON.stringify(data.mcp.arguments, null, 2)}
+              language="json"
+              tokens={tokens}
+              compact
+            />
+          </> : null}
           {data.mcp.result !== undefined && (
             <>
               <Text style={styles.sectionTitle}>Response</Text>
