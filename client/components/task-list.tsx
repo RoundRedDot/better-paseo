@@ -506,7 +506,9 @@ function TaskListContent({
               />
             ) : undefined}
             actionsOnTouch={Boolean(rowTranslation)}
+            overlayActions
             actionsActive={menuAnchor !== null || Boolean(rowTranslation?.active)}
+            rowHighlighted={menuAnchor !== null}
             detailsIcon="ListChecks" previewKey={detailsKey}
             previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
             copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]} />

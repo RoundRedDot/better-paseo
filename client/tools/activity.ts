@@ -24,6 +24,8 @@ export interface ActivitySection {
 export interface ActivityData {
   verb: string;
   target?: string;
+  /** Prose explicitly supplied as the task's description within the target. */
+  targetProse?: string;
   /** `target` is a file path. */
   targetIsPath?: boolean;
   meta: string[];
@@ -155,8 +157,9 @@ function readClaude({ name, status, detail, input }: ActivityInput): ActivityDat
       const answer = text(record(output)?.output) ?? contentText(output);
       const task = answer?.match(/\(task ([a-z0-9]+)/)?.[1];
       const timeout = typeof input.timeout_ms === "number" ? input.timeout_ms / 1000 : undefined;
+      const description = text(input.description);
       return {
-        verb: "Monitor", target: text(input.description) ?? firstLine(text(input.command)),
+        verb: "Monitor", target: description ?? firstLine(text(input.command)), targetProse: description,
         meta: [...(timeout ? [`up to ${formatSeconds(timeout)}`] : []), ...(task ? [task] : [])], icon: "Activity",
         sections: [...section("Command", text(input.command), "code", "bash"), ...section("Result", answer, "markdown")],
       };

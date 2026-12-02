@@ -25,7 +25,8 @@ import type { ImageFile } from "../image-file";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionCodeText, selectionSurface } from "./selection-actions";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowPaletteContext, RowText } from "../ui/disclosure-header";
+import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowPaletteContext, RowText, TIMELINE_CARD_ACTION_SLOTS } from "../ui/disclosure-header";
+import { CopyOverflowMenu, foldCopies } from "../details/chrome/copy-overflow";
 import { STICKY_SUPPORTED, StickyCard } from "../ui/sticky-header";
 import { DetailsStickyCard, DetailsStickySourceContext, StickyStepContext, type StickyStepHandle } from "../details/sticky-step";
 import { useScrollAnchor } from "../ui/scroll-anchor";
@@ -61,7 +62,7 @@ import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../de
 import { previewsAsText, useFilePreview } from "../details/file-preview";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
 import { translationGroupState, type TranslationFields } from "../translation/group";
-import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
+import { toolTitleTranslationText, toolTranslationTargets, translatedTool, translatedToolTitle, type ToolTranslationTarget } from "../translation/tool-preview";
 import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
 import { useZoomedTokens } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
@@ -203,7 +204,7 @@ interface ToolCalloutProps {
 export function ToolCallout(props: ToolCalloutProps) {
   const scope = useContext(SelectionTranslationContext);
   const agentId = props.timelineCard && !props.groupCalls ? scope?.agentId : undefined;
-  const translations = useToolTranslations(props.data, agentId);
+  const translations = useToolTranslations(props.data, agentId, true);
   return <ToolCalloutContent {...props} translations={translations} />;
 }
 
@@ -321,22 +322,35 @@ function ToolCalloutContent({
 
   // Keep the copy slots in the row so showing them does not move the metadata.
   const translationEnabled = translationOffered(useTranslationSettingsState());
-  const translate = translations && translationEnabled ? translationGroupState(translations) : undefined;
-  const translationAction = translate && hasDetail ? {
+  const titleAction = translationEnabled ? translations?.title : undefined;
+  const translate = translations && translationEnabled && !titleAction ? translationGroupState(translations) : undefined;
+  const translatedTitle = translatedToolField(titleAction);
+  const displayTarget = translatedTitle ? summarizeTool(translatedToolTitle(data, translatedTitle)).target : summary.target;
+  const translationAction = titleAction ?? (translate && hasDetail ? {
     ...translate,
     toggle: () => {
       if (!expanded && !translate.active) setExpanded(true);
       translate.toggle();
     },
-  } : undefined;
+  } : undefined);
   const bodyData = translations && translationEnabled ? translatedTool(data, {
     prompt: translatedToolField(translations.prompt),
     result: translatedToolField(translations.result),
   }) : data;
-  const actions = <>
+  const copies = useMemo(() => previewCopyActions(toolCopyPlan(data, resolvePath)), [data, resolvePath]);
+  const actionCount = copies.length + Number(Boolean(translationAction));
+  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
+  const { shown, folded } = timelineCard && actionCount > TIMELINE_CARD_ACTION_SLOTS
+    ? foldCopies(copies, TIMELINE_CARD_ACTION_SLOTS - Number(Boolean(translationAction))) : { shown: copies, folded: [] };
+  const overflowItems = folded.map(({ id, label, text }) => ({
+    label, icon: COPY_ICON[id], text, copy: () => void copy(text, { feedback: "toast", label }),
+  }));
+  const actionsOnTouch = Boolean(translationAction);
+  const actions = actionCount ? <>
+    <CopyButtons actions={shown} tokens={tokens} />
+    {overflowItems.length ? <CopyOverflowMenu timeline items={overflowItems} tokens={tokens} onOpenChange={setCopyMenuOpen} /> : null}
     {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : null}
-    <ToolCopyButtons call={data} resolvePath={resolvePath} tokens={tokens} />
-  </>;
+  </> : undefined;
 
   // A read of an image is drawn as the picture, which has no lines to wrap.
   const drawsImage =
@@ -408,7 +422,7 @@ function ToolCalloutContent({
         }}
       />
     ) : (
-      summary.target
+      displayTarget
     );
   // The error line, copy menu and opened body are siblings of the header.
   const header = (
@@ -437,10 +451,10 @@ function ToolCalloutContent({
       meta={meta}
       metaLead={metaLead}
       actions={actions}
-      actionsOnTouch={Boolean(translationAction)}
-      actionsActive={translate?.active}
+      actionsOnTouch={actionsOnTouch}
+      actionsActive={translationAction?.active || copyMenuOpen}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
-      accessibilityLabel={[verb, summary.target, ...summaryMeta].filter(Boolean).join(" ")}
+      accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
       previewWraps={!drawsImage}
       pressPreview={!viewsImage}
@@ -467,6 +481,8 @@ function ToolCalloutContent({
       )}
     />
   );
+  const titleTranslationNotice = titleAction?.active
+    ? <InlineTranslationNoticeWithTokens state={titleAction} tokens={tokens} /> : null;
   const startsWithCommand = !groupCalls && (data.tool === "bash" || data.tool === "shell" || data.tool === "git")
     && Boolean(data.shell?.command || data.command);
   const body = expanded ? (
@@ -474,6 +490,7 @@ function ToolCalloutContent({
       summary.tone === "warning" && { borderWidth: 1, borderColor: permissionBorder(tokens) }]}>
       <View ref={scopeData ? bindSelectionScope : undefined}
         {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface)} style={[styles.bodyInner, startsWithCommand && styles.commandBodyInner, sideWorkStep && !readUserQuestions(data) && { paddingHorizontal: 0 }]}>
+        {titleTranslationNotice}
         {translate ? <InlineTranslationNoticeWithTokens state={translate} tokens={tokens} /> : null}
         {groupCalls ? (
           <GroupedToolDetails calls={groupCalls} tokens={tokens} compact={compact} imageFile={imageFile}
@@ -521,6 +538,7 @@ function ToolCalloutContent({
   return (
     <Frame {...frameProps}>
       {header}
+      {!expanded ? titleTranslationNotice : null}
       {viewer}
       {summary.errorLine && !expanded ? (
         <Text
@@ -612,15 +630,18 @@ export function ToolPreviewContent(props: PreviewContentProps) {
   return <ToolPreviewContentInner key={props.data.callId ?? props.data.id} {...props} />;
 }
 
-function useToolTranslations(data: ToolCallView, agentId: string | undefined): TranslationFields {
+function useToolTranslations(data: ToolCallView, agentId: string | undefined, includeTitle = false): TranslationFields {
   const targets = agentId ? toolTranslationTargets(data) : [];
   const prompt = targets.find(({ id }) => id === "prompt");
   const result = targets.find(({ id }) => id === "result");
+  const title = agentId && includeTitle ? toolTitleTranslationText(data) : "";
   const promptState = useInlineTranslation({ agentId, kind: prompt?.kind ?? "user_message",
     text: prompt?.text ?? "", streaming: prompt?.streaming ?? false });
-  const resultState = useInlineTranslation({ agentId, kind: result?.kind ?? "tool_output",
-    text: result?.text ?? "", streaming: result?.streaming ?? false });
-  return { ...(prompt ? { prompt: promptState } : null), ...(result ? { result: resultState } : null) };
+  const displayedField = useInlineTranslation(title
+    ? { agentId, kind: "tool_output", text: title, streaming: false }
+    : { agentId, kind: result?.kind ?? "tool_output", text: result?.text ?? "", streaming: result?.streaming ?? false });
+  if (title) return { title: displayedField };
+  return { ...(prompt ? { prompt: promptState } : null), ...(result ? { result: displayedField } : null) };
 }
 
 function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager, translationAgentId, ...rest }: PreviewContentProps) {
@@ -839,6 +860,10 @@ function ToolCopyButtons({ call, resolvePath, tokens }: {
   tokens: ExtendedThemeTokens;
 }) {
   const actions = useMemo(() => previewCopyActions(toolCopyPlan(call, resolvePath)), [call, resolvePath]);
+  return <CopyButtons actions={actions} tokens={tokens} />;
+}
+
+function CopyButtons({ actions, tokens }: { actions: CopyAction[]; tokens: ExtendedThemeTokens }) {
   return (
     <>
       {actions.map((action) => (

@@ -220,7 +220,9 @@ describe("iOS single Markdown block selection", () => {
     render("First.\n\nSecond.");
     tap(1, 100); tap(1, 230);
     const highlight = highlights()[0]!;
-    expect(StyleSheet.flatten(highlight.props.style).backgroundColor).toBe(tokens.textSelection);
+    expect(StyleSheet.flatten(highlight.props.style).backgroundColor).toBe(tokens.blockSelection);
+    expect(tokens.blockSelection).toBe("rgba(28, 118, 242, 0.16)");
+    expect(light.blockSelection).toBe("rgba(28, 118, 242, 0.1)");
     const frame = frames()[1]!;
     const order = frame.findAll((node) => node === highlight || String(node.type) === "EnrichedMarkdownText");
     expect(order[0]).toBe(highlight);

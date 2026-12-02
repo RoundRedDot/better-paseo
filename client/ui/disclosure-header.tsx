@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type TextProps } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type TextProps, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
-import { radiusV2, space } from "../components/theme-tokens";
+import { mix, radiusV2, space } from "../components/theme-tokens";
 import { selectableTextStyle, unselectable } from "../components/selection";
 import { selectionSurface } from "../components/selection-actions";
 import { surfaceProps } from "../components/view-props";
@@ -28,7 +28,7 @@ import { SelectionTranslationContext } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { selectionColorProps } from "../components/text-selection";
 import { useTimelineActionVisibility } from "./timeline-actions";
-import { StickyStepContext } from "../details/sticky-step";
+import { StickyStepContext, StickyStripeContext } from "../details/sticky-step";
 
 /**
  * Row geometry (S7 design spec §2.5, F0 "Row heights and hit areas").
@@ -139,8 +139,9 @@ export function RowText({ part, style, ...props }: TextProps & { part: keyof Row
   return <Text {...props} style={[palette ? { color: palette[part] } : null, style]} />;
 }
 
-/** The hover actions' backing, laid over the end of the target. */
 const ACTION_GAP = space.xs;
+
+export const TIMELINE_CARD_ACTION_SLOTS = 3;
 
 export interface DisclosureHeaderProps {
   expanded: boolean;
@@ -200,10 +201,14 @@ export interface DisclosureHeaderProps {
   metaLead?: ReactNode;
   /** Row-end buttons keep their slots when hovering or tabbing into the row. */
   actions?: ReactNode;
+  /** Overlay the actions on a timeline row without a card surface. */
+  overlayActions?: boolean;
   /** The row carries actions that must be available even while collapsed on touch. */
   actionsOnTouch?: boolean;
   /** Keep hover actions shown without the pointer, e.g. while a menu of theirs is open. */
   actionsActive?: boolean;
+  /** Keep the content surface highlighted while a caller-owned menu is open. */
+  rowHighlighted?: boolean;
   /**
    * Touch entry for the primary action (plan §3.8): long-press the row. On iOS
    * and Android a collapsed row with `previewContent` opens its preview on a
@@ -302,8 +307,10 @@ export function DisclosureHeader({
   meta,
   metaLead,
   actions,
+  overlayActions: overlayRowActions = false,
   actionsOnTouch = false,
   actionsActive = false,
+  rowHighlighted = false,
   onLongPress,
   accessibilityLabel,
   previewContent,
@@ -369,8 +376,10 @@ export function DisclosureHeader({
   }, [anchor, onToggle]);
   const capabilities = useInputCapabilities(compact);
   const hover = useHover(anchorRef);
+  const actionHover = useHover();
   // An inert row's hover only brings up its actions.
-  const hovered = hover.hovered && !inert;
+  const actionFrame = card || overlayRowActions;
+  const hovered = (hover.hovered || (actionFrame && actionHover.hovered)) && !inert;
   const { hoverProps } = hover;
   const [pressed, setPressed] = useState(false);
   const pressIn = useCallback(() => {
@@ -392,8 +401,10 @@ export function DisclosureHeader({
 
   const touchActions = capabilities.touch && (actionsOnTouch || expanded);
   const actionSlot = actions !== undefined && (capabilities.hover || touchActions);
+  const overlayActions = actionFrame || (cellInsets !== undefined && capabilities.hover);
+  const highlightRow = hovered || rowHighlighted || (detailsEnabled && (menuOpen || (!actionFrame && actionsActive) || pressed));
   const { visible: showActions, focusProps: actionFocusProps } =
-    useTimelineActionVisibility(hover.hovered || actionsActive || touchActions);
+    useTimelineActionVisibility(hover.hovered || (actionFrame && actionHover.hovered) || actionsActive || touchActions);
   // An opened row shows which way it went; a status icon (running, failed)
   // keeps its place, since it says more than the direction.
   const showChevron = !inert && ((capabilities.hover && hovered) || (expanded && !iconIsStatus));
@@ -531,8 +542,18 @@ export function DisclosureHeader({
   // Native pointers (iPad) arrive through the Pressable's hover.
   const pointerProps = Platform.OS === "web" ? {} : hoverProps;
 
-  return (
-    <>
+  const rowActions = actionSlot ? (
+    <View testID="timeline-row-actions" {...actionFocusProps}
+      pointerEvents={showActions ? "auto" : "none"}
+      onPointerEnter={() => preview.hold(true)}
+      onPointerLeave={() => { preview.hold(false); preview.enter(); }}
+      style={[overlayActions ? styles.trailingActions : styles.inlineActions, { opacity: showActions ? 1 : 0 }]}>
+      {overlayActions && showActions ? <RowActionFade tokens={tokens} card={card} highlighted={highlightRow} /> : null}
+      <RowTooltips>{actions}</RowTooltips>
+    </View>
+  ) : null;
+
+  const row = (
       <RowPaletteContext.Provider value={palette}>
         <HoverPreviewContext.Provider value={previewOwner || (Boolean(previewContent) && !expanded)}>
           <RowBodyPressContext.Provider value={detailsEnabled ? bodyPress : undefined}>
@@ -569,10 +590,9 @@ export function DisclosureHeader({
                 style={({ pressed: pressedState }) => [
                   styles.row,
                   leading ? leadingInsets : styles.rowInsets,
-                  card && { marginHorizontal: 0 },
+                  card ? { marginHorizontal: 0 } : actionFrame && { marginRight: 0 },
                   { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
-                  hovered && { backgroundColor: tokens.row.hover },
-                  (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.row.hover },
+                  (pressedState || highlightRow) && { backgroundColor: tokens.row.hover },
                 ]}
               >
                 {detailsEnabled && hasMarker.current ? <CurrentMarker agentId={placement!.agentId} id={previewKey!} tokens={tokens} radius={radiusV2.block} /> : null}
@@ -613,15 +633,7 @@ export function DisclosureHeader({
                 {countedTarget}
                 {metaLead}
                 {metaText}
-                {actionSlot ? (
-                  <View testID="timeline-row-actions" {...actionFocusProps}
-                    pointerEvents={showActions ? "auto" : "none"}
-                    onPointerEnter={() => preview.hold(true)}
-                    onPointerLeave={() => { preview.hold(false); preview.enter(); }}
-                    style={[styles.inlineActions, { opacity: showActions ? 1 : 0 }]}>
-                    <RowTooltips>{actions}</RowTooltips>
-                  </View>
-                ) : null}
+                {!actionFrame ? rowActions : null}
                 {detailsEnabled && !inert ? (
                   <Pressable testID="details-chevron" accessibilityRole="button"
                     accessibilityLabel={toolbarLabel(expanded ? "Collapse in timeline" : "Expand in timeline", preferences.language)}
@@ -636,6 +648,16 @@ export function DisclosureHeader({
           </RowBodyPressContext.Provider>
         </HoverPreviewContext.Provider>
       </RowPaletteContext.Provider>
+  );
+  return (
+    <>
+      {actionFrame ? (
+        <View testID="timeline-row-action-frame"
+          onPointerEnter={actionHover.hoverProps.onHoverIn} onPointerLeave={actionHover.hoverProps.onHoverOut}>
+          {row}
+          {rowActions}
+        </View>
+      ) : row}
       {detailsEnabled && menuAnchor ? <RowMenu anchor={menuAnchor} title={title}
         subtitle={detailsSubtitle} hasBody={!inert} readsImage={readsImage} copyItems={copyItems?.() ?? []}
         expanded={expanded} detailsOpen={isCurrent}
@@ -660,7 +682,35 @@ function RowTooltips({ children }: { children: ReactNode }) {
   );
 }
 
+export function RowActionFade({ tokens, card = false, highlighted }: {
+  tokens: ExtendedThemeTokens; card?: boolean; highlighted: boolean;
+}) {
+  const stripe = useContext(StickyStripeContext);
+  const surface = card ? tokens.v2.surfaceCode : tokens.surface0;
+  // Repaint the row under the controls so the fade softens the text without changing the row's color.
+  const backgroundImage = [highlighted ? tokens.row.hover : null, stripe]
+    .filter(Boolean).map((color) => `linear-gradient(${color}, ${color})`).join(", ");
+  const fill = highlighted ? mix(surface, tokens.foreground, tokens.isDark ? 0.08 : 0.06) : surface;
+  const paint = Platform.OS === "web" ? {
+    backgroundColor: surface, backgroundImage: backgroundImage || undefined,
+    maskImage: `linear-gradient(to right, transparent, black ${actionFadeWidth}px)`,
+  } as ViewStyle : {
+    experimental_backgroundImage: `linear-gradient(to right, transparent, ${fill} ${actionFadeWidth}px, ${fill})`,
+  } as ViewStyle;
+  return <View testID="row-action-fade" pointerEvents="none"
+    style={[styles.actionFade, card && styles.actionFadeCard, paint]} />;
+}
+
+const actionFadeWidth = space.lg + space.xs;
 const styles = StyleSheet.create({
+  actionFade: {
+    position: "absolute",
+    top: 0,
+    left: -actionFadeWidth,
+    right: 0,
+    bottom: 0,
+  },
+  actionFadeCard: { borderTopRightRadius: radiusV2.block, borderBottomRightRadius: radiusV2.block },
   countedTarget: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xs },
   countedTitle: { flexShrink: 1, minWidth: 0 },
   countBadge: { width: 22, height: 22, borderRadius: 11, flexShrink: 0, alignItems: "center", justifyContent: "center" },
@@ -716,5 +766,15 @@ const styles = StyleSheet.create({
     gap: ACTION_GAP,
     flexShrink: 0,
     marginLeft: ACTION_GAP - DISCLOSURE_HEADER.gap,
+  },
+  trailingActions: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: ACTION_GAP,
   },
 });

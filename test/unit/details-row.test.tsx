@@ -40,6 +40,7 @@ import { DisclosureHeader, type DisclosureHeaderProps } from "../../client/ui/di
 import { PathText } from "../../client/ui/path-text";
 import { CurrentMarker } from "../../client/details/current-marker";
 import { useReducedMotion } from "../../client/ui/use-reduced-motion";
+import { StickyStepContext, StickyStripeContext } from "../../client/details/sticky-step";
 import { BlockPlacementContext, type BlockEntry } from "../../client/details/contracts";
 import { buildThemeTokens, radiusV2 } from "../../client/components/theme-tokens";
 import { ToolCallout, toolRowCopyItems } from "../../client/components/tool-callouts";
@@ -51,7 +52,7 @@ import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
 import { MENU } from "../../client/ui/menu/menu-model";
-import { ToolbarCopyButton } from "../../client/ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -281,6 +282,38 @@ describe("tool menu copy order", () => {
     expect(textOf(row())).toContain("12");
     act(() => row().props.onPress());
     expect(row().props.accessibilityState).toEqual({ expanded: false });
+  });
+  it("overlays desktop sidebar step actions at the cell edge and reveals them on hover or focus", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const copy = vi.fn();
+    const stripe = "rgba(17, 17, 17, 0.04)";
+    const leading = { width: 24, content: <React.Fragment>12</React.Fragment> };
+    render(<StickyStepContext.Provider value={{ cellInsets: { left: 16, right: 12 } }}>
+      <StickyStripeContext.Provider value={stripe}>
+        {header({ leading, actions: <ToolbarButton icon="Copy" tokens={tokens} label="Copy command" onPress={copy} /> })}
+      </StickyStripeContext.Provider>
+    </StickyStepContext.Provider>, false);
+    const actions = () => row().find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const backdrop = () => actions().findAll((node) => String(node.type) === "View" && node.props.testID === "row-action-fade");
+    expect(StyleSheet.flatten(actions().props.style)).toMatchObject({ position: "absolute", right: 0, opacity: 0 });
+    expect(StyleSheet.flatten(actions().props.style).backgroundColor).toBeUndefined();
+    expect(actions().props.pointerEvents).toBe("none");
+    expect(backdrop()).toHaveLength(0);
+    act(() => state.handlers.get("pointerenter")?.forEach((handler) => handler({ pointerType: "mouse" })));
+    expect(actions().props.pointerEvents).toBe("auto");
+    expect(backdrop()[0]!.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(backdrop()[0]!.props.style)).toMatchObject({
+      maskImage: "linear-gradient(to right, transparent, black 20px)",
+      backgroundImage: `linear-gradient(${tokens.row.hover}, ${tokens.row.hover}), linear-gradient(${stripe}, ${stripe})`,
+    });
+    act(() => buttons("Copy command")[0]!.props.onPress({ stopPropagation() {} }));
+    expect(copy).toHaveBeenCalledOnce();
+    act(() => state.handlers.get("pointerleave")?.forEach((handler) => handler({ pointerType: "mouse" })));
+    expect(actions().props.pointerEvents).toBe("none");
+    act(() => actions().props.onFocus());
+    expect(actions().props.pointerEvents).toBe("auto");
+    act(() => actions().props.onBlur());
+    expect(actions().props.pointerEvents).toBe("none");
   });
   it.each(fixtures)("renders %s copies in design order", (_name, data, expected) => {
     render(<ToolCallout data={data} tokens={tokens} previewKey="tool:preview" />);

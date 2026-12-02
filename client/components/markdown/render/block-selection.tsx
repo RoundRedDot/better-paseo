@@ -143,7 +143,7 @@ export function BlockSelection({ source, blocks, tokens, children }: {
       }}>
       {/* Behind the text, as a native selection is drawn: on top it tinted the glyphs. */}
       {selected ? <View pointerEvents="none" testID="markdown-block-highlight"
-        style={[StyleSheet.absoluteFill, { backgroundColor: tokens.textSelection }]} /> : null}
+        style={[StyleSheet.absoluteFill, { backgroundColor: tokens.blockSelection }]} /> : null}
       {children}
       {selected ? <BlockCopyMenu text={blockSelectionText(blocks)} tokens={tokens} dismiss={cancel} block={blockRef} /> : null}
     </View>

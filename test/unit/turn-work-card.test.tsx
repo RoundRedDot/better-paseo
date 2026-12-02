@@ -3,6 +3,7 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import "./helpers/quiet-renderer";
+import { measureHostTree } from "./helpers/yoga-host-layout";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const translate = vi.hoisted(() => ({ rpc: (() => Promise.resolve(null)) as (...args: unknown[]) => Promise<unknown> }));
@@ -116,6 +117,18 @@ function settleForm(agentId: string, width: number, pointer: boolean) {
 const titleRow = (label: string) => renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
 
 describe("turn work card", () => {
+  it.each([375, 1000])("aligns the work and edited-file cards at full timeline width for width %s", (width) => {
+    const card = byType("View").find((node) => StyleSheet.flatten(node.props.style)?.marginTop === 6)!;
+    const surfaces = card.findAll((node) => String(node.type) === "View" &&
+      StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
+    expect(surfaces).toHaveLength(2);
+    const frames = measureHostTree(card, { width });
+    expect(surfaces.map((surface) => {
+      const frame = frames.get(surface)!;
+      return frame.left + frame.width;
+    })).toEqual([width, width]);
+  });
+
   it("uses the same translucent highlight for the file header", () => {
     const header = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-files:agent");
     act(() => header().props.onHoverIn());

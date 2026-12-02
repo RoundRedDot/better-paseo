@@ -432,8 +432,8 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
       actionsActive={inline?.active}
       actionsOnTouch={showTranslate}
       actions={<>
-        {showTranslate && translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
         <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
+        {showTranslate && translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
       </>}
       onLongPress={onLongPress}
       accessibilityLabel={label.preview ? `${label.verb}: ${label.preview}` : label.verb}

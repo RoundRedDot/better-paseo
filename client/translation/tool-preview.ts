@@ -1,6 +1,16 @@
 import type { ToolCallView } from "../tools/classify";
 import type { TranslationSourceKind } from "./store";
 
+export function toolTitleTranslationText(data: ToolCallView): string {
+  return data.activity?.targetProse?.trim() ?? "";
+}
+
+export function translatedToolTitle(data: ToolCallView, translation: string): ToolCallView {
+  const activity = data.activity;
+  if (!activity?.target || !activity.targetProse) return data;
+  return { ...data, activity: { ...activity, target: activity.target.replace(activity.targetProse, () => translation) } };
+}
+
 export type ToolTranslationTarget = {
   id: "prompt" | "result";
   text: string;
