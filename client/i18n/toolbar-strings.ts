@@ -43,6 +43,7 @@ const ZH: Readonly<Record<string, string>> = {
   Quote: "引用",
   "Quote selected": "引用选中",
   "Quoted in the message box": "已引用到输入框",
+  "Couldn't add the image to the message box": "无法把图片添加到输入框",
   "Translate selected": "翻译选中",
   Added: "已添加",
   "Couldn't copy": "复制失败",

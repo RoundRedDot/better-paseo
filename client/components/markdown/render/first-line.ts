@@ -57,7 +57,7 @@ export function firstLineCenter(text: string, layout: FirstLineLayout): number {
 }
 
 export function replyTranslationCard(token: Token): "card" | "writing" | null {
-  if (token.type === "blockquote" || token.type === "insight") return "card";
+  if (token.type === "insight") return "card";
   if (token.type === "code") {
     const code = token as Tokens.Code;
     return isTextFence(codeLanguage(code.lang)) && !looksLikeUnifiedDiff(code.text.split("\n", 8)) ? "card" : null;

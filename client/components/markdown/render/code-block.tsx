@@ -2,14 +2,13 @@ import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import type { Tokens } from "../../../vendor/marked";
-import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
+import { SyntaxHighlightBlock } from "../../syntax-highlight";
 import type { RenderContext } from "./context";
 import { FadeIn } from "../../../ui/fade-in";
 import { codeSurface } from "../../host-font-escape";
 import { codeLanguage, fenceClosed, isTextFence } from "./text";
 import { MarkdownCodePreview } from "./code-preview";
 import { selectionColorProps } from "../../text-selection";
-import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
 
 function lineCount(code: string): number {
   let count = 1;
@@ -65,12 +64,7 @@ export function CodeBlock({
   return (
     <Frame style={styles.codeBlock}>
       {lang.toLowerCase() === "mermaid" && closed ? (
-        context.replyGutter === undefined ? <Markdown>{token.raw}</Markdown> : (
-          <View style={timelineCardSurface(tokens)}>
-            <TimelineCardToolbar title="Mermaid" tokens={tokens} height={CODE_HEADER_HEIGHT} />
-            <Markdown>{token.raw}</Markdown>
-          </View>
-        )
+        <Markdown>{token.raw}</Markdown>
       ) : isTextFence(lang) ? (
         <MarkdownCodePreview code={token.text} language={language} context={context} closed={closed}
           showLineNumbers={metrics.codeLineNumbersFrom > 0 && lines >= metrics.codeLineNumbersFrom} />

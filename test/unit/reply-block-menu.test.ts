@@ -9,7 +9,7 @@ const { TRANSLATE_ICON, SHOW_ORIGINAL_ICON } = await import("../../client/transl
 type State = import("../../client/translation/inline").InlineTranslationState;
 type View = NonNullable<State["view"]>;
 
-const actions = () => ({ copy: vi.fn(), quote: vi.fn(() => true), quoteFallback: vi.fn(), quoted: vi.fn() });
+const actions = () => ({ copy: vi.fn(), quote: vi.fn(() => true), quoteFallback: vi.fn(), quoted: vi.fn(), quoteImagesFailed: vi.fn() });
 const state = (active: boolean, view: Partial<View> | null): State => ({ active, view: view as View | null, toggle: vi.fn() });
 const menu = (input: Partial<Parameters<typeof replyBlockMenu>[0]> = {}) => replyBlockMenu({
   language: "zh", selection: null, markdown: "这些 **grok** 进程都是 `daemon` 的子进程。", codexDirectives: false,
@@ -67,6 +67,25 @@ describe("reply block menu", () => {
 
   it("leaves Translate out where the block's translate button is not offered", () => {
     expect(rows(menu({ translation: null })).map((item) => item.key)).toEqual(["block-menu-copy", "block-menu-quote"]);
+  });
+
+  it("quotes an image block by attaching its images instead of writing its label", async () => {
+    const calls = actions();
+    const attach = vi.fn(async () => true);
+    const opened = menu({ actions: calls, translation: null, quoteImages: attach, markdown: "![shot](/tmp/shot.png)" });
+    expect(rows(opened).map((item) => item.key)).toEqual(["block-menu-copy", "block-menu-quote"]);
+    row(opened, "block-menu-quote").run();
+    await Promise.resolve(); await Promise.resolve();
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(calls.quote).not.toHaveBeenCalled();
+    expect(calls.quoted).toHaveBeenCalled();
+
+    const failed = actions();
+    row(menu({ actions: failed, translation: null, quoteImages: async () => false, markdown: "![shot](/tmp/shot.png)" }), "block-menu-quote").run();
+    await Promise.resolve(); await Promise.resolve();
+    expect(failed.quoteImagesFailed).toHaveBeenCalled();
+    expect(failed.quoted).not.toHaveBeenCalled();
+    expect(failed.quoteFallback).not.toHaveBeenCalled();
   });
 
   it("has nothing for a block with no text", () => {

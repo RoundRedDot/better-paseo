@@ -417,3 +417,13 @@ describe("an earlier checklist update", () => {
     expect(titles(sideways(root)[0]!).map((node) => node.props.numberOfLines)).toEqual([0, 0, 0]);
   });
 });
+
+describe("the timeline checklist's surface", () => {
+  it("draws on the timeline itself, with no code-surface card behind it", () => {
+    const root = mount(React.createElement(TaskList, { data, tokens })).root;
+    const filled = root.findAll((node) => typeof node.type === "string" && node.props.style !== undefined)
+      .filter((node) => [node.props.style].flat(Infinity).some((style: { backgroundColor?: string } | null | false) =>
+        Boolean(style) && (style as { backgroundColor?: string }).backgroundColor === tokens.v2.surfaceCode));
+    expect(filled).toHaveLength(0);
+  });
+});

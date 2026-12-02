@@ -64,8 +64,8 @@ function TableCopyMenuBody({ source, frame, tokens, selected }: {
   const copyImage = useCallback<TableImageWriter>(async (rows) => {
     const element = frame.current as unknown as HTMLElement | null;
     if (!element) throw new Error("The table is not on screen");
-    await copyElementImage(element, { background: tokens.surface0, ...(rows ? { children: rows } : {}) });
-  }, [frame, tokens.surface0]);
+    await copyElementImage(element, { background: tokens.surface0, dark: tokens.isDark, ...(rows ? { children: rows } : {}) });
+  }, [frame, tokens.surface0, tokens.isDark]);
   const imageAvailable = Platform.OS === "web" && canCopyImage();
   const control = (translate?: () => void) => imageAvailable
     ? <ExpandingMenu source={source} writeImage={copyImage} tokens={tokens} trigger={hover ? "hover" : "longPress"} onTranslate={translate} />

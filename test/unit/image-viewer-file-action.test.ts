@@ -314,6 +314,20 @@ describe("a timeline reply gallery", () => {
     act(() => renderer.unmount());
   });
 
+  it("draws a reply's image bare with the hover expand button, not as a titled card", () => {
+    const shot = "/tmp/shots/reply.png";
+    imageSizes.set(shot, { width: 400, height: 240 });
+    // Inside a reply the render context carries the reply gutter.
+    const context = { tokens, imagePaths: [shot], replyGutter: space.lg };
+    const renderer = render(React.createElement(LocalImage, { path: shot, context }));
+    const texts = renderer.root.findAll((node) => String(node.type) === "Text").flatMap((node) => node.props.children);
+    expect(texts).not.toContain("Image");
+    expect(renderer.root.findAll((node) => node.props.testID === "timeline-image-expand")).toHaveLength(0);
+    act(() => rowHovers[rowHovers.length - 1]!.enter());
+    expect(renderer.root.findAll((node) => node.props.testID === "timeline-image-expand")).not.toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
   it("matches the floating table corner button style and keeps the button unclipped on small images", () => {
     const large = "/tmp/shots/large.png";
     const shortBanner = "/tmp/shots/banner.png";

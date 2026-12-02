@@ -341,6 +341,44 @@ export function insertIntoComposer(snippet: string, from: Element | null, separa
   return true;
 }
 
+/**
+ * Hands image files to the composer the way a paste does: Paseo's composer
+ * takes pasted images as attachments, and plugins have no other way to add
+ * one. True once the composer claimed the paste (it cancels the event when it
+ * takes images); false with no composer on screen or a paste it ignored.
+ */
+export function pasteImagesIntoComposer(files: readonly File[], from: Element | null): boolean {
+  const input = nearestComposer(from);
+  if (!input || files.length === 0) return false;
+  const data = new DataTransfer();
+  for (const file of files) data.items.add(file);
+  input.focus();
+  const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  return !input.dispatchEvent(event);
+}
+
+/** A `data:` URI as a file named after the path it was read from. */
+export function dataUriFile(dataUri: string, path: string): File | null {
+  const match = /^data:([^;,]+)(;base64)?,([\s\S]*)$/.exec(dataUri);
+  if (!match) return null;
+  const mime = match[1]!;
+  const body = match[3] ?? "";
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    if (match[2]) {
+      const binary = atob(body);
+      bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    } else {
+      bytes = new Uint8Array(new TextEncoder().encode(decodeURIComponent(body)));
+    }
+  } catch {
+    return null;
+  }
+  const name = path.split(/[\\/]/).pop() || "image";
+  return new File([bytes], name, { type: mime });
+}
+
 // The floating controls' sizing and motion, with the task card's corners and shadow.
 const BAR_CSS = `
 :host { all: initial; }

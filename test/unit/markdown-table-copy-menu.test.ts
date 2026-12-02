@@ -11,7 +11,7 @@ const { copyText, toastShow, toastError, canCopyImage, copyElementImage, capabil
   toastShow: vi.fn(),
   toastError: vi.fn(),
   canCopyImage: vi.fn(() => true),
-  copyElementImage: vi.fn(async (_element: unknown, _options: { background: string }) => {}),
+  copyElementImage: vi.fn(async (_element: unknown, _options: { background: string; dark?: boolean }) => {}),
   capabilities: { hover: true, touch: false },
   translate: vi.fn(async (_input: unknown) => ({
     state: "done", translation: "一", targetLanguageCode: "zh", origin: "https://example.com", model: "test",
@@ -272,7 +272,7 @@ describe("Markdown table copy menu", () => {
     await act(async () => { buttons[1]!.props.onPress(); });
     expect(copyElementImage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ testID: "markdown-table-frame" }), {
-        background: tokens.surface0, children: imageRows.map((item) => expect.objectContaining({ mock: item.props.style })),
+        background: tokens.surface0, dark: tokens.isDark, children: imageRows.map((item) => expect.objectContaining({ mock: item.props.style })),
       },
     );
     expect(copyText).not.toHaveBeenCalled();
@@ -656,7 +656,7 @@ describe("Markdown table copy menu", () => {
     expect(frame).toHaveLength(1);
     expect(frame[0]!.findAll((node) => node.props.accessibilityLabel === "Copy as image")).toHaveLength(0);
     expect(frame[0]!.findAll((node) => String(node.type) === "Text" && node.children[0] === "one")).toHaveLength(1);
-    expect(options).toEqual({ background: tokens.surface0 });
+    expect(options).toEqual({ background: tokens.surface0, dark: tokens.isDark });
     expect(toastShow).toHaveBeenCalledExactlyOnceWith("已复制为图片");
     expect(entries().map((node) => node.props.accessibilityLabel)).toEqual(["Copy as Markdown", "Copied"]);
   });

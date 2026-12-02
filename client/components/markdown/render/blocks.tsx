@@ -259,14 +259,6 @@ function QuoteBlock({ token, context, prefix, options }: {
   token: Tokens.Blockquote; context: RenderContext; prefix: string; options: BlockOptions;
 }) {
   const text = blockSelectionText(token.tokens, true);
-  if (context.replyGutter !== undefined && !options.inQuote) {
-    return <MarkdownProseCard title="Quote" source={text} copyLabel="Copy quote" tokens={context.tokens} streaming={options.open}>
-      {(translation) => <View style={{ gap: space.xs }}>{renderBlocks(
-        translation === undefined ? token.tokens : lexBlock(translation, false, false),
-        { ...context, literalCodex: true, replyGutter: undefined }, prefix, { ...options, first: false, inQuote: true },
-      )}</View>}
-    </MarkdownProseCard>;
-  }
   return <View style={[context.styles.quote, { flexDirection: "row", alignItems: "flex-start" }]}>
     <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
       {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}

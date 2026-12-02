@@ -1,5 +1,4 @@
 import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } from "react";
-import { timelineCardSurface } from "../ui/timeline-card";
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { View, Text, Pressable, StyleSheet, Platform, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -45,7 +44,6 @@ import { surfaceProps } from "./view-props";
 export type TaskListPanelControl = ReturnType<typeof useHoverPreview>;
 
 interface TaskListProps {
-  timelineCard?: boolean;
   data: TaskListData;
   tokens: ExtendedThemeTokens;
   /** `layout.compact`: 32pt rows. */
@@ -161,7 +159,6 @@ export function TaskList(props: TaskListProps) {
 }
 
 function TaskListContent({
-  timelineCard = false,
   data,
   tokens,
   compact = false,
@@ -479,7 +476,7 @@ function TaskListContent({
   const containerDataProps = scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface;
 
   return (
-    <View ref={scopeData ? bindContainer : undefined} {...(containerDataProps as object)} style={[styles.container, timelineCard && timelineCardSurface(tokens)]}
+    <View ref={scopeData ? bindContainer : undefined} {...(containerDataProps as object)} style={styles.container}
       {...(detailsEnabled ? {
         onTouchStart: (event: GestureResponderEvent) => {
           touchStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; moved.current = false;
@@ -493,7 +490,7 @@ function TaskListContent({
         <BlockPlacementContext.Provider value={{ ...placement!, kind: "todo" }}>
           <View ref={setHeader}>
             <DisclosureHeader expanded={listExpanded} onToggle={() => setListExpanded((value) => !value)}
-            tokens={tokens} compact={compact} card={timelineCard} verb="Tasks" keepVerb
+            tokens={tokens} compact={compact} verb="Tasks" keepVerb
             accessibilityLabel={`Tasks ${completedCount}/${totalCount}${allDone ? `, ${allDoneLabel}` : ""}`}
             icon={<RowIcon name="ListChecks" />} detailsTitle="Tasks" detailsSubtitle={[`${completedCount}/${totalCount}`]}
             metaLead={<><View style={styles.spacer} />{progress}{mark}</>}
@@ -516,11 +513,11 @@ function TaskListContent({
           </View>
         </BlockPlacementContext.Provider>
       ) : full ? null : longPress ? (
-        <Pressable ref={setHeader} {...rowHover} accessible={false} onLongPress={longPress} style={[styles.row, styles.rowClosed, timelineCard && { marginHorizontal: 0 }]}>
+        <Pressable ref={setHeader} {...rowHover} accessible={false} onLongPress={longPress} style={[styles.row, styles.rowClosed]}>
           {header}
         </Pressable>
       ) : (
-        <View ref={setHeader} {...rowHover} style={[styles.row, styles.rowClosed, timelineCard && { marginHorizontal: 0 }]}>
+        <View ref={setHeader} {...rowHover} style={[styles.row, styles.rowClosed]}>
           {header}
         </View>
       )}

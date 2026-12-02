@@ -643,6 +643,35 @@ describe("timeline translation", () => {
     expect(tint.top + tint.height / 2).toBeCloseTo(after.top + after.height / 2);
   });
 
+  it("leaves an image block untinted on a right click and quotes it as images", async () => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const listeners = new Map<string, (event: MouseEvent) => void>();
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "![shot](/tmp/shot.png)", phase: "complete", blockIndex: 0 }) as never),
+        {
+          createNodeMock: (node) => (node.props as { testID?: string }).testID === "timeline-image-wrapper"
+            ? { ownerDocument: { defaultView: { addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }
+            : (node.props as { testID?: string }).testID ? {} : {
+            addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
+            removeEventListener: (name: string) => listeners.delete(name),
+          },
+        },
+      );
+    });
+    vi.stubGlobal("window", { getSelection: () => null });
+    try {
+      await act(async () => {
+        listeners.get("contextmenu")!({ clientX: 20, clientY: 10, preventDefault() {}, stopPropagation() {} } as MouseEvent);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const menu = renderer!.root.find((node) => node.props.testID === "reply-block-menu");
+    expect(menu.props.sections.flatMap((section: { items: { key: string }[] }) => section.items.map((item) => item.key))).toEqual(["block-menu-copy", "block-menu-quote"]);
+    expect(renderer!.root.findAll((node) => node.props.testID === "reply-block-menu-highlight")).toHaveLength(0);
+  });
+
   // Laid out with Yoga from the rendered styles, so the button is checked
   // against where the text actually lands, not against the offset formula.
   const alignment = () => {

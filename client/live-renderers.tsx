@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTimelineActionVisibility } from "./ui/timeline-actions";
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
@@ -22,7 +22,7 @@ import { itemRootFont } from "./components/host-font-escape";
 import { pluginRoot } from "./components/focus-ring";
 import { promptAnchorIds, promptAnchorMarker } from "./components/prompt-anchor";
 import { surfaceProps } from "./components/view-props";
-import { selectionMenuTarget, useSelectionActions } from "./components/selection-actions";
+import { dataUriFile, pasteImagesIntoComposer, selectionMenuTarget, useSelectionActions } from "./components/selection-actions";
 import { ReplyBlockMenu, replyBlockCopy } from "./components/reply-block-menu";
 import { useBlockContextMenu } from "./components/use-block-context-menu";
 import { TurnUsageRow, type TurnUsage } from "./components/user-message";
@@ -62,7 +62,8 @@ import { DetailsHostSlot } from "./details/shell/details-host-slot";
 import type { TaskListData, TaskItemData, NoticeCalloutData } from "../shared/contracts";
 import { revealPathRpc } from "../shared/file-rpc";
 import { revealWithSetting } from "./i18n/file-open-error";
-import { isImagePath, useImageFile } from "./image-file";
+import { isImagePath, readShownImage, useImageFile } from "./image-file";
+import { imageRpc } from "../shared/image-rpc";
 import { classifyTool } from "./tools/classify";
 import { defaultToolExpanded, toolDisclosureKey } from "./tools/disclosure";
 import { PathContext, usePathContextValue } from "./ui/path-text";
@@ -510,7 +511,7 @@ function LiveTodoRendererBody({
       {/* The panel's anchor: the checklist's header, or the row it folds to, in the same place. */}
       <View ref={panel.anchorRef} pointerEvents="none" style={[todoStyles.anchor, { height: rowHeight }]} />
       {role === "full" ? (
-        <TaskList timelineCard data={taskListData} tokens={tokens} compact={layout.compact} panel={panel} translationAgentId={agentId} />
+        <TaskList data={taskListData} tokens={tokens} compact={layout.compact} panel={panel} translationAgentId={agentId} />
       ) : (
         <TaskActivityRow activities={activities} data={taskListData} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
       )}
@@ -595,7 +596,8 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const { center, leadingRuleOffset, openingCard } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, codexDirectives }),
     [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, codexDirectives]);
   const top = gap + center - REPLY_TRANSLATE_GUTTER / 2;
-  const supportsTranslation = (settings.status !== "ready" || settings.values.enabled) && !isImageOnlyReply(originalText, codexDirectives);
+  const imageOnly = isImageOnlyReply(originalText, codexDirectives);
+  const supportsTranslation = (settings.status !== "ready" || settings.values.enabled) && !imageOnly;
   const enabled = supportsTranslation && openingCard === null;
   const whole = useWholeReplyTranslation(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
@@ -604,13 +606,24 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const gutter = supportsTranslation && openingCard !== "card" ? REPLY_TRANSLATE_GUTTER : 0;
   const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || input.touch || state.active);
   // Web: a right click opens Copy, Quote and Translate for this block, the
-  // last sharing the translate button's state.
+  // last sharing the translate button's state. An image block stays
+  // untinted: the image is its own target.
   const rootRef = useRef<View>(null);
   const [menu, closeMenu] = useBlockContextMenu(rootRef, (point) => {
     const selection = selectionMenuTarget(point);
     return selection || replyBlockCopy(text, codexDirectives).text.trim() ? { selection } : null;
   });
-  const menuTarget = menu ? menu.data.selection ? "selection" : "block" : null;
+  const menuTarget = menu ? menu.data.selection ? "selection" : imageOnly ? "image" : "block" : null;
+  const imageCwd = useContext(PathContext).cwd ?? null;
+  const loadImage = useRpc(imageRpc);
+  // Quote on an image block attaches the images it shows, as pasting them would.
+  const quoteImages = useMemo(() => imageOnly ? async () => {
+    const paths = replyImagePaths(text, codexDirectives);
+    const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd, path)
+      .then((file) => file.dataUri ? dataUriFile(file.dataUri, path) : null)));
+    const ready = files.filter((file): file is File => file !== null);
+    return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
+  } : undefined, [imageOnly, text, codexDirectives, imageCwd, loadImage]);
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
@@ -624,7 +637,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
           borderRadius: radiusV2.block, backgroundColor: tokens.textSelection }} /> : null}
       <View style={loading ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter)}</View>
       {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
-        translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
+        quoteImages={quoteImages} translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
       {enabled ? <View testID="reply-translation-slot" {...focusProps} style={{ position: "absolute", right: 0, top, opacity: showTranslateSlot ? 1 : 0 }} pointerEvents={showTranslateSlot ? "auto" : "none"}>
         <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight />
       </View> : null}
@@ -769,7 +782,7 @@ function LiveAssistantMessageRenderer({
       {probe.node}
       <PreferenceSyncSlot />
       {envelope ? (
-        <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
+        <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} />
       ) : (
         <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={streaming}>
           {inline ? <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={translated ?? revealed} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={wholeTranslated !== null || item.data.blockIndex === undefined || item.data.blockIndex === 0} listContinuation={wholeTranslated !== null ? false : item.data.listContinuation}>{(openingRuleMargin, replyGutter) => <MarkdownView codexDirectives={codexDirectives}
@@ -1163,7 +1176,7 @@ function LiveUserMessageRendererBody({
       {probe.node}
       <PreferenceSyncSlot />
       {envelope ? (
-        <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
+        <SystemCard envelope={envelope} tokens={tokens} compact={layout.compact} />
       ) : (
         <SelectionTranslationScope agentId={agentId} kind="user_message" streaming={false}><UserMessage
           text={item.data.text}
