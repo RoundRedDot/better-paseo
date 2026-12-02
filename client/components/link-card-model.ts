@@ -16,6 +16,18 @@ export const LINK_CARD = {
 
 export interface Rect { left: number; top: number; right: number; bottom: number }
 
+/** Each wrapped inline fragment has its own viewport rectangle. Keyboard focus uses the first. */
+export function linkFragmentIndex(rects: ArrayLike<Rect>, point?: Pick<MouseEvent, "clientX" | "clientY">): number {
+  if (point && rects.length > 1) {
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i]!;
+      if (point.clientX >= rect.left && point.clientX <= rect.right &&
+          point.clientY >= rect.top && point.clientY <= rect.bottom) return i;
+    }
+  }
+  return 0;
+}
+
 /**
  * Where the card goes: under the link, or over it when it would run off the
  * bottom and there is more room above; inside the window's margins.

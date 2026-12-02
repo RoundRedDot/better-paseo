@@ -20,7 +20,7 @@ import { publicHost } from "../../shared/public-host";
 import { parseWebLink } from "../tools/web-link";
 import { edgeShadow, edgeTone } from "../ui/edge";
 import {
-  cardTitle, fileLinkCardText, forgetPaneTitles, LINK_CARD, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
+  cardTitle, fileLinkCardText, forgetPaneTitles, LINK_CARD, linkFragmentIndex, linkCardText, onCardTitle, placeLinkCard, titleKey, type TitleLookup,
 } from "./link-card-model";
 
 /**
@@ -230,7 +230,8 @@ function contextFor(link: Element): LinkContext | null {
 interface Card {
   host: HTMLElement;
   card: HTMLElement;
-  show(link: HTMLElement, url: string): void;
+  show(link: HTMLElement, url: string, fragment: number): void;
+  moveToFragment(index: number): void;
   hide(): void;
   shownFor(): HTMLElement | null;
   /** The address the open card shows, or null when closed. */
@@ -301,6 +302,7 @@ function createCard(): Card {
     }
   });
 
+  let anchorFragment = 0;
   let anchor: HTMLElement | null = null;
   let url = "";
   /** Read again from the link on every draw, so a settings change reaches an open card. */
@@ -628,7 +630,8 @@ function createCard(): Card {
 
   const place = () => {
     if (!anchor) return;
-    const rect = anchor.getClientRects()[0] ?? anchor.getBoundingClientRect();
+    const rects = anchor.getClientRects();
+    const rect = rects[anchorFragment] ?? rects[0] ?? anchor.getBoundingClientRect();
     const spot = placeLinkCard(rect, { width: box.offsetWidth || LINK_CARD.width, height: box.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight });
     host.style.setProperty("left", `${Math.round(spot.left)}px`, "important");
@@ -662,7 +665,13 @@ function createCard(): Card {
   document.body.appendChild(host);
   return {
     host, card: box,
-    show(link, next) {
+    moveToFragment(index) {
+      if (index === anchorFragment) return;
+      anchorFragment = index;
+      place();
+    },
+    show(link, next, fragment) {
+      anchorFragment = fragment;
       if (next !== url || link !== anchor) {
         endTranslation();
         // A copy still pending for the link shown before answers nobody now.
@@ -758,16 +767,24 @@ function install(): void {
     hideTimer = setTimeout(() => card?.hide(), LINK_CARD.hideDelay);
   };
 
-  const showSoon = (link: HTMLElement) => {
+  let wrappedLink: HTMLElement | null = null;
+  let fragment = 0;
+  const showSoon = (link: HTMLElement, pointer?: MouseEvent) => {
+    const rects = link.getClientRects();
+    wrappedLink = pointer && rects.length > 1 ? link : null;
+    fragment = linkFragmentIndex(rects, pointer);
     clearTimeout(hideTimer);
     // A link pending before (A, then B, then back to A) must not open now.
     clearTimeout(showTimer);
-    if (card?.shownFor() === link && card.shownUrl() === link.getAttribute(LINK_HREF_ATTRIBUTE)) return;
+    if (card?.shownFor() === link && card.shownUrl() === link.getAttribute(LINK_HREF_ATTRIBUTE)) {
+      card.moveToFragment(fragment);
+      return;
+    }
     showTimer = setTimeout(() => {
       const href = link.getAttribute(LINK_HREF_ATTRIBUTE);
       if (!href || !link.isConnected || !contextFor(link)) return;
       card ??= createCard();
-      card.show(link, href);
+      card.show(link, href, fragment);
     }, LINK_CARD.showDelay);
   };
   // Moving into the open card keeps it, and cancels a link passed on the way.
@@ -775,7 +792,13 @@ function install(): void {
   const onOver = (event: Event) => {
     if (inCard(event.target)) { enterCard(); return; }
     const link = linkFrom(event.target);
-    if (link) showSoon(link);
+    if (link) showSoon(link, event as MouseEvent);
+  };
+  // Crossing a line within the same inline element need not fire mouseover.
+  const onMove = (event: Event) => {
+    if (!wrappedLink || !wrappedLink.contains(event.target as Node)) return;
+    fragment = linkFragmentIndex(wrappedLink.getClientRects(), event as MouseEvent);
+    if (card?.shownFor() === wrappedLink) card.moveToFragment(fragment);
   };
   // The keyboard reaches the card too: focusing a link opens it, and Tab
   // moves on into its buttons; focus leaving both puts it away.
@@ -796,9 +819,10 @@ function install(): void {
     if (!from) return;
     const to = (event as MouseEvent).relatedTarget;
     if (to && (from.contains(to as Node) || inCard(to) || (card?.shownFor() && card.shownFor()!.contains(to as Node)))) return;
+    wrappedLink = null;
     hideSoon();
   };
-  const now = () => { clear(); card?.hide(); };
+  const now = () => { wrappedLink = null; clear(); card?.hide(); };
   const onScroll = (event: Event) => { if (!inCard(event.target)) now(); };
   const onKey = (event: Event) => {
     const key = event as KeyboardEvent;
@@ -810,7 +834,7 @@ function install(): void {
   };
   const onPress = (event: Event) => { if (!inCard(event.target)) now(); };
   const listeners: Array<[string, (event: Event) => void]> = [
-    ["mouseover", onOver], ["mouseout", onOut], ["scroll", onScroll], ["keydown", onKey], ["pointerdown", onPress],
+    ["mousemove", onMove], ["mouseover", onOver], ["mouseout", onOut], ["scroll", onScroll], ["keydown", onKey], ["pointerdown", onPress],
     ["focusin", onFocusIn], ["focusout", onFocusOut],
   ];
   for (const [type, listener] of listeners) document.addEventListener(type, listener, true);

@@ -73,8 +73,23 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     expect(fileMargins.every((value) => parseFloat(value) > 0)).toBe(true);
     await page.keyboard.press("ControlOrMeta+c");
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("打开插件首页预览，");
-    await link.hover();
+    const { fragments, originalStyle } = await link.evaluate((element) => {
+      const paragraph = element.parentElement!;
+      const originalStyle = paragraph.style.cssText;
+      paragraph.style.display = "block";
+      paragraph.style.width = "7em";
+      const fragments = Array.from(element.getClientRects(), ({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+      return { fragments, originalStyle };
+    });
+    expect(fragments.length).toBeGreaterThan(1);
     const card = page.getByRole("dialog", { name: filename, exact: true });
+    for (const fragment of [fragments[0]!, fragments[1]!]) {
+      await page.mouse.move((fragment.left + fragment.right) / 2, (fragment.top + fragment.bottom) / 2);
+      await expect.poll(() => card.boundingBox()).toMatchObject({
+        x: Math.round(Math.max(LINK_CARD.margin, fragment.left - LINK_CARD.lead)),
+        y: Math.round(fragment.bottom + LINK_CARD.gap),
+      });
+    }
     await card.getByText("198 MB", { exact: true }).waitFor();
     const displayPath = `~/${path.relative(homedir(), file)}`;
     expect(await card.getByText(displayPath, { exact: true }).isVisible()).toBe(true);
@@ -88,6 +103,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await card.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd() : null).toBe(directory);
 
+    await page.keyboard.press("Escape");
+    await link.evaluate((element, style) => { element.parentElement!.style.cssText = style; }, originalStyle);
     await page.getByRole("link", { name: html, exact: true }).click();
     await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
       "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
