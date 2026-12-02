@@ -32,7 +32,7 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 - **Made for phones and pads.** A tap on a row opens it in a bottom drawer on a phone, where two
   fingers set the text size, and in a floating or side panel on a pad. The Tasks board shows one
   lane at a time on a phone and lanes with a details sidebar, panel or sheet on a pad. See
-  [Phones and pads](#phones-and-ipad).
+  [Phones and pads](#phones-and-pads).
 
 - **Measured performance.** Against Paseo 0.18.2, 220 serial Web and iOS replays (five runs per cell) show 88% less Web main-thread time on the long reply, 18.984 seconds down to 2.221. Code block streaming and history replay regress in places; the history-replay baseline without the plugin is bimodal. Details in [Performance](#performance) and [full benchmarks](docs/performance.md).
 
@@ -60,7 +60,7 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
 
 ---
 
-## Phones and iPad
+## Phones and pads
 
 Paseo runs the same plugin on desktop, web, iOS and Android. Better Paseo does not scale a desktop
 layout down; each surface picks its form from the device and the room it has.
@@ -122,7 +122,7 @@ plugin treats that session as having a pointer as well.
 | **A running card's details** | **A waiting card's details** | **Filters** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-dark.png"><img width="260" alt="iPhone: a running card's details sheet with the Running 3 of 6 stepper, the turn timer and context, and Stop and Open pinned at the bottom" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-input-dark.png"><img width="260" alt="iPhone: a waiting card's details sheet showing the command it asks to run, with Deny, Allow and an Open arrow pinned at the bottom" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-input-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-filters-dark.png"><img width="260" alt="iPhone: the Tasks filter sheet with the Show groups with no active tasks switch, agent choices, label choices with counts, and Reset and Show 4 tasks at the bottom" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-filters-light.png"></picture> |
 
-### On iPad
+### On a pad
 
 - **Panels instead of a drawer.** From 600pt wide the details open as a floating panel centred over
   the chat, up to 760pt wide; from 960pt, when the chat keeps at least 400pt beside it, as a side

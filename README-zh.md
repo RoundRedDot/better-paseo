@@ -20,7 +20,7 @@
 
 ## 亮点
 
-- **为手机和 pad 设计。** 手机上点按一行，它会在底部抽屉里打开，双指可以调字号；pad 上则是浮动面板或侧边面板。Tasks 看板在手机上一次显示一列，在 pad 上是多列泳道，配详情侧栏、浮动面板或底部弹层。见[手机与 pad](#手机与-ipad)。
+- **为手机和 pad 设计。** 手机上点按一行，它会在底部抽屉里打开，双指可以调字号；pad 上则是浮动面板或侧边面板。Tasks 看板在手机上一次显示一列，在 pad 上是多列泳道，配详情侧栏、浮动面板或底部弹层。见[手机与 pad](#手机与-pad)。
 
 - **性能实测。** 对照 Paseo 0.18.2，Web 与 iOS 共串行回放 220 次（每格 5 次）；长回复的 Web 主线程时间从 18.984 秒降到 2.221 秒，减少 88%。代码块流式和历史回放有几项变差；历史回放不开插件的基线呈双峰。详见[性能对比](#性能对比)与[完整基准报告](docs/performance-zh.md)。
 
@@ -34,7 +34,7 @@
 
 ---
 
-## 手机与 iPad
+## 手机与 pad
 
 Paseo 在桌面、网页、iOS 和 Android 上运行的是同一个插件。Better Paseo 不是把桌面布局缩小，而是让每个界面按设备和可用空间选自己的形态。
 
@@ -64,7 +64,7 @@ Paseo 在桌面、网页、iOS 和 Android 上运行的是同一个插件。Bett
 | **运行中卡片的详情** | **等待中卡片的详情** | **筛选** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-dark.png"><img width="260" alt="iPhone：运行中卡片的详情弹层，顶部是「Running · 3 / 6」切换，有本轮计时和上下文，底部固定停止和打开" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-input-dark.png"><img width="260" alt="iPhone：等待中卡片的详情弹层，显示它请求运行的命令，底部固定拒绝、允许和打开箭头" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-sheet-input-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-filters-dark.png"><img width="260" alt="iPhone：Tasks 筛选弹层，有「Show groups with no active tasks」开关、agent 选项和带计数的标签选项，底部是重置和「Show 4 tasks」" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--mobile-tasks-filters-light.png"></picture> |
 
-### 在 iPad 上
+### 在 pad 上
 
 - **用面板代替抽屉。** 宽度达到 600pt 时，详情以浮动面板打开，居中盖在聊天上方，最宽 760pt；达到 960pt 且聊天区在旁边还能留出至少 400pt 时，改为右侧的侧边面板，宽度为窗口的 36%（420–640pt）。在模拟器上，11 英寸 iPad 竖屏是浮动面板、横屏是侧边面板，13 英寸 iPad 竖屏就已是侧边面板；按同样的阈值，分屏后窗口窄于 600pt 时退回抽屉。Paseo 在 iOS 和 Android 上只给插件全屏模态层，所以点面板外面会关闭它（见[插件做不到的事](docs/limitations-zh.md)）。
 - **先按手指的尺寸，再按指针的尺寸。** 用手指操作时，详情标题栏高 52pt、按钮 36pt，工具栏高 44pt。触控板悬停过某一行之后，它们缩到桌面的 44pt 和 36pt，点击在原地展开行，行的悬停操作也会出现；长按依然可用。
