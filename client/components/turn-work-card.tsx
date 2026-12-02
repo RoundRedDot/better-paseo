@@ -47,9 +47,9 @@ import { getBlock, registerBlock, type BlockRegistration } from "../details/bloc
 import { detailsApi, readDetails, useMarkerPhase } from "../details/details-store";
 import { rowPressAction } from "../details/click-model";
 import { SelectionTranslationScope } from "../translation/ui";
-import { InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { useTranslationSettingsState } from "../translation/settings-store";
-import { bindSelectionScopeElement, selectionScopeDataSet, selectionViewLoading, SelectionTranslationContext } from "../translation/selection";
+import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { selectionSurface } from "./selection-actions";
 import { selectableTextStyle } from "./selection";
 import { surfaceProps } from "./view-props";
@@ -426,8 +426,7 @@ const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - 
 /**
  * The turn's first thought atop the opened steps, translatable in place as a
  * reply's block is: a Translate button in its right gutter, centred on the
- * first line, shown on hover (always on touch, and while a translation is
- * on); the text dims while it translates and a wait or failure shows above.
+ * first line, shown on hover (always on touch, and while translating); the text dims while it translates and a wait or failure shows above.
  * Selectable, and on web a selection surface scoped as the turn's
  * reasoning, so the selection bar offers Copy and Translate too.
  */
@@ -450,8 +449,8 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
-  const loading = inline.active && selectionViewLoading(inline.view);
-  const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || inline.active);
+  const loading = inlineTranslationLoading(inline);
+  const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || loading);
   const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
   // The slot is placed in the text's own box, so a notice above does not move it.

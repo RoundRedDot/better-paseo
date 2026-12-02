@@ -310,7 +310,7 @@ describe("tool menu copy order", () => {
     expect(copy).toHaveBeenCalledOnce();
     act(() => state.handlers.get("pointerleave")?.forEach((handler) => handler({ pointerType: "mouse" })));
     expect(actions().props.pointerEvents).toBe("none");
-    act(() => actions().props.onFocus());
+    act(() => actions().props.onFocus({ target: { matches: () => true } }));
     expect(actions().props.pointerEvents).toBe("auto");
     act(() => actions().props.onBlur());
     expect(actions().props.pointerEvents).toBe("none");

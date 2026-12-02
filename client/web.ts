@@ -34,6 +34,10 @@ export function focusTaskBoard(node: unknown): void {
   (node as HTMLElement | null)?.focus?.({ preventScroll: true });
 }
 
+export function keyboardFocusVisible(target: unknown): boolean {
+  return Platform.OS !== "web" || (target as Element).matches(":focus-visible");
+}
+
 /** Only the card body counts; a nested button keeps its own Enter/Space action. */
 export function focusedTaskCardId(node: unknown): string | null {
   if (Platform.OS !== "web" || typeof document === "undefined") return null;

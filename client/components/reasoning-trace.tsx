@@ -12,7 +12,7 @@ import { MarkdownView } from "./markdown/markdown-view";
 import { variantMetrics } from "./markdown/render/styles";
 import type { ReasoningTraceData } from "../../shared/contracts";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowText } from "../ui/disclosure-header";
 import { STICKY_SUPPORTED, StickyCard } from "../ui/sticky-header";
 import { useScrollAnchor } from "../ui/scroll-anchor";
@@ -429,7 +429,7 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
         ) : undefined
       }
       meta={label.meta.map((part) => toolbarLabel(part, language))}
-      actionsActive={inline?.active}
+      actionsActive={inlineTranslationLoading(inline)}
       actionsOnTouch={showTranslate}
       actions={<>
         <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
@@ -448,7 +448,7 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
     <FadeIn>
       <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface, timelineCard && { paddingHorizontal: space.md }]}>
         {notice}
-        <View style={inline?.active && inline.view && ["running", "settings-loading"].includes(inline.view.status) ? { opacity: 0.55 } : undefined}>
+        <View style={inlineTranslationLoading(inline) ? { opacity: 0.55 } : undefined}>
         <ReasoningSectionsView
           segmentation={segmentation}
           fadeColor={timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0}

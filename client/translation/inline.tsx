@@ -19,6 +19,10 @@ import { SpinnerRing } from "../tasks/cards/status-icon";
 
 export type InlineTranslationState = { view: SelectionTranslationView | null; active: boolean; toggle(): void };
 
+export function inlineTranslationLoading(state: InlineTranslationState | undefined): boolean {
+  return Boolean(state?.active && selectionViewLoading(state.view));
+}
+
 export function MarkdownCardTranslation({ text, streaming, children }: {
   text: string;
   streaming: boolean;
@@ -85,7 +89,7 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   // While the translation is shown, the button restores the original, and its
   // glyph says so; otherwise it translates (or retries) with the translate mark.
   const showingTranslation = state.active && state.view?.status === "done";
-  const loading = state.active && selectionViewLoading(state.view);
+  const loading = inlineTranslationLoading(state);
   const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
   const glyph = (color: string) => loading
     ? <SpinnerRing size={iconSize} color={color} testID={`${testID}-spinner`} />

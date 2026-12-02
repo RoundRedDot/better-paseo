@@ -31,12 +31,11 @@ import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../translation/group";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import {
   SelectionTranslationContext,
   bindSelectionScopeElement,
   selectionScopeDataSet,
-  selectionViewLoading,
 } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { surfaceProps } from "./view-props";
@@ -200,7 +199,7 @@ function TaskListContent({
   const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
   const input = useInputCapabilities(compact);
   const { hovered, hoverProps } = useHover();
-  const { visible: showActions, focusProps } = useTimelineActionVisibility(hovered || input.touch || Boolean(rowTranslation?.active));
+  const { visible: showActions, focusProps } = useTimelineActionVisibility(hovered || input.touch || inlineTranslationLoading(rowTranslation));
   const rowHover = { onPointerEnter: hoverProps.onHoverIn, onPointerLeave: hoverProps.onHoverOut };
   const [menuAnchor, setMenuAnchor] = useState<RowMenuAnchor | null>(null);
   const headerRef = useRef<View | null>(null);
@@ -406,7 +405,7 @@ function TaskListContent({
   // phase says something the header does not.
   const rawPhase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
   const phase = rawPhase && translations ? translatedField(translations, "phase", rawPhase) : rawPhase;
-  const loading = Boolean(translationGroup?.active && selectionViewLoading(translationGroup.view));
+  const loading = inlineTranslationLoading(translationGroup);
   const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
   const allDoneLabel = toolbarLabel("All done", language);
   const progress = (
@@ -507,7 +506,7 @@ function TaskListContent({
             ) : undefined}
             actionsOnTouch={Boolean(rowTranslation)}
             overlayActions
-            actionsActive={menuAnchor !== null || Boolean(rowTranslation?.active)}
+            actionsActive={menuAnchor !== null || inlineTranslationLoading(rowTranslation)}
             rowHighlighted={menuAnchor !== null}
             detailsIcon="ListChecks" previewKey={detailsKey}
             previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}

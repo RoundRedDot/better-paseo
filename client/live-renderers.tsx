@@ -69,7 +69,7 @@ import { defaultToolExpanded, toolDisclosureKey } from "./tools/disclosure";
 import { PathContext, usePathContextValue } from "./ui/path-text";
 import { probeCard, textItemKey } from "./debug/perf";
 import { SelectionTranslationScope } from "./translation/ui";
-import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
+import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
 import { replyTranslationKey, useReplyTranslationPending } from "./translation/reply-pending";
 import { useWholeReplyTranslation } from "./translation/reply-whole";
 import {
@@ -603,14 +603,15 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const enabled = supportsTranslation && (openingCard === null || hasSeparateProse);
   const whole = useWholeReplyTranslation(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
-  const loading = replyPending || (state.active && state.view && ["running", "settings-loading"].includes(state.view.status));
+  const translating = inlineTranslationLoading(state);
+  const loading = replyPending || translating;
   // A writing card keeps the same document measure when its control moves into the header.
   const gutter = supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
   const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
     [hasSeparateProse, text, codexDirectives]);
   // A translation can return only cards. Keep its restore action outside those cards.
   const actionBelow = hasSeparateProse && !actionInProse;
-  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || input.touch || state.active);
+  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || input.touch || translating);
   // Web: a right click opens Copy, Quote and Translate for this block, the
   // last sharing the translate button's state. An image block stays
   // untinted: the image is its own target.

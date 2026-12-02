@@ -23,6 +23,7 @@ import { selectionColorProps } from "./text-selection";
 import { ReplyBlockMenu } from "./reply-block-menu";
 import { useBlockContextMenu } from "./use-block-context-menu";
 import {
+  inlineTranslationLoading,
   InlineTranslation,
   InlineTranslateButtonWithTokens,
   InlineTranslationNoticeWithTokens,
@@ -32,7 +33,6 @@ import {
   SelectionTranslationContext,
   bindSelectionScopeElement,
   selectionScopeDataSet,
-  selectionViewLoading,
 } from "../translation/selection";
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { SelectionTranslationScope } from "../translation/ui";
@@ -122,7 +122,7 @@ function NoticeCalloutContent({
 }: NoticeCalloutProps & { message: string; inline?: InlineTranslationState }): React.ReactElement {
   const look = levelLook(data, tokens);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation.trim() : null;
-  const loading = Boolean(inline?.active && selectionViewLoading(inline.view));
+  const loading = inlineTranslationLoading(inline);
   const shown = translated ?? message;
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
@@ -144,7 +144,7 @@ function NoticeCalloutContent({
   const settings = useTranslationSettingsState();
   const translateEnabled = Boolean(inline) && (settings.status !== "ready" || settings.values.enabled);
   const gutter = !timelineCard && translateEnabled ? NOTICE_TRANSLATE_GUTTER : 0;
-  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || capabilities.touch || Boolean(inline?.active));
+  const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || capabilities.touch || loading);
   const height = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
   const block = tokens.typography.block;
   const slotTop = Math.round((height - NOTICE_TRANSLATE_GUTTER) / 2);

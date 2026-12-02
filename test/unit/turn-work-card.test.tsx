@@ -498,9 +498,13 @@ describe("turn work card", () => {
       let resolve!: (value: unknown) => void;
       const calls: unknown[] = [];
       translate.rpc = (input) => { calls.push(input); return new Promise((done) => { resolve = done; }); };
+      caps.hover = platform === "web";
       const panel = openPanel();
+      const intent = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent");
       const slot = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent-translation-slot");
-      // Touch shows the button without a hover, as beside a reply's block.
+      const initialOpacity = caps.hover ? 0 : 1;
+      expect(StyleSheet.flatten(slot.props.style).opacity).toBe(initialOpacity);
+      if (caps.hover) act(() => intent.props.onPointerEnter());
       expect(StyleSheet.flatten(slot.props.style).opacity).toBe(1);
       expect(calls).toHaveLength(0);
       await act(async () => button(panel)[0]!.props.onPress({ stopPropagation() {} }));
@@ -510,6 +514,10 @@ describe("turn work card", () => {
       await act(async () => resolve({ state: "done", translation: "先检查根目录，再修路径。", targetLanguageCode: "zh-CN",
         origin: "https://api.example.test", model: "test-model" }));
       await vi.waitFor(() => expect(intentText(panel).children.join("")).toBe("先检查根目录，再修路径。"));
+      if (caps.hover) act(() => intent.props.onPointerLeave());
+      expect(StyleSheet.flatten(slot.props.style).opacity).toBe(initialOpacity);
+      if (caps.hover) act(() => intent.props.onPointerEnter());
+      expect(StyleSheet.flatten(slot.props.style).opacity).toBe(1);
       await act(async () => button(panel)[0]!.props.onPress({ stopPropagation() {} }));
       expect(intentText(panel).children.join("")).toBe(INTENT);
       act(() => panel.unmount());

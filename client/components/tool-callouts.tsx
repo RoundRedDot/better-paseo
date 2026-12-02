@@ -60,7 +60,7 @@ import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
 import { previewsAsText, useFilePreview } from "../details/file-preview";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
 import { translationGroupState, type TranslationFields } from "../translation/group";
 import { toolTitleTranslationText, toolTranslationTargets, translatedTool, translatedToolTitle, type ToolTranslationTarget } from "../translation/tool-preview";
 import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
@@ -452,7 +452,7 @@ function ToolCalloutContent({
       metaLead={metaLead}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
-      actionsActive={translationAction?.active || copyMenuOpen}
+      actionsActive={inlineTranslationLoading(translationAction) || copyMenuOpen}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
