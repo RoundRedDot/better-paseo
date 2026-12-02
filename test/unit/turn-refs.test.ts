@@ -61,6 +61,16 @@ describe("isTurnRefExempt", () => {
     expect(isTurnRefExempt(plain, completed, [{ type: "herald-summary", text: "A summary" }])).toBe(true);
   });
 
+  it("is exempt when the turn's last reply is blank, a placeholder or an error, whatever came before", () => {
+    const quota = "Individual quota reached. Please upgrade your subscription to increase your limits.";
+    const codex = { ...plain, provider: "codex" };
+    expect(isTurnRefExempt(codex, completed, [reply("Working on it."), { type: "tool_call" }, reply(quota)])).toBe(true);
+    expect(isTurnRefExempt(codex, completed, [reply("Working on it."), reply("[System Error] boom")])).toBe(true);
+    expect(isTurnRefExempt(codex, completed, [reply("Narration"), { type: "tool_call" }, reply(".")])).toBe(true);
+    expect(isTurnRefExempt(codex, completed, [reply("Narration"), reply("  ")])).toBe(true);
+    expect(isTurnRefExempt(codex, completed, [reply("Narration"), reply("Final answer."), { type: "plugin" }])).toBe(false);
+  });
+
   it("reads the last reply that carries words", () => {
     expect(lastPrimaryReplyText([reply("First"), reply("."), { type: "tool_call" }])).toBe("First");
     expect(lastPrimaryReplyText([reply(" ")])).toBeUndefined();
@@ -155,14 +165,30 @@ describe("ensureTurnRef", () => {
     expect(await rows()).toHaveLength(1);
   });
 
-  it("adopts a genuine reference the reply ends with, without logging it again", async () => {
+  it("adopts a genuine reference the reply ends with and binds it, without moving the counter", async () => {
     await mkdir(refsDir, { recursive: true });
     await writeFile(join(refsDir, "GLOBAL.count"), "5\n");
     await writeFile(join(refsDir, "issued.log"), "CLAUDE-3\tCLAUDE\t2026-01-01T00:00:00+00:00\t\n");
     const text = "Done.\n\nRef: CLAUDE-3\n";
     expect(await ensureTurnRef(input("t1", { assistantText: text }))).toBe("CLAUDE-3");
     expect(await count()).toBe("5");
-    expect(await rows()).toHaveLength(1);
+    const logged = await rows();
+    expect(logged).toHaveLength(2);
+    expect([logged[1]![0], logged[1]![1], logged[1]![3], logged[1]![4]]).toEqual(["3", "CLAUDE", "agent-a", "t1"]);
+    // Bound now: another turn, or another agent, with nothing recorded locally cannot take it again.
+    expect(await ensureTurnRef(input("t2", { assistantText: text }))).toBe("CLAUDE-6");
+    expect(await ensureTurnRef(input("t3", { agentId: "agent-b", assistantText: text }))).toBe("CLAUDE-7");
+    // The turn it was bound to still gets it back, with no further row.
+    expect(await ensureTurnRef(input("t1", { assistantText: text }))).toBe("CLAUDE-3");
+    expect(await rows()).toHaveLength(4);
+  });
+
+  it("starts above the ids the log holds when the counter is empty", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "");
+    await writeFile(join(refsDir, "issued.log"), "z\tCODEX\t2026-01-01T00:00:00+00:00\tother\tx\n");
+    expect(await ensureTurnRef(input("t1"))).toBe("CLAUDE-10");
+    expect(await count()).toBe("36");
   });
 
   it("adopts a reference already bound to this agent", async () => {
@@ -240,13 +266,16 @@ describe("ensureTurnRef", () => {
     await writeFile(join(refsDir, "issued.log"), external);
     // A bare-id row issued unbound is adopted as is: no new row, no counter bump.
     expect(await ensureTurnRef(input("t1", { assistantText: "Done.\n\nRef: CLAUDE-a" }))).toBe("CLAUDE-a");
-    expect(await readFile(join(refsDir, "issued.log"), "utf8")).toBe(external);
+    const afterAdopt = (await readFile(join(refsDir, "issued.log"), "utf8")).split("\n").filter(Boolean);
+    expect(afterAdopt).toHaveLength(3);
+    expect(afterAdopt.slice(0, 2).join("\n") + "\n").toBe(external);
+    expect(afterAdopt[2]!.split("\t").filter((_, index) => index !== 2)).toEqual(["a", "CLAUDE", "agent-a", "t1"]);
     expect(await count()).toBe("9");
     // The same id under another prefix is not this prefix's to adopt.
     expect(await ensureTurnRef(input("t2", { assistantText: "Ref: CLAUDE-9" }))).toBe("CLAUDE-b");
     // Both rows' ids are skipped for every prefix: 10 is "a", which another row holds.
     expect(await ensureTurnRef(input("t3", { provider: "codex" }))).toBe("CODEX-c");
-    expect((await rows()).map((row) => row[0])).toEqual(["9", "a", "b", "c"]);
+    expect((await rows()).map((row) => row[0])).toEqual(["9", "a", "a", "b", "c"]);
   });
 
   it("reads the counter after winning the lock, not before", async () => {

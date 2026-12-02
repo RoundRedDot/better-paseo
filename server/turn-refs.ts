@@ -67,6 +67,9 @@ export function isTurnRefExempt(agent: TurnRefAgent, outcome: PluginTurnOutcome,
   if (hasLabel(labels, (key) => key === TITLE_HELPER_LABEL || key === TRANSLATION_HELPER_LABEL || key.toLowerCase().startsWith("better-paseo."))) return true;
   if (EXEMPT_TITLES.has((agent.title ?? "").trim())) return true;
   if (turnError(agent.provider ?? "", outcome, items) !== undefined) return true;
+  // A turn that ends on a blank, placeholder or error reply has no reply of its own, whatever it said earlier.
+  const lastReply = items.findLast((item) => item.type === "assistant_message");
+  if (lastReply && !isPrimaryReplyText(lastReply.text)) return true;
   return lastPrimaryReplyText(items) === undefined;
 }
 
@@ -169,19 +172,27 @@ def issue(count_fd, log_fd):
             "turn": cols[4] if len(cols) > 4 else "",
         }
         known.add(bare)
-        rows.setdefault((row_prefix, bare), row)
+        rows.setdefault((row_prefix, bare), []).append(row)
         if turn_id and row["agent"] == agent_id and row["turn"] == turn_id:
             return row_prefix + "-" + bare
 
     if candidate and candidate.startswith(prefix + "-"):
         cand_id = candidate[len(prefix) + 1:]
-        row = rows.get((prefix, cand_id))
+        bound = rows.get((prefix, cand_id))
+        # Every row counts: a later row may have bound the ref to another agent or turn.
         if (
-            row is not None
-            and row["agent"] in ("", agent_id)
-            and row["turn"] in ("", turn_id)
+            bound
             and candidate not in existing
+            and all(r["agent"] in ("", agent_id) and r["turn"] in ("", turn_id) for r in bound)
         ):
+            if not any(r["agent"] == agent_id and r["turn"] == turn_id for r in bound):
+                # Bind it under the lock so no other agent or turn can adopt it again.
+                stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+                line = "\t".join([cand_id, prefix, stamp, agent_id, turn_id]) + "\n"
+                if log_text and not log_text.endswith("\n"):
+                    line = "\n" + line
+                os.write(log_fd, line.encode("utf-8"))
+                os.fsync(log_fd)
             return candidate
 
     count_text = read_all(count_fd).strip()
@@ -191,7 +202,9 @@ def issue(count_fd, log_fd):
         current = int(count_text)
     else:
         raise SystemExit("GLOBAL.count is not an integer")
-    number = current + 1
+    # An empty or reset counter never starts below ids the log already holds.
+    logged = [int(k, 36) for k in known if re.fullmatch(r"[0-9a-z]{1,13}", k)]
+    number = max(current, max(logged, default=0)) + 1
     while b36(number) in known:
         number += 1
     bare_id = b36(number)
