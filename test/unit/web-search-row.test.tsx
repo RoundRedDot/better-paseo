@@ -173,4 +173,44 @@ describe("web search rows", () => {
     expect(byTest("web-favicon-globe")).toHaveLength(1);
   });
 
+  // A search result's address is untrusted text, so a row must not ask this
+  // machine or the local network for a favicon. The prose renderers already
+  // hold this rule; search rows take the same `publicHost` check.
+  it("draws no favicon request for a result naming this machine or the local network", () => {
+    render(<ToolCallout data={webSearch({ query: "expo sheet detents", webResults: [
+      { title: "Dev server", url: "http://localhost:3000/docs" }, // privacy:allow -- synthetic local address
+      { title: "Router", url: "http://192.168.1.1/admin" }, // privacy:allow -- synthetic local address
+      { title: "Public site", url: "https://docs.expo.dev/router/" },
+    ] })} tokens={tokens} compact />);
+    // The stack names three sites, but only the public one is asked. The two
+    // refused hosts keep the globe; the public one still shows it underneath
+    // until its own icon draws.
+    const [stack] = byTest("web-favicon-stack");
+    expect(stack!.findAll((node) => node.props.testID === "web-favicon-globe" && typeof node.type === "string"))
+      .toHaveLength(3);
+    expect(byTest("web-favicon-image").map((node) => node.props.source.uri))
+      .toEqual(["https://docs.expo.dev/favicon.ico"]);
+  });
+
+  it("draws no favicon request for an opened address naming the local network", () => {
+    render(<ToolCallout data={webSearch({ query: "http://192.168.1.1/admin" })} tokens={tokens} compact />); // privacy:allow -- synthetic local address
+    // The address still opens, but its icon slot keeps the globe.
+    expect(byTest("web-link-open")).toHaveLength(1);
+    expect(byTest("web-favicon-image")).toHaveLength(0);
+    const [globe] = byTest("web-favicon-globe");
+    expect(globe!.findAll((node) => node.props.name === "Globe").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the globe in the row's own flow for a host it never asks", () => {
+    for (const host of ["localhost", "192.168.1.1", "nas.local", "build-host", "wiki.corp"]) { // privacy:allow -- synthetic local addresses
+      render(<Favicon host={host} size={16} tokens={tokens} />);
+      expect(byTest("web-favicon-image")).toHaveLength(0);
+      const [globe] = byTest("web-favicon-globe");
+      expect(globe!.findAll((node) => node.props.name === "Globe").length).toBeGreaterThan(0);
+      // A refused host draws the globe in place, not behind an absent icon.
+      expect(StyleSheet.flatten(globe!.props.style).position).toBeUndefined();
+      act(() => renderer?.unmount());
+    }
+  });
+
 });
