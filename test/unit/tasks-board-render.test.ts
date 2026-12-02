@@ -4813,7 +4813,7 @@ describe("Tasks board, desktop", () => {
     expect(named(controls())).toEqual(["Agent", "Labels", "Project", "Workspace"]);
     expect(named(view("filter-bar-end"))).toContain("Sort");
 
-    // Restoring five labels also restores each chevron and rectangular padding: 5 * (40 + 27) = 335.
+    // All five labels measure 40pt, including Sort in the end group.
     const hidden = view("filter-bar-words");
     expect(hidden.props["aria-hidden"]).toBe(true);
     expect(StyleSheet.flatten(hidden.props.style)).toMatchObject({ position: "absolute", opacity: 0 });
@@ -4834,8 +4834,13 @@ describe("Tasks board, desktop", () => {
     lay(group(), { width: 675 });
     expect(words()).toEqual([]);
     expect(dividers()).toHaveLength(0);
-    // 300 + 335 + 3 * (1 + 8 + 10), plus the 12pt slack, fits at 704.
+    // At 704 the old estimate restored labels even though the expanded row needs 712.
     lay(group(), { width: 704 });
+    expect(words()).toEqual([]);
+    // Each 95pt labeled button replaces a 24pt icon. Include the dividers and 12pt slack.
+    lay(group(), { width: 723 });
+    expect(words()).toEqual([]);
+    lay(group(), { width: 724 });
     expect(words()).toEqual(expect.arrayContaining(["Project", "Labels"]));
     expect(dividers()).toHaveLength(3);
     expect(renderer!.root.findAll((node) => node.props.testID === "filter-bar-words")).toHaveLength(0);

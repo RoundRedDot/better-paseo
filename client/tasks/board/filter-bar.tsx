@@ -804,8 +804,8 @@ function useLabelFit(dropped: readonly DroppedWord[], enabled: boolean, laneWidt
         labels = null;
         break;
       }
-      // Restoring a label also restores the chevron, two gaps and side padding.
-      labels += width + 2 * MENU_PADDING + MENU_ICON + MENU_CHEVRON + 2 * LABEL_GAP - toolbarButtonSize(scale);
+      const labeledWidth = width + MENU_ICON + MENU_CHEVRON + 2 * (MENU_PADDING + LABEL_GAP + HAIRLINE);
+      labels += labeledWidth - roundButtonSize(scale);
     }
     const control = laneControl.current;
     const measured = laneMeasure.current;

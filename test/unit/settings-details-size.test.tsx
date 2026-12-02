@@ -41,6 +41,22 @@ afterEach(() => {
 });
 
 describe("independent details size in settings", () => {
+  it("trims an unchanged tool handoff value in the input on blur", async () => {
+    resetEnhancerPreferences();
+    updateEnhancerPreferences({ language: "en", passThroughTools: "video" });
+    setSettingsTab("display");
+    const colors = { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc", foreground: "#111",
+      foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff", statusSuccess: "#080", statusWarning: "#a60", statusDanger: "#d00" };
+    await act(async () => { renderer = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, {
+      theme: { colors }, layout: { platform: "web", compact: false }, host: { id: "host" },
+    } as never)); });
+    const field = () => renderer!.root.findAll((node) => typeof node.type === "string" &&
+      node.props.accessibilityLabel === SETTINGS_STRINGS.en.passThroughToolsTitle)[0]!;
+    act(() => field().props.onChangeText("  video  "));
+    act(() => field().props.onBlur());
+    expect(field().props.value).toBe("video");
+    expect(getEnhancerPreferences().passThroughTools).toBe("video");
+  });
   it("shows and saves the Paseo theme colours in a wrapping mobile control", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     resetEnhancerPreferences();

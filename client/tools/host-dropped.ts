@@ -1,9 +1,6 @@
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import { isAssistantPlaceholder } from "../assistant-text";
-import type { EnhancerPreferences } from "../preferences";
-import { transformToolCallAt } from "./transform";
-
-type Preferences = Pick<EnhancerPreferences, "chatEnabled" | "timelineLevel" | "assistantMarkdown">;
+import { transformToolCallAt, type ToolTimelinePreferences } from "./transform";
 
 /**
  * Whether the plugin's timeline transformers take this item out of the host's
@@ -12,7 +9,7 @@ type Preferences = Pick<EnhancerPreferences, "chatEnabled" | "timelineLevel" | "
  * placeholder reply. The host never lays such an item out, so it is not the
  * row its turn footer hangs under.
  */
-export function hostDropsItem(item: AgentTimelineItem, preferences: Preferences): boolean {
+export function hostDropsItem(item: AgentTimelineItem, preferences: ToolTimelinePreferences): boolean {
   if (!preferences.chatEnabled) return false;
   switch (item.type) {
     case "reasoning": return preferences.timelineLevel !== "detailed";

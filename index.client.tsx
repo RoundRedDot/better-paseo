@@ -84,7 +84,7 @@ export default function contribute(client: PluginClientContext) {
   // Standard folds successful edits into the assistant reply's work card
   // while the plugin draws that reply (`standardFoldActive`).
   const removeToolTransformer = followPreference(
-    (preferences) => `${preferences.timelineLevel}|${standardFoldActive(preferences)}`,
+    (preferences) => `${preferences.timelineLevel}|${standardFoldActive(preferences)}|${preferences.passThroughTools}`,
     () => addChatTransformer({
     id: "omp-enhanced-tool-call",
     query: { itemType: "tool_call" },

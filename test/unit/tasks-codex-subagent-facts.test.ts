@@ -633,6 +633,28 @@ describe("Codex facts through the host's API", () => {
 });
 
 describe("provider subagent watch with Codex facts", () => {
+  it("waits for facts on the first list even if earlier board reads found only an unfinished replay", async () => {
+    let now = BASE;
+    const reader = fakeReader();
+    const { facts } = codexFacts(reader);
+    const settle = vi.spyOn(facts, "settle");
+    const paseo = { observeEvents: () => ({ ready: Promise.resolve({}), subscribe: () => () => {} }) } as unknown as PaseoApi;
+    const agent = { id: "parent", capabilities: { supportsStreaming: true } };
+    const daemon: SeedDaemon = {
+      fetchAgents: async () => ({ entries: [{ agent }] }),
+      fetchAgent: async () => ({ agent }),
+      listProviderSubagents: async () => ({ subagents: [descriptor("child", { status: "completed" })] }),
+      close: async () => {},
+    };
+    const watch = createSubagentWatch(createSubagentRegistry(() => now, facts), async () => daemon, () => now);
+    watch.loaded(paseo, agent.id);
+    expect((await watch.read(paseo)).subagents).toEqual([]);
+    expect(settle).not.toHaveBeenCalled();
+    now += 4_000;
+    expect((await watch.read(paseo)).subagents?.[0]?.subtitle).toBe("Codex subagent · gpt-6.2-sol · medium");
+    expect(settle).toHaveBeenCalledExactlyOnceWith(1_500);
+  });
+
   it("answers a board's first request with the seed's Codex lines once read", async () => {
     const reader = fakeReader();
     const { facts } = codexFacts(reader);
@@ -640,6 +662,7 @@ describe("provider subagent watch with Codex facts", () => {
     const paseo = { observeEvents } as unknown as PaseoApi;
     const daemon: SeedDaemon = {
       fetchAgents: async () => ({ entries: [{ agent: { id: "parent", capabilities: { supportsStreaming: true } } }], pageInfo: { nextCursor: null } }),
+      fetchAgent: async () => null,
       listProviderSubagents: async () => ({ subagents: [descriptor("child", { status: "completed" })] }),
       close: async () => {},
     };
@@ -656,6 +679,7 @@ describe("provider subagent watch with Codex facts", () => {
     const paseo = { observeEvents: () => ({ subscriptionId: "events", ready: Promise.resolve({}), subscribe: () => () => {}, release: async () => {} }) } as unknown as PaseoApi;
     const daemon: SeedDaemon = {
       fetchAgents: async () => ({ entries: [{ agent: { id: "parent", capabilities: { supportsStreaming: true } } }], pageInfo: { nextCursor: null } }),
+      fetchAgent: async () => null,
       listProviderSubagents: async () => ({ subagents: [descriptor("child")] }),
       close: async () => {},
     };

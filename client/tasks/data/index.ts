@@ -531,9 +531,8 @@ interface TurnError {
 export type SubagentLoader = (since?: string) => Promise<{ version: string; subagents: ProviderSubagent[] | null }>;
 
 let subagentLoader: SubagentLoader | null = null;
-/** How often the provider subagents are read again: a board shows them, the sidebar only counts their parents. */
-const SUBAGENT_POLL_BOARD_MS = 15_000;
-const SUBAGENT_POLL_MS = 60_000;
+/** The sidebar also drives paged seeding and follows completions without agent updates. */
+const SUBAGENT_POLL_MS = 15_000;
 /** Agent updates often travel together; one read follows a burst. */
 const SUBAGENT_SETTLE_MS = 1_500;
 /**
@@ -563,8 +562,8 @@ export const ATTENTION_CLEAR_HOLD_MS = 150;
  * start shows its card as starting up after the wait.
  */
 export const START_INIT_HOLD_MS = 300;
-/** A parent off the board that this many failures bring in, at most; the rest wait for the board. */
-const SUBAGENT_PARENTS_FETCHED = 20;
+/** Limit reads of off-board parents of retained failures. */
+const FAILED_SUBAGENT_PARENTS_FETCHED = 20;
 const SUBAGENT_KEY = "provider-subagents";
 
 /** `contribute` sets the loader, as the last turn's. */
@@ -1259,8 +1258,10 @@ function createStore(api: PaseoApi): TaskStore {
   const unreadMarks = new Map<string, number>();
   /** Agents the board opened whose unread clear is still out (`openedAgent`). */
   const clearingUnreads = new Map<string, number>();
-  /** Failed parents asked for by id, once per version of the list. */
+  /** Provider subagent parents asked for by id, once per version of the list. */
   const subagentParentsAsked = new Set<string>();
+  /** One read per parent, with a follow-up if a list removes it meanwhile. */
+  const subagentParentReads = new Map<string, boolean>();
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -1644,14 +1645,18 @@ function createStore(api: PaseoApi): TaskStore {
     }
   }
 
-  /**
-   * Background agents contribute to their parent's state, but never get standalone cards.
-   * An agent is background when it was created so (Paseo 0.16) or its workspace is, as the
-   * daemon decides; an older daemon's snapshot has no flag of its own.
-   */
+  /** An agent is background when it was created so or its workspace is. */
   function isBackground(card: TaskCard): boolean {
     if (entries.get(card.id)?.agent.background === true) return true;
     return Boolean(card.location.workspaceId && workspaces.get(card.location.workspaceId)?.background);
+  }
+
+  function hiddenFromLanes(card: TaskCard): boolean {
+    const labels = entries.get(card.id)?.agent.labels;
+    if (labels?.[TITLE_HELPER_LABEL] === TITLE_HELPER_PURPOSE || labels?.[TRANSLATION_HELPER_LABEL] === TRANSLATION_HELPER_PURPOSE) return true;
+    if (!isBackground(card)) return false;
+    // A dispatch's requester label does not establish a Paseo parent link.
+    return parentByChild.has(card.id) || labels?.["paseo-bots.session-role"] !== "dispatched-worker";
   }
 
   /** Archived itself, or of an archived workspace: the archived lane's, and no card while it is off. */
@@ -1889,11 +1894,15 @@ function createStore(api: PaseoApi): TaskStore {
     let cardsChanged = false;
     for (const affectedId of affected) if (refreshFinalCard(affectedId)) cardsChanged = true;
     if (wasActive && oldParent) dropIfUnreferenced(oldParent);
-    // A prompt after the failure is the person acting on it: the parent may go.
+    // A prompt after the failure can release a parent held for that failure.
     const subagentMembers = sourceMembers.get(SUBAGENT_KEY);
     if (subagentsByParent.has(agent.id) && subagentMembers) {
-      if (failsBySubagent(agent.id, agent.lastUserMessageAt)) subagentMembers.add(agent.id);
-      else subagentMembers.delete(agent.id);
+      if (holdsSubagentParent(agent)) subagentMembers.add(agent.id);
+      else if (subagentMembers.delete(agent.id)) {
+        // A landing list may still be publishing its members.
+        const run = generation;
+        queueMicrotask(() => { if (run === generation) dropIfUnreferenced(agent.id); });
+      }
     }
     if (!resent || cardsChanged) notify();
   }
@@ -2065,7 +2074,7 @@ function createStore(api: PaseoApi): TaskStore {
       // A list that held the agent let it go (archived, read, running): a read
       // by id asked before this would set its memberships back.
       if (wasMember) recordStamps.set(payload.agentId, ++recordClock);
-      // Held for a subagent failure, it stays; the list it left had its latest state, so read it again.
+      // Held for provider subagents, it stays; read it again after the list lets it go.
       if (sourceMembers.get(SUBAGENT_KEY)?.has(payload.agentId)) fetchSubagentParent(payload.agentId, generation);
       if (wasMember && memberSetsContaining(payload.agentId).length === 0 && doneConsumers > 0) {
         confirmRemovedAgent(payload.agentId);
@@ -2958,12 +2967,15 @@ function createStore(api: PaseoApi): TaskStore {
       const result = await loader(subagentVersion);
       if (run !== generation) return;
       if (result.subagents) applySubagents(result.version, result.subagents);
-      else subagentVersion = result.version;
+      else {
+        subagentVersion = result.version;
+        syncSubagentParents();
+      }
     } catch {
       // An older server without `tasks.subagents`, or a failed read: no rows until the next one.
     } finally {
       subagentReading = false;
-      if (run === generation) scheduleSubagents(boardConsumers > 0 ? SUBAGENT_POLL_BOARD_MS : SUBAGENT_POLL_MS);
+      if (run === generation) scheduleSubagents(SUBAGENT_POLL_MS);
     }
   }
 
@@ -3100,52 +3112,70 @@ function createStore(api: PaseoApi): TaskStore {
     }
   }
 
-  /**
-   * Keeps every parent with a failure since its latest prompt on the board,
-   * and in the sidebar's review count, whether or not a list holds it: one
-   * the lists do not hold is fetched by id. A parent whose failures are gone
-   * or acted on is let go.
-   */
+  function hasRunningProviderSubagent(id: string): boolean {
+    return subagentsByParent.get(id)?.some(({ status }) => status === "running") ?? false;
+  }
+
+  function holdsSubagentParent(agent: PaseoAgent): boolean {
+    return !isArchived(agent) && (hasRunningProviderSubagent(agent.id) || failsBySubagent(agent.id, agent.lastUserMessageAt));
+  }
+
+  /** Provider subagent cards need their parent even when no agent list holds it. */
   function syncSubagentParents() {
     let members = sourceMembers.get(SUBAGENT_KEY);
     if (!members) sourceMembers.set(SUBAGENT_KEY, members = new Set());
     for (const id of [...members]) {
       const entry = entries.get(id);
-      if (entry && failsBySubagent(id, entry.agent.lastUserMessageAt)) continue;
+      if (entry && holdsSubagentParent(entry.agent)) continue;
       members.delete(id);
       dropIfUnreferenced(id);
     }
-    let budget = SUBAGENT_PARENTS_FETCHED;
+    let failureBudget = FAILED_SUBAGENT_PARENTS_FETCHED;
     for (const [id, subagents] of subagentsByParent) {
-      if (!subagents.some((subagent) => subagent.status === "failed")) continue;
+      const running = hasRunningProviderSubagent(id);
+      if (!running && !subagents.some(({ status }) => status === "failed")) continue;
       const entry = entries.get(id);
       if (entry) {
-        if (failsBySubagent(id, entry.agent.lastUserMessageAt)) members.add(id);
+        if (holdsSubagentParent(entry.agent)) members.add(id);
         continue;
       }
-      if (subagentParentsAsked.has(id) || budget <= 0) continue;
+      if (subagentParentsAsked.has(id) || subagentParentReads.has(id)) continue;
+      if (!running) {
+        if (failureBudget <= 0) continue;
+        failureBudget -= 1;
+      }
       subagentParentsAsked.add(id);
-      budget -= 1;
       fetchSubagentParent(id, generation);
     }
   }
 
-  /** A failed parent no list holds, or one a list let go: read by id, kept while its failure shows. */
+  /** Keep the refreshed parent only while its current subagents need it. */
   function fetchSubagentParent(id: string, run: number) {
+    if (subagentParentReads.has(id)) {
+      subagentParentReads.set(id, true);
+      return;
+    }
+    subagentParentReads.set(id, false);
     const asked = recordClock;
     void api.agents.ref(id).refresh().then((result) => {
       if (run !== generation) return;
       // Its record changed (archived and taken off, prompted) while the read was out: that state stands.
       if (changedSince(id, asked)) return;
       const members = sourceMembers.get(SUBAGENT_KEY);
-      if (!result || isArchived(result.agent) || !failsBySubagent(id, result.agent.lastUserMessageAt)) {
+      if (!result || !holdsSubagentParent(result.agent)) {
         if (members?.delete(id)) dropIfUnreferenced(id);
         return;
       }
       members?.add(id);
       updateRecord(result.agent, result.project ?? null);
     }).catch(() => {
-      // Gone meanwhile: the next list drops it.
+      // Retry at the next poll even if the server's list still has the same version.
+      if (run === generation) subagentParentsAsked.delete(id);
+    }).finally(() => {
+      if (run !== generation) return;
+      const reread = subagentParentReads.get(id);
+      subagentParentReads.delete(id);
+      if (reread && changedSince(id, asked) && sourceMembers.get(SUBAGENT_KEY)?.has(id)) fetchSubagentParent(id, run);
     });
   }
 
@@ -4102,6 +4132,7 @@ function createStore(api: PaseoApi): TaskStore {
     subagentDueAt = Number.POSITIVE_INFINITY;
     subagentsByParent.clear();
     subagentParentsAsked.clear();
+    subagentParentReads.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -4131,16 +4162,16 @@ function createStore(api: PaseoApi): TaskStore {
    * them again on every snapshot was most of a snapshot's cost on a phone.
    */
   let workspaceOptions: WorkspaceOption[] = [];
-  function upsertWorkspacesOptions(): WorkspaceOption[] {
-    const next = buildWorkspaceOptions();
+  function upsertWorkspacesOptions(visibleWorkspaceIds: ReadonlySet<string>): WorkspaceOption[] {
+    const next = buildWorkspaceOptions(visibleWorkspaceIds);
     if (sameWorkspaceOptions(workspaceOptions, next)) return workspaceOptions;
     workspaceOptions = next.sort((a, b) => compareText(a.projectName, b.projectName) || compareText(a.name, b.name));
     return workspaceOptions;
   }
 
-  function buildWorkspaceOptions(): WorkspaceOption[] {
+  function buildWorkspaceOptions(visibleWorkspaceIds: ReadonlySet<string>): WorkspaceOption[] {
     return [...workspaces.values()]
-      .filter((workspace) => !workspace.background && !workspace.archivingAt)
+      .filter((workspace) => !workspace.archivingAt && (!workspace.background || visibleWorkspaceIds.has(workspace.id)))
       .map((workspace) => {
         const project = projects.get(workspace.projectId);
         const icon = projectIcons.get(workspace.projectId);
@@ -4181,12 +4212,7 @@ function createStore(api: PaseoApi): TaskStore {
     const cutoff = doneWindowMs(options.doneWindow);
     const now = Date.now();
     const filteredCards = [...cards.values()].filter((card) => {
-      const labels = entries.get(card.id)?.agent.labels;
-      if (
-        isBackground(card) ||
-        labels?.[TITLE_HELPER_LABEL] === TITLE_HELPER_PURPOSE ||
-        labels?.[TRANSLATION_HELPER_LABEL] === TRANSLATION_HELPER_PURPOSE
-      ) return false;
+      if (hiddenFromLanes(card)) return false;
       if (!isHistoryLane(card.lane)) return true;
       if (!options.includeDone || (card.lane === "archived" && !showArchived)) return false;
       if (cutoff === null) return true;
@@ -4195,6 +4221,9 @@ function createStore(api: PaseoApi): TaskStore {
       const at = Date.parse(card.lane === "done" ? settledAt(card.timing) : archivedWindowAt(card));
       return Number.isFinite(at) && now - at <= cutoff;
     });
+    const visibleWorkspaceIds = new Set<string>();
+    for (const { location } of filteredCards) if (location.workspaceId) visibleWorkspaceIds.add(location.workspaceId);
+    const workspaceOptions = upsertWorkspacesOptions(visibleWorkspaceIds);
     const byId = new Map(filteredCards.map((card) => [card.id, card]));
     // Hidden descendants still need their actual cards for Stop and nested task details.
     for (const card of byId.values()) {
@@ -4224,9 +4253,8 @@ function createStore(api: PaseoApi): TaskStore {
     const providersById = new Map<string, string>(enabledProviders);
     // Every label Paseo defines or a live workspace carries, then any other on a card.
     const labelsByName = new Map<string, TaskLabel>([...colorNames].map(([name, color]) => [name, { name, color }]));
-    for (const workspace of workspaces.values()) {
-      if (workspace.archivingAt || workspace.background) continue;
-      for (const name of workspace.labels ?? []) if (!labelsByName.has(name)) labelsByName.set(name, { name, color: fallbackLabelColor(name) });
+    for (const { id } of workspaceOptions) {
+      for (const name of workspaces.get(id)?.labels ?? []) if (!labelsByName.has(name)) labelsByName.set(name, { name, color: fallbackLabelColor(name) });
     }
     for (const card of filteredCards) {
       if (!providersById.has(card.provider)) providersById.set(card.provider, card.providerLabel);
@@ -4243,7 +4271,7 @@ function createStore(api: PaseoApi): TaskStore {
       lanes,
       counts,
       byId,
-      workspaces: upsertWorkspacesOptions(),
+      workspaces: workspaceOptions,
       providers: [...providersById].map(([id, label]) => ({ id, label })).sort((a, b) => compareText(a.label, b.label)),
       labels: [...labelsByName.values()].sort((a, b) => compareText(a.name, b.name)),
       ready: statusReady && attentionReady && workspacesReady,
@@ -4289,12 +4317,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (card.lane === "needs_input" || card.lane === "running" || (card.lane === "review" && reviewKnown)) lanes[card.lane].cards.push(card);
       };
       for (const card of cards.values()) {
-        const labels = entries.get(card.id)?.agent.labels;
-        if (
-          isBackground(card) ||
-          labels?.[TITLE_HELPER_LABEL] === TITLE_HELPER_PURPOSE ||
-          labels?.[TRANSLATION_HELPER_LABEL] === TRANSLATION_HELPER_PURPOSE
-        ) continue;
+        if (hiddenFromLanes(card)) continue;
         add(card);
         // A provider subagent's card counts in its lane, as the board draws it (`withSubagentCards`).
         if (card.lane !== "archived" && card.children.some((child) => child.kind === "provider")) {

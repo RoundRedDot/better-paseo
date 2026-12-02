@@ -25,15 +25,13 @@ export interface OracleCard {
    * archived (the done list pages by agent `updatedAt`).
    */
   historyAt: string;
-  /** No card of its own (a background workspace's agent), though it still keeps its parent running. */
+  /** No standalone card, though this agent can still keep its parent running. */
   hidden: boolean;
   /** Its parent task, if any: a hidden agent may be on the board only as a shown parent's child. */
   parentId: string | null;
 }
 
 const PARENT_LABEL = "paseo.parent-agent-id";
-const TITLE_HELPER_LABEL = "better-paseo.purpose";
-
 type RawAgent = PaseoAgent & { lastError?: string | null; activeTurn?: unknown };
 
 function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previouslySettled: boolean): Omit<OracleCard, "id" | "settledAt" | "historyAt" | "hidden" | "parentId"> {
@@ -58,8 +56,9 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
 }
 
 /**
- * Cards by agent id. Background agents (their own flag or their workspace's) and the plugin's
- * title helpers get none. A parent that settled while a child still runs
+ * An unlinked dispatched worker has a card even in the background.
+ * Plugin helpers and other background agents have no standalone card.
+ * A parent that settled while a child still runs
  * or waits for input stays running (`withActiveSubtasks`).
  */
 export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readonly PaseoWorkspace[], settledBefore?: ReadonlySet<string>): Map<string, OracleCard> {
@@ -67,12 +66,16 @@ export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readon
   const cards = new Map<string, OracleCard>();
   for (const raw of agents as RawAgent[]) {
     const workspace = raw.workspaceId ? workspaces.get(raw.workspaceId) : undefined;
-    if (raw.labels?.[TITLE_HELPER_LABEL]) continue;
+    const purpose = raw.labels?.["better-paseo.purpose"];
+    if (purpose === "title-generation" || purpose === "timeline-translation") continue;
+    const parentId = raw.labels?.[PARENT_LABEL] || null;
+    const isDispatchedWorker = raw.labels?.["paseo-bots.session-role"] === "dispatched-worker";
+    const hidden = (raw.background === true || workspace?.background === true) && (!isDispatchedWorker || parentId !== null);
     const own = ownLane(raw, workspaces, settledBefore?.has(raw.id) === true);
     const settledAt = raw.lastUserMessageAt ?? raw.createdAt;
     // Archived with its workspace, a task is windowed by its own updatedAt: the key the done list pages by.
     const historyAt = own.lane === "archived" ? raw.archivedAt ?? raw.updatedAt : settledAt;
-    cards.set(raw.id, { id: raw.id, ...own, settledAt, historyAt, hidden: raw.background === true || Boolean(workspace?.background), parentId: raw.labels?.[PARENT_LABEL] ?? null });
+    cards.set(raw.id, { id: raw.id, ...own, settledAt, historyAt, hidden, parentId });
   }
   // A running grandchild keeps its parent running, and so its grandparent:
   // spread until nothing changes, so the result does not depend on the order
