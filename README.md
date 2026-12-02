@@ -12,18 +12,13 @@ and it is drawn for the device in your hand: a phone gets a details drawer you c
 one-lane board you swipe through, a pad gets floating and side panels and a board with a details
 sidebar or sheet. The performance section compares timeline performance against native Paseo, with full measurements in [Performance Benchmarks](docs/performance.md).
 
-https://github.com/user-attachments/assets/493499a2-411f-45bb-9274-d33c92255099
+![Better Paseo](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-en.png)
 
-<sub>No player in the GitHub app? [Open the timeline video](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/better-paseo-promo-v14-timeline-web.mp4).</sub>
+| Timeline · 62 s | Tasks board · 53 s |
+| --- | --- |
+| [![Play the timeline film: an iPhone reply opens its screenshots in the image viewer](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![Play the Tasks film: four live lanes on the iPad board](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
 
-https://github.com/user-attachments/assets/afe5505c-d5da-4418-bd78-3cbcb44ef790
-
-<sub>No player in the GitHub app? [Open the tasks video](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/better-paseo-promo-v14-tasks-web.mp4).</sub>
-
-<img alt="Better Paseo: the Tasks board with approval and question cards beside a phone-sized chat timeline" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/hero-cover-v2-en.png">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--tasks-board-dark.png"><img alt="The Tasks board: every agent in lanes by state, including a failed subtask card with its error, a parent card with its subtasks expanded and a dashed read-only subagent card, and the sidebar's counts by state and groups by agent" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--tasks-board-light.png"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--timeline-dark.png"><img alt="A chat timeline of compact tool rows and a checklist, with an edit's diff open in the block details side panel" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--timeline-light.png"></picture>
+The timeline film follows one turn on iPhone from its plan to the reply, steps through the reply's screenshots, opens a linked file in the iPad details panel, and on the web shows a file link's size and actions and copies two selected table rows as a PNG. The Tasks film answers a question and opens a linked file from the iPad board, then switches lanes and approves a command on iPhone.
 
 > Better Paseo is a fork of [ABorakati/beautiful-chat](https://github.com/ABorakati/beautiful-chat),
 > continued from `42b61d8` (2026-09-23). It keeps Beautiful Chat's cards except the Eval, Ask,
@@ -190,9 +185,7 @@ Tested revision `948b8720` against Paseo 0.13.0 on a Mac Studio (Apple M5 Max, 1
 
 ## Timeline
 
-The cover shows `d53fe171`, a development revision after 1.5.5, in the Paseo 0.15.4 web app;
-its phone-sized timeline is also the web app, not a native iOS screenshot. Other screenshots were
-taken on 2026-10-26 and 27. The desktop board and timeline shots come from `948b8720` on Paseo
+The cover, videos and the file-preview and selected-row examples show `65cad852`, a development revision 50 commits after the 1.8.0 release, on Paseo 0.18.2: a Release build on iPhone 17 Pro and 11-inch iPad Pro simulators (iOS 26.5) and Paseo's web client, with sample agents and data. They are simulator and web captures, not recordings from a physical device. Earlier reference screenshots date from October 26–27, 2026. The desktop board and timeline shots come from `948b8720` on Paseo
 0.13.0's web app; the phone and iPad shots were taken or rechecked at
 `8802deb8` on Paseo 0.13.0 Release builds on iOS 26.5 simulators (iPhone 17 Pro, 11-inch and
 13-inch iPad). `948b8720..8802deb8` changes only the phone search and filter sheet, which the
@@ -557,10 +550,14 @@ only their whole names, so `github` and `timeline` stay out.
   the model name copies when clicked and confirms with a toast; on touch the sheet copies it. Completed-turn
   footers remain during a later run. Turn **Plugin markdown for replies** off to restore Paseo's
   full footer, including its Fork action.
-- Every local image in a reply is drawn, not only the first.
+- Open a local image full screen and use the arrows to browse other images in the same reply.
 - Completed `mermaid` code blocks use Paseo’s diagram renderer, including its source and
   fullscreen controls. The plugin shows source while an unfinished fence is streaming.
 - Turn **Plugin markdown for replies** off for Paseo’s own images and file links.
+
+Choose **Copy as image** from the selection menu to copy the selected rows with the header. The PNG preserves the table styling and has transparent margins.
+
+![Clipboard PNG of the Payment and Shipping rows with the four column headers](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-table-export.png)
 
 | Table copy menu | Selected cell actions |
 | --- | --- |
@@ -956,6 +953,10 @@ prompts itself and Ctrl/Cmd+F opens its own find. Tool, reasoning and checklist 
 plugin.
 
 ## Opening files
+
+On web and desktop, hover over a local file link in a reply to see its name, path and size when available. Use the card to copy the path or open the containing folder.
+
+![File preview for checkout-audit.md with its size, copy and folder actions, and path](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-file-preview.png)
 
 A file name in a read, write, edit or code block is a link. On desktop it asks the daemon to open
 the path, resolved against the agent's working directory, on the daemon's machine:

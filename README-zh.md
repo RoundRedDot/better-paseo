@@ -6,18 +6,13 @@
 
 一个 [Paseo](https://paseo.sh) 插件，重新绘制 Paseo 中所有 agent 的聊天时间线，不论背后是哪家服务（Claude Code、Codex、Oh My Pi 等）：工具调用、思考、回复、提问、待办和错误都画成紧凑、按类型区分、带语法高亮的行，配色跟随当前的 Paseo 主题。它还加了一个 **Tasks** 看板，把这台主机上的所有 agent 按状态分列铺开。界面按手上的设备来画：手机上是可以双指缩放字号的详情抽屉和左右滑动的单列看板，pad 上是浮动面板、侧边面板，以及带详情侧栏或底部弹层的看板。下方实测对比时间线和 Paseo 原生时间线的性能表现与开销，完整数据见[性能测试报告](docs/performance-zh.md)。
 
-https://github.com/user-attachments/assets/493499a2-411f-45bb-9274-d33c92255099
+![Better Paseo](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-zh.png)
 
-<sub>GitHub App 里看不到播放器？[打开时间线视频](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/better-paseo-promo-v14-timeline-web.mp4)。</sub>
+| 时间线 · 62 秒 | 任务看板 · 53 秒 |
+| --- | --- |
+| [![播放时间线视频：在 iPhone 上从回复里打开截图查看器](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![播放看板视频：iPad 看板上四条实时泳道](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
 
-https://github.com/user-attachments/assets/afe5505c-d5da-4418-bd78-3cbcb44ef790
-
-<sub>GitHub App 里看不到播放器？[打开Tasks视频](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/better-paseo-promo-v14-tasks-web.mp4)。</sub>
-
-<img alt="Better Paseo：带授权和问询卡片的 Tasks 看板，旁边是手机尺寸的聊天时间线" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/hero-cover-v2-zh.png">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--tasks-board-zh-dark.png"><img alt="Tasks 看板：所有 agent 按状态分列排开，包括带错误信息的出错子任务卡片、展开子任务的父卡片和虚线框的只读子代理卡片，侧栏显示各状态数量和按 agent 的分组" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--tasks-board-zh-light.png"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--timeline-zh-dark.png"><img alt="由紧凑工具行和待办组成的聊天时间线，区块详情侧边面板里打开了一次编辑的 diff" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--images--timeline-zh-light.png"></picture>
+时间线视频在 iPhone 上跟着一轮对话从计划走到回复，翻看回复里的截图，再在 iPad 的详情面板里打开回复链接的文件；网页端演示悬停文件链接查看大小和操作，以及把选中的两行表格复制为 PNG。看板视频在 iPad 看板上回答问题、在详情侧栏打开关联文件，再在 iPhone 上切换泳道并直接批准命令。
 
 > Better Paseo fork 自 [ABorakati/beautiful-chat](https://github.com/ABorakati/beautiful-chat)，从 `42b61d8`（2026-09-23）接着开发。除 Eval、Ask、Task 和审批卡片外，Beautiful Chat 原有的卡片都还在；当前的 Paseo 不会把这几类内容交给插件（见[限制与兼容性](docs/limitations-zh.md)）。本文介绍这个 fork 新增的功能和它的性能表现。
 
@@ -115,7 +110,7 @@ Paseo 在桌面、网页、iOS 和 Android 上运行的是同一个插件。Bett
 
 ## 时间线
 
-封面展示的是 1.5.5 之后的开发版本 `d53fe171`，运行在网页版 Paseo 0.15.4 上；其中手机尺寸的时间线也是网页版，并非 iOS 原生截图。其他截图于 2026-10-26 至 27 日拍摄：桌面看板和时间线来自 `948b8720`，运行在网页版 Paseo 0.13.0 上；手机和 iPad 截图在 `8802deb8` 上拍摄或复核，来自 iOS 26.5 模拟器（iPhone 17 Pro、11 英寸和 13 英寸 iPad）上的 Paseo 0.13.0 Release 构建。`948b8720..8802deb8` 只改了手机上的搜索和筛选弹层，桌面截图里没有这些界面。卡片和设置截图来自离线 Web showcase，已在 `948b8720` 上复核，没有变化的沿用之前的截图。所有数据都是示例 fixture。其他截图默认浅色，并随阅读器主题自动切换深色。性能版本及测量条件见[性能对比](#性能对比)（完整测试报告见 [性能测试报告](docs/performance-zh.md)）。
+封面、视频以及文件预览和选区导出示例使用 `65cad852`（1.8.0 正式版之后 50 个提交的开发修订）和 Paseo 0.18.2，画面来自 iPhone 17 Pro 和 11 英寸 iPad Pro 模拟器（iOS 26.5）上的 Release 构建以及 Paseo 网页客户端，使用示例 agent 和数据；均为模拟器和网页录制，不是真机画面。早期参考截图于 2026-10-26 至 27 日拍摄：桌面看板和时间线来自 `948b8720`，运行在网页版 Paseo 0.13.0 上；手机和 iPad 截图在 `8802deb8` 上拍摄或复核，来自 iOS 26.5 模拟器（iPhone 17 Pro、11 英寸和 13 英寸 iPad）上的 Paseo 0.13.0 Release 构建。`948b8720..8802deb8` 只改了手机上的搜索和筛选弹层，桌面截图里没有这些界面。卡片和设置截图来自离线 Web showcase，已在 `948b8720` 上复核，没有变化的沿用之前的截图。所有数据都是示例 fixture。其他截图默认浅色，并随阅读器主题自动切换深色。性能版本及测量条件见[性能对比](#性能对比)（完整测试报告见 [性能测试报告](docs/performance-zh.md)）。
 
 以下功能都建立在 Beautiful Chat 已有的能力之上：按类型区分的工具卡片、Shiki 高亮、读图、打开文件，以及插件自己的查找栏。
 
@@ -407,9 +402,13 @@ Oh My Pi 的 `hub` 工具和它的 GitHub 设备调用按工具名识别，有�
 - 每张表格左上角都有复制按钮。网页和桌面上，悬停（触屏上长按）会展开「复制为 Markdown」和「复制为图片」，后者复制表格画出来的样子；直接点按复制 Markdown 源码。iOS 和 Android 上点按复制 Markdown。
 - 网页和桌面上双击单元格可选中其中的文字；iOS 和 Android 上对同一单元格连续点按两次即可选中。要选中一片单元格，按住某个单元格再横向、纵向拖动；用鼠标时，从一个单元格直接拖进另一个也可以。网页和桌面上，按住 Command（Windows 和 Linux 上是 Ctrl）再点按或拖过单元格，可以再加一片选区而不丢掉已有的；这时每片选区都沿用最后画的那片的列。松手后弹出菜单：选中一个单元格复制它的文字，选中多个则按表格顺序复制只含所选行列的 Markdown 表格，并带上这几列的表头。表格角落菜单始终提供「复制选中」，Paseo 允许插件向输入框写入文字时还会显示「添加到对话」。
 - 每个已完成轮次会在最终回复下方显示独立信息栏，提供复制和时间；有数据时还会显示服务商标识、模型、思考等级和本轮实际耗时。悬停信息栏，或在触屏上点按模型或时间，可从底部弹出「轮次详情」面板：agent、模型、思考等级、开始和结束时间、耗时，以及输入、缓存和输出 token。用鼠标点按模型名称可复制，并会显示提示；触屏上在弹出的面板里复制；后续轮次运行时，已完成轮次的信息栏仍会保留。关闭「回复使用插件 Markdown」可恢复 Paseo 完整的信息栏和 Fork 操作。
-- 一段回复里的多张本地图片都会画出来。
+- 点按回复中的本地图片进入全屏查看器。用左右箭头浏览这条回复里的上一张或下一张图片。
 - 完整的 `mermaid` 代码块由 Paseo 绘图，沿用宿主的源码查看和全屏操作；围栏尚未闭合且回复仍在生成时显示源码。
 - 需要宿主图片和文件链接时，关闭「回复使用插件 Markdown」。
+
+选中单元格后，在菜单中点「复制为图片」，即可复制这些行和表头；PNG 保留表格样式，四周透明。
+
+![选中 Payment 和 Shipping 两行后复制出的 PNG，含四列表头](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-table-export.png)
 
 | 表格复制菜单 | 选中单元格后的操作 |
 | --- | --- |
@@ -614,6 +613,10 @@ Paseo 自带的聊天查找（Ctrl/Cmd+F）定位不到插件绘制的行。所�
 如果想对回复使用 Paseo 原生查找（它也能搜到未加载的历史），关闭「回复使用插件 Markdown」（以及已开启的「增强提问气泡」）。这样回复和提问由 Paseo 自己绘制，Ctrl/Cmd+F 打开的就是 Paseo 的查找。工具、思考和待办卡片仍由插件绘制。
 
 ## 打开文件
+
+网页和桌面端悬停在回复里的本地文件链接上，会显示文件名、路径和可读取的文件大小。点击卡片里的按钮可以复制路径或打开所在文件夹。
+
+![checkout-audit.md 的文件预览卡片，显示大小、复制和打开文件夹操作以及路径](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-file-preview.png)
 
 读、写、编辑结果和代码块里的文件名都是链接。在桌面上，按下后由 daemon 按 agent 的工作目录解析路径，在 daemon 那台机器上打开：
 
