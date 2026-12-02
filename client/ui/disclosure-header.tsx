@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type TextProps, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
-import { mix, radiusV2, space } from "../components/theme-tokens";
+import { mix, radiusV2, space, withAlpha } from "../components/theme-tokens";
 import { selectableTextStyle, unselectable } from "../components/selection";
 import { selectionSurface } from "../components/selection-actions";
 import { surfaceProps } from "../components/view-props";
@@ -401,7 +401,10 @@ export function DisclosureHeader({
 
   const touchActions = capabilities.touch && (actionsOnTouch || expanded);
   const actionSlot = actions !== undefined && (capabilities.hover || touchActions);
-  const overlayActions = actionFrame || (cellInsets !== undefined && capabilities.hover);
+  // Only transient (hover-revealed) actions float over the row's end; actions
+  // that stay up on touch take their own slot so they never cover the meta.
+  const floatActions = actionFrame && !touchActions;
+  const overlayActions = floatActions || (cellInsets !== undefined && capabilities.hover);
   const highlightRow = hovered || rowHighlighted || (detailsEnabled && (menuOpen || (!actionFrame && actionsActive) || pressed));
   const { visible: showActions, focusProps: actionFocusProps } =
     useTimelineActionVisibility(hover.hovered || (actionFrame && actionHover.hovered) || actionsActive || touchActions);
@@ -547,7 +550,10 @@ export function DisclosureHeader({
       pointerEvents={showActions ? "auto" : "none"}
       onPointerEnter={() => preview.hold(true)}
       onPointerLeave={() => { preview.hold(false); preview.enter(); }}
-      style={[overlayActions ? styles.trailingActions : styles.inlineActions, { opacity: showActions ? 1 : 0 }]}>
+      style={[overlayActions ? styles.trailingActions : styles.inlineActions,
+        // A card's inline actions still end at its edge, as the floating ones do.
+        card && !overlayActions && { marginRight: -(leading ? cellInsets?.right ?? space.md : DISCLOSURE_HEADER.paddingX) },
+        { opacity: showActions ? 1 : 0 }]}>
       {overlayActions && showActions ? <RowActionFade tokens={tokens} card={card} highlighted={highlightRow} /> : null}
       <RowTooltips>{actions}</RowTooltips>
     </View>
@@ -590,7 +596,7 @@ export function DisclosureHeader({
                 style={({ pressed: pressedState }) => [
                   styles.row,
                   leading ? leadingInsets : styles.rowInsets,
-                  card ? { marginHorizontal: 0 } : actionFrame && { marginRight: 0 },
+                  card ? { marginHorizontal: 0 } : floatActions && { marginRight: 0 },
                   { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
                   (pressedState || highlightRow) && { backgroundColor: tokens.row.hover },
                 ]}
@@ -633,7 +639,7 @@ export function DisclosureHeader({
                 {countedTarget}
                 {metaLead}
                 {metaText}
-                {!actionFrame ? rowActions : null}
+                {!floatActions ? rowActions : null}
                 {detailsEnabled && !inert ? (
                   <Pressable testID="details-chevron" accessibilityRole="button"
                     accessibilityLabel={toolbarLabel(expanded ? "Collapse in timeline" : "Expand in timeline", preferences.language)}
@@ -655,7 +661,7 @@ export function DisclosureHeader({
         <View testID="timeline-row-action-frame"
           onPointerEnter={actionHover.hoverProps.onHoverIn} onPointerLeave={actionHover.hoverProps.onHoverOut}>
           {row}
-          {rowActions}
+          {floatActions ? rowActions : null}
         </View>
       ) : row}
       {detailsEnabled && menuAnchor ? <RowMenu anchor={menuAnchor} title={title}
@@ -695,7 +701,9 @@ export function RowActionFade({ tokens, card = false, highlighted }: {
     backgroundColor: surface, backgroundImage: backgroundImage || undefined,
     maskImage: `linear-gradient(to right, transparent, black ${actionFadeWidth}px)`,
   } as ViewStyle : {
-    experimental_backgroundImage: `linear-gradient(to right, transparent, ${fill} ${actionFadeWidth}px, ${fill})`,
+    // Fade from the fill's own clear stop: native interpolates `transparent`
+    // (clear black) unpremultiplied, which paints a grey band on light cards.
+    experimental_backgroundImage: `linear-gradient(to right, ${withAlpha(fill, 0)}, ${fill} ${actionFadeWidth}px, ${fill})`,
   } as ViewStyle;
   return <View testID="row-action-fade" pointerEvents="none"
     style={[styles.actionFade, card && styles.actionFadeCard, paint]} />;

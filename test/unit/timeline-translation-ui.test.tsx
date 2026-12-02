@@ -8,7 +8,7 @@ import type { TranslationJobState } from "../../shared/timeline-translation";
 import "./helpers/quiet-renderer";
 import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
 import { DEFAULT_PREFERENCES, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { buildThemeTokens } from "../../client/components/theme-tokens";
+import { buildThemeTokens, withAlpha } from "../../client/components/theme-tokens";
 import {
   DEFAULT_TIMELINE_TRANSLATION_SETTINGS,
   getTranslationSettingsState,
@@ -1733,7 +1733,7 @@ describe("notice translation", () => {
     expect(backdrop.left + backdrop.width).toBe(375);
     const fade = slot.findByProps({ testID: "row-action-fade", pointerEvents: "none" });
     expect(StyleSheet.flatten(fade.props.style)).toMatchObject({
-      experimental_backgroundImage: `linear-gradient(to right, transparent, ${tokens.v2.surfaceCode} 20px, ${tokens.v2.surfaceCode})`,
+      experimental_backgroundImage: `linear-gradient(to right, ${withAlpha(tokens.v2.surfaceCode, 0)}, ${tokens.v2.surfaceCode} 20px, ${tokens.v2.surfaceCode})`,
     });
 
     await act(async () => button().props.onPress({ stopPropagation }));
@@ -1841,6 +1841,32 @@ describe("task list translation", () => {
     expect(focusedFrame).toEqual(buttonFrame);
     act(() => slot().props.onBlur());
     expect(slot().props.pointerEvents).toBe("none");
+  });
+
+  it("keeps the touch checklist's translation button beside the progress instead of over it", async () => {
+    mocks.hover = false;
+    updateEnhancerPreferences({ blockDetails: true });
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <BlockPlacementContext.Provider value={{ agentId: "agent-todo", at: 100, kind: "todo" }}>
+          {React.createElement(LiveTodoRenderer, todoProps([
+            { text: "Check settings", completed: true }, { text: "Ship the fix", completed: true },
+          ], "ios") as never)}
+        </BlockPlacementContext.Provider>,
+      );
+    });
+    const root = renderer!.root;
+    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const button = slot.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
+    const done = root.find((node) => String(node.type) === "Text" && node.props.children === "All done");
+    expect(slot.props.pointerEvents).toBe("auto");
+    expect(slot.findAllByProps({ testID: "row-action-fade" })).toHaveLength(0);
+    const frames = measureHostTree(root, { width: 390, textScale: 1.3 });
+    const doneFrame = frames.get(done)!;
+    const buttonFrame = frames.get(button)!;
+    expect(doneFrame.width).toBeGreaterThan(0);
+    expect(doneFrame.left + doneFrame.width).toBeLessThanOrEqual(buttonFrame.left);
+    expect(buttonFrame.left + buttonFrame.width).toBeLessThanOrEqual(390);
   });
 
   it("translates every task in a live checklist, toggles back to original, and hides when translation is off", async () => {
