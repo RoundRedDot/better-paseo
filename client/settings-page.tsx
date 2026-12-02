@@ -166,13 +166,14 @@ const RINGED_SWATCH = SWATCH + 8;
 /**
  * Save text when the field is left or submitted so typing does not redraw the timeline.
  */
-function CommitOnLeaveInput({ value, label, placeholder, maxLength, onCommit, look }: {
+function CommitOnLeaveInput({ value, label, placeholder, maxLength, onCommit, look, disabled }: {
   value: string;
   label: string;
   placeholder: string;
   maxLength?: number;
   onCommit: (next: string) => void;
   look: PageLook;
+  disabled?: boolean;
 }) {
   const { tokens } = look;
   const [draft, setDraft] = useState(value);
@@ -185,6 +186,7 @@ function CommitOnLeaveInput({ value, label, placeholder, maxLength, onCommit, lo
   return (
     <TextInput
       accessibilityLabel={label}
+      editable={!disabled}
       value={draft}
       onChangeText={setDraft}
       onBlur={commit}
@@ -1216,6 +1218,37 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           }
           look={look}
           disabled={!preferences.assistantMarkdown}
+        />
+        <SettingRow
+          title={t.turnReferencesTitle}
+          description={t.turnReferencesDescription}
+          control={
+            <Toggle
+              value={preferences.turnReferences}
+              onChange={(turnReferences) => updateEnhancerPreferences({ turnReferences })}
+              label={t.turnReferencesTitle}
+              look={look}
+            />
+          }
+          look={look}
+        />
+        <SettingRow
+          title={t.turnReferencesDirTitle}
+          description={t.turnReferencesDirDescription}
+          control={
+            <CommitOnLeaveInput
+              value={preferences.turnReferencesDir}
+              label={t.turnReferencesDirTitle}
+              placeholder={t.turnReferencesDirPlaceholder}
+              maxLength={500}
+              onCommit={(turnReferencesDir) => updateEnhancerPreferences({ turnReferencesDir })}
+              look={look}
+              disabled={!preferences.turnReferences}
+            />
+          }
+          look={look}
+          disabled={!preferences.turnReferences}
+          stacked
         />
         <SettingRow
           title={t.passThroughToolsTitle}

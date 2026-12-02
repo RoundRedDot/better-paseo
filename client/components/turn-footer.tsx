@@ -58,6 +58,8 @@ interface AssistantFooterProps {
   durationMs?: number | null;
   startedAt?: number | null;
   usage?: TurnUsage | null;
+  /** The turn's reference ID (`PREFIX-base36`); drawn only when present. */
+  turnRef?: string | null;
   tokens: ExtendedThemeTokens;
   translation?: { agentId: string; theme: PluginTheme; replyKey: string };
   /** `layout.compact`: a 44pt touch target for Copy. */
@@ -71,11 +73,12 @@ interface AssistantFooterProps {
   hostFooter?: { spaceAbove: number } | null;
 }
 
-export function AssistantFooter({ text, at, agentName, modelId, modelName, thinkingLabel, durationMs, startedAt, usage, tokens, translation, compact = false, hostFooter = null }: AssistantFooterProps) {
+export function AssistantFooter({ text, at, agentName, modelId, modelName, thinkingLabel, durationMs, startedAt, usage, turnRef, tokens, translation, compact = false, hostFooter = null }: AssistantFooterProps) {
   // The shared copy path (plan §3.8): a check for 1.2 s on success, a toast
   // on failure, and no timer left running after unmount.
   const { copied, copy } = useCopy();
   const modelCopy = useCopy();
+  const refCopy = useCopy();
   const capabilities = useInputCapabilities(compact);
   const { language } = useEnhancerPreferences();
   const hintLanguage = resolveLanguage(language);
@@ -103,12 +106,15 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
   const settings = useTranslationSettingsState();
   const canTranslate = settings.status !== "ready" || settings.values.enabled;
   const hosted = hostFooter !== null;
-  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), visibleDurationMs != null && !hosted, Boolean(translation && canTranslate), hosted, hosted && startedAt == null);
+  const { fit, measure } = useOneLineFit(compact, Boolean(modelName), Boolean(turnRef), visibleDurationMs != null && !hosted, Boolean(translation && canTranslate), hosted, hosted && startedAt == null);
   const details = <FooterDetails agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
-    startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />;
+    startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} turnRef={turnRef} tokens={tokens} />;
   const copyModel = useCallback(() => {
     if (modelId) void modelCopy.copy(modelId, { label: "Copy model name" });
   }, [modelId, modelCopy.copy]);
+  const copyRef = useCallback(() => {
+    if (turnRef) void refCopy.copy(`Ref: ${turnRef}`, { label: "Copy reference ID" });
+  }, [turnRef, refCopy.copy]);
   const handleCopy = useCallback(() => void copy(text, { label: "Copy reply" }), [copy, text]);
 
   const styles = useMemo(
@@ -160,6 +166,14 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         leadingTranslate: { marginLeft: -(FOOTER_HEIGHT - DISCLOSURE_HEADER.icon) / 2 },
         // The glyph brings its own side bearings: closer than the item gap.
         dot: { marginHorizontal: -1 },
+        ref: {
+          fontFamily: tokens.fontMono,
+          fontSize: TYPE.button.size,
+          lineHeight: TYPE.button.lineHeight,
+          fontVariant: ["tabular-nums"],
+          color: tokens.foregroundMuted,
+          ...unselectable,
+        },
         hovered: { color: tokens.foreground },
         time: {
           fontFamily: tokens.fontUi,
@@ -173,7 +187,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
     [tokens, compact, hostFooter?.spaceAbove, gap.correction, lift],
   );
 
-  if (hosted && !(translation && canTranslate) && !modelName && startedAt == null) return null;
+  if (hosted && !(translation && canTranslate) && !modelName && startedAt == null && !turnRef) return null;
 
   return (
     <ToolbarHoverTintContext.Provider value>
@@ -251,6 +265,26 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
             }}
           </ToolbarItem>
         ) : null}
+        {fit.ref && turnRef ? (
+          <ToolbarItem
+            testID="footer-ref"
+            onLayout={compact ? measure.ref : undefined}
+            label={touch ? "Turn details" : refCopy.copied ? "Copied" : "Copy reference ID"}
+            tokens={tokens}
+            align="start"
+            accessibilityLabel={touch ? "Turn details" : refCopy.copied ? "Reference ID copied" : "Copy reference ID"}
+            onPress={tapDetails ?? copyRef}
+            onLongPress={longPress}
+            hitSlop={compact ? (44 - FOOTER_HEIGHT) / 2 : 0}
+            buttonStyle={styles.metadata}
+          >
+            {({ hovered }) => <>
+              <Icon name={refCopy.copied ? "Check" : "Hash"} size={DISCLOSURE_HEADER.icon}
+                color={refCopy.copied ? tokens.success : hovered ? tokens.foreground : tokens.foregroundMuted} />
+              <Text style={hovered ? [styles.ref, styles.hovered] : styles.ref}>{`Ref: ${turnRef}`}</Text>
+            </>}
+          </ToolbarItem>
+        ) : null}
         {fit.clock && (!hosted || startedAt != null) ? (
           <ToolbarItem onLayout={compact ? measure.clock : undefined} label={`${toolbarLabel(timeLabel, language)} ${timeStamp}`} accessibilityLabel={`${timeLabel} ${timeStamp}`} tokens={tokens} align="start" buttonStyle={styles.metadata} onPress={tapDetails} onLongPress={longPress}>
             {/* The host row shows the end time; above it the prompt's send time, with the send glyph. */}
@@ -269,7 +303,7 @@ export function AssistantFooter({ text, at, agentName, modelId, modelName, think
         <Modal title={toolbarLabel("Turn details", language)} open onOpenChange={(open) => { if (!open) closeDetails(); }}>
           <Modal.Content contentContainerStyle={{ paddingHorizontal: SHEET_SURFACE_INSET }}>
             <TurnDetailsSheet agentName={agentName} modelId={modelId} modelName={modelName} thinkingLabel={thinkingLabel}
-              startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} tokens={tokens} />
+              startedAt={startedAt} completedAt={at.getTime()} durationMs={visibleDurationMs} usage={usage} turnRef={turnRef} tokens={tokens} />
           </Modal.Content>
         </Modal>
       ) : null}
@@ -299,13 +333,13 @@ const HOST_FOOTER_GAP = space.xs;
 /** A replayed Grok or Cursor turn spans under this; a live model turn never does. */
 const REPLAY_COLLAPSE_MS = 1_000;
 
-type FooterSlot = "copy" | "translate" | "model" | "clock" | "duration";
-export interface FooterFit { model: boolean; clock: boolean }
+type FooterSlot = "copy" | "translate" | "model" | "ref" | "clock" | "duration";
+export interface FooterFit { model: boolean; ref: boolean; clock: boolean }
 
 /**
  * Which items one line holds, given each item's width (absent when not drawn)
- * and the row's. The clock goes first, then the model name: both stay in the
- * long-press details. Copy, Translate, and the elapsed time always stay.
+ * and the row's. The clock goes first, then the reference ID, then the model
+ * name: all three stay in the details. Copy, Translate, and the elapsed time always stay.
  */
 export function fitOneLine(widths: Partial<Record<FooterSlot, number>>, row: number, gap: number): FooterFit {
   const span = (slots: readonly FooterSlot[]) => {
@@ -314,30 +348,31 @@ export function fitOneLine(widths: Partial<Record<FooterSlot, number>>, row: num
   };
   // Half a point of rounding must not drop an item that fits.
   const fits = (slots: readonly FooterSlot[]) => span(slots) <= row + 0.5;
-  if (fits(["copy", "translate", "model", "clock", "duration"])) return { model: true, clock: true };
-  if (fits(["copy", "translate", "model", "duration"])) return { model: true, clock: false };
-  return { model: false, clock: false };
+  if (fits(["copy", "translate", "model", "ref", "clock", "duration"])) return { model: true, ref: true, clock: true };
+  if (fits(["copy", "translate", "model", "ref", "duration"])) return { model: true, ref: true, clock: false };
+  if (fits(["copy", "translate", "model", "duration"])) return { model: true, ref: false, clock: false };
+  return { model: false, ref: false, clock: false };
 }
 
-const FIT_ALL: FooterFit = { model: true, clock: true };
+const FIT_ALL: FooterFit = { model: true, ref: true, clock: true };
 
 /**
  * Measures the compact row and its items. A dropped item keeps its last width,
  * so a wider row brings it back; an item not drawn at all counts for nothing.
  */
-function useOneLineFit(compact: boolean, hasModel: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean, noClock: boolean) {
+function useOneLineFit(compact: boolean, hasModel: boolean, hasRef: boolean, hasDuration: boolean, hasTranslate: boolean, hosted: boolean, noClock: boolean) {
   const [widths, setWidths] = useState<Partial<Record<FooterSlot | "row", number>>>({});
   const measure = useMemo(() => {
     const slot = (name: FooterSlot | "row") => (event: LayoutChangeEvent) => {
       const width = event.nativeEvent.layout.width;
       setWidths((previous) => previous[name] === width ? previous : { ...previous, [name]: width });
     };
-    return { row: slot("row"), copy: slot("copy"), model: slot("model"), clock: slot("clock"), duration: slot("duration") };
+    return { row: slot("row"), copy: slot("copy"), model: slot("model"), ref: slot("ref"), clock: slot("clock"), duration: slot("duration") };
   }, []);
-  const { row, model, duration, copy, clock } = widths;
+  const { row, model, ref, duration, copy, clock } = widths;
   // Copy is not drawn above the host's footer, nor the clock without a start time.
   const rest = { ...(hosted ? {} : { copy }), ...(noClock ? {} : { clock }) };
-  const fit = compact && row ? fitOneLine({ ...rest, ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}), ...(hasModel ? { model } : {}), ...(hasDuration ? { duration } : {}) },
+  const fit = compact && row ? fitOneLine({ ...rest, ...(hasTranslate ? { translate: FOOTER_HEIGHT } : {}), ...(hasModel ? { model } : {}), ...(hasRef ? { ref } : {}), ...(hasDuration ? { duration } : {}) },
     row, space.sm) : FIT_ALL;
   return { fit, measure };
 }

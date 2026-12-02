@@ -40,6 +40,16 @@ describe("preferences v2 defaults", () => {
     expect(parsePreferences({ liveUiReplies: "true" }).liveUiReplies).toBe(false);
     expect(storedPart(parsePreferences({ liveUiReplies: true })).liveUiReplies).toBe(true);
   });
+  it("keeps turn reference IDs off, in the default folder, until set", () => {
+    expect(DEFAULT_PREFERENCES.turnReferences).toBe(false);
+    expect(DEFAULT_PREFERENCES.turnReferencesDir).toBe("");
+    expect(parsePreferences({}).turnReferences).toBe(false);
+    expect(parsePreferences({ turnReferences: "yes" }).turnReferences).toBe(false);
+    expect(storedPart(parsePreferences({ turnReferences: true })).turnReferences).toBe(true);
+    expect(parsePreferences({ turnReferencesDir: "  ~/refs  " }).turnReferencesDir).toBe("~/refs");
+    expect(parsePreferences({ turnReferencesDir: "x".repeat(501) }).turnReferencesDir).toBe("");
+    expect(parsePreferences({ turnReferencesDir: 5 }).turnReferencesDir).toBe("");
+  });
   it.each(["zinc", "midnight", "claude", "ghostty", "pureBlack"] as const)("preserves the %s accent", (accent) => {
     expect(parsePreferences({ accent }).accent).toBe(accent);
     expect(storedPart({ ...DEFAULT_PREFERENCES, accent }).accent).toBe(accent);

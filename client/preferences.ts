@@ -156,6 +156,10 @@ export interface EnhancerPreferences {
   assistantMarkdown: boolean;
   /** Leave replies containing UI fences to another renderer. */
   liveUiReplies: boolean;
+  /** Show each finished reply's reference ID (`Ref: PREFIX-id`) in its footer; the server issues them. */
+  turnReferences: boolean;
+  /** Where reference counters live; empty uses the plugin's own data folder. */
+  turnReferencesDir: string;
   /** Tool names and MCP server names whose calls stay with the host or another plugin. */
   passThroughTools: string;
   /**
@@ -255,6 +259,8 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   selectionActions: true,
   assistantMarkdown: true,
   liveUiReplies: false,
+  turnReferences: false,
+  turnReferencesDir: "",
   passThroughTools: "",
   googleFavicons: false,
   linkTitles: true,

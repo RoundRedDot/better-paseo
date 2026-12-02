@@ -23,6 +23,8 @@ export interface FooterDetailsProps {
   completedAt?: number | null;
   durationMs?: number | null;
   usage?: TurnUsage | null;
+  /** The turn's reference ID, with a copy action. */
+  turnRef?: string | null;
   tokens: ExtendedThemeTokens;
 }
 
@@ -44,11 +46,12 @@ export function useFooterDetailsWidth(): number {
 /**
  * Two columns: a plain label, then its toolbar icon, value and inline copy action.
  */
-export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, tokens }: FooterDetailsProps) {
+export function FooterDetails({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, turnRef, tokens }: FooterDetailsProps) {
   const { language } = useEnhancerPreferences();
   const rows: Array<{ label: string; icon: string; provider?: string | null; value: string; copyText?: string; copyLabel?: string }> = [];
   if (modelName) rows.push({ label: "Model name", icon: "Copy", provider: agentName, value: modelName, copyText: modelId ?? undefined, copyLabel: "Copy model name" });
   if (thinkingLabel) rows.push({ label: "Thinking level", icon: "Brain", value: thinkingLabel, copyLabel: "Copy thinking level" });
+  if (turnRef) rows.push({ label: "Reference", icon: "Hash", value: turnRef, copyText: turnRef, copyLabel: "Copy reference ID" });
   if (startedAt != null) rows.push({ label: "Start time", icon: "Clock", value: formatFullStamp(new Date(startedAt)), copyLabel: "Copy start time" });
   if (completedAt != null) rows.push({ label: "End time", icon: "Clock", value: formatFullStamp(new Date(completedAt)), copyLabel: "Copy end time" });
   if (durationMs != null) rows.push({ label: "Elapsed time", icon: "Hourglass", value: formatDuration(durationMs, resolveLanguage(language)) });

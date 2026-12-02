@@ -92,6 +92,8 @@ export function startsTurn(previous: Entry, next: Entry, marks?: TurnMarks): boo
 export interface CompletedTurnFooter {
   turnId?: string;
   usage?: NonNullable<PaseoAgent["lastUsage"]>;
+  /** The server's reference ID for this turn (`PREFIX-base36`), when references are on. */
+  ref?: string;
   at: number;
   text: string;
   completedAt: number;

@@ -1,0 +1,236 @@
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TITLE_HELPER_LABEL } from "../../shared/title-generation";
+import { TRANSLATION_HELPER_LABEL } from "../../shared/timeline-translation";
+import { pluginDataDir } from "../../server/plugin-data";
+import {
+  ensureTurnRef,
+  extractTrailingRef,
+  isTurnRefExempt,
+  lastPrimaryReplyText,
+  resolveTurnRefsDir,
+  turnRefPrefix,
+} from "../../server/turn-refs";
+
+const completed = { kind: "completed" } as const;
+const reply = (text: string) => ({ type: "assistant_message", text });
+const ok = [reply("All done.")];
+
+describe("isTurnRefExempt", () => {
+  const plain = { provider: "claude", title: "Fix the build", background: false, parentAgentId: null, labels: {} };
+
+  it("gives an ordinary finished reply a reference", () => {
+    expect(isTurnRefExempt(plain, completed, ok)).toBe(false);
+    // A trailing tool call or plugin card does not hide the reply before it.
+    expect(isTurnRefExempt(plain, completed, [reply("Done."), { type: "tool_call" }, { type: "plugin" }])).toBe(false);
+  });
+
+  it.each([
+    ["a background agent", { background: true }],
+    ["a child agent", { parentAgentId: "agent-parent" }],
+    ["a subagent label", { labels: { "paseo.parent-agent-id": "agent-parent" } }],
+    ["a Herald role", { labels: { "herald.role": "summary" } }],
+    ["any Herald label", { labels: { "herald.card": "1" } }],
+    ["a Herald label in other case", { labels: { "Herald.Role": "x" } }],
+    ["the title helper label", { labels: { [TITLE_HELPER_LABEL]: "title" } }],
+    ["the translation helper label", { labels: { [TRANSLATION_HELPER_LABEL]: "translate" } }],
+    ["any plugin-owned label", { labels: { "better-paseo.other": "x" } }],
+    ["the Herald summary title", { title: "Herald summary" }],
+    ["the title generator title", { title: " Title generator " }],
+    ["the title generation title", { title: "Title generation" }],
+    ["the translator title", { title: "Timeline translator" }],
+    ["the translation title", { title: "Timeline translation" }],
+  ])("never numbers %s", (_name, patch) => {
+    expect(isTurnRefExempt({ ...plain, ...patch }, completed, ok)).toBe(true);
+  });
+
+  it("never numbers errored, empty or reply-less turns", () => {
+    expect(isTurnRefExempt(plain, { kind: "failed", error: { message: "boom" } }, ok)).toBe(true);
+    expect(isTurnRefExempt(plain, { kind: "canceled", reason: "x" } as never, [])).toBe(true);
+    const limit = "You've hit your session limit · resets 5:20pm";
+    expect(isTurnRefExempt(plain, completed, [reply(limit)])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [reply("[System Error] Provider exited")])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [reply("   \n")])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [reply(".")])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [reply("<paseo-system>job done</paseo-system>")])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [{ type: "tool_call" }, { type: "plugin", text: "herald-summary" }])).toBe(true);
+    expect(isTurnRefExempt(plain, completed, [{ type: "herald-summary", text: "A summary" }])).toBe(true);
+  });
+
+  it("reads the last reply that carries words", () => {
+    expect(lastPrimaryReplyText([reply("First"), reply("."), { type: "tool_call" }])).toBe("First");
+    expect(lastPrimaryReplyText([reply(" ")])).toBeUndefined();
+  });
+});
+
+describe("turnRefPrefix", () => {
+  it("names the known providers and sanitizes the rest", () => {
+    expect(turnRefPrefix("claude")).toBe("CLAUDE");
+    expect(turnRefPrefix("antigravity")).toBe("ANTIGRAVITY");
+    expect(turnRefPrefix("pi")).toBe("PI");
+    expect(turnRefPrefix("muse")).toBe("MUSE");
+    expect(turnRefPrefix("my-provider.v2")).toBe("MY_PROVIDER_V2");
+    expect(turnRefPrefix("")).toBe("AGENT");
+    expect(turnRefPrefix("x".repeat(60))).toMatch(/^X{32}$/);
+    expect(turnRefPrefix("é√")).toMatch(/^[A-Z0-9_]{1,32}$/);
+  });
+});
+
+describe("extractTrailingRef", () => {
+  it("finds a Ref line that ends the text, past trailing blank lines", () => {
+    expect(extractTrailingRef("Done.\n\nRef: CLAUDE-1a\n\n  \n")).toEqual({ full: "CLAUDE-1a", prefix: "CLAUDE", id: "1a" });
+    expect(extractTrailingRef("Ref:CODEX-z")).toEqual({ full: "CODEX-z", prefix: "CODEX", id: "z" });
+  });
+
+  it("ignores a Ref that is not last or not well formed", () => {
+    expect(extractTrailingRef("Ref: CLAUDE-1a\nthen more")).toBeNull();
+    expect(extractTrailingRef("Ref: claude-1a")).toBeNull();
+    expect(extractTrailingRef("Ref: CLAUDE-1A")).toBeNull();
+    expect(extractTrailingRef("Ref: CLAUDE-" + "a".repeat(14))).toBeNull();
+    expect(extractTrailingRef("see Ref: CLAUDE-1a")).toBeNull();
+    expect(extractTrailingRef("")).toBeNull();
+  });
+});
+
+describe("resolveTurnRefsDir", () => {
+  it("defaults to the plugin's data folder and expands a leading ~/", () => {
+    expect(resolveTurnRefsDir()).toBe(join(pluginDataDir(), "turn-refs"));
+    expect(resolveTurnRefsDir("  ")).toBe(join(pluginDataDir(), "turn-refs"));
+    expect(resolveTurnRefsDir("~/refs")).toBe(join(homedir(), "refs"));
+    expect(resolveTurnRefsDir("/var/refs")).toBe("/var/refs");
+  });
+
+  it("rejects NUL bytes and relative folders", () => {
+    expect(() => resolveTurnRefsDir("/tmp/a\0b")).toThrow(/NUL/);
+    expect(() => resolveTurnRefsDir("relative/dir")).toThrow(/absolute/);
+  });
+});
+
+describe("ensureTurnRef", () => {
+  let base = "";
+  let refsDir = "";
+  beforeEach(async () => {
+    base = await mkdtemp(join(tmpdir(), "turn-refs-"));
+    refsDir = join(base, "refs");
+  });
+  afterEach(async () => { await rm(base, { recursive: true, force: true }); });
+
+  const input = (turnId: string, extra: Partial<Parameters<typeof ensureTurnRef>[0]> = {}) => ({
+    refsDir, provider: "claude", agentId: "agent-a", turnId, assistantText: "Done.", existingAgentRefs: [], ...extra,
+  });
+  const rows = async () => (await readFile(join(refsDir, "issued.log"), "utf8")).split("\n").filter(Boolean).map((line) => line.split("\t"));
+  const count = async () => (await readFile(join(refsDir, "GLOBAL.count"), "utf8")).trim();
+
+  it("mints the next base-36 number, writing the counter and a five-column log row", async () => {
+    expect(await ensureTurnRef(input("t1"))).toBe("CLAUDE-1");
+    expect(await ensureTurnRef(input("t2", { provider: "codex" }))).toBe("CODEX-2");
+    expect(await count()).toBe("2");
+    const [first] = await rows();
+    expect(first).toHaveLength(5);
+    expect(first!.slice(0, 2)).toEqual(["CLAUDE-1", "CLAUDE"]);
+    expect(first![2]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/);
+    expect(first!.slice(3)).toEqual(["agent-a", "t1"]);
+    expect((await stat(refsDir)).mode & 0o777).toBe(0o700);
+    expect((await stat(join(refsDir, "issued.log"))).mode & 0o777).toBe(0o600);
+  });
+
+  it("counts in base 36", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "34\n");
+    expect(await ensureTurnRef(input("t1"))).toBe("CLAUDE-z");
+    expect(await ensureTurnRef(input("t2"))).toBe("CLAUDE-10");
+  });
+
+  it("answers the same agent and turn with the same reference, without a new number", async () => {
+    const first = await ensureTurnRef(input("t1"));
+    expect(await ensureTurnRef(input("t1"))).toBe(first);
+    expect(await ensureTurnRef(input("t1", { assistantText: "Different\n\nRef: CLAUDE-99" }))).toBe(first);
+    expect(await count()).toBe("1");
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("adopts a genuine reference the reply ends with, without logging it again", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "5\n");
+    await writeFile(join(refsDir, "issued.log"), "CLAUDE-3\tCLAUDE\t2026-01-01T00:00:00+00:00\t\n");
+    const text = "Done.\n\nRef: CLAUDE-3\n";
+    expect(await ensureTurnRef(input("t1", { assistantText: text }))).toBe("CLAUDE-3");
+    expect(await count()).toBe("5");
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("adopts a reference already bound to this agent", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "4\n");
+    await writeFile(join(refsDir, "issued.log"), "CLAUDE-4\tCLAUDE\t2026-01-01T00:00:00+00:00\tagent-a\n");
+    expect(await ensureTurnRef(input("t9", { assistantText: "Ref: CLAUDE-4" }))).toBe("CLAUDE-4");
+    expect(await count()).toBe("4");
+  });
+
+  it.each([
+    ["never issued", "Ref: CLAUDE-7", ""],
+    ["issued for another prefix", "Ref: CLAUDE-3", "CODEX-3\tCODEX\t2026-01-01T00:00:00+00:00\t\n"],
+    ["bound to another agent", "Ref: CLAUDE-3", "CLAUDE-3\tCLAUDE\t2026-01-01T00:00:00+00:00\tagent-b\n"],
+    ["bound to another turn", "Ref: CLAUDE-3", "CLAUDE-3\tCLAUDE\t2026-01-01T00:00:00+00:00\tagent-a\tother-turn\n"],
+  ])("mints instead of adopting a reference that was %s", async (_name, text, seed) => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "10\n");
+    await writeFile(join(refsDir, "issued.log"), seed);
+    expect(await ensureTurnRef(input("t1", { assistantText: `Done.\n\n${text}` }))).toBe("CLAUDE-b");
+    expect(await count()).toBe("11");
+  });
+
+  it("mints instead of adopting a wrong-prefix reference", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "issued.log"), "CODEX-1\tCODEX\t2026-01-01T00:00:00+00:00\t\n");
+    expect(await ensureTurnRef(input("t1", { assistantText: "Ref: CODEX-1" }))).toBe("CLAUDE-1");
+  });
+
+  it("mints instead of reusing a reference an earlier turn of this agent already shows", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "3\n");
+    await writeFile(join(refsDir, "issued.log"), "CLAUDE-3\tCLAUDE\t2026-01-01T00:00:00+00:00\tagent-a\tt0\n");
+    expect(await ensureTurnRef(input("t1", { assistantText: "Ref: CLAUDE-3", existingAgentRefs: ["CLAUDE-3"] }))).toBe("CLAUDE-4");
+  });
+
+  it("skips numbers the log already holds and accepts four-column rows", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "1\n");
+    await writeFile(join(refsDir, "issued.log"), "CLAUDE-2\tCLAUDE\tts\tx\nCLAUDE-3\tCLAUDE\tts\ty\n\n");
+    expect(await ensureTurnRef(input("t1"))).toBe("CLAUDE-4");
+  });
+
+  it("refuses a counter it cannot read instead of starting again from zero", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "not a number");
+    await expect(ensureTurnRef(input("t1"))).rejects.toThrow(/GLOBAL\.count/);
+    expect(await readFile(join(refsDir, "GLOBAL.count"), "utf8")).toBe("not a number");
+  });
+
+  it("never hands out the same number twice across parallel callers", async () => {
+    const refs = await Promise.all(Array.from({ length: 12 }, (_, index) => ensureTurnRef(input(`t${index}`, { agentId: `agent-${index % 3}` }))));
+    expect(new Set(refs).size).toBe(12);
+    expect(await count()).toBe("12");
+    expect(await rows()).toHaveLength(12);
+  });
+
+  it("refuses a symlinked counter, log or lock", async () => {
+    const target = join(base, "elsewhere");
+    await writeFile(target, "5\n");
+    for (const name of ["GLOBAL.count", "issued.log", ".lock"]) {
+      const dir = join(base, `refs-${name}`);
+      await mkdir(dir, { recursive: true });
+      await symlink(target, join(dir, name));
+      await expect(ensureTurnRef(input("t1", { refsDir: dir }))).rejects.toThrow();
+    }
+    expect(await readFile(target, "utf8")).toBe("5\n");
+  });
+
+  it("refuses ids that would break the tab-separated log", async () => {
+    await expect(ensureTurnRef(input("bad\tturn"))).rejects.toThrow();
+    await expect(ensureTurnRef(input("t1", { agentId: "a\nb" }))).rejects.toThrow();
+  });
+});

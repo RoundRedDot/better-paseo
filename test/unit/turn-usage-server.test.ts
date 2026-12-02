@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureTurnRef } from "../../server/turn-refs";
 import { createTurnUsageLedger, registerTurnUsageServer, turnError } from "../../server/turn-usage";
 
 type TurnEnded = (event: unknown, context: unknown) => Promise<void>;
@@ -13,7 +14,13 @@ let dir = "";
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "turn-usage-")); });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
-function register(lastUsage: () => unknown) {
+interface RegisterOptions {
+  settings?: { turnReferences: boolean; turnReferencesDir: string } | null;
+  snapshot?: Record<string, unknown>;
+  ensureRef?: typeof ensureTurnRef;
+}
+
+function register(lastUsage: () => unknown, options: RegisterOptions = {}) {
   const ledger = createTurnUsageLedger(dir);
   let ended: TurnEnded | null = null;
   let started: TurnStarted | null = null;
@@ -27,8 +34,11 @@ function register(lastUsage: () => unknown) {
     handle(contract: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
   } as unknown as PluginServerContext;
   let clock = 1000;
-  registerTurnUsageServer(server, ledger, () => clock);
-  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: true }, lastUsage: lastUsage() } }));
+  registerTurnUsageServer(server, ledger, () => clock, options.settings === undefined ? {} : {
+    readSettings: async () => options.settings ?? null,
+    ...(options.ensureRef ? { ensureRef: options.ensureRef } : {}),
+  });
+  const refresh = vi.fn(async (): Promise<unknown> => ({ agent: { provider: "claude", status: "idle", capabilities: { supportsStreaming: true }, lastUsage: lastUsage(), labels: {}, ...options.snapshot } }));
   const refetch = vi.fn(async (): Promise<{ entries: Array<{ turnId: string; item: unknown }>; error: null }> => ({ entries: [], error: null }));
   const paseo = { agents: { ref: () => ({ refresh, timeline: { refetch } }) } };
   return {
@@ -38,10 +48,10 @@ function register(lastUsage: () => unknown) {
       clock = at;
       started!({ agent: { id: agentId }, turnId }, { paseo });
     },
-    end: (turnId: string | null, kind = "completed", at = clock, agentId = "agent-a", extra: { provider?: string; timeline?: unknown[]; error?: string } = {}) => {
+    end: (turnId: string | null, kind = "completed", at = clock, agentId = "agent-a", extra: { provider?: string; timeline?: unknown[]; error?: string; agent?: Record<string, unknown> } = {}) => {
       clock = at;
       const outcome = extra.error ? { kind, error: { message: extra.error } } : { kind };
-      return ended!({ agent: { id: agentId, provider: extra.provider ?? "claude" }, turnId, outcome, timeline: extra.timeline ?? [] }, { paseo });
+      return ended!({ agent: { id: agentId, provider: extra.provider ?? "claude", ...extra.agent }, turnId, outcome, timeline: extra.timeline ?? [] }, { paseo });
     },
     read: (input: unknown) => handlers.get("turns.usage")!(input, { paseo }) as Promise<{ turns: unknown[] }>,
     last: (agentIds: string[]) => handlers.get("turns.last")!({ agentIds }, { paseo }) as Promise<{ turns: unknown[] }>,
@@ -320,5 +330,135 @@ describe("turn errors", () => {
     expect(server.refetch).not.toHaveBeenCalled();
     expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", startedAt: 900, endedAt: 1000, totalCostUsd: 0.02, error: limit }]);
     expect(server.refetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("turn references", () => {
+  const settings = { turnReferences: true, turnReferencesDir: "/never/used" };
+  const answer = [{ type: "assistant_message", text: "All done." }];
+  const refStub = () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const ensureRef = vi.fn(async (input: Record<string, unknown>) => { calls.push(input); return `CLAUDE-${calls.length}`; });
+    return { calls, ensureRef: ensureRef as never };
+  };
+
+  it("records the reference with the turn and answers it from both RPCs", async () => {
+    const { calls, ensureRef } = refStub();
+    const server = register(() => ({ outputTokens: 4 }), { settings, ensureRef });
+    await server.end("t1", "completed", 1000, "agent-a", { timeline: answer });
+    await server.end("t2", "completed", 2000, "agent-a", { timeline: answer });
+    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([
+      { turnId: "t1", endedAt: 1000, usage: { outputTokens: 4 }, ref: "CLAUDE-1" },
+      { turnId: "t2", endedAt: 2000, ref: "CLAUDE-2" },
+    ]);
+    expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 2000, ref: "CLAUDE-2" }]);
+    expect(calls[1]).toMatchObject({ refsDir: "/never/used", provider: "claude", agentId: "agent-a", turnId: "t2", assistantText: "All done.", existingAgentRefs: ["CLAUDE-1"] });
+  });
+
+  it("issues nothing while the setting is off or unreadable", async () => {
+    const { ensureRef } = refStub();
+    for (const [agentId, state] of [["agent-off", { turnReferences: false, turnReferencesDir: "" }], ["agent-unreadable", null]] as const) {
+      const server = register(() => undefined, { settings: state, ensureRef });
+      await server.end("t1", "completed", 1000, agentId, { timeline: answer });
+      expect((await server.read({ agentId })).turns).toEqual([{ turnId: "t1", endedAt: 1000 }]);
+    }
+    expect(ensureRef).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a background agent", { agent: { background: true } }],
+    ["a child agent", { agent: { parentAgentId: "agent-parent" } }],
+    ["a Herald agent", { snapshot: { labels: { "herald.role": "summary" } } }],
+    ["a subagent", { snapshot: { labels: { "paseo.parent-agent-id": "agent-parent" } } }],
+    ["a plugin helper", { snapshot: { labels: { "better-paseo.purpose": "title" } } }],
+    ["a Herald summary title", { agent: { title: "Herald summary" } }],
+  ])("never issues a reference to %s", async (_name, patch) => {
+    const { ensureRef } = refStub();
+    const server = register(() => undefined, { settings, ensureRef, snapshot: (patch as { snapshot?: Record<string, unknown> }).snapshot });
+    await server.end("t1", "completed", 1000, "agent-a", { timeline: answer, agent: (patch as { agent?: Record<string, unknown> }).agent });
+    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([{ turnId: "t1", endedAt: 1000 }]);
+    expect(ensureRef).not.toHaveBeenCalled();
+  });
+
+  it("issues nothing for failed, canceled, empty, placeholder and card-only turns", async () => {
+    const { ensureRef } = refStub();
+    const server = register(() => undefined, { settings, ensureRef });
+    await server.end("t1", "failed", 1000, "agent-a", { error: "boom", timeline: answer });
+    await server.end("t2", "canceled", 1100, "agent-a", { timeline: answer });
+    await server.end("t3", "completed", 1200, "agent-a", { timeline: [] });
+    await server.end("t4", "completed", 1300, "agent-a", { timeline: [{ type: "assistant_message", text: "." }] });
+    await server.end("t5", "completed", 1400, "agent-a", { timeline: [{ type: "plugin", text: "herald-summary" }] });
+    await server.end("t6", "completed", 1500, "agent-a", { timeline: [{ type: "assistant_message", text: "You've hit your session limit · resets 5pm" }] });
+    expect(ensureRef).not.toHaveBeenCalled();
+    expect(((await server.read({ agentId: "agent-a" })).turns as Array<Record<string, unknown>>).some((turn) => "ref" in turn)).toBe(false);
+  });
+
+  it("issues nothing when the daemon snapshot with the agent's labels cannot be read", async () => {
+    const { ensureRef } = refStub();
+    const server = register(() => undefined, { settings, ensureRef });
+    server.refresh.mockRejectedValueOnce(new Error("disconnected"));
+    await server.end("t1", "completed", 1000, "agent-a", { timeline: answer });
+    expect(ensureRef).not.toHaveBeenCalled();
+    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([{ turnId: "t1", endedAt: 1000 }]);
+  });
+
+  it("reads the turn's own reply from the timeline tail for any provider, past a trailing card", async () => {
+    const { calls, ensureRef } = refStub();
+    const server = register(() => undefined, { settings, ensureRef });
+    server.refetch.mockResolvedValueOnce({ entries: [
+      { turnId: "other", item: { type: "assistant_message", text: "Older" } },
+      { turnId: "t1", item: { type: "assistant_message", text: "The answer" } },
+      { turnId: "t1", item: { type: "plugin", text: "card" } },
+    ], error: null });
+    await server.end("t1", "completed", 1000, "agent-a", { provider: "codex" });
+    expect(server.refetch).toHaveBeenCalledWith(expect.objectContaining({ direction: "tail", limit: 20 }));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ provider: "codex", assistantText: "The answer" });
+    server.refetch.mockResolvedValueOnce({ entries: [{ turnId: "t2", item: { type: "plugin", text: "herald-summary" } }], error: null });
+    await server.end("t2", "completed", 2000, "agent-a", { provider: "codex" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not read the timeline for another provider while references are off", async () => {
+    const server = register(() => undefined, { settings: { turnReferences: false, turnReferencesDir: "" } });
+    await server.end("t1", "completed", 1000, "agent-a", { provider: "codex" });
+    expect(server.refetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the turn's timing and usage when a reference cannot be issued", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const ensureRef = vi.fn(async () => { throw new Error("lock failed"); }) as never;
+    const server = register(() => ({ outputTokens: 3 }), { settings, ensureRef });
+    server.start("t1", 500);
+    await server.end("t1", "completed", 900, "agent-a", { timeline: answer });
+    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([{ turnId: "t1", startedAt: 500, endedAt: 900, usage: { outputTokens: 3 } }]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("does not issue a second reference when the ledger already holds one for the turn", async () => {
+    const { ensureRef } = refStub();
+    const ledger = createTurnUsageLedger(dir);
+    await ledger.record("agent-a", { turnId: "t1", endedAt: 500, ref: "CLAUDE-9" });
+    const server = register(() => undefined, { settings, ensureRef });
+    await server.end("t1", "completed", 1000, "agent-a", { timeline: answer });
+    expect(ensureRef).not.toHaveBeenCalled();
+    expect((await server.read({ agentId: "agent-a" })).turns.at(-1)).toEqual({ turnId: "t1", endedAt: 1000, ref: "CLAUDE-9" });
+  });
+
+  it("answers turns.usage only after the agent's pending turn end is recorded", async () => {
+    const { ensureRef } = refStub();
+    const server = register(() => undefined, { settings, ensureRef });
+    let release!: () => void;
+    server.refresh.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ agent: { labels: {}, lastUsage: undefined } });
+    }));
+    const ending = server.end("t1", "completed", 1000, "agent-a", { timeline: answer });
+    const asked = server.read({ agentId: "agent-a" });
+    const other = await server.read({ agentId: "agent-b" });
+    expect(other.turns).toEqual([]);
+    release();
+    await ending;
+    expect((await asked).turns).toEqual([{ turnId: "t1", endedAt: 1000, ref: "CLAUDE-1" }]);
   });
 });

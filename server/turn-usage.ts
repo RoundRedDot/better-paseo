@@ -1,12 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PaseoAgentTimelineHandle } from "./paseo-types";
-import type { PluginServerContext, PluginTurnOutcome } from "@getpaseo/plugin/server";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
 import { onHookEvent } from "./hooks";
 import { canAutoReadTimeline } from "../shared/auto-read-timeline";
-import { isClaudeErrorReply } from "../shared/error-reply";
+import { turnError, type TurnItem } from "./turn-error";
+import { ensureTurnRef, isTurnRefExempt, lastPrimaryReplyText, resolveTurnRefsDir, type TurnRefAgent } from "./turn-refs";
 import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn } from "../shared/turn-usage-rpc";
 
 /** A file-name safe agent ID; anything else is neither read nor written. */
@@ -71,20 +72,7 @@ export function createTurnUsageLedger(dir: string) {
   };
 }
 
-interface TurnItem {
-  type: string;
-  text?: unknown;
-}
-
-/** Why a turn stopped short, or undefined when it finished its work. */
-export function turnError(provider: string, outcome: PluginTurnOutcome, timeline: readonly TurnItem[]): string | undefined {
-  if (outcome.kind === "failed") return outcome.error?.message?.trim() || undefined;
-  if (outcome.kind !== "completed" || provider !== "claude") return undefined;
-  const last = timeline.at(-1);
-  if (last?.type !== "assistant_message" || typeof last.text !== "string") return undefined;
-  const text = last.text.trim();
-  return isClaudeErrorReply(text) ? text : undefined;
-}
+export { turnError };
 
 /** The host may omit hook timeline items; match the tail to the recorded turn. */
 async function readTurnTail(timeline: PaseoAgentTimelineHandle, turnId: string): Promise<TurnItem[]> {
@@ -93,8 +81,26 @@ async function readTurnTail(timeline: PaseoAgentTimelineHandle, turnId: string):
   return !page.error && last?.turnId === turnId ? [last.item] : [];
 }
 
+/** The turn's own items from the timeline's tail, so a trailing tool call or card does not hide its reply. */
+export async function readTurnItems(timeline: PaseoAgentTimelineHandle, turnId: string, limit = 20): Promise<TurnItem[]> {
+  const page = await timeline.refetch({ direction: "tail", projection: "projected", limit });
+  if (page.error) return [];
+  return page.entries.filter((entry) => entry.turnId === turnId).map((entry) => entry.item as TurnItem);
+}
+
 /** Turn starts kept in memory until their end; more than this means ends were missed. */
 const STARTS_KEPT = 1_000;
+
+/** The turn-reference preferences; null when they cannot be read. */
+export interface TurnRefSettings {
+  turnReferences: boolean;
+  turnReferencesDir: string;
+}
+
+export interface TurnUsageServerOptions {
+  readSettings?: () => Promise<TurnRefSettings | null>;
+  ensureRef?: typeof ensureTurnRef;
+}
 
 /**
  * Records each turn's start and end as the daemon announces them, the usage of
@@ -106,11 +112,13 @@ export function registerTurnUsageServer(
   server: PluginServerContext,
   ledger = createTurnUsageLedger(turnUsageDir()),
   now = () => Date.now(),
+  { readSettings, ensureRef = ensureTurnRef }: TurnUsageServerOptions = {},
 ): void {
   const starts = new Map<string, number>();
-  /** Each agent's turn end still being recorded, so `turns.last` answers with it. */
-  const ending = new Map<string, Promise<void>>();
+  /** Each agent's turn ends still being recorded, so `turns.usage` and `turns.last` answer with them. */
+  const ending = new Map<string, Set<Promise<void>>>();
   const key = (agentId: string, turnId: string) => `${agentId}\n${turnId}`;
+  const pending = (agentId: string) => Promise.allSettled([...(ending.get(agentId) ?? [])]);
 
   onHookEvent(server, "agent.turn.before", ({ agent, turnId }) => {
     if (!turnId) return;
@@ -129,9 +137,15 @@ export function registerTurnUsageServer(
     starts.delete(key(agent.id, turnId));
     const done = (async () => {
       let items: readonly TurnItem[] = timeline ?? [];
-      if (agent.provider === "claude" && outcome.kind === "completed" && items.length === 0) {
+      let refSettings: TurnRefSettings | null = null;
+      if (readSettings && outcome.kind === "completed") {
+        try { refSettings = await readSettings(); }
+        catch { /* Unreadable settings leave references off for this turn. */ }
+      }
+      const refsOn = refSettings?.turnReferences === true;
+      if ((agent.provider === "claude" || refsOn) && outcome.kind === "completed" && items.length === 0) {
         try {
-          if (paseo) items = await readTurnTail(paseo.agents.ref(agent.id).timeline, turnId);
+          if (paseo) items = await readTurnItems(paseo.agents.ref(agent.id).timeline, turnId);
         } catch {
           // A failed timeline read costs error detection, never the turn record.
         }
@@ -144,29 +158,65 @@ export function registerTurnUsageServer(
         ...(error !== undefined ? { error } : {}),
       };
       let usage: RecordedTurn["usage"];
+      let snapshotAgent: { lastUsage?: unknown; labels?: Readonly<Record<string, string>>; background?: boolean; parentAgentId?: string | null; title?: string | null } | undefined;
       if (outcome.kind === "completed") {
         try {
-          const parsed = turnUsageSchema.safeParse((await paseo?.agents.ref(agent.id).refresh())?.agent.lastUsage);
+          snapshotAgent = (await paseo?.agents.ref(agent.id).refresh())?.agent;
+          const parsed = turnUsageSchema.safeParse(snapshotAgent?.lastUsage);
           if (parsed.success && Object.keys(parsed.data).length) usage = parsed.data;
         } catch {
           // A missed reading costs one turn's figures, never its timing.
         }
       }
-      try { await ledger.record(agent.id, usage ? { ...timing, usage } : timing); }
+      let ref: string | undefined;
+      // The hook's agent has no labels; without the snapshot's, a helper cannot be ruled out.
+      if (refsOn && outcome.kind === "completed" && snapshotAgent?.labels) {
+        try {
+          const exempt: TurnRefAgent = {
+            provider: agent.provider,
+            title: agent.title ?? snapshotAgent.title ?? null,
+            background: agent.background === true || snapshotAgent.background === true,
+            parentAgentId: agent.parentAgentId ?? snapshotAgent.parentAgentId ?? null,
+            labels: snapshotAgent.labels,
+          };
+          if (!isTurnRefExempt(exempt, outcome, items)) {
+            const earlier = await ledger.read(agent.id);
+            ref = earlier.find((turn) => turn.turnId === turnId)?.ref
+              ?? await ensureRef({
+                refsDir: resolveTurnRefsDir(refSettings?.turnReferencesDir),
+                provider: agent.provider,
+                agentId: agent.id,
+                turnId,
+                assistantText: lastPrimaryReplyText(items) ?? "",
+                existingAgentRefs: earlier.flatMap((turn) => (turn.ref ? [turn.ref] : [])),
+              });
+          }
+        } catch (failure) {
+          console.warn("[better-paseo] turn reference not assigned", failure instanceof Error ? failure.message : failure);
+        }
+      }
+      const entry = { ...timing, ...(usage ? { usage } : {}), ...(ref ? { ref } : {}) };
+      try { await ledger.record(agent.id, entry); }
       catch { /* A full disk costs the record, never the turn. */ }
     })();
-    ending.set(agent.id, done);
-    void done.finally(() => { if (ending.get(agent.id) === done) ending.delete(agent.id); });
+    const inFlight = ending.get(agent.id) ?? new Set<Promise<void>>();
+    inFlight.add(done);
+    ending.set(agent.id, inFlight);
+    void done.finally(() => {
+      inFlight.delete(done);
+      if (inFlight.size === 0 && ending.get(agent.id) === inFlight) ending.delete(agent.id);
+    }).catch(() => {});
     return done;
   });
 
-  server.handle(turnUsageRpc, async ({ agentId, since }) => ({
-    turns: (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since),
-  }));
+  server.handle(turnUsageRpc, async ({ agentId, since }) => {
+    await pending(agentId);
+    return { turns: (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since) };
+  });
 
   server.handle(lastTurnsRpc, async ({ agentIds }, { paseo }) => {
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
-      await ending.get(agentId);
+      await pending(agentId);
       const turns = await ledger.read(agentId);
       // Hook reads for an older turn can finish after the newest turn is written.
       let last: RecordedTurn | undefined;
@@ -199,6 +249,7 @@ export function registerTurnUsageServer(
             ...(tokens && !error ? { tokens } : {}),
             ...(error !== undefined ? { error } : {}),
             ...(cost !== undefined ? { totalCostUsd: cost } : {}),
+            ...(last.ref ? { ref: last.ref } : {}),
           }
         : null;
     }));
