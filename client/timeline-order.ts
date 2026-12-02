@@ -598,13 +598,19 @@ function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
     const box = entry.measure?.();
     if (box && box.height > 0) placed.push({ entry, box });
   }
-  placed.sort((a, b) => a.box.left - b.box.left || a.box.width - b.box.width || a.box.top - b.box.top);
-  for (let index = 0; index < placed.length - 1; index++) {
-    const { entry, box } = placed[index]!;
-    const next = placed[index + 1]!;
-    if (!entry.tool || box.left !== next.box.left || box.width !== next.box.width) continue;
-    if (next.entry.replyBoundary) tools.add(entry);
-    else tools.delete(entry);
+  placed.sort((a, b) => a.box.top - b.box.top);
+  const columns: { left: number; width: number; last: Entry }[] = [];
+  for (const { entry, box } of placed) {
+    const column = columns.find(({ left, width }) => Math.abs(left - box.left) <= 1 && Math.abs(width - box.width) <= 1);
+    if (!column) {
+      columns.push({ left: box.left, width: box.width, last: entry });
+      continue;
+    }
+    const previous = column.last;
+    column.last = entry;
+    if (!previous.tool) continue;
+    if (entry.replyBoundary) tools.add(previous);
+    else tools.delete(previous);
   }
   return tools;
 }

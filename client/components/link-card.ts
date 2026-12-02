@@ -797,7 +797,7 @@ function install(): void {
   // Crossing a line within the same inline element need not fire mouseover.
   const onMove = (event: Event) => {
     if (!wrappedLink || !wrappedLink.contains(event.target as Node)) return;
-    fragment = linkFragmentIndex(wrappedLink.getClientRects(), event as MouseEvent);
+    fragment = linkFragmentIndex(wrappedLink.getClientRects(), event as MouseEvent, fragment);
     if (card?.shownFor() === wrappedLink) card.moveToFragment(fragment);
   };
   // The keyboard reaches the card too: focusing a link opens it, and Tab

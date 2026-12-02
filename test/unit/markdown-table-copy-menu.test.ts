@@ -206,7 +206,7 @@ function desktopComposer(available = true) {
 describe("Markdown table copy menu", () => {
   it.each([false, true])("separates the available whole-table and cell actions (translation scope: %s)", (scoped) => {
     render(SOURCE, undefined, scoped);
-    const dividers = () => renderer!.root.findAll((node) => String(node.type) === "View"
+    const dividers = () => renderer!.root.findAll((node) => ["View", "Animated.View"].includes(String(node.type))
       && node.props.testID === "translation-menu-separator");
     act(() => entry("Copy as Markdown").props.onHoverIn());
     expect(dividers()).toHaveLength(scoped ? 3 : 2);

@@ -50,6 +50,7 @@ function copyTextOf(text: string): string {
 
 interface LongParagraphProps {
   text: string;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   /** Growing under the reader's eyes when it mounted. */
@@ -62,7 +63,7 @@ interface LongParagraphProps {
  * open, so text the reader watched arrive never snaps shut under them. The
  * choice lives in the disclosure store, so remounting into history keeps it.
  */
-function LongParagraph({ text, tokens, storeKey, live }: LongParagraphProps) {
+function LongParagraph({ text, tokens, storeKey, live, fadeColor }: LongParagraphProps) {
   const { language } = useEnhancerPreferences();
   const { touch } = useInputCapabilities();
   const size = blockProseBase(tokens.typography);
@@ -79,7 +80,7 @@ function LongParagraph({ text, tokens, storeKey, live }: LongParagraphProps) {
       line={variantMetrics("compact", size, false, true).bodyLineHeight}
       limit={CLAMPED_LINES}
       expanded={open}
-      fadeColor={tokens.v2.surface0}
+      fadeColor={fadeColor}
       touch={touch}
       animate={false}
       onToggle={() => setOpen(!open)}
@@ -91,32 +92,36 @@ function LongParagraph({ text, tokens, storeKey, live }: LongParagraphProps) {
 
 interface BodyRunViewProps {
   run: BodyRun;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   live: boolean;
 }
 
 const BodyRunView = memo(
-  function BodyRunView({ run, tokens, storeKey, live }: BodyRunViewProps) {
+  function BodyRunView({ run, tokens, storeKey, live, fadeColor }: BodyRunViewProps) {
     // Fenced code starts folded as `ts · 24 lines ›` (plan §3.4 item 4).
     if (!run.long) return <MarkdownView text={run.text} tokens={tokens} variant="compact" collapseCode quiet size={blockProseBase(tokens.typography)} />;
-    return <LongParagraph text={run.text} tokens={tokens} storeKey={storeKey} live={live} />;
+    return <LongParagraph fadeColor={fadeColor} text={run.text} tokens={tokens} storeKey={storeKey} live={live} />;
   },
   (a, b) =>
     a.run.text === b.run.text &&
     a.run.long === b.run.long &&
+    a.fadeColor === b.fadeColor &&
     a.tokens === b.tokens &&
     a.storeKey === b.storeKey &&
     a.live === b.live,
 );
 
 function SectionBody({
+  fadeColor,
   body,
   tokens,
   storeKey,
   live,
 }: {
   body: string;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   live: boolean;
@@ -129,6 +134,7 @@ function SectionBody({
           // Offsets are stable while the body grows; earlier runs keep their key.
           key={run.offset}
           run={run}
+          fadeColor={fadeColor}
           tokens={tokens}
           storeKey={`${storeKey}:${run.offset}`}
           // Only the newest run of a streaming section is still growing.
@@ -143,6 +149,7 @@ function SectionBody({
 
 interface SectionViewProps {
   section: ReasoningSection;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   compact: boolean;
   storeKey: string;
@@ -155,7 +162,7 @@ interface SectionViewProps {
  * section's own text — revealed on hover where the pointer can hover, and
  * always shown (muted) on touch, where the body only exists once expanded.
  */
-function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionViewProps) {
+function SectionViewBody({ section, tokens, compact, storeKey, live, fadeColor }: SectionViewProps) {
   const capabilities = useInputCapabilities(compact);
   const { hovered, hoverProps } = useHover();
   const copySource = useCallback(
@@ -163,7 +170,7 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
     [section],
   );
   if (section.title === null) {
-    return <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
+    return <SectionBody fadeColor={fadeColor} body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
   }
   const { visible: showCopy, focusProps } = useTimelineActionVisibility(!capabilities.hover || hovered);
   return (
@@ -189,7 +196,7 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
         </View>
       </Pressable>
       {section.body ? (
-        <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />
+        <SectionBody fadeColor={fadeColor} body={section.body} tokens={tokens} storeKey={storeKey} live={live} />
       ) : null}
     </View>
   );
@@ -202,6 +209,7 @@ const SectionView = memo(
   (a, b) =>
     a.section.title === b.section.title &&
     a.section.body === b.section.body &&
+    a.fadeColor === b.fadeColor &&
     a.tokens === b.tokens &&
     a.compact === b.compact &&
     a.storeKey === b.storeKey &&
@@ -209,6 +217,7 @@ const SectionView = memo(
 );
 
 interface ReasoningSectionsViewProps {
+  fadeColor?: string;
   segmentation: ReasoningSegmentation;
   tokens: ExtendedThemeTokens;
   /** Prefix for the long-paragraph disclosure keys. */
@@ -224,10 +233,11 @@ export function ReasoningSectionsView({
   storeKey,
   streaming = false,
   compact = false,
+  fadeColor = tokens.v2.surface0,
 }: ReasoningSectionsViewProps) {
   if (segmentation.kind === "prose") {
     return (
-      <SectionBody body={segmentation.body} tokens={tokens} storeKey={`${storeKey}:p`} live={streaming} />
+      <SectionBody fadeColor={fadeColor} body={segmentation.body} tokens={tokens} storeKey={`${storeKey}:p`} live={streaming} />
     );
   }
   const last = segmentation.sections.length - 1;
@@ -238,6 +248,7 @@ export function ReasoningSectionsView({
           // Sections only append; a position names the same step throughout.
           key={index}
           section={section}
+          fadeColor={fadeColor}
           tokens={tokens}
           compact={compact}
           storeKey={`${storeKey}:s${index}`}
@@ -440,6 +451,7 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
         <View style={inline?.active && inline.view && ["running", "settings-loading"].includes(inline.view.status) ? { opacity: 0.55 } : undefined}>
         <ReasoningSectionsView
           segmentation={segmentation}
+          fadeColor={timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0}
           tokens={tokens}
           storeKey={storeKey}
           streaming={streaming}

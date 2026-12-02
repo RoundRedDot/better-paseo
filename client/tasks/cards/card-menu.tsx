@@ -47,7 +47,7 @@ export interface CardMenuActions {
   /** The menu icon colour. The leading callback is handed the row's fill, not this. */
   iconColor?: string;
   unarchive?(): void;
-  /** A done task: Archive, as Paseo's own. */
+  /** A task in review or done: Archive, as Paseo's own. */
   archive?(): void;
 }
 

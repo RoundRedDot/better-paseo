@@ -3,11 +3,12 @@ import { Platform, View } from "react-native";
 import { perfCount, perfOn } from "../../../debug/perf";
 import type { Token } from "../../../vendor/marked";
 import { lexBlock } from "../lex";
+import { hairline } from "../../../ui/tokens/platform";
 import { renderBlocks } from "./blocks";
 import { nextReuse, type NodeReuse } from "./reuse";
 import type { RenderContext } from "./context";
 import { BlockSelection, blockSelectionPlatform, selectableBlock } from "./block-selection";
-import { replyTranslationCard } from "./first-line";
+import { firstLinePosition, replyTranslationCard } from "./first-line";
 
 export interface MdBlockProps {
   /** The block's source; for the streaming tail, already repaired. */
@@ -16,6 +17,7 @@ export interface MdBlockProps {
   open: boolean;
   first: boolean;
   openingRuleMargin: number;
+  replyAction?: React.ReactNode;
   context: RenderContext;
   /** Key prefix for the nodes inside, unique within the message. */
   id: string;
@@ -26,7 +28,7 @@ export interface MdBlockProps {
  * render context, so a block that is finished renders once and then never
  * again while the rest of the reply streams in (plan §3.1 item 3).
  */
-function MdBlockBody({ raw, open, first, openingRuleMargin, context, id }: MdBlockProps) {
+function MdBlockBody({ raw, open, first, openingRuleMargin, replyAction, context, id }: MdBlockProps) {
   // Debug only: a block rendering again after it rendered as a finished
   // (non-tail) block is the cost this component exists to remove.
   const finishedBefore = useRef(false);
@@ -45,14 +47,23 @@ function MdBlockBody({ raw, open, first, openingRuleMargin, context, id }: MdBlo
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, raw));
   const nodes = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
-  const content = context.replyGutter !== undefined && tokens.some((token) => replyTranslationCard(token) === "card")
-    ? <View style={{ marginRight: -context.replyGutter }}>{nodes}</View> : nodes;
-  if (Platform.OS === "web") {
-    return <span data-bcblock="" style={{ display: "contents" }}>{content}</span>;
-  }
-  return context.blockSelection !== false && blockSelectionPlatform() && selectableBlock(tokens)
-    ? <BlockSelection source={raw} blocks={tokens} tokens={context.tokens}>{content}</BlockSelection>
-    : <>{content}</>;
+  const gutter = context.replyGutter ?? 0;
+  const bleed = context.replyGutter !== undefined && tokens.some((token) => replyTranslationCard(token) === "card");
+  const content = context.blockSelection !== false && blockSelectionPlatform() && selectableBlock(tokens)
+    ? <BlockSelection source={raw} blocks={tokens} tokens={context.tokens}>{nodes}</BlockSelection>
+    : nodes;
+  const position = replyAction ? firstLinePosition(raw, {
+    metrics: context.metrics, ruleHeight: Number(hairline(context.tokens.platform).height ?? 1),
+    monoLineHeight: context.tokens.typography.mono.lineHeight, first, codexDirectives: context.codexDirectives,
+  }) : null;
+  const framed = bleed || position ? <View style={{ position: "relative", marginRight: bleed ? -gutter : undefined }}>
+    {content}
+    {position ? <View testID="reply-prose-action-anchor" style={{ position: "absolute", right: -gutter, top: position.center - gutter / 2 }}>
+      {replyAction}
+    </View> : null}
+  </View> : content;
+  if (Platform.OS === "web") return <span data-bcblock="" style={{ display: "contents" }}>{framed}</span>;
+  return <>{framed}</>;
 }
 
 /** marked keeps the block's link definitions beside its tokens, wherever they sit. */
@@ -68,6 +79,7 @@ function sameBlock(prev: MdBlockProps, next: MdBlockProps): boolean {
     prev.open === next.open &&
     prev.first === next.first &&
     prev.openingRuleMargin === next.openingRuleMargin &&
+    prev.replyAction === next.replyAction &&
     prev.context === next.context &&
     prev.id === next.id
   );

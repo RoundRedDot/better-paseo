@@ -315,6 +315,20 @@ describe("tool menu copy order", () => {
     act(() => row().props.onLongPress()); expect(menuLabels().slice(-3)).toEqual(["View image", "Open details", "Expand in timeline"]);
     expect(textOf(renderer!.root)).toContain("1440 × 900 · PNG · 214 KB");
   });
+  it("opens grouped file details from the row body on touch", () => {
+    const read = call("Read", { type: "read", filePath: "/w/log.txt", content: "content" });
+    render(<ToolCallout data={read} groupCalls={[read, read]} tokens={tokens} previewKey="file:group" />);
+    act(() => row().props.onPress());
+    expect(state.open).toHaveBeenCalledWith("agent", "file:group");
+  });
+
+  it("opens the image viewer from the row body on touch", () => {
+    const read = call("Read", { type: "read", filePath: "/w/screen.png" });
+    render(<ToolCallout data={read} tokens={tokens} previewKey="image:row" imageFile={{ dataUri: "data:image/png;base64,AA", width: 10, height: 10, bytes: 50, error: null }} />);
+    act(() => row().props.onPress());
+    expect(renderer!.root.findAllByType("ImageViewer" as never)).toHaveLength(1);
+  });
+
   it("registers only the merged head and copies the head's command", () => {
     const head = fixtures[0]![1]; render(<ToolCallout data={head} groupCalls={[head, head]} tokens={tokens} previewKey="merged:preview" />);
     expect(state.register).toHaveBeenCalledTimes(1);

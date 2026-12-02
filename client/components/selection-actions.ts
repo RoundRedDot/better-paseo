@@ -1160,9 +1160,10 @@ export function createMessageTranslationBar(anchor: HTMLElement, tokens: Extende
 interface Controller {
   bar: Bar;
   refs: number;
+  setTheme(tokens: ExtendedThemeTokens): void;
   hasTranslation(): boolean;
   /** Translate the live selection in the bar's panel, as its Translate button does. */
-  translateSelection(snapshot: Snapshot): void;
+  translateSelection(snapshot: Snapshot, tokens?: ExtendedThemeTokens): void;
   dispose(): void;
 }
 
@@ -1217,8 +1218,7 @@ export function selectionMenuTarget(point: { x: number; y: number }, details?: {
     quote: !details && snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
     translate: canTranslate ? () => {
       const live = controller ?? (controller = startController());
-      if (details) live.bar.setTheme(details.tokens);
-      live.translateSelection(snapshot);
+      live.translateSelection(snapshot, details?.tokens);
     } : null,
   };
 }
@@ -1358,6 +1358,7 @@ function createBlockTranslation(blocks: SelectionBlock[]): SelectionTranslation 
 }
 
 function startController(): Controller {
+  let selectionTheme: ExtendedThemeTokens | undefined;
   // Set after an action or the reader's own scroll, until the selection
   // changes: keep the highlight without letting a queued update bring the bar
   // back over it.
@@ -1449,12 +1450,17 @@ function startController(): Controller {
       else translation.job.setStreaming(snapshot.scope.streaming);
       return;
     }
+    if (started.refs === 0) {
+      hide();
+      return;
+    }
     // A reply following its output can carry the selection out of its pane.
     const anchor = visibleRect(snapshot);
     if (!anchor) {
       hide();
       return;
     }
+    if (selectionTheme) bar.setTheme(selectionTheme);
     bar.setSelectionActions(snapshot.canAddToChat, snapshot.scope !== null && translationOffered());
     bar.show(anchor);
   };
@@ -1554,11 +1560,20 @@ function startController(): Controller {
     bar,
     refs: 0,
     hasTranslation: () => translation !== null,
-    translateSelection(snapshot) {
+    setTheme(tokens) {
+      selectionTheme = tokens;
+      if (!translation) bar.setTheme(tokens);
+    },
+    translateSelection(snapshot, tokens) {
       // A right click put the bar away; the menu's Translate brings it back with its panel.
       dismissed = false;
       const anchor = visibleRect(snapshot);
-      if (!snapshot.scope || !anchor) return;
+      if (!snapshot.scope || !anchor) {
+        if (started.refs === 0 && !translation) started.dispose();
+        return;
+      }
+      const theme = tokens ?? selectionTheme;
+      if (theme) bar.setTheme(theme);
       bar.setSelectionActions(snapshot.canAddToChat, true);
       bar.show(anchor);
       translate(snapshot);
@@ -1606,6 +1621,6 @@ export function useSelectionActions(tokens: ExtendedThemeTokens, enabled: boolea
 
   useEffect(() => {
     if (!enabled) return;
-    controller?.bar.setTheme(tokens);
+    controller?.setTheme(tokens);
   }, [tokens, enabled]);
 }

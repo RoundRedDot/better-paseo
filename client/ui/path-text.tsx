@@ -228,7 +228,7 @@ export function PathText({
 
   const copyAbsolute = () => void copy(formatted.absolutePath, { feedback: "toast", label: "Copy path" });
   const onPress = (event?: GestureResponderEvent) => {
-    const copyInline = inline ? () => void copy(touchFirst ? shown : path, { feedback: "toast" }) : undefined;
+    const copyInline = inline ? () => void copy(path, { feedback: "toast" }) : undefined;
     if (onOpen?.(formatted.absolutePath, copyInline)) {
       event?.stopPropagation();
       return;

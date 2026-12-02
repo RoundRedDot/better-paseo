@@ -4744,6 +4744,17 @@ describe("TaskDetailCards", () => {
     expect(onOpen).toHaveBeenLastCalledWith(parentId);
   });
 
+  it("hides Archive from a failed provider subagent's details", async () => {
+    const card: TaskCard = { ...sample("sample-child-1"), lane: "review", status: "failed", subagent: { subtitle: "Explore" } };
+    const archive = { pending: () => false, press: vi.fn() };
+    const onOpen = vi.fn();
+    const tree = await render(React.createElement(React.Fragment, null,
+      details(card, { archive, onOpen }),
+      React.createElement(DetailActionBar, { card, archive, onOpen, theme: LIGHT, language: "zh", strings: BOARD_STRINGS.zh.sidebar })));
+    expect(tree.root.findAll((node) => typeof node.type === "string" && ["detail-archive", "detail-bar-archive"].includes(node.props.testID))).toHaveLength(0);
+    expect(archive.press).not.toHaveBeenCalled();
+  });
+
   it.each([["light", LIGHT], ["dark", DARK]] as const)("uses the %s theme accent for detail open actions", async (_name, theme) => {
     const child = { ...sample("sample-child-1"), openTab: false };
     const colors = taskTokens(theme).card;

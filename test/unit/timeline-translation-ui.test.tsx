@@ -160,6 +160,8 @@ import { InlineTranslateButtonWithTokens } from "../../client/translation/inline
 import { ToolbarCopyButton, ToolbarMetricsContext } from "../../client/ui/toolbar-button";
 import { ReasoningCard } from "../../client/components/reasoning-trace";
 import { segmentReasoning } from "../../client/reasoning/segment";
+import { ToolCallout } from "../../client/components/tool-callouts";
+import { classifyTool } from "../../client/tools/classify";
 import { DisclosureHeader, DISCLOSURE_HEADER } from "../../client/ui/disclosure-header";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
@@ -772,6 +774,57 @@ describe("timeline translation", () => {
     expect(textContent(card)).toContain(source);
     await act(async () => { publishTranslationSettings({ ...CONFIGURED, enabled: false }, "card-off"); });
     expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
+  });
+
+  it("keeps a tool header mounted as a translatable result arrives", async () => {
+    const tool = (status: "running" | "completed", result?: string) => <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={status === "running"}>
+      <ToolCallout timelineCard tokens={makeTokens()} data={classifyTool({
+        name: "WebFetch", status, detail: { type: "fetch", url: "https://example.com", result },
+      })} />
+    </SelectionTranslationScope>;
+    await act(async () => { renderer = TestRenderer.create(tool("running")); });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    expect(header.findAllByProps({ testID: "tool-card-translate" })).toHaveLength(0);
+    await act(async () => renderer!.update(tool("completed", "Fetched result")));
+    expect(renderer!.root.findByType(DisclosureHeader)).toBe(header);
+    expect(header.findAllByProps({ testID: "tool-card-translate" }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps a card translation button while settings reload", async () => {
+    const source = "**Bold** and [link](https://example.com).";
+    mocks.rpc.mockResolvedValue(doneState("**粗体** and [链接](https://example.com)."));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text: ["```md", source, "```"].join("\n"), phase: "complete" }) as never)); });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: source }));
+    await act(async () => { reportTranslationSettings({ status: "loading" }); });
+    expect(button()).toBeDefined();
+  });
+
+  it.each(["web", "ios", "android"] as const)("anchors reply translation beside prose without narrowing the opening card on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const text = ["```md", "# Card text", "```", "", "Ordinary prose."].join("\n");
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }, platform) as never)); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-card");
+    const anchor = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-prose-action-anchor");
+    expect(anchor.findAllByProps({ testID: "reply-translation-slot" }).length).toBeGreaterThan(0);
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(card)?.width).toBe(320);
+    expect(frames.get(anchor)?.top).toBeGreaterThan(frames.get(card)!.top + frames.get(card)!.height);
+  });
+
+  it("can restore the original when a mixed reply translates into one card", async () => {
+    const text = ["```md", "# Card text", "```", "", "Ordinary prose."].join("\n");
+    mocks.rpc.mockResolvedValue(doneState(["```md", "# 译文", "```"].join("\n")));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }) as never)); });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(textContent(renderer!.root)).toContain("Ordinary prose.");
   });
 
   it("keeps the fence toolbar and the table corner menu in a mixed reply", async () => {

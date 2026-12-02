@@ -758,6 +758,10 @@ describe("whole detail translations", () => {
     await act(async () => { finish(); });
     expect(opacity()).toBeUndefined();
     expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文");
+    act(() => { publishTranslationSettings({ enabled: false }, "preview-off"); });
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe(prompt);
+    expect(opacity()).toBeUndefined();
+    expect(renderer!.root.findAllByProps({ testID: "create-agent-prompt-translate" })).toHaveLength(0);
   });
 
   it("keeps the original raw text after translating a create prompt", async () => {

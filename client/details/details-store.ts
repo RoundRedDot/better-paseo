@@ -9,6 +9,7 @@ const CLOSED: DetailsState = { openId: null, independent: false, form: "drawer",
 
 interface AgentDetailsStore {
   state: DetailsState;
+  pendingOpen: object | null;
   lingerUntil: number;
   lingerTimer: ReturnType<typeof setTimeout> | null;
   navigableOverrides: Map<string, boolean>;
@@ -23,6 +24,7 @@ function storeFor(agentId: string): AgentDetailsStore {
   if (!store) {
     store = {
       state: CLOSED,
+      pendingOpen: null,
       lingerUntil: 0,
       lingerTimer: null,
       navigableOverrides: new Map(),
@@ -103,9 +105,22 @@ function step(agentId: string, direction: -1 | 1): void {
   if (target) detailsApi.open(agentId, target.id);
 }
 
+/** A block read may open the panel only while it is the latest open or close action. */
+export function beginDetailsOpen(agentId: string): () => boolean {
+  const store = storeFor(agentId);
+  const request = {};
+  store.pendingOpen = request;
+  return () => {
+    if (store.pendingOpen !== request) return false;
+    store.pendingOpen = null;
+    return true;
+  };
+}
+
 export const detailsApi: DetailsApi = {
   open(agentId, id, options) {
     const store = storeFor(agentId);
+    store.pendingOpen = null;
     const previous = store.state;
     setNavigationOverride(agentId, id, options?.navigable);
     // A docked panel stays docked while it steps to other blocks; a fresh open without a form does not dock.
@@ -151,6 +166,7 @@ export const detailsApi: DetailsApi = {
 
   close(agentId, options) {
     const store = storeFor(agentId);
+    store.pendingOpen = null;
     const previous = store.state;
     if (previous.openId === null) return;
     if (options?.clearMarker) {

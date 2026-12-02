@@ -229,7 +229,7 @@ function SelectionMenu({ selected, tokens, onHidden, onTranslate, writeImage }: 
           {/* As tall as the frame's inside, so the entries' fills sit 1 in from its top and bottom alike. */}
           <View testID="table-selection-menu-row" style={[styles.selectedRow, inner()]}
             onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.width) + frameBorder() * 2)}>
-            <CapsuleCells tokens={tokens}>
+            <CapsuleCells tokens={tokens} dividerStyle={{ opacity: reveal }}>
               <SelectedEntry first open={open} tokens={tokens} label={open ? "Copy selected cell" : undefined}
                 icon={<Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />}
                 onPress={() => {
@@ -406,7 +406,7 @@ function ExpandingMenu({ source, writeImage, tokens, trigger, onTranslate }: {
         style={[styles.row, inner()]}
         onLayout={() => { if (rowRef.current) setOpenWidth(webLayoutWidth(rowRef.current)); }}
       >
-        <CapsuleCells tokens={tokens}>
+        <CapsuleCells tokens={tokens} dividerStyle={[motion.reveal, { opacity: open ? 1 : 0 }]}>
           <Entry
             icon="Copy"
             label={COPY_MARKDOWN_LABEL}

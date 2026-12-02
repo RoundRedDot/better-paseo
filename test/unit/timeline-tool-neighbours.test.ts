@@ -83,6 +83,24 @@ it("keeps a merged tool row's gap only while a reply boundary is next", async ()
   }
 });
 
+it("finds the reply boundary below a tool with fractional column measurements", async () => {
+  const agent = "fractional-boundary";
+  const { snapshots, unmount } = await mountTools(agent, [
+    { key: "tool", callId: "tool", at: 20, box: { left: 0.5, width: 500, top: 100, height: 40 } },
+    { key: "other-pane", callId: "other", at: 30, box: { left: 600, width: 500, top: 120, height: 40 } },
+  ]);
+  let forget!: () => void;
+  try {
+    await act(async () => {
+      forget = registerTimelineEntry(agent, 10, "replyBoundary", undefined, () => ({ left: 0, width: 499.75, top: 160, height: 40 }));
+    });
+    expect(snapshots.get("tool")?.boundaryBelow).toBe(true);
+    expect(snapshots.get("other-pane")?.boundaryBelow).toBe(false);
+  } finally {
+    await act(async () => { unmount(); forget?.(); });
+  }
+});
+
 it("uses the last copy of a merged run and the first strictly later kind in both panes", async () => {
   const agent = "neighbours-panes";
   const box = (left: number, top: number) => ({ left, top, width: 500, height: 40 });

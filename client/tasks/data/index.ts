@@ -4161,12 +4161,14 @@ function createStore(api: PaseoApi): TaskStore {
    * changed: an agent update leaves the workspaces as they were, and sorting
    * them again on every snapshot was most of a snapshot's cost on a phone.
    */
-  let workspaceOptions: WorkspaceOption[] = [];
-  function upsertWorkspacesOptions(visibleWorkspaceIds: ReadonlySet<string>): WorkspaceOption[] {
+  const workspaceOptionsByView = new Map<string, WorkspaceOption[]>();
+  function upsertWorkspacesOptions(key: string, visibleWorkspaceIds: ReadonlySet<string>): WorkspaceOption[] {
     const next = buildWorkspaceOptions(visibleWorkspaceIds);
-    if (sameWorkspaceOptions(workspaceOptions, next)) return workspaceOptions;
-    workspaceOptions = next.sort((a, b) => compareText(a.projectName, b.projectName) || compareText(a.name, b.name));
-    return workspaceOptions;
+    const previous = workspaceOptionsByView.get(key);
+    if (previous && sameWorkspaceOptions(previous, next)) return previous;
+    next.sort((a, b) => compareText(a.projectName, b.projectName) || compareText(a.name, b.name));
+    workspaceOptionsByView.set(key, next);
+    return next;
   }
 
   function buildWorkspaceOptions(visibleWorkspaceIds: ReadonlySet<string>): WorkspaceOption[] {
@@ -4223,7 +4225,7 @@ function createStore(api: PaseoApi): TaskStore {
     });
     const visibleWorkspaceIds = new Set<string>();
     for (const { location } of filteredCards) if (location.workspaceId) visibleWorkspaceIds.add(location.workspaceId);
-    const workspaceOptions = upsertWorkspacesOptions(visibleWorkspaceIds);
+    const workspaceOptions = upsertWorkspacesOptions(cacheKey, visibleWorkspaceIds);
     const byId = new Map(filteredCards.map((card) => [card.id, card]));
     // Hidden descendants still need their actual cards for Stop and nested task details.
     for (const card of byId.values()) {

@@ -143,7 +143,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   } : undefined;
   const actions = closed ? (
     <>
-      {!rendered && (diff || MARKDOWN_FENCES.has(language.toLowerCase())) ? (
+      {!rendered ? (
         <ToolbarButton timelineAction icon={wrap ? "WrapText" : "AlignLeft"} label={wrap ? "Do not wrap lines" : "Wrap lines"}
           onPress={() => setWrap(!wrap)} tokens={tokens} />
       ) : null}
@@ -159,7 +159,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
     <View ref={preview.anchorRef}>
       <View testID="markdown-code-card" style={[timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
         <TimelineCardToolbar testID="markdown-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
-        {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
+        {inline ? <View style={{ paddingHorizontal: space.md }}><InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /></View> : null}
         <View style={{
           paddingHorizontal: space.md,
           paddingTop: space.sm,

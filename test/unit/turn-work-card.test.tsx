@@ -641,6 +641,18 @@ describe("turn work card", () => {
       expect(openId).toBe("agent:work:r:10000:done:file:b.ts");
     });
 
+    it.each([null, "missing"] as const)("keeps a newer diff open when a previous file read finishes (%s)", async (errorKind) => {
+      let finishRead!: (reply: unknown) => void;
+      mountIn("/repo", () => new Promise((resolve) => { finishRead = resolve; }));
+      press("work-file:agent:b.ts");
+      press("work-file-changes:agent:a.ts");
+      const diff = "agent:work:r:10000:done:file:a.ts";
+      expect(openId).toBe(diff);
+      finishRead({ path: "/repo/b.ts", text: errorKind ? null : "whole", bytes: 5, error: errorKind, errorKind });
+      await settle();
+      expect(openId).toBe(diff);
+    });
+
     it("opens the whole file even for a file the turn has no diff for", async () => {
       mountIn("/repo", (path) => ({ path, text: "x\n", bytes: 2, error: null }));
       expect(renderer.root.findAll((node) => node.props?.testID === "work-file-changes:agent:c.ts")).toHaveLength(0);

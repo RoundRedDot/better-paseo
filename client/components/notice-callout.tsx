@@ -194,8 +194,8 @@ function NoticeCalloutContent({
         ruled: {
           borderLeftWidth: 2,
           paddingLeft: DISCLOSURE_HEADER.paddingX - 2,
-          borderTopLeftRadius: 0,
-          borderBottomLeftRadius: 0,
+          borderTopLeftRadius: timelineCard ? radiusV2.block : 0,
+          borderBottomLeftRadius: timelineCard ? radiusV2.block : 0,
         },
         slot: {
           width: DISCLOSURE_HEADER.iconSlot,
@@ -287,8 +287,8 @@ function NoticeCalloutContent({
           testID="notice-block-menu-highlight"
           style={{
             position: "absolute",
-            left: -DISCLOSURE_HEADER.bleed,
-            right: gutter - DISCLOSURE_HEADER.bleed,
+            left: timelineCard ? 0 : -DISCLOSURE_HEADER.bleed,
+            right: timelineCard ? gutter : gutter - DISCLOSURE_HEADER.bleed,
             top: -BLOCK_MENU_HIGHLIGHT_OUTSET,
             bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
             borderRadius: radiusV2.block,

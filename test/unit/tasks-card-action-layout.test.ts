@@ -1387,7 +1387,7 @@ describe("phone card action bar under native (Yoga) layout", () => {
     "fits a review task's Mark read, Archive, Open and Close in the sheet bar on %s at %ipt, text scale %f, %s",
     async (os, width, textScale, language) => {
       (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
-      const card = { ...sample("sample-unread"), readable: true };
+      const card = { ...sample("sample-unread"), status: "failed" as const, readable: true };
       const control = { pending: () => false, press() {} };
       await act(async () => {
         renderer = TestRenderer.create(React.createElement(TasksTypographyScale, { factor: textScale, children: React.createElement(DetailActionBar, {
@@ -1399,7 +1399,7 @@ describe("phone card action bar under native (Yoga) layout", () => {
       const frames = await settleHostLayout(bar, { width, textScale });
       const box = frames.get(bar())!;
       const items = bar().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
-      expect(items.map((node) => node.props.testID)).toEqual(expect.arrayContaining(["detail-bar-archive", "detail-bar-open", "detail-bar-close"]));
+      expect(items.map((node) => node.props.testID)).toEqual(expect.arrayContaining(["detail-bar-read", "detail-bar-archive", "detail-bar-open", "detail-bar-close"]));
       for (const item of items) {
         const frame = frames.get(item)!;
         expect(frame.left).toBeGreaterThanOrEqual(box.left - 0.5);

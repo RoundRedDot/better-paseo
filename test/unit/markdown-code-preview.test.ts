@@ -307,6 +307,13 @@ describe("Markdown code block inline", () => {
     expect(buttons("Open Markdown in a window")).toHaveLength(1);
   });
 
+  it("lets plain-text fences switch off wrapping", () => {
+    platform.__rnMockOS = "web";
+    render("text", "plain line");
+    press("Do not wrap lines");
+    expect(buttons("Wrap lines")).toHaveLength(1);
+  });
+
   it.each([
     "line one\nline two\n- not a heading",
     "# a shell comment\nls -la",

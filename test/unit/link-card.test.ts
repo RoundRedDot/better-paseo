@@ -18,6 +18,7 @@ describe("link card placement", () => {
     expect(linkFragmentIndex(lines, { clientX: 870, clientY: 410 })).toBe(0);
     expect(linkFragmentIndex(lines, { clientX: 60, clientY: 430 })).toBe(1);
     expect(linkFragmentIndex(lines)).toBe(0);
+    expect(linkFragmentIndex(lines, { clientX: 60, clientY: 415 }, 1)).toBe(1);
   });
 
   it("sits under the link, lined up a little left of it", () => {

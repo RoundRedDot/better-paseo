@@ -2352,6 +2352,30 @@ describe("Tasks data store", () => {
     expect(deepLanes.archived.cards.at(-1)?.children.map((item) => item.id)).toEqual(["deep-19999"]);
   });
 
+  it("keeps workspace option identity for active and history views independently", async () => {
+    const labels = { "paseo-bots.session-role": "dispatched-worker" };
+    const agent = activeAgent("foreground", { status: "running" });
+    const fake = createFakePaseo({
+      agents: [agent, activeAgent("worker", { status: "closed", workspaceId: "ws-bg", background: true, labels, updatedAt: recentIso(1_000) })],
+      workspaces: [workspace(), makeWorkspace({ id: "ws-bg", background: true })],
+    });
+    const history = await mountTasks(fake);
+    const active = await mountTasks(fake, "24h", false);
+    try {
+      await vi.waitFor(() => expect(history.current.workspaces.map(({ id }) => id)).toContain("ws-bg"));
+      expect(active.current.workspaces.map(({ id }) => id)).not.toContain("ws-bg");
+      const historyOptions = history.current.workspaces;
+      const activeOptions = active.current.workspaces;
+      await act(async () => { fake.upsertAgent({ ...agent, title: "Updated title", updatedAt: recentIso(0) }); });
+      expect(history.current.byId.get(agent.id)?.title).toBe("Updated title");
+      expect(history.current.workspaces).toBe(historyOptions);
+      expect(active.current.workspaces).toBe(activeOptions);
+    } finally {
+      active.unmount();
+      history.unmount();
+    }
+  });
+
   it("keeps the board quiet for a workspace update that changes nothing it shows, and keeps its workspace options", async () => {
     const fake = createFakePaseo({ agents: [activeAgent("in-ws", { status: "running" })], workspaces: [workspace()] });
     const mounted = await mountTasks(fake, "24h");

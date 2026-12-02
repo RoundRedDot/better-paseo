@@ -68,6 +68,12 @@ export function replyTranslationCard(token: Token): "card" | "writing" | null {
   return codex.kind === "review" && (codex.attrs.body ?? codex.body) ? "card" : null;
 }
 
+/** Blocks without a translation action of their own can anchor the reply's action. */
+export function anchorsReplyTranslation(token: Token): boolean {
+  return token.type !== "space" && token.type !== "def" && token.type !== "hr" &&
+    token.type !== "table" && replyTranslationCard(token) === null;
+}
+
 /** The first line's center and the top of the content after any opening rules. */
 export function firstLinePosition(text: string, layout: FirstLineLayout) {
   const tokens = lexBlockTokens(firstLineSource(text, layout.codexDirectives ?? true), layout.codexDirectives ?? true);

@@ -56,11 +56,11 @@ import { toolHasDetail } from "../tools/detail";
 import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
-import { useFilePreview } from "../details/file-preview";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
-import { TranslationGroup, translationGroupState, type TranslationFields } from "../translation/group";
+import { previewsAsText, useFilePreview } from "../details/file-preview";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
+import { translationGroupState, type TranslationFields } from "../translation/group";
 import { toolTranslationTargets, translatedTool, type ToolTranslationTarget } from "../translation/tool-preview";
-import { useTranslationSettingsState } from "../translation/settings-store";
+import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
 import { useZoomedTokens } from "../ui/text-zoom";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { useHostLanguageVersion } from "../i18n/host-language";
@@ -199,11 +199,9 @@ interface ToolCalloutProps {
  */
 export function ToolCallout(props: ToolCalloutProps) {
   const scope = useContext(SelectionTranslationContext);
-  const fields = props.timelineCard && scope && !props.groupCalls ? toolTranslationTargets(props.data) : [];
-  if (!fields.length) return <ToolCalloutContent {...props} />;
-  return <TranslationGroup agentId={scope?.agentId} fields={fields}>
-    {(translations) => <ToolCalloutContent {...props} translations={translations} />}
-  </TranslationGroup>;
+  const agentId = props.timelineCard && !props.groupCalls ? scope?.agentId : undefined;
+  const translations = useToolTranslations(props.data, agentId);
+  return <ToolCalloutContent {...props} translations={translations} />;
 }
 
 function ToolCalloutContent({
@@ -319,7 +317,7 @@ function ToolCalloutContent({
   ) : undefined;
 
   // Keep the copy slots in the row so showing them does not move the metadata.
-  const translationEnabled = useTranslationSettingsState().values.enabled;
+  const translationEnabled = translationOffered(useTranslationSettingsState());
   const translate = translations && translationEnabled ? translationGroupState(translations) : undefined;
   const translationAction = translate && hasDetail ? {
     ...translate,
@@ -414,7 +412,7 @@ function ToolCalloutContent({
     <DisclosureHeader
       expanded={expanded}
       onToggle={onToggle}
-      expandOnBodyPress={fileRow}
+      expandOnBodyPress={fileRow && !drawsImage && !groupCalls && Boolean(filePath && previewsAsText(filePath))}
       scrollAnchor={scrollAnchor}
       card={timelineCard}
       tokens={tokens}
@@ -608,13 +606,23 @@ type PreviewContentProps = Omit<ToolBodyProps, "preview"> & {
 type PreviewTranslations = Partial<Record<ToolTranslationTarget["id"], InlineTranslationState>>;
 
 export function ToolPreviewContent(props: PreviewContentProps) {
-  const targets = toolTranslationTargets(props.data);
-  return <TranslationGroup key={props.data.callId ?? props.data.id} agentId={props.translationAgentId} fields={targets}>
-    {(translations) => <ToolPreviewContentInner {...props} translations={translations} />}
-  </TranslationGroup>;
+  return <ToolPreviewContentInner key={props.data.callId ?? props.data.id} {...props} />;
 }
 
-function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager, translations, translationAgentId, ...rest }: PreviewContentProps & { translations: PreviewTranslations }) {
+function useToolTranslations(data: ToolCallView, agentId: string | undefined): TranslationFields {
+  const targets = agentId ? toolTranslationTargets(data) : [];
+  const prompt = targets.find(({ id }) => id === "prompt");
+  const result = targets.find(({ id }) => id === "result");
+  const promptState = useInlineTranslation({ agentId, kind: prompt?.kind ?? "user_message",
+    text: prompt?.text ?? "", streaming: prompt?.streaming ?? false });
+  const resultState = useInlineTranslation({ agentId, kind: result?.kind ?? "tool_output",
+    text: result?.text ?? "", streaming: result?.streaming ?? false });
+  return { ...(prompt ? { prompt: promptState } : null), ...(result ? { result: resultState } : null) };
+}
+
+function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager, translationAgentId, ...rest }: PreviewContentProps) {
+  const fields = useToolTranslations(data, translationAgentId);
+  const translations = translationOffered(useTranslationSettingsState()) ? fields : {};
   const { tokens, imageFile } = rest;
   const [raw, setRaw] = useState(false);
   const createAgent = data.tool === "paseo" && data.paseo?.tool === "create_agent" && Boolean(data.paseo.createAgent);
@@ -695,7 +703,9 @@ function GroupedPreview({ calls, resolvePath, path, onViewImage, ...rest }: Grou
 function FileTitlePath(props: React.ComponentProps<typeof PathText>) {
   const { tokens, path } = props;
   const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
-  return <PathText {...props} onOpen={props.onOpen ?? open ?? undefined} />;
+  const { copy } = useCopy();
+  const openFile = open ? (absolutePath: string) => open(absolutePath, () => void copy(path, { feedback: "toast" })) : undefined;
+  return <PathText {...props} onOpen={props.onOpen ?? openFile} />;
 }
 
 function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedThemeTokens }) {

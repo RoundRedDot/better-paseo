@@ -275,6 +275,26 @@ describe("provider subagent watch", () => {
     expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual(["parent", "removed", "parent"]);
   });
 
+  it("advances a healthy list batch after slow discovery even if one parent keeps failing", async () => {
+    let now = BASE;
+    const events = fakeEvents();
+    const agents = Array.from({ length: 18 }, (_, i) => ({ id: String(i), ...live }));
+    const daemon = fakeDaemon(agents, Object.fromEntries(agents.map(({ id }) => [id, []])));
+    const fetch = daemon.fetchAgents.getMockImplementation()!;
+    daemon.fetchAgents.mockImplementationOnce(async (input) => {
+      now += 10_000;
+      return fetch(input);
+    });
+    const list = daemon.listProviderSubagents.getMockImplementation()!;
+    daemon.listProviderSubagents.mockImplementation((id) => id === "0" ? Promise.reject(new Error("Parent unavailable")) : list(id));
+    const watch = createSubagentWatch(createSubagentRegistry(() => now), async () => daemon, () => now);
+    await watch.read(events.paseo);
+    expect(daemon.listProviderSubagents).toHaveBeenCalledTimes(16);
+    now += 4_000;
+    await watch.read(events.paseo);
+    expect(daemon.listProviderSubagents.mock.calls.flat()).toEqual([...agents.map(({ id }) => id), "0"]);
+  });
+
   it("advances healthy batches with no feed, reuses discovery and polls a completed scan after 30 seconds", async () => {
     let now = BASE;
     const paseo = { observeEvents: () => { throw new Error("not allowed"); } } as unknown as PaseoApi;

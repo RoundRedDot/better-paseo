@@ -450,6 +450,22 @@ describe("selection bar Translate", () => {
     expect(panel().querySelector(".panel-body")?.textContent).toBe("译文");
   });
 
+  it("does not enable the selection bar after a detail-only translation", async () => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    const node = surface({ agentId: "detail-agent", kind: "tool_output", streaming: false });
+    const details = { body: node.parentElement as unknown as HTMLElement, tokens };
+    selected = { text: "original", node };
+    const action = selectionMenuTarget({ x: 130, y: 205 }, details)?.translate;
+    expect(action).toBeTypeOf("function");
+    call.mockResolvedValue(done("译文"));
+    action!();
+    await flush();
+    expect(call).toHaveBeenCalledOnce();
+    select("another selection", node);
+    expect(host()).toBeUndefined();
+  });
+
   it("offers copy and translate in a details sidebar and restores Add to chat in the conversation", async () => {
     const scope = { agentId: "agent-1", kind: "assistant_message" as const, streaming: false };
     const sidebar = new ElementMock();

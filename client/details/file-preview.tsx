@@ -1,11 +1,11 @@
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { BlockPlacementContext, type BlockEntry } from "./contracts";
 import { registerBlock } from "./block-registry";
-import { detailsApi } from "./details-store";
+import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import type { RenderContext } from "../components/markdown/render/context";
 import { resolveLocalLink } from "../components/markdown/render/local-path";
@@ -21,6 +21,7 @@ import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
+import { NoComposerContext } from "../ui/chat-composer";
 
 export { isMarkdownPath, previewsAsText };
 
@@ -63,24 +64,54 @@ interface PreviewTarget {
 }
 
 type SidebarFile = Pick<PreviewTarget, "path" | "context" | "reveal"> & { bundle: boolean };
-const SidebarFileContext = createContext<((file: SidebarFile) => void) | null>(null);
+type SidebarOpen = (
+  file: SidebarFile, load?: ReturnType<typeof loadTextFile>, onMissing?: () => void, onUnreadable?: () => void,
+) => void;
 
-/** The board owns this panel for the lifetime of the selected task. */
-export function SidebarFilePanel({ children }: { children?: React.ReactNode }) {
-  const [file, open] = useState<SidebarFile | null>(null);
-  const close = () => open(null);
+function readErrorAction(errorKind: TextFileErrorKind | null, onMissing?: () => void, onUnreadable?: () => void) {
+  return errorKind === "missing" ? onMissing ?? onUnreadable : onUnreadable;
+}
+const SidebarFileContext = createContext<SidebarOpen | null>(null);
+
+/** The file preview belongs to the selected task, independently of its details. */
+export function SidebarFilePanel({ taskId = null, children }: { taskId?: string | null; children?: React.ReactNode }) {
+  const [selection, setSelection] = useState<{ taskId: string | null; file: SidebarFile | null }>({ taskId, file: null });
+  if (selection.taskId !== taskId) setSelection({ taskId, file: null });
+  const pending = useRef<SidebarFile | null>(null);
+  useLayoutEffect(() => () => { pending.current = null; }, [taskId]);
+  const open = useCallback<SidebarOpen>((file, load, onMissing, onUnreadable) => {
+    pending.current = file;
+    if (!load || (!onMissing && !onUnreadable)) {
+      setSelection({ taskId, file });
+      return;
+    }
+    void load.then((result) => {
+      if (pending.current !== file) return;
+      pending.current = null;
+      if (!result) return;
+      if (result.status === "error") {
+        const action = readErrorAction(result.errorKind, onMissing, onUnreadable);
+        if (action) return action();
+      }
+      setSelection({ taskId, file });
+    });
+  }, [taskId]);
+  const close = () => {
+    pending.current = null;
+    setSelection({ taskId, file: null });
+  };
+  const file = selection.taskId === taskId ? selection.file : null;
   return <SidebarFileContext.Provider value={open}>
     {children}
-    {file ? <View testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { backgroundColor: file.context.tokens.v2.surface0 }]}>
+    {file ? <View testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
       <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, fill: true }}>
-        <FilePreview key={file.path} {...file} />
+        <NoComposerContext.Provider value>
+          <FilePreview key={file.path} {...file} />
+        </NoComposerContext.Provider>
       </PreviewActionsContext.Provider>
     </View> : null}
   </SidebarFileContext.Provider>;
 }
-
-// Links in separate rows share the details panel for their agent.
-const pendingOpens = new Map<string, object>();
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
 function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewTarget & { title: string }): void {
@@ -107,7 +138,8 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
 /**
  * Opens a file in the panel; false when it cannot preview as text. A failed
  * read calls `onMissing` for a missing file and `onUnreadable` for any other
- * failure; without them the read fails with a toast.
+ * failure. Without a matching action the timeline shows a toast and the
+ * sidebar shows the read error in its own preview.
  */
 export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
 
@@ -119,11 +151,17 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const sidebar = useContext(SidebarFileContext);
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
-  const fallbackHome = useHomeDirectory(placement !== null && blockDetails && paths.home === undefined);
+  const fallbackHome = useHomeDirectory((sidebar !== null || (placement !== null && blockDetails)) && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
   const toast = useToast();
-  if ((!placement && !sidebar) || !blockDetails) return null;
+  const pending = useRef<(() => boolean) | null>(null);
+  const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
+  useLayoutEffect(() => () => {
+    pending.current?.();
+    pending.current = null;
+  }, [timelineAgentId]);
+  if (!sidebar && (!placement || !blockDetails)) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
@@ -133,25 +171,24 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
       return true;
     }
-    const absolutePath = textPreviewPath(target, cwd);
-    if (!absolutePath) return false;
+    const textPath = textPreviewPath(target, cwd);
+    if (!textPath) return false;
+    const absolutePath = home && textPath.startsWith("~/") ? home + textPath.slice(1) : textPath;
     if (sidebar) {
       const path = resolveLocalLink(absolutePath, cwd);
-      sidebar({ path, context, reveal, bundle: false });
-      void loadTextFile(path, (target) => read({ cwd, path: target }));
+      sidebar({ path, context, reveal, bundle: false }, loadTextFile(path, (target) => read({ cwd, path: target })), onMissing, onUnreadable);
       return true;
     }
     if (!placement) return false;
     const { agentId, at } = placement;
-    const request = {};
-    pendingOpens.set(agentId, request);
+    const claim = beginDetailsOpen(agentId);
+    pending.current = claim;
     void loadTextFile(absolutePath, (path) => read({ cwd, path })).then((file) => {
-      if (pendingOpens.get(agentId) !== request) return;
-      pendingOpens.delete(agentId);
-      if (!file) return;
+      if (pending.current === claim) pending.current = null;
+      if (!claim() || !file) return;
       if (file.status === "error") {
-        if (file.errorKind === "missing" && onMissing) return onMissing();
-        if (onUnreadable) return onUnreadable();
+        const action = readErrorAction(file.errorKind, onMissing, onUnreadable);
+        if (action) return action();
         const language = getEnhancerPreferences().language;
         const message = fileErrorText(file.errorKind, file.error, language);
         const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
@@ -188,7 +225,7 @@ function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agent
   const outer = useContext(PathContext);
   const file = useTextFile(path);
   const shownPath = file?.status === "ready" && file.path ? file.path : path;
-  const paths = useMemo(() => ({ ...outer, cwd: folderOf(shownPath), reveal: reveal ?? outer.reveal }), [outer, shownPath, reveal]);
+  const paths = useMemo(() => ({ ...outer, cwd: folderOf(shownPath) || outer.cwd, reveal: reveal ?? outer.reveal }), [outer, shownPath, reveal]);
   const placement = useMemo(() => agentId ? { agentId, at, kind: "tool" as const } : null, [agentId, at]);
   const markdown = isMarkdownPath(path);
   const [raw, setRaw] = useState(false);

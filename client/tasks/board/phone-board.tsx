@@ -1,6 +1,7 @@
 import { SHEET_EDGE, SHEET_SURFACE_INSET, sheetIconRowInset } from "../../ui/tokens/sheet";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { selectionWithoutComposer } from "../../components/selection-actions";
+import { SidebarFilePanel } from "../../details/file-preview";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
 import { HoverControl } from "../hover-control";
@@ -695,6 +696,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
       ) : null}
       {/* Keyed by the card: a jump to the parent or a step starts on its messages. */}
       <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_SURFACE_INSET, paddingTop: 4, paddingBottom: 12 }}>
+        <SidebarFilePanel taskId={card.id}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={card.id}
@@ -738,6 +740,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
+        </SidebarFilePanel>
       </View>
       {props.inlineFooter && !requestInSection(card, board.buttonsFor(card)) ? <DetailsSheetFooter card={card} board={board} theme={theme} onOpen={props.onOpen} edge={props.edge} /> : null}
     </View>
