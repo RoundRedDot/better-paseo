@@ -150,82 +150,96 @@ def read_all(fd):
             return b"".join(chunks).decode("utf-8", "replace")
         chunks.append(chunk)
 
+def issue(count_fd, log_fd):
+    # Column 0 of issued.log is the bare base-36 id; the counter is shared by every prefix.
+    rows = {}
+    known = set()
+    log_text = read_all(log_fd)
+    for line in log_text.split("\n"):
+        if not line.strip():
+            continue
+        cols = line.split("\t")
+        if "-" in cols[0]:
+            id_prefix, bare = cols[0].rsplit("-", 1)
+        else:
+            id_prefix, bare = "", cols[0]
+        row_prefix = cols[1] if len(cols) > 1 and cols[1] else id_prefix
+        row = {
+            "agent": cols[3] if len(cols) > 3 else "",
+            "turn": cols[4] if len(cols) > 4 else "",
+        }
+        known.add(bare)
+        rows.setdefault((row_prefix, bare), row)
+        if turn_id and row["agent"] == agent_id and row["turn"] == turn_id:
+            return row_prefix + "-" + bare
+
+    if candidate and candidate.startswith(prefix + "-"):
+        cand_id = candidate[len(prefix) + 1:]
+        row = rows.get((prefix, cand_id))
+        if (
+            row is not None
+            and row["agent"] in ("", agent_id)
+            and row["turn"] in ("", turn_id)
+            and candidate not in existing
+        ):
+            return candidate
+
+    count_text = read_all(count_fd).strip()
+    if count_text == "":
+        current = 0
+    elif re.fullmatch(r"[0-9]+", count_text):
+        current = int(count_text)
+    else:
+        raise SystemExit("GLOBAL.count is not an integer")
+    number = current + 1
+    while b36(number) in known:
+        number += 1
+    bare_id = b36(number)
+
+    tmp = tempfile.NamedTemporaryFile("w", dir=refs_dir, prefix=".GLOBAL.count.", delete=False)
+    try:
+        tmp.write(str(number) + "\n")
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp.close()
+        os.replace(tmp.name, os.path.join(refs_dir, "GLOBAL.count"))
+    except BaseException:
+        tmp.close()
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
+        raise
+    dir_fd = os.open(refs_dir, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+    stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    line = "\t".join([bare_id, prefix, stamp, agent_id, turn_id]) + "\n"
+    if log_text and not log_text.endswith("\n"):
+        line = "\n" + line
+    os.write(log_fd, line.encode("utf-8"))
+    os.fsync(log_fd)
+    return prefix + "-" + bare_id
+
 os.makedirs(refs_dir, mode=0o700, exist_ok=True)
 if not os.path.isdir(refs_dir):
     raise SystemExit("not a directory")
-lock_fd = open_regular(os.path.join(refs_dir, ".lock"), os.O_RDWR | os.O_CREAT)
-count_fd = open_regular(os.path.join(refs_dir, "GLOBAL.count"), os.O_RDWR | os.O_CREAT)
-log_fd = open_regular(os.path.join(refs_dir, "issued.log"), os.O_RDWR | os.O_CREAT | os.O_APPEND)
-fcntl.flock(lock_fd, fcntl.LOCK_EX)
-
-rows = {}
-known = set()
-log_text = read_all(log_fd)
-for line in log_text.split("\n"):
-    if not line.strip():
-        continue
-    cols = line.split("\t")
-    ident = cols[0]
-    row = {
-        "prefix": cols[1] if len(cols) > 1 else ident.rsplit("-", 1)[0],
-        "agent": cols[3] if len(cols) > 3 else "",
-        "turn": cols[4] if len(cols) > 4 else "",
-    }
-    known.add(ident)
-    rows.setdefault(ident, row)
-    if turn_id and row["agent"] == agent_id and row["turn"] == turn_id:
-        print(ident)
-        raise SystemExit(0)
-
-if candidate:
-    row = rows.get(candidate)
-    if (
-        row is not None
-        and candidate.startswith(prefix + "-")
-        and row["prefix"] == prefix
-        and row["agent"] in ("", agent_id)
-        and row["turn"] in ("", turn_id)
-        and candidate not in existing
-    ):
-        print(candidate)
-        raise SystemExit(0)
-
-count_text = read_all(count_fd).strip()
-if count_text == "":
-    current = 0
-elif re.fullmatch(r"[0-9]+", count_text):
-    current = int(count_text)
-else:
-    raise SystemExit("GLOBAL.count is not an integer")
-number = current + 1
-while prefix + "-" + b36(number) in known:
-    number += 1
-ident = prefix + "-" + b36(number)
-
-tmp = tempfile.NamedTemporaryFile("w", dir=refs_dir, prefix=".GLOBAL.count.", delete=False)
+# The lock comes first: os.replace swaps GLOBAL.count's inode, so a file opened
+# before the lock could be the stale one by the time the lock is won.
+fds = []
 try:
-    tmp.write(str(number) + "\n")
-    tmp.flush()
-    os.fsync(tmp.fileno())
-    tmp.close()
-    os.replace(tmp.name, os.path.join(refs_dir, "GLOBAL.count"))
-except BaseException:
-    tmp.close()
-    if os.path.exists(tmp.name):
-        os.unlink(tmp.name)
-    raise
-dir_fd = os.open(refs_dir, os.O_RDONLY)
-try:
-    os.fsync(dir_fd)
+    lock_fd = open_regular(os.path.join(refs_dir, ".lock"), os.O_RDWR | os.O_CREAT)
+    fds.append(lock_fd)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    count_fd = open_regular(os.path.join(refs_dir, "GLOBAL.count"), os.O_RDWR | os.O_CREAT)
+    fds.append(count_fd)
+    log_fd = open_regular(os.path.join(refs_dir, "issued.log"), os.O_RDWR | os.O_CREAT | os.O_APPEND)
+    fds.append(log_fd)
+    ident = issue(count_fd, log_fd)
 finally:
-    os.close(dir_fd)
-
-stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-line = "\t".join([ident, prefix, stamp, agent_id, turn_id]) + "\n"
-if log_text and not log_text.endswith("\n"):
-    line = "\n" + line
-os.write(log_fd, line.encode("utf-8"))
-os.fsync(log_fd)
+    for fd in reversed(fds):
+        os.close(fd)
 print(ident)
 `;
 

@@ -106,6 +106,8 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
   const refByTurn = new Map<string, string>();
   /** Turns the server's record was asked about for their reference, whatever it held. */
   const queriedRefTurns = new Set<string>();
+  /** Set by the hook once the daemon's preferences have synced, which can be after the first read. */
+  let turnRefsEnabled = false;
   let recorded: readonly RecordedTurn[] = [];
   let recordedStale = true;
   let recordedSince = Infinity;
@@ -220,7 +222,7 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
     const unseen = (footer: CompletedTurnFooter) => footer.turnId ? !usageByTurn.has(footer.turnId) : !footer.usage;
     let since = Infinity;
     // A turn whose usage arrived live still needs one read of the record for its reference.
-    const refsOn = getEnhancerPreferences().turnReferences;
+    const refsOn = turnRefsEnabled || getEnhancerPreferences().turnReferences;
     const wantsRef = (footer: CompletedTurnFooter) => refsOn && !!footer.turnId && !queriedRefTurns.has(footer.turnId);
     for (const footer of completed) if (unseen(footer) || wantsRef(footer)) since = Math.min(since, footer.completedAt - RECORD_EARLY_MS);
     // History without turn IDs, or a turn without a prompt, needs the record's turn boundaries.
@@ -483,6 +485,14 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    /** Preferences arrive from the daemon after the first read; turning references on asks the record again. */
+    setTurnReferences(next: boolean): Promise<void> {
+      if (turnRefsEnabled === next) return Promise.resolve();
+      turnRefsEnabled = next;
+      if (!next) return Promise.resolve();
+      recordedStale = true;
+      return retained() ? request() : Promise.resolve();
+    },
     setRunning(next: boolean) {
       if (running === next) return;
       running = next;
@@ -563,6 +573,8 @@ export function useTurnFooter(paseo: PaseoApi, agentId: string, at: number, text
   const enabled = typeof running === "boolean";
   const targetAt = observeOnly ? 0 : at;
   const targetText = observeOnly ? "" : text;
+  const { turnReferences } = useEnhancerPreferences();
+  useLayoutEffect(() => { void store.setTurnReferences(turnReferences); }, [store, turnReferences]);
   useLayoutEffect(() => { if (enabled) store.setRunning(running); }, [store, enabled, running]);
   useLayoutEffect(() => {
     if (enabled) return observeOnly ? store.observe() : store.retain(targetAt, targetText);

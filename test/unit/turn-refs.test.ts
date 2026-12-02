@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -130,7 +131,9 @@ describe("ensureTurnRef", () => {
     expect(await count()).toBe("2");
     const [first] = await rows();
     expect(first).toHaveLength(5);
-    expect(first!.slice(0, 2)).toEqual(["CLAUDE-1", "CLAUDE"]);
+    // Column 0 is the bare base-36 id; the prefix has its own column.
+    expect(first!.slice(0, 2)).toEqual(["1", "CLAUDE"]);
+    expect((await rows())[1]!.slice(0, 2)).toEqual(["2", "CODEX"]);
     expect(first![2]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/);
     expect(first!.slice(3)).toEqual(["agent-a", "t1"]);
     expect((await stat(refsDir)).mode & 0o777).toBe(0o700);
@@ -186,7 +189,8 @@ describe("ensureTurnRef", () => {
   it("mints instead of adopting a wrong-prefix reference", async () => {
     await mkdir(refsDir, { recursive: true });
     await writeFile(join(refsDir, "issued.log"), "CODEX-1\tCODEX\t2026-01-01T00:00:00+00:00\t\n");
-    expect(await ensureTurnRef(input("t1", { assistantText: "Ref: CODEX-1" }))).toBe("CLAUDE-1");
+    // Ids are global across prefixes: 1 is taken, so the next is 2.
+    expect(await ensureTurnRef(input("t1", { assistantText: "Ref: CODEX-1" }))).toBe("CLAUDE-2");
   });
 
   it("mints instead of reusing a reference an earlier turn of this agent already shows", async () => {
@@ -227,6 +231,41 @@ describe("ensureTurnRef", () => {
       await expect(ensureTurnRef(input("t1", { refsDir: dir }))).rejects.toThrow();
     }
     expect(await readFile(target, "utf8")).toBe("5\n");
+  });
+
+  it("adopts from, and skips ids in, a log written by another tool with bare column 0", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "9\n");
+    const external = "9\tCODEX\t2026-01-01T00:00:00+00:00\tother\na\tCLAUDE\t2026-01-01T00:00:00+00:00\t\n";
+    await writeFile(join(refsDir, "issued.log"), external);
+    // A bare-id row issued unbound is adopted as is: no new row, no counter bump.
+    expect(await ensureTurnRef(input("t1", { assistantText: "Done.\n\nRef: CLAUDE-a" }))).toBe("CLAUDE-a");
+    expect(await readFile(join(refsDir, "issued.log"), "utf8")).toBe(external);
+    expect(await count()).toBe("9");
+    // The same id under another prefix is not this prefix's to adopt.
+    expect(await ensureTurnRef(input("t2", { assistantText: "Ref: CLAUDE-9" }))).toBe("CLAUDE-b");
+    // Both rows' ids are skipped for every prefix: 10 is "a", which another row holds.
+    expect(await ensureTurnRef(input("t3", { provider: "codex" }))).toBe("CODEX-c");
+    expect((await rows()).map((row) => row[0])).toEqual(["9", "a", "b", "c"]);
+  });
+
+  it("reads the counter after winning the lock, not before", async () => {
+    await mkdir(refsDir, { recursive: true });
+    await writeFile(join(refsDir, "GLOBAL.count"), "5\n");
+    const holder = spawn("python3", ["-I", "-c",
+      "import fcntl,os,sys\nfd=os.open(sys.argv[1],os.O_RDWR|os.O_CREAT)\nfcntl.flock(fd,fcntl.LOCK_EX)\nprint('locked',flush=True)\nsys.stdin.readline()",
+      join(refsDir, ".lock")], { stdio: ["pipe", "pipe", "inherit"] });
+    try {
+      await new Promise<void>((resolve) => holder.stdout.once("data", () => resolve()));
+      const pending = ensureTurnRef(input("t1"));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Another writer replaces the counter's file while this caller waits.
+      await writeFile(join(refsDir, "GLOBAL.count.tmp"), "50\n");
+      await rename(join(refsDir, "GLOBAL.count.tmp"), join(refsDir, "GLOBAL.count"));
+      holder.stdin.write("\n");
+      expect(await pending).toBe("CLAUDE-1f");
+      expect(await count()).toBe("51");
+    } finally { holder.kill(); }
   });
 
   it("refuses ids that would break the tab-separated log", async () => {

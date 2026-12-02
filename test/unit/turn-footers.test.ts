@@ -648,4 +648,24 @@ describe("turn reference IDs", () => {
       } finally { stop(); }
     } finally { updateEnhancerPreferences({ turnReferences: false }); }
   });
+
+  it("reads the reference when the setting turns on after usage was already seen", async () => {
+    const loadRecorded = vi.fn(async () => recorded);
+    const lastTurn = () => [prompt(4, "two"), reply(5, "second", "two")];
+    const { store, refetch } = setup(lastTurn(), loadRecorded);
+    refetch.mockImplementation(async () => page(lastTurn(), { agent: snapshot }));
+    store.setRunning(false);
+    const stop = store.retain(5000, "second");
+    try {
+      await store.refresh();
+      expect(store.get(5000, "second")?.usage).toEqual(usage);
+      expect(loadRecorded).not.toHaveBeenCalled();
+      await store.setTurnReferences(true);
+      expect(loadRecorded).toHaveBeenCalledTimes(1);
+      expect(store.get(5000, "second")?.ref).toBe("CLAUDE-5");
+      await store.setTurnReferences(false);
+      await store.setTurnReferences(true);
+      expect(loadRecorded).toHaveBeenCalledTimes(1);
+    } finally { stop(); }
+  });
 });
