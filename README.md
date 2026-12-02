@@ -788,7 +788,11 @@ subscription, and the board's code is not fetched. Its options are listed under
   workspace, project, branch, folder, title, created, updated, context or duration; the sort covers
   the cards already loaded.
 - Keys on desktop and web: J/K or ↑/↓ within a lane, H/L or ←/→ across lanes, Enter opens the
-  focused card's tab, / searches, I toggles the sidebar, Esc backs out one layer at a time.
+  focused card's tab, / searches, ] toggles the sidebar, Esc backs out one layer at a time. On the
+  focused or selected card, the letters its right-click menu shows run that row without opening
+  the menu: A archives (or unarchives), U marks read, N marks unread, R renames, T updates the
+  title, S stops, C/I/W/P copy, O opens the parent's tab, B shows the parent's card, F opens the
+  filter rows. Shift+S and Shift+A switch subtasks and the archived lane.
 
 ### Card details
 

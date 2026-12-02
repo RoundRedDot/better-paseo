@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { detailsApi } from "./details-store";
+import { KEY_OWNER } from "../ui/key-owner";
 
 export interface DetailsPagerKeys {
   prev(): void;
@@ -54,10 +55,13 @@ export function bindDetailsKeys(agentId: string, isActivePane: ActivePane): () =
   const doc = document;
   const onKey = (event: KeyboardEvent) => {
     if (!isActivePane(event) || event.defaultPrevented || event.isComposing) return;
+    // Focus in a surface that owns its keys (the Tasks board in another pane): R, W, F, ] and Esc are its.
+    if (eventElement(event.target)?.closest?.(KEY_OWNER)) return;
 
     if (event.key === "Escape") {
       consume(event);
-      detailsApi.close(agentId);
+      // A view a link inside the panel opened returns to the one it opened over.
+      if (!detailsApi.back(agentId)) detailsApi.close(agentId);
       return;
     }
 

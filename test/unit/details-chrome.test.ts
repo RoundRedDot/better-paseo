@@ -186,6 +186,17 @@ describe("details header", () => {
     expect(byId(root, "details-header").props.onResponderGrant).toBe(onResponderGrant);
   });
 
+  it("offers Back before the tile only over a view a link opened it from", () => {
+    expect(hosts(mount(h(DetailsHeader, { shell: shell(), tokens })), "details-header-back")).toHaveLength(0);
+    const back = vi.fn();
+    updateEnhancerPreferences({ language: "zh" });
+    const root = mount(h(DetailsHeader, { shell: shell({ back }), tokens }));
+    const header = byId(root, "details-header");
+    expect(labels(header)[0]).toBe("返回");
+    act(() => find(root, "返回").props.onPress());
+    expect(back).toHaveBeenCalledOnce();
+  });
+
   it("speaks its buttons in the reader's language", () => {
     updateEnhancerPreferences({ language: "zh" });
     const root = mount(details(rowPreview(callout(bash))));

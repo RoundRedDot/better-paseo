@@ -109,6 +109,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Previous block": "上一个区块",
   "Next block": "下一个区块",
   "Close details": "关闭详情",
+  Back: "返回",
   "Full screen": "全屏",
   "Exit full screen": "退出全屏",
   "Widen panel": "加宽面板",

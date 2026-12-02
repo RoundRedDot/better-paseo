@@ -3,7 +3,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BlockEntry, DetailsState } from "../../client/details/contracts";
 import { registerBlock } from "../../client/details/block-registry";
-import { MARKER_LINGER_MS, claimHostLease, detailsApi, useDetails, useMarkerPhase } from "../../client/details/details-store";
+import { MARKER_LINGER_MS, claimHostLease, detailsApi, keepFrameMemory, readDetails, useDetails, useMarkerPhase } from "../../client/details/details-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -192,6 +192,57 @@ describe("details store", () => {
     act(() => { vi.advanceTimersByTime(MARKER_LINGER_MS); });
     expect(state).toMatchObject({ openId: null, independent: false });
     act(() => renderer.unmount());
+  });
+
+  it("keeps the view a link inside the panel opened over, and returns to it as it was left", () => {
+    const agentId = "details-back";
+    const registrations = [
+      registerBlock(entry("work", agentId, { navigable: false })),
+      registerBlock(entry("file-a", agentId, { navigable: false })),
+      registerBlock(entry("file-b", agentId, { navigable: false })),
+    ];
+    detailsApi.open(agentId, "work", { independent: true, navigable: false, form: "side" });
+    detailsApi.setFullscreen(agentId, true);
+    detailsApi.open(agentId, "file-a", { navigable: false, detent: "full", push: true });
+    expect(readDetails(agentId)).toMatchObject({ openId: "file-a", independent: true, detent: "full" });
+    expect(readDetails(agentId).back?.map((frame) => frame.id)).toEqual(["work"]);
+    // The shell records the work view's scroll as it lets go of it; never scrolled is its top.
+    const memory = { pinned: false, maximized: false, placed: false, popped: false, box: null, wrap: null, offset: 180, tail: false };
+    expect(keepFrameMemory(agentId, "work", memory)).toBe(true);
+    expect(keepFrameMemory(agentId, "file-b", memory)).toBe(false);
+
+    detailsApi.open(agentId, "file-b", { navigable: false, detent: "full", push: true });
+    expect(readDetails(agentId).back?.map((frame) => frame.id)).toEqual(["work", "file-a"]);
+    keepFrameMemory(agentId, "file-a", { ...memory, offset: 0, tail: true });
+    expect(readDetails(agentId).back?.[1]?.memory).toMatchObject({ offset: 0, tail: false });
+
+    expect(detailsApi.back(agentId)).toBe(true);
+    expect(readDetails(agentId)).toMatchObject({ openId: "file-a", restored: { id: "file-a" } });
+    expect(detailsApi.back(agentId)).toBe(true);
+    expect(readDetails(agentId)).toMatchObject({
+      openId: "work", independent: true, fullscreen: true, docked: true, back: [],
+      restored: { id: "work", memory: { offset: 180, tail: false } },
+    });
+    expect(detailsApi.back(agentId)).toBe(false);
+    expect(readDetails(agentId).openId).toBe("work");
+
+    // An open from anywhere else, and a close, start afresh.
+    detailsApi.open(agentId, "file-a", { push: true });
+    detailsApi.open(agentId, "file-b");
+    expect(readDetails(agentId).back).toEqual([]);
+    detailsApi.open(agentId, "file-a", { push: true });
+    detailsApi.close(agentId);
+    expect(readDetails(agentId).back).toEqual([]);
+    expect(detailsApi.back(agentId)).toBe(false);
+
+    // Opening a view already on the stack returns to it rather than stacking it twice.
+    detailsApi.open(agentId, "work");
+    detailsApi.open(agentId, "file-a", { push: true });
+    detailsApi.open(agentId, "file-b", { push: true });
+    detailsApi.open(agentId, "work", { push: true });
+    expect(readDetails(agentId)).toMatchObject({ openId: "work", back: [] });
+    detailsApi.close(agentId);
+    registrations.forEach((registration) => registration.release());
   });
 
   it("hands the host lease to the next claimant and notifies subscribers", () => {

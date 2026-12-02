@@ -69,6 +69,8 @@ export interface CascadeMenuProps {
    * menu's, not the field's. Escape there must not reach the host.
    */
   ownsKeys?: boolean;
+  /** A menu key applied as the menu opens, to its focus only: a row's key opens its submenu. */
+  initialKey?: string;
 }
 
 /**
@@ -95,7 +97,7 @@ export function CascadeMenu(props: CascadeMenuProps) {
   const headerHeight = search ? menuSearchHeight(scale) : 0;
   const layout = layoutMenu(sections, scale);
   const topItems = layout.rows.map((row) => row.item);
-  const [focus, setFocus] = useState<MenuFocus>(MENU_FOCUS);
+  const [focus, setFocus] = useState<MenuFocus>(() => (props.initialKey ? menuKeyReducer(MENU_FOCUS, props.initialKey, topItems, null).focus : MENU_FOCUS));
   const [scrollY, setScrollY] = useState(0);
   const openItem = focus.open !== null ? topItems[focus.open] : undefined;
   const subSections = openItem?.submenu ?? null;

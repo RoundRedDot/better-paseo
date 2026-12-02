@@ -39,7 +39,7 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { BlockPlacementContext } from "../../client/details/contracts";
+import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
 import { SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
@@ -454,6 +454,28 @@ describe("file links in the timeline", () => {
     expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file });
     expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("keeps the panel's view to go back to only for a link pressed inside it (inside: %s)", async (inside) => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const file = "/repo/client/ui/prose-text.tsx";
+    detailsApi.open("file-agent", "file-agent:work", { independent: true, navigable: false });
+    const data = classifyTool({
+      name: "Read", status: "completed",
+      detail: { type: "read", filePath: "client/ui/prose-text.tsx", content: "import React from 'react';\n" },
+    });
+    const callout = React.createElement(PathContext.Provider, { value: { roots: [{ path: "/repo" }], mode: "relative", cwd: "/repo", reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+        React.createElement(ToolCallout, { data, tokens, expanded: true, onRevealPath: reveal })));
+    const tree = inside ? React.createElement(DetailsShellContext.Provider, { value: {} as DetailsShellValue }, callout) : callout;
+    act(() => { renderer = TestRenderer.create(tree); });
+    const headerButtons = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === file);
+    await act(async () => { headerButtons[headerButtons.length - 1]!.props.onPress(); });
+    expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
+    expect(readDetails("file-agent").back?.map((frame) => frame.id)).toEqual(inside ? ["file-agent:work"] : []);
+    expect(readDetails("file-agent").independent).toBe(inside);
+    detailsApi.close("file-agent");
   });
 
   it("opens relative links inside a Markdown file preview in the same details panel", async () => {

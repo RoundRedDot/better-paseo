@@ -113,13 +113,21 @@ export function bindRowHover(node: unknown, enter: () => void, leave: () => void
 }
 
 /** A right click on the element, at its window point; the browser's own menu stays shut. */
-export function bindContextMenu(node: unknown, open: (point: { x: number; y: number }, target: EventTarget | null) => void): () => void {
+/**
+ * A keyboard shortcut riding a synthetic `contextmenu` event: the board sends
+ * a focused card's menu key this way, and the card runs that row without
+ * drawing the menu (`CardContextMenu`'s `shortcut`).
+ */
+export const MENU_SHORTCUT = "bcMenuShortcut";
+export type MenuShortcutEvent = MouseEvent & { [MENU_SHORTCUT]?: string };
+
+export function bindContextMenu(node: unknown, open: (point: { x: number; y: number }, target: EventTarget | null, shortcut?: string) => void): () => void {
   if (Platform.OS !== "web") return () => {};
   const element = node as HTMLElement | null;
   if (typeof element?.addEventListener !== "function") return () => {};
   const handle = (event: MouseEvent) => {
     event.preventDefault();
-    open({ x: event.clientX, y: event.clientY }, event.target);
+    open({ x: event.clientX, y: event.clientY }, event.target, (event as MenuShortcutEvent)[MENU_SHORTCUT]);
   };
   element.addEventListener("contextmenu", handle);
   return () => element.removeEventListener("contextmenu", handle);

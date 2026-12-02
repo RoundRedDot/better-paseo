@@ -81,6 +81,11 @@ export function DetailsHeader({ shell, tokens, icon, titleText, title, meta, str
         minHeight: desktopSide ? 36 : tabletSide ? 44 : drawer ? DETAILS_HEADER.drawer : DETAILS_HEADER[pointer ? "pointer" : "touch"] },
         (desktopSide || tabletSide) && { paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border }]}
     >
+      {shell.back ? <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}>
+        <View testID="details-header-back" style={styles.back}>
+          <ToolbarButton icon="ArrowLeft" label="Back" onPress={shell.back} tokens={tokens} />
+        </View>
+      </ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider> : null}
       <View testID="details-header-icon" style={styles.tile}>
         {entry.icon ? <TileIcon name={entry.icon} color={entry.iconColor ?? tokens.foregroundMuted} />
           : typeof icon === "string" ? <TileIcon name={icon} color={tokens.foregroundMuted} /> : icon}
@@ -164,6 +169,8 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs,
     flexShrink: 0,
   },
+  // The button's own padding keeps its icon on the line the tile would start.
+  back: { marginLeft: -6, marginRight: -4, flexShrink: 0 },
   tile: { width: ICON_TILE, height: ICON_TILE, marginRight: -4, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   text: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
   textStacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 2 },

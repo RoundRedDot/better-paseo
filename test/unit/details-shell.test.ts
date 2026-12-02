@@ -84,11 +84,23 @@ const fake = vi.hoisted(() => {
   };
   const navigable = () => box.blocks.filter((entry) => entry.navigable && entry.hasBody);
   const api = {
-    open: vi.fn((_agent: string, id: string, options?: { detent?: "fit" | "full"; form?: State["form"] }) => set({
+    open: vi.fn((_agent: string, id: string, options?: { detent?: "fit" | "full"; form?: State["form"]; push?: boolean }) => set({
       openId: id, detent: options?.detent ?? "fit", fullscreen: false,
       docked: options?.form !== undefined ? options.form === "side" : box.state.openId !== null && box.state.docked === true,
+      back: options?.push && box.state.openId !== null ? [...box.state.back ?? [], {
+        id: box.state.openId, independent: box.state.independent, detent: box.state.detent,
+        fullscreen: box.state.fullscreen, docked: box.state.docked === true, memory: null,
+      }] : [],
+      restored: null,
     })),
-    close: vi.fn(() => set({ openId: null, lingerId: box.state.openId })),
+    close: vi.fn(() => set({ openId: null, lingerId: box.state.openId, back: [], restored: null })),
+    back: vi.fn(() => {
+      const frames = box.state.back ?? [];
+      const frame = frames[frames.length - 1];
+      if (box.state.openId === null || !frame) return false;
+      set({ openId: frame.id, detent: frame.detent, back: frames.slice(0, -1), restored: { id: frame.id, memory: frame.memory } });
+      return true;
+    }),
     step: vi.fn((_agent: string, direction: -1 | 1) => {
       const list = navigable();
       const at = list.findIndex((entry) => entry.id === box.state.openId);
@@ -140,6 +152,11 @@ vi.mock("../../client/details/details-store", async () => {
     useIndependentDetails: () => useSyncExternalStore(fake.subscribe, () => fake.box.state.independent, () => fake.box.state.independent),
     useMarkerPhase: () => "off",
     claimHostLease: fake.claim,
+    keepFrameMemory: (_agent: string, id: string, memory: unknown) => {
+      const frame = fake.box.state.back?.find((candidate) => candidate.id === id);
+      if (frame) (frame as { memory: unknown }).memory = memory;
+      return Boolean(frame);
+    },
   };
 });
 vi.mock("../../client/details/block-registry", async () => {
@@ -1456,6 +1473,45 @@ describe("closing", () => {
     const renderer = render(slot());
     open("a");
     act(() => renderer.root.findAll((node) => (node.type as unknown) === "Modal")[0]!.props.onRequestClose());
+    expect(fake.api.close).toHaveBeenCalledWith(AGENT);
+  });
+
+  it("returns to the view a link opened over, at its scroll, before Android's back closes", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    // As the work details and the file preview: different trees, so the work body mounts afresh on Back.
+    fake.box.blocks = [block("work", 1, { navigable: false }), block("file", 2, { navigable: false,
+      render: () => createElement("View", null, createElement(HoverPreviewBody, null, createElement(Probe, { id: "file" }))) })];
+    const renderer = render(slot());
+    open("work");
+    layOut(renderer, "details-drawer", 462);
+    const body = () => byTestId(renderer, "hover-preview-body")!.props as Record<string, (...args: unknown[]) => unknown>;
+    act(() => {
+      body().onLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 300 } } });
+      body().onContentSizeChange!(390, 900);
+      body().onScroll!({ nativeEvent: { contentOffset: { y: 240 }, layoutMeasurement: { height: 300 }, contentSize: { height: 900 } } });
+    });
+    expect(seen.shell!.back).toBeUndefined();
+
+    act(() => { fake.api.open(AGENT, "file", { detent: "full", push: true }); });
+    expect(byTestId(renderer, "content-file")).not.toBeNull();
+    expect(seen.shell!.back).toEqual(expect.any(Function));
+    expect(fake.box.state.back?.[0]?.memory).toMatchObject({ offset: 240 });
+
+    web.scrolls = [];
+    const requestClose = () => renderer.root.findAll((node) => (node.type as unknown) === "Modal")[0]!.props.onRequestClose();
+    act(() => requestClose());
+    expect(fake.api.back).toHaveBeenCalledWith(AGENT);
+    expect(fake.api.close).not.toHaveBeenCalled();
+    expect(byTestId(renderer, "content-work")).not.toBeNull();
+    expect(fake.box.state.detent).toBe("fit");
+    expect(seen.shell!.back).toBeUndefined();
+    act(() => {
+      body().onLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 300 } } });
+      body().onContentSizeChange!(390, 900);
+    });
+    expect(web.scrolls).toContain(240);
+
+    act(() => requestClose());
     expect(fake.api.close).toHaveBeenCalledWith(AGENT);
   });
 

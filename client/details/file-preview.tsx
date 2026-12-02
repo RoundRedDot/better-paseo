@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
-import { BlockPlacementContext, type BlockEntry } from "./contracts";
+import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "./contracts";
 import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
@@ -114,7 +114,7 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
 }
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
-function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewTarget & { title: string }): void {
+function openFilePreview({ agentId, at, path, title, context, reveal, push }: PreviewTarget & { title: string; push: boolean }): void {
   const id = `${agentId}:file:${path}`;
   const copies = () => {
     const file = getTextFile(path);
@@ -132,7 +132,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal }: PreviewT
     copies,
   };
   registerBlock(entry).release();
-  detailsApi.open(agentId, id, { navigable: false, detent: "full" });
+  detailsApi.open(agentId, id, { navigable: false, detent: "full", push });
 }
 
 /**
@@ -149,6 +149,8 @@ export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onU
 export function useFilePreview(context: FilePreviewContext, knownPath?: string): FilePreviewOpen | null {
   const placement = useContext(BlockPlacementContext);
   const sidebar = useContext(SidebarFileContext);
+  // A link inside the details panel keeps the view it was pressed in, for Back.
+  const inPanel = useContext(DetailsShellContext) !== null;
   const paths = useContext(PathContext);
   const { blockDetails } = useEnhancerPreferences();
   const fallbackHome = useHomeDirectory((sidebar !== null || (placement !== null && blockDetails)) && paths.home === undefined);
@@ -196,7 +198,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         return;
       }
       const shownPath = file.path || absolutePath;
-      openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal });
+      openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
     });
     return true;
   };
