@@ -953,7 +953,7 @@ instead of starting over.
 
 ## Settings
 
-The Version tab compares the installed Git revision with the version reviewed in the Paseo plugin directory and displays version numbers from the public revision map. It checks when asked and, with **Automatically check for updates** on (the default), at most once every 24 hours while the selected host's board or settings are open. It never installs anything: it offers the update command to copy (from web or desktop, a macOS host can also take it in Terminal, where you check it and press Enter) and lists the release notes by version. A different revision does not by itself establish which is newer. **Agent versions** on the same tab checks the Agent CLIs enabled on the host against their release source and offers a verified update command where it can find one.
+The Version tab compares the installed Git revision with the version reviewed in the Paseo plugin directory and displays version numbers from the public revision map. It checks when asked and, with **Automatically check for updates** on (the default), the daemon checks on its own at most once every 24 hours, whether or not a client is open. It never installs anything: it offers the update command to copy (from web or desktop, a macOS host can also take it in Terminal, where you check it and press Enter) and lists the release notes by version. A different revision does not by itself establish which is newer. **Agent versions** on the same tab checks the Agent CLIs enabled on the host against their release source and offers a verified update command where it can find one.
 
 **Settings → Plugins → Better Paseo**, page **Settings**. The page has three tabs: **Chat presentation**, **Tasks board**, and **Version**. The board enable switch sits at the top of the chat and Tasks tabs. On the chat tab a sample turn drawn with the timeline's own components follows every change:
 beside the options on a wide window, above them elsewhere. The Read row's hover preview is drawn
@@ -1036,8 +1036,10 @@ edited titles are preserved. Starts missed during plugin downtime are not replay
 requests without a canonical first-message turn ID are skipped. Use the menu action to generate
 from the conversation instead. Generation runs an ordinary agent in a background workspace,
 attached to the original project but in a neutral plugin directory. It does not send a prompt to the original task. Reading a closed task's history can
-reopen its provider session. The helper keeps the provider's configured permissions; the no-tools
-instruction is not a sandbox. Background history and ordinary hooks/notifications remain, and a
+reopen its provider session. Following the card's agent, the helper keeps the provider's configured
+permissions, and the no-tools instruction is not a sandbox. With a custom model it runs in that
+provider's sandbox or least permissive mode, every permission request is denied, and providers that
+cannot be restricted are refused. Background history and ordinary hooks/notifications remain, and a
 plugin or daemon shutdown can leave an unfinished background task. Normal completion archives
 the helper workspace before renaming. The host must support background workspaces; no internal
 agent API is required.
