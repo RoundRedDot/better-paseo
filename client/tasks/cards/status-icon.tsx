@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useLayoutEffect, useRef } from "react";
-import { ActivityIndicator, Animated, PixelRatio, Platform, View, type ViewStyle } from "react-native";
+import { Animated, PixelRatio, Platform, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { probeAnimationLoop } from "../../debug/perf";
@@ -61,24 +61,15 @@ const WEB = Platform.OS === "web";
 
 // --- One clock for every ring ------------------------------------------------
 //
-// Native: one Animated.Value on the native driver, started when the first ring
-// mounts and stopped when the last one leaves, so every ring is in phase and a
-// board without running cards runs nothing. Its easing holds each of 12 steps
-// (`steppedEasing`): a smooth turn changed the arc on every vsync, and many
-// Android devices redraw the whole window for that. Web: each ring runs a Web Animation
-// pinned to the document timeline's origin (`startTime = 0`), the host's own
-// approach in `clock.web.ts`, so rings mounted at different times still agree.
-//
-// Android: the platform's ActivityIndicator turns in place of the quarter.
-// Even stepped, each change of the shared value redrew the whole window there
-// (about 17 ms a step on a Realme RMX1901), so a board with a running card
-// never went idle: scrolling a long lane dropped 36-68% of frames, against
-// 2-9.5% with the platform spinner, and a still board drew 50-60 frames in
-// five seconds against none. Its sweeping Material arc is not the host's
-// quarter; the user accepted that for the gain. iOS and web keep the quarter:
-// there it is a layer transform the compositor turns, and UIActivityIndicator
-// saved 1.4% of a core on an iPhone simulator and cost more on an iPad one.
-
+// Native (iOS & Android): one Animated.Value on the native driver, started when
+// the first ring mounts and stopped when the last one leaves, so every ring is
+// in phase and a board without running cards runs nothing. Its easing holds
+// each of 12 steps (`steppedEasing`, ~13.3 Hz), matching the host's stepped
+// native driver approach and avoiding Android `ActivityIndicator`/`ProgressBar`
+// 60 fps VectorDrawable repaints and GPU texture uploads across multiple cards.
+// Web: each ring runs a Web Animation pinned to the document timeline's origin
+// (`startTime = 0`), the host's own approach in `clock.web.ts`, so rings
+// mounted at different times still agree.
 let spin: Animated.Value | null = null;
 let rotation: Animated.AnimatedInterpolation<string> | null = null;
 let loop: Animated.CompositeAnimation | null = null;
@@ -172,9 +163,8 @@ const RunningRing = memo(function RunningRing(props: {
   const { box, color } = props;
   const reduced = useReducedMotion();
   const active = props.animated && !reduced;
-  const platformSpinner = active && Platform.OS === "android";
   const setWebNode = useWebSpin(WEB && active);
-  useNativeSpin(!WEB && active && !platformSpinner);
+  useNativeSpin(!WEB && active);
   const density = Platform.OS === "android" ? PixelRatio.get() : 0;
   const markPixels = Math.round(props.mark * density);
   const mark = density ? markPixels / density : props.mark;
@@ -182,8 +172,6 @@ const RunningRing = memo(function RunningRing(props: {
   const stroke = 1.5 * scale;
   // An integer inset keeps all three centres on the same physical pixel grid.
   const dot = density ? (markPixels - 2 * Math.round(markPixels / 4)) / density : 6 * scale;
-  const spinnerInset = density ? Math.round(stroke * density) / density : stroke;
-  const spinnerSize = mark + 2 * spinnerInset;
   const circle: ViewStyle = {
     position: "absolute",
     left: 0,
@@ -200,8 +188,6 @@ const RunningRing = memo(function RunningRing(props: {
         <View style={[circle, { borderColor: color, opacity: TRACK_OPACITY }]} />
         {WEB ? (
           <View ref={setWebNode as never} style={arc} />
-        ) : platformSpinner ? (
-          <ActivityIndicator size={spinnerSize} color={color} style={{ position: "absolute", left: -spinnerInset, top: -spinnerInset, width: spinnerSize, height: spinnerSize }} />
         ) : (
           <Animated.View style={[arc, active ? { transform: [{ rotate: sharedRotation() }] } : null]} />
         )}
@@ -216,8 +202,7 @@ const RunningRing = memo(function RunningRing(props: {
  * hollow track with the turning quarter, in the icon's `size` box and colour.
  * The ring spans the box's `ICON_LIVE_AREA`, the share a Lucide glyph draws
  * in, so it reads the same size as the icon it stands in for: a ring as wide
- * as the box looks a size larger. It turns on the running rings' clock, so it
- * is in phase with them; on Android it is the platform spinner, as they are.
+ * is in phase with them across iOS and Android.
  */
 export const SpinnerRing = memo(function SpinnerRing(props: { size: number; color: string; testID?: string }) {
   const box: ViewStyle = { width: props.size, height: props.size, flexShrink: 0, alignItems: "center", justifyContent: "center" };
@@ -234,7 +219,7 @@ export function StoppedMark(props: { size: number; color: string }) {
   );
 }
 
-/** Paseo's sidebar status indicator. All running rings turn in phase (900 ms per turn, in 12 steps on iOS; the platform spinner on Android). */
+/** Paseo's sidebar status indicator. All running rings turn in phase (900 ms per turn, in 12 steps on native). */
 export const StatusIcon = memo(function StatusIcon(props: StatusIconProps) {
   const size = props.size ?? 16;
   const height = props.height ?? size;

@@ -852,7 +852,7 @@ describe("StatusIcon", () => {
     motion.reduced = false;
   });
 
-  it("turns the platform spinner on Android instead of the shared clock, and keeps the still quarter when not animating", async () => {
+  it("turns the shared stepped native clock on Android instead of ActivityIndicator, and keeps the still quarter when not animating", async () => {
     const platform = globalThis as { __rnMockOS?: string };
     platform.__rnMockOS = "android";
     try {
@@ -865,36 +865,30 @@ describe("StatusIcon", () => {
           React.createElement(StatusIcon, { key: "still", kind: "running", size: 20, theme: LIGHT, animated: false, accessibilityLabel: "still" }),
         ),
       );
-      expect(motion.loops).toHaveLength(0);
-      expect(statusRingHolders()).toBe(0);
-      // Nothing turns on the shared value: the one quarter left is the still ring's, with no rotation.
+      expect(motion.loops).toHaveLength(1);
+      expect(statusRingHolders()).toBe(2);
+      expect(tree.root.findAll((node) => (node.type as unknown) === "ActivityIndicator")).toHaveLength(0);
       const quarters = tree.root.findAll((node) => (node.type as unknown) === "Animated.View");
-      expect(quarters).toHaveLength(1);
-      expect(flat(quarters[0]!.props.style).transform).toBeUndefined();
+      expect(quarters).toHaveLength(3);
+      expect(flat(quarters[0]!.props.style).transform).toBeDefined();
+      expect(flat(quarters[1]!.props.style).transform).toBeDefined();
+      expect(flat(quarters[2]!.props.style).transform).toBeUndefined();
       const [running, still] = tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "status-running");
-      // Track, platform spinner over it, centre dot.
-      const isSpinner = (node: ReactTestInstance) => (node.type as unknown) === "ActivityIndicator";
       const markContainer = hostByTestId(running!, "running-mark");
-      const [track, , dot] = markContainer.children as ReactTestInstance[];
+      const [track, arc, dot] = markContainer.children as ReactTestInstance[];
       expect(flat(markContainer.props.style)).toMatchObject({ width: 12, height: 12, alignItems: "center", justifyContent: "center" });
       expect(markContainer.children).toHaveLength(3);
       expect(flat(track!.props.style)).toMatchObject({ width: 12, opacity: 0.3 });
-      const [spinner] = running!.findAll(isSpinner);
-      expect(running!.findAll(isSpinner)).toHaveLength(1);
-      expect(spinner!.props).toMatchObject({ size: 46 / 3, color: "#268ae0" });
-      expect(flat(spinner!.props.style)).toMatchObject({ position: "absolute", left: -5 / 3, top: -5 / 3 });
+      expect(flat(arc!.props.style)).toMatchObject({ borderColor: "transparent", borderTopColor: "#268ae0", opacity: 0.9 });
       expect(flat(dot!.props.style)).toMatchObject({ width: 6, borderRadius: 3 });
-      // The working button's spinner turns the same way, without the centre dot.
       const button = hostByTestId(tree.root, "button-spinner");
       expect(hostByTestId(button, "running-mark").children).toHaveLength(2);
-      expect(button.findAll(isSpinner)).toHaveLength(1);
-      // Not animating: the host's quarter, still, and no spinner.
       expect(still!.props.accessibilityLabel).toBe("still");
-      expect(still!.findAll((node) => (node.type as unknown) === "ActivityIndicator")).toHaveLength(0);
-      const arc = (hostByTestId(still!, "running-mark").children as ReactTestInstance[])[1]!;
-      expect(flat(arc.props.style)).toMatchObject({ borderColor: "transparent", borderTopColor: "#268ae0" });
+      const stillArc = (hostByTestId(still!, "running-mark").children as ReactTestInstance[])[1]!;
+      expect(flat(stillArc.props.style)).toMatchObject({ borderColor: "transparent", borderTopColor: "#268ae0" });
       await act(async () => tree.unmount());
       renderer = null;
+      expect(statusRingHolders()).toBe(0);
 
       motion.reduced = true;
       const reduced = await render(React.createElement(StatusIcon, { kind: "running", theme: LIGHT }));
