@@ -586,8 +586,20 @@ function rowsBelow(ordered: readonly Entry[]): boolean[] {
   return rows;
 }
 
-/** Tools immediately above a Codex rule keep the host gap. A completed
- * call may carry a later timestamp than the reply already drawn below it. */
+/** Whether two boxes share more than a point of their horizontal extent. */
+function sharesColumn(a: ViewBox, b: ViewBox): boolean {
+  return Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 1;
+}
+
+/**
+ * Tools immediately above a Codex rule keep the host gap. A completed
+ * call may carry a later timestamp than the reply already drawn below it,
+ * so where both are drawn decides: the item under a row is the first one
+ * further down that shares part of its width. It need not share the row's
+ * edges: with turns collapsed, an expanded turn indents its rows, and the
+ * reply that closes the turn sits in the wider column outside them. Items
+ * in another pane share none of it.
+ */
 function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
   const tools = new Set<Entry>();
   if (!ordered.some((entry) => entry.replyBoundary)) return tools;
@@ -599,18 +611,24 @@ function toolsBeforeBoundaries(ordered: readonly Entry[]): Set<Entry> {
     if (box && box.height > 0) placed.push({ entry, box });
   }
   placed.sort((a, b) => a.box.top - b.box.top);
-  const columns: { left: number; width: number; last: Entry }[] = [];
-  for (const { entry, box } of placed) {
-    const column = columns.find(({ left, width }) => Math.abs(left - box.left) <= 1 && Math.abs(width - box.width) <= 1);
-    if (!column) {
-      columns.push({ left: box.left, width: box.width, last: entry });
-      continue;
+  // Rows still waiting for the item under them: one per pane at most, so a short list.
+  // `size` tracks the live part instead of the array's length: shrinking the
+  // length frees the backing store, and this runs on every regroup.
+  const waiting: { entry: Entry; box: ViewBox }[] = [];
+  let size = 0;
+  for (const row of placed) {
+    const { entry, box } = row;
+    if (size > 0) {
+      let kept = 0;
+      for (let index = 0; index < size; index++) {
+        const above = waiting[index]!;
+        if (above.box.top >= box.top || !sharesColumn(above.box, box)) waiting[kept++] = above;
+        else if (entry.replyBoundary) tools.add(above.entry);
+        else tools.delete(above.entry);
+      }
+      size = kept;
     }
-    const previous = column.last;
-    column.last = entry;
-    if (!previous.tool) continue;
-    if (entry.replyBoundary) tools.add(previous);
-    else tools.delete(previous);
+    if (entry.tool) waiting[size++] = row;
   }
   return tools;
 }

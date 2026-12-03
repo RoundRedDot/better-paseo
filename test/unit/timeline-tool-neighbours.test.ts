@@ -101,6 +101,29 @@ it("finds the reply boundary below a tool with fractional column measurements", 
   }
 });
 
+it("finds the reply boundary closing an expanded turn below its indented rows", async () => {
+  // Measured in the web client with turns collapsed: an expanded turn indents
+  // its rows, while the reply closing it sits in the wider column outside.
+  const agent = "expanded-turn-boundary";
+  const { snapshots, unmount } = await mountTools(agent, [
+    { key: "first", callId: "first", at: 20, settled: true, box: { left: 479, width: 783, top: 295, height: 26 } },
+    { key: "second", callId: "second", at: 50, settled: true, box: { left: 479, width: 783, top: 635, height: 44 } },
+  ]);
+  const forget: Array<() => void> = [];
+  try {
+    await act(async () => {
+      forget.push(registerTimelineEntry(agent, 10, "reply", "reply:a", () => ({ left: 479, width: 783, top: 269, height: 22 })));
+      forget.push(registerTimelineEntry(agent, 30, "replyBoundary", "reply:b", () => ({ left: 458, width: 804, top: 337, height: 47 })));
+      forget.push(registerTimelineEntry(agent, 40, "reply", "reply:c", () => ({ left: 479, width: 783, top: 609, height: 22 })));
+      forget.push(registerTimelineEntry(agent, 60, "replyBoundary", "reply:d", () => ({ left: 458, width: 804, top: 683, height: 79 })));
+    });
+    expect(snapshots.get("first")?.boundaryBelow).toBe(true);
+    expect(snapshots.get("second")?.boundaryBelow).toBe(true);
+  } finally {
+    await act(async () => { unmount(); for (const done of forget) done(); });
+  }
+});
+
 it("uses the last copy of a merged run and the first strictly later kind in both panes", async () => {
   const agent = "neighbours-panes";
   const box = (left: number, top: number) => ({ left, top, width: 500, height: 40 });
