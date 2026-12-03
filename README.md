@@ -1072,7 +1072,9 @@ Paseo's chat find (Ctrl/Cmd+F) cannot reveal a row a plugin draws. Better Paseo 
 Ctrl/Cmd+F on desktop and web and opens its own find bar over the chat. It searches everything
 rendered, including tool cards and structured question transcripts: Enter for the next match,
 Shift+Enter for the previous, Escape to close. It only sees loaded messages; scroll up to include
-older history.
+older history. The key is never taken while the caret sits in an editor, the composer or any input:
+there Ctrl+F keeps its editing meaning and moves the caret a character forward; click a message
+first to open the bar.
 
 To use Paseo's native find for replies, which also searches unloaded history, turn off **Plugin
 markdown for replies** (and **Enhanced prompt bubble** if it is on). Paseo then draws replies and
