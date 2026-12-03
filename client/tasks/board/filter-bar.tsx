@@ -169,7 +169,7 @@ function DesktopToolbarView(props: {
   const moreItems: MenuSection["items"] = [
     ...(compactActions && props.filters ? [
       { key: "empty", label: props.emptyLanes.collapsed ? strings.emptyLanes.expand : strings.emptyLanes.collapse, disabled: props.emptyLanes.disabled, onSelect: props.emptyLanes.onToggle },
-      { key: "archived", label: strings.archivedLane.row, checked: board.showArchived, onSelect: () => board.setShowArchived(!board.showArchived) },
+      { key: "archived", label: strings.archivedLane.row, shortcut: "⇧A", checked: board.showArchived, onSelect: () => board.setShowArchived(!board.showArchived) },
     ] : []),
     { key: "empty-groups", label: board.showEmptyGroups ? strings.emptyGroups.hide : strings.emptyGroups.show, icon: board.showEmptyGroups ? "EyeOff" : "Eye", shortcut: "G", onSelect: () => board.setShowEmptyGroups(!board.showEmptyGroups) },
     ...(openSettings ? [{ key: "settings", label: strings.openSettings, accessibilityLabel: updateAvailable ? `${strings.openSettings}, ${updateLabel}` : undefined, icon: "Bolt", shortcut: ",", onSelect: openSettings, trailing: updateAvailable ? <View testID="desktop-settings-update-dot" pointerEvents="none" style={{ width: 4, height: 4, borderRadius: 2, alignSelf: "center", backgroundColor: UPDATE_INDICATOR_COLOR }} /> : undefined }] : []),
@@ -301,7 +301,7 @@ function DesktopToolbarView(props: {
             theme={theme}
             onPress={() => board.setShowArchived(!board.showArchived)}
             size={roundButtonSize(scale)} iconSize={roundIconSize(scale)}
-            tip={`${board.showArchived ? strings.tips.hideArchived : strings.archivedLane.row} (A)`}
+            tip={`${board.showArchived ? strings.tips.hideArchived : strings.archivedLane.row} (⇧A)`}
             testID="toolbar-archived"
           />
           <RoundButton icon="Filter" label={strings.filters} theme={theme} badge={props.filters.count} onPress={props.filters.onPress} size={roundButtonSize(scale)} iconSize={roundIconSize(scale)} tip={strings.filters} testID="toolbar-filters" />
@@ -587,7 +587,7 @@ function DesktopFilterBarView(props: {
       onPress={() => board.setShowArchived(!board.showArchived)}
       label={strings.archivedLane.row}
       hint={strings.archivedLane.hint}
-      tip={`${board.showArchived ? strings.tips.hideArchived : strings.archivedLane.row} (A)`}
+      tip={`${board.showArchived ? strings.tips.hideArchived : strings.archivedLane.row} (⇧A)`}
       theme={theme}
       testID="archived-lane-toggle"
     />
@@ -605,7 +605,7 @@ function DesktopFilterBarView(props: {
       onPress={() => setParams((p) => ({ ...p, hideSubtasks: !(p.hideSubtasks ?? defaults.hideSubtasks) }))}
       label={strings.showSubtasks}
       hint={strings.showSubtasksHint}
-      tip={`${resolved.filters.hideSubtasks ? strings.showSubtasks : strings.tips.hideSubtasks} (S)`}
+      tip={`${resolved.filters.hideSubtasks ? strings.showSubtasks : strings.tips.hideSubtasks} (⇧S)`}
       theme={theme}
       testID="subtasks-toggle"
     />

@@ -1,3 +1,4 @@
+import { capsuleCells } from "../ui/capsule-cells";
 import { composerQuoteText } from "../ui/chat-composer";
 import { useEffect } from "react";
 import { Platform } from "react-native";
@@ -8,7 +9,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, FLOAT_EASE, floatHover, floatPressed, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE } from "../ui/tokens/float";
 import { previewPanelCss, previewPanelVars, watchPreviewScroll } from "../ui/preview-panel-dom";
 import { UI_SCALE } from "../ui/tokens/typography";
-import { CARD_RADIUS, CARD_SHADOW } from "../ui/tokens/card";
+import { CARD_SHADOW } from "../ui/tokens/card";
 import { getEnhancerPreferences } from "../preferences";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -340,6 +341,44 @@ export function insertIntoComposer(snippet: string, from: Element | null, separa
   return true;
 }
 
+/**
+ * Hands image files to the composer the way a paste does: Paseo's composer
+ * takes pasted images as attachments, and plugins have no other way to add
+ * one. True once the composer claimed the paste (it cancels the event when it
+ * takes images); false with no composer on screen or a paste it ignored.
+ */
+export function pasteImagesIntoComposer(files: readonly File[], from: Element | null): boolean {
+  const input = nearestComposer(from);
+  if (!input || files.length === 0) return false;
+  const data = new DataTransfer();
+  for (const file of files) data.items.add(file);
+  input.focus();
+  const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  return !input.dispatchEvent(event);
+}
+
+/** A `data:` URI as a file named after the path it was read from. */
+export function dataUriFile(dataUri: string, path: string): File | null {
+  const match = /^data:([^;,]+)(;base64)?,([\s\S]*)$/.exec(dataUri);
+  if (!match) return null;
+  const mime = match[1]!;
+  const body = match[3] ?? "";
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    if (match[2]) {
+      const binary = atob(body);
+      bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    } else {
+      bytes = new Uint8Array(new TextEncoder().encode(decodeURIComponent(body)));
+    }
+  } catch {
+    return null;
+  }
+  const name = path.split(/[\\/]/).pop() || "image";
+  return new File([bytes], name, { type: mime });
+}
+
 // The floating controls' sizing and motion, with the task card's corners and shadow.
 const BAR_CSS = `
 :host { all: initial; }
@@ -351,7 +390,7 @@ const BAR_CSS = `
   padding: ${FLOAT.inset}px;
   /* The edge is a half-point ring in the shadows (\`ui/edge.ts\`): a border under 1 CSS px draws a whole pixel. */
   border: 0;
-  border-radius: ${CARD_RADIUS}px;
+  border-radius: ${FLOAT.capsuleRadius}px;
   box-shadow: var(--bc-bar-shadow);
   background-color: var(--bc-bar-bg);
   font-size: 12px;
@@ -368,7 +407,7 @@ const BAR_CSS = `
   align-items: center;
   gap: ${FLOAT.inset}px;
 }
-.row-separator { width: 0.5px; height: 16px; flex: 0 0 auto; background-color: var(--bc-bar-border); }
+.row-separator { width: ${FLOAT.dividerWidth}px; height: ${FLOAT.dividerHeight}px; flex: 0 0 auto; background-color: var(--bc-bar-border); }
 .bar.standalone .selection-action { display: none; }
 .drag-handle { display: none; flex: 1 1 auto; min-width: 24px; align-self: stretch; cursor: move; align-items: center; padding-left: 8px; color: var(--bc-bar-text); font-size: 13px; font-weight: 600; }
 .bar.translating .drag-handle { display: flex; }
@@ -515,7 +554,7 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
   flex: 0 0 auto;
   transition: background-color 100ms ${FLOAT_EASE.out};
 }
-.row .btn { border-radius: ${CARD_RADIUS - FLOAT.inset - 1}px; }
+.row .btn { border-radius: ${FLOAT.cellRadius}px; }
 .btn:hover { background-color: var(--bc-bar-hover); }
 .btn:active { background-color: var(--bc-bar-pressed); }
 .btn:focus { outline: none; }
@@ -640,7 +679,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   };
 
   const makeButton = (
-    parent: HTMLElement,
+    parent: HTMLElement | null,
     label: string,
     icon: IconName,
     onPress: (button: HTMLButtonElement) => void,
@@ -653,7 +692,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     button.dataset.icon = icon;
     paint(button, label, icon);
     button.addEventListener("click", () => onPress(button));
-    parent.appendChild(button);
+    parent?.appendChild(button);
     return button;
   };
 
@@ -671,7 +710,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     doneTimer = window.setTimeout(actions.done, DONE_MS);
   };
 
-  const copyButton = makeButton(row, "Copy", "copy", (button) => {
+  const copyButton = makeButton(null, "Copy", "copy", (button) => {
     const snapshot = actions.snapshot();
     if (!snapshot) return;
     void copyText(snapshot.text);
@@ -679,13 +718,15 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   });
   copyButton.classList.add("selection-action");
 
-  const copySeparator = document.createElement("div");
-  copySeparator.className = "row-separator";
-  copySeparator.classList.add("selection-action");
-  copySeparator.setAttribute("aria-hidden", "true");
-  row.appendChild(copySeparator);
+  const makeDivider = () => {
+    const divider = document.createElement("div");
+    divider.className = "row-separator";
+    divider.classList.add("selection-action");
+    divider.setAttribute("aria-hidden", "true");
+    return divider;
+  };
 
-  const addButton = makeButton(row, "Add to chat", "add", (button) => {
+  const addButton = makeButton(null, "Add to chat", "add", (button) => {
     const snapshot = actions.snapshot();
     if (!snapshot?.canAddToChat) return;
     const snippet = snapshot.isCode ? "```\n" + snapshot.text + "\n```" : snapshot.text;
@@ -700,16 +741,15 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   });
   addButton.classList.add("selection-action");
 
-  const separator = document.createElement("div");
-  separator.className = "row-separator";
-  separator.classList.add("selection-action");
-  separator.setAttribute("aria-hidden", "true");
-  separator.hidden = true;
-  row.appendChild(separator);
-  const translateButton = makeButton(row, "Translate", "translate", () => actions.translate());
+  const translateButton = makeButton(null, "Translate", "translate", () => actions.translate());
   translateButton.classList.add("translate-action");
   if (!standalone) translateButton.classList.add("selection-action");
   translateButton.hidden = !standalone;
+  const copySeparator = makeDivider();
+  const separator = makeDivider();
+  const cells = capsuleCells<HTMLElement>([copyButton, addButton, translateButton], (index) => index === 1 ? copySeparator : separator);
+  for (const cell of cells) row.appendChild(cell);
+  separator.hidden = true;
   const heading = document.createElement("div");
   heading.className = "panel-heading";
   heading.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.translate}</svg>`;
@@ -1120,9 +1160,10 @@ export function createMessageTranslationBar(anchor: HTMLElement, tokens: Extende
 interface Controller {
   bar: Bar;
   refs: number;
+  setTheme(tokens: ExtendedThemeTokens): void;
   hasTranslation(): boolean;
   /** Translate the live selection in the bar's panel, as its Translate button does. */
-  translateSelection(): void;
+  translateSelection(snapshot: Snapshot, tokens?: ExtendedThemeTokens): void;
   dispose(): void;
 }
 
@@ -1160,17 +1201,25 @@ export interface SelectionMenuTarget {
  * The live selection, when a right click at `point` landed on it; null when
  * there is none or the click fell outside it, so the menu acts on the block.
  */
-export function selectionMenuTarget(point: { x: number; y: number }): SelectionMenuTarget | null {
+export function selectionMenuTarget(point: { x: number; y: number }, details?: { body: HTMLElement; tokens: ExtendedThemeTokens }): SelectionMenuTarget | null {
   const snapshot = readSelection();
   if (!snapshot) return null;
   const inside = snapshot.rects.some((rect) =>
     point.x >= rect.left - 1 && point.x <= rect.right + 1 && point.y >= rect.top - 1 && point.y <= rect.bottom + 1);
-  if (!inside) return null;
-  const live = controller;
+  if (details && (!details.body.contains(snapshot.surface) || !details.body.contains(snapshot.endSurface))) return null;
+  if (!inside) {
+    // A gutter drag highlights the line numbers too, outside the DOM text range.
+    const band = details && snapshot.surface.querySelector('[data-testid="preview-gutter-selection"]')?.getBoundingClientRect();
+    if (!band || point.x < band.left || point.x > band.right || point.y < band.top || point.y > band.bottom) return null;
+  }
+  const canTranslate = snapshot.scope && translationOffered() && (controller || details);
   return {
-    text: snapshot.text,
-    quote: snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
-    translate: snapshot.scope && live && translationOffered() ? () => live.translateSelection() : null,
+    text: details ? String(window.getSelection()) : snapshot.text,
+    quote: !details && snapshot.canAddToChat ? () => insertIntoComposer(snapshot.text, snapshot.element, false) : null,
+    translate: canTranslate ? () => {
+      const live = controller ?? (controller = startController());
+      live.translateSelection(snapshot, details?.tokens);
+    } : null,
   };
 }
 
@@ -1309,6 +1358,7 @@ function createBlockTranslation(blocks: SelectionBlock[]): SelectionTranslation 
 }
 
 function startController(): Controller {
+  let selectionTheme: ExtendedThemeTokens | undefined;
   // Set after an action or the reader's own scroll, until the selection
   // changes: keep the highlight without letting a queued update bring the bar
   // back over it.
@@ -1339,8 +1389,7 @@ function startController(): Controller {
     if (started.refs === 0) started.dispose();
   };
 
-  const translate = () => {
-    const snapshot = readSelection();
+  const translate = (snapshot = readSelection()) => {
     if (!snapshot?.scope) return;
     // A second press on the same selection keeps its panel; Retry re-runs.
     if (translation && sameSelection(translation.snapshot, snapshot)) return;
@@ -1401,12 +1450,17 @@ function startController(): Controller {
       else translation.job.setStreaming(snapshot.scope.streaming);
       return;
     }
+    if (started.refs === 0) {
+      hide();
+      return;
+    }
     // A reply following its output can carry the selection out of its pane.
     const anchor = visibleRect(snapshot);
     if (!anchor) {
       hide();
       return;
     }
+    if (selectionTheme) bar.setTheme(selectionTheme);
     bar.setSelectionActions(snapshot.canAddToChat, snapshot.scope !== null && translationOffered());
     bar.show(anchor);
   };
@@ -1506,15 +1560,23 @@ function startController(): Controller {
     bar,
     refs: 0,
     hasTranslation: () => translation !== null,
-    translateSelection() {
+    setTheme(tokens) {
+      selectionTheme = tokens;
+      if (!translation) bar.setTheme(tokens);
+    },
+    translateSelection(snapshot, tokens) {
       // A right click put the bar away; the menu's Translate brings it back with its panel.
       dismissed = false;
-      const snapshot = readSelection();
-      const anchor = snapshot && visibleRect(snapshot);
-      if (!snapshot?.scope || !anchor) return;
+      const anchor = visibleRect(snapshot);
+      if (!snapshot.scope || !anchor) {
+        if (started.refs === 0 && !translation) started.dispose();
+        return;
+      }
+      const theme = tokens ?? selectionTheme;
+      if (theme) bar.setTheme(theme);
       bar.setSelectionActions(snapshot.canAddToChat, true);
       bar.show(anchor);
-      translate();
+      translate(snapshot);
     },
     dispose() {
       release();
@@ -1559,6 +1621,6 @@ export function useSelectionActions(tokens: ExtendedThemeTokens, enabled: boolea
 
   useEffect(() => {
     if (!enabled) return;
-    controller?.bar.setTheme(tokens);
+    controller?.setTheme(tokens);
   }, [tokens, enabled]);
 }

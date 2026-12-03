@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -657,14 +657,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
   const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
   // Right click and tablet long press keep their window point.
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | "touch" | null>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; shortcut?: string } | "touch" | null>(null);
   // "View plan": the plan request it was opened on, so a newer plan closes it.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
   useLayoutEffect(
     () =>
-      bindContextMenu(rootRef.current, (point, target) => {
+      bindContextMenu(rootRef.current, (point, target, shortcut) => {
         if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"]')) return;
-        setMenuAt(point);
+        setMenuAt(shortcut ? { ...point, shortcut } : point);
       }),
     [],
   );
@@ -747,8 +747,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const canUnarchive = card.archived === "agent" && !!props.onUnarchive;
   const unarchivePending = props.unarchivePending === true;
   const showUnarchive = canUnarchive && !compact && (TOUCH || hovered || unarchivePending);
-  // A done task can be archived from its card, before Open tab.
-  const canArchive = card.lane === "done" && !card.archived && !!props.onArchive;
+  // A task in review or done can be archived from its card, before Open tab.
+  const canArchive = archivable(card) && !!props.onArchive;
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
   const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;
@@ -1817,6 +1817,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       {menuAt ? (
         <CardContextMenu
           point={menuAt === "touch" ? null : menuAt}
+          shortcut={menuAt === "touch" ? undefined : menuAt.shortcut}
           card={card}
           strings={strings}
           theme={theme}

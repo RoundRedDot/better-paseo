@@ -14,7 +14,22 @@ export const LINK_CARD = {
   hideDelay: 150,
 } as const;
 
+/** The data attributes naming the target and the pane whose daemon handles it. */
+export const LINK_HREF_ATTRIBUTE = "data-bclinkhref";
+export const LINK_PANE_ATTRIBUTE = "data-bclinkpane";
+
 export interface Rect { left: number; top: number; right: number; bottom: number }
+
+/** Each wrapped inline fragment has its own viewport rectangle. Keyboard focus uses the first. */
+export function linkFragmentIndex(rects: ArrayLike<Rect>, point?: Pick<MouseEvent, "clientX" | "clientY">, previous = 0): number {
+  if (!point || rects.length <= 1) return 0;
+  for (let i = 0; i < rects.length; i++) {
+    const rect = rects[i]!;
+    if (point.clientX >= rect.left && point.clientX <= rect.right &&
+        point.clientY >= rect.top && point.clientY <= rect.bottom) return i;
+  }
+  return previous;
+}
 
 /**
  * Where the card goes: under the link, or over it when it would run off the
@@ -43,6 +58,16 @@ export function fileLinkCardTarget(path: string, home?: string): string | null {
   const expanded = home && (path === "~" || path.startsWith("~/"))
     ? normalizePath(home + path.slice(1)) : path;
   return fileLinkCardText(`file:${expanded}`) ? `file:${expanded}` : null;
+}
+
+export function fileLinkCardData(path: string, home: string | undefined, pane: string) {
+  const target = fileLinkCardTarget(path, home);
+  if (target === null) return;
+  return {
+    bcfilehome: home,
+    [LINK_HREF_ATTRIBUTE.slice("data-".length)]: target,
+    [LINK_PANE_ATTRIBUTE.slice("data-".length)]: pane,
+  };
 }
 
 export function fileLinkCardText(target: string): { path: string; name: string; directory: string } | null {

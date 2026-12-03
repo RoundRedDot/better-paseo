@@ -402,7 +402,7 @@ export function createSubagentWatch(
         }
       }
       if (scan && seedScan === scan && pending?.size === 0) seedScan = null;
-      return failed.length === 0;
+      return now() < deadline && (failed.length === 0 || completed.length > 0);
     } catch {
       return false;
     } finally {
@@ -475,7 +475,7 @@ export function createSubagentWatch(
           const first = !hasListedParent;
           refreshing = refresh(loaded).then((ok) => {
             const finishedAt = now();
-            if (!ok || finishedAt - at >= LIST_BATCH_BUDGET_MS) {
+            if (!ok) {
               nextRefreshAt = finishedAt + retryDelay;
               retryDelay = Math.min(retryDelay * 2, MAX_RESEED_WITHOUT_FEED_MS);
               return;

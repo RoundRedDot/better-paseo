@@ -39,13 +39,13 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { BlockPlacementContext } from "../../client/details/contracts";
+import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
-import { previewsAsText } from "../../client/details/file-preview";
+import { SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
-import { PathContext } from "../../client/ui/path-text";
+import { PathContext, PathText } from "../../client/ui/path-text";
 import { PreviewActionsContext } from "../../client/ui/hover-preview";
 import { classifyTool } from "../../client/tools/classify";
 
@@ -162,6 +162,86 @@ describe("file links in the timeline", () => {
   };
   const texts = (node: TestRenderer.ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : texts(child)).join("");
 
+  it("opens sidebar files in place and discards the preview on a task switch", async () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: true });
+    const sidebar = (task: string) => React.createElement(SidebarFilePanel, { taskId: task },
+      React.createElement(MarkdownView, { text: "[Results](/repo/run.xcresult) [Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal }));
+    act(() => { renderer = TestRenderer.create(sidebar("first")); });
+    await pressLink("/repo/run.xcresult");
+    const panel = () => renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
+    expect(texts(panel())).toContain("/repo/run.xcresult");
+    expect(state.read).not.toHaveBeenCalled();
+    const button = (label: string) => panel().findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!;
+    act(() => button("Open containing folder").props.onPress());
+    expect(reveal).toHaveBeenCalledWith("/repo");
+    act(() => button("Close preview").props.onPress());
+    expect(panel()).toBeUndefined();
+    await pressLink("/repo/notes.md");
+    expect(texts(panel())).toContain("Body text");
+    act(() => renderer!.update(sidebar("next")));
+    expect(panel()).toBeUndefined();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("copies a missing sidebar link even when timeline block details are off", async () => {
+    platform.__rnMockOS = "web";
+    updateEnhancerPreferences({ blockDetails: false });
+    let missing!: (reply: TextFileReply & { path: string; bytes: number }) => void;
+    state.read.mockImplementationOnce(() => new Promise((resolve) => { missing = resolve; }));
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, null,
+      React.createElement(MarkdownView, { text: "[Results](/repo/run.xcresult) [Notes](/repo/gone.md)", tokens, variant: "document", onRevealPath: reveal }))); });
+    await pressLink("/repo/gone.md");
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+    expect(state.copy).not.toHaveBeenCalled();
+    await act(async () => missing({ path: "/repo/gone.md", text: null, bytes: 0, error: "ENOENT", errorKind: "missing" }));
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith("Notes");
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+  });
+
+  it("routes an unreadable sidebar file to the caller without opening the panel", async () => {
+    const onMissing = vi.fn();
+    const onUnreadable = vi.fn();
+    const reply: TextFileReply & { path: string; bytes: number } = {
+      path: "/repo/binary.md", text: null, bytes: 0, error: "Not text", errorKind: "binary",
+    };
+    state.read.mockResolvedValueOnce(reply);
+    function FileLink() {
+      const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: 14 } });
+      return React.createElement("button", { onPress: () => open?.(reply.path, onMissing, onUnreadable) });
+    }
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(SidebarFilePanel, null, React.createElement(FileLink)));
+    });
+    await act(async () => renderer!.root.findByType("button").props.onPress());
+    expect(onMissing).not.toHaveBeenCalled();
+    expect(onUnreadable).toHaveBeenCalledOnce();
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+  });
+
+  it("ignores a missing file response after switching the selected task", async () => {
+    platform.__rnMockOS = "web";
+    let missing!: (reply: TextFileReply & { path: string; bytes: number }) => void;
+    state.read.mockImplementationOnce(() => new Promise((resolve) => { missing = resolve; }));
+    const sheet = (taskId: string) => React.createElement(SidebarFilePanel, { taskId },
+      React.createElement(MarkdownView, { text: "[Notes](/repo/gone.md)", tokens, variant: "document" }));
+    act(() => { renderer = TestRenderer.create(sheet("old")); });
+    await pressLink("/repo/gone.md");
+    act(() => renderer!.update(sheet("new")));
+    await act(async () => missing({ path: "/repo/gone.md", text: null, bytes: 0, error: "ENOENT", errorKind: "missing" }));
+    expect(state.copy).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+  });
+
+  it("copies the entire inline code path on touch, including its line number", async () => {
+    const path = "/repo/" + "folder/".repeat(15) + "image.png:42";
+    platform.__rnMockOS = "android";
+    act(() => { renderer = TestRenderer.create(React.createElement(PathText, { path, tokens, inline: true, verbatim: true })); });
+    const link = renderer!.root.findAll((node) => node.props.accessibilityRole === "link")[0]!;
+    await act(async () => link.props.onPress());
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
   it.each(["web", "ios"])("opens a Markdown file in the details panel and renders it (%s)", async (os) => {
     updateEnhancerPreferences({ blockDetails: true });
     render("正文文件：[pr-action.md](/tmp/pr-action.md)");
@@ -264,7 +344,8 @@ describe("file links in the timeline", () => {
     // An image keeps the path press.
     await pressLink("/repo/docs/shot.png");
     expect(state.read).toHaveBeenCalledTimes(1);
-    expect([...reveal.mock.calls, ...state.copy.mock.calls].map((call) => call[0])).toEqual(["/repo/docs/shot.png"]);
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith("docs/shot.png");
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it("strips line range and hash selectors when opening file links in the details panel", async () => {
@@ -320,6 +401,40 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
+  describe.each(["web", "ios"])("file row presses on %s", (os) => {
+    it.each(["read", "write", "edit"] as const)("opens the %s path and toggles the row independently", async (tool) => {
+      updateEnhancerPreferences({ blockDetails: true });
+      platform.__rnMockOS = os;
+      state.hover = os === "web";
+      const path = ".agents/references/工作手法.md";
+      const absolute = `/repo/${path}`;
+      const data = classifyTool({ name: tool, status: "completed",
+        detail: tool === "edit" ? { type: tool, filePath: path, unifiedDiff: "@@ -1 +1 @@\n-old\n+new" } : { type: tool, filePath: path, content: "# Guide" } });
+      const tree = React.createElement(PathContext.Provider, { value: { roots: [], mode: "relative", cwd: "/repo", reveal } },
+        React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+          React.createElement(ToolCallout, { data, tokens, previewKey: "file-row" })));
+      act(() => { renderer = TestRenderer.create(tree); });
+      const row = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined)[0]!;
+      const toggle = () => act(() => renderer!.root.findByProps({ testID: "details-chevron" }).props.onPress({ stopPropagation() {} }));
+      for (const expanded of [false, true]) {
+        const title = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === absolute)[0]!;
+        await act(async () => title.props.onPress({ stopPropagation() {} }));
+        expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: absolute });
+        expect(readDetails("file-agent").openId).toBe(`file-agent:file:${absolute}`);
+        expect(row().props["aria-expanded"]).toBe(expanded);
+        expect(reveal).not.toHaveBeenCalled();
+        act(() => detailsApi.close("file-agent"));
+        state.read.mockClear();
+        act(() => row().props.onPress());
+        expect(readDetails("file-agent").openId).toBeNull();
+        expect(state.read).not.toHaveBeenCalled();
+        expect(row().props["aria-expanded"]).toBe(!expanded);
+      }
+      toggle();
+      expect(row().props["aria-expanded"]).toBe(true);
+    });
+  });
+
   it("opens the file in the details panel when pressing CodeHeaderPath inside an expanded tool call", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     platform.__rnMockOS = "web";
@@ -339,6 +454,28 @@ describe("file links in the timeline", () => {
     expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file });
     expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("keeps the panel's view to go back to only for a link pressed inside it (inside: %s)", async (inside) => {
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const file = "/repo/client/ui/prose-text.tsx";
+    detailsApi.open("file-agent", "file-agent:work", { independent: true, navigable: false });
+    const data = classifyTool({
+      name: "Read", status: "completed",
+      detail: { type: "read", filePath: "client/ui/prose-text.tsx", content: "import React from 'react';\n" },
+    });
+    const callout = React.createElement(PathContext.Provider, { value: { roots: [{ path: "/repo" }], mode: "relative", cwd: "/repo", reveal } },
+      React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+        React.createElement(ToolCallout, { data, tokens, expanded: true, onRevealPath: reveal })));
+    const tree = inside ? React.createElement(DetailsShellContext.Provider, { value: {} as DetailsShellValue }, callout) : callout;
+    act(() => { renderer = TestRenderer.create(tree); });
+    const headerButtons = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === file);
+    await act(async () => { headerButtons[headerButtons.length - 1]!.props.onPress(); });
+    expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
+    expect(readDetails("file-agent").back?.map((frame) => frame.id)).toEqual(inside ? ["file-agent:work"] : []);
+    expect(readDetails("file-agent").independent).toBe(inside);
+    detailsApi.close("file-agent");
   });
 
   it("opens relative links inside a Markdown file preview in the same details panel", async () => {
@@ -398,19 +535,18 @@ describe("file links in the timeline", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  it("keeps the path press for files the panel does not show and when block details are off", async () => {
+  it("copies the link label on touch for unsupported files and when block details are off", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     render("[report](/tmp/report.pdf)");
     await pressLink("/tmp/report.pdf");
-    // The test renderer has no hover, so the path press copies, as on a phone.
-    const pressed = () => [...reveal.mock.calls.map((call) => call[0]), ...state.copy.mock.calls.map((call) => call[0])];
-    expect(pressed()).toEqual(["/tmp/report.pdf"]);
+    expect(state.copy).toHaveBeenCalledExactlyOnceWith("report");
     expect(state.read).not.toHaveBeenCalled();
     act(() => renderer?.unmount());
     updateEnhancerPreferences({ blockDetails: false });
     render("[plan](/tmp/plan.md)");
     await pressLink("/tmp/plan.md");
-    expect(pressed()).toEqual(["/tmp/report.pdf", "/tmp/plan.md"]);
+    expect(state.copy).toHaveBeenNthCalledWith(2, "plan");
+    expect(reveal).not.toHaveBeenCalled();
     expect(state.read).not.toHaveBeenCalled();
     expect(readDetails("file-agent").openId).toBeNull();
   });

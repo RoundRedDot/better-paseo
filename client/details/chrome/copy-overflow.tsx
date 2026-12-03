@@ -18,6 +18,7 @@ import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { CascadeMenu, type MenuSection } from "../../ui/menu/cascade-menu";
 import { MenuPopover } from "../../ui/menu/menu-popover";
+import { PointMenu } from "../../ui/menu/point-menu";
 import { TasksTypography } from "../../tasks/typography";
 
 interface Registered {
@@ -103,7 +104,12 @@ function signature(item: CopyOverflowItem): string {
  * (`ui/menu/`), hung under the button on web and as a popover over the
  * native panel's Modal on iOS and Android.
  */
-export function CopyOverflowMenu({ items, tokens }: { items: readonly CopyOverflowItem[]; tokens: ExtendedThemeTokens }) {
+export function CopyOverflowMenu({ items, tokens, timeline = false, onOpenChange }: {
+  items: readonly CopyOverflowItem[];
+  tokens: ExtendedThemeTokens;
+  timeline?: boolean;
+  onOpenChange?(open: boolean): void;
+}) {
   const [open, setOpen] = useState(false);
   // Native: where the menu hangs, the button's bottom right in the window.
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
@@ -114,13 +120,18 @@ export function CopyOverflowMenu({ items, tokens }: { items: readonly CopyOverfl
   useEffect(() => {
     if (items.length === 0) close();
   }, [items.length, close]);
+  useLayoutEffect(() => {
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
   // Web: a scroll of the panel closes it too; the menu takes a press outside and Escape.
   useLayoutEffect(() => {
-    if (!open || Platform.OS !== "web") return;
+    if (!open || timeline || Platform.OS !== "web") return;
     const releaseOutside = bindTouchDismiss(anchorRef.current, close, { allowInsideScroll: true });
     const releaseEscape = bindDetailsEscape(anchorRef.current, close);
     return () => { releaseOutside(); releaseEscape(); };
-  }, [open, close]);
+  }, [open, timeline, close]);
   if (items.length === 0) return null;
   const theme = tokens.hostTheme;
   const sections: MenuSection[] = [{ key: "copies", items: items.map((item) => ({
@@ -128,15 +139,25 @@ export function CopyOverflowMenu({ items, tokens }: { items: readonly CopyOverfl
   })) }];
   const toggle = () => {
     if (open) { close(); return; }
+    if (timeline) {
+      anchorRef.current?.measureInWindow((x, y, width, height) => {
+        setPoint({ x: x + width, y: y + height });
+        setOpen(true);
+      });
+      return;
+    }
     setOpen(true);
     if (Platform.OS !== "web") anchorRef.current?.measureInWindow((x, y, width, height) => setPoint({ x: x + width, y: y + height }));
   };
   return (
-    <View ref={anchorRef} collapsable={false} testID="details-copy-overflow" style={styles.anchor}
+    <View ref={anchorRef} collapsable={false} testID={timeline ? "timeline-copy-overflow" : "details-copy-overflow"} style={styles.anchor}
       onLayout={(event) => setButtonHeight(event.nativeEvent.layout.height)}>
       <ToolbarButton icon="MoreVertical" label="More" checked={open} onPress={toggle} tokens={tokens} align="end" />
       {open ? <TasksTypography theme={theme}>
-        {Platform.OS === "web" ? (
+        {timeline && point ? (
+          <PointMenu point={point} sections={sections} theme={theme} width={MENU_WIDTH}
+            closeLabel={toolbarLabel("Close menu", language)} testID="timeline-copy-menu" onClose={close} />
+        ) : Platform.OS === "web" ? (
           <CascadeMenu sections={sections} theme={theme} width={MENU_WIDTH} fitContent top={buttonHeight + space.xs} align="right"
             anchorRef={anchorRef} ownsKeys onClose={close} testID="details-copy-menu" />
         ) : point ? (

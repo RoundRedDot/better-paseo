@@ -57,7 +57,7 @@ describe("native prose source", () => {
     const source = nativeProseSource(inline("[**docs**](https://example.com) `src/a.ts:42` [file](file:///tmp/a%20b.md) ![alt](https://example.com/a.png) [bad](javascript:alert)"));
     expect(source.links).toEqual([
       { kind: "url", target: "https://example.com" }, { kind: "path", target: "src/a.ts:42" },
-      { kind: "file", target: "/tmp/a b.md" }, { kind: "url", target: "https://example.com/a.png" },
+      { kind: "file", target: "/tmp/a b.md", copyLabel: "file" }, { kind: "url", target: "https://example.com/a.png" },
       { kind: "url", target: "javascript:alert" },
     ]);
     expect(source.markdown).toContain("[**docs**](bc-prose://0)");
@@ -177,7 +177,7 @@ describe("iOS Markdown prose", () => {
     expect(JSON.stringify(streamed.toJSON())).toBe(JSON.stringify(complete.toJSON()));
     await act(async () => { streamed.unmount(); complete.unmount(); });
   });
-  it("copies the resolved path on touch and refuses unsafe URL schemes", async () => {
+  it("copies the displayed path and line number on touch and refuses unsafe URL schemes", async () => {
     const open = vi.spyOn(Linking, "openURL");
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
@@ -187,7 +187,7 @@ describe("iOS Markdown prose", () => {
     });
     const press = native(renderer)[0]!.props.onLinkPress;
     await act(async () => { press({ nativeEvent: { url: "bc-prose://0" } }); });
-    expect(copy).toHaveBeenCalledWith("/project/src/a.ts", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("src/a.ts:42", { feedback: "toast" });
     press({ nativeEvent: { url: "bc-prose://1" } });
     expect(open).not.toHaveBeenCalled();
     press({ nativeEvent: { url: "bc-prose://2" } });
@@ -213,14 +213,14 @@ describe("iOS Markdown prose", () => {
     expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
     await act(async () => renderer.unmount());
   });
-  it("preserves spaces in a local Markdown link when pressed", async () => {
+  it("copies the label of a local Markdown link with spaces in the destination", async () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
       { value: { roots: [], mode: "relative", cwd: "/project" } },
       React.createElement(MarkdownProse, { context, tokens: inline("[preview](<docs/Better Paseo Icon.html>)") })));
     });
     await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } }));
-    expect(copy).toHaveBeenCalledWith("/project/docs/Better Paseo Icon.html", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("preview", { feedback: "toast" });
     await act(async () => renderer.unmount());
   });
   it("opens a text file link in the details panel on a phone instead of copying it", async () => {
@@ -243,12 +243,12 @@ describe("iOS Markdown prose", () => {
     expect(readDetails("ios-file").openId).toBe("ios-file:file:/project/claude-code/settings.json");
     expect(copy).not.toHaveBeenCalled();
     await act(async () => native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: "bc-prose://1" } }));
-    expect(copy).toHaveBeenCalledWith("/project/shot.pdf", expect.objectContaining({ label: "Copy path" }));
+    expect(copy).toHaveBeenCalledWith("shot", { feedback: "toast" });
     await act(async () => renderer.unmount());
     detailsApi.close("ios-file");
     resetEnhancerPreferences();
   });
-  it("reports a missing inline code path on a phone without opening the details drawer", async () => {
+  it("copies a missing inline code path on a phone without opening the details drawer", async () => {
     const { updateEnhancerPreferences, resetEnhancerPreferences } = await import("../../client/preferences");
     const { BlockPlacementContext } = await import("../../client/details/contracts");
     const { detailsApi, readDetails } = await import("../../client/details/details-store");
@@ -271,14 +271,55 @@ describe("iOS Markdown prose", () => {
       expect(readDetails(agentId).openId).toBeNull();
       await act(async () => finish({ path, text: null, bytes: null, error: "ENOENT", errorKind: "missing" }));
       expect(readDetails(agentId).openId).toBeNull();
-      expect(toastError).toHaveBeenCalledExactlyOnceWith(`daemon 主机上没有这个文件：${path}`);
-      expect(copy).not.toHaveBeenCalled();
+      expect(copy).toHaveBeenCalledExactlyOnceWith("claude-code/settings.json", { feedback: "toast" });
+      expect(toastError).not.toHaveBeenCalled();
     } finally {
       act(() => renderer?.unmount());
       detailsApi.close(agentId);
       resetTextFiles();
       resetEnhancerPreferences();
     }
+  });
+
+  it.each(["ios", "android"])("copies the displayed branch, line reference and link label on %s", async (platform) => {
+    os.__rnMockOS = platform;
+    const source = "`fix/ring-sync-events` `src/a.ts:42` [Test report](reports/result.pdf)";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project" } },
+      React.createElement(MarkdownProse, { context, tokens: inline(source) })));
+    });
+    try {
+      const links = renderer.root.findAll((node) => String(node.type) === "Text" && node.props.accessibilityRole === "link");
+      for (const [index, label] of ["fix/ring-sync-events", "src/a.ts:42", "Test report"].entries()) {
+        await act(async () => platform === "ios"
+          ? native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } })
+          : links[index]!.props.onPress());
+        expect(copy).toHaveBeenNthCalledWith(index + 1, label, { feedback: "toast" });
+      }
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  it("copies the pressed code verbatim when the daemon cannot reveal it", async () => {
+    const { revealWithSetting } = await import("../../client/i18n/file-open-error");
+    os.__rnMockOS = "web";
+    input.hover = true;
+    const open = vi.fn(async () => ({ error: "No such file or folder", errorKind: "missing" as const }));
+    const reveal = (path: string, onMissing?: () => void) =>
+      revealWithSetting(open, { error: toastError }, "/project", path, onMissing);
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "relative", cwd: "/project", reveal } },
+      React.createElement(MarkdownProse, { context, tokens: inline("`feat/ring`") })));
+    });
+    const link = renderer.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.onPress)[0]!;
+    await act(async () => link.props.onPress());
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/project/feat/ring" }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith("feat/ring", { feedback: "toast" });
+    expect(toastError).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it("opens the complete local Markdown destination on desktop", async () => {

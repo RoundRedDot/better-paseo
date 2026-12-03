@@ -8,6 +8,7 @@
  * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
  * - `failcmd`        a failed command, whose row stays on the list
+ * - `sentprompt`     a completed Paseo prompt dispatch
  * - `latefailcmd`    a failed command stamped after the next boundary reply
  * - `bg`             after the turn ends, a run the agent starts itself: a
  *                    failed command, then a reply (a background job's report)
@@ -65,6 +66,9 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
     } else if (step.startsWith("table:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });
+    } else if (step === "sentprompt") {
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "mcp__paseo__send_agent_prompt",
+        status: "completed", error: null, detail: { type: "unknown", input: { agentId: "reviewer", prompt: "Review" }, output: { success: true } } } });
     } else if (step === "latefailcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id), timestamp: new Date(timelineStart + (index + 1) * 10 + 1).toISOString() });
     } else if (step === "failcmd") {

@@ -24,6 +24,8 @@ export interface RenderContext {
   codexDirectives?: boolean;
   literalCodex?: boolean;
   blockSelection?: boolean;
+  /** Space outside this Markdown root for the reply's first-line translate button. */
+  replyGutter?: number;
   /**
    * The reply's pane services for its web links (favicon lookup, pane id for
    * the link card); absent outside a Markdown view.
@@ -31,5 +33,5 @@ export interface RenderContext {
   links?: LinkServices;
   imagePaths?: readonly string[];
   /** Press on a path in the prose; absent: `PathText` falls back to its context. */
-  onRevealPath?: (path: string) => void;
+  onRevealPath?: (path: string, onMissing?: () => void) => void;
 }

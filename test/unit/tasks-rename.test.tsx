@@ -384,6 +384,64 @@ describe("task title editor", () => {
 
 describe("task card rename entry", () => {
   const card = sampleCards(Date.parse("2026-10-20T09:00:00Z"))[0]!;
+  it.each([
+    ["u", "read"], ["n", "unread"], ["a", "archive"], ["t", "autoTitle"], ["o", "openParent"], ["b", "revealParent"],
+  ] as const)("runs the %s row (%s) without drawing the menu", async (key, name) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const run = vi.fn();
+    const subject = { ...card, lane: "done" as const, archived: undefined, subagent: undefined };
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut={key} card={subject} strings={cardStrings("en")} actions={{ children: 0, [name]: run }} theme={theme} onClose={onClose} />);
+    });
+    expect(run).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => tree.unmount());
+  });
+  it("stops with S, as the menu's single Stop row does", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const stop = vi.fn();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="s" card={card} strings={cardStrings("en")} actions={{ children: 0, stop }} theme={theme} onClose={onClose} />);
+    });
+    expect(stop).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(async () => tree.unmount());
+  });
+  it("closes at once on a key no row of this card takes", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const read = vi.fn();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="a" card={card} strings={cardStrings("en")} actions={{ children: 0, read }} theme={theme} onClose={onClose} />);
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => tree.unmount());
+  });
+  it("opens the title editor with R and keeps it open", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="r" card={card} strings={cardStrings("en")} actions={{ children: 0 }} theme={theme} onClose={onClose} />);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(TaskRenameDialog)).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+  it.each([["f", "filterAgent"], ["s", "stopWithChildren"]] as const)("opens the menu on %s's submenu", async (key, row) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut={key} card={card} strings={cardStrings("en")} actions={{ children: 2, stop: vi.fn(), filters: { state: { agent: false, workspace: false, project: false }, select: vi.fn() } }} theme={theme} onClose={onClose} />);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === cardStrings("en")[row]).length).toBeGreaterThan(0);
+    await act(async () => tree.unmount());
+  });
   it("dismisses the web menu on lane scroll, preserves internal scrolling, and unbinds for the editor", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const listeners = new Set<(event: { target: unknown }) => void>();

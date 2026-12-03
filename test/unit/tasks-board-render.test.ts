@@ -1206,7 +1206,7 @@ describe("Tasks search coverage and centred toolbar", () => {
     act(() => { renderer = TestRenderer.create(screen(false)); });
     layOut(2400);
     for (const [id, key] of [
-      ["empty-lanes-toggle", "E"], ["subtasks-toggle", "S"], ["archived-lane-toggle", "A"],
+      ["empty-lanes-toggle", "E"], ["subtasks-toggle", "⇧S"], ["archived-lane-toggle", "⇧A"],
       ["sidebar-switch", "]"],
     ] as const) {
       expect(hostsById(id)[0]!.props.dataSet.bctip.endsWith(`(${key})`)).toBe(true);
@@ -1238,13 +1238,17 @@ describe("Tasks search coverage and centred toolbar", () => {
       expect(selected("sidebar-switch")).toBe(initialSidebar);
       browser.key(",");
       expect(openSettings).toHaveBeenCalledTimes(1);
-      for (const [key, id] of [["s", "subtasks-toggle"], ["a", "archived-lane-toggle"]] as const) {
+      for (const [key, id, shiftKey] of [["S", "subtasks-toggle", true], ["A", "archived-lane-toggle", true]] as const) {
         const initial = checked(id);
-        await act(async () => { browser.key(key); });
+        await act(async () => { browser.key(key, false, { shiftKey }); });
         expect(checked(id)).toBe(!initial);
-        await act(async () => { browser.key(key); });
+        await act(async () => { browser.key(key, false, { shiftKey }); });
         expect(checked(id)).toBe(initial);
       }
+      // S and A alone are the card's Stop and Archive: with no card in hand they switch nothing.
+      const switches = [checked("subtasks-toggle"), checked("archived-lane-toggle")];
+      await act(async () => { browser.key("s"); browser.key("a"); });
+      expect([checked("subtasks-toggle"), checked("archived-lane-toggle")]).toEqual(switches);
       const groups = deviceTasksStore().snapshot().values?.showEmptyGroups;
       await act(async () => { browser.key("g"); });
       expect(deviceTasksStore().snapshot().values?.showEmptyGroups).toBe(!groups);
@@ -1271,16 +1275,16 @@ describe("Tasks search coverage and centred toolbar", () => {
     try {
       const state = () => [...["sidebar-switch", "subtasks-toggle", "archived-lane-toggle"].map((id) => hostsById(id)[0]!.props.accessibilityState), deviceTasksStore().snapshot().values?.showEmptyGroups];
       const initial = state();
-      for (const key of ["]", ",", "e", "s", "a", "g"]) {
+      for (const [key, shiftKey] of [["]", false], [",", false], ["e", false], ["S", true], ["A", true], ["g", false]] as const) {
         for (const active of [{ tagName: "INPUT", inBoard: true }, { tagName: "TEXTAREA", inBoard: true }, { isContentEditable: true, inBoard: true }, { inBoard: false }]) {
           browser.doc.activeElement = active;
-          expect(browser.key(key).preventDefault).not.toHaveBeenCalled();
+          expect(browser.key(key, false, { shiftKey }).preventDefault).not.toHaveBeenCalled();
         }
         browser.doc.activeElement = browser.root;
-        for (const options of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }]) {
-          expect(browser.key(key, false, options).preventDefault).not.toHaveBeenCalled();
+        for (const options of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: !shiftKey }, { isComposing: true }]) {
+          expect(browser.key(key, false, { shiftKey, ...options }).preventDefault).not.toHaveBeenCalled();
         }
-        browser.key(key, false, { repeat: true });
+        browser.key(key, false, { shiftKey, repeat: true });
       }
       expect(state()).toEqual(initial);
       expect(openSettings).not.toHaveBeenCalled();
@@ -2219,9 +2223,9 @@ describe("Tasks board, desktop", () => {
     const filters = StyleSheet.flatten(hostsById("filter-bar")[0]!.props.style);
     expect(sidebar).toMatchObject(sidebarSurface("#ffffff", false));
     expect(sidebar.borderLeftWidth ?? 0).toBe(0);
-    expect(sidebar.paddingLeft).toBe(6);
+    expect(sidebar.paddingLeft).toBe(12);
     expect(sidebar.paddingRight + sidebar.right).toBe(filters.paddingRight);
-    expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(370);
+    expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(364);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(2000 - 380 - 12);
   });
 
@@ -4050,7 +4054,7 @@ describe("Tasks board, desktop", () => {
     toggleSidebarControl();
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(380);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(12);
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(6);
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(12);
     expect(hostsById("sidebar-resize")).toHaveLength(1);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
   });
@@ -4502,6 +4506,42 @@ describe("Tasks board, desktop", () => {
     } finally {
       act(() => renderer?.unmount());
       renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["selected", "virtual", "dom"])("hands the %s card each of its menu's letters, with no menu open", (mode) => {
+    try {
+      const browser = renderFocusBoard();
+      const dispatchEvent = vi.fn();
+      const node = { inBoard: true, dispatchEvent, getBoundingClientRect: () => ({ left: 80, top: 120 }) };
+      const lookup = vi.fn(() => node);
+      Object.assign(browser.doc, { getElementById: lookup });
+      vi.stubGlobal("MouseEvent", class {
+        constructor(public type: string, init: object) { Object.assign(this, init); }
+      });
+      // The board owns its keys while focus is in it: an open details panel in another pane yields R, W, F.
+      expect(browser.board().props.dataSet).toMatchObject({ bckeyowner: "tasks-board" });
+      // No card in hand: the letters are left to the page.
+      expect(browser.key("u").preventDefault).not.toHaveBeenCalled();
+      const selected = cards().find((card) => card.props.card.id === "sample-running")!;
+      if (mode === "selected") act(() => selected.props.onSelect(selected.props.card));
+      if (mode === "virtual") browser.key("j");
+      if (mode === "dom") browser.focus("sample-done");
+      const id = mode === "selected" ? selected.props.card.id : mode === "dom" ? "sample-done" : cards().find((card) => card.props.focused)!.props.card.id;
+      for (const key of ["u", "n", "a", "r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "U", "A"]) {
+        dispatchEvent.mockClear();
+        expect(browser.key(key).preventDefault).toHaveBeenCalledOnce();
+        expect(lookup).toHaveBeenLastCalledWith(`task-card-${id}`);
+        expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "contextmenu", bcMenuShortcut: key.toLowerCase() }));
+      }
+      dispatchEvent.mockClear();
+      // Modifiers, repeats and composition run nothing; Shift+A and Shift+S are the toolbar's.
+      for (const flags of [{ repeat: true }, { isComposing: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) browser.key("u", false, flags);
+      for (const key of ["A", "S"]) act(() => { browser.key(key, false, { shiftKey: true }); });
+      expect(dispatchEvent).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount());
       vi.unstubAllGlobals();
     }
   });
@@ -5768,23 +5808,23 @@ describe("Tasks board, toolbar tips", () => {
         "Filter by workspace",
         "Filter by Agent",
         "Filter by label",
-        "Hide subtasks (S)",
+        "Hide subtasks (⇧S)",
         "How far back Done and Archived reach",
-        "Show the archived lane (A)",
+        "Show the archived lane (⇧A)",
         "Order the cards in each lane",
         "Lanes · Default",
       ]),
     );
     const toggle = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "archived-lane-toggle")[0]!;
     await act(async () => toggle.props.onPress());
-    expect(tips()).toContain("Hide the archived lane (A)");
-    expect(tips()).not.toContain("Show the archived lane (A)");
+    expect(tips()).toContain("Hide the archived lane (⇧A)");
+    expect(tips()).not.toContain("Show the archived lane (⇧A)");
     const subtasks = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "subtasks-toggle")[0]!;
     expect(subtasks.find((node) => (node.type as unknown) === "Icon").props).toMatchObject({ name: "Network", color: "#1b1b1f" });
     act(() => subtasks.props.onPress());
     expect(hostsById("subtasks-toggle")[0]!.find((node) => (node.type as unknown) === "Icon").props).toMatchObject({ name: "ListTree", color: "#1b1b1f" });
-    expect(tips()).toContain("Show subtasks (S)");
-    expect(tips()).not.toContain("Hide subtasks (S)");
+    expect(tips()).toContain("Show subtasks (⇧S)");
+    expect(tips()).not.toContain("Hide subtasks (⇧S)");
     // An open menu covers its button's tip.
     const project = renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.dataSet?.bctip === "Filter by project");
     act(() => project.props.onPress());
@@ -8096,6 +8136,17 @@ describe("Tasks board, phone", () => {
     expect(openAgent).not.toHaveBeenCalled();
   });
 
+  it("puts the phone sheet card 8 under the header when no stepper stands above it", async () => {
+    await act(async () => { renderer = TestRenderer.create(screen(true)); });
+    const byLane = new Map<string, number>();
+    for (const card of cards()) byLane.set(card.props.card.lane, (byLane.get(card.props.card.lane) ?? 0) + 1);
+    const alone = cards().find((card) => byLane.get(card.props.card.lane) === 1);
+    expect(alone).toBeDefined();
+    await act(async () => alone!.props.onSelect(alone!.props.card));
+    expect(hostsById("sheet-stepper")).toHaveLength(0);
+    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 8 });
+  });
+
   it.each(["ios", "android", "web"])("shows message and info tabs with a pinned action bar in the %s phone sheet", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     await act(async () => { renderer = TestRenderer.create(screen(true)); });
@@ -8110,13 +8161,17 @@ describe("Tasks board, phone", () => {
     const scroll = hostsById("detail-tab-short-scroll")[0]!;
     const bar = hostsById("detail-action-bar")[0]!;
     expect(StyleSheet.flatten(bar.props.style).paddingBottom).toBe(os === "android" ? 4 : 0);
-    expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(os === "web" ? 0 : -8);
-    expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 8 });
-    // The cards reach 8 from the sheet's sides; the bar's buttons stand on the 16 content line.
+    // The platform indicator takes the card's whole 12 margin, clear of its edge.
+    expect(StyleSheet.flatten(scroll.props.style).marginRight).toBe(os === "web" ? 0 : -12);
+    expect(scroll.props.contentContainerStyle).toEqual(os === "web" ? undefined : { paddingRight: 12 });
+    // The cards reach 12 from the sheet's sides; the bar's buttons stand on the 16 content line.
+    // The stepper's row already leaves room above the card: 4 under it.
+    expect(hostsById("sheet-stepper")).toHaveLength(1);
+    expect(StyleSheet.flatten(hostsById("sheet-card-frame")[0]!.props.style)).toMatchObject({ paddingHorizontal: 12, paddingTop: 4 });
     expect(StyleSheet.flatten(bar.props.style).paddingHorizontal).toBe(16);
-    // The card pads its text 8, onto the same line: the header, the section rows and the tabs.
-    expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 8 });
-    expect(StyleSheet.flatten(hostsById("detail-tabs")[0]!.props.style).paddingHorizontal).toBe(8);
+    // The card pads its text 12, 4 past that line: the header, the section rows and the tabs.
+    expect(StyleSheet.flatten(hostsById("detail-header")[0]!.props.style)).toMatchObject({ paddingLeft: 12 });
+    expect(StyleSheet.flatten(hostsById("detail-tabs")[0]!.props.style).paddingHorizontal).toBe(12);
     expect(scroll.findAll((node) => node === bar)).toHaveLength(0);
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
     expect(hostsById("detail-prompt")).toHaveLength(1);

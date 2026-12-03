@@ -243,6 +243,14 @@ Audit the remaining chat, settings and detail controls separately rather than tr
 
 ### Timeline icon family
 
+Timeline cards use the code surface and a 6 pt corner radius. The compact header
+holds the title, status and icon actions. The body uses the card's width.
+Translate appears with the other header actions when translation is enabled and
+the card has a translatable body. Icon actions keep their accessible names and
+hover tips. Approval, submission and stop actions keep their visible labels.
+Codex writing cards keep their framed document layout and use icons for header
+actions.
+
 Every icon in the timeline is one line family: the host's Lucide set, drawn at the host's stroke.
 A tool row, a preview header, a hub or agent card all draw from it. Where a call belongs to a
 service or a program with a mark of its own (Linear, Jenkins, Python, Docker), the row draws that

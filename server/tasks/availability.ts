@@ -77,6 +77,8 @@ export async function taskUpdateIssue(source: PaseoAgentRefetchResult | null, pa
 
 type RecoveryDaemon = Pick<HostDaemon, "inspectWorkspaceRecovery" | "restoreWorkspace" | "close">;
 
+const RECOVERY_BATCH_SIZE = 4;
+
 /** The active directory omits archived records; only the host can distinguish them from missing ones. */
 async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<RecoveryDaemon | null>) {
   const states = new Map<string, "restore" | "unarchive" | "workspace_unavailable" | "host_unavailable" | "unsupported">();
@@ -85,9 +87,13 @@ async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<R
   if (!daemon) return new Map(ids.map((id) => [id, "host_unavailable" as const]));
   try {
     if (!daemon.inspectWorkspaceRecovery || !daemon.restoreWorkspace) return new Map(ids.map((id) => [id, "unsupported" as const]));
-    for (const id of ids) {
-      const recovery = await daemon.inspectWorkspaceRecovery(id);
-      states.set(id, recovery.kind === "recoverable" ? recovery.action : "workspace_unavailable");
+    const inspect = daemon.inspectWorkspaceRecovery.bind(daemon);
+    for (let first = 0; first < ids.length; first += RECOVERY_BATCH_SIZE) {
+      const results = await Promise.allSettled(ids.slice(first, first + RECOVERY_BATCH_SIZE).map(async (id) => {
+        const recovery = await inspect(id);
+        states.set(id, recovery.kind === "recoverable" ? recovery.action : "workspace_unavailable");
+      }));
+      for (const result of results) if (result.status === "rejected") throw result.reason;
     }
     return states;
   } finally {

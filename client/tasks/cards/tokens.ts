@@ -84,6 +84,8 @@ export interface CardTokens {
   pillFill: string;
   /** Foreground at 7% (10% dark). Kept for contrast and subtask rows; buttons do not paint it on hover or press. */
   controlHover: string;
+  /** A picked segment (the details tabs) on the card: foreground at 9% (14% dark), so it stands off a surface2 card. */
+  segmentOn: string;
   /** The 1 s background after a parent link scrolled here. */
   highlight: string;
   /** The card the details sidebar shows: the accent at 7% over the card, and its border mixed 45% towards the accent. */
@@ -236,6 +238,7 @@ function cardTokens(colors: PluginTheme["colors"], isDark: boolean, danger: stri
     buttonBorder: mix(colors.border, fg, isDark ? 0.2 : 0.05),
     pillFill: mix(background, fg, isDark ? 0.06 : 0.035),
     controlHover: mix(background, fg, isDark ? 0.1 : 0.07),
+    segmentOn: mix(background, fg, isDark ? 0.14 : 0.09),
     highlight: mix(background, colors.accent, isDark ? 0.12 : 0.08),
     current: mix(background, colors.accent, isDark ? 0.1 : 0.07),
     currentBorder: mix(colors.border, colors.accent, 0.45),

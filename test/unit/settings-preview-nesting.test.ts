@@ -171,7 +171,7 @@ describe("a timeline row", () => {
     act(() => renderer.unmount());
   });
 
-  it("keeps the row and the path buttons for a screen reader and the keyboard, around their copy buttons", () => {
+  it("keeps the row, path and separate copy buttons accessible on web", () => {
     env.hover = true;
     env.touch = false;
     env.expanded = false;
@@ -181,8 +181,10 @@ describe("a timeline row", () => {
       expect(rows.length).toBe(1);
       // The row is a <div> on web (no role prop), with role="button" in the DOM.
       expect(rows.map((node) => [drawnAsButton(node), domButton(node)])).toEqual([[false, true]]);
-      // Its hover copy buttons are mounted inside it, as real <button>s.
-      const copies = rows[0]!.findAll((node) => drawnAsButton(node) && /^Copy/.test(String(node.props.accessibilityLabel)));
+      const isCopy = (node: ReactTestInstance) => drawnAsButton(node) && /^Copy/.test(String(node.props.accessibilityLabel));
+      expect(rows[0]!.findAll(isCopy)).toEqual([]);
+      const actions = renderer.root.find((node) => host(node) && node.props.testID === "timeline-row-actions");
+      const copies = actions.findAll(isCopy);
       expect(copies.length).toBeGreaterThan(0);
       // The path inside the row is a button too, the same way.
       const path = rows[0]!.findAll((node) => host(node) && node.props.accessibilityLabel === "/w/src/a.ts");

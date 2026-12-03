@@ -432,6 +432,40 @@ describe("selection bar Translate", () => {
     },
   );
 
+  it("uses the highlighted detail text for copy and translation even if menu focus clears the selection", async () => {
+    const node = surface({ agentId: "detail-agent", kind: "tool_output", streaming: false });
+    const details = { body: node.parentElement as unknown as HTMLElement, tokens };
+    const text = "  first line\n\nlast line";
+    select(text, node);
+    const target = selectionMenuTarget({ x: 130, y: 205 }, details);
+    expect(target?.text).toBe(text);
+    expect(target?.quote).toBeNull();
+    expect(selectionMenuTarget({ x: 300, y: 205 }, details)).toBeNull();
+    expect(selectionMenuTarget({ x: 130, y: 205 }, { ...details, body: new ElementMock() as unknown as HTMLElement })).toBeNull();
+    selected = null;
+    call.mockResolvedValue(done("译文"));
+    target!.translate!();
+    await flush();
+    expect(call.mock.calls[0]?.[0].text).toContain("first line\n\nlast line");
+    expect(panel().querySelector(".panel-body")?.textContent).toBe("译文");
+  });
+
+  it("does not enable the selection bar after a detail-only translation", async () => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    const node = surface({ agentId: "detail-agent", kind: "tool_output", streaming: false });
+    const details = { body: node.parentElement as unknown as HTMLElement, tokens };
+    selected = { text: "original", node };
+    const action = selectionMenuTarget({ x: 130, y: 205 }, details)?.translate;
+    expect(action).toBeTypeOf("function");
+    call.mockResolvedValue(done("译文"));
+    action!();
+    await flush();
+    expect(call).toHaveBeenCalledOnce();
+    select("another selection", node);
+    expect(host()).toBeUndefined();
+  });
+
   it("offers copy and translate in a details sidebar and restores Add to chat in the conversation", async () => {
     const scope = { agentId: "agent-1", kind: "assistant_message" as const, streaming: false };
     const sidebar = new ElementMock();

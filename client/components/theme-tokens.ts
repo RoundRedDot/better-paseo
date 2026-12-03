@@ -121,6 +121,12 @@ export interface ExtendedThemeTokens {
    */
   textSelection: string;
   /**
+   * A whole block picked at once: a double-tapped block, or the block a
+   * right-click menu acts on. The same blue as `textSelection`, half as strong,
+   * because it covers a whole reply rather than a few words.
+   */
+  blockSelection: string;
+  /**
    * The same blue, opaque, for iOS native text: UIKit takes the tint and draws
    * its own translucent highlight from it, and the handles in the full tint.
    */
@@ -316,6 +322,11 @@ export function textSelectionFill(colors: Pick<PluginTheme["colors"], "surface0"
   return withAlpha(TEXT_SELECTION_BLUE, isDarkSurface(colors.surface0) ? 0.3 : 0.2);
 }
 
+/** `blockSelection` for a surface: about half of `textSelectionFill`. */
+export function blockSelectionFill(colors: Pick<PluginTheme["colors"], "surface0">): string {
+  return withAlpha(TEXT_SELECTION_BLUE, isDarkSurface(colors.surface0) ? 0.16 : 0.1);
+}
+
 function isDarkSurface(color: string): boolean {
   const rgba = parseColor(color);
   if (!rgba) return true;
@@ -389,6 +400,7 @@ export function buildThemeTokens(
     accentForeground: colors.accentForeground,
     accentBg: withAlpha(accent, isDark ? 0.14 : 0.1),
     textSelection: textSelectionFill(colors),
+    blockSelection: blockSelectionFill(colors),
     textSelectionTint: TEXT_SELECTION_BLUE,
     link: isDark ? LINK_BLUE_DARK : LINK_BLUE_LIGHT,
     codeInline: inlineCodeColor(preferences.inlineCodeColor, fg, colors.surface0, isDark),

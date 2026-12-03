@@ -55,8 +55,23 @@ function readCursorTool(payload: ToolCallPayload, input: Record<string, unknown>
   return mcpCall(payload, server, tool, input.args, undefined, text(output?.error));
 }
 
+/**
+ * Antigravity: its `call_mcp_tool` reaches Paseo as a shell call whose
+ * command reads `MCP Tool <tool>`, with the answer as output. Neither the
+ * server nor the arguments come along.
+ */
+function readAntigravityMcp(payload: ToolCallPayload, detail: Record<string, unknown>): ToolCallPayload | undefined {
+  const tool = /^MCP Tool (\S+)$/.exec(text(detail.command)?.trim() ?? "")?.[1];
+  if (!tool) return undefined;
+  const output = text(detail.output);
+  let answer: unknown = output;
+  try { answer = output ? JSON.parse(output) : undefined; } catch { /* text, kept as is */ }
+  return { ...payload, name: `mcp__mcp__${tool}`, detail: { type: "unknown", input: {}, output: answer } };
+}
+
 export function normalizeForeignTool(payload: ToolCallPayload): ToolCallPayload {
   const detail = record(payload.detail);
+  if (payload.name === "call_mcp_tool" && detail?.type === "shell") return readAntigravityMcp(payload, detail) ?? payload;
   if (!detail || detail.type !== "unknown") return payload;
   const input = record(detail.input);
   const output = record(detail.output);

@@ -23,9 +23,10 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
+import { SelectionTranslationScope } from "../../translation/ui";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { useBlock, useBlockList } from "../block-registry";
-import { closeDetailsIfCurrent, detailsApi, useDetails } from "../details-store";
+import { closeDetailsIfCurrent, detailsApi, keepFrameMemory, useDetails } from "../details-store";
 import { DETAILS_BREAKPOINTS, floatingWidth } from "../layout-model";
 import { SWIPE_DISTANCE_RATIO, swipeDecision } from "../gesture-model";
 import { HoverPreviewContext, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../../ui/hover-preview";
@@ -101,10 +102,11 @@ export function DetailsShell({ agentId, tokens }: { agentId: string; tokens: Ext
     setLastId(null);
   }, [agentId]);
   if (!shownId || !entry) return null;
-  return <OpenShell agentId={agentId} tokens={tokens} entry={entry} openId={state.openId} detent={state.detent} fullscreen={state.fullscreen} storeForm={state.form} docked={state.docked === true} onExited={onExited} />;
+  return <OpenShell agentId={agentId} tokens={tokens} entry={entry} openId={state.openId} detent={state.detent} fullscreen={state.fullscreen} storeForm={state.form} docked={state.docked === true}
+    canGoBack={(state.back?.length ?? 0) > 0} restored={state.restored ?? null} onExited={onExited} />;
 }
 
-function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeForm, docked, onExited }: {
+function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeForm, docked, canGoBack, restored, onExited }: {
   agentId: string;
   tokens: ExtendedThemeTokens;
   entry: BlockEntry;
@@ -114,6 +116,10 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   fullscreen: boolean;
   storeForm: DetailsForm;
   docked: boolean;
+  /** A link inside the panel opened this view over another one. */
+  canGoBack: boolean;
+  /** The view Back returned to, with the scroll it was left at. */
+  restored: { id: string; memory: PreviewMemory | null } | null;
   onExited(): void;
 }) {
   const leaving = openId === null;
@@ -132,8 +138,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
   const cwd = useRef<string | undefined>(undefined);
-  const reveal = useCallback((path: string) => {
-    revealWithSetting(revealPath, toast, cwd.current ?? "", path);
+  const reveal = useCallback((path: string, onMissing?: () => void) => {
+    revealWithSetting(revealPath, toast, cwd.current ?? "", path, onMissing);
   }, [revealPath, toast]);
   const paths = usePathContextValue(agentId, reveal);
   cwd.current = paths.cwd;
@@ -143,6 +149,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const [remembered, setRemembered] = useState<{ id: string; memory: PreviewMemory | null }>(() => ({
     id: entry.id, memory: quiet ? recallPreview(entry.id) : null,
   }));
+  // Back returns to a view as it was left: its body mounts at the recorded scroll.
+  if (remembered.id !== entry.id) setRemembered({ id: entry.id, memory: restored?.id === entry.id ? restored.memory : null });
   const memory = remembered.id === entry.id ? remembered.memory : null;
   const [wrapOn, toggleWrap] = usePanelWrap(memory?.wrap ?? null);
   const openIdRef = useRef(openId);
@@ -154,7 +162,11 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     return () => {
       release();
       // Stepped away or closed: nothing to take over. Unmounted while open: a handover may.
-      if (openIdRef.current !== id) forgetPreview(id);
+      // A view a link opened another one over keeps its scroll for Back.
+      if (openIdRef.current !== id) {
+        keepFrameMemory(agentId, id, recallPreview(id));
+        forgetPreview(id);
+      }
       else if (shown.get(agentId)?.id === id) shown.set(agentId, { id, until: Date.now() + PREVIEW_HANDOVER_MS });
     };
   }, [agentId, entry.id]);
@@ -197,6 +209,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   }, [agentId, storeForm, form]);
 
   const close = useCallback(() => detailsApi.close(agentId), [agentId]);
+  const back = useCallback(() => { detailsApi.back(agentId); }, [agentId]);
+  // Android's back button and the iOS escape gesture return to the previous view first.
+  const backOrClose = useCallback(() => { if (!detailsApi.back(agentId)) detailsApi.close(agentId); }, [agentId]);
   useEffect(() => {
     if (form !== "side" || openId !== entry.id) return;
     return bindWorkOutsideClick(layerRef.current, entry.id, () => closeDetailsIfCurrent(agentId, entry.id));
@@ -430,11 +445,12 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     canStep,
     step,
     close,
+    back: canGoBack ? back : undefined,
     toggleFullscreen,
     headerHandlers: touch ? (headerPan.panHandlers as unknown as Record<string, unknown>) : undefined,
     zoom,
     zoomControls,
-  }), [agentId, entry, form, detent, fullscreenOn, pointer, nav.index, nav.count, canStep, step, close, toggleFullscreen, touch, headerPan, zoom, zoomControls]);
+  }), [agentId, entry, form, detent, fullscreenOn, pointer, nav.index, nav.count, canStep, step, close, canGoBack, back, toggleFullscreen, touch, headerPan, zoom, zoomControls]);
   const actions = useMemo<PreviewActions>(() => ({
     maximizable: true,
     maximized: fullscreenOn,
@@ -459,7 +475,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
                   <TextZoomContext.Provider value={textZoom}>
                     <View style={styles.content}>
                       <Animated.View testID="details-content" style={[styles.content, { opacity: slideOpacity, transform: [{ translateX: slide }] }] as never}>
-                        {entry.render()}
+                        {Platform.OS === "web" ? <SelectionTranslationScope agentId={agentId} kind={entry.kind === "thought" ? "reasoning" : "tool_output"} streaming={false}>
+                          {entry.render()}
+                        </SelectionTranslationScope> : entry.render()}
                       </Animated.View>
                       {form === "drawer" || touch ? <>
                         <Animated.View testID="details-swipe-previous" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -551,7 +569,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   return (
     <>
       <View ref={paneRef} testID="details-pane-probe" onLayout={layout.measure} collapsable={false} style={styles.paneProbe} />
-      <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={close}>
+      <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={backOrClose}>
         <View ref={layerRef} testID="details-layer" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           {insetProbe}
           {stage}

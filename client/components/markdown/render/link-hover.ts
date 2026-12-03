@@ -28,20 +28,17 @@ function dashBackground(color: string): string {
  * The hover dashes for one link colour. The dashed line is a background on
  * the label alone (`linkLabelProps`), so it never runs under the favicon and
  * its dash and gap are fixed (a dashed text decoration sizes both from its
- * thickness). The 1px bottom padding sets it 2px further below the text than
- * the box's own edge; an inline box's padding moves no line. Each colour has
- * its own rule, selected by the link's `data-bcdash`, so two themes on one
- * page each keep theirs.
+ * thickness). Bottom padding moves the dashes without changing the line box.
+ * An inline code chip needs more clearance so pixel rounding doesn't paint
+ * the dashes against its rounded bottom edge.
+ * Each colour has its own rule, selected by the link's `data-bcdash`, so two
+ * themes on one page each keep theirs.
  */
 export function linkHoverRule(color: string): string {
   const dashes = dashBackground(color);
   const link = `[data-bclink][data-bcdash="${dashKey(color)}"]:hover [data-bclinklabel]`;
   return `${link} { ${dashes} padding-bottom: 1px; } ` +
-    // A code span inside the label has its own fill, which would cover the
-    // label's dashes: it draws them too, over its fill, with no padding of its
-    // own so nothing moves on hover. Only code spans (`data-pmono`): a bold
-    // run has no fill, and dashes of its own would double the label's.
-    `${link} [data-pmono] { ${dashes} }`;
+    `${link}:has([data-pmono]) { padding-bottom: 3px; }`;
 }
 
 export const linkHoverProps = { dataSet: { bclink: "" } } as const;
@@ -49,7 +46,7 @@ export const linkHoverProps = { dataSet: { bclink: "" } } as const;
 export const linkLabelProps = { dataSet: { bclinklabel: "" } } as const;
 
 /** Marks this build's rules on the page's style element; an older build's are replaced. */
-const RULES_VERSION = "3";
+const RULES_VERSION = "5";
 const added = new Set<string>();
 
 /**

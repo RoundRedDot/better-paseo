@@ -67,4 +67,4 @@ Better Paseo 只能画 Paseo 插件 SDK 允许插件画的东西。下面列出�
 ## 兼容性
 
 Better Paseo 需要 Paseo 0.14.0 或更新版本。任务看板使用该版本的后台 workspace 查询 API，在隐藏的子任务仍运行时保持父任务为运行中。
-性能测量基于 Paseo 0.13.0，尚未在 0.14.0 上重新测量（详见 [性能测试报告](performance-zh.md)）。
+当前的性能测量基于 Paseo 0.18.2（详见 [性能测试报告](performance-zh.md)）。

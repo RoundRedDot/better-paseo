@@ -8,8 +8,8 @@ import { TimelineToolbarContext, ToolbarItem, ToolbarMetricsContext, TOOLBAR_MET
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
-import { selectionViewLoading, selectionViewMessage, selectionViewRetryable, createSelectionTranslation, type SelectionTranslationView } from "./selection";
-import { useTranslationSettingsState } from "./settings-store";
+import { SelectionTranslationContext, selectionViewLoading, selectionViewMessage, selectionViewRetryable, createSelectionTranslation, type SelectionTranslationView } from "./selection";
+import { translationOffered, useTranslationSettingsState } from "./settings-store";
 import { useTranslateCaller, type TranslationSourceKind } from "./store";
 import { SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "./ui";
 import { useHover } from "../ui/use-hover";
@@ -19,36 +19,56 @@ import { SpinnerRing } from "../tasks/cards/status-icon";
 
 export type InlineTranslationState = { view: SelectionTranslationView | null; active: boolean; toggle(): void };
 
+export function inlineTranslationLoading(state: InlineTranslationState | undefined): boolean {
+  return Boolean(state?.active && selectionViewLoading(state.view));
+}
+
+export function MarkdownCardTranslation({ text, streaming, children }: {
+  text: string;
+  streaming: boolean;
+  children(state?: InlineTranslationState): ReactNode;
+}) {
+  const scope = useContext(SelectionTranslationContext);
+  const settings = useTranslationSettingsState();
+  if (!scope) return <>{children()}</>;
+  return <InlineTranslation agentId={scope.agentId} kind={scope.kind} text={text} streaming={streaming || scope.streaming}>
+    {(state) => children(translationOffered(settings) ? state : undefined)}
+  </InlineTranslation>;
+}
+
 export function InlineTranslation({ agentId, kind, text, streaming, initialActive = false, children }: {
   agentId: string; kind: TranslationSourceKind; text: string; streaming: boolean; initialActive?: boolean;
   children(state: InlineTranslationState): ReactNode;
 }) {
-  return <InlineTranslationSession agentId={agentId} kind={kind} text={text} streaming={streaming} initialActive={initialActive}>{children}</InlineTranslationSession>;
+  const translation = useInlineTranslation({ agentId, kind, text, streaming, initialActive });
+  return <>{children(translation)}</>;
 }
 
-function InlineTranslationSession({ agentId, kind, text, streaming, initialActive, children }: {
-  agentId: string; kind: TranslationSourceKind; text: string; streaming: boolean; initialActive: boolean;
-  children(state: InlineTranslationState): ReactNode;
-}) {
+const subscribeIdle = () => () => {};
+const readIdle = () => null;
+
+export function useInlineTranslation({ agentId, kind, text, streaming, initialActive = false }: {
+  agentId: string | undefined; kind: TranslationSourceKind; text: string; streaming: boolean; initialActive?: boolean;
+}): InlineTranslationState {
   const caller = useTranslateCaller();
   const paseo = usePaseo();
-  const translation = useMemo(() => createSelectionTranslation({ agentId, kind, text, streaming, waitForStreaming: true, translator: caller,
-    host: paseo ?? undefined }), [agentId, kind, text, paseo]);
-  useEffect(() => { translation.setStreaming(streaming); }, [translation, streaming]);
-  useEffect(() => { translation.setTranslator(caller); }, [translation, caller]);
-  useEffect(() => () => translation.dispose(), [translation]);
-  const view = useSyncExternalStore(translation.subscribe, translation.view, translation.view);
+  const translation = useMemo(() => agentId && text ? createSelectionTranslation({ agentId, kind, text, streaming, waitForStreaming: true, translator: caller,
+    host: paseo ?? undefined }) : null, [agentId, kind, text, paseo]);
+  useEffect(() => { translation?.setStreaming(streaming); }, [translation, streaming]);
+  useEffect(() => { translation?.setTranslator(caller); }, [translation, caller]);
+  useEffect(() => () => translation?.dispose(), [translation]);
+  const view = useSyncExternalStore(translation?.subscribe ?? subscribeIdle, translation?.view ?? readIdle, translation?.view ?? readIdle);
   const [choice, setChoice] = useState({ translation, active: initialActive });
-  useEffect(() => { if (initialActive) translation.start(); }, []);
+  useEffect(() => { if (initialActive) translation?.start(); }, []);
   const active = choice.translation === translation && choice.active;
   const setActive = (active: boolean) => setChoice({ translation, active });
-  const start = translation.start;
+  const start = translation?.start;
   const toggle = () => {
-    if (!active) { setActive(true); if (view?.status !== "done") start(); return; }
-    if (view && selectionViewRetryable(view) && view.status !== "done") { start(); return; }
+    if (!active) { setActive(true); if (view?.status !== "done") start?.(); return; }
+    if (view && selectionViewRetryable(view) && view.status !== "done") { start?.(); return; }
     setActive(false);
   };
-  return <>{children({ view, active, toggle })}</>;
+  return { view, active, toggle };
 }
 
 /** `action`: the hint's verb when there is nothing to retry or restore, "Translate" by default. */
@@ -69,7 +89,7 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   // While the translation is shown, the button restores the original, and its
   // glyph says so; otherwise it translates (or retries) with the translate mark.
   const showingTranslation = state.active && state.view?.status === "done";
-  const loading = state.active && selectionViewLoading(state.view);
+  const loading = inlineTranslationLoading(state);
   const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
   const glyph = (color: string) => loading
     ? <SpinnerRing size={iconSize} color={color} testID={`${testID}-spinner`} />

@@ -22,6 +22,10 @@ export interface TranslationSettingsSnapshot {
   revision: string | null;
 }
 
+export function translationOffered(settings: TranslationSettingsSnapshot): boolean {
+  return settings.status !== "ready" || settings.values.enabled;
+}
+
 const INITIAL_SNAPSHOT: TranslationSettingsSnapshot = {
   status: "loading",
   values: DEFAULT_TIMELINE_TRANSLATION_SETTINGS,

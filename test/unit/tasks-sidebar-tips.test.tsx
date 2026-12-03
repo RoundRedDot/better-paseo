@@ -502,7 +502,7 @@ describe("sidebar action tips", () => {
 });
 
 describe("sidebar tips in the board layer", () => {
-  it.each(["E", "S", "A", "G", ",", "]", "/", "Esc", "Space", "空格"])("keeps tooltip prose intact and renders the %s shortcut separately", async (shortcut) => {
+  it.each(["E", "S", "⇧S", "A", "⇧A", "G", ",", "]", "/", "Esc", "Space", "空格"])("keeps tooltip prose intact and renders the %s shortcut separately", async (shortcut) => {
     vi.useFakeTimers();
     const listeners = new Map<string, (event: unknown) => void>();
     const root = {

@@ -9,6 +9,7 @@ import { CHAR_RATIO_DIGIT, CHAR_RATIO_MONO, CODE_CHIP_PADDING } from "./styles";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
+import { inlineText } from "./inline-text";
 import { localPath } from "./local-path";
 import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
@@ -18,42 +19,10 @@ import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 import { InlineFavicon } from "../../inline-favicon";
 
-import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card";
+import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card-model";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
 
-/** The visible text of an inline run, for measuring and summaries. */
-export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
-  if (!tokens) return "";
-  let out = "";
-  for (const token of tokens) {
-    switch (token.type) {
-      case "codex":
-        out += literalCodex ? token.raw : citationLabel(token as unknown as CodexToken);
-        break;
-      case "text":
-        out += token.tokens ? inlineText(token.tokens, literalCodex) : softBreaks(decodeEntities(token.text));
-        break;
-      case "escape":
-      case "codespan":
-        out += token.text;
-        break;
-      case "br":
-        out += "\n";
-        break;
-      case "html":
-        out += token.raw;
-        break;
-      case "image":
-        out += token.text;
-        break;
-      default: {
-        const children = (token as Tokens.Generic).tokens;
-        out += children ? inlineText(children, literalCodex) : (token.raw ?? "");
-      }
-    }
-  }
-  return out;
-}
+export { inlineText } from "./inline-text";
 
 /**
  * Inline runs as `ProseSpan`s (nested `Text` off iOS). Every node is
@@ -93,7 +62,7 @@ export function renderInline(
         }
         const path = citation.target === "name" ? null : codexPath(citation.attrs.path!);
         if (path === null) { out.push(<ProseSpan key={key} style={chip}>{label}</ProseSpan>); return; }
-        out.push(<LocalLink key={key} path={path} context={context}><ProseSpan style={chip}>{label}</ProseSpan></LocalLink>);
+        out.push(<LocalLink key={key} path={path} label={label} context={context}><ProseSpan style={chip}>{label}</ProseSpan></LocalLink>);
         return;
       }
       case "text":
@@ -151,12 +120,13 @@ export function renderInline(
         );
         return;
       case "link": {
-        const children = renderInline(token.tokens, context, key, inBold);
+        // A code path in a link's label must not replace its destination on hover.
+        const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold);
         const local = localPath(token.href);
         const spacing = inlineLinkSpacing(tokens[index - 1], tokens[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
-            <LocalLink key={key} path={local} context={context} spacing={spacing}>
+            <LocalLink key={key} path={local} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
               {children}
             </LocalLink>
           ) : (
@@ -179,7 +149,7 @@ export function renderInline(
         const local = localPath(token.href);
         if (local !== null) {
           out.push(
-            <LocalLink key={key} path={local} context={context}>
+            <LocalLink key={key} path={local} label={label} context={context}>
               {label}
             </LocalLink>,
           );
@@ -199,7 +169,7 @@ export function renderInline(
 function CodePath({ path, context, style }: { path: string; context: RenderContext; style: TextStyle }) {
   const preview = useFilePreview(context);
   return <PathText path={path} tokens={context.tokens} verbatim inline
-    onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
+    linkCardPane={context.links?.pane} onReveal={context.onRevealPath} onOpen={preview ?? undefined} style={style} />;
 }
 
 function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {

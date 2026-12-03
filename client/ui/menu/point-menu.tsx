@@ -24,6 +24,8 @@ export function PointMenu(props: {
   /** The native backdrop's accessible name. */
   closeLabel: string;
   testID: string;
+  /** A menu key to apply as the menu opens: a row's key opens its submenu (web). */
+  initialKey?: string;
   onClose(): void;
 }) {
   const { point, sections } = props;
@@ -60,6 +62,7 @@ export function PointMenu(props: {
         align={right ? "right" : "left"}
         onClose={props.onClose}
         ownsKeys
+        initialKey={props.initialKey}
         testID={props.testID}
       />
     </View>

@@ -21,6 +21,8 @@ import { space } from "../../components/theme-tokens";
 export const SHEET_EDGE = space.lg;
 /** Where a surface that holds text starts: 8 in from the side. */
 export const SHEET_SURFACE_INSET = space.sm;
+/** The phone details sheet's card: 4 further in than other surfaces, its platform scrollbar parked in that margin. */
+export const SHEET_DETAIL_CARD_INSET = SHEET_SURFACE_INSET + 4;
 /** The padding that brings a surface's text back onto the content line. */
 export const SHEET_SURFACE_PADDING = SHEET_EDGE - SHEET_SURFACE_INSET;
 

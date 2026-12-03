@@ -129,6 +129,27 @@ describe("path name emphasis", () => {
 });
 
 describe("a path's desktop preview", () => {
+  it("can disable the hover panel while keeping the path action and copy affordance", () => {
+    const path = "/tmp/project/a.ts";
+    const onOpen = vi.fn(() => true);
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(
+      React.createElement(PathText, { path, tokens, onOpen, hoverPreview: false }),
+      { createNodeMock: () => ({}) },
+    ); });
+    try {
+      act(() => { pointer.rowEnter?.(); pointer.enter?.(); vi.advanceTimersByTime(PREVIEW_OPEN_MS); });
+      expect(renderer.root.findAllByProps({ testID: "hover-preview" })).toHaveLength(0);
+      const link = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === path);
+      const copy = link.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Copy path");
+      expect(copy.props.disabled).toBe(false);
+      act(() => link.props.onPress());
+      expect(onOpen).toHaveBeenCalledWith(path, undefined);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("has the preview toolbar: copy the path, and maximize", async () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     act(() => { renderer = TestRenderer.create(React.createElement(PathText, { path: "/tmp/project/a.ts", tokens })); });

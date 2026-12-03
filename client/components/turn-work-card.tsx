@@ -12,9 +12,10 @@
  * details off it opens under the card. Line counts are the turn's edit events
  * added up, not the file's net change, and are measured once per call.
  */
-import { useTimelineActionVisibility } from "../ui/timeline-actions";
+import { timelineActionFill, timelineActionRadius, useTimelineActionVisibility } from "../ui/timeline-actions";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
-import { TOOLBAR_METRICS } from "../ui/toolbar-button";
+import { TOOLBAR_METRICS, ToolbarButton } from "../ui/toolbar-button";
+import { timelineCardSurface } from "../ui/timeline-card";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
@@ -38,15 +39,17 @@ import { toolErrorText } from "../tools/error-text";
 import { isQuestionTool, readUserQuestions, timelineQuestionData } from "../tools/user-questions";
 import { countDiff, countLines } from "../tools/summarize";
 import { FileEditsPreview, ToolCallout } from "./tool-callouts";
+import { useFilePreview } from "../details/file-preview";
+import { blockProseBase } from "../ui/tokens/typography";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "../details/contracts";
 import { StickyStepContext, StickyStripeContext } from "../details/sticky-step";
 import { getBlock, registerBlock, type BlockRegistration } from "../details/block-registry";
 import { detailsApi, readDetails, useMarkerPhase } from "../details/details-store";
 import { rowPressAction } from "../details/click-model";
 import { SelectionTranslationScope } from "../translation/ui";
-import { InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { useTranslationSettingsState } from "../translation/settings-store";
-import { bindSelectionScopeElement, selectionScopeDataSet, selectionViewLoading, SelectionTranslationContext } from "../translation/selection";
+import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { selectionSurface } from "./selection-actions";
 import { selectableTextStyle } from "./selection";
 import { surfaceProps } from "./view-props";
@@ -60,7 +63,7 @@ import { codeSurface } from "./host-font-escape";
 
 const STRINGS: Record<SettingsLanguage, {
   work: string; read: string; edited: string; ran: string; files: (count: number) => string;
-  someFiles: string; view: string; more: (count: number) => string; fewer: string;
+  someFiles: string; view: string; more: (count: number) => string; fewer: string; edits: (count: number) => string;
   steps: (count: number) => string; calls: (count: number) => string; thinking: string;
   /** The opened card's filter groups (`callKinds`). */
   kinds: Record<WorkFilter, string>;
@@ -71,6 +74,7 @@ const STRINGS: Record<SettingsLanguage, {
     work: "Work", read: "Read files", edited: "Edited files", ran: "Ran commands",
     files: (count) => `Edited ${count} ${count === 1 ? "file" : "files"}`, someFiles: "Edited files",
     view: "View changes", more: (count) => `Show ${count} more ${count === 1 ? "file" : "files"}`, fewer: "Show fewer files",
+    edits: (count) => `Edited ${count} ${count === 1 ? "time" : "times"}`,
     steps: (count) => `${count} ${count === 1 ? "step" : "steps"}`, thinking: "Thinking",
     calls: (count) => `${count} ${count === 1 ? "tool call" : "tool calls"}`,
     kinds: { all: "All", read: "Read", edit: "Edit", command: "Command", search: "Search", fetch: "Fetch", mcp: "MCP",
@@ -82,6 +86,7 @@ const STRINGS: Record<SettingsLanguage, {
     work: "工作过程", read: "读取了文件", edited: "编辑了文件", ran: "运行了命令",
     files: (count) => `已编辑 ${count} 个文件`, someFiles: "已编辑的文件",
     view: "查看变更", more: (count) => `再显示 ${count} 个文件`, fewer: "收起文件",
+    edits: (count) => `编辑了 ${count} 次`,
     steps: (count) => `${count} 步`, thinking: "正在思考",
     calls: (count) => `${count} 次工具调用`,
     kinds: { all: "全部", read: "读取", edit: "编辑", command: "命令", search: "搜索", fetch: "抓取", mcp: "MCP",
@@ -241,9 +246,11 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
-          <DisclosureHeader expanded={false} onToggle={toggleSteps}
-            detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
-            tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb />
+          <View style={timelineCardSurface(tokens)}>
+            <DisclosureHeader card expanded={false} onToggle={toggleSteps}
+              detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
+              tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb />
+          </View>
         </BlockPlacementContext.Provider>
       ) : null}
       {work.files.length ? <FileCard agentId={agentId} at={at} work={work} store={store} text={text} tokens={tokens} compact={compact} /> : null}
@@ -419,8 +426,7 @@ const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - 
 /**
  * The turn's first thought atop the opened steps, translatable in place as a
  * reply's block is: a Translate button in its right gutter, centred on the
- * first line, shown on hover (always on touch, and while a translation is
- * on); the text dims while it translates and a wait or failure shows above.
+ * first line, shown on hover (always on touch, and while translating); the text dims while it translates and a wait or failure shows above.
  * Selectable, and on web a selection surface scoped as the turn's
  * reasoning, so the selection bar offers Copy and Translate too.
  */
@@ -443,8 +449,8 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
   const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
-  const loading = inline.active && selectionViewLoading(inline.view);
-  const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || inline.active);
+  const loading = inlineTranslationLoading(inline);
+  const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || loading);
   const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
   // The slot is placed in the text's own box, so a notice above does not move it.
@@ -606,7 +612,10 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
   const [expanded, setExpanded] = useState(false);
   const [inlinePath, setInlinePath] = useState<string | null>(null);
   // Paths read relative to the workspace, as a tool row's do.
-  const pathContext = usePathContextValue(agentId);
+  const outerPathContext = useContext(PathContext);
+  const pathContext = usePathContextValue(agentId, outerPathContext.reveal);
+  // A path opens the whole file from here, as a tool row's path does.
+  const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const items = useMemo(() => new Map(work.steps.map((step) => [step.callId, step.item])), [work.steps]);
   // Counted only while the header is mounted, once per call (the store keeps them by call ID).
   const counts = useMemo(() => work.files.map((file) => fileCount(file, items, store)), [work.files, items, store]);
@@ -648,6 +657,8 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
   const firstViewable = work.files.find((_, index) => counts[index]?.viewable);
   const inlineFile = inlinePath ? work.files.find((file) => file.path === inlinePath) : undefined;
   return (
+    <PathContext.Provider value={pathContext}>
+    <BlockPlacementContext.Provider value={placement}>
     <View style={[styles.files, !open && styles.filesClosed]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} testID={`work-files:${agentId}`}
         onPress={() => setOpen(!open)} {...headerHoverProps}
@@ -669,8 +680,9 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
           <View style={styles.divider} />
           {shown.map((file) => {
             const count = counts[work.files.indexOf(file)] ?? null;
-            return <FileRow key={file.path} agentId={agentId} file={file} shown={formatPath(file.path, pathContext).displayPath}
-              count={work.complete ? count : null}
+            const path = formatPath(file.path, pathContext);
+            return <FileRow key={file.path} agentId={agentId} file={file} shown={path.displayPath} absolutePath={path.absolutePath}
+              count={work.complete ? count : null} editsLabel={text.edits(file.callIds.length)}
               onOpen={count?.viewable ? openFile : undefined} current={inlinePath === file.path} tokens={tokens} />;
           })}
           {extra > 0 ? (
@@ -681,6 +693,8 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
       ) : null}
       {open && inlineFile && !blockDetails ? <InlineFileChanges agentId={agentId} file={inlineFile} items={items} tokens={tokens} compact={compact} /> : null}
     </View>
+    </BlockPlacementContext.Provider>
+    </PathContext.Provider>
   );
 }
 
@@ -700,14 +714,7 @@ function fileCount(file: WorkFile, items: ReadonlyMap<string, ToolCallTimelineIt
 }
 
 function ViewChanges({ label, onPress, tokens }: { label: string; onPress(): void; tokens: ExtendedThemeTokens }) {
-  const styles = useCardStyles(tokens);
-  const { hovered, hoverProps } = useHover();
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} {...hoverProps}
-      style={({ pressed }) => [styles.viewButton, (hovered || pressed) && styles.hovered]}>
-      <Text style={styles.viewLabel}>{label}</Text>
-    </Pressable>
-  );
+  return <ToolbarButton timelineAction icon="Diff" label={label} onPress={onPress} tokens={tokens} />;
 }
 
 function MoreToggle({ expanded, label, onPress, tokens }: {
@@ -725,25 +732,46 @@ function MoreToggle({ expanded, label, onPress, tokens }: {
   );
 }
 
-function FileRow({ agentId, file, shown, count, onOpen, current, tokens }: {
-  agentId: string; file: WorkFile; shown: string; count: LineCount | null; onOpen?: (file: WorkFile) => void; current: boolean;
-  tokens: ExtendedThemeTokens;
+/**
+ * One edited file: the path opens the whole file as it is now, the count opens
+ * the turn's changes to it. A file that cannot show as text (no workspace
+ * path, too large, binary, gone) opens its changes from the path as well.
+ */
+function FileRow({ agentId, file, shown, absolutePath, count, editsLabel, onOpen, current, tokens }: {
+  agentId: string; file: WorkFile; shown: string; absolutePath: string; count: LineCount | null; editsLabel: string;
+  onOpen?: (file: WorkFile) => void; current: boolean; tokens: ExtendedThemeTokens;
 }) {
   const styles = useCardStyles(tokens);
-  const { hovered, hoverProps } = useHover();
-  const body = (
-    <>
-      {/* Marked as a code surface so the host's UI font rule leaves the monospace family alone on web. */}
-      <Text {...(codeSurface as object)} style={[styles.path, (current || hovered) && { color: tokens.foreground }]}
-        numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
-      {count ? <Stat count={count} tokens={tokens} /> : null}
-    </>
+  const { hovered: pathHovered, hoverProps: pathHoverProps } = useHover();
+  const { hovered: countHovered, hoverProps: countHoverProps } = useHover();
+  const preview = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, absolutePath);
+  const changes = onOpen ? () => onOpen(file) : undefined;
+  const whole = preview ? () => { if (!preview(absolutePath, changes, changes)) changes?.(); } : changes;
+  const path = (
+    // Marked as a code surface so the host's UI font rule leaves the monospace family alone on web.
+    <Text {...(codeSurface as object)} style={[styles.path, (current || pathHovered) && { color: tokens.foreground }]}
+      numberOfLines={1} ellipsizeMode="middle">{shown}</Text>
   );
-  if (!onOpen) return <View style={styles.fileRow} accessibilityLabel={file.path}>{body}</View>;
+  const stat = count ? <Stat count={count} tokens={tokens} /> : null;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={file.path} testID={`work-file:${agentId}:${file.path}`}
-      onPress={() => onOpen(file)} {...hoverProps}
-      style={({ pressed }) => [styles.fileRow, (hovered || pressed || current) && styles.hovered]}>{body}</Pressable>
+    // The path lights the row; the count is its own button, a chip as the header's View changes button.
+    <View style={[styles.fileRow, (pathHovered || current) && styles.hovered]} accessibilityLabel={whole ? undefined : file.path}>
+      {whole ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={file.path} testID={`work-file:${agentId}:${file.path}`}
+          onPress={whole} {...pathHoverProps} style={styles.fileTarget}>{path}</Pressable>
+      ) : <View style={styles.fileTarget}>{path}</View>}
+      {/* How many of the turn's calls edited or wrote this path. */}
+      <View style={styles.editsBadge} accessibilityLabel={editsLabel} testID={`work-file-edits:${agentId}:${file.path}`}>
+        <Text style={styles.editsCount}>{file.callIds.length}</Text>
+      </View>
+      {stat && changes ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${file.path} +${count!.added} −${count!.removed}`}
+          testID={`work-file-changes:${agentId}:${file.path}`} onPress={changes} {...countHoverProps}
+          style={({ pressed }) => [styles.countTarget, (countHovered || pressed) && { backgroundColor: timelineActionFill(tokens, pressed) }]}>
+          <View style={styles.countChip}>{stat}</View>
+        </Pressable>
+      ) : stat}
+    </View>
   );
 }
 
@@ -797,6 +825,8 @@ function InlineFileChanges({ agentId, file, items, tokens, compact }: {
 
 const styleCache = new WeakMap<ExtendedThemeTokens, ReturnType<typeof createCardStyles>>();
 
+const EDITS_BADGE = 18;
+
 function useCardStyles(tokens: ExtendedThemeTokens) {
   let styles = styleCache.get(tokens);
   if (!styles) styleCache.set(tokens, styles = createCardStyles(tokens));
@@ -840,8 +870,8 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
       fontSize: block.target.size, lineHeight: block.target.lineHeight },
     commandDone: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: tokens.row.meta, fontFamily: tokens.fontMono,
       fontSize: block.target.size, lineHeight: block.target.lineHeight },
-    files: { marginTop: space.xs, borderWidth: 1, borderColor: tokens.border,
-      borderRadius: 10, paddingHorizontal: inset, paddingTop: space.xs / 2, paddingBottom: space.xs },
+    files: { ...timelineCardSurface(tokens), marginTop: space.xs,
+      paddingHorizontal: inset, paddingTop: space.xs / 2, paddingBottom: space.xs },
     // Bare while closed: the header row's own height, an even inset above and below.
     filesClosed: { paddingBottom: space.xs / 2 },
     // The header bleeds into the card's padding for its hover fill, as a list row does.
@@ -852,11 +882,21 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     filesTitle: { flexShrink: 1, minWidth: 0, color: tokens.foreground, fontFamily: tokens.fontUi, fontWeight: "500",
       fontSize: block.label.size, lineHeight: block.label.lineHeight },
     spacer: { flexGrow: 1 },
-    viewButton: { paddingHorizontal: space.xs + 2, paddingVertical: 2, borderRadius: 6 },
-    viewLabel: { color: tokens.accent, fontFamily: tokens.fontUi, fontSize: block.button.size, lineHeight: block.button.lineHeight },
     hovered: { backgroundColor: tokens.row.hover },
-    fileRow: listRow,
-    path: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: tokens.row.target, fontFamily: tokens.fontMono,
+    // The path and the count each fill the row's height, so either is a whole-row target.
+    fileRow: { ...listRow, alignItems: "stretch" },
+    fileTarget: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, justifyContent: "center" },
+    // A chip around the count, its right edge on the row's count column.
+    countTarget: { flexShrink: 0, alignSelf: "center", justifyContent: "center", borderRadius: timelineActionRadius,
+      paddingHorizontal: space.xs, marginRight: -space.xs },
+    // A round fill behind the edit count, a pill once the count runs to two digits.
+    editsBadge: { flexShrink: 0, alignSelf: "center", alignItems: "center", justifyContent: "center",
+      minWidth: EDITS_BADGE, height: EDITS_BADGE, paddingHorizontal: space.xs, borderRadius: EDITS_BADGE / 2,
+      backgroundColor: mix(tokens.v2.surfaceCode, tokens.foreground, tokens.isDark ? 0.14 : 0.08) },
+    editsCount: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontWeight: "600", fontSize: block.meta.size - 1,
+      lineHeight: EDITS_BADGE, fontVariant: ["tabular-nums"] },
+    countChip: { minHeight: block.rowHeight.desktop - space.xs, justifyContent: "center" },
+    path: { minWidth: 0, color: tokens.row.target, fontFamily: tokens.fontMono,
       fontSize: block.target.size, lineHeight: block.target.lineHeight },
     stat: { flexShrink: 0, fontFamily: tokens.fontMono, fontWeight: "600", fontSize: block.meta.size,
       lineHeight: block.meta.lineHeight, fontVariant: ["tabular-nums"] },

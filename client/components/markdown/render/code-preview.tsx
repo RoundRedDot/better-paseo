@@ -1,9 +1,7 @@
 import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
-import { radiusV2, space } from "../../theme-tokens";
-import { TYPE } from "../../../ui/tokens/typography";
-import { unselectable } from "../../selection";
+import { View } from "react-native";
+import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock, looksLikeUnifiedDiff } from "../../syntax-highlight";
+import { space } from "../../theme-tokens";
 import { MarkdownView } from "../markdown-view";
 import type { RenderContext } from "./context";
 import { HoverPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, useHoverPreview } from "../../../ui/hover-preview";
@@ -19,6 +17,8 @@ import { SelectionTranslationContext } from "../../../translation/selection";
 import { SelectionTranslationScope } from "../../../translation/ui";
 import { FoldedText } from "../../../tasks/cards/folded-text";
 import { resolveLanguage } from "../../../i18n/settings-strings";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
+import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
 
 const MARKDOWN_FENCES = new Set(["md", "markdown"]);
 /** A rendered block over this many source lines folds, as a message body in the task details does. */
@@ -46,13 +46,28 @@ export function rendersMarkdownInline(language: string, code: string): boolean {
   return OTHER_SIGNS.some((sign) => sign.test(code));
 }
 
-/** A code block owns its window; the window never opens another preview. */
-export function MarkdownCodePreview({ code, language, context, closed, showLineNumbers }: {
+interface CodePreviewProps {
   code: string;
   language: string;
   context: RenderContext;
   closed: boolean;
   showLineNumbers: boolean;
+}
+
+/** A code block owns its window; the window never opens another preview. */
+export function MarkdownCodePreview(props: CodePreviewProps) {
+  const scope = useContext(SelectionTranslationContext);
+  const owner = useContext(HoverPreviewContext);
+  const diff = looksLikeUnifiedDiff(props.code.split("\n", 8));
+  if (scope?.kind !== "assistant_message" || owner || diff) return <MarkdownCodePreviewBody {...props} diff={diff} />;
+  return <MarkdownCardTranslation text={props.code} streaming={!props.closed}>
+    {(inline) => <MarkdownCodePreviewBody {...props} diff={false} inline={inline} />}
+  </MarkdownCardTranslation>;
+}
+
+function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumbers, diff, inline }: CodePreviewProps & {
+  diff: boolean;
+  inline?: InlineTranslationState;
 }) {
   const { tokens, metrics, variant, onRevealPath } = context;
   const placement = useContext(BlockPlacementContext);
@@ -66,10 +81,12 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
   const enabled = flag && placement !== null && !owner;
   const preview = useHoverPreview(true, enabled ? id : undefined, { windowOnly: true });
   const [raw, setRaw] = useState(false);
+  const [wrap, setWrap] = useState(true);
   // The reader's choice for the block itself; until then the source decides.
   const [inlineChoice, setInlineChoice] = useState<boolean | null>(null);
   const rendered = inlineChoice ?? rendersMarkdownInline(language, code);
-  const lines = useMemo(() => code.split("\n"), [code]);
+  const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : code;
+  const shownLines = useMemo(() => shown.split("\n"), [shown]);
   const [unfolded, setUnfolded] = useState(false);
   const renderContent = () => (
     <>
@@ -77,15 +94,19 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
         <ToolbarButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
           onPress={() => setRaw((value) => !value)} tokens={tokens} />
       }>
-        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        <>
+          {closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}
+          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        </>
       </HoverPreviewHeader>
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
+        {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
         {raw ? (
-          <PreviewLines text={code} lines={lines} tokens={tokens}
+          <PreviewLines text={shown} lines={shownLines} tokens={tokens}
             style={{ color: tokens.foreground, fontFamily: tokens.fontMono,
               fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} />
         ) : (
-          <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
+          <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
             size={metrics.bodySize} onRevealPath={onRevealPath} />
         )}
       </HoverPreviewBody>
@@ -121,43 +142,41 @@ export function MarkdownCodePreview({ code, language, context, closed, showLineN
     }
   } : undefined;
   const actions = closed ? (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+    <>
+      {!rendered ? (
+        <ToolbarButton timelineAction icon={wrap ? "WrapText" : "AlignLeft"} label={wrap ? "Do not wrap lines" : "Wrap lines"}
+          onPress={() => setWrap(!wrap)} tokens={tokens} />
+      ) : null}
       <ToolbarButton timelineAction icon={rendered ? "Code" : "FileText"} label={rendered ? "View source" : "View rendered"}
         onPress={() => setInlineChoice(!rendered)} tokens={tokens} />
       {open ? <ToolbarButton timelineAction icon="Maximize2" label="Open Markdown in a window" onPress={open} tokens={tokens} /> : null}
+      {inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-translate" timeline /> : null}
       <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
-    </View>
+    </>
   ) : null;
+  const title = rendered ? "Markdown" : diff ? "Diff" : MARKDOWN_FENCES.has(language.toLowerCase()) ? "Markdown" : toolbarLabel("Plain text", preferences.language);
   return (
     <View ref={preview.anchorRef}>
-      {rendered ? (
+      <View testID="markdown-code-card" style={[timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
+        <TimelineCardToolbar testID="markdown-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
+        {inline ? <View style={{ paddingHorizontal: space.md }}><InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /></View> : null}
         <View style={{
-          backgroundColor: tokens.v2.surfaceCode,
-          borderRadius: radiusV2.block,
-          overflow: "hidden",
-          marginVertical: metrics.codeCompact ? space.xs : space.sm,
+          paddingHorizontal: space.md,
+          paddingTop: space.sm,
+          paddingBottom: rendered && shownLines.length > MARKDOWN_FOLD_LINES ? space.xs : space.md,
         }}>
-          <View style={{ height: CODE_HEADER_HEIGHT, flexDirection: "row", alignItems: "center",
-            gap: space.sm, paddingLeft: space.md, paddingRight: space.xs }}>
-            <Text style={{ flex: 1, fontSize: TYPE.caption.size, lineHeight: TYPE.caption.lineHeight,
-              fontFamily: tokens.fontUi, color: tokens.foregroundMuted, ...unselectable }}>Markdown</Text>
-            {actions}
-          </View>
-          <View style={{ paddingHorizontal: space.md, paddingBottom: lines.length > MARKDOWN_FOLD_LINES ? 0 : space.sm }}>
+          {rendered ? (
             <FoldedText id={`${id}-fold`} language={resolveLanguage(preferences.language)} tokens={tokens}
-              line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={lines.length}
-              long={lines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
+              line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={shownLines.length}
+              long={shownLines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
               touch={capabilities.touch} animate={false} onToggle={() => setUnfolded((was) => !was)}>
-              <MarkdownView text={code} tokens={tokens} variant={variant} streaming={!closed}
+              <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
                 size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
             </FoldedText>
-          </View>
+          ) : <SyntaxHighlightBlock code={shown} language={language} tokens={tokens} compact={metrics.codeCompact}
+            showLineNumbers={showLineNumbers} highlight={closed} bare embedded scrollX wrap={wrap} />}
         </View>
-      ) : (
-        <SyntaxHighlightBlock code={code} language={language} tokens={tokens}
-          compact={metrics.codeCompact} showLineNumbers={showLineNumbers} highlight={closed} scrollX
-          onOpenPreview={open} onRender={() => setInlineChoice(true)} />
-      )}
+      </View>
       {preview.open ? (
         <HoverPreview preview={preview} tokens={tokens} wrapDisabled={!raw}>
           {renderContent()}

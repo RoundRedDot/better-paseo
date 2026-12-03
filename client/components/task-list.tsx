@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } 
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { View, Text, Pressable, StyleSheet, Platform, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { space } from "./theme-tokens";
+import { radiusV2, space, withAlpha } from "./theme-tokens";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionSurface } from "./selection-actions";
 import type { ExtendedThemeTokens } from "./theme-tokens";
@@ -31,12 +31,11 @@ import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { selectionColorProps } from "./text-selection";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../translation/group";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import {
   SelectionTranslationContext,
   bindSelectionScopeElement,
   selectionScopeDataSet,
-  selectionViewLoading,
 } from "../translation/selection";
 import { SelectionTranslationScope } from "../translation/ui";
 import { surfaceProps } from "./view-props";
@@ -192,6 +191,7 @@ function TaskListContent({
   const tasks = useMemo(() => applyTaskOverrides(data.tasks, overrides), [data.tasks, overrides]);
   const [expandedBlockedId, setExpandedBlockedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(NO_EXPANDED);
+  const [pressedTaskId, setPressedTaskId] = useState<string | null>(null);
   const unwrapped = full && !usePreviewWraps();
   const own = useTaskListPanel(!shared && !full && !detailsEnabled);
   const panel = shared ?? own;
@@ -199,7 +199,7 @@ function TaskListContent({
   const rowTranslation = translationSettings.status === "ready" && !translationSettings.values.enabled ? undefined : translationGroup;
   const input = useInputCapabilities(compact);
   const { hovered, hoverProps } = useHover();
-  const { visible: showActions, focusProps } = useTimelineActionVisibility(hovered || input.touch || Boolean(rowTranslation?.active));
+  const { visible: showActions, focusProps } = useTimelineActionVisibility(hovered || input.touch || inlineTranslationLoading(rowTranslation));
   const rowHover = { onPointerEnter: hoverProps.onHoverIn, onPointerLeave: hoverProps.onHoverOut };
   const [menuAnchor, setMenuAnchor] = useState<RowMenuAnchor | null>(null);
   const headerRef = useRef<View | null>(null);
@@ -248,6 +248,14 @@ function TaskListContent({
         },
         rowClosed: {
           height: rowHeight,
+        },
+        rowPressed: {
+          backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.22) : tokens.row.hover,
+          borderRadius: radiusV2.block,
+        },
+        rowExpanded: {
+          backgroundColor: withAlpha(tokens.foreground, 0.16),
+          borderRadius: radiusV2.block,
         },
         // A wrapped title grows the row; its first line sits where a closed
         // row's one line does, and the icon and meta stay on that line.
@@ -397,7 +405,7 @@ function TaskListContent({
   // phase says something the header does not.
   const rawPhase = data.phaseName && data.phaseName !== "Checklist Progress" ? data.phaseName : null;
   const phase = rawPhase && translations ? translatedField(translations, "phase", rawPhase) : rawPhase;
-  const loading = Boolean(translationGroup?.active && selectionViewLoading(translationGroup.view));
+  const loading = inlineTranslationLoading(translationGroup);
   const copyData = useMemo(() => taskListTranslated(data, translations), [data, translations]);
   const allDoneLabel = toolbarLabel("All done", language);
   const progress = (
@@ -497,7 +505,9 @@ function TaskListContent({
               />
             ) : undefined}
             actionsOnTouch={Boolean(rowTranslation)}
-            actionsActive={menuAnchor !== null || Boolean(rowTranslation?.active)}
+            overlayActions
+            actionsActive={menuAnchor !== null || inlineTranslationLoading(rowTranslation)}
+            rowHighlighted={menuAnchor !== null}
             detailsIcon="ListChecks" previewKey={detailsKey}
             previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={translationAgentId} />}
             copyItems={() => [{ id: "text", label: "Copy", icon: "Copy", text: taskListCopyText(copyData) }]} />
@@ -520,6 +530,13 @@ function TaskListContent({
         const isBlocked = task.status === "blocked";
         const isBlockedOpen = expandedBlockedId === task.id;
         const isOpen = full || expanded.has(task.id);
+        const pressFeedback = !web && !full ? {
+          onPressIn: () => setPressedTaskId(task.id),
+          onPressOut: () => setPressedTaskId((pressed) => pressed === task.id ? null : pressed),
+        } : undefined;
+        const rowHighlight = pressFeedback && (pressedTaskId === task.id
+          ? styles.rowPressed
+          : tokens.isDark && isOpen && styles.rowExpanded);
         const mark = isActive ? (
           <View style={styles.activeRing}><RunningDot color={tokens.accent} accessibilityLabel="In progress" /></View>
         ) : isDone ? (
@@ -533,7 +550,7 @@ function TaskListContent({
         return (
           <View key={task.id}>
             {index < tasks.length - 1 ? <View pointerEvents="none" testID="task-connector" style={[styles.connector, styles.connectorBetween]} /> : null}
-            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed]}>
+            <View style={[styles.row, isOpen ? styles.rowOpen : styles.rowClosed, rowHighlight]}>
               {full ? (
                 <View style={[styles.slot, styles.slotOpen]}>{mark}</View>
               ) : (
@@ -543,6 +560,7 @@ function TaskListContent({
                   onPress={() => toggleStatus(task)}
                   onLongPress={longPress}
                   delayLongPress={detailsEnabled ? 500 : undefined}
+                  {...pressFeedback}
                   style={[styles.slot, isOpen && styles.slotOpen]}
                 >
                   {mark}
@@ -562,6 +580,8 @@ function TaskListContent({
                       onPress: () => toggleExpanded(task.id),
                       onLongPress: longPress,
                       delayLongPress: detailsEnabled ? 500 : undefined,
+                      suppressHighlighting: !web,
+                      ...pressFeedback,
                     })}
                 style={[styles.title, unwrapped ? styles.titleUnwrapped : styles.titleFill, isDone && styles.titleDone, loading && { opacity: 0.55 }]}
               >
@@ -573,6 +593,8 @@ function TaskListContent({
                   accessibilityRole="button"
                   accessibilityState={{ expanded: isBlockedOpen }}
                   onPress={() => setExpandedBlockedId(isBlockedOpen ? null : task.id)}
+                  suppressHighlighting={Boolean(pressFeedback)}
+                  {...pressFeedback}
                   style={[styles.blocked, isOpen && styles.firstLine]}
                 >
                   Blocked

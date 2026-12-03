@@ -14,9 +14,13 @@ export function revealWithSetting(
   toast: { error(message: string): void },
   cwd: string,
   path: string,
+  onMissing?: () => void,
 ): void {
   void revealPath({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
-    .then((result) => { if (result.error) toast.error(fileOpenError(result)); })
+    .then((result) => {
+      if (result.errorKind === "missing" && onMissing) return onMissing();
+      if (result.error) toast.error(fileOpenError(result));
+    })
     .catch((error: unknown) => toast.error(String(error)));
 }
 

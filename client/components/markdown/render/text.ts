@@ -86,6 +86,10 @@ export function isPathLike(text: string): boolean {
 }
 
 /** The fence's info string up to its first space: `ts title="x"` is `ts`. */
+export function isTextFence(language: string): boolean {
+  return /^(?:md|markdown|text|txt|plaintext)?$/i.test(language);
+}
+
 export function codeLanguage(lang: string | undefined): string {
   const first = (lang ?? "").trim().split(/\s+/)[0] ?? "";
   return first;

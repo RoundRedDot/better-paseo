@@ -19,6 +19,7 @@ import { stripAnsi } from "../copy/content";
 import type { ToolCallView } from "./classify";
 import { shortAgentId, summarizeAgentRow } from "./agent-row";
 import { readUserQuestions } from "./user-questions";
+import { readStepList } from "./step-list";
 import { splitShellCommands } from "./shell-command";
 
 export interface ToolSummary {
@@ -46,6 +47,8 @@ export interface ToolSummary {
   errorLine?: string;
   /** The settled icon in the success colour: a background task that finished. */
   iconTone?: "success";
+  /** `verb` is a fixed phrase the row draws in the settings language, as an activity row's is. */
+  translateVerb?: boolean;
 }
 
 /** Longest target kept before the header's own middle truncation. */
@@ -299,6 +302,15 @@ function summarizeKind(view: ToolCallView): ToolSummary {
   if (questions) {
     if (questions.length > 1) meta.push(plural(questions.length, "question"));
     return { verb: "Ask", target: clip(firstLine(questions[0]?.question), TARGET_MAX), meta, tone };
+  }
+
+  // A step list reads as its progress, led by the step under way.
+  const steps = readStepList(view)?.tasks;
+  if (steps) {
+    const done = steps.filter((step) => step.status === "completed").length;
+    const current = steps.find((step) => step.status === "in_progress");
+    meta.unshift(`${done}/${steps.length}`);
+    return { verb: "Update steps", target: current ? clip(current.title, TARGET_MAX) : undefined, meta, tone, translateVerb: true };
   }
 
   switch (view.tool) {

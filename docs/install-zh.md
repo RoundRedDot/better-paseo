@@ -10,7 +10,7 @@
 paseo plugin install roundreddot/better-paseo
 ```
 
-需要 Paseo `>=0.14.0`，文中的性能测量基于 Paseo 0.13.0。版本要求见[兼容性](limitations-zh.md#兼容性)。在 **设置 → 插件 → Better Paseo**（页面标题为 **设置**）中配置。上面的命令经插件市场安装：市场钉住本仓库一个审核过的修订，并在安装时构建客户端。更新跟随这个钉住的修订，不跟随默认分支：
+需要 Paseo `>=0.14.0`，文中的性能测量基于 Paseo 0.18.2。版本要求见[兼容性](limitations-zh.md#兼容性)。在 **设置 → 插件 → Better Paseo**（页面标题为 **设置**）中配置。上面的命令经插件市场安装：市场钉住本仓库一个审核过的修订，并在安装时构建客户端。更新跟随这个钉住的修订，不跟随默认分支：
 
 ```bash
 paseo plugin update better-paseo        # 列出更新并询问

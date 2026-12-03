@@ -7,11 +7,14 @@ import { DESKTOP_OVERLAY } from "../../client/ui/tokens/motion";
 /** The system's reduce-motion setting and the anchor row's top, for the next `layer`. */
 let reduceMotion = false;
 let anchorTop = 100;
+/** How tall the panel is drawn, for the next `layer` and as its content changes. */
+let panelHeight = 360;
 beforeEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = "web"; });
 afterEach(() => {
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   reduceMotion = false;
   anchorTop = 100;
+  panelHeight = 360;
 });
 
 /** A node under the panel, in the timeline. */
@@ -159,8 +162,9 @@ function layer(contentLeft: number, contentWidth: number, viewportWidth = 1600, 
     style: {} as Record<string, string>, scrollHeight: 1200,
     ownerDocument: { defaultView: view, addEventListener: vi.fn(), removeEventListener: vi.fn() },
     setAttribute: vi.fn(), showPopover: vi.fn(), hidePopover: vi.fn(), contains: (node: unknown) => node !== OUTSIDE,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
     querySelector: vi.fn((selector: string) => selector.includes("hover-preview-body") ? body : closeButton),
-    getBoundingClientRect: (): Record<string, number> => ({ left: contentLeft, top: anchorTop + 32, width: contentWidth, height: 360 }),
+    getBoundingClientRect: (): Record<string, number> => ({ left: contentLeft, top: anchorTop + 32, width: contentWidth, height: panelHeight }),
     animate: vi.fn(),
   };
   const close = vi.fn();
@@ -317,6 +321,42 @@ describe("hover preview and timeline scrolls", () => {
     listener(panel.ownerDocument, "keydown")({ key: "PageDown", target: OUTSIDE });
     listener(view, "scroll")({ target: OUTSIDE });
     expect(close).toHaveBeenCalledOnce();
+    release();
+  });
+});
+
+describe("hover preview above its row", () => {
+  it("keeps its top under the pointer while its content changes height", () => {
+    anchorTop = 800;
+    const { panel, resize, release } = layer(200, 700);
+    expect(panel.style.top).toBe("434px");
+    listener(panel, "mouseenter")({});
+    // A translation shortens the text: the panel keeps its top, so the
+    // toolbar stays under the pointer and the pointer stays in the panel.
+    panelHeight = 120;
+    resize();
+    expect(panel.style.top).toBe("434px");
+    expect(panel.style.maxHeight).toBe("360px");
+    // Longer text runs down to the row and scrolls there.
+    panelHeight = 600;
+    resize();
+    expect(panel.style.top).toBe("434px");
+    expect(panel.style.maxHeight).toBe("360px");
+    // Once the pointer has left, it hangs from its row again.
+    panelHeight = 120;
+    listener(panel, "mouseleave")({});
+    expect(panel.style.top).toBe("674px");
+    release();
+    expect(panel.removeEventListener).toHaveBeenCalledWith("mouseenter", expect.any(Function));
+    expect(panel.removeEventListener).toHaveBeenCalledWith("mouseleave", expect.any(Function));
+  });
+
+  it("follows its row as before while the pointer is elsewhere", () => {
+    anchorTop = 800;
+    const { panel, resize, release } = layer(200, 700);
+    panelHeight = 120;
+    resize();
+    expect(panel.style.top).toBe("674px");
     release();
   });
 });

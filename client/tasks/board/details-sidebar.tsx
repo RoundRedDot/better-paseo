@@ -1,3 +1,4 @@
+import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useTodoSummary } from "../data/todo-summary";
 import { selectionWithoutComposer } from "../../components/selection-actions";
@@ -34,7 +35,7 @@ import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { parentOpensInPaseo } from "../model";
+import { archivable, parentOpensInPaseo } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 
 type GroupKind = (typeof FILTER_GROUP_ORDER)[number];
@@ -164,7 +165,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
       )}
     </>
   );
-  const sheetActions = !tabs && card && props.onSheetClose && !requestInSection(card, board.buttonsFor(card)) ? <SheetFoot><DetailActionBar {...detailActions(board, card)} theme={theme} sidebar onClose={props.onSheetClose} horizontalInset={Platform.OS === "web" ? undefined : SHEET_EDGE - SHEET_SURFACE_INSET} /></SheetFoot> : null;
+  const sheetActions = !tabs && card && props.onSheetClose && !requestInSection(card, board.buttonsFor(card)) ? <SheetFoot><DetailActionBar {...detailActions(board, card)} theme={theme} sidebar onClose={props.onSheetClose} horizontalInset={Platform.OS === "web" ? DETAIL_CARD.padH : SHEET_EDGE - SHEET_SURFACE_INSET} /></SheetFoot> : null;
   // Whether the column's size can change what it draws. A touch card in tabs
   // (the tablet's sheet and floating panel) ignores it: there the layout that
   // follows a card's first frame only drew the whole card again, the same,
@@ -191,20 +192,24 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
     return (
       <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0 }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
         {/* Keyed by the card: a jump to the parent or back starts at the top. */}
-        <SheetScrollRoom>
-          <ScrollView key={selection.id ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
-            {content}
-          </ScrollView>
-        </SheetScrollRoom>
-        {sheetActions}
+        <SidebarFilePanel taskId={selection.id}>
+          <SheetScrollRoom>
+            <ScrollView key={selection.id ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
+              {content}
+            </ScrollView>
+          </SheetScrollRoom>
+          {sheetActions}
+        </SidebarFilePanel>
       </View>
     );
   }
   return (
     <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0, gap: DETAIL_CARD.gap }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
       {/* A tabbed card gives up the room inside, above its own foot. */}
-      {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
-      {sheetActions}
+      <SidebarFilePanel taskId={selection.id}>
+        {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
+        {sheetActions}
+      </SidebarFilePanel>
     </View>
   );
 }
@@ -308,7 +313,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
     unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
-    archive: card.lane === "done" && !card.archived && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,
+    archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;
 }
@@ -634,7 +639,7 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
       </View>
       <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" {...detailScrollProps("inset")} testID="sidebar-groups-scroll">
         {visibleRows.length === 0 ? (
-          <Text style={{ paddingHorizontal: DETAIL_CARD.padH, paddingVertical: 12, fontSize: F.sm, color: tokens.foregroundMuted }}>{words.length ? board.strings.menuSearch.empty : strings.noGroups}</Text>
+          <Text style={{ paddingHorizontal: 12, paddingVertical: 12, fontSize: F.sm, color: tokens.foregroundMuted }}>{words.length ? board.strings.menuSearch.empty : strings.noGroups}</Text>
         ) : (
           visibleRows.map((row) => <GroupRowView key={row.id} row={row} tokens={tokens} touch={props.touch} tabletSheet={props.tabletSheet} />)
         )}

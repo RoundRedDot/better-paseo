@@ -1,6 +1,7 @@
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { TimelineLevel } from "../preferences";
 import { classifyTool } from "./classify";
+import { AGENT_NOTICE_NAMES } from "./agent-message";
 import { foldsIntoFileCard } from "./standard-fold";
 
 const QUESTION_NAMES = new Set(["askuserquestion", "request_user_input", "request_user_input_async", "ask", "ask_user", "ask_user_question", "question"]);
@@ -30,7 +31,7 @@ export function cursorPlanTitle(item: ToolCallTimelineItem): string | undefined 
 export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel, foldEdits = false): boolean {
   if (level === "detailed") return true;
   const name = item.name.toLowerCase();
-  if (name === "agent_message" || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
+  if (name === "agent_message" || AGENT_NOTICE_NAMES.has(name) || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
   if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || cursorPlanTitle(item)) return true;
   if (level === "simple" && name !== "hub") return false;
   const tool = classifyTool({ name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });

@@ -52,7 +52,8 @@ import { activeFilterCount, rememberCollapsed, rememberedCollapsed } from "./par
 import { FilterSheetBody } from "./filter-sheet";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
-import { focusedTaskCardId, focusTaskBoard } from "../../web";
+import { MENU_SHORTCUT, focusedTaskCardId, focusTaskBoard, type MenuShortcutEvent } from "../../web";
+import { KEY_OWNER_DATA } from "../../ui/key-owner";
 import { tasksSettingsOpener } from "./enabled";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
 import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
@@ -98,6 +99,8 @@ function claimKeys(rootRef: RefObject<View | null>, clearFocus: () => void, acti
   return {
     tabIndex: -1,
     role: "group",
+    // Its keys are the board's while focus is in it: a details panel open in another pane yields them (`KEY_OWNER`).
+    dataSet: { [KEY_OWNER_DATA]: "tasks-board" },
     "aria-activedescendant": activeId,
     // Tab or a pointer can hand focus to a card, a child action or another surface.
     // That DOM focus replaces the board's virtual focus, rather than drawing both.
@@ -129,6 +132,13 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
     (target.scrollWidth > target.clientWidth && y >= target.clientHeight - overlayY)
   );
 }
+
+/**
+ * The card menu's letter keys (`cardMenuSections`), which run on the focused
+ * or selected card with no menu open. Enter stays the board's Open; H/J/K/L
+ * move, so no card row takes them.
+ */
+const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "n", "a"]);
 
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
@@ -515,7 +525,11 @@ export function DesktopBoard(props: {
       const now = latest.current;
       const domCardId = focusedTaskCardId(root);
       const keyFocus = domCardId ? findCard(now.board.lanes, domCardId) : now.focus;
-      if (!event.isComposing && !now.menu && ((event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu")) {
+      // ".", Shift+F10 and ContextMenu open the card's menu; a letter of the
+      // menu (U, N, A, R, ...) runs that row on the card in hand without it.
+      const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
+      const shortcut = !event.shiftKey && CARD_MENU_KEYS.has(event.key.toLowerCase()) ? event.key.toLowerCase() : undefined;
+      if (!event.isComposing && !now.menu && (menuKey || shortcut)) {
         const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? now.board.cardById(now.selection.id) : null;
         if (!card) return;
         const node = document.getElementById(`task-card-${card.id}`);
@@ -524,7 +538,9 @@ export function DesktopBoard(props: {
         if (event.repeat) return;
         const rect = node.getBoundingClientRect();
         // Reuse the card's right-click path and its current action availability.
-        node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 16, clientY: rect.top + 16 }));
+        const open = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 16, clientY: rect.top + 16 }) as MenuShortcutEvent;
+        if (shortcut) open[MENU_SHORTCUT] = shortcut;
+        node.dispatchEvent(open);
         return;
       }
       // Enter and Space on toolbar/sidebar/inner-card controls belong to those controls.
@@ -559,11 +575,22 @@ export function DesktopBoard(props: {
           "]": now.toggleSidebar,
           ",": tasksSettingsOpener(),
           e: now.emptyLanesSwitch.disabled ? null : now.emptyLanesSwitch.onToggle,
-          s: () => now.live.setParams((params) => ({ ...params, hideSubtasks: !(params.hideSubtasks ?? now.live.defaults.hideSubtasks) })),
-          a: () => now.live.setShowArchived(!now.live.showArchived),
           g: () => now.live.setShowEmptyGroups(!now.live.showEmptyGroups),
         };
         const action = actions[key];
+        if (action) {
+          event.preventDefault();
+          if (!event.repeat) action();
+          return;
+        }
+      }
+      // Shift+S and Shift+A: the toolbar's subtasks and archived-lane switches (S and A are the card's Stop and Archive).
+      if (event.shiftKey && !event.isComposing && !now.menu) {
+        const shifted: Record<string, () => void> = {
+          s: () => now.live.setParams((params) => ({ ...params, hideSubtasks: !(params.hideSubtasks ?? now.live.defaults.hideSubtasks) })),
+          a: () => now.live.setShowArchived(!now.live.showArchived),
+        };
+        const action = shifted[key];
         if (action) {
           event.preventDefault();
           if (!event.repeat) action();
@@ -1215,7 +1242,7 @@ function SidebarColumn(props: {
         right: SIDEBAR.gap,
         width,
         // Include the outer margin in the right inset to match the toolbar's 16 pt.
-        ...(Platform.OS === "web" ? { paddingLeft: 6, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
+        ...(Platform.OS === "web" ? { paddingLeft: 12, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,

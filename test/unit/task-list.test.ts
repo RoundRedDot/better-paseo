@@ -45,7 +45,7 @@ const { TaskList, TaskListPreview, useTaskListPanel } = await import("../../clie
 const { TaskActivityRow } = await import("../../client/components/task-activity-row");
 const { DisclosureHeader } = await import("../../client/ui/disclosure-header");
 const { HoverPreview, HoverPreviewContext, useHoverPreview } = await import("../../client/ui/hover-preview");
-const { buildThemeTokens } = await import("../../client/components/theme-tokens");
+const { buildThemeTokens, radiusV2 } = await import("../../client/components/theme-tokens");
 const { TextZoomContext } = await import("../../client/ui/text-zoom");
 const { resetEnhancerPreferences, updateEnhancerPreferences } = await import("../../client/preferences");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -127,6 +127,52 @@ describe("in the details panel", () => {
 });
 
 describe("a tapped task title", () => {
+  const darkTokens = buildThemeTokens({ ...tokens.hostTheme.colors, surface0: "#161818", foreground: "#f4f4f5" });
+  it.each([
+    { os: "ios", theme: tokens, fill: tokens.row.hover },
+    { os: "android", theme: tokens, fill: tokens.row.hover },
+    { os: "ios", theme: darkTokens, fill: "rgba(244, 244, 245, 0.22)" },
+  ])("draws the pressed task cell using the theme on $os (dark=$theme.isDark)", ({ os, theme, fill }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    state.hover = false;
+    const root = mount(React.createElement(TaskList, { data, tokens: theme, compact: true })).root;
+    const task = () => title(root, LONG);
+    const cell = (text: string) => {
+      let node = title(root, text).parent!;
+      while ((node.type as unknown) !== "View") node = node.parent!;
+      return flat(node.props.style);
+    };
+
+    expect(task().props.suppressHighlighting).toBe(true);
+    expect(cell(LONG).backgroundColor).toBeUndefined();
+    act(() => task().props.onPressIn());
+    expect(cell(LONG)).toMatchObject({ backgroundColor: fill, borderRadius: radiusV2.block });
+    expect(cell("Read the code").backgroundColor).toBeUndefined();
+    act(() => task().props.onPressOut());
+    act(() => task().props.onPress());
+    expect(task().props.accessibilityState.expanded).toBe(true);
+    if (theme.isDark) {
+      expect(cell(LONG)).toMatchObject({ backgroundColor: "rgba(244, 244, 245, 0.16)", borderRadius: radiusV2.block });
+    } else {
+      expect(cell(LONG).backgroundColor).toBeUndefined();
+    }
+    act(() => task().props.onPress());
+    expect(task().props.accessibilityState.expanded).toBe(false);
+    expect(cell(LONG).backgroundColor).toBeUndefined();
+
+    act(() => task().props.onPressIn());
+    act(() => task().props.onLongPress());
+    expect(panels(root)).toHaveLength(1);
+    act(() => task().props.onPressOut());
+    expect(cell(LONG).backgroundColor).toBeUndefined();
+
+    const slot = root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Set Read the code status");
+    act(() => slot.props.onPressIn());
+    expect(cell("Read the code")).toMatchObject({ backgroundColor: fill, borderRadius: radiusV2.block });
+    act(() => slot.props.onPressOut());
+    expect(cell("Read the code").backgroundColor).toBeUndefined();
+  });
+
   it("wraps in full and folds again, one task at a time", () => {
     const root = mount(React.createElement(TaskList, { data, tokens })).root;
     expect(titles(root).map((node) => node.props.numberOfLines)).toEqual([1, 1, 1]);
@@ -369,5 +415,15 @@ describe("an earlier checklist update", () => {
     act(() => wrapToggle(root)!.props.onPress());
     expect(wrapToggle(root)!.props.accessibilityLabel).toBe("Wrap lines");
     expect(titles(sideways(root)[0]!).map((node) => node.props.numberOfLines)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the timeline checklist's surface", () => {
+  it("draws on the timeline itself, with no code-surface card behind it", () => {
+    const root = mount(React.createElement(TaskList, { data, tokens })).root;
+    const filled = root.findAll((node) => typeof node.type === "string" && node.props.style !== undefined)
+      .filter((node) => [node.props.style].flat(Infinity).some((style: { backgroundColor?: string } | null | false) =>
+        Boolean(style) && (style as { backgroundColor?: string }).backgroundColor === tokens.v2.surfaceCode));
+    expect(filled).toHaveLength(0);
   });
 });

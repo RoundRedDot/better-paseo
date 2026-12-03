@@ -4,15 +4,22 @@ import TestRenderer, { act } from "react-test-renderer";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
-const state = vi.hoisted(() => ({ layers: [] as Array<{ maximized?: boolean; onLinesFit?(fits: boolean): void }>, copy: vi.fn(async (_text: string) => {}) }));
+const state = vi.hoisted(() => ({
+  layers: [] as Array<{ maximized?: boolean; onLinesFit?(fits: boolean): void }>,
+  copy: vi.fn(async (_text: string) => {}),
+  paseo: {},
+  translate: vi.fn(),
+  otherRpc: async () => null,
+}));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
     copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
 });
 vi.mock("@getpaseo/plugin/client", () => ({
-  useAgent: () => undefined, useWorkspace: () => undefined, useRpc: () => () => Promise.resolve(null),
-  usePaseo: () => ({}), useSettings: () => ({ status: "loading" }),
+  useAgent: () => undefined, useWorkspace: () => undefined,
+  useRpc: ({ name }: { name: string }) => name === "translation.translate" ? state.translate : state.otherRpc,
+  usePaseo: () => state.paseo, useSettings: () => ({ status: "loading" }),
 }));
 vi.mock("../../client/web", async (original) => ({
   ...await original<typeof import("../../client/web")>(),
@@ -23,7 +30,7 @@ vi.mock("../../client/web", async (original) => ({
   },
 }));
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
-import { buildThemeTokens } from "../../client/components/theme-tokens";
+import { buildThemeTokens, space } from "../../client/components/theme-tokens";
 import { updateEnhancerPreferences, resetEnhancerPreferences } from "../../client/preferences";
 import { StyleSheet } from "./helpers/rn-mock";
 import { PreviewLines } from "../../client/ui/preview-lines";
@@ -32,6 +39,9 @@ import { HoverPreviewContext } from "../../client/ui/hover-preview";
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { getBlockList } from "../../client/details/block-registry";
 import { SelectionTranslationContext, selectionScopeFromDataset } from "../../client/translation/selection";
+import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
+import { resetTranslationStoreForTests } from "../../client/translation/store";
+import { measureHostTree } from "./helpers/yoga-host-layout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const platform = globalThis as { __rnMockOS?: string };
@@ -62,10 +72,47 @@ afterEach(() => {
   delete platform.__rnMockOS;
   state.layers = [];
   state.copy.mockClear();
+  state.translate.mockReset();
+  resetTranslationSettingsStoreForTests();
+  resetTranslationStoreForTests();
   resetEnhancerPreferences();
 });
 
 describe("Markdown code window", () => {
+  it.each([["web", "text"], ["ios", "markdown"], ["android", "md"]])("shares the fence translation with the maximized window on %s", async (os, language) => {
+    platform.__rnMockOS = os;
+    const original = "Continue from the next step.";
+    const translated = "从下一步继续。";
+    const settings = { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai" as const,
+      endpoint: "https://api.example.test/v1", endpointModel: "test-model" };
+    publishTranslationSettings(settings, "on");
+    state.translate.mockResolvedValue({ state: "done", translation: translated, targetLanguageCode: "zh-CN",
+      origin: "https://api.example.test", model: "test-model" });
+    const scope = { agentId: "preview-agent", kind: "assistant_message" as const, streaming: false };
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, { value: scope },
+        view(`\`\`\`${language}\n${original}\n\`\`\``)));
+    });
+    press("Open Markdown in a window");
+
+    const header = hosts("hover-preview-toolbar")[0]!;
+    const button = () => header.find((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-preview-translate");
+    const body = hosts("hover-preview")[0]!;
+    expect(button().props.accessibilityLabel).toBe("Translate");
+    expect(state.translate).not.toHaveBeenCalled();
+    await act(async () => button().props.onPress());
+    expect(state.translate).toHaveBeenCalledWith(expect.objectContaining({ text: original }));
+    expect(body.findByType(MarkdownView).props.text).toBe(translated);
+    expect(buttons("Show original")).toHaveLength(2);
+    press("Show raw text");
+    expect(body.findByType(PreviewLines).props.text).toBe(translated);
+    await act(async () => button().props.onPress());
+    expect(body.findByType(PreviewLines).props.text).toBe(original);
+    expect(buttons("Translate")).toHaveLength(2);
+    act(() => { publishTranslationSettings({ ...settings, enabled: false }, "off"); });
+    expect(buttons("Translate")).toHaveLength(0);
+  });
+
   it("retains the conversation in detached rendered and raw Markdown", () => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: true });
@@ -212,12 +259,42 @@ describe("Markdown code block inline", () => {
   const inlineText = () => renderer.root.findAll((node) => String(node.type) === "Text" && node.children.includes("Markdown"));
   const inlineView = () => renderer.root.findAll((node) => node.type === MarkdownView).slice(1);
 
+  it.each(["ios", "android"])("gives raw text the full code body width on %s", (os) => {
+    platform.__rnMockOS = os;
+    const text = "请阅读交接文档，再从下一步继续处理当前工作。";
+    render("", text, false);
+    const line = () => renderer.root.find((node) => String(node.type) === "Text" && node.children.join("") === text);
+    const frames = () => measureHostTree(renderer.root, { width: 320, wrapText: true, wordWrap: true });
+    const streamingLine = frames().get(line())!;
+    act(() => renderer.update(view(`\`\`\`\n${text}\n\`\`\``)));
+
+    const closedFrames = frames();
+    const closedLine = closedFrames.get(line())!;
+    const card = closedFrames.get(hosts("markdown-code-card")[0]!)!;
+    const toolbar = closedFrames.get(hosts("markdown-code-toolbar")[0]!)!;
+    expect(closedLine).toEqual(streamingLine);
+    expect(closedLine.width).toBe(320 - 2 * space.md);
+    expect(closedLine.top - toolbar.top - toolbar.height).toBe(space.sm);
+    expect(card.top + card.height - closedLine.top - closedLine.height).toBeCloseTo(space.md);
+    for (const action of ["View rendered", "Open Markdown in a window", "Copy code"]) {
+      const frame = closedFrames.get(buttons(action)[0]!)!;
+      expect(frame.top + frame.height).toBeLessThanOrEqual(closedLine.top);
+    }
+  });
+
   it.each(["md", "markdown"])("renders %s fences by default", (language) => {
     platform.__rnMockOS = "web";
     render(language, "plain line");
     expect(inlineView()).toHaveLength(1);
     expect(inlineView()[0]!.props.text).toBe("plain line");
     expect(inlineView()[0]!.props.blockSelection).toBe(false);
+    const frames = measureHostTree(renderer.root, { width: 320 });
+    const line = renderer.root.find((node) => String(node.type) === "Text" && node.children.join("") === "plain line");
+    const body = frames.get(line)!;
+    const toolbar = frames.get(hosts("markdown-code-toolbar")[0]!)!;
+    const card = frames.get(hosts("markdown-code-card")[0]!)!;
+    expect(body.top - toolbar.top - toolbar.height).toBe(space.sm);
+    expect(card.top + card.height - body.top - body.height).toBeCloseTo(space.md);
   });
 
   it.each(["", "text", "txt", "plaintext"])("renders a %s fence whose source reads as Markdown", (language) => {
@@ -228,6 +305,13 @@ describe("Markdown code block inline", () => {
     expect(buttons("View source")).toHaveLength(1);
     expect(buttons("Copy code")).toHaveLength(1);
     expect(buttons("Open Markdown in a window")).toHaveLength(1);
+  });
+
+  it("lets plain-text fences switch off wrapping", () => {
+    platform.__rnMockOS = "web";
+    render("text", "plain line");
+    press("Do not wrap lines");
+    expect(buttons("Wrap lines")).toHaveLength(1);
   });
 
   it.each([

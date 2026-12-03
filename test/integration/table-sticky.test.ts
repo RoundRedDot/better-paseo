@@ -239,10 +239,11 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     const size = await frame.evaluate((element) => {
       const rows = Array.from(element.querySelectorAll('[data-table-cell-column="0"]'));
       const height = [0, 1, 4].reduce((sum, row) => sum + rows[row]!.parentElement!.getBoundingClientRect().height, 0);
-      const { borderTopWidth, borderBottomWidth } = getComputedStyle(element);
+      // The picture is the frame's inside; its border is redrawn as a hairline on the edge.
+      const { borderLeftWidth, borderRightWidth } = getComputedStyle(element);
       return {
-        width: (element as HTMLElement).offsetWidth,
-        height: Math.ceil(height + parseFloat(borderTopWidth) + parseFloat(borderBottomWidth)),
+        width: Math.ceil((element as HTMLElement).offsetWidth - parseFloat(borderLeftWidth) - parseFloat(borderRightWidth)),
+        height: Math.ceil(height),
         scale: Math.max(2, devicePixelRatio),
       };
     });
@@ -297,7 +298,8 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
         const size = {
           width: image.width, height: image.height,
           outside: alpha(0, 0),
-          shadow: alpha(image.width / 2, image.height - (padding - 3) * scale),
+          // A task card's resting shadow (0 1px 2px) just under the bottom edge.
+          shadow: alpha(image.width / 2, image.height - padding * scale + 1),
           inside: alpha((padding + 3) * scale, image.height / 2),
         };
         image.close();

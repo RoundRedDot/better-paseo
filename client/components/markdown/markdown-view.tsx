@@ -10,6 +10,7 @@ import { blockKind, lexBlock, warmLexer } from "./lex";
 import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
+import { anchorsReplyTranslation } from "./render/first-line";
 import { MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
@@ -55,6 +56,8 @@ export interface MarkdownViewProps {
   tone?: MarkdownTextTone;
   /** Whether native double-tap block selection is enabled. */
   blockSelection?: boolean;
+  replyGutter?: number;
+  replyProseAction?: React.ReactNode;
   /**
    * Metrics base instead of the reply's content size. Tool and thought prose
    * pass `blockProseBase`, which equals the content size at the default block
@@ -64,7 +67,7 @@ export interface MarkdownViewProps {
   /** The timeline reply’s file images, including across virtual rows. */
   imagePaths?: readonly string[];
   /** Press on a file path in the prose. */
-  onRevealPath?: (path: string) => void;
+  onRevealPath?: (path: string, onMissing?: () => void) => void;
   /** Debug only: names this message so the perf probes can track it across chunks. */
   probeId?: string;
 }
@@ -108,6 +111,8 @@ export function MarkdownView({
   quiet = false,
   tone = "default",
   blockSelection = true,
+  replyGutter,
+  replyProseAction,
   size,
   onRevealPath,
   imagePaths,
@@ -175,12 +180,13 @@ export function MarkdownView({
       plainProse,
       codexDirectives,
       blockSelection,
+      replyGutter,
       onRevealPath,
       imagePaths,
       renderText,
       links,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, onRevealPath, imagePaths, renderText, links],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, replyGutter, onRevealPath, imagePaths, renderText, links],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it
@@ -195,24 +201,28 @@ export function MarkdownView({
     const before = drawn.current?.context === context && drawn.current.firstBlock === firstBlock ? drawn.current.blocks : null;
     const last = displayBlocks.length - 1;
     const openingRule = openingRuleMargin !== 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
+    const actionIndex = replyProseAction ? displayBlocks.findIndex((raw, index) =>
+      lexBlock(raw, streaming && index === last, codexDirectives).some(anchorsReplyTranslation)) : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
       const ruleMargin = index === openingRule ? openingRuleMargin : 0;
+      const replyAction = index === actionIndex ? replyProseAction : undefined;
       const previous = before?.[index];
-      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin) return previous;
+      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin && previous.replyAction === replyAction) return previous;
       return {
         raw,
         open,
         ruleMargin,
+        replyAction,
         node: (
           <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} open={open} first={firstBlock && index === 0}
-            openingRuleMargin={ruleMargin} context={context} />
+            openingRuleMargin={ruleMargin} replyAction={replyAction} context={context} />
         ),
       };
     });
     drawn.current = { context, firstBlock, blocks: next };
     return next.map((block) => block.node);
-  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin]);
+  }, [displayBlocks, streaming, context, firstBlock, openingRuleMargin, replyProseAction, codexDirectives]);
 
   // On web the selection bar is DOM and reads the conversation a selection
   // belongs to from the surface it was made in.
@@ -246,6 +256,7 @@ interface DrawnBlock {
   raw: string;
   open: boolean;
   ruleMargin: number;
+  replyAction?: React.ReactNode;
   node: React.ReactNode;
 }
 

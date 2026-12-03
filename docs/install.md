@@ -10,7 +10,7 @@
 paseo plugin install roundreddot/better-paseo
 ```
 
-Paseo `>=0.14.0` is required; the published performance measurements use Paseo 0.13.0. See
+Paseo `>=0.14.0` is required; the published performance measurements use Paseo 0.18.2. See
 [Compatibility](limitations.md#compatibility) for version compatibility notes. Open **Settings → Plugins →
 Better Paseo** (the page is titled **Settings**) to configure it. That command installs from the
 plugin marketplace, which pins a reviewed revision of this GitHub repository and builds the client

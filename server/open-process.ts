@@ -11,15 +11,47 @@ export class LaunchUnconfirmedError extends Error {
   }
 }
 
+class LaunchExitError extends Error {
+  constructor(failure: string, readonly exitCode: number | null, stderr: string, readonly stderrTail: string) {
+    super(`${failure} (exit ${exitCode})${stderr ? `: ${stderr}` : ""}`);
+  }
+}
+
+const MAC_NO_DEFAULT_APP = /\s\((?:Error Domain=NSOSStatusErrorDomain Code=-10814(?:[ \t][^\r\n]*)?|kLSApplicationNotFoundErr)\)\.?\s*$/;
+
 /** Runs the platform's opener without a shell. */
 export async function openWithShell(target: string, entry: PathEntry, realTarget = target): Promise<void> {
-  const { command, args, windowsVerbatimArguments } = shellOpenCommand(process.platform, target, entry, realTarget);
-  const isWindows = process.platform === "win32";
+  const platform = process.platform;
+  const { command, args, windowsVerbatimArguments } = shellOpenCommand(platform, target, entry, realTarget);
+  const isWindows = platform === "win32";
   // Explorer's exit code means nothing, so starting it is the success.
   const completion = isWindows ? "spawn" : "exit";
-  // Explorer applies windowsHide to the folder window it opens.
-  const child = spawn(command, args, { detached: true, windowsHide: !isWindows, stdio: completion === "exit" ? ["ignore", "ignore", "pipe"] : "ignore", ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : null) });
-  await waitForOpen(child, completion, "Failed to open path");
+  const launch = (launchArgs: string[]) => {
+    const child = spawn(command, launchArgs, {
+      detached: true,
+      // Explorer applies windowsHide to the folder window it opens.
+      windowsHide: !isWindows,
+      stdio: completion === "exit" ? ["ignore", "ignore", "pipe"] : "ignore",
+      ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : null),
+    });
+    return waitForOpen(child, completion, "Failed to open path");
+  };
+
+  try {
+    await launch(args);
+  } catch (error) {
+    if (
+      platform !== "darwin" ||
+      !entry.isFile() ||
+      args.length !== 1 ||
+      !(error instanceof LaunchExitError) ||
+      error.exitCode === null ||
+      !MAC_NO_DEFAULT_APP.test(error.stderrTail)
+    ) {
+      throw error;
+    }
+    await launch(["-R", target]);
+  }
 }
 
 const queryBrowser = promisify(execFile);
@@ -85,8 +117,12 @@ export async function openInEditor(app: Editor, target: string): Promise<void> {
  */
 export async function waitForOpen(child: ChildProcess, completion: "spawn" | "exit" | "gui", failure: string): Promise<void> {
   let stderr = "";
+  let stderrTail = "";
   child.stderr?.on("data", (chunk: Buffer) => {
-    if (stderr.length < 2048) stderr = (stderr + chunk.toString("utf8")).slice(0, 2048);
+    const text = chunk.toString("utf8");
+    if (stderr.length < 2048) stderr = (stderr + text).slice(0, 2048);
+    // The diagnostic follows the file URL, whose escaping can make it long.
+    stderrTail = (stderrTail + text).slice(-2048);
   });
   // Reading stderr must not hold the daemon open.
   if (child.stderr instanceof Socket) child.stderr.unref();
@@ -113,7 +149,7 @@ export async function waitForOpen(child: ChildProcess, completion: "spawn" | "ex
         if (settled) return;
         clearTimeout(grace);
         if (code === 0) return finish();
-        const report = () => finish(new Error(`${failure} (exit ${code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`));
+        const report = () => finish(new LaunchExitError(failure, code, stderr.trim(), stderrTail));
         // A launcher's last stderr can arrive after its exit.
         if (!child.stderr || child.stderr.readableEnded) return report();
         child.stderr.once("end", report);

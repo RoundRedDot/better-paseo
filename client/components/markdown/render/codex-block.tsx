@@ -10,6 +10,9 @@ import type { CodexToken } from "../codex";
 import type { RenderContext } from "./context";
 import { MarkdownProse } from "./prose";
 import { CodexFileGroup, CodexFollowups, CodexThreadNote, CodexWritingCard } from "./codex-cards";
+import { timelineCardSurface } from "../../../ui/timeline-card";
+import { TimelineToolbarContext } from "../../../ui/toolbar-button";
+import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
 
 const ARTIFACT_KINDS_ZH: Record<string, string> = {
   document: "文档", spreadsheet: "电子表格", presentation: "演示文稿", image: "图片", file: "文件",
@@ -31,6 +34,8 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const muted = { ...textStyle, color: tokens.foregroundMuted, fontSize: metrics.bodySize - 1 };
   const artifact = token.attrs.artifact_kind;
   const artifactLabel = artifact && zh ? ARTIFACT_KINDS_ZH[artifact] ?? artifact : artifact;
+  const timeline = context.replyGutter !== undefined;
+  const card = timeline ? timelineCardSurface(tokens) : { borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, overflow: "hidden" as const };
   if (token.kind === "browser") return <View testID="codex-browser" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 3 }}>
     <Icon name="Globe" size={16} color={tokens.foregroundMuted} />
     <ProseText style={[muted, { flexShrink: 1 }]}>{zh ? "浏览器操作已结束" : "Browser operation ended"} · <ProseSpan style={textStyle}>{token.attrs.title}</ProseSpan></ProseText>
@@ -45,7 +50,7 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
       {token.entries!.map((entry, index) => <View key={index} style={{ gap: 2 }}><MarkdownProse context={context} style={textStyle} text={entry.note} /><MarkdownProse context={context} style={muted} text={entry.source} /></View>)}
     </View> : null}
   </View>;
-  if (token.kind === "template") return <View testID="codex-template" style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, alignSelf: "flex-start", maxWidth: "100%" }}>
+  if (token.kind === "template") return <View testID="codex-template" style={[card, { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 }, !timeline && { alignSelf: "flex-start", maxWidth: "100%" }]}>
     <Icon name="LayoutTemplate" size={16} color={tokens.foregroundMuted} />
     <ProseText style={[textStyle, { flexShrink: 1 }]}>{token.attrs.display_name} <ProseSpan style={muted}>· {artifactLabel}</ProseSpan></ProseText>
   </View>;
@@ -60,16 +65,24 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const start = token.attrs.start ?? token.attrs.line;
   const location = start && token.attrs.end && start !== token.attrs.end ? `${start}–${token.attrs.end}` : start ?? token.attrs.end;
   const body = token.attrs.body ?? token.body;
-  return <View testID="codex-review" style={{ borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 6, overflow: "hidden" }}>
-    <View style={{ padding: 12, gap: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-        {level ? <Text style={{ color: level === "P0" || level === "P1" ? tokens.danger : level === "P2" ? tokens.warning : tokens.foregroundMuted, fontWeight: "600", fontSize: metrics.bodySize - 2 }}>{level}</Text> : null}
-        <MarkdownProse context={context} style={[textStyle, { fontWeight: "600", flexShrink: 1, minWidth: 0 }]} text={title} />
+  const renderReview = (inline?: InlineTranslationState) => {
+    const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : body;
+    return <View testID="codex-review" style={card}>
+      <View style={{ padding: 12, gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {level ? <Text style={{ color: level === "P0" || level === "P1" ? tokens.danger : level === "P2" ? tokens.warning : tokens.foregroundMuted, fontWeight: "600", fontSize: metrics.bodySize - 2 }}>{level}</Text> : null}
+          <MarkdownProse context={context} style={[textStyle, { fontWeight: "600", flex: 1, minWidth: 0 }]} text={title} />
+          {inline && !open ? <TimelineToolbarContext.Provider value>
+            <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="codex-review-translate" timeline />
+          </TimelineToolbarContext.Provider> : null}
+        </View>
+        {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
+        {shown ? renderBody(shown) : null}
       </View>
-      {body ? renderBody(body) : null}
-    </View>
-    <View style={{ backgroundColor: tokens.v2.surface1, paddingHorizontal: 12, paddingVertical: 8 }}>
-      <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} onReveal={context.onRevealPath} />{location ? `:${location}` : ""}</ProseText>
-    </View>
-  </View>;
+      <View style={{ backgroundColor: timeline ? undefined : tokens.v2.surface1, paddingHorizontal: 12, paddingVertical: 8 }}>
+        <ProseText style={muted}><PathText path={token.attrs.file!} tokens={tokens} onReveal={context.onRevealPath} />{location ? `:${location}` : ""}</ProseText>
+      </View>
+    </View>;
+  };
+  return timeline && body ? <MarkdownCardTranslation text={body} streaming={open}>{renderReview}</MarkdownCardTranslation> : renderReview();
 }

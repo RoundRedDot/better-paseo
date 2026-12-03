@@ -257,12 +257,17 @@ describe("folded text, measured as iOS measures text", () => {
     frames = await settle(300);
     expect(frames.get(host("fold-text"))!.height).toBe(full);
     expect(textOf(host("fold-more"))).toBe("Show less");
+    // Wide open, it clips nothing: a table menu's shadow past the text's left edge shows whole.
+    expect(host("fold-text").props.style?.overflow).toBeUndefined();
 
     // Shut it, then open it again before the first animation ends: it ends open.
     await press();
+    // Shutting clips again from its first frame.
+    expect(host("fold-text").props.style.overflow).toBe("scroll");
     await act(async () => anim.step(0.5));
     await frame(300);
     await press();
+    expect(host("fold-text").props.style.overflow).toBe("scroll");
     expect(anim.active()).toBe(1);
     await act(async () => anim.finish());
     frames = await settle(300);

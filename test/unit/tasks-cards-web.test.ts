@@ -729,6 +729,23 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("floats Archive between Mark read and Open on a review task's hover", async () => {
+    const onOpen = vi.fn();
+    const onArchive = vi.fn();
+    const onRead = vi.fn();
+    const card: TaskCard = { ...sampleCards(NOW).find((candidate) => candidate.id === "sample-unread")!, readable: true };
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onOpen, onArchive, onRead }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    const overlay = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-read-overlay");
+    const buttons = overlay.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
+    expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(["标为已读", "归档", "打开"]);
+    await act(async () => buttons[1]!.props.onPress());
+    expect(onArchive).toHaveBeenCalledWith(card.id);
+    expect(onRead).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it("floats Mark read over the row's end on hover, keeps it while pending, and fades it out", async () => {
     const onRead = vi.fn();
     const card: TaskCard = { ...sampleCards(NOW).find((candidate) => candidate.id === "sample-unread")!, readable: true };

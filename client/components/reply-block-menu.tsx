@@ -24,6 +24,8 @@ export interface ReplyBlockMenuActions {
   /** The composer took nothing: the text went to the clipboard instead. */
   quoteFallback(text: string): void;
   quoted(): void;
+  /** An image block's Quote put nothing in the composer. */
+  quoteImagesFailed(): void;
 }
 
 /** The block's text as read: what Copy and Quote put out, without formatting marks, link targets or fences. */
@@ -47,6 +49,12 @@ export function replyBlockMenu(input: {
   /** The Markdown the block shows, original or translated. */
   markdown: string;
   codexDirectives: boolean;
+  /**
+   * An image block's Quote: attaches its images to the composer instead of
+   * writing its text, whose only words are the images' labels. Resolves
+   * whether the composer took them.
+   */
+  quoteImages?: () => Promise<boolean>;
   translation: InlineTranslationState | null;
   /** The menu's icon colour, for the translate marks. */
   iconColor: string;
@@ -82,6 +90,11 @@ export function replyBlockMenu(input: {
   return sections([
     { key: "block-menu-copy", icon: "Copy", label: label("Copy"), onSelect: () => actions.copy(copy.text) },
     { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), onSelect: () => {
+      const images = input.quoteImages;
+      if (images) {
+        void images().then((taken) => { if (taken) actions.quoted(); else actions.quoteImagesFailed(); }, actions.quoteImagesFailed);
+        return;
+      }
       if (actions.quote(copy.text)) actions.quoted(); else actions.quoteFallback(copy.text);
     } },
   ], translate);
@@ -98,6 +111,7 @@ export function ReplyBlockMenu(props: {
   plainText?: string;
   markdown: string;
   codexDirectives: boolean;
+  quoteImages?: () => Promise<boolean>;
   translation: InlineTranslationState | null;
   /** Where Quote looks for the chat's composer. */
   element: Element | null;
@@ -109,13 +123,14 @@ export function ReplyBlockMenu(props: {
   const { language } = useEnhancerPreferences();
   const theme = props.tokens.hostTheme;
   const sections = replyBlockMenu({
-    language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, codexDirectives: props.codexDirectives, translation: props.translation,
+    language, selection: props.selection, plainText: props.plainText, markdown: props.markdown, codexDirectives: props.codexDirectives, quoteImages: props.quoteImages, translation: props.translation,
     iconColor: theme.colors.foregroundMuted,
     actions: {
       copy: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
       quote: (snippet) => insertIntoComposer(snippet, props.element, false),
       quoteFallback: (text) => { void copy(text, { feedback: "toast", label: "Copy" }); },
       quoted: () => toast.show(toolbarLabel("Quoted in the message box", language)),
+      quoteImagesFailed: () => toast.error(toolbarLabel("Couldn't add the image to the message box", language)),
     },
   });
   return <TasksTypography theme={theme}>

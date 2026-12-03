@@ -45,7 +45,8 @@ vi.mock("../../client/components/selection-actions", () => ({ useSelectionAction
 vi.mock("../../client/components/tool-callouts", () => ({ ToolCallout: () => null }));
 vi.mock("../../client/components/markdown/markdown-view", async () => {
   const rn = await import("./helpers/rn-mock");
-  return { MarkdownView: ({ text, codexDirectives, tone }: { text: string; codexDirectives?: boolean; tone?: string }) => React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives, tone }, text) };
+  return { MarkdownView: ({ text, codexDirectives, tone, streaming }: { text: string; codexDirectives?: boolean; tone?: string; streaming?: boolean }) =>
+    React.createElement(rn.Text, { testID: "reply-markdown", codexDirectives, tone, streaming }, text) };
 });
 
 import { LiveAssistantRenderer, LiveToolCallRenderer, type LiveAssistantPayload, type LiveToolCallPayload } from "../../client/live-renderers";
@@ -91,6 +92,26 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
     } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
     try {
       expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.codexDirectives).toBe(["codex", "my-codex", "gemini", "grok"].includes(provider));
+    } finally { await act(async () => renderer.unmount()); }
+  });
+  // b3128cb2 dropped `streaming` from the reply's MarkdownView. The view then
+  // took every streaming reply as settled: an open fence counted as closed, so
+  // each chunk asked the daemon to highlight it again and swapped the block
+  // between local and daemon colours (Web CLS 0.03 -> 0.70 on the
+  // codeblock-streaming replay), and iOS drew streaming prose as native views
+  // again, the cost 50143ce1 had removed.
+  it.each([["streaming", true], ["complete", false]] as const)("tells the reply's Markdown whether it is still streaming (%s)", async (phase, streaming) => {
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) }, providers: { listModels: async () => catalog } };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "streaming-prop", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(2000), item: { type: "plugin", kind: "omp-assistant", version: 1,
+        data: { text: "Here:\n\n```ts\nconst a = 1;", phase } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.streaming).toBe(streaming);
     } finally { await act(async () => renderer.unmount()); }
   });
   it("shows the turn end time while matching the reply by its original timestamp", async () => {

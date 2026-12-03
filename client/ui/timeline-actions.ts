@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { radiusV2, withAlpha, type ExtendedThemeTokens } from "../components/theme-tokens";
+import { keyboardFocusVisible } from "../web";
 
 export const timelineActionSize = 24;
 export const timelineActionRadius = radiusV2.block;
@@ -13,7 +14,10 @@ export function useTimelineActionVisibility(visible: boolean) {
   return {
     visible: visible || focused,
     focusProps: {
-      onFocus: () => setFocused(true),
+      onFocus: (event: { target: unknown }) => {
+        // Pointer clicks can leave a button focused after the row loses hover.
+        setFocused(keyboardFocusVisible(event.target));
+      },
       onBlur: () => setFocused(false),
     },
   };

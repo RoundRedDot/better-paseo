@@ -39,6 +39,7 @@ import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button
 import { DetailsShellContext, type BlockEntry, type DetailsShellValue } from "../../client/details/contracts";
 import { copySlots, foldCopies } from "../../client/details/chrome/copy-overflow";
 import { backToLatestText } from "../../client/details/chrome/back-to-latest";
+import { TextZoomContext } from "../../client/ui/text-zoom";
 import { DetailsHeader } from "../../client/details/chrome/details-header";
 import { StyleSheet } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -185,6 +186,17 @@ describe("details header", () => {
     expect(byId(root, "details-header").props.onResponderGrant).toBe(onResponderGrant);
   });
 
+  it("offers Back before the tile only over a view a link opened it from", () => {
+    expect(hosts(mount(h(DetailsHeader, { shell: shell(), tokens })), "details-header-back")).toHaveLength(0);
+    const back = vi.fn();
+    updateEnhancerPreferences({ language: "zh" });
+    const root = mount(h(DetailsHeader, { shell: shell({ back }), tokens }));
+    const header = byId(root, "details-header");
+    expect(labels(header)[0]).toBe("返回");
+    act(() => find(root, "返回").props.onPress());
+    expect(back).toHaveBeenCalledOnce();
+  });
+
   it("speaks its buttons in the reader's language", () => {
     updateEnhancerPreferences({ language: "zh" });
     const root = mount(details(rowPreview(callout(bash))));
@@ -241,6 +253,19 @@ describe("details header", () => {
     const title = byId(root, "details-header-title").findByType("Text" as never);
     expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 18, fontWeight: "300", color: "#123456", fontFamily: undefined });
     expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
+  });
+
+  it.each([{ zoom: { scale: 0.75 }, size: 12, lineHeight: 18 },
+    { zoom: { scale: 1.25 }, size: 20, lineHeight: 30 },
+    { zoom: 17, size: 17, lineHeight: 26 }])("sizes the file path like preview text at $size", ({ zoom, size, lineHeight }) => {
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography,
+      mono: { ...tokens.typography.mono, size: 16, lineHeight: 24 } } };
+    const root = mount(h(TextZoomContext.Provider, { value: zoom }, h(DetailsHeader, {
+      shell: shell({ form: "side", pointer: true, entry: entry({ title: "/tmp/preview.log", compactTitle: true }) }),
+      tokens: sizedTokens,
+    })));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: size, lineHeight, fontFamily: tokens.fontMono });
   });
 
   it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
@@ -464,6 +489,17 @@ describe("details toolbar", () => {
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
     expect(find(root, "Increase text size").props.disabled).toBe(true);
   });
+});
+
+describe("body inset", () => {
+  it.each(["ios", "android", "web"].flatMap((os) => (["side", "floating"] as const).map((form) => [os, form] as const)))(
+    "keeps the %s %s panel's text 16 from each side, like the Tasks details sidebar", (os, form) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const root = mount(details(rowPreview(callout(bash)), shell({ form })));
+      const body = hosts(root, "hover-preview-body")[0]!;
+      expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
+        .toMatchObject({ paddingHorizontal: 16 });
+    });
 });
 
 describe("copy overflow", () => {

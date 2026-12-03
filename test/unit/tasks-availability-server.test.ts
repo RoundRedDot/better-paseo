@@ -168,6 +168,28 @@ describe("task operation availability", () => {
     expect(f.inspectWorkspaceRecovery).toHaveBeenCalledTimes(2);
   });
 
+  it("inspects distinct archived workspaces concurrently with a bounded batch", async () => {
+    const f = await fixture();
+    const ids = Array.from({ length: 7 }, (_, index) => "workspace-" + index);
+    const cwd = join(f.directory, "removed-worktree");
+    const api = { ...f.api, agents: { ref: (workspaceId: string) => ({
+      refresh: async () => ({ ...f.source, agent: { ...f.source.agent, cwd, workspaceId } }),
+    }) } } as unknown as PaseoApi;
+    let pending = 0;
+    let peak = 0;
+    f.inspectWorkspaceRecovery.mockImplementation(async () => {
+      peak = Math.max(peak, ++pending);
+      await Promise.resolve();
+      pending--;
+      return { kind: "recoverable", action: "restore" };
+    });
+    const result = await f.read(api, [...ids, ids[0]!]);
+    expect(f.inspectWorkspaceRecovery).toHaveBeenCalledTimes(ids.length);
+    expect(peak).toBe(4);
+    expect(result.entries).toHaveLength(ids.length);
+    expect(result.entries.every(({ availability }) => availability.blocked.unarchive === undefined)).toBe(true);
+  });
+
   it("reports a disconnected host separately and recovers on the next check", async () => {
     const f = await fixture();
     f.workspaces[0]!.archivedAt = "2026-10-28T00:00:00Z";
