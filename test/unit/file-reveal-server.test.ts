@@ -136,6 +136,27 @@ describe("file.reveal on macOS", () => {
     expect(spawn).toHaveBeenCalledTimes(3);
   }, 30_000);
 
+  it("reveals a file or folder in Finder when reveal is requested, ignoring the configured editor", async () => {
+    settings.app = "zed";
+    editorCommand.mockClear();
+    spawn.mockClear();
+    try {
+      const reveal = await revealHandler();
+      await expect(reveal({ cwd: root, path: "notes.md", reveal: true })).resolves.toEqual({ revealed: join(root, "notes.md"), error: null });
+      expect(spawn).toHaveBeenLastCalledWith("open", ["-R", join(root, "notes.md")], expect.objectContaining({ detached: true }));
+      await expect(reveal({ cwd: root, path: "src", reveal: true })).resolves.toEqual({ revealed: join(root, "src"), error: null });
+      expect(spawn).toHaveBeenLastCalledWith("open", ["-R", join(root, "src")], expect.objectContaining({ detached: true }));
+      // Falls back to opening the existing parent directory when the linked file is missing.
+      await expect(reveal({ cwd: root, path: "deleted.md", reveal: true })).resolves.toEqual({ revealed: root, error: null });
+      expect(spawn).toHaveBeenLastCalledWith("open", [root], expect.objectContaining({ detached: true }));
+      // Still reports missing when neither the file nor its containing directory exists.
+      await expect(reveal({ cwd: root, path: "missing-dir/deleted.md", reveal: true })).resolves.toMatchObject({ revealed: null, errorKind: "missing" });
+      expect(editorCommand).not.toHaveBeenCalled();
+    } finally {
+      settings.app = "system";
+    }
+  });
+
   it.each([
     { format: "LaunchServices code", diagnostic: noDefaultApp },
     { format: "symbolic code", diagnostic: "No application knows how to open URL file:///tmp/session%20log.jsonl (kLSApplicationNotFoundErr)" },

@@ -20,9 +20,9 @@ class LaunchExitError extends Error {
 const MAC_NO_DEFAULT_APP = /\s\((?:Error Domain=NSOSStatusErrorDomain Code=-10814(?:[ \t][^\r\n]*)?|kLSApplicationNotFoundErr)\)\.?\s*$/;
 
 /** Runs the platform's opener without a shell. */
-export async function openWithShell(target: string, entry: PathEntry, realTarget = target): Promise<void> {
+export async function openWithShell(target: string, entry: PathEntry, realTarget = target, forceReveal = false): Promise<void> {
   const platform = process.platform;
-  const { command, args, windowsVerbatimArguments } = shellOpenCommand(platform, target, entry, realTarget);
+  const { command, args, windowsVerbatimArguments } = shellOpenCommand(platform, target, entry, realTarget, forceReveal);
   const isWindows = platform === "win32";
   // Explorer's exit code means nothing, so starting it is the success.
   const completion = isWindows ? "spawn" : "exit";

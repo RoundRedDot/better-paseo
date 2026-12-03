@@ -44,6 +44,7 @@ export const revealPathRpc = defineRpc({
     cwd: z.string(),
     path: z.string(),
     browser: z.literal(true).optional(),
+    reveal: z.literal(true).optional(),
     expectedApp: z.enum(FILE_OPEN_APPS).optional(),
   }),
   output: z.object({

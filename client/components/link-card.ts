@@ -43,7 +43,7 @@ export interface LinkCardConfig {
   zh: boolean;
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
-  openFolder(directory: string): Promise<void>;
+  openFolder(path: string, directory: string): Promise<void>;
   fileBytes(path: string, cwd: string): Promise<number | null>;
 }
 
@@ -462,7 +462,7 @@ function createCard(): Card {
     const actions = document.createElement("div");
     actions.className = "actions";
     const folder = button("Open containing folder", ICON.folder, () => {
-      if (stillShowing(target)) void current?.config.openFolder(file.directory);
+      if (stillShowing(target)) void current?.config.openFolder(file.path, file.directory);
     });
     folder.dataset.slot = "open";
     const displayPath = shortenHome(file.path, anchor?.dataset.bcfilehome);
