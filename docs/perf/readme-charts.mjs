@@ -5,6 +5,9 @@
 //   web-cpu.<lang>.svg     Web main-thread task time, no plugin (Paseo 0.18.2) / Better Paseo
 //   ios-cpu.<lang>.svg     iOS Release: app-process CPU time per replay, native threads included
 //   web-memory.<lang>.svg  JS heap and DOM nodes after a forced GC, the scenarios that differ most
+// One scenario comes from a later batch (ROW_OVERRIDES below): code block streaming is Better Paseo 8b8c7bc7
+// against no plugin, measured on 2026-12-03 under docs/bench/2026-12-03-paseo-0182-8b8c7bc7-codeblock/raw
+// (local, not in git; README_BENCH_CODEBLOCK_RAW overrides the path).
 // It also prints the performance document table rows (en, then zh) for every table in docs/performance*.md.
 // Every figure is the median of the five runs of one mode. Bars past the axis are clipped and
 // keep the real number as their label. The charts carry their own white card, so they stay
@@ -16,6 +19,17 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RAW = process.env.README_BENCH_RAW ?? path.join(HERE, "../bench/2026-12-02-paseo-0182-65cad852/raw");
 const OUT = path.join(HERE, "readme");
+// Scenarios whose runs replace the matrix's, from a separate batch. Code block streaming was re-measured
+// at 8b8c7bc7, which restored the streaming flag on the reply's Markdown; the 65cad852 matrix had
+// measured it without that flag. Both configurations of the override ran interleaved in their own
+// batch, so compare the row's ratio, not its absolute times against the other rows.
+// Each entry maps the matrix directory names to the override's subdirectories.
+const ROW_OVERRIDES = {
+  "codeblock-streaming": {
+    raw: process.env.README_BENCH_CODEBLOCK_RAW ?? path.join(HERE, "../bench/2026-12-03-paseo-0182-8b8c7bc7-codeblock/raw"),
+    dirs: { "web-r0182": "web", "ios-r0182": "ios" },
+  },
+};
 const RUNS_PER_GROUP = 5;
 
 const SCENARIOS = [
@@ -46,6 +60,7 @@ const TEXT = {
     cpuNote: [
       "Paseo 0.18.2 production profiling build, Chrome 158, 5 runs/mode, median, 2026-12-02.",
       `Bars past ${WEB_AXIS_S} s are clipped; the label is the real time. Green ⬆ better, red ⬇ worse.`,
+      "Code block streaming: Better Paseo 8b8c7bc7, a separate batch on 2026-12-03 in which both sides ran slower; compare its ratio only.",
     ],
     memTitle: "Web: memory after a forced GC (lower is better)",
     memNote: "Same runs as the main-thread chart, 2026-12-02. DOM nodes on a log scale.",
@@ -56,6 +71,7 @@ const TEXT = {
       "Paseo 0.18.2 Release simulator build, iOS 26.5, cold start, 5 runs/mode, median, 2026-12-02.",
       `Whole app process, native threads included. Bars past ${IOS_AXIS_S} s are clipped; the label is the real time.`,
       "Simulator on a quiet machine; no physical iPhone performance claim. Green ⬆ better, red ⬇ worse.",
+      "Code block streaming: Better Paseo 8b8c7bc7, a separate batch on 2026-12-03 in which both sides ran slower; compare its ratio only.",
     ],
   },
   zh: {
@@ -68,6 +84,7 @@ const TEXT = {
     cpuNote: [
       "Paseo 0.18.2 生产 profiling 构建，Chrome 158，每模式 5 次中位数，2026-12-02。",
       `超过 ${WEB_AXIS_S} 秒的条被截断，数字是真实时间。绿色 ⬆ 更好，红色 ⬇ 更差。`,
+      "代码块流式：Better Paseo 8b8c7bc7，2026-12-03 单独一批，两边都比矩阵慢；只比较这一行的比例。",
     ],
     memTitle: "Web：强制 GC 后的内存（越低越好）",
     memNote: "与主线程时间同一批跑次，2026-12-02。DOM 节点为对数刻度。",
@@ -78,6 +95,7 @@ const TEXT = {
       "Paseo 0.18.2 Release 模拟器构建，iOS 26.5，每次冷启动，每模式 5 次中位数，2026-12-02。",
       `整个 App 进程，含原生线程。超过 ${IOS_AXIS_S} 秒的条被截断，数字是真实时间。`,
       "安静机器上的模拟器，不代表 iPhone 真机性能。绿色 ⬆ 更好，红色 ⬇ 更差。",
+      "代码块流式：Better Paseo 8b8c7bc7，2026-12-03 单独一批，两边都比矩阵慢；只比较这一行的比例。",
     ],
   },
 };
@@ -91,15 +109,25 @@ const BAD = "#b0392f";
 
 // File names are <platform>-<mode>-<fixture>-r<rep>.json. The candidate build ("cand") in the
 // same directory is not part of the performance report.
-function load(dir) {
-  const runs = readdirSync(path.join(RAW, dir))
+function readRuns(directory) {
+  return readdirSync(directory)
     // Runs a driver rejected and retried are kept as <label>.rejected.json; they are not samples.
     .filter((file) => /^(web|ios)-[a-z]+-[a-z0-9-]+-r\d+\.json$/.test(file))
     .map((file) => {
       const [, mode, ...rest] = file.replace(/\.json$/, "").split("-");
       rest.pop();
-      return { mode, fixture: rest.join("-"), data: JSON.parse(readFileSync(path.join(RAW, dir, file))) };
+      return { mode, fixture: rest.join("-"), data: JSON.parse(readFileSync(path.join(directory, file))) };
     });
+}
+
+function load(dir) {
+  const overridden = Object.keys(ROW_OVERRIDES);
+  const runs = [
+    ...readRuns(path.join(RAW, dir)).filter((run) => !overridden.includes(run.fixture)),
+    ...Object.entries(ROW_OVERRIDES).flatMap(([fixture, { raw, dirs }]) =>
+      readRuns(path.join(raw, dirs[dir])).filter((run) => run.fixture === fixture),
+    ),
+  ];
   return (fixture, mode, get) => {
     const values = runs.filter((run) => run.fixture === fixture && run.mode === mode).map((run) => get(run.data));
     if (values.length !== RUNS_PER_GROUP) throw new Error(`incomplete group ${dir} ${mode} ${fixture}`);

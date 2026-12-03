@@ -34,7 +34,7 @@ The timeline film follows one turn on iPhone from its plan to the reply, steps t
   lane at a time on a phone and lanes with a details sidebar, panel or sheet on a pad. See
   [Phones and pads](#phones-and-pads).
 
-- **Measured performance.** Against Paseo 0.18.2, 220 serial Web and iOS replays (five runs per cell) show 88% less Web main-thread time on the long reply, 18.984 seconds down to 2.221. Code block streaming and history replay regress in places; the history-replay baseline without the plugin is bimodal. Details in [Performance](#performance) and [full benchmarks](docs/performance.md).
+- **Measured performance.** Against Paseo 0.18.2, 220 serial Web and iOS replays (five runs per cell) show 88% less Web main-thread time on the long reply, 18.984 seconds down to 2.221. History replay is higher with the plugin, against a no-plugin baseline that is bimodal. Details in [Performance](#performance) and [full benchmarks](docs/performance.md).
 
 - **Agent steps at three levels.** **Standard**, the default, folds a turn's successful reads,
   edits and commands into one work card; **Detailed** gives every call a collapsed 26pt row with a
@@ -166,14 +166,14 @@ them.
 
 ## Performance
 
-Tested revision `65cad852` (a development revision 50 commits after the 1.8.0 release) against Paseo 0.18.2 on a Mac Studio (Apple M5 Max, 18 cores, 64 GB, macOS 27.0.1) on 2026-12-02, across 220 serial replays in 11 scenarios (iOS tests ran on a simulator and do not establish physical-device performance):
+Tested revision `65cad852` (a development revision 50 commits after the 1.8.0 release) against Paseo 0.18.2 on a Mac Studio (Apple M5 Max, 18 cores, 64 GB, macOS 27.0.1) on 2026-12-02, across 220 serial replays in 11 scenarios (iOS tests ran on a simulator and do not establish physical-device performance). The code block streaming row was re-measured at `8b8c7bc7`, which fixes two regressions it had at `65cad852`, in a separate batch on 2026-12-03 where both configurations ran slower; its verdicts use ratios within that batch, and the other ten rows are the `65cad852` matrix:
 
 - **88% less Web main-thread task time on long replies:** Whole-replay task duration dropped from 18.984s to 2.221s; across 11 scenarios, 6 improved, 4 were even, and 1 was higher. Paseo 0.18 folds a completed turn into one summary row, so several scenarios where Better Paseo used to save time are now even.
 - **98% less Web timeline-row render time on long replies:** Host React Profiler row render time dropped from 10,418.4ms to 207.9ms.
-- **iOS whole-app CPU time:** Dropped 58% on long replies (11.68s vs 27.95s, with dropped frames down from 1,063 to 49); across 11 scenarios, 5 improved, 3 were even, and 3 were higher.
-- **Regressions:** Web code block streaming CLS is 0.70 (0.0013 without the plugin); iOS code block streaming uses 35% more app CPU (4.93s vs 3.65s); history replay is higher on Web (34% more main-thread time, 0.681s vs 0.506s; the no-plugin baseline is bimodal, landing near 0.42s or 0.54s per run, and fresh arrays on host agent updates are [one known source](docs/performance.md#method-and-limits) of the overhead) and on iOS (24% more app CPU, 1.26s vs 1.02s); the longest iOS frame on the long reply is 468.8ms against the host's 200.5ms.
-- **Streaming layout shift (CLS):** Across 11 scenarios, 3 improved, 3 were even, and 5 were higher; apart from code block streaming, Better Paseo's higher readings stay below 0.002.
-- **Measured memory:** Across the Web scenarios, Better Paseo uses 10.9–15.9 MB more post-GC JavaScript heap than no plugin.
+- **iOS whole-app CPU time:** Dropped 58% on long replies (11.68s vs 27.95s, with dropped frames down from 1,063 to 49); across 11 scenarios, 5 improved, 4 were even, and 2 were higher.
+- **Regressions:** history replay is higher on Web (34% more main-thread time, 0.681s vs 0.506s; the no-plugin baseline is bimodal, landing near 0.42s or 0.54s per run, and fresh arrays on host agent updates are [one known source](docs/performance.md#method-and-limits) of the overhead) and on iOS (24% more app CPU, 1.26s vs 1.02s); the longest iOS frame on the long reply is 468.8ms against the host's 200.5ms.
+- **Streaming layout shift (CLS):** Across 11 scenarios, 3 improved, 3 were even, and 5 were higher; apart from code block streaming (0.030 vs 0.0013, from the `8b8c7bc7` batch), Better Paseo's higher readings stay below 0.002.
+- **Measured memory:** Across the Web scenarios, Better Paseo uses 9.2–15.9 MB more post-GC JavaScript heap than no plugin.
 
 ![Web main-thread time](docs/perf/readme/web-cpu.en.svg)
 
