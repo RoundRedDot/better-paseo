@@ -10,7 +10,7 @@
 
 | 时间线 · 62 秒 | 任务看板 · 53 秒 |
 | --- | --- |
-| [![播放时间线视频：在 iPhone 上从回复里打开截图查看器](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![播放看板视频：iPad 看板上四条实时泳道](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
+| [![播放时间线视频：在 iPhone 上从回复里打开截图查看器](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![播放看板视频：iPad 看板上的实时泳道](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
 
 时间线视频在 iPhone 上跟着一轮对话从计划走到回复，翻看回复里的截图，再在 iPad 的详情面板里打开回复链接的文件；网页端演示悬停文件链接查看大小和操作，以及把选中的两行表格复制为 PNG。看板视频在 iPad 看板上回答问题、在详情侧栏打开关联文件，再在 iPhone 上切换泳道并直接批准命令。
 

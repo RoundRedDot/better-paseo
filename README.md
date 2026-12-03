@@ -16,7 +16,7 @@ sidebar or sheet. The performance section compares timeline performance against 
 
 | Timeline · 62 s | Tasks board · 53 s |
 | --- | --- |
-| [![Play the timeline film: an iPhone reply opens its screenshots in the image viewer](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![Play the Tasks film: four live lanes on the iPad board](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
+| [![Play the timeline film: an iPhone reply opens its screenshots in the image viewer](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4) | [![Play the Tasks film: live lanes on the iPad board](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png)](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4) |
 
 The timeline film follows one turn on iPhone from its plan to the reply, steps through the reply's screenshots, opens a linked file in the iPad details panel, and on the web shows a file link's size and actions and copies two selected table rows as a PNG. The Tasks film answers a question and opens a linked file from the iPad board, then switches lanes and approves a command on iPhone.
 
