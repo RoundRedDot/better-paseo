@@ -4,6 +4,8 @@
 
 **English** | [简体中文](README-zh.md)
 
+![Better Paseo](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-en.png)
+
 A [Paseo](https://paseo.sh) plugin that redraws the chat timeline of every agent Paseo runs,
 whichever provider is behind it (Claude Code, Codex, Oh My Pi and the rest): tool calls, reasoning,
 replies, prompts, checklists and errors become compact, typed, syntax-aware rows that follow the
@@ -11,8 +13,6 @@ active Paseo theme. It adds a **Tasks** board that lays out every agent on the h
 and it is drawn for the device in your hand: a phone gets a details drawer you can pinch and a
 one-lane board you swipe through, a pad gets floating and side panels and a board with a details
 sidebar or sheet. The performance section compares timeline performance against native Paseo, with full measurements in [Performance Benchmarks](docs/performance.md).
-
-![Better Paseo](https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-en.png)
 
 | Timeline · 62 s | Tasks board · 53 s |
 | --- | --- |

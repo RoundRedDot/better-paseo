@@ -4,10 +4,10 @@
   "description": "Every agent on one board across your phone, pad, and desktop, with a clearer, faster chat timeline.",
   "icon": "assets/icon.png",
   "media": [
+    "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-en.png",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks.mp4",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-pad.png",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-tasks-phone.png",
-    "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-cover-en.png",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline.mp4",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-phone.png",
     "https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/promo-v18-timeline-web.png"
