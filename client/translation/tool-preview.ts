@@ -31,6 +31,7 @@ export function toolTranslationTargets(data: ToolCallView): ToolTranslationTarge
     add("result", data.subAgent.log, "assistant_message", data.status === "running");
   }
   if (data.agentStatus?.status === "finished") add("result", data.agentStatus.body, "assistant_message");
+  if (data.agentStatus?.status === "message") add("result", data.agentStatus.body, "user_message");
   if (data.tool === "plan") add("result", data.text, "tool_output", data.status === "running");
   if (data.tool === "fetch") add("result", data.fetch?.result, "tool_output", data.status === "running");
   if (data.tool === "search") add("result", data.search?.annotations?.join("\n\n"), "tool_output", data.status === "running");
@@ -43,7 +44,7 @@ export function translatedTool(data: ToolCallView, translated: Partial<Record<To
   if (data.paseo?.createAgent && translated.prompt) return { ...data, paseo: { ...data.paseo, createAgent: { ...data.paseo.createAgent, initialPrompt: translated.prompt } } };
   if (data.paseo?.sendAgentPrompt && translated.prompt) return { ...data, paseo: { ...data.paseo, sendAgentPrompt: { ...data.paseo.sendAgentPrompt, prompt: translated.prompt } } };
   if (data.subAgent) return { ...data, subAgent: { ...data.subAgent, prompt: translated.prompt ?? data.subAgent.prompt, log: translated.result ?? data.subAgent.log } };
-  if (data.agentStatus?.status === "finished" && translated.result) return { ...data, agentStatus: { ...data.agentStatus, body: translated.result } };
+  if ((data.agentStatus?.status === "finished" || data.agentStatus?.status === "message") && translated.result) return { ...data, agentStatus: { ...data.agentStatus, body: translated.result } };
   if (data.tool === "plan" && translated.result) return { ...data, text: translated.result };
   if (data.tool === "fetch" && data.fetch && translated.result) return { ...data, fetch: { ...data.fetch, result: translated.result } };
   if (data.tool === "search" && data.search && translated.result) return { ...data, search: { ...data.search, annotations: [translated.result] } };

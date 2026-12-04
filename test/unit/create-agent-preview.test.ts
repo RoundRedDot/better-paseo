@@ -47,6 +47,7 @@ import type { AgentMessage } from "../../client/tools/agent-message";
 
 import { publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { resetTranslationStoreForTests } from "../../client/translation/store";
+import { SelectionTranslationContext } from "../../client/translation/selection";
 import { StyleSheet } from "react-native";
 import { Dimensions } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -704,6 +705,44 @@ describe("whole detail translations", () => {
     await press("Copy prompt");
     expect(clipboard.copyText).toHaveBeenLastCalledWith(statusBody);
     await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
+  });
+
+  it.each(["web", "ios", "android"])("translates agent messages in previews and preserves raw and copy sources on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    configured();
+    const data = statusView("message");
+    await act(async () => { renderer = TestRenderer.create(draw(data)); });
+    expect(host.rpc).not.toHaveBeenCalled();
+    await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
+    expect(host.rpc).toHaveBeenCalledWith(expect.objectContaining({ action: "start", agentId: "parent-agent",
+      text: statusBody, sourceKind: "user_message" }));
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文\n\n完整内容");
+    expect(data.agentStatus?.body).toBe(statusBody);
+    await press("Copy result");
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(statusBody);
+    await press("Show raw text");
+    expect(renderer!.root.findByType(PreviewLines).props.text).toBe(statusBody);
+    await press("Render Markdown");
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文\n\n完整内容");
+    await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
+    expect(host.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["web", "ios", "android"])("translates the full folded agent message from its timeline card on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    configured();
+    const data = statusView("message");
+    await act(async () => { renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, {
+      value: { agentId: "parent-agent", kind: "user_message", streaming: false },
+    }, React.createElement(ToolCallout, { data, tokens, timelineCard: true, defaultExpanded: true }))); });
+    expect(renderer!.root.findAllByProps({ testID: "agent-body-folded" }).length).toBeGreaterThan(0);
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "tool-card-translate");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(host.rpc).toHaveBeenCalledWith(expect.objectContaining({ agentId: "parent-agent", text: statusBody, sourceKind: "user_message" }));
+    expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文\n\n完整内容");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
     expect(renderer!.root.findByType(MarkdownView).props.text).toBe(statusBody);
   });
 
