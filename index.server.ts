@@ -1,7 +1,7 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { updateCheckRpc } from "./shared/update-check";
 import { agentUpdatesRpc } from "./shared/agent-updates";
@@ -493,7 +493,8 @@ export default function contribute(server: PluginServerContext) {
     if ("error" in resolved) return { revealed: null, error: resolved.error };
     const requested = resolved.path;
 
-    const target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
+    let target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
+    let forceReveal = input.reveal === true;
     let entry: Stats;
     let realTarget: string;
     try {
@@ -501,7 +502,20 @@ export default function contribute(server: PluginServerContext) {
       // `stat` follows links, so the link's own name says nothing about what opening it runs.
       realTarget = await realpath(target);
     } catch (error) {
-      return isMissing(error) ? missingPath(target) : revealFailure(error);
+      if (!isMissing(error)) return revealFailure(error);
+      const parent = dirname(target);
+      if (!forceReveal || parent === target) return missingPath(target);
+      try {
+        const parentEntry = await stat(parent);
+        if (!parentEntry.isDirectory()) return missingPath(target);
+        const parentReal = await realpath(parent);
+        target = parent;
+        entry = parentEntry;
+        realTarget = parentReal;
+        forceReveal = false;
+      } catch {
+        return missingPath(target);
+      }
     }
     if (input.browser) {
       if (!entry.isFile() || !isHtmlPath(target) || !isHtmlPath(realTarget) || isNetworkOrDevicePath(realTarget) || launches(realTarget, entry)) {
@@ -514,9 +528,9 @@ export default function contribute(server: PluginServerContext) {
         return revealFailure(error, error instanceof LaunchUnconfirmedError ? "launch_unconfirmed" : "launch_failed", "system");
       }
     }
-    // Folders and anything that would run keep the platform's reveal, whatever the setting.
+    // Folders, explicit reveal requests, and anything that would run keep the platform's reveal, whatever the setting.
     let app: FileOpenApp = "system";
-    if (!entry.isDirectory() && !launches(target, entry) && !launches(realTarget, entry)) {
+    if (!input.reveal && !entry.isDirectory() && !launches(target, entry) && !launches(realTarget, entry)) {
       try {
         const settings = await preferences.read();
         if (settings.status !== "ready") throw new Error("File open settings are unavailable");
@@ -529,7 +543,7 @@ export default function contribute(server: PluginServerContext) {
       }
     }
     try {
-      await (app === "system" ? openWithShell(target, entry, realTarget) : openInEditor(app, target));
+      await (app === "system" ? openWithShell(target, entry, realTarget, forceReveal) : openInEditor(app, target));
       return { revealed: target, error: null };
     } catch (error) {
       if (app === "system" && error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "xdg-open") {

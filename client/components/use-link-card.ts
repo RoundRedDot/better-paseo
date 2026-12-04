@@ -41,9 +41,9 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const zh = resolveLanguage(language) === "zh";
   const config = useMemo<LinkCardConfig>(() => ({
     tokens, zh, googleAllowed: googleFavicons,
-    async openFolder(directory) {
+    async openFolder(path, directory) {
       try {
-        const result = await reveal({ cwd: directory, path: directory });
+        const result = await reveal({ cwd: directory, path, reveal: true });
         if (result.error) toast.error(fileOpenError(result));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : String(error));

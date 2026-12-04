@@ -47,4 +47,17 @@ describe("path press shell command", () => {
     expect(launches(`C:\\repo\\setup.${extension.toUpperCase()}`, file(0o644), "win32")).toBe(true);
     expect(launches(`/repo/setup.${extension}`, file(0o644), "linux")).toBe(false);
   });
+
+  it("selects the target in its containing folder when forceReveal is requested", () => {
+    expect(shellOpenCommand("darwin", "/repo/README.md", file(), "/repo/README.md", true)).toEqual({ command: "open", args: ["-R", "/repo/README.md"] });
+    expect(shellOpenCommand("darwin", "/repo/src", folder, "/repo/src", true)).toEqual({ command: "open", args: ["-R", "/repo/src"] });
+    expect(shellOpenCommand("win32", "C:/repo/README.md", file(), "C:/repo/README.md", true)).toEqual({
+      command: "explorer.exe", args: ["/select,C:\\repo\\README.md"], windowsVerbatimArguments: true,
+    });
+    expect(shellOpenCommand("win32", "C:/repo/src", folder, "C:/repo/src", true)).toEqual({
+      command: "explorer.exe", args: ["/select,C:\\repo\\src"], windowsVerbatimArguments: true,
+    });
+    expect(shellOpenCommand("linux", "/repo/README.md", file(), "/repo/README.md", true)).toEqual({ command: "xdg-open", args: ["/repo"] });
+    expect(shellOpenCommand("linux", "/repo/src", folder, "/repo/src", true)).toEqual({ command: "xdg-open", args: ["/repo"] });
+  });
 });
