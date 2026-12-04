@@ -686,11 +686,18 @@ names and addresses are never read. A local file link gets a file card instead (
 
 ### Prompt bubble
 
-Paseo draws the prompt by default, keeping pasted images and its rewind menu. **Enhanced prompt
-bubble** switches eligible prompts to the plugin's bubble: an always-visible copy button and, for
-the newest prompt while this client watches its turn, the turn's token usage. It draws images when
-it can extract a supported image source; a prompt with an attachment it cannot render stays with
-Paseo. Released Paseo does not hand plugins its rewind menu, so the plugin's bubble has none (see
+Paseo draws the prompt by default, keeping pasted images, attachments and its rewind menu.
+**Enhanced prompt bubble** (off by default) switches prompts to the plugin's bubble: an
+always-visible copy button and, for the newest prompt while this client watches its turn, the
+turn's token usage.
+
+Paseo 0.14.0 to 0.19.1 (the releases checked on 2026-12-04) do not pass a prompt's images or
+attachments to plugins, so with this bubble on, a prompt you sent with an image or file shows its
+text only. Released Paseo also does not hand plugins its rewind menu, so the bubble has none. If
+you send images or attachments, or use rewind, leave the bubble off. Turning it off is a
+workaround, not a fix: the plugin cannot show these until Paseo passes them on
+([getpaseo/paseo#11559](https://github.com/getpaseo/paseo/issues/11559),
+[#11609](https://github.com/getpaseo/paseo/pull/11609); see
 [What a plugin cannot do](docs/limitations.md)).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--user-dark.png"><img alt="Prompt bubble" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--user-light.png"></picture>
@@ -985,7 +992,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Tool calls | Open failed calls | Off | On, a failed call opens to show its error. A call you opened or closed yourself keeps your choice. |
 | Spacing | Tight rows | On | Reduces the gap under a plugin row from 16pt to 4pt when another row follows. Rows Paseo already stacks are left alone. Turn off if rows overlap. |
 | Spacing | Tight reply | On | Reduces the gap from 16pt to 4pt when a finished reply is followed by a plugin row, including a checklist. Turn off if they overlap. |
-| Messages | Enhanced prompt bubble | Off | Keeps Copy visible and shows the newest turn's token usage. Readable pasted images are drawn; prompts with other attachments stay with Paseo. Changing it updates existing prompts too. |
+| Messages | Enhanced prompt bubble | Off | Keeps Copy visible and shows the newest turn's token usage. Paseo 0.14.0 to 0.19.1 do not pass a prompt's images or attachments to it, and it has no rewind menu; leave it off if you need them. Changing it updates existing prompts too. |
 | Messages | Plugin markdown for replies | On | Off hands replies to Paseo, restoring its full footer and enabling host images and Paseo's file links. Mermaid diagrams work with plugin Markdown on. |
 | Messages | Let genui render interactive replies | Off | Hands replies with `ui` or `app` code blocks to another renderer. Without one, Paseo shows ordinary Markdown without the plugin reply footer. |
 | Messages | Tools left to other plugins | Empty | Tool names or MCP server names, separated by commas, whose calls Paseo or another plugin draws. |
