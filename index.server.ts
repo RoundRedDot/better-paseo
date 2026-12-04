@@ -481,7 +481,14 @@ export default function contribute(server: PluginServerContext) {
   // Timeline translation RPCs and settings.
   registerTimelineTranslation(server);
   // Each turn's token usage, kept on disk for the turn details.
-  registerTurnUsageServer(server);
+  registerTurnUsageServer(server, undefined, undefined, {
+    readSettings: async () => {
+      const settings = await preferences.read();
+      return settings.status === "ready"
+        ? { turnReferences: settings.values.turnReferences, turnReferencesDir: settings.values.turnReferencesDir }
+        : null;
+    },
+  });
 
   server.handle(homeDirectoryRpc, () => ({ home: homedir() }));
   server.handle(installedEditorsRpc, async () => ({ apps: await installedEditors() }));

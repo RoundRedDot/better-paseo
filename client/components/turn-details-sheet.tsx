@@ -31,7 +31,7 @@ const LABEL_WIDTH = { zh: 72, en: 112 } as const;
  * title and Close): grouped cards of 48pt rows, Model, Time and Tokens, as a
  * phone's settings list. A tap anywhere on a row copies its value.
  */
-export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, tokens }: FooterDetailsProps) {
+export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel, startedAt, completedAt, durationMs, usage, turnRef, tokens }: FooterDetailsProps) {
   const { language } = useEnhancerPreferences();
   const lang = resolveLanguage(language);
   const count = (value: number) => value.toLocaleString(lang === "zh" ? "zh-CN" : "en-US");
@@ -40,6 +40,8 @@ export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel,
   const model: SheetRow[] = [];
   if (modelName) model.push({ label: "Model name", icon: "Copy", provider: agentName, value: modelName, copyText: modelId ?? undefined, copyLabel: "Copy model name" });
   if (thinkingLabel) model.push({ label: "Thinking level", icon: "Brain", value: thinkingLabel, copyLabel: "Copy thinking level" });
+  const reference: SheetRow[] = turnRef
+    ? [{ label: "Reference", icon: "Hash", value: turnRef, copyText: turnRef, copyLabel: "Copy reference ID" }] : [];
   const time: SheetRow[] = [];
   if (startedAt != null) time.push({ label: "Start time", icon: "Clock", value: formatFullStamp(new Date(startedAt)), copyLabel: "Copy start time" });
   if (completedAt != null) time.push({ label: "End time", icon: "Clock", value: formatFullStamp(new Date(completedAt)), copyLabel: "Copy end time" });
@@ -55,7 +57,7 @@ export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel,
       extra: rate === null ? undefined : lang === "zh" ? `命中 ${rate}%` : `${rate}% hit` });
   }
   if (valid(usage?.outputTokens)) usageRows.push({ label: "Output", icon: "LogOut", value: count(usage.outputTokens), copyText: String(usage.outputTokens), copyLabel: "Copy output tokens" });
-  const groups = ([["Model", model], ["Time", time], ["Tokens", usageRows]] as const).filter(([, rows]) => rows.length > 0);
+  const groups = ([["Model", model], ["Reference", reference], ["Time", time], ["Tokens", usageRows]] as const).filter(([, rows]) => rows.length > 0);
   const muted = { color: tokens.foregroundMuted, fontFamily: tokens.fontUi };
   return (
     <View testID="footer-details-table" style={styles.body}>

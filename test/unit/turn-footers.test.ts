@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import { completedTurnFooters, hostFooterUnderReply, type CompletedTurnFooter } from "../../client/state/turn-duration";
 import { createTurnFooterStore } from "../../client/state/turn-footers";
+import { updateEnhancerPreferences } from "../../client/preferences";
 import type { RecordedTurn } from "../../shared/turn-usage-rpc";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
@@ -558,5 +559,113 @@ describe("running work handed from row to row", () => {
     expect(harness.refetch.mock.calls.length).toBe(reads);
     unsubscribeSecond();
     second();
+  });
+});
+
+describe("turn reference IDs", () => {
+  const usage = { inputTokens: 100, cachedInputTokens: 20, outputTokens: 30 };
+  const snapshot = { provider: "claude", status: "idle", activeTurn: null, lastUserMessageAt: new Date(4000).toISOString(),
+    lastUsage: usage } as NonNullable<TimelinePage["agent"]>;
+  const recorded: RecordedTurn[] = [
+    { turnId: "one", endedAt: 3100, ref: "CLAUDE-4" },
+    { turnId: "two", endedAt: 5100, usage, ref: "CLAUDE-5" },
+  ];
+
+  it("reads the reference once for a turn whose usage already came from the live snapshot", async () => {
+    updateEnhancerPreferences({ turnReferences: true });
+    try {
+      const loadRecorded = vi.fn(async (since: number) => recorded.filter((turn) => turn.endedAt >= since));
+      const { store, refetch, emit } = setup(turns(), loadRecorded);
+      refetch.mockImplementation(async () => page(turns(), { agent: snapshot }));
+      store.setRunning(false);
+      const stop = store.retain(5000, "second");
+      try {
+        await store.refresh();
+        expect(store.get(5000, "second")?.usage).toEqual(usage);
+        expect(store.get(5000, "second")?.ref).toBe("CLAUDE-5");
+        expect(store.get(3000, "first")?.ref).toBe("CLAUDE-4");
+        expect(loadRecorded).toHaveBeenCalledTimes(1);
+        // Queried once: a later read of the same turns asks nothing more, and keeps the same footer.
+        const second = store.get(5000, "second");
+        await store.refresh();
+        expect(loadRecorded).toHaveBeenCalledTimes(1);
+        expect(store.get(5000, "second")).toBe(second);
+        // A finished turn the live event already priced is still read for its reference.
+        emit({ type: "turn_completed", provider: "claude", turnId: "two", usage });
+        await store.refresh();
+        expect(store.get(5000, "second")?.ref).toBe("CLAUDE-5");
+      } finally { stop(); }
+    } finally { updateEnhancerPreferences({ turnReferences: false }); }
+  });
+
+  it("asks again until the server has recorded the turn, then picks up its reference", async () => {
+    updateEnhancerPreferences({ turnReferences: true });
+    try {
+      let known: RecordedTurn[] = [];
+      const loadRecorded = vi.fn(async () => known);
+      const { store, refetch, emit } = setup(turns(), loadRecorded);
+      refetch.mockImplementation(async () => page(turns(), { agent: snapshot }));
+      store.setRunning(false);
+      const stop = store.retain(5000, "second");
+      try {
+        await store.refresh();
+        expect(store.get(5000, "second")?.ref).toBeUndefined();
+        known = recorded;
+        emit({ type: "turn_completed", provider: "claude", turnId: "two", usage });
+        await store.refresh();
+        expect(loadRecorded).toHaveBeenCalledTimes(2);
+        expect(store.get(5000, "second")?.ref).toBe("CLAUDE-5");
+      } finally { stop(); }
+    } finally { updateEnhancerPreferences({ turnReferences: false }); }
+  });
+
+  it("does not read the record for a reference while the setting is off", async () => {
+    const loadRecorded = vi.fn(async () => recorded);
+    const lastTurn = () => [prompt(4, "two"), reply(5, "second", "two")];
+    const { store, refetch } = setup(lastTurn(), loadRecorded);
+    refetch.mockImplementation(async () => page(lastTurn(), { agent: snapshot }));
+    store.setRunning(false);
+    const stop = store.retain(5000, "second");
+    try {
+      await store.refresh();
+      expect(store.get(5000, "second")?.usage).toEqual(usage);
+      expect(loadRecorded).not.toHaveBeenCalled();
+    } finally { stop(); }
+  });
+
+  it("matches a reference by end time when history has no turn IDs", async () => {
+    updateEnhancerPreferences({ turnReferences: true });
+    try {
+      const rows = [prompt(1), reply(2, "first"), prompt(3), reply(4, "second")];
+      const loadRecorded = vi.fn(async () => [{ turnId: "foreground-turn-1", endedAt: 2100, ref: "CODEX-2" }] as RecordedTurn[]);
+      const { store } = setup(rows, loadRecorded);
+      store.setRunning(false);
+      const stop = store.retain(2000, "first");
+      try {
+        await store.refresh();
+        expect(store.get(2000, "first")?.ref).toBe("CODEX-2");
+        expect(store.get(4000, "second")?.ref).toBeUndefined();
+      } finally { stop(); }
+    } finally { updateEnhancerPreferences({ turnReferences: false }); }
+  });
+
+  it("reads the reference when the setting turns on after usage was already seen", async () => {
+    const loadRecorded = vi.fn(async () => recorded);
+    const lastTurn = () => [prompt(4, "two"), reply(5, "second", "two")];
+    const { store, refetch } = setup(lastTurn(), loadRecorded);
+    refetch.mockImplementation(async () => page(lastTurn(), { agent: snapshot }));
+    store.setRunning(false);
+    const stop = store.retain(5000, "second");
+    try {
+      await store.refresh();
+      expect(store.get(5000, "second")?.usage).toEqual(usage);
+      expect(loadRecorded).not.toHaveBeenCalled();
+      await store.setTurnReferences(true);
+      expect(loadRecorded).toHaveBeenCalledTimes(1);
+      expect(store.get(5000, "second")?.ref).toBe("CLAUDE-5");
+      await store.setTurnReferences(false);
+      await store.setTurnReferences(true);
+      expect(loadRecorded).toHaveBeenCalledTimes(1);
+    } finally { stop(); }
   });
 });

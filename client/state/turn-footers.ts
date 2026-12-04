@@ -51,7 +51,7 @@ const RECORD_LATE_MS = 10 * 60_000;
  * the footer has one, must also match.
  */
 function assignRecorded(turns: readonly RecordedTurn[], footers: readonly CompletedTurnFooter[]) {
-  const assigned = new Map<CompletedTurnFooter, { usage?: Usage; gap: number }>();
+  const assigned = new Map<CompletedTurnFooter, { usage?: Usage; ref?: string; gap: number }>();
   for (const turn of turns) {
     let best: CompletedTurnFooter | undefined;
     let bestGap = Infinity;
@@ -61,7 +61,7 @@ function assignRecorded(turns: readonly RecordedTurn[], footers: readonly Comple
       if (Math.abs(gap) < bestGap) { best = footer; bestGap = Math.abs(gap); }
     }
     const previous = best && assigned.get(best);
-    if (best && (!previous || bestGap < previous.gap)) assigned.set(best, { usage: turn.usage, gap: bestGap });
+    if (best && (!previous || bestGap < previous.gap)) assigned.set(best, { usage: turn.usage, ref: turn.ref, gap: bestGap });
   }
   return assigned;
 }
@@ -102,6 +102,12 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
   const targets = new Set<Target>();
   const listeners = new Set<() => void>();
   const usageByTurn = new Map<string, Usage>();
+  /** Reference IDs the server recorded, by turn. */
+  const refByTurn = new Map<string, string>();
+  /** Turns the server's record was asked about for their reference, whatever it held. */
+  const queriedRefTurns = new Set<string>();
+  /** Set by the hook once the daemon's preferences have synced, which can be after the first read. */
+  let turnRefsEnabled = false;
   let recorded: readonly RecordedTurn[] = [];
   let recordedStale = true;
   let recordedSince = Infinity;
@@ -215,7 +221,10 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
     // Ask only for the loaded turns' span, and again when older pages or new turns lack usage.
     const unseen = (footer: CompletedTurnFooter) => footer.turnId ? !usageByTurn.has(footer.turnId) : !footer.usage;
     let since = Infinity;
-    for (const footer of completed) if (unseen(footer)) since = Math.min(since, footer.completedAt - RECORD_EARLY_MS);
+    // A turn whose usage arrived live still needs one read of the record for its reference.
+    const refsOn = turnRefsEnabled || getEnhancerPreferences().turnReferences;
+    const wantsRef = (footer: CompletedTurnFooter) => refsOn && !!footer.turnId && !queriedRefTurns.has(footer.turnId);
+    for (const footer of completed) if (unseen(footer) || wantsRef(footer)) since = Math.min(since, footer.completedAt - RECORD_EARLY_MS);
     // History without turn IDs, or a turn without a prompt, needs the record's turn boundaries.
     const firstAt = items.length ? Date.parse(items[0]!.timestamp) : NaN;
     const prompts = new Set<number>();
@@ -231,6 +240,12 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       catch { recordedStale = true; }
       if (ticket !== generation || !retained()) return;
     }
+    const recordedIds = new Set<string>();
+    for (const turn of recorded) {
+      recordedIds.add(turn.turnId);
+      if (turn.ref) refByTurn.set(turn.turnId, turn.ref);
+    }
+    for (const footer of completed) if (footer.turnId && recordedIds.has(footer.turnId)) queriedRefTurns.add(footer.turnId);
     const marks = Number.isFinite(firstAt) ? turnMarks(recorded, firstAt - RECORD_EARLY_MS) : undefined;
     if (marks) completed = build(marks);
     const fallback = since === Infinity ? null : assignRecorded(recorded, completed);
@@ -239,10 +254,12 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       const record = unseen(footer) ? fallback?.get(footer)?.usage : undefined;
       if (footer.turnId) footer.usage = usageByTurn.get(footer.turnId) ?? record;
       else footer.usage ??= record;
+      const ref = (footer.turnId ? refByTurn.get(footer.turnId) : undefined) ?? fallback?.get(footer)?.ref;
+      if (ref !== undefined) footer.ref = ref;
       const previous = get(footer.at, footer.text);
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
         previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
-        previous.usage === footer.usage ? previous : footer;
+        previous.usage === footer.usage && previous.ref === footer.ref ? previous : footer;
       let at = next.get(footer.at);
       if (!at) next.set(footer.at, at = new Map());
       at.set(footer.text, value);
@@ -302,7 +319,7 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
         live.clear();
         liveThinking = false;
         liveRevision++;
-        if (event.type === "replacement") usageByTurn.clear();
+        if (event.type === "replacement") { usageByTurn.clear(); refByTurn.clear(); queriedRefTurns.clear(); }
         recordedStale = true;
         publish();
         if (retained()) void refresh();
@@ -468,6 +485,14 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    /** Preferences arrive from the daemon after the first read; turning references on asks the record again. */
+    setTurnReferences(next: boolean): Promise<void> {
+      if (turnRefsEnabled === next) return Promise.resolve();
+      turnRefsEnabled = next;
+      if (!next) return Promise.resolve();
+      recordedStale = true;
+      return retained() ? request() : Promise.resolve();
+    },
     setRunning(next: boolean) {
       if (running === next) return;
       running = next;
@@ -548,6 +573,8 @@ export function useTurnFooter(paseo: PaseoApi, agentId: string, at: number, text
   const enabled = typeof running === "boolean";
   const targetAt = observeOnly ? 0 : at;
   const targetText = observeOnly ? "" : text;
+  const { turnReferences } = useEnhancerPreferences();
+  useLayoutEffect(() => { void store.setTurnReferences(turnReferences); }, [store, turnReferences]);
   useLayoutEffect(() => { if (enabled) store.setRunning(running); }, [store, enabled, running]);
   useLayoutEffect(() => {
     if (enabled) return observeOnly ? store.observe() : store.retain(targetAt, targetText);

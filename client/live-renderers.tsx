@@ -977,9 +977,10 @@ const TurnFooter = memo(function TurnFooter({
   const running = useAgent(agentId, (agent) => agent.status === "running");
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
+  const { turnReferences } = useEnhancerPreferences();
   if (!timing) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} turnRef={turnReferences ? timing.ref : undefined} hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
 });
 
 /**
@@ -999,7 +1000,7 @@ function hostFooterSpace(takenBack: number): { spaceAbove: number } {
 /** The host's footer hangs under a later row of the turn: nothing to take back. */
 const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, hostFooterBelow, takenBack }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, turnRef, hostFooterBelow, takenBack }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -1011,6 +1012,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  turnRef?: string;
   /**
    * The reply is its turn's last item in the agent's timeline, so the host
    * hangs its turn footer right under it. Read from the timeline, not from
@@ -1030,7 +1032,7 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   const translation = useMemo(() => ({ agentId, theme, replyKey: replyTranslationKey(agentId, replyAt) }), [agentId, theme, replyAt]);
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}
-    durationMs={durationMs} startedAt={startedAt} usage={usage} tokens={tokens} compact={compact}
+    durationMs={durationMs} startedAt={startedAt} usage={usage} turnRef={turnRef} tokens={tokens} compact={compact}
     hostFooter={hostDraws ? hostFooterBelow ? hostFooterSpace(takenBack) : HOST_FOOTER_ELSEWHERE : null} />;
 }
 

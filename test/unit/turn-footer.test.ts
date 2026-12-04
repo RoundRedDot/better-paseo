@@ -30,6 +30,8 @@ vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
 });
 
 import { AssistantFooter, fitOneLine } from "../../client/components/turn-footer";
+import { FooterDetails } from "../../client/components/footer-details";
+import { toolbarLabel, copiedToast } from "../../client/i18n/toolbar-strings";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
@@ -929,11 +931,101 @@ describe("compact footer on one line", () => {
   });
 
   it("counts only the items it draws", () => {
-    expect(fitOneLine({ copy: 52, model: 84, clock: 54, duration: 46 }, 260, 8)).toEqual({ model: true, clock: true });
-    expect(fitOneLine({ copy: 52, model: 84, clock: 54, duration: 46 }, 259, 8)).toEqual({ model: true, clock: false });
-    expect(fitOneLine({ copy: 52, translate: 24, model: 84, clock: 54, duration: 46 }, 260, 8)).toEqual({ model: true, clock: false });
+    expect(fitOneLine({ copy: 52, model: 84, clock: 54, duration: 46 }, 260, 8)).toEqual({ model: true, ref: true, clock: true });
+    expect(fitOneLine({ copy: 52, model: 84, clock: 54, duration: 46 }, 259, 8)).toEqual({ model: true, ref: true, clock: false });
+    expect(fitOneLine({ copy: 52, translate: 24, model: 84, clock: 54, duration: 46 }, 260, 8)).toEqual({ model: true, ref: true, clock: false });
     // No duration and no model: the clock has the room.
-    expect(fitOneLine({ copy: 52, clock: 54 }, 114, 8)).toEqual({ model: true, clock: true });
-    expect(fitOneLine({ copy: 52, model: 300, clock: 54, duration: 46 }, 200, 8)).toEqual({ model: false, clock: false });
+    expect(fitOneLine({ copy: 52, clock: 54 }, 114, 8)).toEqual({ model: true, ref: true, clock: true });
+    expect(fitOneLine({ copy: 52, model: 300, clock: 54, duration: 46 }, 200, 8)).toEqual({ model: false, ref: false, clock: false });
+  });
+});
+
+describe("turn reference ID in the footer", () => {
+  const REF = "CLAUDE-1a";
+  const refNode = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAll((node) => node.props.testID === "footer-ref" && typeof node.props.onPress === "function")[0];
+  const mount = (props: Record<string, unknown>) => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(AssistantFooter, { text, at, tokens, ...props })); });
+    return renderer;
+  };
+
+  it("draws the reference only when the turn has one", () => {
+    const without = mount({});
+    try { expect(without.root.findAllByProps({ testID: "footer-ref" })).toHaveLength(0); } finally { act(() => without.unmount()); }
+    const withRef = mount({ turnRef: REF });
+    try {
+      expect(withRef.root.findAllByType("Icon" as never).some((node) => node.props.name === "Hash")).toBe(true);
+      expect(withRef.root.findAllByType("Text" as never).map((node) => [node.props.children].flat().join(""))).toContain(`Ref: ${REF}`);
+    } finally { act(() => withRef.unmount()); }
+  });
+
+  it("copies the labelled reference on a click, and opens the details on a touch tap", () => {
+    input.pointer = true;
+    const desktop = mount({ turnRef: REF });
+    try {
+      act(() => { refNode(desktop)!.props.onPress(); });
+      expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith(`Ref: ${REF}`);
+    } finally { act(() => desktop.unmount()); }
+    clipboard.copyText.mockClear();
+    input.pointer = false;
+    const touch = mount({ turnRef: REF });
+    try {
+      act(() => { refNode(touch)!.props.onPress(); });
+      expect(clipboard.copyText).not.toHaveBeenCalled();
+      expect(sheets(touch)).toHaveLength(1);
+      const row = touch.root.findAllByType("Pressable" as never).find((node) => node.props.accessibilityLabel === "Copy reference ID")!;
+      act(() => { row.props.onPress(); });
+      // The details row copies the bare ID; the footer item copies it with its label.
+      expect(clipboard.copyText).toHaveBeenCalledExactlyOnceWith(REF);
+    } finally { act(() => touch.unmount()); }
+  });
+
+  it("keeps the hosted row when the reference is all it has", () => {
+    const hostFooter = { spaceAbove: 20 };
+    const bare = mount({ hostFooter });
+    try { expect(bare.toJSON()).toBeNull(); } finally { act(() => bare.unmount()); }
+    const withRef = mount({ hostFooter, turnRef: REF });
+    try {
+      expect(withRef.toJSON()).not.toBeNull();
+      expect(withRef.root.findAllByProps({ testID: "footer-ref" }).length).toBeGreaterThan(0);
+    } finally { act(() => withRef.unmount()); }
+  });
+
+  it("drops the clock first, then the reference, then the model as a phone row narrows", () => {
+    const widths = { copy: 52, model: 84, ref: 100, clock: 54, duration: 46 };
+    // 52 + 84 + 100 + 54 + 46 + 4 gaps of 8 = 368.
+    expect(fitOneLine(widths, 368, 8)).toEqual({ model: true, ref: true, clock: true });
+    expect(fitOneLine(widths, 367, 8)).toEqual({ model: true, ref: true, clock: false });
+    expect(fitOneLine(widths, 305, 8)).toEqual({ model: true, ref: false, clock: false });
+    expect(fitOneLine(widths, 200, 8)).toEqual({ model: true, ref: false, clock: false });
+    expect(fitOneLine(widths, 150, 8)).toEqual({ model: false, ref: false, clock: false });
+  });
+
+  it("lists the reference in the desktop details panel and the phone sheet, with a copy action", () => {
+    let panel!: ReturnType<typeof TestRenderer.create>;
+    act(() => { panel = TestRenderer.create(React.createElement(FooterDetails, { tokens, modelName: "Opus 5.5", turnRef: REF })); });
+    try {
+      const row = panel.root.findByProps({ testID: "footer-detail-Reference" });
+      expect(row.findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Hash", "Copy"]);
+      expect(row.findAllByType("Text" as never).map((node) => [node.props.children].flat().join(""))).toContain(REF);
+    } finally { act(() => panel.unmount()); }
+    let noRef!: ReturnType<typeof TestRenderer.create>;
+    act(() => { noRef = TestRenderer.create(React.createElement(FooterDetails, { tokens, modelName: "Opus 5.5" })); });
+    try { expect(noRef.root.findAllByProps({ testID: "footer-detail-Reference" })).toHaveLength(0); } finally { act(() => noRef.unmount()); }
+    const sheet = mount({ turnRef: REF, modelName: "Opus 5.5" });
+    try {
+      act(() => { sheet.root.findAllByType("Pressable" as never).find((node) => node.props.testID === "footer-toolbar")!.props.onLongPress(); });
+      expect(sheet.root.findAllByProps({ testID: "footer-detail-Reference" }).length).toBeGreaterThan(0);
+      expect(sheet.root.findAllByProps({ testID: "footer-group-Reference" }).length).toBeGreaterThan(0);
+    } finally { act(() => sheet.unmount()); }
+  });
+
+  it("translates the reference labels", () => {
+    expect(toolbarLabel("Reference", "zh")).toBe("引用编号");
+    expect(toolbarLabel("Copy reference ID", "zh")).toBe("复制引用编号");
+    expect(toolbarLabel("Copied reference ID", "zh")).toBe("已复制引用编号");
+    expect(toolbarLabel("Reference", "en")).toBe("Reference");
+    expect(copiedToast("Copy reference ID", "zh")).toBe("已复制引用编号");
+    expect(copiedToast("Copy reference ID", "en")).toBe("Copied reference ID");
   });
 });

@@ -39,6 +39,8 @@ export const recordedTurnSchema = z.object({
    * hit your session limit"). Absent when the turn finished its work.
    */
   error: z.string().optional(),
+  /** The turn's reference ID (`PREFIX-base36`), when references are on and the turn earned one. */
+  ref: z.string().optional(),
 });
 export type RecordedTurn = z.output<typeof recordedTurnSchema>;
 
@@ -63,6 +65,8 @@ export const lastTurnSchema = z.object({
    * the cost, so a running agent has none of its own.
    */
   totalCostUsd: z.number().optional(),
+  /** The latest recorded turn's reference ID. */
+  ref: z.string().optional(),
 });
 export type LastTurn = z.output<typeof lastTurnSchema>;
 
