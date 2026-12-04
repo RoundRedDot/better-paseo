@@ -37,7 +37,7 @@ vi.mock("../../client/components/tool-callouts", () => ({
   }),
 }));
 
-import { TurnWorkCard, callKinds } from "../../client/components/turn-work-card";
+import { TurnWorkCard, callKind, callKinds } from "../../client/components/turn-work-card";
 import { buildThemeTokens, radiusV2, withAlpha } from "../../client/components/theme-tokens";
 import { createTurnFooterStore } from "../../client/state/turn-footers";
 import { collectTurnWork, splitTurns } from "../../client/state/turn-work";
@@ -196,7 +196,7 @@ describe("turn work card", () => {
     // The panel opens with a filter bar: all of the turn's steps, then each group, counted.
     const chipLabels = () => panel.root.findByProps({ testID: "work-filter" }).findAll((node) => (node.type as unknown) === "Text")
       .map((node) => node.children.join(""));
-    expect(chipLabels()).toEqual(["全部 7", "读取 1", "编辑 5", "命令 1"]);
+    expect(chipLabels()).toEqual(["全部 7", "文件读写 6", "命令 1"]);
     act(() => panel.unmount());
     pressText("工作过程 · 7 步 · 7 次工具调用");
     expect(openId).toBeNull();
@@ -691,6 +691,53 @@ describe("turn work card", () => {
 });
 
 describe("call kinds", () => {
+  const unknown = { type: "unknown", input: {}, output: null } as const;
+
+  it("groups recognized Paseo tools consistently before and after their result", () => {
+    const catalog = ["list_profiles", "mcp__paseo__list_providers", "paseo.list_models", "paseo_inspect_provider"];
+    const agents = ["mcp__paseo__create_agent", "paseo.send_agent_prompt", "get_agent_status", "SendMessage", "ListAgents"];
+    for (const [names, kind] of [[catalog, "catalog"], [agents, "agent"]] as const) {
+      for (const name of names) {
+        const item = tool(name, unknown, name);
+        expect(callKind({ ...item, status: "running", error: null })).toBe(kind);
+        expect(callKind(item)).toBe(kind);
+      }
+    }
+    expect(callKind(tool("native-agent", { ...unknown, input: { description: "Review" } }, "Agent"))).toBe("agent");
+    expect(callKind(tool("mcp", unknown, "mcp__paseo__list_terminals"))).toBe("mcp");
+  });
+
+  it("groups both patch shapes and structured provider file actions", () => {
+    expect(callKind(tool("patch", unknown, "apply_patch"))).toBe("file");
+    expect(callKind(tool("patch-edit", { type: "edit", filePath: "a.ts" }, "apply_patch"))).toBe("file");
+    expect(callKind(tool("provider-read", { type: "plain_text", label: "view_file", text: "30 lines" }, "other"))).toBe("file");
+    expect(callKind(tool("list", { ...unknown, input: { variant: "ListDir", target_directory: "src" } }, "code"))).toBe("file");
+  });
+
+  it.each([
+    ["cat ~/docs/a.md", "file"], ['cat "two words.md"', "file"], ["head -n 20 a.ts", "file"],
+    ["sed -n '1,40p' a.ts", "file"], ["ls src", "file"], ["cat", "command"],
+    ["cat a | grep x", "command"], ["cat a > b", "command"], ["cat <<EOF > f", "command"],
+    ["cat a; npm test", "command"], ["cat a && npm test", "command"], ["cat a\nnpm test", "command"],
+    ["cat $(ls)", "command"], ["cat a &", "command"], ["FOO=1 cat a", "command"],
+    ["sed -i '' 's/a/b/' a.ts", "command"], ["git status && npm test", "command"],
+    ["paseo agent inspect x", "command"],
+  ])("classifies the full shell command %j as %s", (command, kind) => {
+    expect(callKind(tool("shell", { type: "shell", command }, "Bash"))).toBe(kind);
+  });
+
+  it("counts normalized failures and cancellations once while keeping a rejected call in its original group", () => {
+    const provider = tool("paseo-fail", { ...unknown, output: { isError: true } }, "create_agent");
+    const shell = tool("shell-fail", { type: "shell", command: "cat a", exitCode: 1 }, "Bash");
+    const task = tool("task-fail", { ...unknown, input: { variant: "TaskOutput" }, output: {
+      Result: { command: "npm test", exit_code: 1 },
+    } }, "code");
+    expect(callKinds([provider, shell, task, { ...shell, status: "canceled", error: null }, {
+      ...shell, status: "failed",
+      error: "The user doesn't want to proceed with this tool use. The tool use was rejected",
+    }])).toEqual([{ kind: "failed", count: 4 }, { kind: "file", count: 1 }]);
+  });
+
   it("counts every call of the turn by kind, a failed call as failed whatever it did", () => {
     const call = (callId: string, name: string, detail: Record<string, unknown>, status = "completed") =>
       ({ type: "tool_call", name, callId, status, error: status === "failed" ? "boom" : null, detail }) as unknown as ToolCallTimelineItem;
@@ -715,9 +762,9 @@ describe("call kinds", () => {
       call("q6", "ask", { type: "plain_text", label: "Ship it?", text: "Ship it?\nYes" }),
       call("q7", "ask_user", { type: "unknown", input: { question: "Name?", options: ["A", "B"] }, output: null }),
       call("q8", "question", { type: "unknown", input: { questions: [{ question: "Which?", options: [{ label: "x" }] }] }, output: null }),
-    ])).toEqual([{ kind: "read", count: 1 }, { kind: "command", count: 1 }, { kind: "search", count: 2 },
-      { kind: "fetch", count: 1 }, { kind: "mcp", count: 1 }, { kind: "question", count: 7 }, { kind: "other", count: 1 },
-      { kind: "failed", count: 2 }]);
+    ])).toEqual([{ kind: "failed", count: 2 }, { kind: "file", count: 1 }, { kind: "command", count: 1 },
+      { kind: "search", count: 2 }, { kind: "fetch", count: 1 }, { kind: "question", count: 7 },
+      { kind: "mcp", count: 1 }, { kind: "other", count: 1 }]);
   });
 });
 
@@ -760,7 +807,7 @@ describe("work details filter", () => {
     act(() => chip(panel, "all").props.onPress());
     expect(body.scrollTop).toBe(240);
     expect(scrollTo).not.toHaveBeenCalled();
-    act(() => chip(panel, "edit").props.onPress());
+    act(() => chip(panel, "file").props.onPress());
     if (platform === "web") expect(body.scrollTop).toBe(0);
     else expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
     act(() => panel.unmount());
@@ -770,10 +817,25 @@ describe("work details filter", () => {
     const panel = openPanel();
     const chipLabels = panel.root.findByProps({ testID: "work-filter" }).findAll((node) => (node.type as unknown) === "Text")
       .map((node) => node.children.join(""));
-    expect(chipLabels).toEqual(["全部 9", "读取 1", "编辑 5", "命令 1", "搜索 1", "失败 1"]);
+    expect(chipLabels).toEqual(["全部 9", "失败 1", "文件读写 6", "命令 1", "搜索 1"]);
     expect(numbers(panel)).toEqual(["r1", "e1", "e2", "e3", "e4", "w1", "c1", "x1", "s1"]);
     act(() => chip(panel, "failed").props.onPress());
     expect(numbers(panel)).toEqual(["x1"]);
+    act(() => panel.unmount());
+  });
+
+  it("opens the catalog and agent filters for the Paseo rows", () => {
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    const calls = ["list_profiles", "list_providers", "create_agent"].map((name) =>
+      tool(name, { type: "unknown", input: {}, output: null }, `mcp__paseo__${name}`));
+    act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={turn(calls)} store={store} tokens={tokens} compact /></>); });
+    pressText("工作过程 · 7 步 · 10 次工具调用");
+    let panel!: TestRenderer.ReactTestRenderer;
+    act(() => { panel = TestRenderer.create(<>{getBlock("agent", openId!)!.render()}</>); });
+    act(() => chip(panel, "catalog").props.onPress());
+    expect(numbers(panel)).toEqual(["list_profiles", "list_providers"]);
+    act(() => chip(panel, "agent").props.onPress());
+    expect(numbers(panel)).toEqual(["create_agent"]);
     act(() => panel.unmount());
   });
 
@@ -789,10 +851,10 @@ describe("work details filter", () => {
     expect(style("all").minHeight).toBeUndefined();
     expect(label("all")).toMatchObject({ color: tokens.foreground, fontWeight: "500" });
     // Not chosen: an outline, no fill.
-    expect(style("edit")).toMatchObject({ borderRadius: 999, borderWidth: hair, paddingVertical: 4 - hair, paddingHorizontal: 10 - hair });
-    expect(style("edit").backgroundColor).toBeUndefined();
-    expect(style("edit").borderColor).not.toBe(tokens.v2.surface2);
-    expect(label("edit")).toMatchObject({ color: tokens.foregroundMuted, fontWeight: "500" });
+    expect(style("file")).toMatchObject({ borderRadius: 999, borderWidth: hair, paddingVertical: 4 - hair, paddingHorizontal: 10 - hair });
+    expect(style("file").backgroundColor).toBeUndefined();
+    expect(style("file").borderColor).not.toBe(tokens.v2.surface2);
+    expect(label("file")).toMatchObject({ color: tokens.foregroundMuted, fontWeight: "500" });
     // A desktop panel's labels are a step under the caption size.
     expect(label("all")).toMatchObject({ fontSize: tokens.typography.block.caption.size - 1,
       lineHeight: tokens.typography.block.caption.lineHeight - 2 });
@@ -805,7 +867,7 @@ describe("work details filter", () => {
     const panel = openPanel();
     const button = tokens.typography.block.button;
     const hair = StyleSheet.hairlineWidth;
-    for (const kind of ["all", "edit"]) {
+    for (const kind of ["all", "file"]) {
       const group = chip(panel, kind);
       const label = StyleSheet.flatten(group.findByType("Text" as never).props.style);
       expect(label).toMatchObject({ fontSize: button.size, lineHeight: button.lineHeight });
@@ -879,19 +941,19 @@ describe("work details filter", () => {
   it("narrows the steps to a group, numbered from 1, and 全部 shows them all again", () => {
     const panel = openPanel();
     expect(chip(panel, "all").props.accessibilityState).toEqual({ selected: true });
-    act(() => chip(panel, "edit").props.onPress());
-    expect(chip(panel, "edit").props.accessibilityState).toEqual({ selected: true });
+    act(() => chip(panel, "file").props.onPress());
+    expect(chip(panel, "file").props.accessibilityState).toEqual({ selected: true });
     expect(chip(panel, "all").props.accessibilityState).toEqual({ selected: false });
-    expect(numbers(panel)).toEqual(["e1", "e2", "e3", "e4", "w1"]);
+    expect(numbers(panel)).toEqual(["r1", "e1", "e2", "e3", "e4", "w1"]);
     const shownNumbers = () => shownCells(panel).map((cell) => cell.findAll((node) => node.props?.testID === "work-step-number" &&
       (node.type as unknown) === "Text")[0]!.children.join(""));
     const stripes = () => shownCells(panel).map((cell) => StyleSheet.flatten(cell.props.style).backgroundColor);
     const stripe = withAlpha(tokens.foreground, tokens.isDark ? 0.045 : 0.04);
-    expect(shownNumbers()).toEqual(["1", "2", "3", "4", "5"]);
+    expect(shownNumbers()).toEqual(["1", "2", "3", "4", "5", "6"]);
     // Striped by the shown cells, and the opened step's pinned row takes its cell's stripe.
-    expect(stripes()).toEqual([undefined, stripe, undefined, stripe, undefined]);
+    expect(stripes()).toEqual([undefined, stripe, undefined, stripe, undefined, stripe]);
     expect(shownCells(panel).map((cell) => cell.findAll((node) => (node.type as unknown) === "ToolCallout")[0]!.props.stickyStripe))
-      .toEqual([undefined, stripe, undefined, stripe, undefined]);
+      .toEqual([undefined, stripe, undefined, stripe, undefined, stripe]);
     act(() => chip(panel, "command").props.onPress());
     expect(numbers(panel)).toEqual(["c1"]);
     act(() => chip(panel, "all").props.onPress());
@@ -933,7 +995,7 @@ describe("work details filter", () => {
     const panel = openPanel();
     calloutDraws.renders = 0;
     calloutDraws.mounts = 0;
-    act(() => chip(panel, "edit").props.onPress());
+    act(() => chip(panel, "file").props.onPress());
     act(() => chip(panel, "failed").props.onPress());
     act(() => chip(panel, "all").props.onPress());
     expect(numbers(panel)).toEqual(["r1", "e1", "e2", "e3", "e4", "w1", "c1", "x1", "s1"]);
@@ -943,18 +1005,18 @@ describe("work details filter", () => {
 
   it("mounts a group's rows when first shown, then keeps them for the next switch", () => {
     let panel = openPanel();
-    act(() => chip(panel, "edit").props.onPress());
+    act(() => chip(panel, "file").props.onPress());
     act(() => panel.unmount());
     calloutDraws.renders = 0;
     calloutDraws.mounts = 0;
     const block = getBlock("agent", openId!)!;
     act(() => { panel = TestRenderer.create(<>{block.render()}</>); });
-    expect(calloutDraws.mounts).toBe(5);
-    expect(panel.root.findAll((node) => (node.type as unknown) === "ToolCallout")).toHaveLength(5);
+    expect(calloutDraws.mounts).toBe(6);
+    expect(panel.root.findAll((node) => (node.type as unknown) === "ToolCallout")).toHaveLength(6);
     act(() => chip(panel, "all").props.onPress());
     expect(calloutDraws.mounts).toBe(9);
     calloutDraws.renders = 0;
-    act(() => chip(panel, "edit").props.onPress());
+    act(() => chip(panel, "file").props.onPress());
     act(() => chip(panel, "all").props.onPress());
     expect(calloutDraws).toEqual({ renders: 0, mounts: 9 });
     act(() => panel.unmount());
@@ -962,11 +1024,11 @@ describe("work details filter", () => {
 
   it("keeps the chosen group when the panel mounts again", () => {
     let panel = openPanel();
-    act(() => chip(panel, "read").props.onPress());
+    act(() => chip(panel, "file").props.onPress());
     act(() => panel.unmount());
     const block = getBlock("agent", openId!)!;
     act(() => { panel = TestRenderer.create(<>{block.render()}</>); });
-    expect(numbers(panel)).toEqual(["r1"]);
+    expect(numbers(panel)).toEqual(["r1", "e1", "e2", "e3", "e4", "w1"]);
     act(() => panel.unmount());
   });
 });

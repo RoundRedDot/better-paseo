@@ -34,7 +34,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { resolveLanguage, type SettingsLanguage } from "../i18n/settings-strings";
-import { classifyTool, type ToolCallView } from "../tools/classify";
+import { classifyTool, REJECTED_TEXT, type ToolCallView } from "../tools/classify";
 import { toolErrorText } from "../tools/error-text";
 import { isQuestionTool, readUserQuestions, timelineQuestionData } from "../tools/user-questions";
 import { countDiff, countLines } from "../tools/summarize";
@@ -77,8 +77,8 @@ const STRINGS: Record<SettingsLanguage, {
     edits: (count) => `Edited ${count} ${count === 1 ? "time" : "times"}`,
     steps: (count) => `${count} ${count === 1 ? "step" : "steps"}`, thinking: "Thinking",
     calls: (count) => `${count} ${count === 1 ? "tool call" : "tool calls"}`,
-    kinds: { all: "All", read: "Read", edit: "Edit", command: "Command", search: "Search", fetch: "Fetch", mcp: "MCP",
-      agent: "Agent", question: "Questions", other: "Other", failed: "Failed" },
+    kinds: { all: "All", file: "File I/O", command: "Command", search: "Search", fetch: "Web", mcp: "MCP",
+      agent: "Agent", catalog: "Providers & models", question: "Questions", other: "Other", failed: "Failed" },
     doing: { command: "Running command", read: "Reading", edit: "Editing", write: "Writing" },
     done: { command: "Ran command", read: "Read", edit: "Edited", write: "Wrote" },
   },
@@ -89,29 +89,44 @@ const STRINGS: Record<SettingsLanguage, {
     edits: (count) => `编辑了 ${count} 次`,
     steps: (count) => `${count} 步`, thinking: "正在思考",
     calls: (count) => `${count} 次工具调用`,
-    kinds: { all: "全部", read: "读取", edit: "编辑", command: "命令", search: "搜索", fetch: "抓取", mcp: "MCP",
-      agent: "子 agent", question: "提问", other: "其他", failed: "失败" },
+    kinds: { all: "全部", file: "文件读写", command: "命令", search: "搜索", fetch: "网页读取", mcp: "MCP",
+      agent: "Agent 操作", catalog: "提供商与模型", question: "提问", other: "其他", failed: "失败" },
     doing: { command: "正在运行命令", read: "正在读取", edit: "正在编辑", write: "正在写入" },
     done: { command: "运行了命令", read: "读取了", edit: "编辑了", write: "写入了" },
   },
 };
 
-const CALL_KINDS: readonly CallKind[] = ["read", "edit", "command", "search", "fetch", "mcp", "agent", "question", "other", "failed"];
+const CALL_KINDS: readonly CallKind[] = ["failed", "file", "command", "search", "fetch", "agent", "catalog", "question", "mcp", "other"];
 
-/** One call's kind: a failed or canceled call counts as failed, whatever it did. */
+// Only match complete, simple commands. The display splitter can omit later lines.
+const FILE_ARGUMENT = String.raw`(?:[\w./~][\w./~+-]*|'[\w./~][\w ./~+-]*'|"[\w./~][\w ./~+-]*")`;
+const FILE_READ_COMMAND = new RegExp(
+  String.raw`^(?:cat|ls|nl|wc|(?:head|tail)(?:[ \t]+-n[ \t]+\d+)?|sed[ \t]+-n[ \t]+'\d+(?:,\d+)?p')(?:[ \t]+${FILE_ARGUMENT})+$`,
+);
+
+/** One call's kind. A rejection stays under the requested operation. */
 export function callKind(item: ToolCallTimelineItem): CallKind {
-  if (item.status !== "completed" && item.status !== "running") return "failed";
+  if (item.status === "canceled") return "failed";
   const view = viewOf(item);
+  const shell = view.tool === "bash" || view.tool === "shell" || view.tool === "git";
+  const rejected = view.rejected || view.error === REJECTED_TEXT;
+  if (!rejected && (item.status === "failed" || view.status === "failed" ||
+    (item.status === "completed" && shell && view.exitCode != null && view.exitCode !== 0))) return "failed";
   // A question to the user, whatever tool asked it, even one recorded as text only.
   if (readUserQuestions(view) || isQuestionTool(item.name)) return "question";
+  if (item.name.toLowerCase() === "apply_patch") return "file";
+  if (view.agentStatus) return "agent";
   switch (view.tool) {
-    case "read": return "read";
-    case "edit": case "write": return "edit";
-    case "bash": case "shell": case "git": return "command";
+    case "read": case "edit": case "write": return "file";
+    case "bash": case "shell":
+      return view.command && FILE_READ_COMMAND.test(view.command.trim()) ? "file" : "command";
+    case "git": return "command";
     case "search": case "ast_grep": case "lsp": return "search";
     case "fetch": return "fetch";
     case "mcp": return "mcp";
     case "sub_agent": return "agent";
+    case "paseo": return view.paseo?.catalog ? "catalog" : "agent";
+    case "activity": return view.activity?.workKind ?? "other";
     default: return "other";
   }
 }

@@ -22,6 +22,7 @@ export interface ActivitySection {
 }
 
 export interface ActivityData {
+  workKind?: "file" | "command" | "agent";
   verb: string;
   target?: string;
   /** Prose explicitly supplied as the task's description within the target. */
@@ -175,7 +176,7 @@ function readClaude({ name, status, detail, input }: ActivityInput): ActivityDat
       const meta = [to ? `to ${shortId(to)}` : undefined, result?.resumedAgentId ? "resumed" : undefined]
         .filter((entry): entry is string => Boolean(entry));
       return {
-        verb: status === "running" ? "Sending message" : "Sent message",
+        workKind: "agent", verb: status === "running" ? "Sending message" : "Sent message",
         target: text(input.summary) ?? firstLine(message), meta, icon: "Send",
         sections: section(undefined, message, "markdown"),
       };
@@ -203,6 +204,7 @@ function readClaude({ name, status, detail, input }: ActivityInput): ActivityDat
       const peers = /Peer sessions \((\d+)\)/.exec(listing ?? "")?.[1];
       const self = /^This session is (\S+)/.exec(listing ?? "")?.[1];
       return {
+        workKind: "agent",
         verb: "List sessions", target: peers ? `${peers} peer session${peers === "1" ? "" : "s"}` : undefined,
         meta: self ? [`this is ${self}`] : [], icon: "Users", sections: section(undefined, listing, "code"),
       };
@@ -228,7 +230,7 @@ function readCodex({ name, status, detail, input }: ActivityInput): ActivityData
     const keys = typeof detail.text === "string" ? detail.text : "";
     // An empty write is Codex polling the session for output.
     return {
-      verb: keys ? "Terminal input" : "Terminal", target: command, meta: keys ? [typedKeys(keys)] : [],
+      workKind: "command", verb: keys ? "Terminal input" : "Terminal", target: command, meta: keys ? [typedKeys(keys)] : [],
       icon: "SquareTerminal", sections: section("Command", command && command.length > 80 ? command : undefined, "code", "bash"),
     };
   }
@@ -364,7 +366,7 @@ function readGrok({ detail, input }: ActivityInput): ActivityData | undefined {
       const listing = text(record(output?.Content)?.content);
       const entries = listing ? listing.split("\n").length - 1 : 0;
       return {
-        verb: "List", target: text(input.target_directory), targetIsPath: true,
+        workKind: "file", verb: "List", target: text(input.target_directory), targetIsPath: true,
         meta: entries > 0 ? [plural(entries, "entry", "entries")] : [], icon: "FolderOpen",
         sections: section(undefined, listing, "code"),
       };
@@ -377,7 +379,7 @@ function readGrok({ detail, input }: ActivityInput): ActivityData | undefined {
     const search = readGrokToolSearch(label, body);
     if (search) return search;
     if (body?.startsWith("Subagent started in background.")) {
-      return { verb: "Started subtask", target: label, meta: ["background"], icon: "Workflow", sections: [] };
+      return { workKind: "agent", verb: "Started subtask", target: label, meta: ["background"], icon: "Workflow", sections: [] };
     }
   }
   return undefined;
@@ -405,6 +407,7 @@ function readOpenCode({ name, status, detail, input }: ActivityInput): ActivityD
 const ANTIGRAVITY_VERBS: Record<string, string> = {
   read_file: "Read", write_file: "Write", manage_task: "Task", list_dir: "List", view_file: "Read",
 };
+const ANTIGRAVITY_FILE_ACTIONS = new Set(["read_file", "write_file", "list_dir", "view_file"]);
 
 function readAntigravity({ name, detail, input }: ActivityInput): ActivityData | undefined {
   // Its task tool by name, with the action in the input.
@@ -418,6 +421,7 @@ function readAntigravity({ name, detail, input }: ActivityInput): ActivityData |
     const short = body && !body.includes("\n") && body.length <= 60 ? body : undefined;
     const verb = ANTIGRAVITY_VERBS[label] ?? label.replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase());
     return {
+      ...(ANTIGRAVITY_FILE_ACTIONS.has(label) && { workKind: "file" }),
       verb, target: short ? undefined : firstLine(body), meta: short ? [short] : [], icon: "Wrench",
       sections: short ? [] : section(undefined, body, "code"),
     };
