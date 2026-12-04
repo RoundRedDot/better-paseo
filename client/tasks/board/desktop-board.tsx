@@ -1158,7 +1158,7 @@ function SidebarColumn(props: {
     const paint = slot?.style && panel?.style ? (to: number) => {
       const fitted = live.current.fit(to);
       slot.style.width = `${fitted + SIDEBAR.gap}px`;
-      panel.style.width = `${fitted}px`;
+      panel.style.width = `${fitted + SIDEBAR.gap}px`;
     } : null;
     let width = width0;
     const [handle] = dom();
@@ -1239,10 +1239,10 @@ function SidebarColumn(props: {
         position: "absolute",
         top: 0,
         bottom: 0,
-        right: SIDEBAR.gap,
-        width,
-        // Include the outer margin in the right inset to match the toolbar's 16 pt.
-        ...(Platform.OS === "web" ? { paddingLeft: 12, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
+        right: Platform.OS === "web" ? 0 : SIDEBAR.gap,
+        width: Platform.OS === "web" ? props.width + SIDEBAR.gap : width,
+        // Cover the board's right edge without moving or widening the cards.
+        ...(Platform.OS === "web" ? { paddingLeft: 12, paddingRight: 16 } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,

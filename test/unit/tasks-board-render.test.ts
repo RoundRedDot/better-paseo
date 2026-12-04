@@ -2226,6 +2226,7 @@ describe("Tasks board, desktop", () => {
     expect(sidebar.paddingLeft).toBe(12);
     expect(sidebar.paddingRight + sidebar.right).toBe(filters.paddingRight);
     expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(364);
+    expect(sidebar.right).toBe(0);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(2000 - 380 - 12);
   });
 
@@ -2262,7 +2263,8 @@ describe("Tasks board, desktop", () => {
       const reserved = Number(liveNumber(slot.width));
       const shift = Number(liveNumber(surface.transform[0].translateX));
       // Its background, border/shadow, handle and bottom share one fixed-size moving ancestor.
-      expect(surface).toMatchObject({ width: 380, top: 0, bottom: 0, paddingTop: 4, paddingBottom: 12, opacity: 1 });
+      expect(surface).toMatchObject({ width: 392, right: 0, top: 0, bottom: 0, paddingTop: 4, paddingBottom: 12, opacity: 1 });
+      expect(surface.width - surface.paddingLeft - surface.paddingRight).toBe(364);
       expect(surface.boxShadow).toBeTruthy();
       expect(reserved).toBeCloseTo(392 * fraction);
       expect(shift).toBeCloseTo(392 * (1 - fraction));
@@ -2576,7 +2578,7 @@ describe("Tasks board, desktop", () => {
         if (sidebar().props.children !== content) redraws++;
       }
       expect(redraws).toBe(0);
-      expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).width).toBe(430);
+      expect(StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).width).toBe(442);
       expect(laneWidths()).toEqual(originalWidths);
       act(() => listeners.get("pointerup")!({ pageX: 950, clientY: 200 }));
       expect(readSidebarPreference().width).toBe(430);
@@ -2620,7 +2622,7 @@ describe("Tasks board, desktop", () => {
     try {
       act(() => { renderer = TestRenderer.create(screen(false), { createNodeMock }); });
       layOut(1600);
-      const drawnWidth = () => StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).width;
+      const drawnWidth = () => StyleSheet.flatten(hostsById("sidebar-inline")[0]!.props.style).width - 12;
       const row = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.horizontal === true);
       expect(drawnWidth()).toBe(380);
       expect(row().props.scrollEnabled).toBe(false);
@@ -2637,7 +2639,7 @@ describe("Tasks board, desktop", () => {
       for (let delta = 1; delta <= 40; delta++) frame(1000 - delta);
       expect(setAttribute).toHaveBeenCalledWith("data-bcresizing", "");
       // Every frame reached the page; the board drew the first one only, the lanes' view holding.
-      expect(nodes.get("sidebar-inline")!.style.width).toBe("420px");
+      expect(nodes.get("sidebar-inline")!.style.width).toBe("432px");
       expect(nodes.get("sidebar-slot")!.style.width).toBe("432px");
       expect([...drawn]).toEqual([381]);
       expect(row().props.scrollEnabled).toBe(false);
@@ -2649,7 +2651,7 @@ describe("Tasks board, desktop", () => {
       const before = drawn.size;
       for (let delta = 1; delta <= 10; delta++) frame(pageX - 1);
       expect(drawn.size).toBe(before);
-      expect(nodes.get("sidebar-inline")!.style.width).toBe(`${380 + 1000 - pageX}px`);
+      expect(nodes.get("sidebar-inline")!.style.width).toBe(`${392 + 1000 - pageX}px`);
       act(() => listeners.get("pointerup")!({ pageX, clientY: 200 }));
       expect(removeAttribute).toHaveBeenCalledWith("data-bcresizing");
       expect(drawnWidth()).toBe(380 + 1000 - pageX);
@@ -4052,8 +4054,8 @@ describe("Tasks board, desktop", () => {
     act(() => { renderer = TestRenderer.create(screen(false)); });
     layOut(900);
     toggleSidebarControl();
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(380);
-    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(12);
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).width).toBe(392);
+    expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).right).toBe(0);
     expect(StyleSheet.flatten(hostsById("sidebar-floating")[0]!.props.style).paddingLeft).toBe(12);
     expect(hostsById("sidebar-resize")).toHaveLength(1);
     expect(hostsById("floating-sidebar-resize")).toHaveLength(0);
@@ -4085,7 +4087,7 @@ describe("Tasks board, desktop", () => {
       };
       select();
       const panel = () => hostsById("sidebar-floating")[0]!;
-      const width = () => StyleSheet.flatten(panel().props.style).width;
+      const width = () => StyleSheet.flatten(panel().props.style).width - 12;
       const laneWidths = () => LANE_ORDER.map((id) => StyleSheet.flatten(hostsById(`lane-surface-${id}`)[0]!.props.style).width);
       const originalWidths = laneWidths();
       expect(width()).toBe(380);
