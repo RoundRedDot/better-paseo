@@ -101,3 +101,12 @@ async function waitFor<T>(page: Page, read: () => Promise<T | null>, timeoutMs: 
   }
   throw new Error("timed out waiting on the web host");
 }
+
+/**
+ * Newer hosts ask once per app before they run a plugin ("Allow plugin in
+ * this app?"). Allows it when the question comes up within `timeoutMs`.
+ */
+export async function allowPlugin(page: Page, timeoutMs = 60_000): Promise<void> {
+  const allow = page.getByText(/^Allow$/).last();
+  await allow.waitFor({ timeout: timeoutMs }).then(() => allow.click(), () => {});
+}

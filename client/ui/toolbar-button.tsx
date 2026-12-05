@@ -255,12 +255,12 @@ export function ToolbarItem({
     return liftStackingRow(anchorRef.current as unknown as DomBox | null);
   }, [Boolean(details), open, sideMode, side]);
   const bubble = details ? <ToolbarDetailsFrame tokens={tokens} side={side}>{details}</ToolbarDetailsFrame> : (
-    <View style={[styles.tooltip, tooltipLook(tokens)]}>
+    <TooltipBubble tokens={tokens}>
       <Text selectable={false} numberOfLines={1}
         style={[styles.tooltipText, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
         {toolbarLabel(label, preferences.language)}
       </Text>
-    </View>
+    </TooltipBubble>
   );
   return (
     // Every web View is its own stacking context (`z-index: 0`), so the name
@@ -471,6 +471,11 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
       timelineAction={timelineAction}
     />
   );
+}
+
+/** The bubble a hover name is drawn in, for other hover hints to share. */
+export function TooltipBubble({ tokens, children }: { tokens: ExtendedThemeTokens; children: ReactNode }) {
+  return <View style={[styles.tooltip, tooltipLook(tokens)]}>{children}</View>;
 }
 
 /**

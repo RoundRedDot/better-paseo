@@ -1,12 +1,14 @@
 /**
  * TEST ONLY: the provider the reply footer integration test drives
  * (`test/integration/footer-layout.test.ts`) and the table corner test
- * (`test/integration/table-sticky.test.ts`). It calls no model. A prompt is
+ * (`test/integration/table-sticky.test.ts`) and the work card's tooltip
+ * (`test/integration/work-kind-tip.test.ts`). It calls no model. A prompt is
  * a list of steps the turn takes, in order:
  *
  * - `reply:<words>`  an assistant reply, `_` for spaces
  * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
+ * - `cmd`            a successful command, which the standard level folds away
  * - `failcmd`        a failed command, whose row stays on the list
  * - `sentprompt`     a completed Paseo prompt dispatch
  * - `latefailcmd`    a failed command stamped after the next boundary reply
@@ -63,6 +65,9 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
     } else if (step.startsWith("read:")) {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "read", status: "completed", error: null,
         detail: { type: "read", filePath: step.slice(5), content: "content" } } });
+    } else if (step === "cmd") {
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "shell", status: "completed", error: null,
+        detail: { type: "shell", command: "npm test", output: "ok", exitCode: 0 } } });
     } else if (step.startsWith("table:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });

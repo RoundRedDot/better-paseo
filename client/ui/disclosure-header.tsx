@@ -15,6 +15,7 @@ import { useInputCapabilities } from "./use-input-capabilities";
 import { useEnhancerPreferences } from "../preferences";
 import { TimelineToolbarContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 import { HoverPreview, HoverPreviewContext, RowLongPressContext, useHoverPreview } from "./hover-preview";
+import { HoverTip, type HoverTipContent } from "./hover-tip";
 import { useScrollAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { useContainerButton } from "./container-button";
 import { BlockPlacementContext, type BlockEntry, type CopyItem } from "../details/contracts";
@@ -257,6 +258,11 @@ export interface DisclosureHeaderProps {
   inert?: boolean;
   /** The row is the header of a card inside the timeline column. */
   card?: boolean;
+  /**
+   * A tooltip a pointer resting on the row brings up, until it presses the
+   * row or the details panel shows it. Built only while it shows.
+   */
+  hoverTip?(): HoverTipContent;
 }
 
 /**
@@ -332,6 +338,7 @@ export function DisclosureHeader({
   readsImage = false,
   onViewImage,
   detailsMarker,
+  hoverTip,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
   const cellInsets = useContext(StickyStepContext)?.cellInsets;
@@ -648,6 +655,10 @@ export function DisclosureHeader({
                     hitSlop={slop > 0 ? { top: slop, bottom: slop } : undefined}
                     style={{ position: "absolute", left: leading ? (cellInsets?.left ?? space.md) + leading.width - DISCLOSURE_HEADER.bleed : 0,
                       top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
+                ) : null}
+                {hoverTip ? (
+                  <HoverTip shown={capabilities.hover && hover.hovered && !pressed && !isCurrent && !detailsMarker?.selected}
+                    anchor={anchorRef} tokens={tokens} tip={hoverTip} />
                 ) : null}
               </Pressable>
             </RowLongPressContext.Provider>

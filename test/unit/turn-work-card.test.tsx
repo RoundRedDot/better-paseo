@@ -467,6 +467,50 @@ describe("turn work card", () => {
     expect(icons).not.toContain("ChevronRight");
   });
 
+  describe("kind tooltip", () => {
+    const TITLE = /^工作过程 · \d+ 步 · 9 次工具调用$/;
+    const title = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" && TITLE.test(node.props.accessibilityLabel ?? ""));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const tipRows = () => renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-kind-tip")
+      .flatMap((tip) => tip.children as ReactTestInstance[])
+      .map((row) => row.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")));
+    const hoverTitle = () => {
+      const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+      const work = turn([tool("s1", { type: "search", query: "path" }, "Grep"),
+        { ...tool("c2", { type: "shell", command: "npm run build", exitCode: 1 }, "Bash"), status: "failed" } as ToolCallTimelineItem]);
+      act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={work} store={store} tokens={tokens} compact={false} /></>); });
+      act(() => { title().props.onHoverIn(); });
+    };
+
+    it("breaks the tool calls down by kind once a pointer rests on the title", () => {
+      caps.hover = true;
+      hoverTitle();
+      expect(tipRows()).toEqual([]);
+      act(() => { vi.advanceTimersByTime(400); });
+      // The details panel's filter order and counts, adding up to the title's total.
+      expect(tipRows()).toEqual([["失败", "1"], ["文件读写", "6"], ["命令", "1"], ["搜索", "1"]]);
+      act(() => { title().props.onHoverOut(); });
+      expect(tipRows()).toEqual([]);
+    });
+
+    it("closes when the title opens the details panel", () => {
+      caps.hover = true;
+      hoverTitle();
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(tipRows()).toHaveLength(4);
+      act(() => { title().props.onPress(); });
+      expect(openId).not.toBeNull();
+      expect(tipRows()).toEqual([]);
+    });
+
+    it("never shows on touch", () => {
+      hoverTitle();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(tipRows()).toEqual([]);
+    });
+  });
+
   it("lets a selection of the intent line be translated as the turn's reasoning", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     pressText("工作过程 · 7 步 · 7 次工具调用");

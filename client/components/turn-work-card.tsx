@@ -40,7 +40,9 @@ import { isQuestionTool, readUserQuestions, timelineQuestionData } from "../tool
 import { countDiff, countLines } from "../tools/summarize";
 import { FileEditsPreview, ToolCallout } from "./tool-callouts";
 import { useFilePreview } from "../details/file-preview";
-import { blockProseBase } from "../ui/tokens/typography";
+import { blockProseBase, UI_SCALE } from "../ui/tokens/typography";
+import type { HoverTipContent } from "../ui/hover-tip";
+import { unselectable } from "./selection";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "../details/contracts";
 import { StickyStepContext, StickyStripeContext } from "../details/sticky-step";
 import { getBlock, registerBlock, type BlockRegistration } from "../details/block-registry";
@@ -261,10 +263,12 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     <View style={flushBottom ? [styles.card, styles.flushBottom] : styles.card}>
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
-          <View style={timelineCardSurface(tokens)}>
+          {/* Above the file card, which a native pointer's tooltip opens over. */}
+          <View style={[timelineCardSurface(tokens), styles.titleLayer]}>
             <DisclosureHeader card expanded={false} onToggle={toggleSteps}
               detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
-              tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb />
+              tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb
+              hoverTip={work.calls.length ? () => kindTip(work.calls, text, tokens) : undefined} />
           </View>
         </BlockPlacementContext.Provider>
       ) : null}
@@ -275,6 +279,31 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     </View>
   );
 });
+
+/** A tooltip row's height, as the toolbar's names: one line of `UI_SCALE.base`. */
+const KIND_TIP_LINE = 18;
+
+/**
+ * The card's tooltip: its tool calls by kind, in the details panel's filter
+ * order and with the same counts, so the title's total breaks down without
+ * opening the panel.
+ */
+function kindTip(calls: readonly ToolCallTimelineItem[], text: typeof STRINGS.en, tokens: ExtendedThemeTokens): HoverTipContent {
+  const kinds = callKinds(calls);
+  const line = { fontSize: UI_SCALE.base, lineHeight: KIND_TIP_LINE, fontFamily: tokens.fontUi, ...unselectable };
+  return {
+    // The bubble's padding and border around one line per kind.
+    room: kinds.length * KIND_TIP_LINE + 10,
+    content: <View testID="work-kind-tip">
+      {kinds.map(({ kind, count }) => (
+        <View key={kind} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.lg }}>
+          <Text selectable={false} numberOfLines={1} style={[line, { color: tokens.foreground }]}>{text.kinds[kind]}</Text>
+          <Text selectable={false} style={[line, { color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }]}>{count}</Text>
+        </View>
+      ))}
+    </View>,
+  };
+}
 
 /**
  * What the running turn is doing: the call still running, else a thought,
@@ -861,6 +890,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
   return StyleSheet.create({
     card: { marginTop: 6, marginBottom: space.sm + 6 },
     flushBottom: { marginBottom: 0 },
+    titleLayer: { zIndex: 1 },
     slot: { width: DISCLOSURE_HEADER.iconSlot, marginRight: DISCLOSURE_HEADER.slotTrim, alignItems: "center", justifyContent: "center" },
     intent: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.label.size,
       lineHeight: block.label.lineHeight, paddingVertical: space.xs / 2 },
