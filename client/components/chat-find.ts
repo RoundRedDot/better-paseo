@@ -73,6 +73,11 @@ function visibleChats(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(CHAT)).filter(isVisible);
 }
 
+/** A field the caret edits: an input, a textarea, or anything contenteditable. */
+function isEditable(element: Element): boolean {
+  return element.matches("input, textarea") || (element as HTMLElement).isContentEditable;
+}
+
 /**
  * The chat that owns `node`. The composer sits beside the scroll area, not
  * inside it, so the walk climbs until an ancestor holds exactly one visible
@@ -164,9 +169,12 @@ function findMatches(chat: HTMLElement, query: string): Range[] {
  * it. The host list is windowed: history the chat has not loaded is not in
  * the page and is not searched.
  *
- * Ctrl/Cmd+F is taken only while the plugin replaces prompts or replies, and
- * only when the focused or last-clicked element belongs to one chat, or only one
- * chat is on screen; otherwise the key reaches the host untouched. A no-op off web and where the CSS Highlight API is missing.
+ * Ctrl/Cmd+F is taken only while the plugin replaces prompts or replies, never
+ * while an editor outside the bar holds the caret (there the key keeps its
+ * editing meaning, moving the caret a character forward), and only when the
+ * focused or last-clicked element belongs to one chat, or only one chat is on
+ * screen; otherwise the key reaches the host untouched. A no-op off web and
+ * where the CSS Highlight API is missing.
  */
 export function installChatFind(): () => void {
   if (typeof document === "undefined" || typeof CSS === "undefined" || !("highlights" in CSS)) {
@@ -290,10 +298,14 @@ export function installChatFind(): () => void {
     // find, which also searches unloaded history, reaches them.
     const { assistantMarkdown, enhancedUserBubble } = getEnhancerPreferences();
     if (!assistantMarkdown && !enhancedUserBubble) return;
+    // The composer and every other editor keep the key: with the caret in one,
+    // Ctrl+F moves it a character forward instead of opening this bar.
+    const active = document.activeElement;
+    if (active && !bar.contains(active) && isEditable(active)) return;
     const onScreen = visibleChats(document);
-    const target = bar.contains(document.activeElement)
+    const target = bar.contains(active)
       ? chat
-      : (chatFor(document.activeElement) ??
+      : (chatFor(active) ??
         chatFor(lastTarget) ??
         (onScreen.length === 1 ? (onScreen[0] ?? null) : null));
     if (!target) return;
