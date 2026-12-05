@@ -31,7 +31,7 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
   return (
-    <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, styles.indented]}>
+    <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, Platform.OS === "web" ? styles.indented : styles.centered]}>
       <PathContext.Provider value={imagePaths}>
         {context.imagePaths === undefined ? (
           <ImagePreview bleed path={path} file={file} tokens={context.tokens}
@@ -237,8 +237,9 @@ const EXPAND_MOTION = {
 
 const styles = StyleSheet.create({
   frame: { marginVertical: space.sm },
-  // A reply's image sits in from the prose's left edge.
+  // On web, a reply's image sits in from the prose's left edge.
   indented: { paddingLeft: space.lg },
+  centered: { alignItems: "center" },
   wrapper: { position: "relative", overflow: "visible" },
   thumbnail: { width: "100%", height: "100%", borderRadius: radiusV2.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   unmeasured: { width: "100%", height: MAX_IMAGE_THUMBNAIL_HEIGHT },

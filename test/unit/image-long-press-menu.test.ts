@@ -11,6 +11,7 @@ vi.mock("react-native", async () => {
   return import("./helpers/rn-mock");
 });
 const host = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}), show: vi.fn(), error: vi.fn() }));
+const imageSize = vi.hoisted(() => ({ width: 40, height: 30 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: rn.View, copyText: host.copyText, useToast: () => ({ show: host.show, error: host.error }) };
@@ -26,7 +27,7 @@ vi.mock("../../client/image-file", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/image-file")>();
   return {
     ...actual,
-    useImageFile: (path?: string) => path ? { dataUri: "data:image/png;base64,AAAA", width: 40, height: 30, bytes: 1024, error: null } : null,
+    useImageFile: (path?: string) => path ? { dataUri: "data:image/png;base64,AAAA", ...imageSize, bytes: 1024, error: null } : null,
   };
 });
 import { LocalImage } from "../../client/components/markdown/render/local-image";
@@ -35,6 +36,7 @@ import { PathContext } from "../../client/ui/path-text";
 import { ChatComposerContext, NoComposerContext, type ChatComposer } from "../../client/ui/chat-composer";
 import { dismissSelections } from "../../client/components/markdown/render/selection-taps";
 import { resetEnhancerPreferences } from "../../client/preferences";
+import { measureHostTree } from "./helpers/yoga-host-layout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({
@@ -44,8 +46,10 @@ const tokens = buildThemeTokens({
 });
 
 beforeEach(() => {
+  (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
   vi.clearAllMocks();
   resetEnhancerPreferences();
+  Object.assign(imageSize, { width: 40, height: 30 });
 });
 
 function render(composer?: ChatComposer, noComposer = false) {
@@ -71,6 +75,35 @@ const pressEntry = async (renderer: ReturnType<typeof TestRenderer.create>, id: 
 };
 
 describe("an image's long-press menu", () => {
+  it.each(["ios", "android"])("centers the timeline thumbnail on %s at phone and tablet widths", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    for (const size of [{ width: 40, height: 30 }, { width: 400, height: 1600 }, { width: 1600, height: 900 }]) {
+      Object.assign(imageSize, size);
+      const renderer = render();
+      try {
+        const wrapper = byId(renderer, "timeline-image-wrapper")[0]!;
+        const root = renderer.root.find((node) => typeof node.type === "string" && String(node.type) === "View");
+        for (const width of [280, 390, 768]) {
+          const frame = measureHostTree(root, { width }).get(wrapper)!;
+          expect(frame.width).toBeCloseTo(Math.min(width, size.width, 480 * size.width / size.height), 0);
+          expect(frame.height).toBeCloseTo(frame.width * size.height / size.width, 0);
+          expect(frame.left).toBeCloseTo((width - frame.width) / 2, 0);
+        }
+      } finally {
+        act(() => renderer.unmount());
+      }
+    }
+  });
+
+  it("keeps the web timeline thumbnail at its existing inset", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const renderer = render();
+    const wrapper = byId(renderer, "timeline-image-wrapper")[0]!;
+    const root = renderer.root.find((node) => typeof node.type === "string" && String(node.type) === "View");
+    expect(measureHostTree(root, { width: 390 }).get(wrapper)!.left).toBe(16);
+    act(() => renderer.unmount());
+  });
+
   it("opens on a long press with Copy path and Quote, and a tap elsewhere closes it", () => {
     const renderer = render();
     expect(menuOpen(renderer)).toBe(false);
