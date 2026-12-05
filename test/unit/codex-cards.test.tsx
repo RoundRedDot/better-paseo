@@ -1,6 +1,14 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
+vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/ui/use-input-capabilities")>();
+  const { Platform } = await import("./helpers/rn-mock");
+  return { ...actual, useInputCapabilities: () => {
+    const desktop = Platform.OS === "web";
+    return { hover: desktop, touch: !desktop, compact: !desktop, native: !desktop };
+  } };
+});
 const toastShow = vi.fn();
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: (props: object) => React.createElement("Icon", props),
@@ -170,7 +178,7 @@ describe("Codex output files", () => {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       expect(byId(tree, "codex-file-group")).toHaveLength(1);
       const json = JSON.stringify(tree.toJSON());
-      for (const text of ["report.pdf", "PDF document", "table.xlsx", "Spreadsheet", "2.4 MB"]) expect(json).toContain(text);
+      for (const text of ["report.pdf", "PDF", "table.xlsx", "XLSX", "2.4 MB"]) expect(json).toContain(text);
       expect(json).not.toContain(":codex-file-citation");
       expect(statCalls).toHaveLength(2);
     } finally { act(() => tree.unmount()); }
@@ -188,19 +196,22 @@ describe("Codex output files", () => {
     };
     let tree!: Tree;
     act(() => { tree = TestRenderer.create(<MarkdownView codexDirectives text={a} tokens={buildThemeTokens(colors)} variant="document" />, { createNodeMock: () => node }); });
-    const copyButtons = () => tree.root.findAll((item) => typeof item.type !== "string" && item.props.accessibilityLabel === "Copy path" && item.props.accessibilityRole === "button");
+    const actions = () => byId(tree, "codex-file-actions")[0]!;
+    const fileContent = () => byId(tree, "codex-file-output")[0]!;
     try {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-      expect(copyButtons()).toHaveLength(0);
+      expect(actions().props.pointerEvents).toBe("none");
+      const contentStyle = fileContent().props.style;
       fire(node, "pointerenter");
-      expect(copyButtons().length).toBeGreaterThan(0);
+      expect(actions().props.pointerEvents).toBe("box-none");
+      expect(fileContent().props.style).toEqual(contentStyle);
       // React Native Web ends a Pressable's hover when the pointer enters a nested Pressable.
       const row = byId(tree, "codex-file-output")[0]!;
       if (row.props.onHoverOut) act(() => row.props.onHoverOut());
       fire(doc, "pointermove", child);
-      expect(copyButtons().length).toBeGreaterThan(0);
+      expect(actions().props.pointerEvents).toBe("box-none");
       fire(node, "pointerleave");
-      expect(copyButtons()).toHaveLength(0);
+      expect(actions().props.pointerEvents).toBe("none");
     } finally { act(() => tree.unmount()); }
   });
 

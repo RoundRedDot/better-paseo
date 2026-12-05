@@ -2,8 +2,7 @@
  * Codex output files inside a real timeline reply (the reply passes
  * `replyGutter` to its Markdown). a58898e5 drew them there as a full-width grey
  * timeline card under a "文件" / "Files" header and dropped the dividers
- * between rows. They are back to the compact bordered frame the plain Markdown
- * view draws: no header, left aligned, at most 560 wide, one divider per row.
+ * between rows. Exercise the redesigned card through the reply renderer.
  */
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -12,6 +11,20 @@ import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
+vi.mock("../../client/ui/use-input-capabilities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/ui/use-input-capabilities")>();
+  const { Platform } = await import("./helpers/rn-mock");
+  return { ...actual, useInputCapabilities: () => {
+    const desktop = Platform.OS === "web";
+    return { hover: desktop, touch: !desktop, compact: !desktop, native: !desktop };
+  } };
+});
+vi.mock("../../client/image-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/image-file")>();
+  return { ...actual, useImageFile: (path: string | undefined) => path?.endsWith("/out/preview.png")
+    ? { dataUri: "data:image/png;base64,YQ==" }
+    : null };
+});
 // The finished reply reads its turn footer from the agent's timeline: an empty one.
 const host = vi.hoisted(() => ({
   agents: { ref: () => ({ timeline: {
@@ -64,6 +77,7 @@ const xlsx = ':codex-file-citation{path="/repo/out/table.xlsx" purpose="output"}
 beforeEach(() => { resetEnhancerPreferences(); resetFileStats(); });
 afterEach(() => {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = undefined;
+  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = undefined;
   resetEnhancerPreferences();
   resetFileStats();
 });
@@ -76,27 +90,25 @@ function texts(root: ReactTestInstance): string[] {
 }
 const flat = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 const hostById = (root: ReactTestInstance, id: string) => root.findAll((node) => typeof node.type === "string" && node.props.testID === id);
-function pressableStyle(node: ReactTestInstance): Record<string, unknown> {
-  const style = node.props.style;
-  return StyleSheet.flatten((typeof style === "function" ? style({ pressed: false, hovered: false }) : style) as never) as Record<string, unknown>;
-}
 
 describe.each([
-  { platform: "web" as const, compact: false, label: "desktop" },
-  { platform: "ios" as const, compact: true, label: "phone" },
-])("Codex output files in a $label reply", ({ platform, compact }) => {
+  { platform: "web" as const, compact: false, label: "desktop", pad: false, width: 440, maxWidth: "100%" },
+  { platform: "ios" as const, compact: true, label: "phone", pad: false, width: "100%", maxWidth: "100%" },
+  { platform: "ios" as const, compact: true, label: "Pad in split view", pad: true, width: "100%", maxWidth: 560 },
+])("Codex output files in a $label reply", ({ platform, compact, pad, width, maxWidth }) => {
   it.each([
-    { language: "zh" as const, header: "文件", kind: "PDF 文档" },
-    { language: "en" as const, header: "Files", kind: "PDF document" },
-  ])("draws a headerless bordered frame with row dividers ($language)", async ({ language, header, kind }) => {
+    { language: "zh" as const, header: "文件" },
+    { language: "en" as const, header: "Files" },
+  ])("draws a headerless bordered frame with row dividers ($language)", async ({ language, header }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = pad;
     updateEnhancerPreferences({ language, assistantMarkdown: true });
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => {
       renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
         agentId: `reply-files-${platform}-${language}`, theme, host: { id: "local", label: "Local" }, layout: { platform, compact },
         timestamp: new Date(1000), item: { type: "plugin", kind: "omp-assistant", version: 1,
-          data: { text: `Done.\n\n${pdf}\n\n${xlsx}`, phase: "complete" } },
+          data: { text: `Done.\n\n${pdf}\n\n${xlsx}\n\n:codex-file-citation{path="/repo/out/no-thumb.webp" purpose="output"}\n\n:codex-file-citation{path="/repo/out/preview.png" purpose="output"}`, phase: "complete" } },
       } as unknown as PluginTimelineItemProps<never>));
     });
     try {
@@ -109,22 +121,50 @@ describe.each([
       const groups = hostById(renderer.root, "codex-file-group");
       expect(groups).toHaveLength(1);
       const group = groups[0]!;
-      expect(flat(group)).toMatchObject({ alignSelf: "flex-start", width: "100%", maxWidth: 560, borderWidth: 1, borderRadius: 8, overflow: "hidden" });
+      expect(flat(group)).toMatchObject({ alignSelf: "flex-start", width, maxWidth, borderWidth: 1, borderRadius: 8, overflow: "hidden" });
       expect(flat(group).backgroundColor).toBeUndefined();
 
       const shown = texts(group);
       expect(shown).not.toContain(header);
       expect(shown).not.toContain("文件");
       expect(shown).not.toContain("Files");
-      for (const text of ["report.pdf", "table.xlsx", kind]) expect(shown.join("|")).toContain(text);
+      for (const text of ["report.pdf", "table.xlsx", "PDF", "XLSX"]) expect(shown.join("|")).toContain(text);
 
       // Every label in the frame belongs to a file row: nothing sits above them.
       const rows = hostById(group, "codex-file-output");
-      expect(rows).toHaveLength(2);
-      const inRow = (node: ReactTestInstance) => { for (let at: ReactTestInstance | null = node; at; at = at.parent) if (rows.includes(at)) return true; return false; };
-      expect(group.findAll((node) => String(node.type) === "Text").every(inRow)).toBe(true);
-      expect(pressableStyle(rows[0]!).borderTopWidth).toBe(0);
-      expect(pressableStyle(rows[1]!).borderTopWidth).toBe(1);
+      expect(rows).toHaveLength(4);
+      expect(hostById(group, "codex-file-icon-pdf")).toHaveLength(1);
+      expect(hostById(group, "codex-file-icon-spreadsheet")).toHaveLength(1);
+      expect(hostById(group, "codex-file-icon-image")).toHaveLength(1);
+      expect(hostById(group, "codex-file-thumbnail")).toHaveLength(1);
+      expect(hostById(group, "codex-file-divider")).toHaveLength(3);
+      expect(flat(hostById(group, "codex-file-divider")[0]!).left).toBe(56);
+      const names = hostById(group, "codex-file-name");
+      expect(names).toHaveLength(4);
+      expect(names.every((node) => node.props.numberOfLines === 2)).toBe(true);
+      if (pad) {
+        expect(hostById(group, "codex-file-menu-button")).toHaveLength(0);
+        const rowActions = () => hostById(group, "codex-file-actions")[0]!;
+        act(() => group.props.onLayout({ nativeEvent: { layout: { width: 420 } } }));
+        expect(flat(rowActions()).flexWrap).toBe("wrap");
+        expect(rowActions().props.pointerEvents).toBe("box-none");
+        act(() => group.props.onLayout({ nativeEvent: { layout: { width: 421 } } }));
+        expect(flat(rowActions()).flexWrap).toBeUndefined();
+        expect(rowActions().props.pointerEvents).toBe("box-none");
+      } else if (platform === "ios") {
+        const menuButton = hostById(group, "codex-file-menu-button")[0]!;
+        expect(menuButton.props.accessibilityState.expanded).toBe(false);
+        expect(hostById(group, "codex-file-actions")).toHaveLength(0);
+        act(() => menuButton.props.onPress({ nativeEvent: { pageX: 320, pageY: 160 } }));
+        expect(menuButton.props.accessibilityState.expanded).toBe(true);
+        const backdrop = hostById(group, "codex-file-menu-backdrop")[0]!;
+        act(() => backdrop.props.onPress());
+        expect(menuButton.props.accessibilityState.expanded).toBe(false);
+      } else {
+        const actions = hostById(group, "codex-file-actions")[0]!;
+        expect(flat(actions)).toMatchObject({ position: "absolute", top: 0, bottom: 0, right: 8, opacity: 0 });
+        expect(actions.props.pointerEvents).toBe("none");
+      }
     } finally {
       await act(async () => renderer.unmount());
     }
