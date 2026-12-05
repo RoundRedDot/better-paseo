@@ -108,4 +108,24 @@ describe("tool cards", () => {
       expect(transformToolCallAt({ item, phase: "complete" }, preferences)?.items).toEqual([]);
     }
   });
+
+  // The saved shape from a Paseo 0.19.1 Cursor plan-mode session (#68): a think row, no path.
+  it.each(["simple", "standard"] as const)("keeps Cursor's CreatePlan think row and hides ordinary thinking in %s", (timelineLevel) => {
+    const preferences = { ...DEFAULT_PREFERENCES, timelineLevel };
+    const text = "# Plan\n\n- [ ] step";
+    const think = (label: string | undefined, title: string | undefined): ToolCallTimelineItem => ({
+      ...call("think", { type: "plain_text", ...(label !== undefined && { label }), icon: "brain", text }),
+      ...(title !== undefined && { metadata: { kind: "think", title } }),
+    });
+    for (const item of [think("CreatePlan", "CreatePlan"), think(" createplan ", "CREATEPLAN")]) {
+      expect(transformToolCallAt({ item, phase: "complete" }, preferences)?.items[0])
+        .toMatchObject({ type: "plugin", kind: "omp-tool-call", data: { name: "think", detail: { text } } });
+    }
+    // Only the saved shape is evidenced: plain_text with both label and title. Anything less stays hidden.
+    const unknownThink: ToolCallTimelineItem = { ...call("think"), metadata: { kind: "think", title: "CreatePlan" } };
+    for (const item of [think("CreatePlan", undefined), think(undefined, "CreatePlan"), think("CreatePlan", "Thinking"),
+      think("Thinking", "Thinking"), think(undefined, undefined), think("CreatePlanner", "CreatePlanner"), unknownThink]) {
+      expect(transformToolCallAt({ item, phase: "complete" }, preferences)?.items).toEqual([]);
+    }
+  });
 });

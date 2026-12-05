@@ -25,6 +25,7 @@ import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersi
 import { pluginCopy } from "./helpers/plugin-copy";
 
 const PROVIDER = "bp-footer";
+const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "muse"];
 const providerDir = path.resolve(__dirname, "footer-provider");
 /** Between the reply footer and the host footer right under it (`HOST_FOOTER_GAP`). */
 const GAP = 4;
@@ -102,7 +103,14 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
   beforeAll(async () => {
     web = await serveWebHost();
     // The web client connects from its own origin.
-    daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
+    // Only the test provider runs: no relay, usage polling or built-in (real) provider.
+    daemon = await createPrivateDaemon({
+      config: {
+        daemon: { cors: { allowedOrigins: [web.url] }, relay: { enabled: false }, usage: { enabled: false } },
+        agents: { providers: Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])) },
+      },
+      cleanEnv: true,
+    });
     const settings = path.join(daemon.home, "plugin-settings", "better-paseo");
     fs.mkdirSync(settings, { recursive: true });
     fs.writeFileSync(path.join(settings, "timeline-translation.json"), JSON.stringify({
@@ -116,6 +124,8 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     cwd = path.join(daemon.home, "work");
     fs.mkdirSync(cwd, { recursive: true });
     connection = await connect(daemon.host, "better-paseo-footer-layout");
+    const providers = await connection.api.providers.snapshot();
+    expect(providers.entries.filter((entry) => entry.enabled).map((entry) => entry.provider)).toEqual([PROVIDER]);
 
     // One conversation holding every turn shape, oldest first.
     const prompts = [
@@ -124,6 +134,8 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       "reply:kept failcmd",                   // a failed command, which keeps its row, follows the reply
       "reply:runs bg",                        // the agent's own next run opens with a row
       "reply:expanded sentprompt boundary:expanded-rule", // a folded turn: its rows indent, its closing rule reply does not
+      "reply:planned createplan",             // Cursor's CreatePlan think row stays after the reply (#68)
+      "reply:pondered think",                 // ordinary thinking after the reply is still dropped
       "sentprompt boundary:after-tool latefailcmd boundary:`SyncTests`_分割线之间的文字 read:a.txt read:b.txt boundary:newest", // the failed row above the reply carries a later timestamp
     ];
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "footer layout", prompt: prompts[0]! });
@@ -139,7 +151,12 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     page = connected.page;
     errors = connected.errors;
     await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
-    await page.locator('[data-testid="footer-toolbar"]').nth(5).waitFor({ timeout: 120_000 });
+    // Paseo 0.19 asks before it runs a plugin in the app; this checkout's copy is the one under test.
+    const toolbars = page.locator('[data-testid="footer-toolbar"]');
+    const allow = page.getByText("Allow", { exact: true });
+    await Promise.race([allow.waitFor({ timeout: 60_000 }), toolbars.first().waitFor({ timeout: 60_000 })]).catch(() => {});
+    if (await allow.isVisible()) await allow.click();
+    await toolbars.nth(5).waitFor({ timeout: 120_000 });
     // Footers settle a layout pass after they mount.
     await page.waitForTimeout(2_000);
   }, 900_000);
@@ -157,6 +174,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     { reply: "folded", why: "only calls the work card folds follow it" },
     { reply: "runs", why: "the agent's next run opens with a row, which the reply already took 12pt back for" },
     { reply: "background done", why: "a run the agent started itself, a prompt next" },
+    { reply: "pondered", why: "only hidden thinking follows it" },
     { reply: "newest", why: "the newest turn" },
   ])("puts the host footer 4pt under the reply footer: $reply ($why)", async ({ reply }) => {
     const at = await placement(page, reply);
@@ -175,6 +193,16 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     const at = await placement(page, "kept", "exit 1");
     expect(at.plugin && at.between && at.host).toBeTruthy();
     // The reply footer, then the failed command's row, then the host footer.
+    expect(at.between!.top).toBeGreaterThanOrEqual(at.plugin!.bottom);
+    expect(at.host!.top).toBeGreaterThanOrEqual(at.between!.bottom);
+  });
+
+  it("leaves the host footer under Cursor's CreatePlan row after the reply (#68)", async () => {
+    // Drawn as a think row: its first line is the row text.
+    const at = await placement(page, "planned", "# Plan …");
+    expect(at.plugin, "reply footer").not.toBeNull();
+    expect(at.between, "CreatePlan row").not.toBeNull();
+    expect(at.host, "host turn footer").not.toBeNull();
     expect(at.between!.top).toBeGreaterThanOrEqual(at.plugin!.bottom);
     expect(at.host!.top).toBeGreaterThanOrEqual(at.between!.bottom);
   });

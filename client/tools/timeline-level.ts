@@ -24,6 +24,19 @@ export function cursorPlanTitle(item: ToolCallTimelineItem): string | undefined 
 }
 
 /**
+ * Paseo 0.19 saves Cursor's Create Plan call as a think row labelled
+ * `CreatePlan` in both its label and its title, with the plan Markdown as
+ * its text (#68). Other thinking stays hidden.
+ */
+function isCursorThinkPlan(item: ToolCallTimelineItem): boolean {
+  if (item.name.toLowerCase() !== "think") return false;
+  const { detail, metadata } = item;
+  if (detail.type !== "plain_text") return false;
+  const title = typeof metadata?.title === "string" ? metadata.title : undefined;
+  return [detail.label, title].every((value) => value?.trim().toLowerCase() === "createplan");
+}
+
+/**
  * Visibility depends only on the call and the preferences, so history and
  * live updates agree. `foldEdits`: the standard level draws successful edits
  * and writes on the assistant reply's work card (`standardFoldActive`), not as rows.
@@ -32,7 +45,7 @@ export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel
   if (level === "detailed") return true;
   const name = item.name.toLowerCase();
   if (name === "agent_message" || AGENT_NOTICE_NAMES.has(name) || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
-  if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || cursorPlanTitle(item)) return true;
+  if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || cursorPlanTitle(item) || isCursorThinkPlan(item)) return true;
   if (level === "simple" && name !== "hub") return false;
   const tool = classifyTool({ name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });
   // The hub jobs row also feeds the existing background-work card.

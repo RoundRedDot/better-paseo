@@ -12,6 +12,9 @@
  * - `failcmd`        a failed command, whose row stays on the list
  * - `sentprompt`     a completed Paseo prompt dispatch
  * - `latefailcmd`    a failed command stamped after the next boundary reply
+ * - `createplan`     Cursor's Create Plan as Paseo 0.19 saves it: a think row
+ *                    labelled `CreatePlan`, which stays on the list (#68)
+ * - `think`          an ordinary think row, which the standard level hides
  * - `bg`             after the turn ends, a run the agent starts itself: a
  *                    failed command, then a reply (a background job's report)
  * - `table:<rows>`   a reply holding a Markdown table of that many rows,
@@ -76,6 +79,11 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
         status: "completed", error: null, detail: { type: "unknown", input: { agentId: "reviewer", prompt: "Review" }, output: { success: true } } } });
     } else if (step === "latefailcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id), timestamp: new Date(timelineStart + (index + 1) * 10 + 1).toISOString() });
+    } else if (step === "createplan" || step === "think") {
+      const label = step === "createplan" ? "CreatePlan" : "Thinking";
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "think", status: "completed", error: null,
+        detail: { type: "plain_text", label, icon: "brain", text: step === "createplan" ? "# Plan\n\n- [ ] step" : "thought" },
+        metadata: { title: label, kind: "think" } } });
     } else if (step === "failcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id) });
     } else if (step === "bg") {
