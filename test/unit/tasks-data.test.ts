@@ -1,6 +1,6 @@
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
 import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
@@ -2642,6 +2642,280 @@ describe("Tasks data store", () => {
     } finally {
       mounted.unmount();
     }
+  });
+
+  describe("a reconnect's queued read of the whole workspace list", () => {
+    const GATE = "Update the host to use background workspaces.";
+    /** Full reads of the workspace list (not the subscription's own list call). */
+    function checkReads(fake: Fake) {
+      return fake.calls.filter((call) => call.method === "workspaces.list" && !(call.input as { subscribe?: unknown }).subscribe).length;
+    }
+    /** Fire the timers due within `ms` (the queued check is one), then let what they start land. */
+    async function runTimers(ms = 0) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+        for (let index = 0; index < 48; index += 1) await Promise.resolve();
+      });
+    }
+    async function mountSettled(fake: Fake) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const mounted = await mountTasks(fake, "24h", false);
+      for (let round = 0; round < 3; round += 1) await runTimers();
+      return mounted;
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("skips the read when the reconnect's workspace snapshot placed the new workspace before it ran", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      const mounted = await mountSettled(fake);
+      try {
+        const before = checkReads(fake);
+        // Made while disconnected: a workspace and a task in it. Both lists come back.
+        fake.setWorkspaceSilently(makeWorkspace({ id: "ws-new" }));
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        await act(async () => {
+          fake.reconnectSubscriptions();
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        for (let round = 0; round < 3; round += 1) await runTimers();
+        expect(checkReads(fake) - before).toBe(0);
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("still reads when only the agent snapshot came back, and places the task", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      const mounted = await mountSettled(fake);
+      try {
+        const before = checkReads(fake);
+        fake.setWorkspaceSilently(makeWorkspace({ id: "ws-new" }));
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        await act(async () => {
+          fake.reconnectAgentSubscription(0);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        // Its workspace is not placed: the task waits off the board for the read.
+        expect(mounted.current.byId.has("b")).toBe(false);
+        for (let round = 0; round < 3; round += 1) await runTimers();
+        expect(checkReads(fake) - before).toBe(1);
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("skips the read when a live workspace update placed the workspace before it ran", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      const mounted = await mountSettled(fake);
+      try {
+        const before = checkReads(fake);
+        const fresh = makeWorkspace({ id: "ws-new" });
+        fake.setWorkspaceSilently(fresh);
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        await act(async () => {
+          fake.reconnectAgentSubscription(0);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(mounted.current.byId.has("b")).toBe(false);
+        // The workspace's upsert arrives before the queued read's timer fires.
+        await act(async () => {
+          fake.upsertWorkspace(fresh);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        for (let round = 0; round < 3; round += 1) await runTimers();
+        expect(checkReads(fake) - before).toBe(0);
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("skips the read when the reconnect's complete list already knows the new task's workspace gone", async () => {
+      // A workspace made and archived while disconnected: its task is listed, the workspace is not.
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })], workspaces: [workspace()], archivedWorkspaceIds: ["ws-gone"] });
+      const mounted = await mountSettled(fake);
+      try {
+        const before = checkReads(fake);
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-gone" }));
+        await act(async () => {
+          fake.reconnectSubscriptions();
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        for (let round = 0; round < 3; round += 1) await runTimers();
+        expect(checkReads(fake) - before).toBe(0);
+        // Archived by its workspace, as a read would have settled it: off the board, the rest stays.
+        expect(mounted.current.byId.has("b")).toBe(false);
+        expect(mounted.current.byId.get("a")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("still reads when the first workspace list failed, though no task waits on it any more", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      const workspacesApi = fake.paseo.workspaces as { list: (options: { subscribe?: unknown }) => Promise<unknown> };
+      const listWorkspaces = workspacesApi.list.bind(workspacesApi);
+      let refuse = true;
+      workspacesApi.list = async (options) => {
+        if (options.subscribe && refuse) {
+          refuse = false;
+          throw new Error("first list failed");
+        }
+        return listWorkspaces(options);
+      };
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const mounted = await mountTasks(fake, "24h", false);
+      try {
+        const before = checkReads(fake);
+        // The task that queued the read leaves before it runs; the board has still never read the list whole.
+        await act(async () => {
+          fake.removeAgent("a");
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        await runTimers();
+        expect(checkReads(fake) - before).toBe(1);
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("still reads after a failed read to clear its error, though a live update placed the workspace", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      const mounted = await mountSettled(fake);
+      try {
+        const fresh = makeWorkspace({ id: "ws-new" });
+        fake.setWorkspaceSilently(fresh);
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        fake.failWorkspacePages(new Error("list failed"));
+        await act(async () => {
+          fake.reconnectAgentSubscription(0);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        await runTimers();
+        expect(mounted.current.error).toBe("list failed");
+        fake.failWorkspacePages(null);
+        await act(async () => {
+          fake.upsertWorkspace(fresh);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+        const before = checkReads(fake);
+        // The retry still reads: only a whole read clears the error it left.
+        await runTimers(5_000);
+        expect(checkReads(fake) - before).toBe(1);
+        expect(mounted.current.error).toBeNull();
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("still reads after the subscription's later pages failed on a reconnect, though a live update placed the workspace", async () => {
+      // Two workspaces a page: the subscription's snapshot is only the fillers, "ws" and "ws-new" are on its second page.
+      const fillers = Array.from({ length: 2 }, (_, index) => makeWorkspace({ id: `filler-${index}` }));
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })], workspaces: [...fillers, workspace()], workspacePageSize: 2 });
+      /** Full reads of the list, not the subscription's own later pages (those carry a cursor). */
+      const wholeReads = () => fake.calls.filter((call) => {
+        const input = call.input as { subscribe?: unknown; page?: { cursor?: string | null } };
+        return call.method === "workspaces.list" && !input.subscribe && !input.page?.cursor;
+      }).length;
+      const mounted = await mountSettled(fake);
+      try {
+        // The first subscription read every page: the list is complete and nothing failed.
+        expect(mounted.current.error).toBeNull();
+        expect(mounted.current.byId.get("a")?.lane).toBe("running");
+        const fresh = makeWorkspace({ id: "ws-new" });
+        fake.setWorkspaceSilently(fresh);
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        // The reconnect's snapshot lands; its second page fails. Only the subscription's page error is left.
+        fake.failWorkspacePages(new Error("list failed"));
+        await act(async () => {
+          fake.reconnectSubscriptions();
+          for (let index = 0; index < 48; index += 1) await Promise.resolve();
+        });
+        expect(mounted.current.error).toBe("list failed");
+        expect(mounted.current.byId.has("b")).toBe(false);
+        fake.failWorkspacePages(null);
+        // The last unplaced workspace's upsert arrives before the queued read's timer fires.
+        await act(async () => {
+          fake.upsertWorkspace(fresh);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+        expect(mounted.current.error).toBe("list failed");
+        const before = wholeReads();
+        // Nothing is left to place, but only a whole read clears the pages' error: its second page is held.
+        const release = fake.holdPages();
+        await runTimers();
+        expect(wholeReads() - before).toBe(1);
+        // One page in is not the whole list: the error stays until the last page lands.
+        expect(mounted.current.error).toBe("list failed");
+        await act(async () => {
+          release();
+          for (let index = 0; index < 48; index += 1) await Promise.resolve();
+        });
+        expect(wholeReads() - before).toBe(1);
+        expect(mounted.current.error).toBeNull();
+        expect(mounted.current.byId.get("a")?.lane).toBe("running");
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("skips the host gate's retry once a live update placed the workspace", async () => {
+      const fake = createFakePaseo({ agents: [activeAgent("a", { status: "running" })] });
+      let accept = true;
+      let gatedReads = 0;
+      const workspacesApi = fake.paseo.workspaces as { list: (options: { subscribe?: unknown; filter?: { includeBackground?: boolean } }) => Promise<unknown> };
+      const listWorkspaces = workspacesApi.list.bind(workspacesApi);
+      workspacesApi.list = async (options) => {
+        if (!options.subscribe && options.filter?.includeBackground && !accept) {
+          gatedReads += 1;
+          throw new Error(GATE);
+        }
+        return listWorkspaces(options);
+      };
+      const mounted = await mountSettled(fake);
+      try {
+        const fresh = makeWorkspace({ id: "ws-new" });
+        fake.setWorkspaceSilently(fresh);
+        fake.setAgentSilently(activeAgent("b", { status: "running", workspaceId: "ws-new" }));
+        // The inclusive list landed before, so a refused read waits and asks again rather than read without the flag.
+        accept = false;
+        await act(async () => {
+          fake.reconnectAgentSubscription(0);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        await runTimers();
+        expect(gatedReads).toBe(1);
+        expect(mounted.current.error).toBeNull();
+        // While the workspace is still unplaced, the retry does ask again.
+        await runTimers(5_000);
+        expect(gatedReads).toBe(2);
+        expect(mounted.current.byId.has("b")).toBe(false);
+        expect(mounted.current.error).toBeNull();
+        await act(async () => {
+          fake.upsertWorkspace(fresh);
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+        const before = checkReads(fake);
+        // Nothing is left to place: the next retries ask for nothing, refused or not.
+        await runTimers(5_000);
+        await runTimers(5_000);
+        expect(gatedReads).toBe(2);
+        expect(checkReads(fake) - before).toBe(0);
+        expect(mounted.current.byId.get("b")?.lane).toBe("running");
+      } finally {
+        mounted.unmount();
+      }
+    });
   });
 
   it("indexes parent and direct child cards, and reads a missing parent once, unasked", async () => {

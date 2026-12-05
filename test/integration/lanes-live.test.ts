@@ -74,21 +74,49 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     const before = await connection.api.agents.list();
     const settledBefore = new Set(before.entries.filter(({ agent }) => agent.status === "idle" || agent.status === "closed").map(({ agent }) => agent.id));
     expect(settledBefore.has(storedId)).toBe(true);
+    // Paseo 0.18 loaded a stored task to read its history: `ensureAgentLoaded` emitted initializing,
+    // then idle, before it answered. Since 0.19 (upstream #11410) a stored timeline is served
+    // without loading the task, and no update comes. The read's answer reaches `other` before the
+    // board's connection has necessarily seen those updates, so the read is closed by a barrier:
+    // a metadata write on the same task, made after the answer. The daemon queues each task's
+    // updates to a connection in order (agent-updates-service `enqueueAgentUpdate`, per agent id),
+    // and the load's updates were queued before the answer, so on the board's connection the
+    // barrier comes after all of them. `setMetadata` never loads a stored task (it writes the
+    // record) and moves the task's `updatedAt`, which the card shows: the board drawing that
+    // `updatedAt` has drawn every update before it.
+    const BARRIER = "better-paseo.test.history-read";
+    const token = `${storedId}:${Date.now()}`;
     const expected: string[] = [];
     const states: string[] = [];
+    const seen: { barrier: { index: number; updatedAt: string } | null } = { barrier: null };
     const off = connection.daemon.subscribeRawMessages((message) => {
       if (message.type !== "agent_update") return;
       const p = message.payload;
       if (p.kind !== "upsert" || p.agent.id !== storedId) return;
+      if (!seen.barrier && p.agent.metadata?.[BARRIER] === token) seen.barrier = { index: states.length, updatedAt: p.agent.updatedAt };
       states.push(p.agent.status);
       expected.push(oracleLanes([p.agent], workspaces.entries, settledBefore).get(storedId)!.lane);
     });
     try {
-      await other.api.agents.ref(storedId).timeline.refetch({ direction: "tail", projection: "projected", limit: 12 });
-      await board.until(() => expect(states).toContain("idle"));
-      expect(states).toContain("initializing");
-      await lane(storedId, "done");
-      expect(new Set(expected)).toEqual(new Set(["done"]));
+      const fetched = await other.api.agents.ref(storedId).timeline.refetch({ direction: "tail", projection: "projected", limit: 12 });
+      // The read answers with the stored task, settled, which the board puts in done.
+      expect(fetched.error).toBeNull();
+      expect(fetched.agent?.id).toBe(storedId);
+      expect(oracleLanes([fetched.agent!], workspaces.entries, settledBefore).get(storedId)?.lane).toBe("done");
+      await other.api.agents.ref(storedId).setMetadata({ [BARRIER]: token });
+      await board.until(() => expect(seen.barrier).not.toBeNull());
+      const closed = seen.barrier!;
+      await board.until(() => expect(card(storedId)?.timing.updatedAt).toBe(closed.updatedAt));
+      const read = states.slice(0, closed.index);
+      if (read.length > 0) {
+        // The host loads a task to read it: the whole load, initializing then idle, came before the barrier.
+        expect(read.every((value) => value === "initializing" || value === "idle")).toBe(true);
+        expect(read.indexOf("initializing")).toBeGreaterThanOrEqual(0);
+        expect(read.lastIndexOf("idle")).toBeGreaterThan(read.indexOf("initializing"));
+      }
+      // Loaded or not, every update up to the barrier is one the board puts in done, and the card never left it.
+      expect(expected.slice(0, closed.index + 1).every((value) => value === "done")).toBe(true);
+      expect(card(storedId)?.lane).toBe("done");
       expect(path_(storedId)).toEqual(["done"]);
       await other.api.agents.ref(storedId).send("hold:1500");
       await lane(storedId, "running");

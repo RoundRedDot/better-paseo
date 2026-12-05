@@ -1550,15 +1550,18 @@ function createStore(api: PaseoApi): TaskStore {
     }, delay);
   }
 
+  /** Whether any agent's workspace is one the board has neither placed nor knows gone. */
+  function hasUnplacedWorkspace(): boolean {
+    for (const entry of entries.values()) {
+      const workspaceId = entry.agent.workspaceId;
+      if (workspaceId && !workspaces.has(workspaceId) && !knownGoneWorkspaces.has(workspaceId)) return true;
+    }
+    return false;
+  }
+
   /** Queue a full read of the workspace list if any agent's workspace is unplaced. */
   function checkUnplacedWorkspaces() {
-    for (const id of entries.keys()) {
-      const workspaceId = entries.get(id)?.agent.workspaceId;
-      if (workspaceId && !workspaces.has(workspaceId) && !knownGoneWorkspaces.has(workspaceId)) {
-        queueWorkspaceCheck();
-        return;
-      }
-    }
+    if (hasUnplacedWorkspace()) queueWorkspaceCheck();
   }
 
   function endWorkspaceCheck(run: number) {
@@ -1577,6 +1580,14 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** Read the whole workspace list now: place the workspaces it has, and know gone those of agents seen before it answered. */
   async function checkWorkspaces(run: number) {
+    // Settled while it waited (a reconnect's snapshot or a live update placed
+    // the workspace, or a complete list knew it gone): nothing is left to read
+    // for. A list not yet read whole still needs it, and only a whole read
+    // clears the error a failed one left.
+    if (workspacesListed && !hasUnplacedWorkspace() && !pageErrors.has("workspaces") && !pageErrors.has("workspaces-check")) {
+      endWorkspaceCheck(run);
+      return;
+    }
     const asked = recordClock;
     const alive = () => run === generation && consumers > 0;
     let all: PaseoWorkspace[];
