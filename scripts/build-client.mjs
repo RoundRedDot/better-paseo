@@ -506,8 +506,20 @@ async function main() {
     // retries cover the moment until the killed process lets go of the file.
     if (remove.length > 0) await loadEsbuild(ROOT).stop();
     // Last, once everything is written: this removes the script itself too.
-    for (const entry of remove) rmSync(path.join(ROOT, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    if (remove.length > 0) console.log(`build-client: removed ${remove.join(", ")}`);
+    // Deleting entry by entry keeps the prune best-effort, so one locked path
+    // (antimalware scan, open handle) warns instead of aborting half-way and
+    // leaving a checkout that `plugin update` cannot repair (a directory source
+    // never re-runs this script's build).
+    const removed = [];
+    for (const entry of remove) {
+      try {
+        rmSync(path.join(ROOT, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        removed.push(entry);
+      } catch (err) {
+        console.warn(`build-client: could not remove ${entry}: ${err.message}`);
+      }
+    }
+    if (removed.length > 0) console.log(`build-client: removed ${removed.join(", ")}`);
   } else if (outIndex >= 0) {
     const out = path.resolve(args[outIndex + 1] ?? "");
     mkdirSync(out, { recursive: true });
