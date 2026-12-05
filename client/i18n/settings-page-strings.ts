@@ -160,7 +160,7 @@ const en = {
   sectionMessages: "Messages",
   bubbleTitle: "Enhanced prompt bubble",
   bubbleDescription:
-    "Show token usage and a Copy button. Supported pasted images are displayed; other attachments stay with Paseo.",
+    "Show token usage and a Copy button. Paseo 0.14.0 to 0.19.1 do not pass a prompt's images or attachments to this bubble, and it has no rewind menu. Turn it off if you need them.",
   markdownTitle: "Plugin markdown for replies",
   liveUiTitle: "Let genui render interactive replies",
   passThroughToolsTitle: "Tools left to other plugins",
@@ -440,7 +440,7 @@ const zh: SettingsStrings = {
 
   sectionMessages: "消息",
   bubbleTitle: "增强提问气泡",
-  bubbleDescription: "显示 token 用量和复制按钮；支持的粘贴图片一并显示，其他附件交给 Paseo。",
+  bubbleDescription: "显示 token 用量和复制按钮。Paseo 0.14.0 至 0.19.1 不会把提问里的图片和附件交给这个气泡，气泡上也没有回退菜单；需要时请关闭。",
   markdownTitle: "回复使用插件 Markdown",
   liveUiTitle: "交给 genui 渲染交互式回复",
   passThroughToolsTitle: "交给其他插件的工具",

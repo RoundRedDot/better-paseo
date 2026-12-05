@@ -8,11 +8,17 @@ import { DISCLOSURE_HEADER, RowIcon, RowText } from "../ui/disclosure-header";
 import { openLink } from "./open-link";
 import { unselectable } from "./selection";
 import { faviconFailed, faviconLoaded, settleFavicon } from "./favicon-cache";
+import { publicHost } from "../../shared/public-host";
 
 /**
  * A site's favicon, asked of the site itself. A globe stands in while it
  * loads and stays when the site has none; the favicon replaces it only once
  * drawn, so a transparent icon never shows the globe through it.
+ *
+ * The host comes from search results, which are untrusted text. Only a public
+ * name is asked, so drawing a row never requests this machine or the local
+ * network. A name that fails `publicHost` keeps the globe, as the prose
+ * renderers do.
  */
 export const Favicon = memo(function Favicon({ host, size, tokens }: {
   host: string; size: number; tokens: ExtendedThemeTokens;
@@ -29,12 +35,15 @@ export const Favicon = memo(function Favicon({ host, size, tokens }: {
   }, [host]);
   const radius = projectIconRadius(size);
   const frame = { width: size, height: size };
+  // A host that is not a public name is never asked, so it ends where a site
+  // without a favicon ends: the globe on its own, in the row's own flow.
+  const refused = failed || !publicHost(host);
   const globe = (
-    <View testID="web-favicon-globe" accessible={false} style={[styles.tile, frame, !failed ? styles.under : null]}>
+    <View testID="web-favicon-globe" accessible={false} style={[styles.tile, frame, !refused ? styles.under : null]}>
       <RowIcon name="Globe" size={size} color={tokens.foregroundMuted} />
     </View>
   );
-  if (failed) return globe;
+  if (refused) return globe;
   return (
     <View accessible={false} style={frame}>
       {loaded ? null : globe}
