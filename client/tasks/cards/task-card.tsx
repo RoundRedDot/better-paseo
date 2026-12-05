@@ -14,6 +14,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { duration, PREVIEW_REVEAL } from "../../ui/tokens/motion";
 import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
+import { canReplyToCard } from "../actions/send-message";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
@@ -72,6 +73,8 @@ export interface CardCallbacks {
   onSearchPromptRetry?(card: TaskCard): void;
   /** Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab. */
   onOpen?(agentId: string): void;
+  /** Open the quick reply dialog to send a follow-up message directly from the board. */
+  onReply?(card: TaskCard): void;
   /**
    * Scroll the board to a card and highlight it (child → parent link).
    * `parentId`: a provider subagent's parent, whose tab opens instead while
@@ -751,7 +754,12 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const canArchive = archivable(card) && !!props.onArchive;
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
-  const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;
+  const canReply = canReplyToCard(card) && !!props.onReply;
+  // On a card with a pending request section, keep the control row focused on the request;
+  // Reply remains available from the card menu and details panel (with confirmation).
+  const cardReply = canReply && !requestSection;
+  const showReply = cardReply && !compact && (TOUCH || hovered);
+  const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive || showReply;
   const reducedMotion = useReducedMotion();
   const controlLeaving = useLeaving(showControl && !TOUCH, reducedMotion ? 0 : STOP_EXIT_MS);
   const read = {
@@ -1310,7 +1318,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A desktop card that can open, stop or be read keeps the footer even when
   // it has nothing else, so its buttons have a place to appear. A tablet's
   // buttons take a row of their own under it instead.
-  const stopSlot = (footStop || canRead || canUnread || canOpen || canUnarchive || canArchive) && !compact && !TOUCH;
+  const stopSlot = (footStop || canRead || canUnread || canOpen || canUnarchive || canArchive || cardReply) && !compact && !TOUCH;
   // The footer is as tall as the hover buttons on a desktop card that can
   // show them, hovered or not, so the button sits inside it with the card's
   // own gaps above and below instead of overhanging the pills, and hovering
@@ -1382,12 +1390,26 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       testID="task-card-open-parent"
     />
   );
-  // Stop, Mark read or Archive, then "Open parent" and "Open tab" in the corner, centred on the line they sit on.
+  const replyButton = (onPhone: boolean, hug = false) => (
+    <CardButton
+      label={strings.reply.action}
+      look="plain"
+      icon="MessageSquare"
+      hint={hint("action-reply", () => strings.reply.action)}
+      tokens={tokens}
+      compact={onPhone}
+      hug={hug}
+      onPress={() => props.onReply?.(card)}
+      testID="task-card-reply"
+    />
+  );
+  // Stop, Mark read or Archive, then Reply, "Open parent" and "Open tab" in the corner, centred on the line they sit on.
   const footControls = (line: number) => (
     <ActionRow gap={GAP} style={{ justifyContent: "flex-end", marginVertical: (Math.round(line * scale) - taskControlHeight(buttonHeight, scale)) / 2 }}>
       {footStop ? <StopControl {...stop} compact={false} line={buttonHeight} menuLeft={canOpen} /> : canRead ? <ReadControl {...read} compact={false} line={buttonHeight} /> : null}
       {canUnread ? unreadButton(false) : null}
       {canArchive ? archiveButton(false) : null}
+      {cardReply ? replyButton(false) : null}
       {canOpen && parentOpens ? openParentButton(false) : null}
       {canOpen && ownTab ? (
         <CardButton
@@ -1654,7 +1676,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // Stop is as wide as its label beside a button that opens the tab ("Open tab" or "Answer").
   const stopHugs = openTab || buttons.some((button) => button.kind === "open");
   const actionBar =
-    compact && (openTab || canStop || canRead || canUnread || canUnarchive || canArchive) ? (
+    compact && (openTab || canStop || canRead || canUnread || canUnarchive || canArchive || cardReply) ? (
       // One row: no flexWrap, whose Yoga layout left a phantom second row's
       // height under the buttons on Android.
       <ActionRow style={{ marginTop: m.rowGap, zIndex: OVERLAY_ROW_Z }} testID="task-card-actions">
@@ -1663,6 +1685,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         {canRead ? <ReadControl {...read} compact hug={openTab} line={buttonHeight} /> : null}
         {canUnread ? unreadButton(true, openTab) : null}
         {canArchive ? archiveButton(true, openTab) : null}
+        {cardReply ? replyButton(true, openTab) : null}
         {openTab && parentOpens ? openParentButton(true) : null}
         {openTab && ownTab ? (
           <CardButton
@@ -1825,6 +1848,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
             autoTitlePending: updatingTitle,
             open: props.onOpen && ownTab ? () => props.onOpen?.(card.id) : undefined,
+            reply: canReply ? () => props.onReply?.(card) : undefined,
             openParent: parentOpens ? () => props.onOpen?.(card.parent!.id) : undefined,
             revealParent: card.parent ? () => props.onReveal(card.parent!.id) : undefined,
             // Stop asks in a dialog first: there is no button to arm.
