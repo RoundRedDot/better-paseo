@@ -215,27 +215,39 @@ describe("Codex output files", () => {
     } finally { act(() => tree.unmount()); }
   });
 
-  it("names each file row action on hover", async () => {
+  it("highlights only the hovered file action and names it after a delay", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const child = {};
     const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), elementFromPoint: () => child });
     const node = Object.assign(new EventTarget(), { ownerDocument: doc, contains: (target: unknown) => target === node || target === child });
+    const tokens = buildThemeTokens(colors);
     let tree!: Tree;
     act(() => { tree = TestRenderer.create(<PathContext.Provider value={{ roots: [], mode: "relative", reveal() {} }}>
-      <MarkdownView codexDirectives text={a} tokens={buildThemeTokens(colors)} variant="document" />
+      <MarkdownView codexDirectives text={a} tokens={tokens} variant="document" />
     </PathContext.Provider>, { createNodeMock: () => node }); });
     try {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       act(() => { node.dispatchEvent(Object.assign(new Event("pointerenter"), { pointerType: "mouse", clientX: 10, clientY: 10 })); });
       const action = (label: string) => tree.root.find((item) => typeof item.type === "string" && item.props.accessibilityLabel === label && item.props.accessibilityRole === "button");
+      const fill = (label: string) => action(label).find((item) =>
+        typeof item.type === "string" && item.props.testID === "toolbar-icon-fill").props.style.backgroundColor;
+      const color = (label: string) => action(label).find((item) => String(item.type) === "Icon").props.color;
+      const labels = ["Open", "Open folder", "Copy path"];
       const texts = () => tree.root.findAll((item) => (item.type as unknown) === "Text").map((item) => item.children.join(""));
       vi.useFakeTimers();
-      for (const label of ["Open", "Open folder", "Copy path"]) {
+      for (const label of labels) {
+        expect(fill(label)).toBe("transparent");
+        expect(color(label)).toBe(tokens.foregroundMuted);
         act(() => { action(label).props.onHoverIn(); });
+        expect(fill(label)).not.toBe("transparent");
+        expect(color(label)).toBe(tokens.foreground);
+        for (const other of labels.filter((entry) => entry !== label)) expect(fill(other)).toBe("transparent");
         expect(texts()).not.toContain(label);
         act(() => { vi.advanceTimersByTime(TOOLBAR_TOOLTIP_MS); });
         expect(texts()).toContain(label);
         act(() => { action(label).props.onHoverOut(); });
+        expect(fill(label)).toBe("transparent");
+        expect(color(label)).toBe(tokens.foregroundMuted);
         expect(texts()).not.toContain(label);
       }
     } finally { vi.useRealTimers(); act(() => tree.unmount()); }

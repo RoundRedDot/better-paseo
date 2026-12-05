@@ -271,13 +271,15 @@ function FileActions({ actions, layout, tokens, fill, hovered, visible }: {
       backgroundImage: `linear-gradient(to right, ${colorWithAlpha(fill, 0)}, ${fill} 24px, ${fill})`,
     } as ViewStyle} /> : null}
     <ToolbarMetricsContext.Provider value={FILE_ACTION_METRICS}>
-      {actions.map(({ key, label, icon, onSelect }) => <ToolbarItem key={key} label={label} onPress={onSelect}
-        tokens={tokens} buttonStyle={{ borderRadius: 6, ...(stacked ? { width: "auto", paddingHorizontal: 6 } : {}) }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <Icon name={icon} size={16} color={tokens.foregroundMuted} />
-          {stacked ? <Text style={{ color: tokens.foreground, fontFamily: tokens.fontUi, fontSize: 12 }}>{label}</Text> : null}
-        </View>
-      </ToolbarItem>)}
+      {actions.map(({ key, label, icon, onSelect }) => desktop
+        ? <ToolbarButton key={key} label={label} icon={icon} onPress={onSelect} tokens={tokens} timelineAction />
+        : <ToolbarItem key={key} label={label} onPress={onSelect}
+          tokens={tokens} buttonStyle={{ borderRadius: 6, ...(stacked ? { width: "auto", paddingHorizontal: 6 } : {}) }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <Icon name={icon} size={16} color={tokens.foregroundMuted} />
+            {stacked ? <Text style={{ color: tokens.foreground, fontFamily: tokens.fontUi, fontSize: 12 }}>{label}</Text> : null}
+          </View>
+        </ToolbarItem>)}
     </ToolbarMetricsContext.Provider>
   </View>;
 }
