@@ -57,6 +57,7 @@ import { providerFamilyRpc } from "../../shared/provider-family-rpc";
 import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { formatFooterStamp, formatFullStamp } from "../../client/ui/time";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
+import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { resetHostTurnFooterForTests } from "../../client/state/host-turn-footer";
 import { StyleSheet } from "./helpers/rn-mock";
 import { registerTimelineEntry } from "../../client/timeline-order";
@@ -149,6 +150,29 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       expect(refetch).toHaveBeenCalledTimes(1);
       expect(refetch).toHaveBeenCalledWith({ direction: "tail", projection: "projected", limit: 50 });
     } finally { act(() => renderer.unmount()); }
+  });
+
+  it("draws no footer while the reply footer setting is off and draws it again when turned back on", async () => {
+    const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => page([
+      entry({ type: "user_message", text: "prompt" }, 1, 1000, "one"),
+      entry({ type: "assistant_message", text: "answer" }, 2, 2000, "one"),
+    ]));
+    const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+    runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => release } }) }, providers: { listModels: async () => catalog } };
+    updateEnhancerPreferences({ showReplyFooter: false });
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer, {
+      agentId: "footer-toggle", theme, host: { id: "local", label: "Local" }, layout: { platform, compact: platform !== "web" },
+      timestamp: new Date(2000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text: "answer", phase: "complete" } },
+    } satisfies PluginTimelineItemProps<LiveAssistantPayload>)); });
+    try {
+      expect(renderer.root.findByProps({ testID: "reply-markdown" }).props.children).toBe("answer");
+      expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(0);
+      await act(async () => updateEnhancerPreferences({ showReplyFooter: true }));
+      expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(1);
+      await act(async () => updateEnhancerPreferences({ showReplyFooter: false }));
+      expect(renderer.root.findAllByType(AssistantFooter)).toHaveLength(0);
+    } finally { act(() => renderer.unmount()); resetEnhancerPreferences(); }
   });
 
   it.each([false, true])("hands Copy and the time to a 0.17.5 host footer and sits last above it (host footer=%s)", async (hostFooter) => {
