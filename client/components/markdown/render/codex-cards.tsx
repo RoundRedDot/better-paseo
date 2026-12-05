@@ -30,8 +30,6 @@ import { FILE_ICON_BOX, FILE_ROW_PADDING, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, W
 import { ProseSpan } from "../../../ui/prose-text";
 import { lexBlock } from "../lex";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
-import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
-import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
 
 type Zh = boolean;
 const pick = (zh: Zh, cn: string, en: string) => (zh ? cn : en);
@@ -289,7 +287,7 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
   return <Pressable testID="codex-file-output" accessibilityRole={pressable ? "link" : undefined} accessibilityLabel={name}
     ref={rowRef} disabled={!pressable} onPress={open} {...(Platform.OS === "web" ? null : hoverProps)}
     style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: FILE_ROW_PADDING, paddingLeft: 10, paddingRight: 8,
-      borderTopWidth: first || context.replyGutter !== undefined ? 0 : 1, borderTopColor: tokens.v2.border,
+      borderTopWidth: first ? 0 : 1, borderTopColor: tokens.v2.border,
       backgroundColor: pressable && (pressed || hovered) ? tokens.v2.surface1 : "transparent" })}>
     {image?.dataUri && !missing
       ? <Image source={{ uri: image.dataUri }} resizeMode="cover" accessibilityIgnoresInvertColors
@@ -316,12 +314,9 @@ function FileRow({ token, context, first }: { token: CodexToken; context: Render
 
 /** One or more output files, one row each, in one frame. */
 export function CodexFileGroup({ files, context }: { files: readonly CodexToken[]; context: RenderContext }) {
-  const { tokens, replyGutter } = context;
-  const zh = useZh();
-  return <View testID="codex-file-group" style={replyGutter === undefined
-    ? { alignSelf: "flex-start", width: "100%", maxWidth: 560, borderWidth: 1, borderColor: tokens.v2.border, borderRadius: 8, overflow: "hidden" }
-    : timelineCardSurface(tokens)}>
-    {replyGutter !== undefined ? <TimelineCardToolbar title={pick(zh, "文件", "Files")} tokens={tokens} height={CODE_HEADER_HEIGHT} /> : null}
+  // A plain bordered frame in replies too: no "Files" header, no full-width timeline surface.
+  return <View testID="codex-file-group" style={{ alignSelf: "flex-start", width: "100%", maxWidth: 560, borderWidth: 1,
+    borderColor: context.tokens.v2.border, borderRadius: 8, overflow: "hidden" }}>
     {files.map((file, index) => <FileRow key={index} token={file} context={context} first={index === 0} />)}
   </View>;
 }
