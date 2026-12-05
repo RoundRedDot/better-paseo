@@ -34,11 +34,17 @@ export function replyBlockCopy(markdown: string, codexDirectives: boolean): { te
   return { text: blockSelectionText(blocks) };
 }
 
+const COPY_KEY = "C";
+const QUOTE_KEY = "Q";
+const TRANSLATE_KEY = "T";
+
 /**
  * The sections of a reply block's right-click menu: Copy and Quote, then
  * Translate. Over a selection they act on the selection, as the selection
  * bar does; elsewhere on the whole block, and Translate is the block's own
  * translate button, sharing its state. Empty when there is nothing to act on.
+ * Each row has a menu key (web): C, Q and T, the last for whichever of
+ * Translate, Show original or Retry the row shows.
  */
 export function replyBlockMenu(input: {
   language: SettingsLanguagePreference;
@@ -68,11 +74,11 @@ export function replyBlockMenu(input: {
   if (selection) {
     const quote = selection.quote;
     return sections([
-      { key: "block-menu-copy", icon: "Copy", label: label("Copy selected"), onSelect: () => actions.copy(selection.text) },
-      ...(quote ? [{ key: "block-menu-quote", icon: "TextQuote", label: label("Quote selected"), onSelect: () => {
+      { key: "block-menu-copy", icon: "Copy", label: label("Copy selected"), shortcut: COPY_KEY, onSelect: () => actions.copy(selection.text) },
+      ...(quote ? [{ key: "block-menu-quote", icon: "TextQuote", label: label("Quote selected"), shortcut: QUOTE_KEY, onSelect: () => {
         if (quote()) actions.quoted(); else actions.quoteFallback(selection.text);
       } }] : []),
-    ], selection.translate ? [{ key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate selected"), onSelect: selection.translate }] : []);
+    ], selection.translate ? [{ key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate selected"), shortcut: TRANSLATE_KEY, onSelect: selection.translate }] : []);
   }
   const copy = input.plainText !== undefined ? { text: input.plainText } : replyBlockCopy(input.markdown, input.codexDirectives);
   if (!copy.text.trim()) return [];
@@ -82,14 +88,14 @@ export function replyBlockMenu(input: {
     const shown = state.active && state.view?.status === "done";
     const loading = state.active && selectionViewLoading(state.view);
     const retry = state.active && !!state.view && !shown && selectionViewRetryable(state.view);
-    translate.push(shown ? { key: "block-menu-translate", leading: mark(SHOW_ORIGINAL_ICON), label: label("Show original"), onSelect: state.toggle }
-      : loading ? { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translating..."), disabled: true }
-        : retry ? { key: "block-menu-translate", icon: "RotateCw", label: label("Retry"), onSelect: state.toggle }
-          : { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate"), onSelect: state.toggle });
+    translate.push(shown ? { key: "block-menu-translate", leading: mark(SHOW_ORIGINAL_ICON), label: label("Show original"), shortcut: TRANSLATE_KEY, onSelect: state.toggle }
+      : loading ? { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translating..."), shortcut: TRANSLATE_KEY, disabled: true }
+        : retry ? { key: "block-menu-translate", icon: "RotateCw", label: label("Retry"), shortcut: TRANSLATE_KEY, onSelect: state.toggle }
+          : { key: "block-menu-translate", leading: mark(TRANSLATE_ICON), label: label("Translate"), shortcut: TRANSLATE_KEY, onSelect: state.toggle });
   }
   return sections([
-    { key: "block-menu-copy", icon: "Copy", label: label("Copy"), onSelect: () => actions.copy(copy.text) },
-    { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), onSelect: () => {
+    { key: "block-menu-copy", icon: "Copy", label: label("Copy"), shortcut: COPY_KEY, onSelect: () => actions.copy(copy.text) },
+    { key: "block-menu-quote", icon: "TextQuote", label: label("Quote"), shortcut: QUOTE_KEY, onSelect: () => {
       const images = input.quoteImages;
       if (images) {
         void images().then((taken) => { if (taken) actions.quoted(); else actions.quoteImagesFailed(); }, actions.quoteImagesFailed);

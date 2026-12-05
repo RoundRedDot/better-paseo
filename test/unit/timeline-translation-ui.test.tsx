@@ -1790,7 +1790,7 @@ describe("notice translation", () => {
       expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "notice-block-menu-highlight")).toHaveLength(1);
       const menu = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu");
       const menuTexts = collectTexts(menu);
-      expect(menuTexts).toEqual(["Copy", "Quote", "Translate"]);
+      expect(menuTexts).toEqual(["Copy", "C", "Quote", "Q", "Translate", "T"]);
 
       // Trigger Translate from the context menu and verify state is shared with the inline button.
       const translateItem = menu.find((node) => String(node.type) === "Pressable" && collectTexts(node).includes("Translate"));

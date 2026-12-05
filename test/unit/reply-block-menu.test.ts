@@ -65,6 +65,24 @@ describe("reply block menu", () => {
     expect(translate(state(true, { status: "error", error: "boom" } as Partial<View>))).toMatchObject({ label: "重试", icon: "RotateCw" });
   });
 
+  it("gives each row a menu key: C copies, Q quotes, T translates, over a block and over a selection", async () => {
+    const { menuKeyReducer, MENU_FOCUS } = await import("../../client/ui/menu/menu-model");
+    const shortcuts = (sections: ReturnType<typeof replyBlockMenu>) => rows(sections).map((item) => item.shortcut);
+    expect(shortcuts(menu())).toEqual(["C", "Q", "T"]);
+    const done = state(true, { status: "done", result: { translation: "x" } } as unknown as Partial<View>);
+    expect(shortcuts(menu({ translation: done }))).toEqual(["C", "Q", "T"]);
+    expect(shortcuts(menu({ translation: state(true, { status: "error", error: "boom" } as Partial<View>) }))).toEqual(["C", "Q", "T"]);
+    const selection = { text: "进程", quote: () => true, translate: () => undefined };
+    expect(shortcuts(menu({ selection }))).toEqual(["C", "Q", "T"]);
+    // The key chooses its row from the menu as it opens, with no row highlighted.
+    const top = rows(menu());
+    expect(menuKeyReducer(MENU_FOCUS, "q", top, null).effect).toEqual({ type: "select", level: 0, index: 1 });
+    expect(menuKeyReducer(MENU_FOCUS, "t", top, null).effect).toEqual({ type: "select", level: 0, index: 2 });
+    // Translating: the row is off, and so is its key.
+    const loading = rows(menu({ translation: state(true, { status: "running" } as Partial<View>) }));
+    expect(menuKeyReducer(MENU_FOCUS, "t", loading, null).effect).toBeNull();
+  });
+
   it("leaves Translate out where the block's translate button is not offered", () => {
     expect(rows(menu({ translation: null })).map((item) => item.key)).toEqual(["block-menu-copy", "block-menu-quote"]);
   });
