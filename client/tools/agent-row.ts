@@ -166,7 +166,10 @@ const CATALOG_WORDS: Record<PaseoCatalogData["kind"], { running: string; done: s
   provider: { running: "Inspecting provider", done: "Provider", icon: "ScanSearch" },
 };
 
-/** The provider catalog reads as what it found: "Providers 7 available", "Models Codex · 7 models". */
+/**
+ * The provider catalog reads as what it found: "Providers 7 available", "Models Codex · 7 models".
+ * An answer with no readable list shows no count: "0" is kept for a list the daemon sent empty.
+ */
 function catalogRow(catalog: PaseoCatalogData, status: string, failure: string | undefined): AgentRow {
   const words = CATALOG_WORDS[catalog.kind];
   const provider = providerName(catalog.provider);
@@ -175,16 +178,18 @@ function catalogRow(catalog: PaseoCatalogData, status: string, failure: string |
   if (status === "running") return { ...base, verb: words.running, target: provider };
   switch (catalog.kind) {
     case "providers": {
-      const providers = catalog.providers ?? [];
+      const providers = catalog.providers;
+      if (!providers) return { ...base, verb: words.done };
       const available = providers.filter((entry) => entry.available).length;
       return { ...base, verb: words.done, target: `${available} available`,
         meta: available < providers.length ? [`${providers.length - available} unavailable`] : [] };
     }
     case "models": {
-      const models = catalog.models ?? [];
-      return { ...base, verb: words.done, target: provider, meta: [count(models.length, "model")] };
+      const models = catalog.models;
+      return { ...base, verb: words.done, target: provider, meta: models ? [count(models.length, "model")] : [] };
     }
-    case "profiles": return { ...base, verb: words.done, target: count(catalog.profiles?.length ?? 0, "profile") };
+    case "profiles": return { ...base, verb: words.done,
+      target: catalog.profiles ? count(catalog.profiles.length, "profile") : undefined };
     case "provider": {
       const found = catalog.providers?.[0];
       return { ...base, verb: words.done, target: found?.label ?? provider,
