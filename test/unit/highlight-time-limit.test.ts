@@ -14,7 +14,7 @@ import type { HighlightLine } from "../../shared/highlight-rpc";
 const root = path.resolve(__dirname, "../..");
 
 interface Probe { clock: number; costs: number[]; limits: unknown[] }
-type Handler = (input: { code: string; language: string; dark: boolean }) => Promise<{ lines: HighlightLine[] }>;
+type Handler = (input: { code: string; language?: string; filename?: string; diffBodyCode?: string; dark: boolean }) => Promise<{ lines: HighlightLine[]; diffLines?: HighlightLine[]; language: string | null }>;
 
 let handler: Handler;
 // The server reads its update-check cache from PASEO_HOME on registration and, when
@@ -85,6 +85,31 @@ beforeEach(() => {
 });
 
 const request = (code: string) => handler({ code, language: "typescript", dark: true });
+
+describe("Go highlighting", () => {
+  const code = "package main\nfunc main() {}";
+  const plain = [[{ text: "package main", color: null }], [{ text: "func main() {}", color: null }]];
+
+  it.each([
+    { language: "go", filename: "fallback.ts" },
+    { language: "GoLang", filename: "fallback.ts" },
+    { filename: "src/main.go" },
+    { language: "src/main.go" },
+  ])("preserves Go source as plain text for %o", async (input) => {
+    expect(await handler({ code, dark: true, ...input })).toMatchObject({ language: null, lines: plain });
+    expect(probe().limits).toEqual([]);
+  });
+
+  it("keeps the diff grammar while leaving the Go source unhighlighted", async () => {
+    const response = await handler({
+      code: "+package main", language: "diff", filename: "src/main.go", diffBodyCode: code, dark: true,
+    });
+    expect(response.language).toBe("diff");
+    expect(response.lines.flat().map((token) => token.text).join("")).toBe("+package main");
+    expect(response.diffLines).toEqual(plain);
+    expect(probe().limits).toEqual([500]);
+  });
+});
 
 describe("highlight time limit", () => {
   it("keeps Shiki's limit and caches a run that finished inside it", async () => {

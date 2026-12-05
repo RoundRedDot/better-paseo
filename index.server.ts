@@ -226,7 +226,9 @@ const ALIASES: Record<string, string | null> = {
   dockerfile: "docker",
   ps1: "powershell",
   rs: "rust",
-  golang: "go",
+  // Keep Go unhighlighted while its grammar can block the plugin worker (#95).
+  go: null,
+  golang: null,
   plaintext: null,
   text: null,
   txt: null,
@@ -256,7 +258,6 @@ const EXTENSIONS: Record<string, string> = {
   md: "markdown",
   markdown: "markdown",
   rs: "rust",
-  go: "go",
   html: "html",
   htm: "html",
   css: "css",
@@ -413,7 +414,7 @@ function fnv1a(str: string): string {
 /**
  * Shiki's limit for one line, in milliseconds. A line that runs past it stops
  * early and its rest keeps the last colour; Shiki reports nothing. The limit
- * stays: it bounds a grammar's regex backtracking on hostile input. But the
+ * stays, but it cannot interrupt a regex match in progress. The
  * JavaScript engine compiles each rule's pattern on first use, so the first
  * block a fresh daemon highlights can run past it on a busy machine.
  */
