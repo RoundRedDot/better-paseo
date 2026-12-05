@@ -1197,6 +1197,7 @@ function LiveUserMessageRendererBody({
           timestamp={timestamp}
           tokens={tokens}
           compact={layout.compact}
+          foldKey={`prompt:${agentId}:${item.data.messageId ?? item.data.clientMessageId ?? promptKey}:fold`}
           actions={
             HOST_REWIND_MENU ? (
               <HOST_REWIND_MENU
