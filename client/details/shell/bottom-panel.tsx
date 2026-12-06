@@ -18,7 +18,7 @@ import type { Detent } from "../contracts";
 import { detentHeights, releaseDetent, settleMs } from "../detent-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
-import { DETAILS_MOTION, animate, animateLayout } from "./motion";
+import { DETAILS_MOTION, animate, animateLayout, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
 import { detailsPalette } from "./scrim";
 import type { Insets } from "./safe-area";
@@ -135,12 +135,16 @@ export function BottomPanel(props: BottomPanelProps) {
   // The first layout (the measure) happens in place and unseen, as the press
   // preview's does: never translated off the screen, where native text and
   // images laid out there stayed blank until a later layout.
-  const translate = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
-  const backdrop = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
+  const translate = useNativeAnimatedValue(0);
+  const opacity = useNativeAnimatedValue(props.entrance === "none" ? 1 : 0);
+  const backdrop = useNativeAnimatedValue(props.entrance === "none" ? 1 : 0);
   // What the values hold; Animated values are not read back while they move.
   const now = useRef({ height: props.detent === "full" ? initialFull : 0, translate: 0 });
   const entered = useRef(false);
+  const slidingIn = useRef(false);
+  const deferredMeasured = useRef<number | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const dragging = useRef(false);
   // A drag ends with a press on the handle it moved with: that press must not switch the detent back.
   const dragged = useRef(false);
@@ -187,6 +191,12 @@ export function BottomPanel(props: BottomPanelProps) {
       return;
     }
     now.current.height = laid;
+    // Defer height-measurement commits while the native slide-in is running so
+    // Fabric does not overwrite the live native transform with the stale JS value.
+    if (slidingIn.current) {
+      deferredMeasured.current = laid;
+      return;
+    }
     setMeasured(laid);
   }, []);
 
@@ -220,6 +230,7 @@ export function BottomPanel(props: BottomPanelProps) {
       setTranslate(panel);
       opacity.setValue(1);
       now.current.translate = 0;
+      slidingIn.current = true;
       // iOS draws a selectable text's string when it is next displayed; one
       // that changed while the panel was below the screen (highlighting that
       // landed late) stayed blank until a relayout. At rest, the text that
@@ -227,7 +238,13 @@ export function BottomPanel(props: BottomPanelProps) {
       // rest stays mounted, since mounting it all again flashed the body.
       const ios = Platform.OS === "ios";
       if (ios) now0.body.slideIn();
-      animate(translate, 0, DETAILS_MOTION.openMs, ios ? () => latest.current.body.redraw() : undefined);
+      animate(translate, 0, DETAILS_MOTION.openMs, () => {
+        slidingIn.current = false;
+        const pending = deferredMeasured.current;
+        deferredMeasured.current = null;
+        if (alive.current && pending !== null && !fixedRef.current) setMeasured(pending);
+        if (ios) latest.current.body.redraw();
+      });
       animate(backdrop, 1, DETAILS_MOTION.scrimMs, undefined, "linear");
     } else if (now0.entrance !== "none") {
       const ms = now0.reduced ? DETAILS_MOTION.reducedMs : DETAILS_MOTION.formInMs;
@@ -330,6 +347,8 @@ export function BottomPanel(props: BottomPanelProps) {
       }
       return;
     }
+    slidingIn.current = false;
+    deferredMeasured.current = null;
     const done = () => latest.current.onExited();
     if (Platform.OS === "web" && latest.current.form === "floating") {
       done();
@@ -368,6 +387,8 @@ export function BottomPanel(props: BottomPanelProps) {
     };
     return {
       begin() {
+        slidingIn.current = false;
+        deferredMeasured.current = null;
         dragging.current = true;
         dragged.current = true;
         fix();

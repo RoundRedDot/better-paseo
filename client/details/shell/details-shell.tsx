@@ -17,7 +17,7 @@
  * drawing the shell scrolled out of the list) brings the panel back as it
  * was, without an entrance.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
@@ -41,7 +41,7 @@ import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { useListScrollLock } from "../../ui/scroll-anchor";
 import { revealPathRpc } from "../../../shared/file-rpc";
 import { revealWithSetting } from "../../i18n/file-open-error";
-import { DETAILS_MOTION, animate } from "./motion";
+import { DETAILS_MOTION, animate, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
 import { useSafeInsets } from "./safe-area";
 import { useDetailsLayout } from "./use-details-layout";
@@ -90,7 +90,7 @@ export function stepOpenDetails(agentId: string, direction: -1 | 1): void {
 }
 
 /** Draws the agent's open block, and plays the panel out after it closes. */
-export function DetailsShell({ agentId, tokens }: { agentId: string; tokens: ExtendedThemeTokens }) {
+export const DetailsShell = memo(function DetailsShell({ agentId, tokens }: { agentId: string; tokens: ExtendedThemeTokens }) {
   const state = useDetails(agentId);
   // The block drawn while the exit plays, after the store has let go of it.
   const [lastId, setLastId] = useState<string | null>(state.openId);
@@ -104,7 +104,7 @@ export function DetailsShell({ agentId, tokens }: { agentId: string; tokens: Ext
   if (!shownId || !entry) return null;
   return <OpenShell agentId={agentId} tokens={tokens} entry={entry} openId={state.openId} detent={state.detent} fullscreen={state.fullscreen} storeForm={state.form} docked={state.docked === true}
     canGoBack={(state.back?.length ?? 0) > 0} restored={state.restored ?? null} onExited={onExited} />;
-}
+});
 
 function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeForm, docked, canGoBack, restored, onExited }: {
   agentId: string;
@@ -178,7 +178,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const [form, setForm] = useState<DetailsForm>(layout.form);
   const shownPanel = useRef(false);
   const [entrance, setEntrance] = useState<Entrance>(quiet ? "none" : "slide");
-  const formFade = useRef(new Animated.Value(1)).current;
+  const formFade = useNativeAnimatedValue(1);
   const panelTop = useRef<number | null>(null);
   const latest = useRef({ entry, detent, fullscreen, reduced, form, leaving });
   latest.current = { entry, detent, fullscreen, reduced, form, leaving };
@@ -228,12 +228,12 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     previous: nav.index > 1 || (nav.index === 1 && canProbeOlder(agentId, entry.id)),
     next: nav.index > 0 && nav.index < nav.count,
   }), [agentId, entry.id, nav.index, nav.count]);
-  const slide = useRef(new Animated.Value(0)).current;
-  const slideOpacity = useRef(new Animated.Value(1)).current;
-  const previousHint = useRef(new Animated.Value(0)).current;
-  const nextHint = useRef(new Animated.Value(0)).current;
-  const previousShadow = useRef(new Animated.Value(0)).current;
-  const nextShadow = useRef(new Animated.Value(0)).current;
+  const slide = useNativeAnimatedValue(0);
+  const slideOpacity = useNativeAnimatedValue(1);
+  const previousHint = useNativeAnimatedValue(0);
+  const nextHint = useNativeAnimatedValue(0);
+  const previousShadow = useNativeAnimatedValue(0);
+  const nextShadow = useNativeAnimatedValue(0);
   const panelWidth = form === "side" ? sideWidth(layout.stage, fullscreen)
     : form === "floating" ? floatingWidth(layout.stage.width, layout.stage.gutter)
       : layout.stage.width;

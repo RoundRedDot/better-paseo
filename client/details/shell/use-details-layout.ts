@@ -39,6 +39,9 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
     bounds: { left: number; right: number; contentRight?: number; canReserveTimeline?: boolean; content?: boolean; viewportTop?: number } | null; ready: boolean;
   }>({ bounds: null, ready: false });
   const measure = useCallback(() => {
+    // Portrait phone drawers always span the full window (left: 0, width: window.width),
+    // so measuring the timeline pane would only trigger an async mid-slide re-render.
+    if (Platform.OS !== "web" && width < DETAILS_BREAKPOINTS.drawerLeave) return;
     const node = probe?.current;
     const viewport = !host && Platform.OS !== "web" ? nativeTimelineViewport(node) : null;
     const read = host ? host.viewport() : viewport ? Promise.resolve(viewport) : Platform.OS !== "web" && node
