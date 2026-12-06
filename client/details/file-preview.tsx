@@ -2,7 +2,9 @@ import React, { createContext, memo, useCallback, useContext, useEffect, useLayo
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
+import { revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "./contracts";
 import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
@@ -276,7 +278,18 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   const outer = useContext(PathContext);
   const file = useTextFile(path);
   const shownPath = file?.status === "ready" && file.path ? file.path : path;
-  const paths = useMemo(() => ({ ...outer, cwd: folderOf(shownPath) || outer.cwd, reveal: reveal ?? outer.reveal }), [outer, shownPath, reveal]);
+  const folder = folderOf(shownPath);
+  const revealPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  const openFolder = useCallback(() => {
+    if (!folder) return;
+    void revealPath({ cwd: folder, path: shownPath, reveal: true })
+      .then((result) => {
+        if (result.error && !copyOpenerFallback(result, folder, shownPath, toast)) toast.error(fileOpenError(result));
+      })
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)));
+  }, [folder, revealPath, shownPath, toast]);
+  const paths = useMemo(() => ({ ...outer, cwd: folder || outer.cwd, reveal: reveal ?? outer.reveal }), [outer, folder, reveal]);
   const placement = useMemo(() => agentId ? { agentId, at, kind: "tool" as const } : null, [agentId, at]);
   const markdown = isMarkdownPath(path);
   const [raw, setRaw] = useState(false);
@@ -309,7 +322,14 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     ) : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
-        {reveal && !touchFirst ? <ToolbarButton icon="ExternalLink" label={bundle ? "Open containing folder" : "Open file"} onPress={() => reveal(bundle ? folderOf(path) : shownPath)} tokens={tokens} /> : null}
+        {reveal && !touchFirst ? (
+          bundle
+            ? <ToolbarButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
+            : <>
+                {folder ? <ToolbarButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
+                <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
+              </>
+        ) : null}
         {/* The details panel copies the path from its own menu (`copies`); the sidebar's page has only this bar. */}
         {agentId ? null : <ToolbarCopyButton text={shownPath} icon="Link" label="Copy path" tokens={tokens} />}
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}

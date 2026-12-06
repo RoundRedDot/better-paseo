@@ -186,6 +186,8 @@ describe("file links in the timeline", () => {
     expect(panel()).toBeUndefined();
     await pressLink("/repo/notes.md");
     expect(texts(panel())).toContain("Body text");
+    act(() => button("Open containing folder").props.onPress());
+    expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/notes.md", reveal: true });
     act(() => button("Copy path").props.onPress());
     await act(async () => {});
     expect(state.copy).toHaveBeenLastCalledWith("/repo/notes.md");
@@ -271,6 +273,7 @@ describe("file links in the timeline", () => {
     const labels = () => panel.root.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
     expect(labels()).toContain("Copy file content");
     expect(labels()).not.toContain("Open file");
+    expect(labels()).not.toContain("Open containing folder");
     act(() => panel.unmount());
     state.hover = true;
     act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
@@ -280,8 +283,11 @@ describe("file links in the timeline", () => {
     // Both buttons sit in the header's first row, not the copy under it.
     const toolbar = panel.root.findAll((node) => node.props.testID === "hover-preview-toolbar")[0]!;
     const buttons = toolbar.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
-    expect(buttons).toEqual(expect.arrayContaining(["Open file", "Copy file content"]));
-    const open =panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;
+    expect(buttons).toEqual(expect.arrayContaining(["Open containing folder", "Open file", "Copy file content"]));
+    const folder = panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open containing folder")[0]!;
+    act(() => folder.props.onPress());
+    expect(state.browser).toHaveBeenCalledWith({ cwd: "/tmp", path: "/tmp/pr-action.md", reveal: true });
+    const open = panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;
     act(() => open.props.onPress());
     expect(reveal).toHaveBeenCalledWith("/tmp/pr-action.md");
     act(() => panel.unmount());
