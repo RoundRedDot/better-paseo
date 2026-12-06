@@ -334,7 +334,7 @@ describe("iOS Markdown prose", () => {
     input.hover = true;
     const open = vi.fn(async () => ({ error: "No such file or folder", errorKind: "missing" as const }));
     const reveal = (path: string, onMissing?: () => void) =>
-      revealWithSetting(open, { error: toastError }, "/project", path, onMissing);
+      revealWithSetting(open, { show: vi.fn(), error: toastError }, "/project", path, onMissing);
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
       { value: { roots: [], mode: "relative", cwd: "/project", reveal } },
