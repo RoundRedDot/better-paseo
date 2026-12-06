@@ -84,13 +84,14 @@ export function renderInline(
         // HTML is shown as the source the author wrote, never interpreted.
         out.push(context.renderText ? context.renderText(token.raw) : token.raw);
         return;
-      case "codespan":
+      case "codespan": {
         if (isPathLike(token.text)) {
+          const pathStyle = { ...codeStyle, color: context.tokens.codePath };
           if (context.renderText) {
-            out.push(<LocalLink key={key} path={token.text} context={context}><ProseSpan style={codeStyle}>{context.renderText(token.text)}</ProseSpan></LocalLink>);
+            out.push(<LocalLink key={key} path={token.text} context={context}><ProseSpan style={pathStyle}>{context.renderText(token.text)}</ProseSpan></LocalLink>);
             return;
           }
-          out.push(<CodePath key={key} path={token.text} context={context} style={codeStyle} />);
+          out.push(<CodePath key={key} path={token.text} context={context} style={pathStyle} />);
           return;
         }
         out.push(
@@ -99,6 +100,7 @@ export function renderInline(
           </ProseSpan>,
         );
         return;
+      }
       case "strong":
         out.push(
           <ProseSpan key={key} selectable style={styles.strong}>

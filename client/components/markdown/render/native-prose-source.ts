@@ -8,6 +8,7 @@ import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string };
+export const PROSE_CODE_PATH_PREFIX = "bc-prose://path/";
 export interface NativeProseSource {
   markdown: string;
   links: ProseLink[];
@@ -82,7 +83,8 @@ function proseWriter(favicon?: FaviconPolicy) {
   };
   const link = (label: string, kind: ProseLink["kind"], target: string, copyLabel?: string) => {
     const index = links.push({ kind, target, copyLabel }) - 1;
-    return `[${label}](bc-prose://${index})`;
+    const prefix = kind === "path" ? PROSE_CODE_PATH_PREFIX : "bc-prose://";
+    return `[${label}](${prefix}${index})`;
   };
   // Links are bold (the native link style has no weight): a label is wrapped
   // once, and `bold` drops the markers of a `strong` inside it.

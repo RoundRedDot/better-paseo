@@ -136,6 +136,8 @@ export interface ExtendedThemeTokens {
    * never reads as the accent (green in some themes) or as running state.
    */
   link: string;
+  /** Host accent adjusted for legibility as file-path text on the code surface. */
+  codePath: string;
   /**
    * Inline code where it cannot have a fill (iOS, Android): the colour picked
    * in the settings, an opaque dark grey by default. See `inlineCodeColor`.
@@ -403,6 +405,7 @@ export function buildThemeTokens(
     blockSelection: blockSelectionFill(colors),
     textSelectionTint: TEXT_SELECTION_BLUE,
     link: isDark ? LINK_BLUE_DARK : LINK_BLUE_LIGHT,
+    codePath: mix(colors.accent, fg, 0.45),
     codeInline: inlineCodeColor(preferences.inlineCodeColor, fg, colors.surface0, isDark),
     // The host draws its own prompt bubble on its most raised surface; surface2
     // is the most raised one a plugin is given.
