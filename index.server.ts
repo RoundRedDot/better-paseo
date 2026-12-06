@@ -15,7 +15,7 @@ import { openSystemTerminal } from "./server/open-terminal";
 import { PREFERENCES_SETTINGS, type FileOpenApp } from "./shared/preferences-settings";
 import { homeDirectoryRpc, isHtmlPath, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
 import { embeddedFontsRpc } from "./shared/font-rpc";
-import { type HighlightLine, type HighlightToken, highlightRpc } from "./shared/highlight-rpc";
+import { highlightRpc } from "./shared/highlight-rpc";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
 import { textFileRpc } from "./shared/text-file-rpc";
@@ -28,7 +28,8 @@ import { markBitmapsRpc } from "./shared/mark-rpc";
 import { isNetworkOrDevicePath } from "./shared/network-path";
 import { perfDumpRpc } from "./shared/perf-rpc";
 import { EMBEDDED_FONTS } from "./server/font-data";
-import { buildEngine, type HighlightEngine, type Highlighter } from "./server/highlight-dependencies";
+import { createHighlightService } from "./server/highlight-service";
+import { HIGHLIGHT_WORKER } from "./server/highlight-worker-source";
 import { MARK_BITMAPS } from "./server/mark-bitmaps";
 import { writePerfDump } from "./server/perf-dump";
 import { registerTasksServer } from "./server/tasks/register";
@@ -179,288 +180,12 @@ function revealFailure(error: unknown, errorKind?: FileOpenErrorKind, errorApp?:
   return { revealed: null, error: error instanceof Error ? error.message : String(error), ...(errorKind && { errorKind }), ...(errorApp && { errorApp }) };
 }
 
-const DARK_THEME = "github-dark-default";
-const LIGHT_THEME = "github-light-default";
-
 /**
- * Tokenising runs on the daemon's event loop, so a runaway tool output would
- * stall every other request. Code past 400 KB or 4000 lines comes back
- * unhighlighted instead.
- *
- * The line limit is separate because the heavy grammars, TypeScript and shell
- * among them, cost time quadratic in the length of one line: measured here,
- * one 1 KB line takes about 40 ms, one 4 KB line about 640 ms, and one 400 KB
- * line never finishes. A line that long is minified code or an encoded blob,
- * whose colours nobody reads, so a single over-long line makes the whole block
- * plain as well.
+ * `highlight.tokens`. An install tokenises in a worker thread, so a grammar
+ * that never finishes a match cannot freeze the plugin (#95); a checkout has
+ * no worker bundle and tokenises here (`server/highlight-service.ts`).
  */
-const MAX_CODE_BYTES = 400 * 1024;
-const MAX_CODE_LINES = 4000;
-const MAX_LINE_CHARS = 1000;
-
-/** shiki packs the style flags into one number. Only these two reach the client. */
-const FONT_STYLE_ITALIC = 1;
-const FONT_STYLE_BOLD = 2;
-
-/**
- * Hints that no grammar answers to on its own.
- *
- * A grammar registers its own aliases, so `bash` already reaches `shellscript`
- * and `ts` already reaches `typescript`. These entries pin the mapping so it
- * survives a grammar dropping an alias, and they route the plain-text hints to
- * null instead of to a grammar.
- */
-const ALIASES: Record<string, string | null> = {
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  jsx: "jsx",
-  sh: "shellscript",
-  bash: "shellscript",
-  shell: "shellscript",
-  zsh: "shellscript",
-  py: "python",
-  md: "markdown",
-  yml: "yaml",
-  docker: "docker",
-  dockerfile: "docker",
-  ps1: "powershell",
-  rs: "rust",
-  // Keep Go unhighlighted while its grammar can block the plugin worker (#95).
-  go: null,
-  golang: null,
-  plaintext: null,
-  text: null,
-  txt: null,
-};
-
-/** File extensions the chat shows often, lower-case and without the dot. */
-const EXTENSIONS: Record<string, string> = {
-  ts: "typescript",
-  mts: "typescript",
-  cts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  jsx: "jsx",
-  json: "json",
-  jsonc: "json",
-  sh: "shellscript",
-  bash: "shellscript",
-  zsh: "shellscript",
-  py: "python",
-  pyi: "python",
-  diff: "diff",
-  patch: "diff",
-  yaml: "yaml",
-  yml: "yaml",
-  md: "markdown",
-  markdown: "markdown",
-  rs: "rust",
-  html: "html",
-  htm: "html",
-  css: "css",
-  sql: "sql",
-  toml: "toml",
-  dockerfile: "docker",
-  ps1: "powershell",
-  psm1: "powershell",
-};
-
-/** The part of a shiki token this plugin reads. */
-interface ShikiToken {
-  content: string;
-  color?: string;
-  fontStyle?: number;
-}
-
-let enginePromise: Promise<HighlightEngine> | null = null;
-
-function getEngine(): Promise<HighlightEngine> {
-  enginePromise ??= buildEngine().catch((error: unknown) => {
-    // Drop the memo so the next request retries. A promise that already
-    // rejected would otherwise disable highlighting for the daemon's life.
-    enginePromise = null;
-    throw error;
-  });
-  return enginePromise;
-}
-
-/** Returns the last path segment of a file name, trimmed and lower-cased. */
-function lastSegment(name: string): string {
-  const parts = name.replace(/\\/g, "/").split("/");
-  return (parts[parts.length - 1] ?? "").trim().toLowerCase();
-}
-
-/** Reads a grammar out of a file name, by extension or by a bare `Dockerfile`. */
-function fromFileName(name: string): string | null {
-  const base = lastSegment(name);
-  if (base === "dockerfile" || base.startsWith("dockerfile.")) return "docker";
-  const dot = base.lastIndexOf(".");
-  if (dot <= 0) return null;
-  return EXTENSIONS[base.slice(dot + 1)] ?? null;
-}
-
-/**
- * Reads a grammar out of a language hint.
- *
- * Returns undefined when the hint names nothing known, which lets the caller
- * fall through to the file name, and null when it names plain text, which is
- * an answer and must not fall through.
- */
-function fromHint(loaded: Set<string>, hint: string): string | null | undefined {
-  const key = hint.trim().toLowerCase();
-  if (!key) return undefined;
-  if (Object.hasOwn(ALIASES, key)) {
-    const mapped = ALIASES[key] ?? null;
-    return mapped !== null && loaded.has(mapped) ? mapped : null;
-  }
-  return loaded.has(key) ? key : undefined;
-}
-
-/** Picks the grammar for a request, or null to render the text unhighlighted. */
-function resolveLanguage(
-  loaded: Set<string>,
-  hint: string | undefined,
-  filename: string | undefined,
-): string | null {
-  if (hint) {
-    const named = fromHint(loaded, hint);
-    if (named !== undefined) return named;
-    // A hint is sometimes a path, because a tool labels a block with its file.
-    const derived = fromFileName(hint);
-    if (derived !== null && loaded.has(derived)) return derived;
-  }
-  if (filename) {
-    const derived = fromFileName(filename);
-    if (derived !== null && loaded.has(derived)) return derived;
-  }
-  return null;
-}
-
-function splitLines(code: string): string[] {
-  return code.split(/\r?\n/);
-}
-
-/** Measures what the guards need in one pass, without allocating. */
-function measure(code: string): { lines: number; longest: number } {
-  let lines = 1;
-  let longest = 0;
-  let start = 0;
-  for (;;) {
-    const at = code.indexOf("\n", start);
-    if (at === -1) {
-      return { lines, longest: Math.max(longest, code.length - start) };
-    }
-    longest = Math.max(longest, at - start);
-    lines += 1;
-    start = at + 1;
-  }
-}
-
-/** One token per line, uncoloured, so the client still renders the text. */
-function plainLines(code: string): HighlightLine[] {
-  return splitLines(code).map((text) => (text === "" ? [] : [{ text, color: null }]));
-}
-
-function toLines(tokenLines: readonly (readonly ShikiToken[])[]): HighlightLine[] {
-  return tokenLines.map((tokens) => {
-    const line: HighlightLine = [];
-    for (const token of tokens) {
-      // An empty run carries no glyphs, and dropping it keeps the wire small.
-      if (token.content === "") continue;
-      const style = token.fontStyle ?? 0;
-      const out: HighlightToken = { text: token.content, color: token.color ?? null };
-      if ((style & FONT_STYLE_BOLD) !== 0) out.bold = true;
-      if ((style & FONT_STYLE_ITALIC) !== 0) out.italic = true;
-      line.push(out);
-    }
-    return line;
-  });
-}
-
-/**
- * Holds the last few results.
- *
- * A chat timeline mounts the same code block again on every re-render and on
- * every scroll back, so without this the daemon re-tokenises text it has
- * already seen. The key covers everything that changes the output. Map
- * iteration yields the oldest insertion first, which is the entry to evict.
- */
-const CACHE_LIMIT = 200;
-const cache = new Map<string, HighlightLine[]>();
-
-function cachePut(key: string, lines: HighlightLine[]): void {
-  if (cache.size >= CACHE_LIMIT) {
-    const oldest = cache.keys().next();
-    if (!oldest.done) cache.delete(oldest.value);
-  }
-  cache.set(key, lines);
-}
-
-/**
- * Fast 32-bit FNV-1a string hashing for compact cache keys.
- */
-function fnv1a(str: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
-}
-
-/**
- * Shiki's limit for one line, in milliseconds. A line that runs past it stops
- * early and its rest keeps the last colour; Shiki reports nothing. The limit
- * stays, but it cannot interrupt a regex match in progress. The
- * JavaScript engine compiles each rule's pattern on first use, so the first
- * block a fresh daemon highlights can run past it on a busy machine.
- */
-const TOKENIZE_TIME_LIMIT_MS = 500;
-
-/** Tokenises once; `complete` is false when the whole call took long enough for a line to have stopped early. */
-function tokenizeOnce(highlighter: Highlighter, code: string, lang: string, theme: string): { lines: HighlightLine[]; complete: boolean } {
-  const started = performance.now();
-  const { tokens } = highlighter.codeToTokens(code, { lang, theme, tokenizeTimeLimit: TOKENIZE_TIME_LIMIT_MS });
-  return { lines: toLines(tokens), complete: performance.now() - started <= TOKENIZE_TIME_LIMIT_MS };
-}
-
-function tokenize(
-  highlighter: Highlighter,
-  code: string,
-  lang: string | null,
-  dark: boolean,
-  theme: string,
-): HighlightLine[] {
-  if (lang === null) return plainLines(code);
-
-  const size = measure(code);
-  if (
-    Buffer.byteLength(code, "utf8") > MAX_CODE_BYTES ||
-    size.lines > MAX_CODE_LINES ||
-    size.longest > MAX_LINE_CHARS
-  ) {
-    return plainLines(code);
-  }
-
-  const key = `${dark ? "d" : "l"}:${lang}:${fnv1a(code)}`;
-  const cached = cache.get(key);
-  if (cached !== undefined) return cached;
-
-  try {
-    // A result that may have stopped early runs again, now with the patterns
-    // compiled, and is cached only once a run finishes inside the limit:
-    // otherwise a cold start's partial colours would stay for the daemon's life.
-    let result = tokenizeOnce(highlighter, code, lang, theme);
-    if (!result.complete) result = tokenizeOnce(highlighter, code, lang, theme);
-    if (result.complete) cachePut(key, result.lines);
-    return result.lines;
-  } catch {
-    return plainLines(code);
-  }
-}
+const highlighter = createHighlightService({ workerSource: HIGHLIGHT_WORKER });
 
 export default function contribute(server: PluginServerContext) {
   // Presentation preferences live in the daemon (host scope), so every
@@ -637,36 +362,7 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  server.handle(highlightRpc, async (input) => {
-    const theme = input.dark ? DARK_THEME : LIGHT_THEME;
-    try {
-      const { highlighter, loaded } = await getEngine();
-      const language = resolveLanguage(loaded, input.language, input.filename);
-      const lines = tokenize(highlighter, input.code, language, input.dark, theme);
-
-      let diffLines: HighlightLine[] | undefined;
-      if (input.diffBodyCode !== undefined) {
-        const diffLanguage = input.filename ? resolveLanguage(loaded, undefined, input.filename) : null;
-        diffLines = tokenize(highlighter, input.diffBodyCode, diffLanguage, input.dark, theme);
-      }
-
-      return {
-        lines,
-        ...(diffLines !== undefined ? { diffLines } : {}),
-        language,
-        theme,
-      };
-    } catch {
-      // A grammar fault must not kill the daemon, and the client still needs
-      // its text, so any failure degrades to the unhighlighted rendering.
-      return {
-        lines: plainLines(input.code),
-        ...(input.diffBodyCode !== undefined ? { diffLines: plainLines(input.diffBodyCode) } : {}),
-        language: null,
-        theme,
-      };
-    }
-  });
+  server.handle(highlightRpc, (input) => highlighter.highlight(input));
 
   // The embedded faces, asked for only by a web reader who picks Inter.
   server.handle(embeddedFontsRpc, async () => ({ faces: [...EMBEDDED_FONTS] }));
@@ -690,7 +386,7 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  // The highlighter and the cache sit at module scope on purpose, shared by
+  // The highlighter and its cache sit at module scope on purpose, shared by
   // every contribution, so a single teardown must not dispose them.
   return () => { stopAutomaticUpdateCheck(); };
 }

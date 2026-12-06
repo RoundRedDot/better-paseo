@@ -5,9 +5,9 @@ import path from 'node:path';
 import ts from 'typescript';
 
 export const root = path.resolve(import.meta.dirname, '../../..');
-export const source = readFileSync(path.join(root, 'index.server.ts'), 'utf8');
+export const source = readFileSync(path.join(root, 'server/highlight.ts'), 'utf8');
 // Read the production declarations, rather than maintain a second resolver.
-const ast = ts.createSourceFile('index.server.ts', source, ts.ScriptTarget.Latest, true);
+const ast = ts.createSourceFile('highlight.ts', source, ts.ScriptTarget.Latest, true);
 export function declaration(name) {
   for (const node of ast.statements) if (ts.isVariableStatement(node)) {
     for (const d of node.declarationList.declarations) if (d.name.getText(ast) === name) {

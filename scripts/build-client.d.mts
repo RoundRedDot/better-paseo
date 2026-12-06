@@ -24,6 +24,8 @@ export const GRAMMAR_NOTICES: string;
 export function coveredFiles(text: string): Set<string>;
 export function highlightAssets(root: string, inputs: Iterable<string>): Promise<HighlightBundle["assets"]>;
 export function bundleHighlight(root?: string): Promise<HighlightBundle>;
+export function highlightWorkerModule(code: string): string;
+export const HIGHLIGHT_DEPENDENCIES_STUB: string;
 export function buildHighlightDependencies(root?: string, extraInputs?: Iterable<string>): Promise<HighlightBundle & { notices: string }>;
 export const INSTALL_PRUNE: string[];
 export const INSTALL_KEEP: string[];
