@@ -472,9 +472,14 @@ describe("turn work card", () => {
     const title = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" && TITLE.test(node.props.accessibilityLabel ?? ""));
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
-    const tipRows = () => renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-kind-tip")
-      .flatMap((tip) => tip.children as ReactTestInstance[])
-      .map((row) => row.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")));
+    const tipNode = () => renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "work-kind-tip")[0] ?? null;
+    const collect = (item: ReactTestInstance | string | number): string =>
+      typeof item === "string" || typeof item === "number" ? String(item)
+        : (item.children as Array<ReactTestInstance | string | number>).map(collect).join("");
+    const tipText = () => {
+      const node = tipNode();
+      return node ? (node.children as ReactTestInstance[]).map(collect).join(" ") : null;
+    };
     const hoverTitle = () => {
       const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
       const work = turn([tool("s1", { type: "search", query: "path" }, "Grep"),
@@ -486,28 +491,29 @@ describe("turn work card", () => {
     it("breaks the tool calls down by kind once a pointer rests on the title", () => {
       caps.hover = true;
       hoverTitle();
-      expect(tipRows()).toEqual([]);
+      expect(tipText()).toBeNull();
       act(() => { vi.advanceTimersByTime(400); });
-      // The details panel's filter order and counts, adding up to the title's total.
-      expect(tipRows()).toEqual([["失败", "1"], ["文件读写", "6"], ["命令", "1"], ["搜索", "1"]]);
+      // The details panel's filter order and counts, joined in one horizontal line.
+      expect(StyleSheet.flatten(tipNode()!.props.style).flexDirection).toBe("row");
+      expect(tipText()).toBe("失败 1 · 文件读写 6 · 命令 1 · 搜索 1");
       act(() => { title().props.onHoverOut(); });
-      expect(tipRows()).toEqual([]);
+      expect(tipText()).toBeNull();
     });
 
     it("closes when the title opens the details panel", () => {
       caps.hover = true;
       hoverTitle();
       act(() => { vi.advanceTimersByTime(400); });
-      expect(tipRows()).toHaveLength(4);
+      expect(tipText()).toBe("失败 1 · 文件读写 6 · 命令 1 · 搜索 1");
       act(() => { title().props.onPress(); });
       expect(openId).not.toBeNull();
-      expect(tipRows()).toEqual([]);
+      expect(tipText()).toBeNull();
     });
 
     it("never shows on touch", () => {
       hoverTitle();
       act(() => { vi.advanceTimersByTime(1000); });
-      expect(tipRows()).toEqual([]);
+      expect(tipText()).toBeNull();
     });
   });
 

@@ -85,7 +85,7 @@ describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const tip = page.locator('[data-testid="work-kind-tip"]');
     await tip.waitFor({ timeout: 5_000 });
-    expect(await tip.innerText()).toMatch(/^File I\/O\s+3\s+Command\s+1$/);
+    expect(await tip.innerText()).toMatch(/^File I\/O 3\s*·\s*Command 1$/);
 
     // The whole bubble is in the window, clear of the title, and nothing paints over it.
     if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, "work-kind-tip.png") });
@@ -97,9 +97,10 @@ describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () 
       element.ownerDocument.head.append(probe);
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       probe.remove();
-      return { top: rect.top, bottom: rect.bottom, covered: !element.contains(hit) };
+      return { top: rect.top, bottom: rect.bottom, height: rect.height, covered: !element.contains(hit) };
     });
     expect(placed.covered).toBe(false);
+    expect(placed.height).toBeLessThanOrEqual(24);
     expect(placed.top).toBeGreaterThanOrEqual(0);
     expect(placed.bottom).toBeLessThanOrEqual(900);
     expect(placed.bottom <= box.y || placed.top >= box.y + box.height).toBe(true);
