@@ -13,6 +13,7 @@ import { inlineText } from "./inline-text";
 import { localPath } from "./local-path";
 import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
+import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
@@ -203,6 +204,7 @@ function WebLink({ href, context, children, spacing }: {
   href: string; context: RenderContext; children: React.ReactNode[]; spacing?: TextStyle;
 }) {
   const [pressed, setPressed] = useState(false);
+  const { copy } = useCopy();
   const lookup = context.links?.favicon ?? null;
   const isWeb = Platform.OS === "web";
   if (isWeb) ensureLinkHoverStyle(context.tokens.link);
@@ -228,7 +230,11 @@ function WebLink({ href, context, children, spacing }: {
           [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
           [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
         } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
-        : { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) })}
+        : {
+          onLongPress: () => void copy(href, { feedback: "toast", label: "Copy link" }),
+          onPressIn: () => setPressed(true),
+          onPressOut: () => setPressed(false),
+        })}
       style={spacing
         ? [context.styles.link, spacing]
         : pressed ? [context.styles.link, PRESSED] : context.styles.link}
