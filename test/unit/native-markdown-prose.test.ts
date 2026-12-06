@@ -61,7 +61,7 @@ describe("native prose source", () => {
       { kind: "url", target: "javascript:alert" },
     ]);
     expect(source.markdown).toContain("[**docs**](bc-prose://0)");
-    expect(source.markdown).toContain("[`src/a.ts:42`](bc-prose://path/1)");
+    expect(source.markdown).toContain("[**`src/a.ts:42`**](bc-prose://path/1)");
     expect(source.markdown).not.toContain("![");
   });
   it("puts a favicon before a web link only where the policy allows, and lists every web host", () => {
@@ -88,7 +88,12 @@ describe("native prose source", () => {
     const path = "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf";
     const source = nativeProseSource(inline(`PDF 已放在 \`${path}\`。`));
     expect(source.links).toEqual([{ kind: "path", target: path }]);
-    expect(source.markdown).toContain(`[\`${path}\`](bc-prose://path/0)`);
+    expect(source.markdown).toContain(`[**\`${path}\`**](bc-prose://path/0)`);
+  });
+
+  it("bolds an inline file path once and keeps ordinary code at its original weight", () => {
+    const source = nativeProseSource(inline("`npm` **`docs/guide.md`** `README.md`"));
+    expect(source.markdown).toBe("`npm` **[`docs/guide.md`](bc-prose://path/0)** [**`README.md`**](bc-prose://path/1)");
   });
   it("bounds paragraph grouping and leaves code fences, tables and local images separate", () => {
     const paragraphs = Array.from({ length: 9 }, (_, index) => `Paragraph ${index}\n\n`);
@@ -136,9 +141,10 @@ describe("inline path theme color", () => {
       const spans = renderer.root.findAll((node) => String(node.type) === "Text");
       const styleOf = (label: string) =>
         StyleSheet.flatten(spans.find((node) => node.props.children === label)!.props.style);
-      expect(styleOf("docs/guide.md")).toMatchObject({ color: "#7dab94", fontFamily: themed.fontMono });
-      expect(styleOf("README.md")).toMatchObject({ color: "#7dab94", fontFamily: themed.fontMono });
-      expect(styleOf("git status")).toMatchObject({ color: styles.codeSpan.color });
+      expect(styleOf("docs/guide.md")).toMatchObject({ color: "#7dab94", fontFamily: themed.fontMono, fontWeight: "700" });
+      expect(styleOf("README.md")).toMatchObject({ color: "#7dab94", fontFamily: themed.fontMono, fontWeight: "700" });
+      expect(styleOf("git status")?.color).toBe(styles.codeSpan.color);
+      expect(styleOf("git status")?.fontWeight).toBe(styles.codeSpan.fontWeight);
     } finally {
       await act(async () => renderer.unmount());
     }
@@ -213,7 +219,7 @@ describe("iOS Markdown prose", () => {
     expect(props.markdownStyle.linkVariants).toEqual([
       expect.objectContaining({ pattern: "^bc-prose://path/", color: tokens.codePath }),
     ]);
-    expect(props.markdown).toContain("[`src/a.ts:42`](bc-prose://path/0)");
+    expect(props.markdown).toContain("[**`src/a.ts:42`**](bc-prose://path/0)");
     const press = props.onLinkPress;
     await act(async () => { press({ nativeEvent: { url: "bc-prose://path/0" } }); });
     expect(copy).toHaveBeenCalledWith("src/a.ts:42", { feedback: "toast" });

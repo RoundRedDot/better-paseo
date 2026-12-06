@@ -86,7 +86,7 @@ export function renderInline(
         return;
       case "codespan": {
         if (isPathLike(token.text)) {
-          const pathStyle = { ...codeStyle, color: context.tokens.codePath };
+          const pathStyle: TextStyle = { ...codeStyle, color: context.tokens.codePath, fontWeight: "700" };
           if (context.renderText) {
             out.push(<LocalLink key={key} path={token.text} context={context}><ProseSpan style={pathStyle}>{context.renderText(token.text)}</ProseSpan></LocalLink>);
             return;

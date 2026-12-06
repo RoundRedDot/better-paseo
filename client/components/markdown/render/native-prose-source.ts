@@ -94,8 +94,10 @@ function proseWriter(favicon?: FaviconPolicy) {
       case "escape": return escapeProse(token.text);
       case "br": return "\n";
       case "html": return escapeProse(token.raw);
-      case "codespan": return isPathLike(token.text)
-        ? link(code(token.text), "path", token.text) : code(token.text);
+      case "codespan": {
+        const label = code(token.text);
+        return isPathLike(token.text) ? link(bold ? label : `**${label}**`, "path", token.text) : label;
+      }
       case "strong": return bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
       case "em": return `_${walk(token.tokens, bold)}_`;
       case "del": return `~~${walk(token.tokens, bold)}~~`;
