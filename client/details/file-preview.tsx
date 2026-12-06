@@ -11,7 +11,7 @@ import type { RenderContext } from "../components/markdown/render/context";
 import { resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
 import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton } from "../ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
 import { selectionColorProps } from "../components/text-selection";
 import { PathContext } from "../ui/path-text";
@@ -259,7 +259,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   }
   return <>
     <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={markdown && text !== null ? (
-      <ToolbarButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+      <ToolbarFoldButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
         onPress={() => setRaw((value) => !value)} tokens={tokens} />
     ) : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}

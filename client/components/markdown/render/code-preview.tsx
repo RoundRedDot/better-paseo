@@ -5,7 +5,7 @@ import { space } from "../../theme-tokens";
 import { MarkdownView } from "../markdown-view";
 import type { RenderContext } from "./context";
 import { HoverPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, useHoverPreview } from "../../../ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton } from "../../../ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../../../ui/toolbar-button";
 import { PreviewLines } from "../../../ui/preview-lines";
 import { BlockPlacementContext, type BlockEntry } from "../../../details/contracts";
 import { registerBlock, type BlockRegistration } from "../../../details/block-registry";
@@ -97,7 +97,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   const renderContent = () => (
     <>
       <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed} left={
-        <ToolbarButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+        <ToolbarFoldButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
           onPress={() => setRaw((value) => !value)} tokens={tokens} />
       } translate={closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}>
         <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />

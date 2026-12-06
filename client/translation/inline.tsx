@@ -4,7 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { usePaseo } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useThemeTokens, type ExtendedThemeTokens } from "../components/theme-tokens";
-import { TimelineToolbarContext, ToolbarItem, ToolbarMetricsContext, TOOLBAR_METRICS, TooltipSideContext } from "../ui/toolbar-button";
+import { CopyOverflowContext, TimelineToolbarContext, ToolbarItem, ToolbarMetricsContext, TOOLBAR_METRICS, TooltipSideContext, useOverflowSlot } from "../ui/toolbar-button";
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
@@ -16,6 +16,7 @@ import { useHover } from "../ui/use-hover";
 import { hoverFill } from "../tasks/hover-fill";
 import { tipProps } from "../tasks/cards/card-hints";
 import { SpinnerRing } from "../tasks/cards/status-icon";
+import { MENU } from "../ui/menu/menu-model";
 
 export type InlineTranslationState = { view: SelectionTranslationView | null; active: boolean; toggle(): void };
 
@@ -85,12 +86,22 @@ export function InlineTranslateButtonWithTokens({ state, tokens, testID, base, t
   const toolbar = useContext(ToolbarMetricsContext);
   const iconSize = timeline ? toolbar.icon : TOOLBAR_METRICS.icon;
   const inToolbar = useContext(TimelineToolbarContext);
-  if (settings.status === "ready" && !settings.values.enabled) return null;
+  const off = settings.status === "ready" && !settings.values.enabled;
   // While the translation is shown, the button restores the original, and its
   // glyph says so; otherwise it translates (or retries) with the translate mark.
   const showingTranslation = state.active && state.view?.status === "done";
   const loading = inlineTranslationLoading(state);
   const label = showingTranslation ? (resolveLanguage(preferences.language ?? "system") === "zh" ? "显示原文" : "Show original") : state.active && state.view && selectionViewRetryable(state.view) ? toolbarLabel("Retry", preferences.language) : toolbarLabel(action, preferences.language);
+  // In the details toolbar it folds into "⋯" with the copies when the row is full.
+  const foldable = useContext(CopyOverflowContext) !== null && timeline && !off;
+  const shows = useOverflowSlot(!foldable ? null : {
+    label, text: undefined, kind: "translate",
+    icon: loading ? "translate-loading" : showingTranslation ? "translate-original" : "translate",
+    leading: loading ? <SpinnerRing size={MENU.icon} color={tokens.foregroundMuted} />
+      : <Icon icon={showingTranslation ? SHOW_ORIGINAL_ICON : TRANSLATE_ICON} size={MENU.icon} color={tokens.foregroundMuted} />,
+    copy: () => { if (!loading) state.toggle(); },
+  });
+  if (off || !shows) return null;
   const glyph = (color: string) => loading
     ? <SpinnerRing size={iconSize} color={color} testID={`${testID}-spinner`} />
     : showingTranslation

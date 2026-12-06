@@ -2,8 +2,9 @@
  * The details panel's toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md,
  * "工具栏"; tables 5.2 and 5.8): line wrap and the content's own controls
  * (pager, render / raw, a question's raw toggle) at the left; its copy
- * buttons, "⋯" for those that do not fit, its translate button and full
- * screen at the right. 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
+ * buttons, its translate button and full screen at the right. When the row
+ * cannot hold them all, the render / raw toggle, the copies and the
+ * translate button go into one "⋯" (`foldsAll`). 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
  *
  * The title the hover bar carries in its middle is not repeated here; the
  * header above names the block.
@@ -21,7 +22,7 @@ import { DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX } from "../../../shared/pr
 import type { DetailsShellValue } from "../contracts";
 import { DETAILS_BREAKPOINTS } from "../layout-model";
 import { HEADER_BUTTONS } from "./details-header";
-import { copySlots, CopyOverflowMenu, useCopyOverflow } from "./copy-overflow";
+import { CopyOverflowMenu, useCopyOverflow, type FoldCounts } from "./copy-overflow";
 import type { DetailsZoomControls, ZoomControls } from "../shell/zoom-controls";
 
 export const DETAILS_TOOLBAR = { touch: 44, pointer: 36 } as const;
@@ -64,6 +65,34 @@ export function zoomGroupMode({ width, others, button, gap, fullscreen, insets, 
   return free >= button ? "full" : "folded";
 }
 
+/**
+ * Whether the toolbar folds its render / raw toggles, copies and translate
+ * button into "⋯": when the row with all of them (and − / size / + at full)
+ * is wider than the toolbar. A single foldable button stays, as "⋯" would
+ * take its place.
+ */
+export function foldsAll({ width, left, counts, button, gap, translate, fullscreen, insets }: {
+  /** The toolbar's width; null before its first layout. */
+  width: number | null;
+  /** The left group without its render / raw toggles, with the text size controls at full. */
+  left: number;
+  counts: FoldCounts;
+  button: number;
+  gap: number;
+  /** The translate button's width when it does not register (it then never folds), or 0. */
+  translate: number;
+  /** The full screen button with its gap, or 0. */
+  fullscreen: number;
+  insets: number;
+}): boolean {
+  if (width === null || counts.views + counts.copies + counts.translate < 2) return false;
+  const unit = button + gap;
+  const views = counts.views * unit;
+  // The right group's buttons, each after a gap but the first.
+  const right = (counts.copies + counts.translate) * unit + (translate ? translate + gap : 0) + fullscreen;
+  return insets + left + views + SPLIT + Math.max(0, right - gap) > width;
+}
+
 export interface DetailsWrap {
   on: boolean;
   disabled: boolean;
@@ -86,7 +115,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
   const desktopSide = Platform.OS === "web" && shell.pointer && shell.form === "side";
   const [width, setWidth] = useState<number | null>(null);
-  const [leftWidth, setLeftWidth] = useState(0);
+  // The left group's width with the number of render / raw toggles it drew then.
+  const [leftLayout, setLeftLayout] = useState({ width: 0, views: 0 });
   const [zoomWidth, setZoomWidth] = useState(0);
   // Null until measured; 0 when translation is off and the button draws nothing.
   const [translateWidth, setTranslateWidth] = useState<number | null>(null);
@@ -97,28 +127,38 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const drawer = shell.form === "drawer";
   // One spacing between every toolbar button: in the drawer the 44 touch targets abut.
   const gap = drawer ? 0 : GAP;
+  const unit = metrics.button + gap;
   const fullscreenWidth = fullscreen ? metrics.button + gap : 0;
   // In the drawer the first and last icons, not their buttons, sit on the sheet's content line.
   const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
   const insets = 2 * inset;
-  const translateRoom = translate && translateWidth ? translateWidth + gap : 0;
-  const free = width === null ? null
-    : width - insets - leftWidth - SPLIT - fullscreenWidth - translateRoom;
   // A phone body publishes its pinch's controls; the desktop commits sizes directly.
   const native = useNativeZoomControls(Platform.OS === "web" ? undefined : shell.zoomControls);
-  const zoomMode = zoomGroupMode({ width, others: Math.max(0, leftWidth - (zoomWidth ? zoomWidth + gap : 0)),
-    button: metrics.button, gap, fullscreen: fullscreenWidth + translateRoom, insets, startGap: gap });
-  const slots = copySlots(free, metrics.button, gap);
-  const { overflow, folded } = useCopyOverflow(slots, tokens.success);
+  const registry = useCopyOverflow(tokens.success);
+  const { counts } = registry;
+  // A translate button that registers folds with the copies and is counted with them.
+  const freeTranslate = translate && counts.translate === 0 && translateWidth ? translateWidth : 0;
+  // The left group without its toggles and text size controls.
+  const others = Math.max(0, leftLayout.width - leftLayout.views * unit - (zoomWidth ? zoomWidth + gap : 0));
+  const zoomFull = native ? 3 * metrics.button + 3 * gap : 0;
+  const all = foldsAll({ width, left: others + zoomFull, counts, button: metrics.button, gap,
+    translate: freeTranslate, fullscreen: fullscreenWidth, insets });
+  const { overflow, folded } = registry.resolve(all);
+  const views = all ? 0 : counts.views;
+  // − / size / + fold into one button when even "⋯" (or the one copy) would find no room beside them.
+  const zoomMode = zoomGroupMode({ width, others: others + views * unit, button: metrics.button, gap,
+    fullscreen: fullscreenWidth + (freeTranslate ? freeTranslate + gap : 0) + (!all && counts.translate ? unit : 0),
+    insets, startGap: gap });
   return (
     <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}><ToolbarGapContext.Provider value={gap}>
+    <CopyOverflowContext.Provider value={overflow}>
       <View
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
         style={[styles.toolbar, { minHeight: DETAILS_TOOLBAR[shell.pointer ? "pointer" : "touch"],
           paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle }]}
       >
-        <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftWidth(event.nativeEvent.layout.width)}
+        <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftLayout({ width: event.nativeEvent.layout.width, views })}
           style={[styles.start, { gap }]}>
           {/* At the panel's left edge: its name opens rightwards. */}
           <TooltipAlignContext.Provider value="start">
@@ -173,10 +213,10 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
         <View testID="details-toolbar-end" style={[styles.end, { gap }]}>
           {/* The group ends at the panel's right edge: names open leftwards. */}
           <TooltipAlignContext.Provider value="end">
-            <CopyOverflowContext.Provider value={overflow}>{children}</CopyOverflowContext.Provider>
+            {children}
             <CopyOverflowMenu items={folded} tokens={tokens} />
             {translate ? (
-              <View testID="details-toolbar-translate" style={[styles.translate, translateWidth === 0 && { marginLeft: -gap }]}
+              <View testID="details-toolbar-translate" style={[styles.translate, (translateWidth === 0 || (all && counts.translate > 0)) && { marginLeft: -gap }]}
                 onLayout={(event: LayoutChangeEvent) => setTranslateWidth(event.nativeEvent.layout.width)}>
                 {translate}
               </View>
@@ -188,6 +228,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
           </TooltipAlignContext.Provider>
         </View>
       </View>
+    </CopyOverflowContext.Provider>
     </ToolbarGapContext.Provider></ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider>
   );
 }

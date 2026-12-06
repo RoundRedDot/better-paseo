@@ -4,7 +4,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { space } from "./theme-tokens";
 import type { TaskListData } from "../../shared/contracts";
 import { TaskList } from "./task-list";
-import { TimelineToolbarContext, ToolbarButton, ToolbarGroup, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarGroup, TooltipAlignContext, ToolbarFoldButton } from "../ui/toolbar-button";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 
 /**
@@ -25,7 +25,7 @@ export function StepListView({ steps, tokens, compact = false, rawBody, renderHe
 }) {
   const [raw, setRaw] = useState(false);
   const controls = <ToolbarGroup style={styles.controls}>
-    <ToolbarButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
+    <ToolbarFoldButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
       checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
   </ToolbarGroup>;
   const body = raw ? rawBody : <View testID="step-list">

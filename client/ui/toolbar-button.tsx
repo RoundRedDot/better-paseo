@@ -84,13 +84,25 @@ export function ToolbarNumber({ tokens, children, testID }: { tokens: ExtendedTh
     color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: metrics.button >= 36 ? 13 : 12 }]}>{children}</Text>;
 }
 
-/** One copy button as a toolbar that folds them into "⋯" knows it. */
+/**
+ * One button as a toolbar that folds them into "⋯" knows it: a copy, or a
+ * content's own button that may go into the same menu (a render / raw toggle,
+ * the translate button).
+ */
 export interface CopyOverflowItem {
   label: string;
   icon: string;
+  /**
+   * Drawn in the menu instead of `icon`, which then only names its state (a
+   * change of `icon` redraws the menu): a glyph that is not a Lucide name.
+   */
+  leading?: ReactNode;
   /** The text, or undefined when it is built only on a press: such a button is never dropped as empty. */
   text: string | undefined;
+  /** The press: the copy, or the folded button's own action. */
   copy(): void;
+  /** Absent for a copy; "view" for a toggle of what the body shows, "translate" for the translate button. */
+  kind?: "view" | "translate";
 }
 
 /**
@@ -98,7 +110,8 @@ export interface CopyOverflowItem {
  * `client/details/chrome/copy-overflow.tsx`): each `ToolbarCopyButton` under
  * it registers, in the order it mounts, and draws only while `shows` says so.
  * The others are folded into the toolbar's "⋯" menu, or dropped as empty or
- * a repeat of an earlier one.
+ * a repeat of an earlier one. A `ToolbarFoldButton` and the timeline
+ * translate button register too, and fold with the copies.
  */
 export interface CopyOverflow {
   register(key: string, read: () => CopyOverflowItem): () => void;
@@ -452,6 +465,36 @@ export function ToolbarDetailsFrame({ tokens, children, side = "above", ready = 
 }
 
 /**
+ * Registers `item` with the toolbar's overflow, if any, and says whether the
+ * button draws in place. Null registers nothing: a button that draws nothing.
+ */
+export function useOverflowSlot(item: CopyOverflowItem | null): boolean {
+  const overflow = useContext(CopyOverflowContext);
+  const key = useId();
+  const latest = useRef<CopyOverflowItem | null>(null);
+  latest.current = item;
+  const present = item !== null;
+  // Registered once, so the button keeps its place while its text grows.
+  const register = overflow?.register;
+  const update = overflow?.update;
+  useLayoutEffect(() => present ? register?.(key, () => latest.current!) : undefined, [register, key, present]);
+  useLayoutEffect(() => {
+    if (present) update?.(key);
+  }, [update, key, present, item?.label, item?.icon, item?.text]);
+  return !overflow || !present || overflow.shows(key);
+}
+
+/**
+ * A content's toolbar button that the details toolbar may fold into its "⋯"
+ * with the copies when the row is full: a render / raw toggle. Anywhere else
+ * it is a plain `ToolbarButton`.
+ */
+export function ToolbarFoldButton(props: ToolbarButtonProps) {
+  const shows = useOverflowSlot({ label: props.label, icon: props.icon, text: undefined, copy: props.onPress, kind: "view" });
+  return shows ? <ToolbarButton {...props} /> : null;
+}
+
+/**
  * A toolbar button that copies; its icon turns into a check for 1.2 s once the
  * text is on the clipboard. Under a `CopyOverflowContext` it draws only while
  * that toolbar has room for it and it is not empty or a repeat.
@@ -472,17 +515,8 @@ export function ToolbarCopyButton({ text, icon = "Copy", label, tokens, align, o
     if (value) void copy(value, { feedback: "icon", label });
   }, [copy, text]);
   const overflow = useContext(CopyOverflowContext);
-  const key = useId();
-  const latest = useRef<CopyOverflowItem>(null!);
-  latest.current = { label, icon, text: typeof text === "string" ? text : undefined, copy: onPress };
-  // Registered once, so the button keeps its place while its text grows.
-  const register = overflow?.register;
-  const update = overflow?.update;
-  useLayoutEffect(() => register?.(key, () => latest.current), [register, key]);
-  useLayoutEffect(() => {
-    update?.(key);
-  }, [update, key, label, icon, text]);
-  if (overflow && !overflow.shows(key)) return null;
+  const shows = useOverflowSlot({ label, icon, text: typeof text === "string" ? text : undefined, copy: onPress });
+  if (!shows) return null;
   return (
     <ToolbarButton
       icon={copied ? "Check" : icon}

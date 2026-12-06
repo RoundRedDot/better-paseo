@@ -5,7 +5,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { radiusV2, space } from "./theme-tokens";
 import type { UserQuestion, UserQuestionData } from "../tools/user-questions";
 import { SelectableText } from "../ui/prose-text";
-import { TimelineToolbarContext, ToolbarButton, ToolbarGroup, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarGroup, TooltipAlignContext, ToolbarFoldButton } from "../ui/toolbar-button";
 import { ToolPager } from "../ui/tool-pager";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 import { useEnhancerPreferences } from "../preferences";
@@ -62,7 +62,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
       }).join(", ") : question.answer !== undefined ? translated("answer", question.answer) : undefined;
       const translate = !raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null;
       const controls = <ToolbarGroup style={styles.controls}>
-        <ToolbarButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
+        <ToolbarFoldButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
           checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
         {renderHeader ? null : translate}
         {!raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
