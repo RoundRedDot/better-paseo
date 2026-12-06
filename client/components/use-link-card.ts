@@ -4,7 +4,7 @@ import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { fileStatRpc } from "../../shared/file-stat-rpc";
 import { revealPathRpc } from "../../shared/file-rpc";
-import { fileOpenError } from "../i18n/file-open-error";
+import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { linkTitleRpc } from "../../shared/link-title-rpc";
 import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
@@ -44,7 +44,7 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
     async openFolder(path, directory) {
       try {
         const result = await reveal({ cwd: directory, path, reveal: true });
-        if (result.error) toast.error(fileOpenError(result));
+        if (result.error && !copyOpenerFallback(result, directory, path, toast)) toast.error(fileOpenError(result));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : String(error));
       }

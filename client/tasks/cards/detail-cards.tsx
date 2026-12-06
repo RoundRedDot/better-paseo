@@ -7,7 +7,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { revealPathRpc } from "../../../shared/file-rpc";
-import { fileOpenError } from "../../i18n/file-open-error";
+import { copyOpenerFallback, fileOpenError } from "../../i18n/file-open-error";
 import { PathContext } from "../../ui/path-text";
 import { pathRootsFor } from "../../paths/format-path";
 import { openLink } from "../../components/open-link";
@@ -318,7 +318,7 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
     open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
       .then((result) => {
         if (result.errorKind === "missing" && onMissing) return onMissing();
-        if (result.error) fail(fileOpenError(result, language));
+        if (result.error && !copyOpenerFallback(result, cwd, path, notice)) fail(fileOpenError(result, language));
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);

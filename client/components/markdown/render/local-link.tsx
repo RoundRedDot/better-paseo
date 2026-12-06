@@ -3,7 +3,7 @@ import { Platform, type TextStyle } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isHtmlPath, revealPathRpc } from "../../../../shared/file-rpc";
-import { fileOpenError } from "../../../i18n/file-open-error";
+import { copyOpenerFallback, fileOpenError } from "../../../i18n/file-open-error";
 import { ProseSpan } from "../../../ui/prose-text";
 import { resolveLocalLink } from "./local-path";
 import { PathContext } from "../../../ui/path-text";
@@ -61,7 +61,7 @@ export function LocalLink({
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
             .then((result) => {
               if (result.errorKind === "missing") return copyLabel();
-              if (result.error) toast.error(fileOpenError(result));
+              if (result.error && !copyOpenerFallback(result, pathContext.cwd ?? "", absolutePath, toast)) toast.error(fileOpenError(result));
             })
             .catch((error: unknown) => toast.error(String(error)));
           return;

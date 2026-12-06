@@ -1110,7 +1110,9 @@ directory, on the daemon's machine. **Open files with** picks one of the editors
   installer or any file with an execute bit is only revealed in Finder (`open -R`), so a press
   never runs it, and so is a file no app claims.
 - **Windows:** Explorer selects the file, or opens the folder.
-- **Other systems:** `xdg-open` opens the file's directory, or the folder itself.
+- **Other systems:** `xdg-open` opens the file's directory, or the folder itself. On a host without
+  `xdg-open`, such as a headless server or a container, there is no screen to open it on, so the
+  press copies the absolute path instead, with a toast, as on a touch device.
 
 On web and desktop an HTML file in a reply opens in the default browser. On a touch device a press
 on any other file copies its path, with a toast (see [Paths, copying and
