@@ -604,6 +604,111 @@ function readLanguage() {
   return getEnhancerPreferences().language;
 }
 
+/** Compact floating toolbar/popover bounding box in viewport coordinates. */
+export interface FloatingBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const MAX_COMPETING_BAR_HEIGHT = 120;
+const MAX_COMPETING_BAR_WIDTH_RATIO = 0.85;
+const COMPETING_SEARCH_MARGIN = 160;
+const OWN_OVERLAY_SELECTOR = "[data-bcselectionbar], [data-bclinkcard], [data-bctooltip]";
+
+function boxesOverlap(left: number, top: number, right: number, bottom: number, other: FloatingBox): boolean {
+  return left < other.right && right > other.left && top < other.bottom && bottom > other.top;
+}
+
+/**
+ * Picks a vertical position for the selection bar that does not collide with
+ * another plugin's floating selection toolbar (for example the Annotations
+ * plugin). Tries the opposite side of the selection first, then stacks cleanly
+ * above or below the competing toolbar.
+ */
+export function avoidOverlappingPopovers(
+  box: { left: number; top: number; width: number; height: number },
+  anchor: { top: number; bottom: number },
+  obstacles: readonly FloatingBox[],
+  viewportHeight: number,
+): { top: number; below: boolean } {
+  const right = box.left + box.width;
+  const collides = (candidateTop: number) =>
+    obstacles.some((other) => boxesOverlap(box.left, candidateTop, right, candidateTop + box.height, other));
+  const fits = (candidateTop: number) =>
+    candidateTop >= GAP && candidateTop + box.height <= viewportHeight - GAP;
+  const startedBelow = box.top >= anchor.bottom;
+
+  if (!collides(box.top)) return { top: box.top, below: startedBelow };
+
+  const opposite = startedBelow ? anchor.top - box.height - GAP : anchor.bottom + GAP;
+  if (fits(opposite) && !collides(opposite)) {
+    return { top: opposite, below: !startedBelow };
+  }
+
+  const hitting = obstacles.filter((other) => boxesOverlap(box.left, box.top, right, box.top + box.height, other));
+  const clearsAnchor = (candidateTop: number) =>
+    candidateTop + box.height <= anchor.top || candidateTop >= anchor.bottom;
+  const stackAbove = Math.min(...hitting.map((other) => other.top)) - box.height - GAP;
+  const stackBelow = Math.max(...hitting.map((other) => other.bottom)) + GAP;
+  const orderedStacks = startedBelow
+    ? [{ top: stackBelow, below: true }, { top: stackAbove, below: false }]
+    : [{ top: stackAbove, below: false }, { top: stackBelow, below: true }];
+  for (const candidate of orderedStacks) {
+    if (fits(candidate.top) && clearsAnchor(candidate.top) && !collides(candidate.top)) {
+      return candidate;
+    }
+  }
+
+  const clampedOpposite = Math.max(GAP, Math.min(opposite, viewportHeight - box.height - GAP));
+  if (!collides(clampedOpposite)) {
+    return { top: clampedOpposite, below: clampedOpposite >= anchor.bottom };
+  }
+  return { top: box.top, below: startedBelow };
+}
+
+function isPopoverOpen(element: Element): boolean {
+  try {
+    return element.matches(":popover-open");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Finds visible compact floating toolbars rendered by other plugins near the
+ * current selection so our selection bar can step out of their way.
+ */
+function competingPopoverRects(ownHost: HTMLElement, selectionRect: DOMRect): FloatingBox[] {
+  if (typeof document === "undefined" || !document.body || typeof window.getComputedStyle !== "function") return [];
+  const candidates = new Set<Element>();
+  if (document.body.children) {
+    for (const child of Array.from(document.body.children)) candidates.add(child);
+  }
+  if (typeof document.body.querySelectorAll === "function") {
+    for (const node of Array.from(document.body.querySelectorAll('[popover], [role="toolbar"], [style*="fixed"]'))) {
+      candidates.add(node);
+    }
+  }
+  const boxes: FloatingBox[] = [];
+  const maxWidth = window.innerWidth * MAX_COMPETING_BAR_WIDTH_RATIO;
+  for (const candidate of candidates) {
+    if (candidate === ownHost || (typeof ownHost.contains === "function" && ownHost.contains(candidate))) continue;
+    if (typeof candidate.closest === "function" && candidate.closest(OWN_OVERLAY_SELECTOR)) continue;
+    const style = window.getComputedStyle(candidate);
+    if (!style || style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+    if (style.position !== "fixed" && !isPopoverOpen(candidate)) continue;
+    if (typeof candidate.getBoundingClientRect !== "function") continue;
+    const rect = candidate.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (rect.height > MAX_COMPETING_BAR_HEIGHT || rect.width > maxWidth) continue;
+    if (rect.bottom < selectionRect.top - COMPETING_SEARCH_MARGIN || rect.top > selectionRect.bottom + COMPETING_SEARCH_MARGIN) continue;
+    boxes.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+  }
+  return boxes;
+}
+
 function createBar(actions: BarActions, standalone = false, original = ""): Bar {
   const host = document.createElement("div") as HTMLDivElement & { bcSelectionSource?: () => Element | null };
   host.setAttribute("data-bcselectionbar", "");
@@ -653,6 +758,8 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   let doneTimer = 0;
   let leaveTimer = 0;
   let copiedTimer = 0;
+  let settleFrame = 0;
+  let bodyObserver: MutationObserver | null = null;
   /** The selection the bar sits by, to place it again when the panel changes. */
   let anchor: DOMRect | null = null;
   let view: SelectionTranslationView | null = null;
@@ -973,20 +1080,52 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       Math.max(GAP, window.innerWidth - width - GAP),
     );
     const above = rect.top - height - GAP;
-    const top = above >= GAP
+    const defaultTop = above >= GAP
       ? above
       : Math.max(GAP, Math.min(rect.bottom + GAP, window.innerHeight - height - GAP));
+    const avoided = !standalone && !geometry && !translating
+      ? avoidOverlappingPopovers({ left, top: defaultTop, width, height }, rect, competingPopoverRects(host, rect), window.innerHeight)
+      : { top: defaultTop, below: above < GAP };
     host.style.setProperty("left", `${Math.round(geometry ? Math.max(GAP, Math.min(geometry.left, window.innerWidth - width - GAP)) : left)}px`, "important");
-    host.style.setProperty("top", `${Math.round(geometry ? Math.max(GAP, Math.min(geometry.top, window.innerHeight - height - GAP)) : top)}px`, "important");
+    host.style.setProperty("top", `${Math.round(geometry ? Math.max(GAP, Math.min(geometry.top, window.innerHeight - height - GAP)) : avoided.top)}px`, "important");
     // A bar already up moves with its selection at once; a new one rises 4
     // from the selection's side and fades in, and leaves 2 the other way.
     if (!arriving) return;
-    const below = above < GAP;
+    const below = avoided.below;
     bar.style.setProperty("--bc-bar-from", below ? "-4px" : "4px");
     bar.style.setProperty("--bc-bar-to", below ? "-2px" : "2px");
     bar.classList.remove("leaving", "shown");
     void bar.offsetWidth;
     bar.classList.add("shown");
+  };
+
+  const stopWatchingPopovers = () => {
+    if (settleFrame && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(settleFrame);
+    }
+    settleFrame = 0;
+    bodyObserver?.disconnect();
+    bodyObserver = null;
+  };
+
+  const watchCompetingPopovers = () => {
+    if (standalone || !document.body || typeof window.requestAnimationFrame !== "function") return;
+    const scheduleReplace = () => {
+      if (settleFrame) return;
+      settleFrame = window.requestAnimationFrame(() => {
+        settleFrame = 0;
+        if (anchor && !hidden() && !bar.classList.contains("leaving") && !geometry && !view) {
+          place(anchor, false);
+        }
+      });
+    };
+    if (!bodyObserver && typeof MutationObserver !== "undefined") {
+      bodyObserver = new MutationObserver((records) => {
+        if (records.some((record) => record.target !== host)) scheduleReplace();
+      });
+      bodyObserver.observe(document.body, { childList: true, attributes: true, attributeFilter: ["style", "class", "hidden"], subtree: false });
+    }
+    scheduleReplace();
   };
 
   const updateSelectionActions = () => {
@@ -1044,9 +1183,11 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       if (topLayer && !host.matches(":popover-open")) host.showPopover();
       anchor = rect;
       place(rect, arriving);
+      watchCompetingPopovers();
     },
     hide() {
       if (hidden() || bar.classList.contains("leaving")) return;
+      stopWatchingPopovers();
       endGesture?.();
       bar.classList.add("leaving");
       bar.classList.remove("shown");
@@ -1106,6 +1247,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       if (anchor && !hidden()) place(anchor, false);
     },
     dispose() {
+      stopWatchingPopovers();
       endGesture?.();
       window.clearTimeout(doneTimer);
       window.clearTimeout(leaveTimer);
