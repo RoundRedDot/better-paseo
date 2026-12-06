@@ -108,7 +108,9 @@ export const startNodeWorker: StartWorker = (source, events) => {
 /** A timer that never holds the plugin process open on its own. */
 function later(run: () => void, ms: number): ReturnType<typeof setTimeout> {
   const timer = setTimeout(run, ms);
-  timer.unref?.();
+  // The client's DOM types make this a number; on the plugin's Node it is a
+  // Timeout, and test fake timers return one too.
+  (timer as { unref?: () => void }).unref?.();
   return timer;
 }
 
