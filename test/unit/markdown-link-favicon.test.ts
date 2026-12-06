@@ -151,7 +151,7 @@ describe("prose web links", () => {
   it("anchors file cards on inline code paths while retaining their code styling and click target", async () => {
     os.__rnMockOS = "web";
     const reveal = vi.fn();
-    const renderer = await render("已配置 `~/.config/app/settings.conf` 和 `~/.config/app/config`，见 `src/main.ts:12`，运行 `app --help`。", {
+    const renderer = await render("已配置 `~/.config/app/settings.conf` 和 `~/.config/app/config`，见 `src/main.ts:12` 与 `.worktrees/review-row-gaps`，模型 `google/gemini-4-neon`，运行 `app --help`。", {
       roots: [], cwd: "/tmp/project", home: "/home/alice", mode: "relative", reveal,
     });
     const paths = links(renderer);
@@ -159,8 +159,14 @@ describe("prose web links", () => {
       { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/home/alice/.config/app/settings.conf", bclinkpane: "pane-test" },
       { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/home/alice/.config/app/config", bclinkpane: "pane-test" },
       { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/tmp/project/src/main.ts", bclinkpane: "pane-test" },
+      { pmono: "", bcfilehome: "/home/alice", bclinkhref: "file:/tmp/project/.worktrees/review-row-gaps", bclinkpane: "pane-test" },
     ]);
-    expect(paths.map(({ props }) => props.children)).toEqual(["~/.config/app/settings.conf", "~/.config/app/config", "src/main.ts:12"]);
+    expect(paths.map(({ props }) => props.children)).toEqual([
+      "~/.config/app/settings.conf",
+      "~/.config/app/config",
+      "src/main.ts:12",
+      ".worktrees/review-row-gaps",
+    ]);
     paths[1]!.props.onPress();
     expect(reveal).toHaveBeenCalledWith("~/.config/app/config", expect.any(Function));
     await act(async () => renderer.unmount());

@@ -92,8 +92,8 @@ describe("native prose source", () => {
   });
 
   it("bolds an inline file path once and keeps ordinary code at its original weight", () => {
-    const source = nativeProseSource(inline("`npm` **`docs/guide.md`** `README.md`"));
-    expect(source.markdown).toBe("`npm` **[`docs/guide.md`](bc-prose://path/0)** [**`README.md`**](bc-prose://path/1)");
+    const source = nativeProseSource(inline("`npm` `google/gemini-4-neon` `.worktrees/review` **`docs/guide.md`** `README.md`"));
+    expect(source.markdown).toBe("`npm` `google/gemini-4-neon` [**`.worktrees/review`**](bc-prose://path/0) **[`docs/guide.md`](bc-prose://path/1)** [**`README.md`**](bc-prose://path/2)");
   });
   it("bounds paragraph grouping and leaves code fences, tables and local images separate", () => {
     const paragraphs = Array.from({ length: 9 }, (_, index) => `Paragraph ${index}\n\n`);
@@ -342,9 +342,9 @@ describe("iOS Markdown prose", () => {
     }
   });
 
-  it.each(["ios", "android"])("copies the displayed branch, line reference and link label on %s", async (platform) => {
+  it.each(["ios", "android"])("copies the displayed hidden directory, line reference and link label on %s", async (platform) => {
     os.__rnMockOS = platform;
-    const source = "`fix/ring-sync-events` `src/a.ts:42` [Test report](reports/result.pdf)";
+    const source = "`.worktrees/review` `src/a.ts:42` [Test report](reports/result.pdf)";
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
       { value: { roots: [], mode: "relative", cwd: "/project" } },
@@ -352,7 +352,7 @@ describe("iOS Markdown prose", () => {
     });
     try {
       const links = renderer.root.findAll((node) => String(node.type) === "Text" && node.props.accessibilityRole === "link");
-      for (const [index, label] of ["fix/ring-sync-events", "src/a.ts:42", "Test report"].entries()) {
+      for (const [index, label] of [".worktrees/review", "src/a.ts:42", "Test report"].entries()) {
         await act(async () => platform === "ios"
           ? native(renderer)[0]!.props.onLinkPress({ nativeEvent: { url: `bc-prose://${index < 2 ? "path/" : ""}${index}` } })
           : links[index]!.props.onPress());
@@ -373,12 +373,12 @@ describe("iOS Markdown prose", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(PathContext.Provider,
       { value: { roots: [], mode: "relative", cwd: "/project", reveal } },
-      React.createElement(MarkdownProse, { context, tokens: inline("`feat/ring`") })));
+      React.createElement(MarkdownProse, { context, tokens: inline("`.worktrees/missing`") })));
     });
     const link = renderer.root.findAll((node) => node.props.accessibilityRole === "link" && node.props.onPress)[0]!;
     await act(async () => link.props.onPress());
-    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/project/feat/ring" }));
-    expect(copy).toHaveBeenCalledExactlyOnceWith("feat/ring", { feedback: "toast" });
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/project/.worktrees/missing" }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith(".worktrees/missing", { feedback: "toast" });
     expect(toastError).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
