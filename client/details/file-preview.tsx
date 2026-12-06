@@ -1,5 +1,5 @@
-import React, { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
@@ -23,6 +23,7 @@ import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { NoComposerContext } from "../ui/chat-composer";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
+import { KEY_OWNER } from "../ui/key-owner";
 
 export { isMarkdownPath, previewsAsText };
 
@@ -97,21 +98,65 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
       setSelection({ taskId, file });
     });
   }, [taskId]);
-  const close = () => {
+  const close = useCallback(() => {
     pending.current = null;
     setSelection({ taskId, file: null });
-  };
+  }, [taskId]);
   const file = selection.taskId === taskId ? selection.file : null;
+  const panelRef = useRef<View>(null);
+  const shown = file !== null;
+  useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
   return <SidebarFileContext.Provider value={open}>
     {children}
-    {file ? <View testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
-      <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, fill: true }}>
+    {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
+      <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, back: close, fill: true }}>
         <NoComposerContext.Provider value>
           <FilePreview key={file.path} {...file} />
         </NoComposerContext.Provider>
       </PreviewActionsContext.Provider>
     </View> : null}
   </SidebarFileContext.Provider>;
+}
+
+/**
+ * Web: Escape puts the sidebar's file away and returns to the task, before
+ * the board's own Escape would clear the selection (the board listens on
+ * the way up and skips a handled key). The key is the panel's only while it
+ * is shown (Paseo keeps hidden panes mounted), focus is in its board or
+ * nowhere, and nothing above it takes the key first: a hover preview, the
+ * card menu, or a field the board blurs.
+ */
+export function bindSidebarFileEscape(node: unknown, close: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const panel = node as HTMLElement | null;
+  const doc = panel?.ownerDocument;
+  if (!panel || !doc) return () => {};
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (typeof panel.getClientRects !== "function" || panel.getClientRects().length === 0) return;
+    const scope = panel.closest?.(KEY_OWNER) ?? panel;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && !scope.contains(active)) return;
+    if (scope.querySelector?.('[data-testid="task-card-menu"]')) return;
+    if (hoverPreviewOpen(doc)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+  doc.addEventListener("keydown", keydown, true);
+  return () => doc.removeEventListener("keydown", keydown, true);
+}
+
+/** A hover preview's layer is up: its Escape closes it first. */
+function hoverPreviewOpen(doc: Document): boolean {
+  return Array.from(doc.querySelectorAll?.<HTMLElement>('[data-testid="hover-preview"]') ?? []).some((preview) => {
+    try {
+      return preview.matches(":popover-open");
+    } catch {
+      return preview.getClientRects().length > 0;
+    }
+  });
 }
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
@@ -265,6 +310,8 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
         {reveal && !touchFirst ? <ToolbarButton icon="ExternalLink" label={bundle ? "Open containing folder" : "Open file"} onPress={() => reveal(bundle ? folderOf(path) : shownPath)} tokens={tokens} /> : null}
+        {/* The details panel copies the path from its own menu (`copies`); the sidebar's page has only this bar. */}
+        {agentId ? null : <ToolbarCopyButton text={shownPath} icon="Link" label="Copy path" tokens={tokens} />}
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>

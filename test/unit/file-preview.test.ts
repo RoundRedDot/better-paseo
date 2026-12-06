@@ -176,10 +176,19 @@ describe("file links in the timeline", () => {
     const button = (label: string) => panel().findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!;
     act(() => button("Open containing folder").props.onPress());
     expect(reveal).toHaveBeenCalledWith("/repo");
-    act(() => button("Close preview").props.onPress());
+    // A page over the task: Back at the left of a flat bar, no window close button.
+    expect(button("Close preview")).toBeUndefined();
+    const header = panel().findByProps({ testID: "hover-preview-header" });
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ backgroundColor: "transparent" });
+    const start = panel().findByProps({ testID: "hover-preview-start" });
+    expect(start.findAll((node) => node.props.accessibilityLabel === "Back" && typeof node.props.onPress === "function")).not.toHaveLength(0);
+    act(() => button("Back").props.onPress());
     expect(panel()).toBeUndefined();
     await pressLink("/repo/notes.md");
     expect(texts(panel())).toContain("Body text");
+    act(() => button("Copy path").props.onPress());
+    await act(async () => {});
+    expect(state.copy).toHaveBeenLastCalledWith("/repo/notes.md");
     act(() => renderer!.update(sidebar("next")));
     expect(panel()).toBeUndefined();
     expect(readDetails("file-agent").openId).toBeNull();

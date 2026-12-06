@@ -83,6 +83,12 @@ export interface PreviewActions {
   alwaysWrap?: boolean;
   /** Move this preview into the block details panel (desktop hover only; set when blockDetails is on). */
   openInPanel?(): void;
+  /**
+   * Shown as a page over another (the task sidebar's file): the bar draws
+   * flat, Back at its left returns to that page in place of the window
+   * button, and the name sits beside it.
+   */
+  back?(): void;
 }
 export const PreviewActionsContext = createContext<PreviewActions | null>(null);
 
@@ -707,7 +713,9 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
   useLayoutEffect(() => {
     if (windowAction) return bindPreviewMaximize(toolbarRef.current, windowAction);
   }, [windowAction]);
-  const windowButton = actions && (actions.maximizable || actions.maximized) ? (
+  // A page over another: Back at the left returns to it, so no window button.
+  const page = Boolean(actions?.back);
+  const windowButton = actions && !page && (actions.maximizable || actions.maximized) ? (
     <ToolbarButton
       icon={actions.maximized ? "X" : "Maximize2"}
       label={actions.maximized ? "Close preview" : "Maximize preview"}
@@ -726,12 +734,13 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
   return (
     <View
       testID="hover-preview-header"
-      style={[styles.header, previewHeaderLook(tokens), actions?.bodyScrolled && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
+      style={[styles.header, previewHeaderLook(tokens), page && styles.pageHeader, actions?.bodyScrolled && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
     >
-      <View ref={toolbarRef} testID="hover-preview-toolbar" {...(toolbarDrag ?? {})} style={[styles.toolbar, Platform.OS === "web" && styles.grab]}>
-        <View testID="hover-preview-start" style={[styles.toolbarStart, fitControls && styles.toolbarControls]}>
+      <View ref={toolbarRef} testID="hover-preview-toolbar" {...(toolbarDrag ?? {})} style={[styles.toolbar, Platform.OS === "web" && !page && styles.grab]}>
+        <View testID="hover-preview-start" style={[styles.toolbarStart, (fitControls || page) && styles.toolbarControls]}>
           {/* At the panel's left edge: its name opens rightwards. */}
           <TooltipAlignContext.Provider value="start">
+            {actions?.back ? <ToolbarButton icon="ArrowLeft" label="Back" onPress={actions.back} tokens={tokens} /> : null}
             {actions?.wrap ? (
               <ToolbarButton
                 icon={actions.wrap.on ? "WrapText" : "AlignLeft"}
@@ -746,7 +755,7 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
           </TooltipAlignContext.Provider>
         </View>
         {streaming || icon || center || iconLabel ? (
-          <View testID="hover-preview-center" style={[styles.toolbarCenter, fitControls && styles.toolbarFitTitle]}>
+          <View testID="hover-preview-center" style={[styles.toolbarCenter, fitControls && styles.toolbarFitTitle, page && styles.toolbarPageTitle]}>
             {streaming ? (
               <View testID="hover-preview-streaming" style={styles.toolbarIcon}>
                 <RunningDot color={tokens.accent} accessibilityLabel="Streaming" />
@@ -767,14 +776,14 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
                 selectable={false}
                 numberOfLines={actions?.alwaysWrap ? undefined : 1}
                 style={[{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: tokens.typography.ui.scale.base },
-                  fitControls && { flexShrink: 1 }]}
+                  (fitControls || page) && { flexShrink: 1 }, page && { color: tokens.foreground, fontWeight: "500" as const }]}
               >
                 {iconLabel}
               </Text>
             ) : null)}
           </View>
         ) : null}
-        <View testID="hover-preview-end" style={[styles.toolbarEnd, fitControls && styles.toolbarControls]}>
+        <View testID="hover-preview-end" style={[styles.toolbarEnd, (fitControls || page) && styles.toolbarControls]}>
           {/* The group ends at the panel's right edge: names open leftwards. */}
           <TooltipAlignContext.Provider value="end">
             {toolbar}
@@ -1330,6 +1339,8 @@ const styles = StyleSheet.create({
   toolbarCenter: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: space.xs },
   toolbarControls: { flex: 0, flexBasis: "auto", flexShrink: 0 },
   toolbarFitTitle: { flex: 1, flexShrink: 1, minWidth: 0, justifyContent: "center" },
+  // A page's name follows Back at the left and takes what the buttons leave.
+  toolbarPageTitle: { flex: 1, flexShrink: 1, minWidth: 0, justifyContent: "flex-start" },
   // The size of a toolbar button, so the glyph lines up with the buttons.
   toolbarIcon: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
   toolbarEnd: { flex: 1, flexBasis: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space.xs },
@@ -1386,4 +1397,6 @@ const styles = StyleSheet.create({
     paddingVertical: PREVIEW_HEADER.paddingY,
     borderBottomWidth: PREVIEW_HEADER.border,
   },
+  // A page over another draws flat on the page's surface; its divider stays.
+  pageHeader: { backgroundColor: "transparent", paddingLeft: PREVIEW_HEADER.paddingY },
 });
