@@ -5,7 +5,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { radiusV2, space } from "./theme-tokens";
 import type { UserQuestion, UserQuestionData } from "../tools/user-questions";
 import { SelectableText } from "../ui/prose-text";
-import { TimelineToolbarContext, ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, ToolbarGroup, TooltipAlignContext } from "../ui/toolbar-button";
 import { ToolPager } from "../ui/tool-pager";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 import { useEnhancerPreferences } from "../preferences";
@@ -61,13 +61,13 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         return optionIndex < 0 ? option : translated(`option-${optionIndex}`, option);
       }).join(", ") : question.answer !== undefined ? translated("answer", question.answer) : undefined;
       const translate = !raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null;
-      const controls = <View style={styles.controls}>
+      const controls = <ToolbarGroup style={styles.controls}>
         <ToolbarButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
           checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
         {renderHeader ? null : translate}
         {!raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
           count={data.questions.length} onChange={setPage} tokens={tokens} /> : null}
-      </View>;
+      </ToolbarGroup>;
       const body = <>
         {!raw && group ? <InlineTranslationNoticeWithTokens state={group} tokens={tokens} /> : null}
         {raw ? rawBody : <View testID="user-question" style={styles.question}>
@@ -114,7 +114,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
 
 const styles = StyleSheet.create({
   // Raised over the question below, so a button's name can hang down across it.
-  controls: { flexDirection: "row", alignItems: "center", gap: space.xs, zIndex: 1 },
+  controls: { zIndex: 1 },
   question: { gap: space.md, minWidth: 0 },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
   header: { fontWeight: "600", flexShrink: 1 },

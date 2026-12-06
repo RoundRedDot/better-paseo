@@ -35,7 +35,7 @@ import {
   AlwaysWrapPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext,
   type PreviewActions,
 } from "../../client/ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarGroup } from "../../client/ui/toolbar-button";
 import { DetailsShellContext, type BlockEntry, type DetailsShellValue } from "../../client/details/contracts";
 import { copySlots, foldCopies } from "../../client/details/chrome/copy-overflow";
 import { backToLatestText } from "../../client/details/chrome/back-to-latest";
@@ -312,6 +312,20 @@ describe("details toolbar", () => {
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "Copy output", "Translate"]);
   });
 
+  it.each([["drawer", 0], ["floating", 4], ["side", 4]] as const)("spaces every toolbar button alike in the %s", (form, gap) => {
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const root = mount(details(h(HoverPreviewHeader, { tokens, translate },
+      h(ToolbarGroup, { style: { justifyContent: "flex-end" } },
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }))), shell({ form, toggleFullscreen: undefined })));
+    const gapOf = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style).gap;
+    expect(gapOf(hosts(root, "details-toolbar-start")[0]!)).toBe(gap);
+    expect(gapOf(hosts(root, "details-toolbar-end")[0]!)).toBe(gap);
+    // A content's own group of buttons keeps the toolbar's spacing.
+    const group = root.findByType(ToolbarGroup).findAll((node) => typeof node.type === "string")[0]!;
+    expect(gapOf(group)).toBe(gap);
+  });
+
   it("leaves the copies less room once the translate button is measured", () => {
     screen.width = 390;
     screen.height = 844;
@@ -538,7 +552,7 @@ describe("body inset", () => {
 });
 
 describe("copy overflow", () => {
-  it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 326pt on %s", (os) => {
+  it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 318pt on %s", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = 320;
     screen.height = 640;
@@ -553,10 +567,10 @@ describe("copy overflow", () => {
     const body = hosts(root, "hover-preview-body")[0]!;
     expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
       .toMatchObject({ paddingHorizontal: 16 });
-    // 2 × 7 insets + a 188 left group + 8 + three 36 copies with two 4 gaps.
-    layout(root, 326, 188);
+    // 2 × 7 insets + a 188 left group + 8 + three abutting 36 copies.
+    layout(root, 318, 188);
     expect(copyLabels(root)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
-    layout(root, 325, 188);
+    layout(root, 317, 188);
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "More"]);
   });
 

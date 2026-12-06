@@ -60,6 +60,19 @@ export interface ToolbarMetrics {
 export const TOOLBAR_METRICS: ToolbarMetrics = { button: 24, icon: 14 };
 export const ToolbarMetricsContext = createContext<ToolbarMetrics>(TOOLBAR_METRICS);
 
+/**
+ * The space between a toolbar's buttons. Content that wraps several of its
+ * buttons in one view (copies, a question's controls) spaces them with it, so
+ * they keep the toolbar's rhythm: 0 in the phone drawer, where touch targets abut.
+ */
+export const ToolbarGapContext = createContext<number>(space.xs);
+
+/** A row of a content's toolbar buttons, spaced as the toolbar it sits in spaces its own. */
+export function ToolbarGroup({ style, children }: { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
+  const gap = useContext(ToolbarGapContext);
+  return <View style={[{ flexDirection: "row", alignItems: "center", gap }, style]}>{children}</View>;
+}
+
 /** One copy button as a toolbar that folds them into "⋯" knows it. */
 export interface CopyOverflowItem {
   label: string;

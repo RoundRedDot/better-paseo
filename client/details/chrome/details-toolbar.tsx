@@ -15,7 +15,7 @@ import type { PluginIcon } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
-import { CopyOverflowContext, SpokenLabelsContext, ToolbarButton, ToolbarItem, ToolbarMetricsContext, TooltipAlignContext } from "../../ui/toolbar-button";
+import { CopyOverflowContext, SpokenLabelsContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, TooltipAlignContext } from "../../ui/toolbar-button";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX } from "../../../shared/preferences-settings";
 import type { DetailsShellValue } from "../contracts";
@@ -94,23 +94,24 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const window = useWindowDimensions();
   const fullscreen = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter
     ? null : fullscreenButton(shell);
-  const fullscreenWidth = fullscreen ? metrics.button + GAP : 0;
   const drawer = shell.form === "drawer";
+  // One spacing between every toolbar button: in the drawer the 44 touch targets abut.
+  const gap = drawer ? 0 : GAP;
+  const fullscreenWidth = fullscreen ? metrics.button + gap : 0;
   // In the drawer the first and last icons, not their buttons, sit on the sheet's content line.
   const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
-  const startGap = drawer ? 0 : GAP;
   const insets = 2 * inset;
-  const translateRoom = translate && translateWidth ? translateWidth + GAP : 0;
+  const translateRoom = translate && translateWidth ? translateWidth + gap : 0;
   const free = width === null ? null
     : width - insets - leftWidth - SPLIT - fullscreenWidth - translateRoom;
   // A phone body publishes its pinch's controls; the desktop commits sizes directly.
   const native = useNativeZoomControls(Platform.OS === "web" ? undefined : shell.zoomControls);
-  const zoomMode = zoomGroupMode({ width, others: Math.max(0, leftWidth - (zoomWidth ? zoomWidth + startGap : 0)),
-    button: metrics.button, gap: GAP, fullscreen: fullscreenWidth + translateRoom, insets, startGap });
-  const slots = copySlots(free, metrics.button, GAP);
+  const zoomMode = zoomGroupMode({ width, others: Math.max(0, leftWidth - (zoomWidth ? zoomWidth + gap : 0)),
+    button: metrics.button, gap, fullscreen: fullscreenWidth + translateRoom, insets, startGap: gap });
+  const slots = copySlots(free, metrics.button, gap);
   const { overflow, folded } = useCopyOverflow(slots, tokens.success);
   return (
-    <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}>
+    <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}><ToolbarGapContext.Provider value={gap}>
       <View
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
@@ -118,7 +119,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
           paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle }]}
       >
         <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftWidth(event.nativeEvent.layout.width)}
-          style={[styles.start, { gap: startGap }]}>
+          style={[styles.start, { gap }]}>
           {/* At the panel's left edge: its name opens rightwards. */}
           <TooltipAlignContext.Provider value="start">
             {wrap ? (
@@ -145,7 +146,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
               </ToolbarItem>
             </> : null}
             {native ? (
-              <View testID="details-toolbar-zoom" style={styles.zoom}
+              <View testID="details-toolbar-zoom" style={[styles.zoom, { gap }]}
                 onLayout={(event: LayoutChangeEvent) => setZoomWidth(event.nativeEvent.layout.width)}>
                 {zoomMode === "full" ? <>
                   <ToolbarItem label="Decrease text size" disabled={!native.canDecrease}
@@ -169,13 +170,13 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
             {left}
           </TooltipAlignContext.Provider>
         </View>
-        <View testID="details-toolbar-end" style={styles.end}>
+        <View testID="details-toolbar-end" style={[styles.end, { gap }]}>
           {/* The group ends at the panel's right edge: names open leftwards. */}
           <TooltipAlignContext.Provider value="end">
             <CopyOverflowContext.Provider value={overflow}>{children}</CopyOverflowContext.Provider>
             <CopyOverflowMenu items={folded} tokens={tokens} />
             {translate ? (
-              <View testID="details-toolbar-translate" style={[styles.translate, translateWidth === 0 && { marginLeft: -GAP }]}
+              <View testID="details-toolbar-translate" style={[styles.translate, translateWidth === 0 && { marginLeft: -gap }]}
                 onLayout={(event: LayoutChangeEvent) => setTranslateWidth(event.nativeEvent.layout.width)}>
                 {translate}
               </View>
@@ -187,7 +188,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
           </TooltipAlignContext.Provider>
         </View>
       </View>
-    </ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider>
+    </ToolbarGapContext.Provider></ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider>
   );
 }
 
@@ -228,7 +229,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   start: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
-  zoom: { flexDirection: "row", alignItems: "center", gap: GAP, flexShrink: 0 },
+  zoom: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   translate: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
-  end: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP },
+  end: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
 });

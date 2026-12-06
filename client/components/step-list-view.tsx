@@ -4,7 +4,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { space } from "./theme-tokens";
 import type { TaskListData } from "../../shared/contracts";
 import { TaskList } from "./task-list";
-import { TimelineToolbarContext, ToolbarButton, TooltipAlignContext } from "../ui/toolbar-button";
+import { TimelineToolbarContext, ToolbarButton, ToolbarGroup, TooltipAlignContext } from "../ui/toolbar-button";
 import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
 
 /**
@@ -24,10 +24,10 @@ export function StepListView({ steps, tokens, compact = false, rawBody, renderHe
   translationAgentId?: string;
 }) {
   const [raw, setRaw] = useState(false);
-  const controls = <View style={styles.controls}>
+  const controls = <ToolbarGroup style={styles.controls}>
     <ToolbarButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
       checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-  </View>;
+  </ToolbarGroup>;
   const body = raw ? rawBody : <View testID="step-list">
     <TaskList data={steps} tokens={tokens} compact={compact} full translationAgentId={translationAgentId} />
   </View>;
@@ -39,5 +39,5 @@ export function StepListView({ steps, tokens, compact = false, rawBody, renderHe
 
 const styles = StyleSheet.create({
   // Raised over the list below, so a button's name can hang down across it.
-  controls: { flexDirection: "row", alignItems: "center", gap: space.xs, zIndex: 1 },
+  controls: { zIndex: 1 },
 });

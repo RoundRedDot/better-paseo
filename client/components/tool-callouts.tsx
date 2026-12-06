@@ -52,7 +52,7 @@ import { TYPE, UI_SCALE, blockProseBase } from "../ui/tokens/typography";
 import { codeSurface } from "./host-font-escape";
 import { toolCopyPlan, type ResolvePath } from "../tools/copy";
 import type { CopyAction, CopyActionId, CopyPlan } from "../copy/content";
-import { ToolbarButton, ToolbarCopyButton, TooltipAlignContext } from "../ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarGroup, TooltipAlignContext } from "../ui/toolbar-button";
 import { readMcpName, stringifyValue, type ToolCallView, type ToolKind } from "../tools/classify";
 import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
@@ -911,14 +911,14 @@ function ToolPreviewActions({ call, resolvePath, tokens, title, pager, translate
       left={pager} center={meta} fitControls={fitControls}
       translate={group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline
         testID={call.paseo?.createAgent ? "create-agent-prompt-translate" : "detail-translate"} /> : translate}>
-      <View style={styles.previewActions}>
+      <ToolbarGroup style={styles.previewActions}>
         {call.paseo?.sendAgentPrompt ? <>
           <ToolbarCopyButton text={call.paseo.sendAgentPrompt.prompt} icon={COPY_ICON.prompt} label="Copy prompt" tokens={tokens} />
           <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />
         </> : call.tool === "paseo" && call.paseo?.createAgent ?
           <ToolbarCopyButton text={call.paseo.createAgent.initialPrompt} icon={COPY_ICON.prompt} label="Copy prompt" tokens={tokens} /> :
           <ToolCopyButtons call={call} resolvePath={resolvePath} tokens={tokens} />}
-      </View>
+      </ToolbarGroup>
     </HoverPreviewHeader>
   );
 }
@@ -961,7 +961,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "flex-end",
     alignItems: "center",
-    gap: space.xs,
   },
   // The first line of a failure, under the verb (the row's text column).
   errorLine: {
