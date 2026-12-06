@@ -332,16 +332,43 @@ describe("Tasks half of the settings page", () => {
 
   it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", (count, expected) => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count } } });
-    const r = panel(true);
+    const r = panel(false);
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(textOf(preview)).toContain("Tasks");
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(expected);
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID === "hidden-tasks-count")).toHaveLength(count === "none" ? 0 : 1);
   });
 
+  it("defaults sidebar count to hidden on compact native, saves local overrides, and clears override on restoreDefaults (#94)", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
+    const r = panel(true);
+    const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
+    await act(async () => byLabel(r, "Waiting · Running · Review").props.onPress());
+    expect(api.save).not.toHaveBeenCalled();
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBe("all");
+    const updatedPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(updatedPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(3);
+
+    // Resetting defaults clears the local sidebarCount override and resets the host's fallback sidebar count.
+    await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
+    await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
+    const resetPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(resetPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
+  });
+
+  it("restores a legacy host sidebar count to the default on non-compact desktop when resetting defaults (#94)", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "none" } } });
+    const r = panel(false);
+    await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
+    await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
+    expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "all" } }), expect.any(String));
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
+  });
   it("opens the hidden-task example from the sidebar preview", () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
-    const r = panel(true);
+    const r = panel(false);
     const button = byTestID(r, "hidden-tasks-count")[0]!;
     expect(button.props.accessibilityLabel).toBe("1 hidden task");
     act(() => button.props.onPress());

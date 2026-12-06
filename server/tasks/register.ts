@@ -390,11 +390,71 @@ export function registerTasksServer(
   tokens: SessionTokenReader = createSessionTokenReader(),
   parentOrigins: ParentOriginWatch = createParentOriginWatch(),
   unreads = createStopMarks(unreadMarksPath()),
-): void {
+): () => void {
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
   server.handle(tasksDismissErrorRpc, ({ agentId, error }) => errorDismissals.dismiss(agentId, error));
-  server.registerSettings(TASKS_SETTINGS);
+  const tasksSettings = server.registerSettings(TASKS_SETTINGS);
+  let disposed = false;
+  let tasksEnabled: boolean | null = null;
+  let tasksEnabledRead: Promise<boolean> | null = null;
+  let enabledVersion = 0;
+  const applyTasksEnabled = (state: { status: string; values?: { enabled?: boolean } } | undefined) => {
+    if (disposed) return false;
+    enabledVersion += 1;
+    const next = state?.status === "ready" ? state.values?.enabled !== false : false;
+    tasksEnabled = next;
+    if (!next) {
+      subagents.stop?.();
+      parentOrigins.stop?.();
+    }
+    return next;
+  };
+  const hasSettingsSubscribe = typeof tasksSettings?.subscribe === "function";
+  const stopSettingsWatch = hasSettingsSubscribe
+    ? tasksSettings.subscribe((state) => { applyTasksEnabled(state); })
+    : () => {};
+  const isTasksEnabled = (): Promise<boolean> => {
+    if (disposed) return Promise.resolve(false);
+    if (typeof tasksSettings?.read !== "function") return Promise.resolve(true);
+    if (hasSettingsSubscribe && tasksEnabled !== null) return Promise.resolve(tasksEnabled);
+    if (!tasksEnabledRead) {
+      const version = enabledVersion;
+      const pending = tasksSettings.read().then(
+        (state) => {
+          if (disposed) return false;
+          if (version !== enabledVersion) return tasksEnabled ?? false;
+          if (!hasSettingsSubscribe) {
+            const next = state?.status === "ready" ? state.values?.enabled !== false : false;
+            if (!next) {
+              subagents.stop?.();
+              parentOrigins.stop?.();
+            }
+            return next;
+          }
+          return applyTasksEnabled(state);
+        },
+        () => {
+          if (disposed) return false;
+          if (version !== enabledVersion) return tasksEnabled ?? false;
+          // Keep the last known state (or default enabled before any read succeeded) on transient settings read failures.
+          return tasksEnabled ?? true;
+        },
+      ).finally(() => {
+        if (tasksEnabledRead === pending) tasksEnabledRead = null;
+      });
+      tasksEnabledRead = pending;
+    }
+    return tasksEnabledRead;
+  };
+  const stillEnabledNow = () => !disposed && (!hasSettingsSubscribe || tasksEnabled !== false);
+  const whenTasksEnabled = (run: () => unknown) => {
+    void isTasksEnabled().then((enabled) => {
+      if (enabled && stillEnabledNow()) return run();
+    }).catch((error: unknown) => {
+      console.error(`[better-paseo] tasks watch failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
   const titleSettings = registerTitleGeneration(server, (agentId, title) => renameAgent(host, agentId, title), host.available, async (agentId) => {
     const daemon = await host.connect();
     if (!daemon) throw new Error("Could not reach the Paseo daemon.");
@@ -410,33 +470,43 @@ export function registerTasksServer(
   server.handle(conversationSearchRpc, (input, { paseo }) => searchConversationPage(paseo, host, input));
   // A new turn means a new prompt: the agent is no longer "stopped manually", nor read.
   onHookEvent(server, "agent.turn.before", async ({ agent }, context) => {
-    void subagents.ensure(context?.paseo);
-    void parentOrigins.ensure(context?.paseo);
+    whenTasksEnabled(() => {
+      void subagents.ensure(context?.paseo);
+      void parentOrigins.ensure(context?.paseo);
+    });
     await Promise.all([stops.clear(agent.id), reads.clear(agent.id), unreads.clear(agent.id)]);
   });
   // A session opened from storage replays its subagents without an update; read its list after.
   onSessionOpen(server, (request, context) => {
-    if (request.purpose === "interactive" && request.reason !== "create") subagents.loaded(context?.paseo, request.agentId);
+    if (request.purpose === "interactive" && request.reason !== "create") {
+      whenTasksEnabled(() => subagents.loaded(context?.paseo, request.agentId));
+    }
   });
   // A child created now is followed from its first snapshot, before its parent can be archived.
   onHookEvent(server, "agent.create.after", (_event, context) => {
-    void parentOrigins.ensure(context?.paseo);
+    whenTasksEnabled(() => parentOrigins.ensure(context?.paseo));
   });
   onHookEvent(server, "agent.archive.after", async ({ agent, archivedAt }, context) => {
     subagents.dropParent(agent.id);
     // Its survivors are detached after this hook, and read again for a while: not awaited.
-    void parentOrigins.archived(context?.paseo, agent.id, archivedAt).catch((error: unknown) => {
+    whenTasksEnabled(() => parentOrigins.archived(context?.paseo, agent.id, archivedAt).catch((error: unknown) => {
       console.error(`[better-paseo] parent origins after archiving ${agent.id}: ${error instanceof Error ? error.message : String(error)}`);
-    });
+    }));
     await Promise.all([stops.clear(agent.id), reads.clear(agent.id), unreads.clear(agent.id)]);
   });
-  server.handle(tasksParentOriginsRpc, ({ since }, context) => parentOrigins.read(context?.paseo, since));
+  server.handle(tasksParentOriginsRpc, async ({ since }, context) => {
+    if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", origins: since === "disabled" ? null : [] };
+    return parentOrigins.read(context?.paseo, since);
+  });
   server.handle(tasksStoppedRpc, async () => ({ stops: await stops.list() }));
   server.handle(tasksSessionTokensRpc, async ({ agentId }, context) => {
     const agent = context?.paseo ? (await context.paseo.agents.ref(agentId).refresh().catch(() => null))?.agent : null;
     return { tokens: agent ? await tokens.read(agent) : null };
   });
-  server.handle(tasksSubagentsRpc, async ({ since }, context) => subagents.read(context?.paseo, since));
+  server.handle(tasksSubagentsRpc, async ({ since }, context) => {
+    if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", subagents: since === "disabled" ? null : [] };
+    return subagents.read(context?.paseo, since);
+  });
   server.handle(tasksSubagentTimelineRpc, (input) => readSubagentTimeline(host, input));
   server.handle(tasksChunkRpc, ({ id }) => ({ code: TASKS_CHUNK?.id === id ? TASKS_CHUNK.code : null }));
   server.handle(tasksCapabilitiesRpc, async () => ({ stop: (await resolveCli()) !== null, read: host.available() }));
@@ -532,4 +602,12 @@ export function registerTasksServer(
     }
     return await unarchiveAgent(cli, agentId);
   });
+  return () => {
+    disposed = true;
+    enabledVersion += 1;
+    tasksEnabled = false;
+    void Promise.resolve(stopSettingsWatch()).catch(() => {});
+    subagents.stop?.();
+    parentOrigins.stop?.();
+  };
 }

@@ -159,6 +159,13 @@ export function createSubagentRegistry(now = () => Date.now(), facts?: SubagentF
     facts?.forget(parentAgentId);
   }
 
+  function clear(): void {
+    if (byParent.size > 0) revision += 1;
+    for (const parentAgentId of [...byParent.keys()]) facts?.forget(parentAgentId);
+    byParent.clear();
+    seen.clear();
+  }
+
   facts?.onChange(() => {
     revision += 1;
   });
@@ -179,7 +186,7 @@ export function createSubagentRegistry(now = () => Date.now(), facts?: SubagentF
     return { version, subagents: [...byParent.values()].flatMap((parent) => [...parent.values()].map(withFacts)) };
   }
 
-  return { upsert, remove, replaceParent, dropParent, read, facts };
+  return { upsert, remove, replaceParent, dropParent, clear, read, facts };
 }
 
 export type SubagentRegistry = ReturnType<typeof createSubagentRegistry>;
@@ -330,7 +337,10 @@ export function createSubagentWatch(
   connect: () => Promise<SeedDaemon | null> = connectHostDaemon,
   now = () => Date.now(),
 ) {
+  let generation = 0;
   let starting: Promise<void> | null = null;
+  let stopFeed: (() => void) | null = null;
+  let activeDaemon: SeedDaemon | null = null;
   let feed = false;
   let refreshing: Promise<void> | null = null;
   let seedScan: SeedScan | null = { pending: null };
@@ -338,16 +348,17 @@ export function createSubagentWatch(
   let retryDelay = RESEED_WITHOUT_FEED_MS;
   let hasListedParent = false;
   const loadedQueue = new Map<string, ReplayHint>();
-
-  async function refresh(loaded: Map<string, ReplayHint>): Promise<boolean> {
+  async function refresh(loaded: Map<string, ReplayHint>, expected: number): Promise<boolean> {
     const startedAt = now();
     const scan = seedScan ?? (feed ? null : (seedScan = { pending: null }));
     let daemon: SeedDaemon | null = null;
     try {
       daemon = await connect();
-      if (!daemon) return false;
+      if (!daemon || expected !== generation) return false;
+      activeDaemon = daemon;
       const client = daemon;
       const fresh = scan?.pending === null ? await fetchSeedParents(client) : null;
+      if (expected !== generation) return false;
       if (scan && scan !== seedScan) return true;
       if (scan && fresh) scan.pending = fresh;
       const pending = scan?.pending;
@@ -369,7 +380,7 @@ export function createSubagentWatch(
       const deadline = now() + LIST_BATCH_BUDGET_MS;
       const { completed, failed } = await listParents(parents, async (id) => {
         const hint = loaded.get(id);
-        const current = () => loadedQueue.get(id) === hint && (hint !== undefined || (seedScan === scan && pending?.has(id) === true));
+        const current = () => expected === generation && loadedQueue.get(id) === hint && (hint !== undefined || (seedScan === scan && pending?.has(id) === true));
         if (!current()) return false;
         // A saved discovery page can be older than the next sidebar poll.
         if (!fresh?.has(id)) {
@@ -384,6 +395,7 @@ export function createSubagentWatch(
         hasListedParent = true;
         return true;
       }, now, deadline);
+      if (expected !== generation) return false;
       for (const id of completed) {
         if (loadedQueue.get(id) === loaded.get(id)) loadedQueue.delete(id);
         pending?.delete(id);
@@ -406,44 +418,67 @@ export function createSubagentWatch(
     } catch {
       return false;
     } finally {
+      if (activeDaemon === daemon) activeDaemon = null;
       await daemon?.close().catch(() => {});
     }
   }
 
-  async function start(paseo: PaseoApi): Promise<void> {
+  async function start(paseo: PaseoApi, expected: number): Promise<void> {
     let ready = false;
     try {
       const subscription = paseo.observeEvents(["agent.provider_subagents.update"]);
-      subscription.subscribe({
+      if (expected !== generation) {
+        await subscription.release().catch(() => {});
+        return;
+      }
+      const unobserve = subscription.subscribe({
         // A snapshot after the first is a resubscription: what the feed missed meanwhile is read again.
         snapshot: () => {
-          if (!ready) return;
+          if (!ready || expected !== generation) return;
           feed = true;
           retryDelay = RESEED_WITHOUT_FEED_MS;
           nextRefreshAt = Math.min(nextRefreshAt, now() + RESEED_WITHOUT_FEED_MS);
           seedScan = { pending: null };
         },
-        update: (message) => applySubagentUpdate(registry, message),
+        update: (message) => {
+          if (expected === generation) applySubagentUpdate(registry, message);
+        },
         error: () => {
-          feed = false;
+          if (expected === generation) feed = false;
         },
       });
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        unobserve();
+        void subscription.release().catch(() => {});
+      };
+      stopFeed = release;
       await subscription.ready;
+      if (expected !== generation) {
+        release();
+        if (stopFeed === release) stopFeed = null;
+        return;
+      }
       ready = true;
       feed = true;
     } catch {
       // The SDK releases the subscription if its initial ready promise rejects.
-      feed = false;
+      if (expected === generation) {
+        stopFeed = null;
+        feed = false;
+      }
     }
   }
-
   return {
     registry,
     /** Starts the update feed with the first `PaseoApi` the server is handed. */
     ensure(paseo: PaseoApi | undefined): Promise<void> {
       if (!starting && paseo) {
+        const expected = generation;
         registry.facts?.attach(paseo);
-        starting = start(paseo);
+        starting = start(paseo, expected);
       }
       return starting ?? Promise.resolve();
     },
@@ -463,8 +498,9 @@ export function createSubagentWatch(
     },
     /** The registry for a board; the first request waits for the first seed. */
     async read(paseo: PaseoApi | undefined, since?: string) {
+      const expected = generation;
       await this.ensure(paseo);
-      if (!starting) return registry.read(since);
+      if (!starting || expected !== generation) return registry.read(since);
       const at = now();
       if (!refreshing && at >= nextRefreshAt) {
         const loaded = new Map([...loadedQueue].filter(([, hint]) => hint.readyAt <= at));
@@ -473,7 +509,8 @@ export function createSubagentWatch(
           : seedScan !== null || !feed;
         if (scanDue || loaded.size > 0) {
           const first = !hasListedParent;
-          refreshing = refresh(loaded).then((ok) => {
+          const run = refresh(loaded, expected).then((ok) => {
+            if (expected !== generation) return;
             const finishedAt = now();
             if (!ok) {
               nextRefreshAt = finishedAt + retryDelay;
@@ -483,14 +520,34 @@ export function createSubagentWatch(
             retryDelay = RESEED_WITHOUT_FEED_MS;
             nextRefreshAt = finishedAt + (feed || seedScan ? REFRESH_INTERVAL_MS : RESEED_WITHOUT_FEED_MS);
           }).finally(() => {
-            refreshing = null;
+            if (refreshing === run) refreshing = null;
           });
-          await refreshing;
+          refreshing = run;
+          await run;
+          if (expected !== generation) return registry.read(since);
           // Metadata discovery alone does not consume the first list's facts wait.
           if (first && hasListedParent) await registry.facts?.settle(FIRST_READ_FACTS_MS);
         }
       }
       return registry.read(since);
+    },
+    /** Releases the event feed, closes any active seed connection, and clears cached state until started again. */
+    stop(): void {
+      generation += 1;
+      stopFeed?.();
+      stopFeed = null;
+      const daemon = activeDaemon;
+      activeDaemon = null;
+      if (daemon) void daemon.close().catch(() => {});
+      starting = null;
+      feed = false;
+      refreshing = null;
+      seedScan = { pending: null };
+      nextRefreshAt = Number.NEGATIVE_INFINITY;
+      retryDelay = RESEED_WITHOUT_FEED_MS;
+      hasListedParent = false;
+      loadedQueue.clear();
+      registry.clear?.();
     },
     dropParent(parentAgentId: string): void {
       loadedQueue.delete(parentAgentId);

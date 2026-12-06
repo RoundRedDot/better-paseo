@@ -203,7 +203,7 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(openTerminalRpc, () => openSystemTerminal(updateCommand()));
   // The Tasks board's settings and its stop RPCs.
-  registerTasksServer(server);
+  const stopTasksServer = registerTasksServer(server);
   // Timeline translation RPCs and settings.
   registerTimelineTranslation(server);
   // Each turn's token usage, kept on disk for the turn details.
@@ -388,5 +388,5 @@ export default function contribute(server: PluginServerContext) {
 
   // The highlighter and its cache sit at module scope on purpose, shared by
   // every contribution, so a single teardown must not dispose them.
-  return () => { stopAutomaticUpdateCheck(); };
+  return () => { stopAutomaticUpdateCheck(); stopTasksServer(); };
 }

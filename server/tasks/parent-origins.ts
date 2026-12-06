@@ -194,6 +194,8 @@ export function createParentOriginWatch(
 ) {
   let api: PaseoApi | null = null;
   let starting: Promise<void> | null = null;
+  let stopSubscription: (() => void) | null = null;
+  let generation = 0;
   let runs = 0;
   /** The subscription's current unbroken run; null while it is broken or not open. */
   let run: number | null = null;
@@ -202,7 +204,8 @@ export function createParentOriginWatch(
   const latest = new Map<string, number>();
   /** Parents known archived in this run, by archive time. */
   const archivedParents = new Map<string, number>();
-  const rereading = new Set<string>();
+  let rereading = new Set<string>();
+  const rereadWaits = new Set<{ timer: ReturnType<typeof setTimeout>; resolve: () => void }>();
 
   const current = (expected: number) => run === expected;
 
@@ -256,7 +259,8 @@ export function createParentOriginWatch(
     archivedParents.set(parentId, time(archivedAt));
     links.delete(parentId);
     if (rereading.has(parentId)) return;
-    rereading.add(parentId);
+    const activeRereading = rereading;
+    activeRereading.add(parentId);
     try {
       for (let attempt = 0; ; attempt += 1) {
         const children = [...links].filter(([, link]) => link.parentId === parentId).map(([id]) => id);
@@ -268,14 +272,22 @@ export function createParentOriginWatch(
           else links.delete(childId);
         }
         if (attempt >= rereads.length || ![...links.values()].some((link) => link.parentId === parentId)) return;
-        await new Promise((resolve) => setTimeout(resolve, rereads[attempt]));
+        await new Promise<void>((resolve) => {
+          const wait = {
+            resolve,
+            timer: setTimeout(() => {
+              rereadWaits.delete(wait);
+              resolve();
+            }, rereads[attempt]),
+          };
+          rereadWaits.add(wait);
+        });
         if (!current(expected)) return;
       }
     } finally {
-      rereading.delete(parentId);
+      if (rereading === activeRereading) activeRereading.delete(parentId);
     }
   }
-
   async function removed(agentId: string, expected: number): Promise<void> {
     // Gone from the list: archived (or deleted). A linked child is no survivor; a parent may be one's.
     links.delete(agentId);
@@ -312,38 +324,70 @@ export function createParentOriginWatch(
     return run;
   }
 
-  async function start(paseo: PaseoApi): Promise<void> {
+  async function start(paseo: PaseoApi, expected: number): Promise<void> {
     api = paseo;
     const result = await paseo.agents.list({ ...LIST, page: { limit: PAGE }, subscribe: {} });
+    if (expected !== generation) {
+      await result.subscription?.release().catch(() => {});
+      return;
+    }
+    let initialReplay = true;
     const first = beginRun();
-    result.subscription.subscribe({
+    const unobserve = result.subscription.subscribe({
       // A snapshot after the first is a resubscription: a new run, from its list.
       snapshot: (snapshot) => {
+        if (expected !== generation) return;
+        // Skip the SDK's synchronous replay of the initial snapshot; `load` below handles it directly.
+        if (initialReplay) return;
         const list = snapshot as { entries: Array<{ agent: AgentSnapshot }>; pageInfo?: { nextCursor?: string | null } };
         const next = beginRun();
         void load(list.entries, list.pageInfo?.nextCursor, next).catch((error: unknown) => {
+          if (expected !== generation) return;
           if (current(next)) run = null;
           report(error);
         });
       },
-      update: apply,
+      update: (message) => {
+        if (expected === generation) apply(message);
+      },
       error: (error: unknown) => {
+        if (expected !== generation) return;
         run = null;
         report(error);
       },
     });
-    await load(result.entries as Array<{ agent: AgentSnapshot }>, result.pageInfo?.nextCursor, first);
+    initialReplay = false;
+    const release = () => {
+      unobserve();
+      void result.subscription.release().catch(() => {});
+    };
+    stopSubscription = release;
+    try {
+      await load(result.entries as Array<{ agent: AgentSnapshot }>, result.pageInfo?.nextCursor, first);
+    } catch (error) {
+      if (stopSubscription === release) {
+        stopSubscription = null;
+        release();
+      }
+      throw error;
+    }
   }
 
   return {
     /** Opens the subscription with the first `PaseoApi` the server is handed; a failed open is tried again on the next. */
     ensure(paseo: PaseoApi | undefined): Promise<void> {
       if (!paseo) return starting ?? Promise.resolve();
-      starting ??= start(paseo).catch((error: unknown) => {
-        run = null;
-        starting = null;
-        report(error);
-      });
+      if (!starting) {
+        const expected = generation;
+        const pending = start(paseo, expected).catch((error: unknown) => {
+          if (expected === generation) {
+            run = null;
+            if (starting === pending) starting = null;
+            report(error);
+          }
+        });
+        starting = pending;
+      }
       return starting;
     },
     /** `agent.archived`: Paseo archives the parent before it detaches the survivors. */
@@ -354,6 +398,22 @@ export function createParentOriginWatch(
     async read(paseo: PaseoApi | undefined, since?: string) {
       void this.ensure(paseo);
       return origins.read(since);
+    },
+    /** Releases the agent-list subscription and clears in-memory link tracking until started again. */
+    stop(): void {
+      generation += 1;
+      run = null;
+      starting = null;
+      stopSubscription?.();
+      stopSubscription = null;
+      for (const wait of rereadWaits) {
+        clearTimeout(wait.timer);
+        wait.resolve();
+      }
+      rereadWaits.clear();
+      links.clear();
+      archivedParents.clear();
+      rereading = new Set();
     },
   };
 }

@@ -1484,7 +1484,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
       {tab === "version" ? (
         <VersionSection key={host.id} look={look} language={resolveLanguage(preferences.language)} version={version} autoUpdateCheck={preferences.autoUpdateCheck} native={native} agents={agents} host={host} knownUpdate={knownUpdate} />
       ) : tab === "tasks" ? (
-        <TasksSettingsPanel look={look} theme={theme} side={side} hostId={host?.id} />
+        <TasksSettingsPanel look={look} theme={theme} side={side} hostId={host?.id} layout={{ compact, platform }} />
       ) : side ? (
         <View style={styles.columns}>
           <View style={styles.optionsColumn}>
