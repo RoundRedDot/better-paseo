@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Animated, Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
+import { Animated, Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { Tokens } from "../../../vendor/marked";
 import type { RenderContext } from "./context";
 import { inlineWidth, renderInline } from "./inline";
@@ -11,7 +11,7 @@ import { useTableCellSelection } from "./table-touch-selection";
 import { rangeHas, rangeText, rowSpan, type CellRange } from "./table-range";
 import { FLOAT } from "../../../ui/tokens/float";
 import { ScrollStickyContext, pinnedTranslate } from "../../../ui/scroll-sticky";
-import { space } from "../../theme-tokens";
+import { space, withAlpha } from "../../theme-tokens";
 import { TableResizeHandle } from "./table-resize";
 import {
   ALIGN_KEYS,
@@ -50,6 +50,41 @@ export function columnWidths(token: Tokens.Table, metrics: VariantMetrics, rows 
     widths.push(Math.min(metrics.columnMax, Math.max(metrics.columnMin, estimate)) + extra);
   }
   return widths;
+}
+
+/**
+ * Proportionally shrinks columns wider than their minimum so tables that fit
+ * within the measured chat column do not clip on macOS (where overlay
+ * scrollbars hide when idle). Columns narrower than their floor are never
+ * stretched, and tables whose minimum widths still exceed the container keep
+ * their floors and scroll horizontally.
+ */
+export function fitColumnWidths(natural: readonly number[], containerWidth: number, metrics: VariantMetrics): number[] {
+  if (containerWidth <= 0 || natural.length === 0) return [...natural];
+  const budget = Math.floor(containerWidth - CORNER_ROOM - TABLE_DIVIDER_WIDTH * 2);
+  const total = natural.reduce((sum, width) => sum + width, 0);
+  if (budget <= 0 || total <= budget) return [...natural];
+  const floors = natural.map((width, column) =>
+    Math.min(width, metrics.columnMin + metrics.tableGap + (column === 0 ? 0 : TABLE_DIVIDER_WIDTH)),
+  );
+  const reducible = natural.map((width, column) => Math.max(0, width - floors[column]!));
+  const totalReducible = reducible.reduce((sum, amount) => sum + amount, 0);
+  if (totalReducible <= 0) return [...natural];
+  const excess = Math.min(total - budget, totalReducible);
+  const exactCuts = reducible.map((amount) => (amount / totalReducible) * excess);
+  const cuts = exactCuts.map((cut) => Math.floor(cut));
+  let remainder = Math.round(excess - cuts.reduce((sum, cut) => sum + cut, 0));
+  const order = exactCuts
+    .map((cut, column) => ({ column, frac: cut - cuts[column]! }))
+    .sort((a, b) => b.frac - a.frac);
+  for (const { column } of order) {
+    if (remainder <= 0) break;
+    if (cuts[column]! < reducible[column]!) {
+      cuts[column]! += 1;
+      remainder -= 1;
+    }
+  }
+  return natural.map((width, column) => Math.max(floors[column]!, width - cuts[column]!));
 }
 
 /**
@@ -102,7 +137,13 @@ export function MdTable({
 }) {
   const { styles, metrics } = context;
   const [resized, setResized] = useState<Record<number, number>>({});
-  const widths = columnWidths(token, metrics, measuredRows(token, open)).map((width, column) => resized[column] ?? width);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
+  const naturalWidths = columnWidths(token, metrics, measuredRows(token, open));
+  const widths = fitColumnWidths(naturalWidths, containerWidth, metrics).map((width, column) => resized[column] ?? width);
+  const totalTableWidth = widths.reduce((sum, width) => sum + width, 0) + CORNER_ROOM + TABLE_DIVIDER_WIDTH * 2;
+  const maxScroll = containerWidth > 0 ? Math.max(0, totalTableWidth - containerWidth) : 0;
+  const showOverflowHint = maxScroll > 2 && scrollX < maxScroll - 2;
   const frameRef = useRef<View>(null);
   const rowRefs = useRef<(View | null)[]>([]);
   // Read when pressed, so the copy control keeps one callback and skips the
@@ -185,6 +226,15 @@ export function MdTable({
 
   const outerRef = useRef<View>(null);
   const corner = useStickyCorner(outerRef);
+  const handleOuterLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    const nextWidth = Math.floor(width);
+    if (nextWidth > 0) setContainerWidth(nextWidth);
+    corner.onHeight?.(height);
+  }, [corner.onHeight]);
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    setScrollX(event.nativeEvent.contentOffset.x);
+  }, []);
   // Over the scroller rather than in it: a scroller clips what passes its
   // edges, and the open menu's border and shadow reach past the left one.
   const menu = (
@@ -202,13 +252,15 @@ export function MdTable({
       } : undefined} />
   );
   return (
-    <View ref={outerRef} style={copyStyles.outer} onLayout={corner.onLayout}>
+    <View ref={outerRef} style={copyStyles.outer} onLayout={handleOuterLayout}>
       {Platform.OS === "web" ? <StickyCorner top={corner.top}>{menu}</StickyCorner> : null}
       {/* The platform indicator, shown while scrolling: nothing to draw or
           measure until then. */}
       <ScrollView horizontal showsHorizontalScrollIndicator style={[styles.tableScroll, Platform.OS === "web" && copyStyles.underWebCorner]}
         contentContainerStyle={[styles.tableContent, copyStyles.content]}
-        scrollEnabled={!selection.dragging}>
+        scrollEnabled={!selection.dragging}
+        onScroll={maxScroll > 2 ? handleScroll : undefined}
+        scrollEventThrottle={32}>
         <View ref={frameRef} testID="markdown-table-frame" style={styles.tableFrame} {...selection.frameProps}>
           {reuseNode(reuse, `${keyPrefix}h`, rowSource(0, token.header, token.rows.length === 0),
             cellTokens(token.header), () => drawRow(undefined, 0, `${keyPrefix}h`, token.header, styles.tableHeaderRow,
@@ -226,6 +278,13 @@ export function MdTable({
           ))}
         </View>
       </ScrollView>
+      {showOverflowHint ? (
+        <View testID="markdown-table-overflow-hint" pointerEvents="none" style={copyStyles.overflowFade}>
+          {OVERFLOW_FADE_ALPHAS.map((alpha, step) => (
+            <View key={step} style={{ flex: 1, backgroundColor: withAlpha(context.tokens.surface0, alpha) }} />
+          ))}
+        </View>
+      ) : null}
       {Platform.OS === "web" ? null : corner.motion ? (
         <Animated.View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.nativeCorner, corner.motion]}>{menu}</Animated.View>
       ) : menu}
@@ -249,7 +308,7 @@ export const STICKY_CORNER_GAP = space.sm;
  * events, it stays at the table's corner, with no view of its own around it.
  */
 function useStickyCorner(outer: RefObject<View | null>): {
-  onLayout?(event: LayoutChangeEvent): void;
+  onHeight?(nextHeight: number): void;
   motion?: object;
   top: number;
 } {
@@ -269,8 +328,8 @@ function useStickyCorner(outer: RefObject<View | null>): {
     });
   }, [source, outer]);
   useEffect(() => source?.subscribe(relocate), [source, relocate]);
-  const onLayout = useCallback((event: LayoutChangeEvent) => {
-    height.current = event.nativeEvent.layout.height;
+  const onHeight = useCallback((nextHeight: number) => {
+    height.current = nextHeight;
     relocate();
   }, [relocate]);
   // Always an animated node once a scroller hands down its offset: under
@@ -280,7 +339,7 @@ function useStickyCorner(outer: RefObject<View | null>): {
     if (!source) return undefined;
     return { transform: [{ translateY: pinnedTranslate(source.scrollY, geometry, FLOAT.control, inset, STICKY_CORNER_GAP) }] };
   }, [source, geometry, inset]);
-  return { onLayout: source ? onLayout : undefined, motion, top: inset + STICKY_CORNER_GAP };
+  return { onHeight: source ? onHeight : undefined, motion, top: inset + STICKY_CORNER_GAP };
 }
 
 /**
@@ -306,12 +365,22 @@ export function tableFirstLineCenter(cellLineHeight: number): number {
 // Room for the corner control outside the columns: half its side, so its
 // centre sits on the table's corner.
 const CORNER_ROOM = FLOAT.control / 2;
+const OVERFLOW_FADE_WIDTH = 24;
+const OVERFLOW_FADE_ALPHAS = [0.15, 0.4, 0.7, 0.92] as const;
 
 const copyStyles = StyleSheet.create({
   outer: { position: "relative" },
   webCorner: { position: "sticky", height: FLOAT.control, zIndex: 1 } as unknown as ViewStyle,
   underWebCorner: { marginTop: -FLOAT.control },
   nativeCorner: { position: "absolute", top: 0, left: 0, right: 0, height: FLOAT.control },
+  overflowFade: {
+    position: "absolute",
+    top: CORNER_ROOM,
+    right: 0,
+    bottom: 0,
+    width: OVERFLOW_FADE_WIDTH,
+    flexDirection: "row",
+  },
   content: {
     paddingTop: CORNER_ROOM,
     paddingLeft: CORNER_ROOM,
