@@ -161,11 +161,17 @@ vi.mock("../../client/details/details-store", async () => {
 });
 vi.mock("../../client/details/block-registry", async () => {
   const { useSyncExternalStore } = await import("react");
+  const empty: Entry[] = [];
+  const noop = () => () => {};
   const find = (id: string | null) => (id === null ? null : fake.box.blocks.find((entry) => entry.id === id) ?? null);
   return {
     registerBlock: () => ({ update() {}, release() {} }),
     setOrderShift: vi.fn(),
-    useBlockList: () => useSyncExternalStore(fake.subscribe, () => fake.box.blocks, () => fake.box.blocks),
+    useBlockList: (agentId: string | null) => useSyncExternalStore(
+      agentId === null ? noop : fake.subscribe,
+      () => (agentId === null ? empty : fake.box.blocks),
+      () => (agentId === null ? empty : fake.box.blocks),
+    ),
     useBlock: (_agent: string, id: string | null) => useSyncExternalStore(fake.subscribe, () => find(id), () => find(id)),
     getBlock: (_agent: string, id: string) => find(id),
   };
@@ -999,8 +1005,41 @@ describe("drawer", () => {
   it("opens straight at full when asked (a code block)", () => {
     const renderer = render(slot());
     open("a", { detent: "full" });
-    layOut(renderer, "details-drawer", 462);
+    // Full height is fixed from the very first render, before layout and reveal,
+    // so the panel never pops from half-height or runs a redundant layout animation.
+    const before = flat(byTestId(renderer, "details-drawer")!.props.style);
+    expect(value(before.height)).toBe(789);
+    expect(before.maxHeight).toBeUndefined();
+    timings.length = 0;
+    layOut(renderer, "details-drawer", 789);
     expect(value(flat(byTestId(renderer, "details-drawer")!.props.style).height)).toBe(789);
+    expect(timings.filter((item) => item.native === false)).toEqual([]);
+  });
+
+  it("keeps full height on the first frame of a lease handover", () => {
+    const first = render(slot("first"));
+    const second = render(slot("second"));
+    open("a", { detent: "full" });
+    layOut(first, "details-drawer", 789);
+    act(() => first.unmount());
+    const handedOver = flat(byTestId(second, "details-drawer")!.props.style);
+    expect(value(handedOver.height)).toBe(789);
+    expect(handedOver.maxHeight).toBeUndefined();
+    expect(value(flat(byTestId(second, "details-drawer-frame")!.props.style).opacity)).toBe(1);
+  });
+
+  it("does not redraw a non-navigable file preview when other timeline blocks update", () => {
+    const renderPreview = vi.fn(() => createElement("Text", null, "file content"));
+    fake.box.blocks = [block("file", 1, { navigable: false, render: renderPreview })];
+    const renderer = render(slot());
+    open("file", { detent: "full" });
+    layOut(renderer, "details-drawer", 789);
+    const draws = renderPreview.mock.calls.length;
+    act(() => {
+      fake.box.blocks = [...fake.box.blocks, block("live-tool", 2, { navigable: true })];
+      fake.emit();
+    });
+    expect(renderPreview).toHaveBeenCalledTimes(draws);
   });
 
   it.each([266, 462])("has the handle's tap switch between fit and full for content %i tall", (content) => {

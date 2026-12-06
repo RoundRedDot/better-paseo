@@ -217,8 +217,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     return bindWorkOutsideClick(layerRef.current, entry.id, () => closeDetailsIfCurrent(agentId, entry.id));
   }, [agentId, entry.id, form, openId]);
 
-  // ‹ › and the header swipe.
-  const list = useBlockList(agentId);
+  // ‹ › and the header swipe. Non-navigable views (file previews, work cards)
+  // do not step through timeline blocks, so skip subscribing to list churn.
+  const list = useBlockList(entry.navigable ? agentId : null);
   const nav = useMemo(() => navigationOf(list, entry.id), [list, entry.id]);
   useEffect(() => {
     noteNavigation(agentId, nav.first, openId);

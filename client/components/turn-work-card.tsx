@@ -831,7 +831,7 @@ function Stat({ count, tokens }: { count: { added: number; removed: number }; to
 }
 
 /** The details panel's body for one file: parsed when the panel shows it, released when it closes. */
-function FileChanges({ agentId, at, calls, tokens, compact }: {
+const FileChanges = memo(function FileChanges({ agentId, at, calls, tokens, compact }: {
   agentId: string; at: number; calls: readonly ToolCallTimelineItem[]; tokens: ExtendedThemeTokens; compact: boolean;
 }) {
   const outerPathContext = useContext(PathContext);
@@ -848,7 +848,7 @@ function FileChanges({ agentId, at, calls, tokens, compact }: {
       </BlockPlacementContext.Provider>
     </PathContext.Provider>
   );
-}
+});
 
 /** Block details off: the file's edits open under the card, one file at a time. */
 function InlineFileChanges({ agentId, file, items, tokens, compact }: {

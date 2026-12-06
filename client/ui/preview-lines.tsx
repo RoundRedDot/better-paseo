@@ -1,5 +1,6 @@
 import React, { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  Dimensions,
   Platform,
   StyleSheet,
   Text,
@@ -164,7 +165,15 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
     : props.lines.map((_, index) => (props.firstLine ?? 1) + index), [props.diff, props.lines, props.firstLine]);
   const gutter = lineNumberWidth(numbers.reduce<number>((max, number) => Math.max(max, number ?? 0), 0), tokens.typography.mono.size);
   const [width, setWidth] = useState(0);
-  const [loaded, setLoaded] = useState(() => new Set(["0:0"]));
+  // Mount enough leading chunks on the first render to cover the initial
+  // viewport before the drawer slides in, so visible chunks do not mount mid-slide
+  // and remount on iOS when the drawer comes to rest.
+  const [loaded, setLoaded] = useState(() => initialLoadedChunks(chunks, {
+    width: Dimensions.get("window").width || 320,
+    lineHeight: tokens.typography.mono.lineHeight,
+    fontSize: tokens.typography.mono.size,
+    wraps,
+  }, Dimensions.get("window").height || 800));
   const layouts = useRef(new Map<string, { y: number; height: number }>());
   const frame = useRef<number | null>(null);
   const alive = useRef(false);
@@ -213,7 +222,8 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
     {chunks.map((chunk) => {
       const key = `${chunk.from}:${chunk.offset}`;
       return <View key={key} testID="preview-text-chunk" onLayout={(event) => {
-        layouts.current.set(key, event.nativeEvent.layout);
+        const { y, height } = event.nativeEvent.layout;
+        layouts.current.set(key, { y, height });
         measure();
       }}>
         {!viewport || loaded.has(key) ? <PreviewChunk props={props} chunk={chunk} numbers={numbers} gutter={gutter} />
@@ -221,6 +231,22 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
       </View>;
     })}
   </View>;
+}
+
+function initialLoadedChunks(
+  chunks: readonly TextChunk[],
+  layout: { width: number; fontSize: number; lineHeight: number; wraps: boolean },
+  targetHeight: number,
+): Set<string> {
+  const keys = new Set<string>();
+  let y = 0;
+  for (const chunk of chunks) {
+    keys.add(`${chunk.from}:${chunk.offset}`);
+    y += estimatedChunkHeight(chunk, layout);
+    if (y >= targetHeight) break;
+  }
+  if (keys.size === 0) keys.add("0:0");
+  return keys;
 }
 
 function estimatedChunkHeight(chunk: TextChunk, layout: { width: number; fontSize: number; lineHeight: number; wraps: boolean }): number {

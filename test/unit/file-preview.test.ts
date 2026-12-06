@@ -535,6 +535,23 @@ describe("file links in the timeline", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
+  it("keeps plain-text file preview styles stable when the details host re-renders", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    state.read.mockResolvedValueOnce({ path: "/tmp/sample.conf", text: "a=1\nb=2\nc=3", bytes: 11, error: null });
+    render("[sample.conf](/tmp/sample.conf)");
+    platform.__rnMockOS = "ios";
+    await pressLink("/tmp/sample.conf");
+    const entry = getBlock("file-agent", "file-agent:file:/tmp/sample.conf")!;
+    let panel!: ReturnType<typeof TestRenderer.create>;
+    const Host = ({ tick }: { tick: number }) => React.createElement(React.Fragment, { key: "host" }, tick >= 0 ? entry.render() : null);
+    act(() => { panel = TestRenderer.create(React.createElement(Host, { tick: 0 })); });
+    const textNode = () => panel.root.find((node) => String(node.type) === "Text" && node.props.onTextLayout);
+    const firstStyle = textNode().props.style;
+    act(() => { panel.update(React.createElement(Host, { tick: 1 })); });
+    expect(textNode().props.style).toBe(firstStyle);
+    act(() => panel.unmount());
+  });
+
   it("copies the link label on touch for unsupported files and when block details are off", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     render("[report](/tmp/report.pdf)");

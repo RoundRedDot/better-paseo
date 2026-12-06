@@ -87,6 +87,12 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   const rendered = inlineChoice ?? rendersMarkdownInline(language, code);
   const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : code;
   const shownLines = useMemo(() => shown.split("\n"), [shown]);
+  const monoStyle = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
   const [unfolded, setUnfolded] = useState(false);
   const renderContent = () => (
     <>
@@ -102,9 +108,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
         {raw ? (
-          <PreviewLines text={shown} lines={shownLines} tokens={tokens}
-            style={{ color: tokens.foreground, fontFamily: tokens.fontMono,
-              fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} />
+          <PreviewLines text={shown} lines={shownLines} tokens={tokens} style={monoStyle} />
         ) : (
           <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
             size={metrics.bodySize} onRevealPath={onRevealPath} />

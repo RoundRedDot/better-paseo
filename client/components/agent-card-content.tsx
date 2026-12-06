@@ -181,8 +181,13 @@ export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codex
   const [open, setOpen] = useState(false);
   const folded = foldable && !open;
   const surface = tokens.row.outputBg;
-  const content = raw ? <PreviewLines text={text} lines={lines} tokens={tokens} style={{ color: tokens.foreground,
-    fontFamily: tokens.fontMono, fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} /> :
+  const rawStyle = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+  const content = raw ? <PreviewLines text={text} lines={lines} tokens={tokens} style={rawStyle} /> :
     <MarkdownView text={text} codexDirectives={codexDirectives} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />;
   return <View testID={testID}>
     <View testID={folded ? "agent-body-folded" : undefined} style={folded ? styles.folded : undefined}>

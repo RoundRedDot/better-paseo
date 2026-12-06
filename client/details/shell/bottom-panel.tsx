@@ -117,10 +117,12 @@ export function BottomPanel(props: BottomPanelProps) {
   const cap = panelHeights(props.form, Number.POSITIVE_INFINITY, available, maxHeight).fit;
   const capRef = useRef(cap);
   capRef.current = cap;
-  // The panel's own height at fit, as last laid out; null before the first layout.
+  const initialFull = panelHeights(props.form, Number.POSITIVE_INFINITY, available, maxHeight).full;
+  // Opening straight at full lays out at full height from the first render,
+  // avoiding a mid-slide height jump and a redundant layout animation.
   const [measured, setMeasured] = useState<number | null>(null);
   // Set height (full, a drag, a settle) rather than the content's, up to the cap.
-  const [fixed, setFixed] = useState(false);
+  const [fixed, setFixed] = useState(props.detent === "full");
   // A height within a point of the cap is the cap: the content passes it.
   const capped = measured !== null && measured >= cap - 1;
   const heights = useMemo(
@@ -129,7 +131,7 @@ export function BottomPanel(props: BottomPanelProps) {
   );
   const heightsRef = useRef(heights);
   heightsRef.current = heights;
-  const height = useRef(new Animated.Value(0)).current;
+  const height = useRef(new Animated.Value(props.detent === "full" ? initialFull : 0)).current;
   // The first layout (the measure) happens in place and unseen, as the press
   // preview's does: never translated off the screen, where native text and
   // images laid out there stayed blank until a later layout.
@@ -137,7 +139,7 @@ export function BottomPanel(props: BottomPanelProps) {
   const opacity = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
   const backdrop = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
   // What the values hold; Animated values are not read back while they move.
-  const now = useRef({ height: 0, translate: 0 });
+  const now = useRef({ height: props.detent === "full" ? initialFull : 0, translate: 0 });
   const entered = useRef(false);
   const dragging = useRef(false);
   // A drag ends with a press on the handle it moved with: that press must not switch the detent back.
@@ -179,7 +181,11 @@ export function BottomPanel(props: BottomPanelProps) {
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const laid = Math.round(event.nativeEvent.layout.height);
-    if (fixedRef.current || laid <= 0) return;
+    if (laid <= 0) return;
+    if (fixedRef.current) {
+      if (!entered.current) setMeasured(laid);
+      return;
+    }
     now.current.height = laid;
     setMeasured(laid);
   }, []);
@@ -187,13 +193,19 @@ export function BottomPanel(props: BottomPanelProps) {
   // The first layout measured the content: open at the asked detent, from where the entrance says.
   useEffect(() => {
     if (measured === null || entered.current) return;
-    entered.current = true;
     const now0 = latest.current;
     if (now0.detent === "full") {
-      fixedRef.current = true;
-      setFixed(true);
-      setHeight(heightsRef.current.full);
+      if (!fixedRef.current) {
+        fixedRef.current = true;
+        setHeight(heightsRef.current.full);
+        setFixed(true);
+        return;
+      }
+      if (now.current.height !== heightsRef.current.full) {
+        setHeight(heightsRef.current.full);
+      }
     }
+    entered.current = true;
     const panel = now.current.height;
     if (now0.entrance === "slide" && !now0.reduced) {
       if (Platform.OS === "web" && now0.form === "floating") {
@@ -222,7 +234,7 @@ export function BottomPanel(props: BottomPanelProps) {
       animate(opacity, 1, ms);
       animate(backdrop, 1, ms, undefined, "linear");
     }
-  }, [measured, opacity, backdrop, translate, setHeight, setTranslate]);
+  }, [measured, fixed, opacity, backdrop, translate, setHeight, setTranslate]);
 
   // The resting top, for the timeline sync: the stage's height less the panel's resting box.
   const restingTop = measured === null ? null
@@ -237,6 +249,7 @@ export function BottomPanel(props: BottomPanelProps) {
     if (settling.current === detent) return;
     const ms = latest.current.reduced ? 0 : DETAILS_MOTION.detentMs;
     if (detent === "full") {
+      if (fixedRef.current && Math.abs(now.current.height - heights.full) < 1) return;
       fix();
       moveHeight(heights.full, ms);
     } else if (fixedRef.current) {

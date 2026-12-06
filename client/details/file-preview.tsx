@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -128,7 +128,7 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push }: Pr
     title, titleMono: true, compactTitle: true, subtitle: [],
     // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
-    render: () => <FilePreview agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
+    render: () => <FilePreview key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
     copies,
   };
   registerBlock(entry).release();
@@ -220,7 +220,7 @@ function folderOf(path: string): string {
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
 
-function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
   // A relative link inside the file names a file beside it.
@@ -233,8 +233,12 @@ function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agent
   const [raw, setRaw] = useState(false);
   const text = file?.text ?? null;
   const lines = useMemo(() => text?.split("\n") ?? [], [text]);
-  const mono = { color: tokens.foreground, fontFamily: tokens.fontMono,
-    fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight };
+  const mono = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
   let body: React.ReactNode;
   if (bundle) {
     body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
@@ -262,4 +266,4 @@ function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agent
     </HoverPreviewHeader>
     <HoverPreviewBody key={raw ? "raw" : "rendered"}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
-}
+});
