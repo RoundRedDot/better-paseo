@@ -1075,16 +1075,18 @@ minimal phone cards), and so do Automatic titles and Translation.
 
 ## Finding text
 
-Paseo's chat find (Ctrl/Cmd+F) cannot reveal a row a plugin draws. Better Paseo therefore takes
-Ctrl/Cmd+F on desktop and web and opens its own find bar over the chat. It searches everything
-rendered, including tool cards and structured question transcripts: Enter for the next match,
-Shift+Enter for the previous, Escape to close. It only sees loaded messages; scroll up to include
-older history.
+Paseo's chat find (Cmd+F on macOS, Ctrl+F on Windows and Linux) cannot reveal a row a plugin
+draws. Better Paseo therefore takes the same key on desktop and web, including from the chat's
+message box, and opens its own find bar over the chat. It searches everything rendered, including
+tool cards and structured question transcripts: Enter for the next match, Shift+Enter for the
+previous, Escape to close. It only sees loaded messages; scroll up to include older history.
+
+On macOS Ctrl+F is never taken: in a text field it still moves the caret a character forward.
 
 To use Paseo's native find for replies, which also searches unloaded history, turn off **Plugin
 markdown for replies** (and **Enhanced prompt bubble** if it is on). Paseo then draws replies and
-prompts itself and Ctrl/Cmd+F opens its own find. Tool, reasoning and checklist cards stay with the
-plugin.
+prompts itself and Cmd+F (Ctrl+F on Windows and Linux) opens its own find. Tool, reasoning and
+checklist cards stay with the plugin.
 
 ## Opening files
 

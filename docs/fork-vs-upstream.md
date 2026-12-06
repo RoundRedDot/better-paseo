@@ -29,7 +29,7 @@ Beautiful Chat 是 [ABorakati/beautiful-chat](https://github.com/ABorakati/beaut
 | 用户气泡 | Paseo 的气泡：粘贴的图片、回退菜单 | 插件自己画，增强气泡默认开 | 默认交回 Paseo 的气泡。打开「增强的提问气泡」后，复制按钮一直在，并接上宿主有回退菜单时的那一项。对话大纲在 Paseo 0.11 上又能跳到插件画的 prompt |
 | 字体 | 跟随外观里的界面字体和等宽字体 | Web 注入 Iosevka，字体打进客户端包；原生端字体名没注册 | 默认跟随 Paseo。顺序是：宿主把字体设置传给插件（需要宿主支持）→ 桌面和 Web 上读取 Paseo 外观里设的等宽字体 → Paseo 默认等宽栈。字号 10–22。Inter 和品牌图标改由 daemon 按需下发；不再内嵌 Iosevka，客户端包小了约三成。Android 阅读文字跟随内容字号，不再乘系统字体缩放 |
 | 间距 | 宿主自己的行距 | 宿主在插件行之间多留一截 | 「紧凑行距」和「紧凑回复间距」默认开。回复紧挨工具、思考或待办行时，间距从 Paseo 的 16pt 收到 4pt |
-| 查找 | Ctrl/Cmd+F 能搜到宿主画的正文 | 插件接过 Ctrl+F，因为宿主的查找到不了插件画的字 | 同一套查找。关掉助手 Markdown 后，回复交回宿主，查找也交回宿主 |
+| 查找 | Ctrl/Cmd+F 能搜到宿主画的正文 | 插件接过 Ctrl+F，因为宿主的查找到不了插件画的字 | 同一套查找，按键跟 Paseo 一致：macOS 用 Cmd+F，Ctrl+F 留给输入框前移光标；Windows 和 Linux 用 Ctrl+F。聊天输入框里也能打开。关掉助手 Markdown 后，回复交回宿主，查找也交回宿主 |
 | 设置 | Paseo 的外观和聊天设置 | 存在浏览器 `localStorage`，手机上留不住 | 存在 daemon，同一台 daemon 上的桌面和手机会同步。设置页中英双语，并铺满 Paseo 的内容列 |
 
 ## 性能
