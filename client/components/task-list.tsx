@@ -704,7 +704,7 @@ function TaskListPreviewContent({ data, tokens, compact = false, translationAgen
       <HoverPreviewHeader
         tokens={tokens}
         icon={<Icon name="ListChecks" size={14} color={tokens.foregroundMuted} />}
-        left={translationGroup ? (
+        translate={translationGroup ? (
           <InlineTranslateButtonWithTokens state={translationGroup} tokens={tokens} timeline testID="task-list-preview-translate" />
         ) : null}
         center={

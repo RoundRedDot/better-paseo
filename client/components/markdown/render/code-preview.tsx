@@ -99,11 +99,8 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
       <HoverPreviewHeader tokens={tokens} icon="FileText" streaming={!closed} left={
         <ToolbarButton timelineAction icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
           onPress={() => setRaw((value) => !value)} tokens={tokens} />
-      }>
-        <>
-          {closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}
-          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
-        </>
+      } translate={closed && inline ? <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="markdown-code-preview-translate" timeline /> : null}>
+        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
       </HoverPreviewHeader>
       <HoverPreviewBody key={raw ? "raw" : "markdown"}>
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}

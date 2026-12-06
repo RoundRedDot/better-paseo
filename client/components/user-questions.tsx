@@ -26,7 +26,8 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
   questions: UserQuestionData;
   tokens: ExtendedThemeTokens;
   rawBody: ReactNode;
-  renderHeader?(controls: ReactNode): ReactNode;
+  /** In a preview the controls sit in the panel's toolbar; the translate button joins its copies. */
+  renderHeader?(controls: ReactNode, translate: ReactNode): ReactNode;
   children?: ReactNode;
 }) {
   const [raw, setRaw] = useState(false);
@@ -59,10 +60,11 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         const optionIndex = question.options.findIndex((item) => item.label === option);
         return optionIndex < 0 ? option : translated(`option-${optionIndex}`, option);
       }).join(", ") : question.answer !== undefined ? translated("answer", question.answer) : undefined;
+      const translate = !raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null;
       const controls = <View style={styles.controls}>
         <ToolbarButton icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
           checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-        {!raw && group ? <InlineTranslateButtonWithTokens state={group} tokens={tokens} timeline testID="question-translate" /> : null}
+        {renderHeader ? null : translate}
         {!raw && data.questions.length > 1 ? <ToolPager subject="question" index={index}
           count={data.questions.length} onChange={setPage} tokens={tokens} /> : null}
       </View>;
@@ -103,7 +105,7 @@ export function UserQuestions({ questions: data, tokens, rawBody, renderHeader, 
         {children}
       </>;
       return <AlwaysWrapPreview>
-        {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
+        {renderHeader ? renderHeader(controls, translate) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
         {renderHeader ? <HoverPreviewBody streaming={data.running}>{body}</HoverPreviewBody> : body}
       </AlwaysWrapPreview>;
   }}

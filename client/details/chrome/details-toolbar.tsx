@@ -2,8 +2,8 @@
  * The details panel's toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md,
  * "工具栏"; tables 5.2 and 5.8): line wrap and the content's own controls
  * (pager, render / raw, a question's raw toggle) at the left; its copy
- * buttons, "⋯" for those that do not fit, and full screen at the right. 44
- * tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
+ * buttons, "⋯" for those that do not fit, its translate button and full
+ * screen at the right. 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
  *
  * The title the hover bar carries in its middle is not repeated here; the
  * header above names the block.
@@ -53,7 +53,7 @@ export function zoomGroupMode({ width, others, button, gap, fullscreen, insets, 
   others: number;
   button: number;
   gap: number;
-  /** The full screen button's width and gap, or 0. */
+  /** The right group's fixed buttons (full screen, translate) with their gaps, or 0. */
   fullscreen: number;
   insets: number;
   startGap: number;
@@ -70,7 +70,7 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontalInset }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The line-wrap toggle; absent for content without lines (a picture). */
@@ -79,6 +79,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontal
   left?: ReactNode;
   /** The content's copy buttons. */
   children?: ReactNode;
+  /** The content's translate button, just right of its copies. */
+  translate?: ReactNode;
   horizontalInset?: number;
 }) {
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
@@ -86,6 +88,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontal
   const [width, setWidth] = useState<number | null>(null);
   const [leftWidth, setLeftWidth] = useState(0);
   const [zoomWidth, setZoomWidth] = useState(0);
+  // Null until measured; 0 when translation is off and the button draws nothing.
+  const [translateWidth, setTranslateWidth] = useState<number | null>(null);
   const { detailsFontSize } = useEnhancerPreferences();
   const window = useWindowDimensions();
   const fullscreen = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter
@@ -96,12 +100,13 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontal
   const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
   const startGap = drawer ? 0 : GAP;
   const insets = 2 * inset;
+  const translateRoom = translate && translateWidth ? translateWidth + GAP : 0;
   const free = width === null ? null
-    : width - insets - leftWidth - SPLIT - fullscreenWidth;
+    : width - insets - leftWidth - SPLIT - fullscreenWidth - translateRoom;
   // A phone body publishes its pinch's controls; the desktop commits sizes directly.
   const native = useNativeZoomControls(Platform.OS === "web" ? undefined : shell.zoomControls);
   const zoomMode = zoomGroupMode({ width, others: Math.max(0, leftWidth - (zoomWidth ? zoomWidth + startGap : 0)),
-    button: metrics.button, gap: GAP, fullscreen: fullscreenWidth, insets, startGap });
+    button: metrics.button, gap: GAP, fullscreen: fullscreenWidth + translateRoom, insets, startGap });
   const slots = copySlots(free, metrics.button, GAP);
   const { overflow, folded } = useCopyOverflow(slots, tokens.success);
   return (
@@ -169,6 +174,12 @@ export function DetailsToolbar({ shell, tokens, wrap, left, children, horizontal
           <TooltipAlignContext.Provider value="end">
             <CopyOverflowContext.Provider value={overflow}>{children}</CopyOverflowContext.Provider>
             <CopyOverflowMenu items={folded} tokens={tokens} />
+            {translate ? (
+              <View testID="details-toolbar-translate" style={[styles.translate, translateWidth === 0 && { marginLeft: -GAP }]}
+                onLayout={(event: LayoutChangeEvent) => setTranslateWidth(event.nativeEvent.layout.width)}>
+                {translate}
+              </View>
+            ) : null}
             {fullscreen ? (
               <ToolbarButton icon={fullscreen.icon} label={fullscreen.label} checked={shell.fullscreen}
                 onPress={fullscreen.onPress} tokens={tokens} />
@@ -218,5 +229,6 @@ const styles = StyleSheet.create({
   },
   start: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   zoom: { flexDirection: "row", alignItems: "center", gap: GAP, flexShrink: 0 },
+  translate: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   end: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP },
 });

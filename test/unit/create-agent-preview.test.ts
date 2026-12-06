@@ -698,7 +698,12 @@ describe("whole detail translations", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     configured();
     await act(async () => { renderer = TestRenderer.create(draw(agentTool("send_agent_prompt", { success: true }))); });
-    expect(renderer!.root.findByProps({ testID: "hover-preview-start" }).findAllByProps({ testID: "detail-translate" }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findByProps({ testID: "hover-preview-start" }).findAllByProps({ testID: "detail-translate" })).toHaveLength(0);
+    // The translate button sits at the right, just after the copy buttons.
+    const end = renderer!.root.findByProps({ testID: "hover-preview-end" });
+    const order = end.findAll((node) => String(node.type) === "Pressable" && typeof node.props.testID === "string").map((node) => node.props.testID as string);
+    expect(order.indexOf("detail-translate")).toBeGreaterThan(-1);
+    expect(order.findIndex((id) => id !== "detail-translate")).toBeLessThan(order.indexOf("detail-translate"));
     await act(async () => translateButton().props.onPress({ stopPropagation() {} }));
     expect(host.rpc).toHaveBeenCalledWith(expect.objectContaining({ action: "start", text: statusBody, sourceKind: "user_message" }));
     expect(renderer!.root.findByType(MarkdownView).props.text).toBe("译文\n\n完整内容");

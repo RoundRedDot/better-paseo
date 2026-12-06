@@ -302,6 +302,41 @@ describe("details header", () => {
 });
 
 describe("details toolbar", () => {
+  it.each(["drawer", "floating", "side"] as const)("puts the translate button right after the copies in the %s", (form) => {
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const root = mount(details(h(HoverPreviewHeader, { tokens, left: h(ToolbarButton, { icon: "Code", label: "Show raw text", onPress() {}, tokens }), translate },
+      h(React.Fragment, null,
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }))), shell({ form, toggleFullscreen: undefined })));
+    expect(labels(byId(root, "details-toolbar-start"))).not.toContain("Translate");
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "Copy output", "Translate"]);
+  });
+
+  it("leaves the copies less room once the translate button is measured", () => {
+    screen.width = 390;
+    screen.height = 844;
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const content = h(HoverPreviewHeader, { tokens, translate },
+      h(React.Fragment, null,
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }),
+        h(ToolbarCopyButton, { text: "c", label: "Copy command and output", tokens })));
+    const root = mount(details(content, shell({ form: "drawer" })));
+    const translateWidth = (width: number) => act(() =>
+      byId(root, "details-toolbar-translate").props.onLayout({ nativeEvent: { layout: { width, height: 44 } } }));
+    // Some toolbar width fits all three copies only while the button draws nothing.
+    let folds = false;
+    for (let width = 160; width <= 320 && !folds; width += 4) {
+      layout(root, width, 44);
+      translateWidth(0);
+      const without = copyLabels(root).length;
+      translateWidth(44);
+      folds = without === 3 && copyLabels(root).length < 3;
+    }
+    expect(folds).toBe(true);
+    expect(labels(byId(root, "details-toolbar-end")).at(-1)).toBe("Translate");
+  });
+
   it.each([
     { width: 390, height: 844, form: "drawer" as const, pointer: false },
     { width: 844, height: 390, form: "side" as const, pointer: false },

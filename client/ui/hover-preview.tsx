@@ -681,6 +681,8 @@ interface HoverPreviewHeaderProps {
   iconLabel?: string;
   /** Controls after the line-wrap button, such as a grouped tool's pager. */
   left?: ReactNode;
+  /** The content's translate button: at the right, just after its copy buttons. */
+  translate?: ReactNode;
   center?: ReactNode;
   /**
    * Facts about the content, such as a picture's size: in the hover bar's
@@ -695,7 +697,7 @@ interface HoverPreviewHeaderProps {
   children?: ReactNode;
 }
 
-function HoverPanelHeader({ tokens, icon, iconLabel, left, center: centerProp, meta, streaming = false, fitControls = false, children }: HoverPreviewHeaderProps) {
+function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: centerProp, meta, streaming = false, fitControls = false, children }: HoverPreviewHeaderProps) {
   const center = centerProp ?? meta;
   const actions = useContext(PreviewActionsContext);
   const toolbarDrag = useContext(PreviewDragContext);
@@ -772,10 +774,11 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, center: centerProp, m
             ) : null)}
           </View>
         ) : null}
-        <View style={[styles.toolbarEnd, fitControls && styles.toolbarControls]}>
+        <View testID="hover-preview-end" style={[styles.toolbarEnd, fitControls && styles.toolbarControls]}>
           {/* The group ends at the panel's right edge: names open leftwards. */}
           <TooltipAlignContext.Provider value="end">
             {toolbar}
+            {translate}
             {panelButton}
             {windowButton}
             {closeButton}
@@ -791,10 +794,10 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, center: centerProp, m
  * The details panel's header and toolbar from the hover bar's props: the
  * block names itself in the header (title, icon and subtitle from the shell's
  * entry, the content's own as a fallback); the toolbar keeps wrap and `left`,
- * then the copies and full screen. What the bar drew under itself stays under
+ * then the copies, the translate button and full screen. What the bar drew under itself stays under
  * the toolbar.
  */
-function DetailsPreviewHeader({ tokens, icon, iconLabel, left, center, meta, streaming = false, children, shell, detailsInset }: HoverPreviewHeaderProps & {
+function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center, meta, streaming = false, children, shell, detailsInset }: HoverPreviewHeaderProps & {
   shell: DetailsShellValue;
 }) {
   const actions = useContext(PreviewActionsContext);
@@ -805,7 +808,7 @@ function DetailsPreviewHeader({ tokens, icon, iconLabel, left, center, meta, str
     <View testID="details-chrome" style={[styles.detailsChrome, { backgroundColor: tokens.surface0 }]}>
       <DetailsHeader shell={shell} tokens={tokens} icon={icon} titleText={iconLabel}
         title={facts === center ? undefined : center} meta={facts} streaming={streaming} horizontalInset={detailsInset} />
-      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} horizontalInset={detailsInset}>
+      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset}>
         {toolbar}
       </DetailsToolbar>
       {rest}
