@@ -36,7 +36,7 @@ import { registerTasksServer } from "./server/tasks/register";
 import { registerTimelineTranslation } from "./server/translation/service";
 import { registerTurnUsageServer } from "./server/turn-usage";
 import { launches } from "./server/open-path";
-import { findBesideCwd } from "./server/beside-path";
+import { createProjectRootsCache, findBesideCwd, type ProjectRootsProvider } from "./server/beside-path";
 import { EditorUnavailableError, installedEditors } from "./server/editor-target";
 import { LaunchUnconfirmedError, openInBrowser, openInEditor, openWithShell } from "./server/open-process";
 
@@ -144,7 +144,7 @@ function expandHome(path: string): string {
  * Network and device paths are refused before the first filesystem call; that
  * ordering is the fix for issue #25, so do not move the guard below `stat`.
  */
-async function resolveSelector(path: string, cwd: string): Promise<ResolvedSelector> {
+async function resolveSelector(path: string, cwd: string, getProjectRoots?: ProjectRootsProvider): Promise<ResolvedSelector> {
   const trimmed = path.trim();
   const whole = expandHome(trimmed);
   if (!whole) return { error: "No path" };
@@ -156,8 +156,8 @@ async function resolveSelector(path: string, cwd: string): Promise<ResolvedSelec
   if (isNetworkOrDevicePath(stripped)) return { error: "Not a local path" };
   const strippedTarget = isAbsolute(stripped) ? stripped : resolve(cwd, stripped);
   if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
-  const beside = await findBesideCwd(wholeTarget, cwd, homedir())
-    ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir()) : null);
+  const beside = await findBesideCwd(wholeTarget, cwd, homedir(), getProjectRoots)
+    ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir(), getProjectRoots) : null);
   return { path: beside ?? strippedTarget };
 }
 
@@ -211,11 +211,12 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(homeDirectoryRpc, () => ({ home: homedir() }));
   server.handle(installedEditorsRpc, async () => ({ apps: await installedEditors() }));
-  server.handle(revealPathRpc, async (input) => {
+  const getProjectRoots = createProjectRootsCache();
+  server.handle(revealPathRpc, async (input, context) => {
     if (input.browser && !input.cwd && !isAbsolute(expandHome(input.path))) {
       return { revealed: null, error: "The working directory is unavailable" };
     }
-    const resolved = await resolveSelector(input.path, input.cwd);
+    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
     if ("error" in resolved) return { revealed: null, error: resolved.error };
     const requested = resolved.path;
 
@@ -287,8 +288,8 @@ export default function contribute(server: PluginServerContext) {
   const lookupTitle = createLinkTitleLookup();
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
 
-  server.handle(textFileRpc, async (input) => {
-    const resolved = await resolveSelector(input.path, input.cwd);
+  server.handle(textFileRpc, async (input, context) => {
+    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
     if ("error" in resolved) {
       return { path: null, text: null, bytes: null, error: resolved.error, errorKind: resolved.error === "No path" ? "no_path" as const : "not_local" as const };
     }
@@ -299,8 +300,8 @@ export default function contribute(server: PluginServerContext) {
       : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
   });
 
-  server.handle(fileStatRpc, async (input) => {
-    const resolved = await resolveSelector(input.path, input.cwd);
+  server.handle(fileStatRpc, async (input, context) => {
+    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
     if ("error" in resolved) return { exists: true, isFile: false, bytes: null, error: resolved.error };
     try {
       const entry = await stat(resolved.path);
@@ -311,12 +312,11 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  server.handle(imageRpc, async (input) => {
+  server.handle(imageRpc, async (input, context) => {
     const empty = { dataUri: null, mime: null, width: null, height: null, bytes: null };
-    const resolved = await resolveSelector(input.path, input.cwd);
+    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
     if ("error" in resolved) return { ...empty, error: resolved.error };
     const requested = resolved.path;
-
     const kind = requested.slice(requested.lastIndexOf(".") + 1).toLowerCase();
     const mime = IMAGE_MIMES[kind];
     if (!mime) return { ...empty, error: `Not an image: .${kind}` };
