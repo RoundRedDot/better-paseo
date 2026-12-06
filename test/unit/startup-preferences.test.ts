@@ -181,6 +181,11 @@ describe("preferences read while the plugin loads", () => {
     // The prompt bubble stays opt-in: the record did not turn it on.
     expect(preferences.DEFAULT_PREFERENCES.enhancedUserBubble).toBe(false);
     expect(plugin.active("omp-enhanced-user-message")[0]!.transform(prompt)).toBeUndefined();
+    // Even when enabled, prompts flagged with hasAttachments defer to the host.
+    preferences.updateEnhancerPreferences({ enhancedUserBubble: true });
+    const userTransform = plugin.active("omp-enhanced-user-message")[0]!.transform;
+    expect(userTransform(prompt)).toBeDefined();
+    expect(userTransform({ item: { type: "user_message", text: "See image", hasAttachments: true }, phase: "complete" })).toBeUndefined();
 
     cleanup();
     expect(plugin.registrations.every((entry) => entry.removed)).toBe(true);
