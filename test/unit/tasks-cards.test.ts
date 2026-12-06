@@ -1037,6 +1037,26 @@ describe("TaskCardView rows", () => {
     expect(color("pending")).toBe(mix(tokens.foreground, tokens.foregroundMuted, 0.55));
   });
 
+  it.each([
+    { name: "light", theme: LIGHT },
+    { name: "dark", theme: DARK },
+  ])("separates expanded checklist and subtasks in the $name theme", async ({ name, theme }) => {
+    const card = sample("sample-running");
+    card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
+    const todo = { completed: 1, total: 1, items: [{ text: "Finished", completed: true }] };
+    const tree = await render(cardElement(card, { theme, todo, todoExpanded: true, subtasksExpanded: true, animated: false }));
+    const background = flat(hostByTestId(tree.root, `task-card-${card.id}`).props.style).backgroundColor as string;
+    for (const id of ["task-card-todo", "task-card-subtasks"]) {
+      const rule = flat(hostByTestId(tree.root, id).props.style);
+      expect(rule.borderTopWidth).toBe(1);
+      if (name === "dark") {
+        expect(contrastRatio(rule.borderTopColor as string, background)).toBeGreaterThanOrEqual(1.5);
+      } else {
+        expect(rule.borderTopColor).toBe(theme.colors.border);
+      }
+    }
+  });
+
   it("uses board expansion for the checklist independently of subtasks", async () => {
     const card = sample("sample-running");
     card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];

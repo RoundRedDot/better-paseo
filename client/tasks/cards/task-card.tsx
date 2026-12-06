@@ -1602,9 +1602,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </View>
     ) : null;
 
+  const sectionBorder = tokens.isDark ? look.buttonBorder : look.border;
   const todoList = fields.plan && props.todo?.items.length ? (
     <SubtaskPanel expanded={todoExpanded} animated={props.animated} testID="task-card-todo-panel">
-      <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: look.border, paddingTop: 4 }} testID="task-card-todo">
+      <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: sectionBorder, paddingTop: 4 }} testID="task-card-todo">
         {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
       </View>
     </SubtaskPanel>
@@ -1614,7 +1615,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated}>
-        <View style={[block, failedRule, { paddingTop: m.rowGap - 4 }]} testID="task-card-subtasks">
+        <View style={[block, { borderTopColor: sectionBorder, paddingTop: m.rowGap - 4 }, failedRule]} testID="task-card-subtasks">
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}
