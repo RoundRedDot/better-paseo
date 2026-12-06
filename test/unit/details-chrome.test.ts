@@ -40,6 +40,7 @@ import { DetailsShellContext, type BlockEntry, type DetailsShellValue } from "..
 import { copySlots, foldCopies } from "../../client/details/chrome/copy-overflow";
 import { backToLatestText } from "../../client/details/chrome/back-to-latest";
 import { TextZoomContext } from "../../client/ui/text-zoom";
+import { ToolPager } from "../../client/ui/tool-pager";
 import { DetailsHeader } from "../../client/details/chrome/details-header";
 import { StyleSheet } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -324,6 +325,22 @@ describe("details toolbar", () => {
     // A content's own group of buttons keeps the toolbar's spacing.
     const group = root.findByType(ToolbarGroup).findAll((node) => typeof node.type === "string")[0]!;
     expect(gapOf(group)).toBe(gap);
+  });
+
+  it.each([["drawer", false, 0, 36, 13], ["floating", false, 4, 36, 13], ["side", true, 4, 28, 12]] as const)(
+    "spaces a pager and sizes its number as the %s toolbar's buttons and text size", (form, pointer, gap, button, size) => {
+      const root = mount(details(h(HoverPreviewHeader, { tokens, left: h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }) },
+        h(ToolbarCopyButton, { text: "a", label: "Copy", tokens })), shell({ form, pointer, toggleFullscreen: undefined })));
+      expect(StyleSheet.flatten(hosts(root, "tool-pager")[0]!.props.style).gap).toBe(gap);
+      const label = hosts(root, "tool-pager-label")[0]!;
+      expect(StyleSheet.flatten(label.props.style)).toMatchObject({ fontSize: size, fontVariant: ["tabular-nums"] });
+      expect(StyleSheet.flatten(hosts(root, "tool-pager-slot")[0]!.props.style).minWidth).toBe(button);
+    });
+
+  it("keeps a pager outside a toolbar as it was", () => {
+    const root = mount(h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }));
+    expect(StyleSheet.flatten(hosts(root, "tool-pager")[0]!.props.style).gap).toBe(2);
+    expect(hosts(root, "tool-pager-label")).toHaveLength(0);
   });
 
   it("leaves the copies less room once the translate button is measured", () => {

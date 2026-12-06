@@ -64,13 +64,24 @@ export const ToolbarMetricsContext = createContext<ToolbarMetrics>(TOOLBAR_METRI
  * The space between a toolbar's buttons. Content that wraps several of its
  * buttons in one view (copies, a question's controls) spaces them with it, so
  * they keep the toolbar's rhythm: 0 in the phone drawer, where touch targets abut.
+ * Null outside a panel toolbar.
  */
-export const ToolbarGapContext = createContext<number>(space.xs);
+export const ToolbarGapContext = createContext<number | null>(null);
 
 /** A row of a content's toolbar buttons, spaced as the toolbar it sits in spaces its own. */
 export function ToolbarGroup({ style, children }: { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
-  const gap = useContext(ToolbarGapContext);
+  const gap = useContext(ToolbarGapContext) ?? space.xs;
   return <View style={[{ flexDirection: "row", alignItems: "center", gap }, style]}>{children}</View>;
+}
+
+/**
+ * A number among a toolbar's buttons (the text size, a pager's `2 / 3`): one
+ * style for all, 13 beside touch-sized buttons and 12 beside pointer ones.
+ */
+export function ToolbarNumber({ tokens, children, testID }: { tokens: ExtendedThemeTokens; children: ReactNode; testID?: string }) {
+  const metrics = useContext(ToolbarMetricsContext);
+  return <Text testID={testID} selectable={false} style={[unselectable, styles.number, {
+    color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: metrics.button >= 36 ? 13 : 12 }]}>{children}</Text>;
 }
 
 /** One copy button as a toolbar that folds them into "⋯" knows it. */
@@ -516,6 +527,7 @@ const ALIGN = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  number: { textAlign: "center", fontVariant: ["tabular-nums"] },
   anchor: { position: "relative", flexShrink: 0 },
   raised: { zIndex: 1 },
   button: {

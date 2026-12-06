@@ -15,7 +15,7 @@ import type { PluginIcon } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
-import { CopyOverflowContext, SpokenLabelsContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, TooltipAlignContext } from "../../ui/toolbar-button";
+import { CopyOverflowContext, SpokenLabelsContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, ToolbarNumber, TooltipAlignContext } from "../../ui/toolbar-button";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX } from "../../../shared/preferences-settings";
 import type { DetailsShellValue } from "../contracts";
@@ -138,7 +138,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
                 <Icon icon={TEXT_SMALLER} size={metrics.icon} color={tokens.foregroundMuted} />
               </ToolbarItem>
               <ToolbarItem label="Reset zoom" onPress={() => shell.zoom!.commit(shell.zoom!.base)} tokens={tokens}>
-                <Text selectable={false} style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: 12 }}>{detailsFontSize}</Text>
+                <ToolbarNumber tokens={tokens}>{detailsFontSize}</ToolbarNumber>
               </ToolbarItem>
               <ToolbarItem label="Increase text size" disabled={detailsFontSize >= DETAILS_FONT_SIZE_MAX}
                 onPress={() => shell.zoom!.commit(detailsFontSize + 1)} tokens={tokens} iconSize={metrics.icon}>
@@ -154,7 +154,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
                     <Icon icon={TEXT_SMALLER} size={metrics.icon} color={tokens.foregroundMuted} />
                   </ToolbarItem>
                   <ToolbarItem label="Reset zoom" onPress={() => native.reset()} tokens={tokens}>
-                    <Text selectable={false} style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: 13, fontVariant: ["tabular-nums"] }}>{native.size}</Text>
+                    <ToolbarNumber tokens={tokens}>{native.size}</ToolbarNumber>
                   </ToolbarItem>
                   <ToolbarItem label="Increase text size" disabled={!native.canIncrease}
                     onPress={() => native.step(1)} tokens={tokens} iconSize={metrics.icon}>
