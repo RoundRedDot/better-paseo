@@ -81,9 +81,12 @@ export function sameLineTops(a: readonly number[], b: readonly number[] | null):
 /**
  * The same tops on web, where text reports no layout: the first character of
  * each source line, measured with a range. An empty line is its own `\n`,
- * which may have no box; it then sits one line below the line before.
+ * which may have no box; it then sits one line below the line before. So
+ * does a last line left empty by a final `\n`, as most files end: it has no
+ * character at all, and without it the count never matched, which left every
+ * number a line height below the last whatever the lines wrapped to.
  */
-function measureWebTops(root: HTMLElement, lineHeight: number, count: number): number[] | null {
+export function measureWebTops(root: HTMLElement, lineHeight: number, count: number): number[] | null {
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = doc.createRange();
@@ -101,6 +104,7 @@ function measureWebTops(root: HTMLElement, lineHeight: number, count: number): n
       starts = text[index] === "\n";
     }
   }
+  if (starts && tops.length > 0) tops.push(Number.NaN);
   if (tops.length !== count || !Number.isFinite(tops[0])) return null;
   // A glyph box sits inside its line by half the leading; the first line is at 0.
   const first = tops[0]!;
