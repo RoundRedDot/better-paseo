@@ -9,6 +9,7 @@
     "diff",
     "docker",
     "dockerfile",
+    "go",
     "html",
     "javascript",
     "js",
@@ -284,7 +285,7 @@
         "filename": "fallback.py",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -293,7 +294,7 @@
         "filename": "fallback.py",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -301,7 +302,7 @@
         "language": "src/example.go",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -309,7 +310,7 @@
         "filename": "C:\\src\\EXAMPLE.GO",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -318,7 +319,7 @@
         "filename": "fallback.py",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -327,7 +328,7 @@
         "filename": "fallback.py",
         "dark": true
       },
-      "language": null
+      "language": "go"
     },
     {
       "input": {
@@ -2755,24 +2756,76 @@
         "lines": [
           [
             {
-              "text": "package main",
-              "color": null
+              "text": "package",
+              "color": "#FF7B72"
+            },
+            {
+              "text": " ",
+              "color": "#E6EDF3"
+            },
+            {
+              "text": "main",
+              "color": "#FFA657"
             }
           ],
           [
             {
-              "text": "import \"fmt\"",
-              "color": null
+              "text": "import",
+              "color": "#FF7B72"
+            },
+            {
+              "text": " ",
+              "color": "#E6EDF3"
+            },
+            {
+              "text": "\"",
+              "color": "#A5D6FF"
+            },
+            {
+              "text": "fmt",
+              "color": "#FFA657"
+            },
+            {
+              "text": "\"",
+              "color": "#A5D6FF"
             }
           ],
           [
             {
-              "text": "func main() { fmt.Println(\"hello\") }",
-              "color": null
+              "text": "func",
+              "color": "#FF7B72"
+            },
+            {
+              "text": " ",
+              "color": "#E6EDF3"
+            },
+            {
+              "text": "main",
+              "color": "#D2A8FF"
+            },
+            {
+              "text": "() { fmt.",
+              "color": "#E6EDF3"
+            },
+            {
+              "text": "Println",
+              "color": "#D2A8FF"
+            },
+            {
+              "text": "(",
+              "color": "#E6EDF3"
+            },
+            {
+              "text": "\"hello\"",
+              "color": "#A5D6FF"
+            },
+            {
+              "text": ") }",
+              "color": "#E6EDF3"
             }
           ]
         ],
-        "language": null,
+        "language": "go",
         "theme": "github-dark-default"
       }
     },
@@ -31137,24 +31190,76 @@
         "lines": [
           [
             {
-              "text": "package main",
-              "color": null
+              "text": "package",
+              "color": "#CF222E"
+            },
+            {
+              "text": " ",
+              "color": "#1F2328"
+            },
+            {
+              "text": "main",
+              "color": "#953800"
             }
           ],
           [
             {
-              "text": "import \"fmt\"",
-              "color": null
+              "text": "import",
+              "color": "#CF222E"
+            },
+            {
+              "text": " ",
+              "color": "#1F2328"
+            },
+            {
+              "text": "\"",
+              "color": "#0A3069"
+            },
+            {
+              "text": "fmt",
+              "color": "#953800"
+            },
+            {
+              "text": "\"",
+              "color": "#0A3069"
             }
           ],
           [
             {
-              "text": "func main() { fmt.Println(\"hello\") }",
-              "color": null
+              "text": "func",
+              "color": "#CF222E"
+            },
+            {
+              "text": " ",
+              "color": "#1F2328"
+            },
+            {
+              "text": "main",
+              "color": "#8250DF"
+            },
+            {
+              "text": "() { fmt.",
+              "color": "#1F2328"
+            },
+            {
+              "text": "Println",
+              "color": "#8250DF"
+            },
+            {
+              "text": "(",
+              "color": "#1F2328"
+            },
+            {
+              "text": "\"hello\"",
+              "color": "#0A3069"
+            },
+            {
+              "text": ") }",
+              "color": "#1F2328"
             }
           ]
         ],
-        "language": null,
+        "language": "go",
         "theme": "github-light-default"
       }
     },

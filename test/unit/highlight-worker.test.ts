@@ -109,6 +109,23 @@ describe("highlight worker", () => {
     expect(workers.started()).toBe(2);
   }, 30_000);
 
+  // The block from #95: Go's grammar backtracks for minutes on an indented
+  // anonymous struct literal inside a call once the type name passes ~20 characters.
+  it("answers the Go block from #95 unhighlighted at the deadline and keeps highlighting other Go", async () => {
+    service = createHighlightService({ workerSource, jobDeadlineMs: 1_500 });
+    const name = "A".repeat(25);
+    const code = `\tx := f(struct {\n\t\tField ${name}\n\t}{Field: ${name}{`;
+    const started = performance.now();
+    const answer = await service.highlight({ code, language: "go", dark: true });
+    expect(performance.now() - started).toBeGreaterThanOrEqual(1_400);
+    expect(answer.language).toBeNull();
+    expect(colored(answer.lines)).toBe(false);
+
+    const ordinary = await service.highlight({ code: 'package main\n\nfunc main() { fmt.Println("x") }', filename: "main.go", dark: true });
+    expect(ordinary.language).toBe("go");
+    expect(colored(ordinary.lines)).toBe(true);
+  }, 30_000);
+
   it("serves the blocks queued behind a block that never finishes", async () => {
     service = createHighlightService({ workerSource, jobDeadlineMs: 1_000 });
     const [hung, after] = await Promise.all([

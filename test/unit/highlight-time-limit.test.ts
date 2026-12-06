@@ -87,31 +87,6 @@ beforeEach(() => {
 const requestIn = (language: string, code: string) => handler({ code, language, dark: true });
 const request = (code: string) => requestIn("typescript", code);
 
-describe("Go highlighting", () => {
-  const code = "package main\nfunc main() {}";
-  const plain = [[{ text: "package main", color: null }], [{ text: "func main() {}", color: null }]];
-
-  it.each([
-    { language: "go", filename: "fallback.ts" },
-    { language: "GoLang", filename: "fallback.ts" },
-    { filename: "src/main.go" },
-    { language: "src/main.go" },
-  ])("preserves Go source as plain text for %o", async (input) => {
-    expect(await handler({ code, dark: true, ...input })).toMatchObject({ language: null, lines: plain });
-    expect(probe().limits).toEqual([]);
-  });
-
-  it("keeps the diff grammar while leaving the Go source unhighlighted", async () => {
-    const response = await handler({
-      code: "+package main", language: "diff", filename: "src/main.go", diffBodyCode: code, dark: true,
-    });
-    expect(response.language).toBe("diff");
-    expect(response.lines.flat().map((token) => token.text).join("")).toBe("+package main");
-    expect(response.diffLines).toEqual(plain);
-    expect(probe().limits).toEqual([500]);
-  });
-});
-
 describe("highlight time limit", () => {
   it("keeps Shiki's limit and caches a run that finished inside it", async () => {
     probe().costs = [5];

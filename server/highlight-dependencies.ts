@@ -44,6 +44,7 @@ export async function buildEngine(): Promise<HighlightEngine> {
     import("@shikijs/langs/yaml"),
     import("@shikijs/langs/markdown"),
     import("@shikijs/langs/rust"),
+    import("@shikijs/langs/go"),
     import("@shikijs/langs/html"),
     import("@shikijs/langs/css"),
     import("@shikijs/langs/sql"),

@@ -38,6 +38,7 @@ const SAMPLES: Record<string, string> = {
   yaml: "a: [1, 2]\nb: |\n  text",
   markdown: "# T\n\n```ts\nconst a = 1\n```\n*x*",
   rust: 'fn main() { let v: Vec<u8> = vec![1]; println!("{v:?}"); }',
+  go: 'package main\nfunc main() { fmt.Println("x") }',
   html: "<div class=a><script>let x = 1</script><style>a { color: red }</style></div>",
   css: "@media (x) { a:hover { color: #fff } }",
   sql: "SELECT a, count(*) FROM t WHERE b > 1 GROUP BY a",

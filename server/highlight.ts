@@ -54,9 +54,7 @@ const ALIASES: Record<string, string | null> = {
   dockerfile: "docker",
   ps1: "powershell",
   rs: "rust",
-  // Keep Go unhighlighted while its grammar can block the plugin worker (#95).
-  go: null,
-  golang: null,
+  golang: "go",
   plaintext: null,
   text: null,
   txt: null,
@@ -86,6 +84,7 @@ const EXTENSIONS: Record<string, string> = {
   md: "markdown",
   markdown: "markdown",
   rs: "rust",
+  go: "go",
   html: "html",
   htm: "html",
   css: "css",
