@@ -164,6 +164,7 @@ describe("file links in the timeline", () => {
 
   it("opens sidebar files in place and discards the preview on a task switch", async () => {
     platform.__rnMockOS = "web";
+    state.hover = true;
     updateEnhancerPreferences({ blockDetails: true });
     const sidebar = (task: string) => React.createElement(SidebarFilePanel, { taskId: task },
       React.createElement(MarkdownView, { text: "[Results](/repo/run.xcresult) [Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal }));
@@ -256,6 +257,13 @@ describe("file links in the timeline", () => {
     expect(entry.copies().map((copy) => copy.label)).toEqual(["Copy path", "Copy file content"]);
     platform.__rnMockOS = "web";
     let panel!: ReturnType<typeof TestRenderer.create>;
+    // On touch "Open file" would open it on the daemon's machine, out of sight: only the copy stays.
+    act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
+    const labels = () => panel.root.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    expect(labels()).toContain("Copy file content");
+    expect(labels()).not.toContain("Open file");
+    act(() => panel.unmount());
+    state.hover = true;
     act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
     expect(texts(panel.root)).toContain("Plan");
     expect(texts(panel.root)).toContain("Body text");
@@ -393,6 +401,7 @@ describe("file links in the timeline", () => {
     expect(entry.copies().find((item) => item.id === "path")?.text).toBe(mainFile);
     expect(entry.copies().find((item) => item.id === "content")?.text).toBe("fn main() {}");
     let panel!: ReturnType<typeof TestRenderer.create>;
+    state.hover = true;
     act(() => { panel = TestRenderer.create(React.createElement(React.Fragment, null, entry.render())); });
     expect(texts(panel.root)).toContain("fn main() {}");
     const open = panel.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Open file")[0]!;

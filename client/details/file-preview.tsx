@@ -22,6 +22,7 @@ import { TYPE } from "../ui/tokens/typography";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { NoComposerContext } from "../ui/chat-composer";
+import { useInputCapabilities } from "../ui/use-input-capabilities";
 
 export { isMarkdownPath, previewsAsText };
 
@@ -223,6 +224,9 @@ function folderOf(path: string): string {
 const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
+  // Opening reveals the file on the daemon's machine, which a phone cannot see: as the image viewer, no button there.
+  const capabilities = useInputCapabilities();
+  const touchFirst = capabilities.touch && !capabilities.hover;
   // A relative link inside the file names a file beside it.
   const outer = useContext(PathContext);
   const file = useTextFile(path);
@@ -260,7 +264,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     ) : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
-        {reveal ? <ToolbarButton icon="ExternalLink" label={bundle ? "Open containing folder" : "Open file"} onPress={() => reveal(bundle ? folderOf(path) : shownPath)} tokens={tokens} /> : null}
+        {reveal && !touchFirst ? <ToolbarButton icon="ExternalLink" label={bundle ? "Open containing folder" : "Open file"} onPress={() => reveal(bundle ? folderOf(path) : shownPath)} tokens={tokens} /> : null}
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
