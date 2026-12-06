@@ -315,6 +315,16 @@ describe("card search rendering", () => {
     expect(light[0]!.props).toMatchObject({ style: { backgroundColor: "#FBE7A1", color: "#1D1E21", borderRadius: 2 } });
     expect(dark[0]!.props).toMatchObject({ style: { backgroundColor: "#5A4A17", color: "#B6D7FF" } });
   });
+  it("draws the card search summary divider at 0.5 pt on native and web", async () => {
+    const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+    const nativeRoot = await mount(<TaskCardView {...props} searchQuery="sche" />);
+    expect(flat(host(nativeRoot, "task-search-summary").props.style)).toMatchObject({ borderTopWidth: 0.5, borderTopColor: theme.colors.border });
+    await act(async () => tree!.unmount());
+    tree = undefined;
+    vi.stubGlobal("__rnMockOS", "web");
+    const webRoot = await mount(<TaskCardView {...props} searchQuery="sche" />);
+    expect(flat(host(webRoot, "task-search-summary").props.style)).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${theme.colors.border}` });
+  });
 });
 
 describe("detail search sections", () => {

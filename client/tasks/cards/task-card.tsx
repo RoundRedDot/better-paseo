@@ -842,19 +842,15 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     fontWeight: weight,
   });
   const muted = tokens.foregroundMuted;
+  const sectionBorder = tokens.isDark ? look.buttonBorder : look.border;
   const block: ViewStyle = {
     marginTop: m.rowGap,
     paddingTop: m.rowGap,
-    borderTopWidth: 1,
-    borderTopColor: look.border,
   };
-  // The shared block rule is 1 px. A failed card's rules (its reason and its
-  // subtasks) are the 0.5 pt danger outline, selected or not. On the web that
-  // outline is an inset shadow, so the 1 px border has to be cleared first or
-  // it stays and the line reads as a whole pixel.
-  const failedRule: ViewStyle[] | null = failed
-    ? [{ borderTopWidth: 0 }, buttonOutline(look.failedBorder, { right: null, bottom: null, left: null })]
-    : null;
+  // Every inner block rule is 0.5 pt (inset box-shadow on web so Chromium does
+  // not snap it to 1 px); failed cards tint their reason and subtask rules in
+  // danger, selected or not.
+  const topRule = (color: string): ViewStyle => buttonOutline(color, { right: null, bottom: null, left: null });
 
   const location = card.location;
   const metaParts: string[] = [];
@@ -1496,7 +1492,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     <View
       style={[
         block,
-        failedRule,
+        topRule(failed ? look.failedBorder : look.border),
         { flexDirection: "row", alignItems: "flex-start", gap: GAP },
       ]}
       testID="task-card-reason"
@@ -1558,9 +1554,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     layout.permission && permission ? (
       // The divider replaces the block's rule. As much room above and below it
       // as any block keeps around its rule (the block's gap adds 8 below).
-      <View style={[block, { borderTopWidth: 0, paddingTop: 0, marginTop: m.rowGap, gap: 8, zIndex: answerRow ? footerZ : undefined }]} testID="task-card-permission">
+      <View style={[block, { paddingTop: 0, marginTop: m.rowGap, gap: 8, zIndex: answerRow ? footerZ : undefined }]} testID="task-card-permission">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: m.rowGap - 8 }} testID="task-card-question-divider">
-          <View style={{ flex: 1, height: 0.5, backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
+          <View style={{ flex: 1, ...(WEB ? { height: 1, transform: [{ scaleY: BUTTON_LINE }], transformOrigin: "center" } : { height: BUTTON_LINE }), backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
             <Text numberOfLines={1} ellipsizeMode="tail" style={[text(11, 16, tokens.status.warning, "600"), { flexShrink: 1 }]}>{requestDividerLabel(permission.kind, strings)}</Text>
             {dividerWait ? <Text style={text(11, 16, tokens.status.warning)}>·</Text> : null}
@@ -1570,7 +1566,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               </View>
             ) : null}
           </View>
-          <View style={{ flex: 1, height: 0.5, backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
+          <View style={{ flex: 1, ...(WEB ? { height: 1, transform: [{ scaleY: BUTTON_LINE }], transformOrigin: "center" } : { height: BUTTON_LINE }), backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
         </View>
         {/* The divider names the request, so its text starts at the card's edge, over its answers. */}
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: GAP }}>
@@ -1602,10 +1598,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </View>
     ) : null;
 
-  const sectionBorder = tokens.isDark ? look.buttonBorder : look.border;
   const todoList = fields.plan && props.todo?.items.length ? (
     <SubtaskPanel expanded={todoExpanded} animated={props.animated} testID="task-card-todo-panel">
-      <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: sectionBorder, paddingTop: 4 }} testID="task-card-todo">
+      <View style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]} testID="task-card-todo">
         {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
       </View>
     </SubtaskPanel>
@@ -1615,7 +1610,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated}>
-        <View style={[block, { borderTopColor: sectionBorder, paddingTop: m.rowGap - 4 }, failedRule]} testID="task-card-subtasks">
+        <View style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]} testID="task-card-subtasks">
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}

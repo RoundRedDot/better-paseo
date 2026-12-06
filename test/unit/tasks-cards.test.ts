@@ -1040,20 +1040,30 @@ describe("TaskCardView rows", () => {
   it.each([
     { name: "light", theme: LIGHT },
     { name: "dark", theme: DARK },
-  ])("separates expanded checklist and subtasks in the $name theme", async ({ name, theme }) => {
+  ])("separates expanded checklist and subtasks with 0.5 pt rules in the $name theme", async ({ name, theme }) => {
     const card = sample("sample-running");
     card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
     const todo = { completed: 1, total: 1, items: [{ text: "Finished", completed: true }] };
     const tree = await render(cardElement(card, { theme, todo, todoExpanded: true, subtasksExpanded: true, animated: false }));
     const background = flat(hostByTestId(tree.root, `task-card-${card.id}`).props.style).backgroundColor as string;
+    const expectedColor = name === "dark" ? buildTaskTokens(theme.colors).card.buttonBorder : theme.colors.border;
     for (const id of ["task-card-todo", "task-card-subtasks"]) {
       const rule = flat(hostByTestId(tree.root, id).props.style);
-      expect(rule.borderTopWidth).toBe(1);
+      expect(rule.borderTopWidth).toBe(0.5);
+      expect(rule.borderTopColor).toBe(expectedColor);
       if (name === "dark") {
         expect(contrastRatio(rule.borderTopColor as string, background)).toBeGreaterThanOrEqual(1.5);
-      } else {
-        expect(rule.borderTopColor).toBe(theme.colors.border);
       }
+    }
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    try {
+      await act(async () => tree.update(cardElement(card, { theme, todo, todoExpanded: true, subtasksExpanded: true, animated: false })));
+      for (const id of ["task-card-todo", "task-card-subtasks"]) {
+        const rule = flat(hostByTestId(tree.root, id).props.style);
+        expect(rule).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${expectedColor}` });
+      }
+    } finally {
+      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
   });
 
@@ -5121,7 +5131,7 @@ describe("TaskCardView chrome", () => {
     vi.useRealTimers();
   });
 
-  it("draws a failed card's reason and subtask rules at 0.5 pt, selected or not", async () => {
+  it("draws inner block rules at 0.5 pt across failed and non-failed cards", async () => {
     const tokens = buildTaskTokens(LIGHT.colors);
     const failed = { ...sample("sample-running"), lane: "review" as const, status: "failed" as const, stoppable: false, error: "HTTP 503" };
     const states = [{}, { current: true }, { highlighted: true }];
@@ -5135,15 +5145,17 @@ describe("TaskCardView chrome", () => {
     try {
       for (const state of states) {
         await act(async () => tree.update(cardElement(failed, { subtasksExpanded: true, ...state })));
-        for (const rule of rules(tree)) expect(rule).toMatchObject({ borderTopWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${tokens.card.failedBorder}` });
+        for (const rule of rules(tree)) expect(rule).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${tokens.card.failedBorder}` });
       }
+      const running = sample("sample-running");
+      await act(async () => tree.update(cardElement(running, { subtasksExpanded: true, current: true })));
+      expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${tokens.card.border}` });
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
-    // Any other card keeps the shared 1 px rule.
     const running = sample("sample-running");
     await act(async () => tree.update(cardElement(running, { subtasksExpanded: true, current: true })));
-    expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderTopWidth: 1, borderTopColor: tokens.card.border });
+    expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderTopWidth: 0.5, borderTopColor: tokens.card.border });
   });
 
   it("caps a long reason at three lines on the card", async () => {

@@ -15,6 +15,7 @@ import type { TasksLanguage } from "../i18n";
 import type { TaskTokens } from "./tokens";
 import { panelChrome } from "./panel";
 import { EDGE_WIDTH, floatEdge } from "../../ui/edge";
+import { buttonOutline } from "../board/board-style";
 
 /** Return the original string when inactive: no wrapper, layout or font changes. */
 export function highlightText(text: string, query: string, dark: boolean, branch = false): ReactNode {
@@ -338,17 +339,18 @@ export function SearchHitSummary(props: {
       ref={anchor}
       testID="task-search-summary"
       {...(Platform.OS === "web" ? {} : hoverProps)}
-      style={{
-        flex: props.minimal ? 1 : undefined,
-        // The 18px visual line borrows from the existing footer gap, keeping minimal cards the same height.
-        marginVertical: props.rowHeight === undefined ? undefined : -Math.max(0, Math.round(18 * scale) - props.rowHeight) / 2,
-        minWidth: 0,
-        marginTop: props.minimal ? undefined : 6,
-        paddingTop: props.minimal ? 0 : 6,
-        borderTopWidth: props.minimal ? 0 : 1,
-        borderTopColor: tokens.card.border,
-        zIndex: open ? 40 : undefined,
-      }}
+      style={[
+        {
+          flex: props.minimal ? 1 : undefined,
+          // The 18px visual line borrows from the existing footer gap, keeping minimal cards the same height.
+          marginVertical: props.rowHeight === undefined ? undefined : -Math.max(0, Math.round(18 * scale) - props.rowHeight) / 2,
+          minWidth: 0,
+          marginTop: props.minimal ? undefined : 6,
+          paddingTop: props.minimal ? 0 : 6,
+          zIndex: open ? 40 : undefined,
+        },
+        props.minimal ? null : buttonOutline(tokens.card.border, { right: null, bottom: null, left: null }),
+      ]}
     >
       <Pressable
         accessibilityRole="button"

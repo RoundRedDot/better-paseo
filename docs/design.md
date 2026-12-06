@@ -54,9 +54,9 @@ outside scrolling clips and within the viewport.
 - The board uses its own card and lane geometry: card 8
   (`CARD_RADIUS`), lane panel 5 (`PANEL_RADIUS`), detail card 12 (`DETAIL_CARD`), menu 12
   (`MENU.radius`), control rows 6, and circular icon-only toolbar buttons.
-- Lines: borders, dividers and pills are a hairline (`HAIRLINE`); action buttons are 0.5
-  (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card and a card's inner block divider
-  are 1. `devicePixel()` gives one device pixel on the web.
+- Lines: borders, dividers and pills are a hairline (`HAIRLINE`); action buttons and a card's inner
+  block dividers are 0.5 (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card is 1.
+  `devicePixel()` gives one device pixel on the web.
 
 ### Mobile bottom sheets
 
