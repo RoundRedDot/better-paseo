@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { IMAGE_PADDING } from "../../client/ui/element-image";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
-import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
 const PROVIDER = "bp-footer";
@@ -124,6 +124,7 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     page = connected.page;
     errors = connected.errors;
     await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
+    await allowPlugin(page);
     await page.locator('[data-testid="table-sticky-corner"]').first().waitFor({ state: "attached", timeout: 120_000 });
     await page.waitForTimeout(2_000);
   }, 900_000);
