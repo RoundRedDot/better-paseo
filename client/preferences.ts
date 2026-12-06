@@ -156,6 +156,8 @@ export interface EnhancerPreferences {
   assistantMarkdown: boolean;
   /** Leave replies containing UI fences to another renderer. */
   liveUiReplies: boolean;
+  /** The plugin's footer under a completed turn's final reply. Paseo 0.17.5 and later draw their own below it. */
+  showReplyFooter: boolean;
   /** Tool names and MCP server names whose calls stay with the host or another plugin. */
   passThroughTools: string;
   /**
@@ -255,6 +257,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   selectionActions: true,
   assistantMarkdown: true,
   liveUiReplies: false,
+  showReplyFooter: true,
   passThroughTools: "",
   googleFavicons: false,
   linkTitles: true,

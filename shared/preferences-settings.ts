@@ -164,6 +164,7 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   selectionActions: flag(true),
   assistantMarkdown: flag(true),
   liveUiReplies: flag(false),
+  showReplyFooter: flag(true),
   passThroughTools: z.string().trim().max(PASS_THROUGH_TOOLS_MAX_LENGTH).catch(""),
   googleFavicons: flag(false),
   linkTitles: flag(true),
