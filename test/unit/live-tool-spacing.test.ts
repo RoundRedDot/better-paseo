@@ -204,3 +204,68 @@ describe("tool row spacing in replayed history", () => {
     await act(async () => { renderer.unmount(); forget(); });
   });
 });
+
+describe("merged row spacing", () => {
+  function edit(callId: string, at: number) {
+    const props: PluginTimelineItemProps<LiveToolCallPayload> = {
+      agentId: "tool-spacing-agent",
+      host: { id: "local", label: "Local" },
+      layout: { compact: true, platform: "ios" },
+      theme: { colors: {} } as never,
+      timestamp: new Date(at),
+      item: { type: "plugin", kind: "omp-tool-call", version: 1, data: {
+        name: "edit", callId, status: "failed", phase: "complete", error: "anchor mismatch",
+        detail: { type: "edit", filePath: "/tmp/merged.test.ts" },
+      } },
+    };
+    return React.createElement(LiveToolCallRenderer, { ...props, key: callId });
+  }
+
+  /** Every row measures `height.value` tall, one under the other. */
+  function rowsOf(height: { value: number }) {
+    let created = 0;
+    return () => {
+      const y = 100 * ++created;
+      return { measureInWindow: (callback: (x: number, y: number, w: number, h: number) => void) => callback(0, y, 300, height.value) };
+    };
+  }
+
+  it("takes back the host's gap under each member it draws, up to its own height", async () => {
+    // Three failed edits of one file draw one row; the two members below it
+    // draw nothing, and the host still hangs 16pt under each.
+    const height = { value: 45 };
+    const rows = () => React.createElement(React.Fragment, null,
+      edit("merged-1", 9800), edit("merged-2", 9801), edit("merged-3", 9802), tool("after-merge", 9803, "completed"));
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(rows(), { createNodeMock: rowsOf(height) }); });
+    expect(margins(renderer)).toEqual([-12 - 2 * 16, undefined, undefined, undefined]);
+    await act(async () => renderer.unmount());
+    // Never further than the row is tall, or it would lie over the item below.
+    height.value = 30;
+    await act(async () => { renderer = TestRenderer.create(rows(), { createNodeMock: rowsOf(height) }); });
+    expect(margins(renderer)).toEqual([-30, undefined, undefined, undefined]);
+    await act(async () => renderer.unmount());
+  });
+
+  it("takes them back when the members arrive after the row was drawn", async () => {
+    // The row first draws a single edit. A layout handler added only once it
+    // merges would never be called, on the web or on a phone.
+    const height = { value: 45 };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      edit("late-1", 9900), tool("late-after", 9910, "completed")), { createNodeMock: rowsOf(height) }); });
+    expect(margins(renderer)).toEqual([-12, undefined]);
+    await act(async () => { renderer.update(React.createElement(React.Fragment, null,
+      edit("late-1", 9900), edit("late-2", 9901), edit("late-3", 9902), tool("late-after", 9910, "completed"))); });
+    expect(margins(renderer)).toEqual([-12 - 2 * 16, undefined, undefined, undefined]);
+    await act(async () => renderer.unmount());
+  });
+
+  it("takes back only its own gap while it cannot be measured", async () => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      edit("unmeasured-1", 9950), edit("unmeasured-2", 9951), tool("unmeasured-after", 9960, "completed"))); });
+    expect(margins(renderer)).toEqual([-12, undefined, undefined]);
+    await act(async () => renderer.unmount());
+  });
+});

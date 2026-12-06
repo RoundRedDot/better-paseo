@@ -10,6 +10,8 @@
  * - `read:<path>`    a successful read, which the standard level folds away
  * - `cmd`            a successful command, which the standard level folds away
  * - `failcmd`        a failed command, whose row stays on the list
+ * - `failedit:<path>` a failed edit of that file, whose row stays on the list;
+ *                    edits of one file in a row merge into one row
  * - `sentprompt`     a completed Paseo prompt dispatch
  * - `latefailcmd`    a failed command stamped after the next boundary reply
  * - `createplan`     Cursor's Create Plan as Paseo 0.19 saves it: a think row
@@ -84,6 +86,9 @@ function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>, sessi
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "think", status: "completed", error: null,
         detail: { type: "plain_text", label, icon: "brain", text: step === "createplan" ? "# Plan\n\n- [ ] step" : "thought" },
         metadata: { title: label, kind: "think" } } });
+    } else if (step.startsWith("failedit:")) {
+      emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "edit", status: "failed", error: "anchor mismatch",
+        detail: { type: "edit", filePath: step.slice(9) } } });
     } else if (step === "failcmd") {
       emit({ type: "timeline.item", sessionId, item: failedCommand(id) });
     } else if (step === "bg") {

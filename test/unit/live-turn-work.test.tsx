@@ -41,7 +41,7 @@ vi.mock("../../client/components/markdown/markdown-view", async () => {
   return { TimelineProseContext: React.createContext(false), MarkdownView: ({ text }: { text: string }) => React.createElement(rn.Text, { testID: "reply-markdown" }, text) };
 });
 
-import { LiveAssistantRenderer, LiveUserMessageRenderer, type LiveAssistantPayload, type LiveUserMessagePayload } from "../../client/live-renderers";
+import { LiveAssistantRenderer, LiveNoticeRenderer, LiveUserMessageRenderer, type LiveAssistantPayload, type LiveNoticePayload, type LiveUserMessagePayload } from "../../client/live-renderers";
 import { TurnWorkCard } from "../../client/components/turn-work-card";
 import { AssistantFooter } from "../../client/components/turn-footer";
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
@@ -286,6 +286,29 @@ describe("standard level running card under the newest row", () => {
       expect(layoutOf(renderer)).toEqual([["text"], ["text", "card"]]);
       // The row that took the card still has the live call: the store kept it.
       expect(cards(renderer)[0]!.props.work.files.map((file: { path: string }) => file.path)).toEqual(["a.ts", "b.ts"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("hangs the card under a notice that arrived after the newest reply", async () => {
+    // A finished background job posts a notice mid-turn: the card under the
+    // row above it left the notice under the card's own bottom margin.
+    const harness = setup([prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")]);
+    const notice = React.createElement(LiveNoticeRenderer, {
+      agentId: harness.agentId, theme, host: { id: "local", label: "Local" }, layout: { platform: "ios", compact: true },
+      timestamp: new Date(4000), item: { type: "plugin", kind: "omp-notice", version: 1,
+        data: { level: "info", message: "Background job paseo-logs has completed." } },
+    } satisfies PluginTimelineItemProps<LiveNoticePayload>);
+    const rows = (...children: React.ReactElement[]) => React.createElement(React.Fragment, null, ...children);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(rows(replyRow(harness.agentId, 3, "Looking", "complete"))); });
+    await act(flush);
+    try {
+      expect(cards(renderer)).toHaveLength(1);
+      await act(async () => renderer.update(rows(replyRow(harness.agentId, 3, "Looking", "complete"), notice)));
+      await act(flush);
+      expect(cards(renderer)).toHaveLength(1);
+      const noticeRow = renderer.root.findByType(LiveNoticeRenderer);
+      expect(noticeRow.findAllByType((TurnWorkCard as unknown as { type: React.ComponentType }).type)).toHaveLength(1);
     } finally { await act(async () => renderer.unmount()); }
   });
 

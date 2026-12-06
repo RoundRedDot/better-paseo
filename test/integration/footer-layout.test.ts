@@ -136,6 +136,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       "reply:expanded sentprompt boundary:expanded-rule", // a folded turn: its rows indent, its closing rule reply does not
       "reply:planned createplan",             // Cursor's CreatePlan think row stays after the reply (#68)
       "reply:pondered think",                 // ordinary thinking after the reply is still dropped
+      "reply:merged failedit:merged.ts failedit:merged.ts failedit:merged.ts failcmd failcmd", // three failed edits draw one row
       "sentprompt boundary:after-tool latefailcmd boundary:`SyncTests`_分割线之间的文字 read:a.txt read:b.txt boundary:newest", // the failed row above the reply carries a later timestamp
     ];
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "footer layout", prompt: prompts[0]! });
@@ -271,6 +272,28 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       return { gap: rule.top - row.bottom, indented: row.left > rule.left };
     });
     expect(gap).toEqual({ gap: 12, indented: true });
+  });
+
+  it("spaces a merged row from the next row as a single row", async () => {
+    // Its other members draw nothing, and the host hangs its gap under each.
+    const summary = await page.evaluateHandle(() => {
+      const reply = [...document.querySelectorAll("[data-bcblock]")].find((block) => block.textContent === "merged")!;
+      return [...document.querySelectorAll('[data-testid="turn-summary"]')]
+        .filter((element) => element.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)!;
+    });
+    await summary.asElement()!.click();
+    await page.getByText("merged", { exact: true }).waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(500);
+    const gaps = await page.evaluate(() => {
+      const reply = [...document.querySelectorAll("[data-bcblock]")].find((block) => block.textContent === "merged")!;
+      const rows = [...document.querySelectorAll("[data-bcroot]")]
+        .filter((root) => root.getBoundingClientRect().height > 0 && (reply.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .map((root) => ({ text: root.textContent ?? "", box: root.getBoundingClientRect() }));
+      const edit = rows.findIndex((row) => row.text.includes("merged.ts"));
+      const [first, second] = rows.slice(edit + 1).filter((row) => row.text.includes("exit 1"));
+      return { merged: first!.box.top - rows[edit]!.box.bottom, single: second!.box.top - first!.box.bottom };
+    });
+    expect(gaps.merged, JSON.stringify(gaps)).toBe(gaps.single);
   });
 
   it("raises no page errors", () => {
