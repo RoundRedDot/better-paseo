@@ -25,6 +25,7 @@ import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
+import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneChurn } from "./lane-motion-plan";
@@ -72,6 +73,8 @@ const Separator = () => <View style={{ height: 12 }} />;
  * On web the lane's scrollbar takes its own gutter at the right edge, as
  * Linear's does, so the cards keep only 4 to it.
  */
+/** The sidebar column's side insets: its resize handle at the left, room for the scroll bar at the right. */
+const COLUMN_PAD = { web: { left: 12, right: 16 }, native: { left: 14, right: 14 - SIDEBAR.gap } } as const;
 const LANE_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 } : { paddingHorizontal: 8 };
 const SKELETON_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 + LANE_SCROLLBAR_WIDTH } : { paddingHorizontal: 8 };
 
@@ -1231,6 +1234,7 @@ function SidebarColumn(props: {
   const slotWidth = Platform.OS === "web"
     ? reduced ? props.width + SIDEBAR.gap : progress.interpolate({ inputRange: [0, 1], outputRange: [0, props.width + SIDEBAR.gap] })
     : !props.open ? 0 : dragging ? Animated.add(liveWidth, SIDEBAR.gap) : props.width + SIDEBAR.gap;
+  const pad = Platform.OS === "web" ? COLUMN_PAD.web : COLUMN_PAD.native;
   const panel = (
     <Animated.View
       ref={panelRef}
@@ -1242,7 +1246,8 @@ function SidebarColumn(props: {
         right: Platform.OS === "web" ? 0 : SIDEBAR.gap,
         width: Platform.OS === "web" ? props.width + SIDEBAR.gap : width,
         // Cover the board's right edge without moving or widening the cards.
-        ...(Platform.OS === "web" ? { paddingLeft: 12, paddingRight: 16 } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
+        paddingLeft: pad.left,
+        paddingRight: pad.right,
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,
@@ -1257,7 +1262,8 @@ function SidebarColumn(props: {
       {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
         isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
-      {props.children}
+      {/* A file the details open covers the column edge to edge; the handle stays above it. */}
+      <SidebarFileBleed insets={pad}>{props.children}</SidebarFileBleed>
     </Animated.View>
   );
   return (

@@ -189,6 +189,7 @@ import { APP_SETTINGS_KEY, resetHostAppearanceForTests, setNativeSettingsReaderF
 const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: true, board: { ...STOCK_SETTINGS.board, showArchived: false } };
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { questionDialogStore } from "../../client/tasks/actions/question-dialog";
+import { SidebarFileBleed } from "../../client/details/file-preview";
 
 // The bars are memoized: a rendered instance's type is the component inside the memo.
 const DesktopFilterBar = (DesktopFilterBarMemo as unknown as { type: React.ComponentType }).type;
@@ -2228,6 +2229,9 @@ describe("Tasks board, desktop", () => {
     expect(sidebar.width - sidebar.paddingLeft - sidebar.paddingRight).toBe(364);
     expect(sidebar.right).toBe(0);
     expect(lanesScroll().props.contentContainerStyle.width).toBe(2000 - 380 - 12);
+    // A file opened from the details reaches over both insets, edge to edge with the column.
+    const bleed = renderer!.root.findAllByType(SidebarFileBleed)[0]!;
+    expect(bleed.props.insets).toEqual({ left: sidebar.paddingLeft, right: sidebar.paddingRight });
   });
 
   it.each([900, 1600])("moves the complete desktop sidebar with its layout slot at %i pt", (viewport) => {

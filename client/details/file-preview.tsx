@@ -77,6 +77,17 @@ function readErrorAction(errorKind: TextFileErrorKind | null, onMissing?: () => 
 }
 const SidebarFileContext = createContext<SidebarOpen | null>(null);
 
+/**
+ * The side insets of the column around the task details (the desktop
+ * sidebar's room for its resize handle and scroll bar). The file page
+ * reaches over them, edge to edge with the column.
+ */
+export const SidebarFileBleedContext = createContext<{ left: number; right: number }>({ left: 0, right: 0 });
+
+export function SidebarFileBleed({ insets, children }: { insets: { left: number; right: number }; children?: React.ReactNode }) {
+  return <SidebarFileBleedContext.Provider value={insets}>{children}</SidebarFileBleedContext.Provider>;
+}
+
 /** The file preview belongs to the selected task, independently of its details. */
 export function SidebarFilePanel({ taskId = null, children }: { taskId?: string | null; children?: React.ReactNode }) {
   const [selection, setSelection] = useState<{ taskId: string | null; file: SidebarFile | null }>({ taskId, file: null });
@@ -106,11 +117,12 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
   }, [taskId]);
   const file = selection.taskId === taskId ? selection.file : null;
   const panelRef = useRef<View>(null);
+  const bleed = useContext(SidebarFileBleedContext);
   const shown = file !== null;
   useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
   return <SidebarFileContext.Provider value={open}>
     {children}
-    {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
+    {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
       <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, back: close, fill: true }}>
         <NoComposerContext.Provider value>
           <FilePreview key={file.path} {...file} />

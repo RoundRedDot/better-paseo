@@ -42,7 +42,7 @@ import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../clien
 import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
-import { SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
+import { SidebarFileBleedContext, SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
 import { PathContext, PathText } from "../../client/ui/path-text";
@@ -188,12 +188,24 @@ describe("file links in the timeline", () => {
     expect(texts(panel())).toContain("Body text");
     act(() => button("Open containing folder").props.onPress());
     expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/notes.md", reveal: true });
+    // Without a column around it the page fills its own box.
+    expect(StyleSheet.flatten(panel().props.style)).toMatchObject({ left: -0, right: -0 });
     act(() => button("Copy path").props.onPress());
     await act(async () => {});
     expect(state.copy).toHaveBeenLastCalledWith("/repo/notes.md");
     act(() => renderer!.update(sidebar("next")));
     expect(panel()).toBeUndefined();
     expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("reaches over the insets of the column around the sidebar", async () => {
+    platform.__rnMockOS = "web";
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFileBleedContext.Provider, { value: { left: 12, right: 16 } },
+      React.createElement(SidebarFilePanel, { taskId: "task" },
+        React.createElement(MarkdownView, { text: "[Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal })))); });
+    await pressLink("/repo/notes.md");
+    const panel = renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })[0]!;
+    expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ top: 0, bottom: 0, left: -12, right: -16 });
   });
 
   it("copies a missing sidebar link even when timeline block details are off", async () => {
