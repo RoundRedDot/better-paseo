@@ -124,6 +124,13 @@ export interface CopyOverflow {
 export const CopyOverflowContext = createContext<CopyOverflow | null>(null);
 
 /**
+ * A toolbar that wants to know whether it carries a pager (the details
+ * toolbar: on a phone it then folds its actions into "⋯"). A `ToolPager`
+ * under it calls this on mount and the returned function on unmount.
+ */
+export const ToolbarPagerContext = createContext<(() => () => void) | null>(null);
+
+/**
  * Buttons under it speak their label in the reader's language too. Toolbar
  * buttons elsewhere keep an English accessibility label and translate only
  * the name they show; the block details header and toolbar, drawn on a

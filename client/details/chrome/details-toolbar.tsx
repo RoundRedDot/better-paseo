@@ -3,8 +3,8 @@
  * "工具栏"; tables 5.2 and 5.8): line wrap and the content's own controls
  * (pager, render / raw, a question's raw toggle) at the left; its copy
  * buttons, its translate button and full screen at the right. When the row
- * cannot hold them all, the render / raw toggle, the copies and the
- * translate button go into one "⋯" (`foldsAll`). 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
+ * cannot hold them all, or a phone's row carries a pager, the render / raw
+ * toggle, the copies and the translate button go into one "⋯" (`foldsAll`). 44 tall on touch, 36 with a pointer. Only presses: it does not drag the panel.
  *
  * The title the hover bar carries in its middle is not repeated here; the
  * header above names the block.
@@ -16,7 +16,7 @@ import type { PluginIcon } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { space } from "../../components/theme-tokens";
-import { CopyOverflowContext, SpokenLabelsContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, ToolbarNumber, TooltipAlignContext } from "../../ui/toolbar-button";
+import { CopyOverflowContext, SpokenLabelsContext, ToolbarPagerContext, ToolbarButton, ToolbarGapContext, ToolbarItem, ToolbarMetricsContext, ToolbarNumber, TooltipAlignContext } from "../../ui/toolbar-button";
 import { useEnhancerPreferences } from "../../preferences";
 import { DETAILS_FONT_SIZE_MIN, DETAILS_FONT_SIZE_MAX } from "../../../shared/preferences-settings";
 import type { DetailsShellValue } from "../contracts";
@@ -68,10 +68,11 @@ export function zoomGroupMode({ width, others, button, gap, fullscreen, insets, 
 /**
  * Whether the toolbar folds its render / raw toggles, copies and translate
  * button into "⋯": when the row with all of them (and − / size / + at full)
- * is wider than the toolbar. A single foldable button stays, as "⋯" would
- * take its place.
+ * is wider than the toolbar, and in a phone's drawer whenever the row has a
+ * pager, so one kind of block looks the same on every phone. A single
+ * foldable button stays, as "⋯" would take its place.
  */
-export function foldsAll({ width, left, counts, button, gap, translate, fullscreen, insets }: {
+export function foldsAll({ width, left, counts, button, gap, translate, fullscreen, insets, pagedDrawer = false }: {
   /** The toolbar's width; null before its first layout. */
   width: number | null;
   /** The left group without its render / raw toggles, with the text size controls at full. */
@@ -84,8 +85,12 @@ export function foldsAll({ width, left, counts, button, gap, translate, fullscre
   /** The full screen button with its gap, or 0. */
   fullscreen: number;
   insets: number;
+  /** A phone drawer whose toolbar carries a pager. */
+  pagedDrawer?: boolean;
 }): boolean {
-  if (width === null || counts.views + counts.copies + counts.translate < 2) return false;
+  if (counts.views + counts.copies + counts.translate < 2) return false;
+  if (pagedDrawer) return true;
+  if (width === null) return false;
   const unit = button + gap;
   const views = counts.views * unit;
   // The right group's buttons, each after a gap but the first.
@@ -120,6 +125,11 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const [zoomWidth, setZoomWidth] = useState(0);
   // Null until measured; 0 when translation is off and the button draws nothing.
   const [translateWidth, setTranslateWidth] = useState<number | null>(null);
+  const [pagers, setPagers] = useState(0);
+  const announcePager = useCallback(() => {
+    setPagers((value) => value + 1);
+    return () => setPagers((value) => value - 1);
+  }, []);
   const { detailsFontSize } = useEnhancerPreferences();
   const window = useWindowDimensions();
   const fullscreen = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter
@@ -142,7 +152,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const others = Math.max(0, leftLayout.width - leftLayout.views * unit - (zoomWidth ? zoomWidth + gap : 0));
   const zoomFull = native ? 3 * metrics.button + 3 * gap : 0;
   const all = foldsAll({ width, left: others + zoomFull, counts, button: metrics.button, gap,
-    translate: freeTranslate, fullscreen: fullscreenWidth, insets });
+    translate: freeTranslate, fullscreen: fullscreenWidth, insets, pagedDrawer: drawer && pagers > 0 });
   const { overflow, folded } = registry.resolve(all);
   const views = all ? 0 : counts.views;
   // − / size / + fold into one button when even "⋯" (or the one copy) would find no room beside them.
@@ -151,7 +161,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
     insets, startGap: gap });
   return (
     <SpokenLabelsContext.Provider value><ToolbarMetricsContext.Provider value={metrics}><ToolbarGapContext.Provider value={gap}>
-    <CopyOverflowContext.Provider value={overflow}>
+    <CopyOverflowContext.Provider value={overflow}><ToolbarPagerContext.Provider value={announcePager}>
       <View
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
@@ -228,7 +238,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
           </TooltipAlignContext.Provider>
         </View>
       </View>
-    </CopyOverflowContext.Provider>
+    </ToolbarPagerContext.Provider></CopyOverflowContext.Provider>
     </ToolbarGapContext.Provider></ToolbarMetricsContext.Provider></SpokenLabelsContext.Provider>
   );
 }

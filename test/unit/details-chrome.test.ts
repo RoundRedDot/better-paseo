@@ -635,7 +635,7 @@ describe("copy overflow", () => {
     expect(hosts(root, "details-copy-overflow")).toHaveLength(0);
   });
 
-  it("folds a question's raw toggle, its copy and translate into ⋯ on a full phone row, leaving wrap and the pager", () => {
+  it("folds a question's raw toggle, its copy and translate into ⋯ on a full row, leaving wrap and the pager", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     screen.width = 390;
     screen.height = 844;
@@ -646,12 +646,13 @@ describe("copy overflow", () => {
       h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }));
     const root = mount(details(h(HoverPreviewHeader, { tokens, left,
       translate: h(InlineTranslateButtonWithTokens, { state, tokens, timeline: true, testID: "question-translate" }) },
-    h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form: "drawer" })),
+    // The floating panel folds by width alone; a phone's drawer with a pager always folds (below).
+    h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form: "floating", toggleFullscreen: undefined })),
     // The native menu hangs from the button's place in the window.
     { createNodeMock: () => ({ measureInWindow: (done: (...box: number[]) => void) => done(256, 100, 44, 44) }) });
     expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
-    // Wrap, the raw toggle and a three-slot pager: five 44 buttons; the copy and translate leave no room.
+    // Wrap, the raw toggle and a three-slot pager: about five 44 buttons; the copy and translate leave no room.
     layout(root, 300, 5 * 44);
     expect(labels(byId(root, "details-toolbar-start"))).not.toContain("Show raw data");
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
@@ -670,6 +671,25 @@ describe("copy overflow", () => {
     layout(root, 600, 4 * 44);
     expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
     expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
+  });
+
+  it.each([
+    ["drawer", true, true],
+    ["drawer", false, false],
+    ["floating", true, false],
+  ] as const)("in the %s with a pager (%s) folds the actions even with room: %s", (form, paged, folds) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    screen.width = 390;
+    screen.height = 844;
+    const left = h(ToolbarGroup, null,
+      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress() {}, tokens }),
+      paged ? h(ToolPager, { subject: "question", index: 0, count: 3, onChange() {}, tokens }) : null);
+    const root = mount(details(h(HoverPreviewHeader, { tokens, left },
+      h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form, toggleFullscreen: undefined })));
+    layout(root, 600, 5 * 44);
+    expect(labels(byId(root, "details-toolbar-start")).includes("Show raw data")).toBe(!folds);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(folds ? ["More"] : ["Copy questions"]);
+    if (folds) expect(labels(byId(root, "details-toolbar-start"))).toContain("Next question");
   });
 
   it("drops empty and repeated copies", () => {

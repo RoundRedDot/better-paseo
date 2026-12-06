@@ -16,7 +16,8 @@ vi.mock("../../client/ui/hover-preview", () => ({ usePreviewPanel: () => ({ maxi
 vi.mock("../../client/ui/toolbar-button", async () => {
   const React = await import("react");
   return { ToolbarButton: () => null, ToolbarNumber: () => null,
-    ToolbarGapContext: React.createContext<number | null>(null), ToolbarMetricsContext: React.createContext({ button: 24, icon: 14 }) };
+    ToolbarGapContext: React.createContext<number | null>(null), ToolbarMetricsContext: React.createContext({ button: 24, icon: 14 }),
+    ToolbarPagerContext: React.createContext<(() => () => void) | null>(null) };
 });
 vi.mock("../../client/components/selection", () => ({ unselectable: {} }));
 vi.mock("../../client/web", () => ({ bindPreviewPaging: paging.bind, pinTooltipLayer: () => () => {} }));

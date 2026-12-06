@@ -1,8 +1,8 @@
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
 import { unselectable } from "../components/selection";
-import { ToolbarButton, ToolbarGapContext, ToolbarMetricsContext, ToolbarNumber } from "./toolbar-button";
+import { ToolbarButton, ToolbarGapContext, ToolbarMetricsContext, ToolbarNumber, ToolbarPagerContext } from "./toolbar-button";
 import { usePreviewPanel } from "./hover-preview";
 import { bindPreviewPaging } from "../web";
 import { DetailsShellContext } from "../details/contracts";
@@ -24,6 +24,8 @@ export function ToolPager({ index, count, onChange, tokens, subject = "operation
   // In a panel toolbar it spaces its arrows as the toolbar spaces its buttons.
   const toolbarGap = useContext(ToolbarGapContext);
   const metrics = useContext(ToolbarMetricsContext);
+  const announce = useContext(ToolbarPagerContext);
+  useLayoutEffect(() => announce?.(), [announce]);
   useEffect(() => {
     const step = (direction: -1 | 1) => {
       const next = index + direction;
