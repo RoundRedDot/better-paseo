@@ -539,12 +539,15 @@ export function viewCentre(view: unknown): number | null {
  * is drawn until the next regroup hides it, and its row may already take
  * back the gap of an earlier copy, so the pair can touch on a spacing host.
  * Read as a stacking host, every row in the app lost its take-back. A row
- * taking back its copies' gaps is skipped for the same reason.
+ * taking back its copies' gaps, or its merged members' gaps, is skipped for
+ * the same reason: it takes back gaps it counts, not gaps it measured.
  */
 export function probeRowGap(agentId: string): void {
   if (hostStacksRows() !== null) return;
+  const timeline = timelines.get(agentId);
+  if (!timeline) return;
   const placed: { entry: Entry; box: ViewBox }[] = [];
-  for (const entry of timelines.get(agentId)?.entries ?? []) {
+  for (const entry of timeline.entries) {
     if (!entry.row) continue;
     const box = entry.measure?.() ?? null;
     if (box !== null && box.height > 0) placed.push({ entry, box });
@@ -557,9 +560,16 @@ export function probeRowGap(agentId: string): void {
     if (Math.abs(above.box.left - below.box.left) > 1 || Math.abs(above.box.width - below.box.width) > 1) continue;
     const call = above.entry.tool?.callId;
     if (above.entry.copiesBelow || (call !== undefined && call === below.entry.tool?.callId)) continue;
+    if (mergesMembers(timeline, above.entry)) continue;
     noteRowGap(below.box.top - (above.box.top + above.box.height));
     if (hostStacksRows() !== null) return;
   }
+}
+
+/** Whether `entry` draws a merged row, whose other members draw nothing. */
+function mergesMembers(timeline: AgentTimeline, entry: Entry): boolean {
+  const slot = toolSlots(timeline).get(entry);
+  return slot !== undefined && slot.index === 0 && slot.run.members.length > 1;
 }
 
 function queueRowGapProbe(agentId: string): void {

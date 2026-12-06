@@ -54,7 +54,7 @@ import { TimelineTailHub } from "./components/hub-live";
 import { AssistantFooter } from "./components/turn-footer";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
-import { useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
+import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
 import { useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
 import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
@@ -241,7 +241,8 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
   const membersBelow = hostStacks || group === null ? 0 : group.length - 1;
   const [rowHeight, setRowHeight] = useState(0);
   useLayoutEffect(() => {
-    if (membersBelow > 0) setRowHeight(viewBox(rootRef.current)?.height ?? 0);
+    // Whole points: a native height can alternate by a fraction between layouts.
+    if (membersBelow > 0) setRowHeight(Math.floor(viewBox(rootRef.current)?.height ?? 0));
   });
 
   // The daemon side owns the shell, so revealing a file is one RPC. Paths
@@ -1085,8 +1086,8 @@ function LiveNoticeRendererBody({
   // A notice is a row like any other: the running turn's work and jobs hang
   // under it when it is the newest, not above it under the row before.
   const at = timestamp.getTime();
-  const tailKey = useTextItemTailKey(agentId, "notice", at, data.message);
-  const isTail = useTimelineTailSlot(agentId, tailKey.key, tailKey.previous, at, false);
+  // A notice arrives whole, so its key never grows (`useTextItemTailKey`).
+  const isTail = useTimelineTailSlot(agentId, textItemTailKey("notice", at, data.message), null, at, false);
 
   return (
     <View ref={rootRef} {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}>
