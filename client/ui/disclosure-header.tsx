@@ -561,7 +561,9 @@ export function DisclosureHeader({
         // A card's inline actions still end at its edge, as the floating ones do.
         card && !overlayActions && { marginRight: -(leading ? cellInsets?.right ?? space.md : DISCLOSURE_HEADER.paddingX) },
         { opacity: showActions ? 1 : 0 }]}>
-      {overlayActions && showActions ? <RowActionFade tokens={tokens} card={card} highlighted={highlightRow} /> : null}
+      {overlayActions && showActions ? (
+        <RowActionFade tokens={tokens} card={card} roundedEnd={card || (floatActions && !cellPaddingY)} highlighted={highlightRow} />
+      ) : null}
       <RowTooltips>{actions}</RowTooltips>
     </View>
   ) : null;
@@ -699,8 +701,8 @@ function RowTooltips({ children }: { children: ReactNode }) {
   );
 }
 
-export function RowActionFade({ tokens, card = false, highlighted }: {
-  tokens: ExtendedThemeTokens; card?: boolean; highlighted: boolean;
+export function RowActionFade({ tokens, card = false, roundedEnd = card, highlighted }: {
+  tokens: ExtendedThemeTokens; card?: boolean; roundedEnd?: boolean; highlighted: boolean;
 }) {
   const stripe = useContext(StickyStripeContext);
   const surface = card ? tokens.v2.surfaceCode : tokens.surface0;
@@ -717,7 +719,7 @@ export function RowActionFade({ tokens, card = false, highlighted }: {
     experimental_backgroundImage: `linear-gradient(to right, ${withAlpha(fill, 0)}, ${fill} ${actionFadeWidth}px, ${fill})`,
   } as ViewStyle;
   return <View testID="row-action-fade" pointerEvents="none"
-    style={[styles.actionFade, card && styles.actionFadeCard, paint]} />;
+    style={[styles.actionFade, roundedEnd && styles.actionFadeRoundedEnd, paint]} />;
 }
 
 const actionFadeWidth = space.lg + space.xs;
@@ -729,7 +731,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  actionFadeCard: { borderTopRightRadius: radiusV2.block, borderBottomRightRadius: radiusV2.block },
+  actionFadeRoundedEnd: { borderTopRightRadius: radiusV2.block, borderBottomRightRadius: radiusV2.block },
   countedTarget: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xs },
   countedTitle: { flexShrink: 1, minWidth: 0 },
   countBadge: { width: 22, height: 22, borderRadius: 11, flexShrink: 0, alignItems: "center", justifyContent: "center" },

@@ -1815,7 +1815,7 @@ describe("task list translation", () => {
     composer: undefined,
   });
 
-  it("aligns the live checklist's translation button with the content edge", async () => {
+  it("keeps the live checklist's translation button aligned and its hover corners rounded", async () => {
     updateEnhancerPreferences({ blockDetails: true });
     await act(async () => {
       renderer = TestRenderer.create(
@@ -1835,11 +1835,19 @@ describe("task list translation", () => {
     expect(buttonFrame.left + buttonFrame.width).toBe(640);
     expect(slot().props.pointerEvents).toBe("none");
     expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
-    act(() => slot().props.onFocus({ target: { matches: () => true } }));
+    const frame = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-action-frame");
+    act(() => frame.props.onPointerEnter({ pointerType: "mouse" }));
+    const radius = StyleSheet.flatten(header.props.style).borderRadius;
+    expect(radius).toBeGreaterThan(0);
+    const fade = slot().findByProps({ testID: "row-action-fade", pointerEvents: "none" });
+    expect(StyleSheet.flatten(fade.props.style)).toMatchObject({
+      borderTopRightRadius: radius,
+      borderBottomRightRadius: radius,
+    });
     expect(slot().props.pointerEvents).toBe("auto");
-    const focusedFrame = measureHostTree(renderer!.root, { width: 640 }).get(button)!;
-    expect(focusedFrame).toEqual(buttonFrame);
-    act(() => slot().props.onBlur());
+    const hoveredFrame = measureHostTree(renderer!.root, { width: 640 }).get(button)!;
+    expect(hoveredFrame).toEqual(buttonFrame);
+    act(() => frame.props.onPointerLeave());
     expect(slot().props.pointerEvents).toBe("none");
   });
 
