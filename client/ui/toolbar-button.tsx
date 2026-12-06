@@ -502,6 +502,16 @@ export function ToolbarFoldButton(props: ToolbarButtonProps) {
 }
 
 /**
+ * An action among the content's right-hand buttons (open the file, its
+ * folder) that the details toolbar folds into its "⋯" with the copies, in
+ * their place, when the row is full. Anywhere else a plain `ToolbarButton`.
+ */
+export function ToolbarActionButton(props: ToolbarButtonProps) {
+  const shows = useOverflowSlot({ label: props.label, icon: props.icon, text: undefined, copy: props.onPress });
+  return shows ? <ToolbarButton {...props} /> : null;
+}
+
+/**
  * A toolbar button that copies; its icon turns into a check for 1.2 s once the
  * text is on the clipboard. Under a `CopyOverflowContext` it draws only while
  * that toolbar has room for it and it is not empty or a repeat.

@@ -22,7 +22,7 @@ import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions, type 
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
+import { DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type Detent, type DetailsForm, type DetailsShellValue, type DetailsZoom } from "../contracts";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { useBlock, useBlockList } from "../block-registry";
@@ -58,7 +58,6 @@ import type { Entrance } from "./bottom-panel";
 import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../../shared/preferences-settings";
 
 // Keep the scale of saved sizes when the initial and reset value changes.
-const DETAILS_FONT_SIZE_REFERENCE = 14;
 
 /** Where the open block sits among the navigable blocks: 1-based, 0 when it is not one. */
 export function navigationOf(list: readonly BlockEntry[], id: string): { index: number; count: number; first: string | null } {

@@ -38,7 +38,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
-import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
+import { getEnhancerPreferences, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { BlockPlacementContext, DetailsShellContext, type DetailsShellValue } from "../../client/details/contracts";
 import { getBlock } from "../../client/details/block-registry";
 import { detailsApi, readDetails } from "../../client/details/details-store";
@@ -176,16 +176,34 @@ describe("file links in the timeline", () => {
     const button = (label: string) => panel().findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!;
     act(() => button("Open containing folder").props.onPress());
     expect(reveal).toHaveBeenCalledWith("/repo");
-    // A page over the task: Back at the left of a flat bar, no window close button.
-    expect(button("Close preview")).toBeUndefined();
-    const header = panel().findByProps({ testID: "hover-preview-header" });
-    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ backgroundColor: "transparent" });
-    const start = panel().findByProps({ testID: "hover-preview-start" });
-    expect(start.findAll((node) => node.props.accessibilityLabel === "Back" && typeof node.props.onPress === "function")).not.toHaveLength(0);
+    // The details panel's chrome: Back, the path and × in its header; wrap and the text size in its toolbar.
+    const header = panel().findAllByProps({ testID: "details-header" })[0]!;
+    expect(header.findAllByProps({ testID: "details-header-back" })).not.toHaveLength(0);
+    expect(texts(panel().findAllByProps({ testID: "details-header-title" })[0]!)).toBe("/repo/run.xcresult");
+    const toolbarStart = panel().findAllByProps({ testID: "details-toolbar-start" })[0]!;
+    for (const label of ["Do not wrap lines", "Decrease text size", "Reset zoom", "Increase text size"]) {
+      expect(toolbarStart.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")).not.toHaveLength(0);
+    }
     act(() => button("Back").props.onPress());
     expect(panel()).toBeUndefined();
     await pressLink("/repo/notes.md");
     expect(texts(panel())).toContain("Body text");
+    act(() => button("Close details").props.onPress());
+    expect(panel()).toBeUndefined();
+    await pressLink("/repo/notes.md");
+    // A narrow row folds the file's buttons into "⋯"; a wide one draws them again.
+    const layOutToolbar = (width: number) => act(() => panel().findAll((node) => node.props.testID === "details-toolbar" && typeof node.props.onLayout === "function")[0]!
+      .props.onLayout({ nativeEvent: { layout: { width, height: 36 } } }));
+    layOutToolbar(180);
+    expect(button("More")).toBeDefined();
+    for (const label of ["Open containing folder", "Open file", "Copy path", "Copy file content"]) expect(button(label)).toBeUndefined();
+    layOutToolbar(900);
+    expect(button("More")).toBeUndefined();
+    for (const label of ["Open containing folder", "Open file", "Copy path", "Copy file content"]) expect(button(label)).toBeDefined();
+    // The toolbar sets the details text size.
+    const size = getEnhancerPreferences().detailsFontSize;
+    act(() => button("Increase text size").props.onPress());
+    expect(getEnhancerPreferences().detailsFontSize).toBe(size + 1);
     act(() => button("Open containing folder").props.onPress());
     expect(state.browser).toHaveBeenCalledWith({ cwd: "/repo", path: "/repo/notes.md", reveal: true });
     // Without a column around it the page fills its own box.

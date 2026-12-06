@@ -5,15 +5,16 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
-import { BlockPlacementContext, DetailsShellContext, type BlockEntry } from "./contracts";
+import { BlockPlacementContext, DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import type { RenderContext } from "../components/markdown/render/context";
 import { resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
-import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext } from "../ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
+import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
+import { TextZoomContext } from "../ui/text-zoom";
+import { ToolbarActionButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
 import { selectionColorProps } from "../components/text-selection";
 import { PathContext } from "../ui/path-text";
@@ -21,7 +22,8 @@ import { shortenHome } from "../paths/format-path";
 import { useHomeDirectory } from "../state/home-directory";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
-import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
+import { getEnhancerPreferences, updateEnhancerPreferences, useEnhancerPreferences } from "../preferences";
+import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../shared/preferences-settings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { NoComposerContext } from "../ui/chat-composer";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -123,13 +125,69 @@ export function SidebarFilePanel({ taskId = null, children }: { taskId?: string 
   return <SidebarFileContext.Provider value={open}>
     {children}
     {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
-      <PreviewActionsContext.Provider value={{ maximizable: false, maximized: true, maximize: close, close, back: close, fill: true }}>
-        <NoComposerContext.Provider value>
-          <FilePreview key={file.path} {...file} />
-        </NoComposerContext.Provider>
-      </PreviewActionsContext.Provider>
+      <SidebarFileShell key={file.path} file={file} close={close} />
     </View> : null}
   </SidebarFileContext.Provider>;
+}
+
+const SIDEBAR_FILE_AGENT = "sidebar-file";
+const noop = () => {};
+const NO_STEP = { previous: false, next: false } as const;
+
+/**
+ * The sidebar's file in the details panel's own chrome, as a file a work
+ * step opens: its header (Back, the file's icon and path, ×) and toolbar
+ * (wrap, text size, then the file's buttons, which fold into "⋯" when the
+ * row is full). There is no block behind it: the shell value is the page's
+ * own, with no neighbours to step to and nothing to widen.
+ */
+function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void }) {
+  const { tokens } = file.context;
+  const capabilities = useInputCapabilities();
+  const paths = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
+  const read = useTextFile(file.path);
+  const shownPath = read?.status === "ready" && read.path ? read.path : file.path;
+  const [wrapOn, toggleWrap] = usePanelWrap();
+  const { detailsFontSize } = useEnhancerPreferences();
+  // Web sets the text size from the toolbar; a phone keeps the sidebar's own size.
+  const web = Platform.OS === "web";
+  const zoom = useMemo<DetailsZoom | undefined>(() => web ? {
+    base: DETAILS_FONT_SIZE_DEFAULT,
+    current: () => getEnhancerPreferences().detailsFontSize,
+    preview: noop,
+    commit(next) {
+      const size = clampDetailsFontSize(next);
+      if (getEnhancerPreferences().detailsFontSize !== size) updateEnhancerPreferences({ detailsFontSize: size });
+    },
+  } : undefined, [web]);
+  const textZoom = web && detailsFontSize !== DETAILS_FONT_SIZE_REFERENCE ? { scale: detailsFontSize / DETAILS_FONT_SIZE_REFERENCE } : 0;
+  const title = shortenHome(shownPath, home);
+  const entry = useMemo<BlockEntry>(() => ({
+    id: `${SIDEBAR_FILE_AGENT}:${file.path}`, agentId: SIDEBAR_FILE_AGENT, at: 0, kind: "tool", seq: 0,
+    navigable: false, hasBody: true, mounted: true, title, titleMono: true, compactTitle: true, subtitle: [],
+    icon: "FileText", readsImage: false, render: () => null, copies: () => [],
+  }), [file.path, title]);
+  const shell = useMemo<DetailsShellValue>(() => ({
+    agentId: SIDEBAR_FILE_AGENT, entry, form: "side", detent: "full", fullscreen: false,
+    pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom,
+  }), [entry, capabilities.hover, close, zoom]);
+  const actions = useMemo<PreviewActions>(() => ({
+    maximizable: false, maximized: false, maximize: noop, close, fill: true,
+    wrap: { on: wrapOn, toggle: toggleWrap, tokens },
+  }), [close, wrapOn, toggleWrap, tokens]);
+  return <DetailsShellContext.Provider value={shell}>
+    <PreviewChromeContext.Provider value="details">
+      <PreviewActionsContext.Provider value={actions}>
+        <TextZoomContext.Provider value={textZoom}>
+          <NoComposerContext.Provider value>
+            <FilePreview {...file} />
+          </NoComposerContext.Provider>
+        </TextZoomContext.Provider>
+      </PreviewActionsContext.Provider>
+    </PreviewChromeContext.Provider>
+  </DetailsShellContext.Provider>;
 }
 
 /**
@@ -153,6 +211,8 @@ export function bindSidebarFileEscape(node: unknown, close: () => void): () => v
     const active = doc.activeElement;
     if (active && active !== doc.body && !scope.contains(active)) return;
     if (scope.querySelector?.('[data-testid="task-card-menu"]')) return;
+    // The toolbar's "⋯" menu takes Escape for itself.
+    if (doc.querySelector?.('[data-testid="details-copy-menu"]')) return;
     if (hoverPreviewOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -336,10 +396,10 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
       <>
         {reveal && !touchFirst ? (
           bundle
-            ? <ToolbarButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
+            ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
             : <>
-                {folder ? <ToolbarButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
-                <ToolbarButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
+                {folder ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
+                <ToolbarActionButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
               </>
         ) : null}
         {/* The details panel copies the path from its own menu (`copies`); the sidebar's page has only this bar. */}

@@ -149,6 +149,9 @@ export interface BlockPlacement {
 }
 export const BlockPlacementContext = createContext<BlockPlacement | null>(null);
 
+/** The details text size the body draws at its own size; others scale it. */
+export const DETAILS_FONT_SIZE_REFERENCE = 14;
+
 /** Independent details text size (`detailsFontSize`). */
 export interface DetailsZoom {
   /** The fixed default size used by Reset. */
