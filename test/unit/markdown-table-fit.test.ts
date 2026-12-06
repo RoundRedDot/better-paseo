@@ -29,6 +29,8 @@ import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { buildStyles, variantMetrics, TABLE_DIVIDER_WIDTH } from "../../client/components/markdown/render/styles";
 import type { RenderContext } from "../../client/components/markdown/render/context";
 import { columnWidths, fitColumnWidths, MdTable } from "../../client/components/markdown/render/table";
+import { TABLE_CELL_TEST_ID } from "../../client/components/markdown/render/table-selection";
+import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { FLOAT } from "../../client/ui/tokens/float";
 import type { Tokens } from "../../client/vendor/marked";
 
@@ -152,5 +154,33 @@ describe("Markdown table width fitting (#56)", () => {
       renderer.root.findAll((node: ReactTestInstance) => typeof node.type === "string" && node.props.testID === "markdown-table-overflow-hint"),
     ).toHaveLength(0);
     act(() => renderer.unmount());
+  });
+
+  it("enables selectable text in cells and drops cell-selection touch handlers on phones when tableTextSelection is on", async () => {
+    const os = globalThis as { __rnMockOS?: string };
+    const previousOS = os.__rnMockOS;
+    os.__rnMockOS = "android";
+    const table = parseTable(NARROW_TABLE);
+    const context = makeContext();
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      act(() => {
+        renderer = TestRenderer.create(
+          React.createElement(MdTable, { token: table, context, open: false, keyPrefix: "s" }),
+        );
+      });
+      const frame = () => renderer.root.find((node: ReactTestInstance) => typeof node.type === "string" && node.props.testID === "markdown-table-frame");
+      const cells = () => renderer.root.findAll((node: ReactTestInstance) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID);
+      expect(cells().every((cell) => cell.props.selectable === false)).toBe(true);
+      expect(typeof frame().props.onTouchStart).toBe("function");
+
+      act(() => updateEnhancerPreferences({ tableTextSelection: true }));
+      expect(cells().every((cell) => cell.props.selectable === true)).toBe(true);
+      expect(frame().props.onTouchStart).toBeUndefined();
+    } finally {
+      act(() => renderer?.unmount());
+      resetEnhancerPreferences();
+      os.__rnMockOS = previousOS;
+    }
   });
 });

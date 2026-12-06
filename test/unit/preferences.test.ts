@@ -349,3 +349,15 @@ describe("reply footer default", () => {
     expect(storedPart(parsePreferences({ showReplyFooter: false })).showReplyFooter).toBe(false);
   });
 });
+
+describe("table text selection default", () => {
+  it("keeps phone table cell text selection off by default and preserves opt-in", () => {
+    expect(DEFAULT_PREFERENCES.tableTextSelection).toBe(false);
+    expect(parsePreferences({}).tableTextSelection).toBe(false);
+    for (const tableTextSelection of [null, "true", 0, 1, {}]) {
+      expect(preferencesSchema.parse({ tableTextSelection }).tableTextSelection).toBe(false);
+    }
+    expect(parsePreferences({ tableTextSelection: true }).tableTextSelection).toBe(true);
+    expect(storedPart(parsePreferences({ tableTextSelection: true })).tableTextSelection).toBe(true);
+  });
+});

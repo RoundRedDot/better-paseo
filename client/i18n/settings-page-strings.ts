@@ -183,6 +183,9 @@ const en = {
   markdownTerminal: "Terminal",
   replyFooterTitle: "Reply footer",
   replyFooterDescription: "Copy, model, time, duration and Translate under each completed turn's final reply. Paseo 0.17.5 and later draw their own footer below it, so you can turn this off.",
+  tableTextTitle: "Select text in table cells",
+  tableTextDescription:
+    "On a phone, a long press in a cell selects its text like a paragraph. Selecting whole cells with a hold or a double tap is off then.",
   selectionTitle: "Selection toolbar",
   selectionDescription:
     "Selecting text in a card shows Copy and Add to chat. Add to chat inserts the selection into the composer and starts a new line. Code selections are inserted as code blocks.",
@@ -459,6 +462,8 @@ const zh: SettingsStrings = {
   markdownTerminal: "终端",
   replyFooterTitle: "回复信息栏",
   replyFooterDescription: "在每轮最终回复下显示复制、模型、时间、耗时和翻译。Paseo 0.17.5 及以上版本会在下方显示自己的信息栏，可以关闭此项。",
+  tableTextTitle: "选择表格单元格中的文字",
+  tableTextDescription: "在手机上长按单元格可像段落一样选择文字。此时长按或双击选择整个单元格的功能将关闭。",
   selectionTitle: "选中文字工具栏",
   selectionDescription: "在卡片里选中文字后显示“复制”和“添加到对话”。添加到对话会把选中内容放进输入框并自动换行，选自代码时放成代码块。",
 

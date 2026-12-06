@@ -996,6 +996,7 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Messages | Plugin markdown for replies | On | Off hands replies to Paseo, restoring its full footer and enabling host images and Paseo's file links. Mermaid diagrams work with plugin Markdown on. |
 | Messages | Let genui render interactive replies | On | Hands replies with `ui` or `app` code blocks to another renderer. Without one, Paseo shows ordinary Markdown without the plugin reply footer. |
 | Messages | Reply footer | On | The plugin footer under each completed turn's final reply: Copy, model, time, duration and Translate. Paseo 0.17.5 and later draw their own footer (Copy, Fork, duration) below it; turn this off to keep only Paseo's. |
+| Messages | Select text in table cells | Off | Phones only: lets a long press inside a Markdown table cell select part of its text like a paragraph, turning off whole-cell selection gestures. |
 | Messages | Tools left to other plugins | Empty | Tool names or MCP server names, separated by commas, whose calls Paseo or another plugin draws. |
 | Messages | Site icons from Google | Off | When a linked site has no favicon of its own, ask Google's favicon service, which sends those domains to Google. Names that resolve to an intranet address are never sent, nor any behind a fake-IP proxy. |
 | Messages | Page titles in link cards | On | Web and desktop: the link card shows the page's title, which the daemon reads; intranet names and addresses are never read. |

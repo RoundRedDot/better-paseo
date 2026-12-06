@@ -162,6 +162,7 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   timelineLevel: z.enum(TIMELINE_LEVELS).catch("standard"),
   enhancedUserBubble: flag(false),
   selectionActions: flag(true),
+  tableTextSelection: flag(false),
   assistantMarkdown: flag(true),
   liveUiReplies: flag(true),
   showReplyFooter: flag(true),
