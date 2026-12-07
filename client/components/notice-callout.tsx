@@ -144,6 +144,10 @@ function NoticeCalloutContent({
   const settings = useTranslationSettingsState();
   const translateEnabled = Boolean(inline) && (settings.status !== "ready" || settings.values.enabled);
   const gutter = !timelineCard && translateEnabled ? NOTICE_TRANSLATE_GUTTER : 0;
+  // A card's translate button floats over the row's end only while it is
+  // revealed by hover; on touch it stays up, so the row keeps room for it
+  // rather than covering the time (as `DisclosureHeader` does for its actions).
+  const keepRoom = timelineCard && translateEnabled && capabilities.touch;
   const { visible: showTranslateSlot, focusProps } = useTimelineActionVisibility(hovered || capabilities.touch || loading);
   const height = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
   const block = tokens.typography.block;
@@ -186,7 +190,7 @@ function NoticeCalloutContent({
           alignItems: "center",
           gap: DISCLOSURE_HEADER.gap,
           paddingLeft: DISCLOSURE_HEADER.paddingX,
-          paddingRight: DISCLOSURE_HEADER.paddingX,
+          paddingRight: keepRoom ? NOTICE_TRANSLATE_GUTTER : DISCLOSURE_HEADER.paddingX,
           marginHorizontal: timelineCard ? 0 : -DISCLOSURE_HEADER.bleed,
           marginRight: timelineCard ? gutter : gutter - DISCLOSURE_HEADER.bleed,
           borderRadius: radiusV2.block,
@@ -276,7 +280,7 @@ function NoticeCalloutContent({
           color: tokens.foreground,
         },
       }),
-    [tokens, height, open, gutter, timelineCard],
+    [tokens, height, open, gutter, timelineCard, keepRoom],
   );
 
   const rootDataProps = scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface;
@@ -367,7 +371,7 @@ function NoticeCalloutContent({
           pointerEvents={showTranslateSlot ? "auto" : "none"}
           style={{ position: "absolute", right: 0, top: timelineCard ? 0 : slotTop, height: timelineCard ? height : undefined, justifyContent: "center", opacity: showTranslateSlot ? 1 : 0 }}
         >
-          {timelineCard && showTranslateSlot ? <RowActionFade tokens={tokens} card highlighted={rowHighlighted} /> : null}
+          {timelineCard && showTranslateSlot && !keepRoom ? <RowActionFade tokens={tokens} card highlighted={rowHighlighted} /> : null}
           <InlineTranslateButtonWithTokens state={inline} tokens={tokens} testID="notice-translate" timeline alignRight />
         </View>
       ) : null}

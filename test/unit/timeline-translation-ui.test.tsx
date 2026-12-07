@@ -8,7 +8,7 @@ import type { TranslationJobState } from "../../shared/timeline-translation";
 import "./helpers/quiet-renderer";
 import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
 import { DEFAULT_PREFERENCES, resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { buildThemeTokens, withAlpha } from "../../client/components/theme-tokens";
+import { buildThemeTokens } from "../../client/components/theme-tokens";
 import {
   DEFAULT_TIMELINE_TRANSLATION_SETTINGS,
   getTranslationSettingsState,
@@ -1731,10 +1731,16 @@ describe("notice translation", () => {
       && StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
     const backdrop = frames.get(surface)!;
     expect(backdrop.left + backdrop.width).toBe(375);
-    const fade = slot.findByProps({ testID: "row-action-fade", pointerEvents: "none" });
-    expect(StyleSheet.flatten(fade.props.style)).toMatchObject({
-      experimental_backgroundImage: `linear-gradient(to right, ${withAlpha(tokens.v2.surfaceCode, 0)}, ${tokens.v2.surfaceCode} 20px, ${tokens.v2.surfaceCode})`,
-    });
+    // On touch the button stays up, so the row keeps room for it instead of
+    // fading its end: the message and the time end before the button starts.
+    expect(slot.findAll((node) => node.props.testID === "row-action-fade")).toHaveLength(0);
+    const buttonFrame = frames.get(button())!;
+    const rowTexts = row.findAll((node) => String(node.type) === "Text" && typeof node.props.children === "string");
+    expect(rowTexts.length).toBeGreaterThanOrEqual(2);
+    for (const text of rowTexts) {
+      const frame = frames.get(text)!;
+      expect(frame.left + frame.width).toBeLessThanOrEqual(buttonFrame.left);
+    }
 
     await act(async () => button().props.onPress({ stopPropagation }));
     expect(JSON.stringify(renderer!.toJSON())).toContain(source);
@@ -1776,6 +1782,8 @@ describe("notice translation", () => {
       act(() => container.props.onPointerEnter());
       expect(slot().props.pointerEvents).toBe("auto");
       expect(StyleSheet.flatten(slot().props.style).opacity).toBe(1);
+      // With a pointer the button only shows on hover, so it floats over the row's end behind a fade.
+      expect(slot().findAll((node) => node.props.testID === "row-action-fade").length).toBeGreaterThan(0);
 
       // Right-click opens the block context menu with Copy, Quote, and Translate.
       const preventDefault = vi.fn();
