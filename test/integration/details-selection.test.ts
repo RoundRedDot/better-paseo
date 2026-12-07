@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
-import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
 it.skipIf(!paseoBin() || !webHostAvailable())("copies a file detail selection from its right-click menu", async () => {
@@ -44,6 +44,7 @@ it.skipIf(!paseoBin() || !webHostAvailable())("copies a file detail selection fr
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1800, height: 1000 });
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
+    await allowPlugin(page);
     await page.getByText("Fixture", { exact: true }).click({ timeout: 30_000 });
     const body = page.getByTestId("details-body");
     await body.getByText(/first example/).last().waitFor({ timeout: 10_000 });
