@@ -18,6 +18,7 @@ import { taskIssueText } from "./availability-tag";
 import type { TaskOperation } from "../../../shared/task-availability";
 import { PointMenu } from "../../ui/menu/point-menu";
 import { UnreadIcon } from "./unread-icon";
+import { canDismissSubagentFailure } from "../actions";
 
 export const CARD_MENU_WIDTH = 280;
 
@@ -43,6 +44,7 @@ export interface CardMenuActions {
   /** "Stop with subtasks"'s mark, as the card's own stop menu draws it, in the danger colour. */
   stopAllLeading?: ReactNode;
   read?(): void;
+  dismissSubagentFailure?(): void;
   /** A done task: Mark unread, to the left of Archive. */
   unread?(): void;
   /** The menu icon colour. The leading callback is handed the row's fill, not this. */
@@ -133,6 +135,8 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
             ]
           : []),
         ...(actions.read ? [{ key: "read", label: strings.markRead, icon: "CheckCheck", shortcut: "U", onSelect: actions.read }] : []),
+        // Plugin-owned acknowledgment: not a daemon write and never gated by taskOperationIssue.
+        ...(actions.dismissSubagentFailure && canDismissSubagentFailure(card) ? [{ key: "dismiss-subagent-failure", label: strings.dismissSubagentFailure, icon: "Check", onSelect: actions.dismissSubagentFailure }] : []),
         // A static node: `leading`'s function is called with the row fill, which would paint this mark as a hole.
         ...(actions.unread ? [{ key: "unread", label: strings.markUnread, shortcut: "N", leading: <UnreadIcon size={MENU.icon} color={actions.iconColor ?? "#737373"} />, onSelect: actions.unread }] : []),
         ...(actions.unarchive ? [{ key: "unarchive", label: strings.details.unarchive, icon: "ArchiveRestore", shortcut: "A", onSelect: actions.unarchive }] : []),

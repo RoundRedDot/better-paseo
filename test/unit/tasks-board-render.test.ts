@@ -2,6 +2,7 @@ import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
 import { resetAgentUpdatesForTests } from "../../client/agent-updates";
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
@@ -128,6 +129,7 @@ vi.mock("../../client/tasks/data", async (importOriginal) => {
     ready: true,
     error: null,
     refresh: vi.fn(),
+    refreshSubagents: vi.fn(),
     loadMoreDone: vi.fn(),
     resolveParent: vi.fn(),
     refreshParent: vi.fn(async () => false),
@@ -219,16 +221,17 @@ const theme = {
 const sidebarThemeColors = (theme as { colors: { accent: string; border: string } }).colors;
 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
+let queryClient: QueryClient;
 const openAgent = vi.fn();
 
 function screen(compact: boolean, params: Record<string, string> = {}, boardTheme: unknown = theme) {
-  return React.createElement(TasksBoardScreen, {
+  return React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, {
     theme: boardTheme as never,
     host: { id: "host-1", label: "Local" },
     layout: { compact, platform: compact ? "ios" : "web" },
     navigation: { openAgent, openWorkspace: vi.fn() },
     params,
-  });
+  }));
 }
 
 function textOf(node: ReactTestInstance | string): string {
@@ -444,6 +447,7 @@ function renderFocusBoard() {
 }
 
 beforeEach(() => {
+  queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   (Modal as typeof Modal & { supportsFooter?: boolean }).supportsFooter = false;
   resetUpdateIndicatorsForTests();
   resetAgentUpdatesForTests();
@@ -465,6 +469,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => renderer?.unmount());
+  queryClient.clear();
   renderer = undefined;
   resetHostAppearanceForTests();
   vi.useRealTimers();
@@ -2312,6 +2317,56 @@ describe("Tasks board, desktop", () => {
       expect(cards().filter((node) => node.props.current).map((node) => node.props.card.id)).toEqual(["sample-running"]);
     } finally {
       handle.byId = saved;
+    }
+  });
+
+  it.each([false, true])("dismisses a synthesized provider failure without daemon read and shares pending state (phone=%s)", async (phone) => {
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const saved = { lanes: handle.lanes, byId: handle.byId };
+    const parent = saved.byId.get("sample-running")!;
+    const id = "provider-dismissal";
+    const timing = { ...parent.timing, createdAt: "2026-12-01T01:02:03.000Z", updatedAt: "2026-12-01T04:05:06.000Z" };
+    const withChild: TaskCard = { ...parent, children: [{ id, title: "Failed provider task", kind: "provider", lane: "review", status: "failed", timing }] };
+    handle.lanes = { ...saved.lanes, running: { ...saved.lanes.running, cards: [withChild] } };
+    handle.byId = new Map(saved.byId).set(parent.id, withChild);
+    let resolve!: (value: { ok: boolean; error: null }) => void;
+    const dismiss = vi.fn((_input: unknown) => new Promise<{ ok: boolean; error: null }>((done) => { resolve = done; }));
+    const calls: string[] = [];
+    host.rpc = async (name, input) => {
+      calls.push(name);
+      if (name === "tasks.dismiss-subagent-failure") return dismiss(input);
+      if (name === "tasks.availability") return { entries: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      return name === "settings.agent-updates" ? host.agentUpdates : name === "settings.update-check" ? host.updateState : { stop: false };
+    };
+    try {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = phone ? "ios" : "web";
+      await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+      if (!phone) layOut(1600);
+      else await act(async () => renderer!.root.findByProps({ testID: "phone-stat-review" }).props.onPress());
+      const selected = () => cards().find((node) => node.props.card.id === id)!;
+      expect(handle.byId.has(id)).toBe(false);
+      expect(selected().props.card.status).toBe("failed");
+      await act(async () => selected().props.onSelect(selected().props.card));
+      expect(hostsById("detail-dismiss-failure").length + hostsById("detail-bar-dismiss-failure").length).toBeGreaterThan(0);
+      const shown = selected().props.card;
+      const press = selected().props.onDismissSubagentFailure;
+      const reviewList = () => renderer!.root.find((node) => (node.type as unknown) === "FlatList" && node.props.data?.some((card: TaskCard) => card.id === id));
+      const before = reviewList().props.extraData;
+      await act(async () => { press(shown); press(shown); });
+      expect(dismiss).toHaveBeenCalledExactlyOnceWith({ parentAgentId: parent.id, subagentId: id, createdAt: timing.createdAt, updatedAt: timing.updatedAt });
+      expect(selected().props.dismissSubagentFailurePending).toBe(true);
+      expect(reviewList().props.extraData).not.toBe(before);
+      expect(reviewList().props.extraData.dismissSubagentFailure.pending(id)).toBe(true);
+      for (const testID of ["task-card-dismiss-failure", "detail-dismiss-failure", "detail-bar-dismiss-failure"]) expect(hostsById(testID)).toHaveLength(0);
+      expect(handle.refreshSubagents).not.toHaveBeenCalled();
+      await act(async () => resolve({ ok: true, error: null }));
+      expect(handle.refreshSubagents).toHaveBeenCalledTimes(1);
+      expect(selected().props.dismissSubagentFailurePending).toBe(false);
+      expect(calls).not.toContain("tasks.read");
+      expect(host.toast).not.toHaveBeenCalled();
+    } finally {
+      handle.lanes = saved.lanes;
+      handle.byId = saved.byId;
     }
   });
 
@@ -4897,7 +4952,7 @@ describe("Tasks board, desktop", () => {
   it("hides the jump without navigation", () => {
     act(() => {
       renderer = TestRenderer.create(
-        React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" }, params: {} }),
+        React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" }, params: {} })),
       );
     });
     layOut(1600);
@@ -8651,7 +8706,7 @@ describe("Tasks sidebar entry", () => {
 
   it("reports when the board's client cannot navigate", () => {
     const token = requestBoardOpen("host-1", "question-agent");
-    act(() => { renderer = TestRenderer.create(React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: true, platform: "ios" }, params: { openRequest: token } })); });
+    act(() => { renderer = TestRenderer.create(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: true, platform: "ios" }, params: { openRequest: token } }))); });
     expect(host.toast).toHaveBeenCalledWith("Cannot open task: navigation is unavailable in this client");
     expect(openAgent).not.toHaveBeenCalled();
     expect(consumeBoardOpen("host-1", token)).toBeUndefined();
@@ -8663,7 +8718,7 @@ describe("Tasks sidebar entry", () => {
     try {
       const token = requestBoardOpen("host-1", "sample-done");
       await act(async () => {
-        renderer = TestRenderer.create(React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: true, platform: "ios" }, params: { openRequest: token }, navigation: { openAgent, openWorkspace: vi.fn() } } as never));
+        renderer = TestRenderer.create(screen(true, { openRequest: token }));
         await Promise.resolve();
       });
       expect(openAgent).toHaveBeenCalledWith({ agentId: "sample-done" });

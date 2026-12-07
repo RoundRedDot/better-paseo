@@ -149,6 +149,8 @@ export const providerSubagentSchema = z.object({
   updatedAt: z.string(),
   /** The provider's own facts line: the subagent type, model, effort and tokens, dot-separated. */
   subtitle: z.string().nullable(),
+  /** Plugin-owned acknowledgment of this failure, not a change to the provider's outcome. */
+  failureDismissed: z.boolean().optional(),
 });
 export type ProviderSubagent = z.output<typeof providerSubagentSchema>;
 
@@ -163,6 +165,18 @@ export const tasksSubagentsRpc = defineRpc({
   name: "tasks.subagents",
   input: z.object({ since: z.string().optional() }),
   output: z.object({ version: z.string(), subagents: z.array(providerSubagentSchema).nullable() }),
+});
+
+/** Acknowledge only the failure observed on the card; a stale click cannot dismiss a later failure. */
+export const tasksDismissSubagentFailureRpc = defineRpc({
+  name: "tasks.dismiss-subagent-failure",
+  input: z.object({
+    parentAgentId: z.string().min(1).max(256),
+    subagentId: z.string().min(1).max(256),
+    createdAt: z.string().min(1).max(64),
+    updatedAt: z.string().min(1).max(64),
+  }),
+  output: z.object({ ok: z.boolean(), error: z.string().nullable() }),
 });
 
 /** An agent detached when its parent was archived, and that parent. */

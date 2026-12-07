@@ -13,7 +13,7 @@ import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { duration, PREVIEW_REVEAL } from "../../ui/tokens/motion";
 import { CARD_RADIUS } from "../../ui/tokens/card";
-import type { PermissionButton, StopPhase } from "../actions";
+import { canDismissSubagentFailure, type PermissionButton, type StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
@@ -88,6 +88,8 @@ export interface CardCallbacks {
   onRead?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
+  /** Acknowledge a provider failure in this plugin only, without clearing daemon attention. */
+  onDismissSubagentFailure?(card: TaskCard): void;
   /** Unarchive an archived task, if the daemon's CLI is reachable (as for Stop). */
   onUnarchive?(agentId: string): void;
   /** Archive a done task, as Paseo's own Archive does. */
@@ -133,6 +135,7 @@ export interface TaskCardViewProps extends CardCallbacks {
   readPending?: boolean;
   /** A mark unread is on its way: the button waits, disabled. */
   unreadPending?: boolean;
+  dismissSubagentFailurePending?: boolean;
   /** An unarchive is on its way: the button spins, and a second press does nothing. */
   unarchivePending?: boolean;
   /** An archive is on its way: the button spins, and a second press does nothing. */
@@ -725,6 +728,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const showStop = footStop && !compact && (TOUCH || requestSection || hovered || props.stopPhase !== "idle" || menuOpen);
   // Mark read takes Stop's place: a card is never both (Stop needs a running
   // or waiting agent, Mark read one in review).
+  const canDismissFailure = canDismissSubagentFailure(card) && !!props.onDismissSubagentFailure && !props.dismissSubagentFailurePending;
+  const showDismissFailure = canDismissFailure && !compact && (TOUCH || hovered);
   const canRead = !canStop && card.readable === true && !!props.onRead;
   const readPending = props.readPending === true;
   const showRead = canRead && !compact && (TOUCH || hovered || readPending);
@@ -751,7 +756,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const canArchive = archivable(card) && !!props.onArchive;
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
-  const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;
+  const showControl = showStop || showRead || showDismissFailure || showUnread || showOpen || showUnarchive || showArchive;
   const reducedMotion = useReducedMotion();
   const controlLeaving = useLeaving(showControl && !TOUCH, reducedMotion ? 0 : STOP_EXIT_MS);
   const read = {
@@ -1329,6 +1334,19 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       testID="task-card-unarchive"
     />
   );
+  const dismissFailureButton = (onPhone: boolean, hug = false) => (
+    <CardButton
+      label={strings.dismissSubagentFailure}
+      look="plain"
+      icon="Check"
+      hint={hint("action-dismiss-failure", () => strings.dismissSubagentFailure)}
+      tokens={tokens}
+      compact={onPhone}
+      hug={hug}
+      onPress={() => props.onDismissSubagentFailure?.(card)}
+      testID="task-card-dismiss-failure"
+    />
+  );
   const unreadButton = (onPhone: boolean, hug = false) => (
     <CardButton
       label={strings.markUnread}
@@ -1382,6 +1400,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const footControls = (line: number) => (
     <ActionRow gap={GAP} style={{ justifyContent: "flex-end", marginVertical: (Math.round(line * scale) - taskControlHeight(buttonHeight, scale)) / 2 }}>
       {footStop ? <StopControl {...stop} compact={false} line={buttonHeight} menuLeft={canOpen} /> : canRead ? <ReadControl {...read} compact={false} line={buttonHeight} /> : null}
+      {canDismissFailure ? dismissFailureButton(false) : null}
       {canUnread ? unreadButton(false) : null}
       {canArchive ? archiveButton(false) : null}
       {canOpen && parentOpens ? openParentButton(false) : null}
@@ -1650,13 +1669,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // Stop is as wide as its label beside a button that opens the tab ("Open tab" or "Answer").
   const stopHugs = openTab || buttons.some((button) => button.kind === "open");
   const actionBar =
-    compact && (openTab || canStop || canRead || canUnread || canUnarchive || canArchive) ? (
+    compact && (openTab || canStop || canRead || canDismissFailure || canUnread || canUnarchive || canArchive) ? (
       // One row: no flexWrap, whose Yoga layout left a phantom second row's
       // height under the buttons on Android.
       <ActionRow style={{ marginTop: m.rowGap, zIndex: OVERLAY_ROW_Z }} testID="task-card-actions">
         {/* Over a request's section, Stop's menu keeps its alignment to Stop's right edge, as on a question's card. */}
         {canStop ? <StopControl {...stop} compact hug={stopHugs} line={buttonHeight} menuLeft={openTab && buttons.length === 0} /> : null}
         {canRead ? <ReadControl {...read} compact hug={openTab} line={buttonHeight} /> : null}
+        {canDismissFailure ? dismissFailureButton(true, openTab) : null}
         {canUnread ? unreadButton(true, openTab) : null}
         {canArchive ? archiveButton(true, openTab) : null}
         {openTab && parentOpens ? openParentButton(true) : null}
@@ -1834,6 +1854,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             childrenOnly,
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
+            dismissSubagentFailure: canDismissFailure ? () => props.onDismissSubagentFailure?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
             unarchive: canUnarchive && !unarchivePending ? () => props.onUnarchive?.(card.id) : undefined,
             archive: canArchive && !archivePending ? () => props.onArchive?.(card.id) : undefined,

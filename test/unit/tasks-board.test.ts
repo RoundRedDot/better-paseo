@@ -378,6 +378,7 @@ function handle(): TasksHandle {
     refreshParent: async () => false,
     refreshReads() {},
     refreshUnreads() {},
+    refreshSubagents() {},
     requestProjectIcon() {},
   };
 }

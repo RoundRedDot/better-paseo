@@ -8,7 +8,7 @@ import { TITLE_GENERATION_SETTINGS } from "../../../shared/title-generation";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
-import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
+import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, useDismissSubagentFailureControl, type DismissSubagentFailureControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
@@ -110,6 +110,7 @@ export interface BoardController {
   read: ReadControl;
   /** Mark unread for a done task: its card, its menu and the details. */
   unread: UnreadControl;
+  dismissSubagentFailure: DismissSubagentFailureControl;
   /** Unarchive for an archived parent in the details. */
   unarchive: UnarchiveControl;
   /** Archive for a done task: its card, its menu and the details. */
@@ -364,6 +365,11 @@ export function useBoard(
   }, []);
   const read = useReadControl({ isReadable, onRead: afterMarks, toast });
   const unread = useUnreadControl({ onUnread: afterMarks, toast });
+  const dismissSubagentFailure = useDismissSubagentFailureControl({
+    cardById: (id) => subagentCardsRef.current.get(id) ?? byIdRef.current.get(id),
+    onDismiss: () => latest.current.tasks.refreshSubagents(),
+    toast,
+  });
   const reconcileRead = read.reconcile;
   // Unarchive runs through the same CLI as Stop.
   const verifyUnarchive = useCallback((agentId: string) => latest.current.tasks.refreshParent(agentId), []);
@@ -448,8 +454,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo, toast, stop, read, unread, dismissSubagentFailure, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo, toast, stop, read, unread, dismissSubagentFailure, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -577,6 +583,7 @@ export function useBoard(
       onRead: readAvailable ? (card) => write(card.id, "read", () => latest.current.read.press(card)) : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => latest.current.unread.press(card),
+      onDismissSubagentFailure: (card) => latest.current.dismissSubagentFailure.press(card),
       onUnarchive: unarchiveAvailable ? (agentId) => write(agentId, "unarchive", () => latest.current.unarchive.press(agentId)) : undefined,
       onArchive: (agentId, scope) => write(agentId, "archive", () => latest.current.archive.press(agentId, scope)),
       onPermission: (card, button) => {
@@ -661,6 +668,7 @@ export function useBoard(
     stop,
     read: guardedRead,
     unread,
+    dismissSubagentFailure,
     unarchive: guardedUnarchive,
     archive: guardedArchive,
     callbacks,
