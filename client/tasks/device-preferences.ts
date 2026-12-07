@@ -3,6 +3,7 @@ import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import type { TasksSettings } from "../../shared/tasks-settings";
 import { readDevicePreference, writeDevicePreference } from "../web";
 import { createDeviceTasksStore, DEFAULT_CARD_TITLE_LINES, deviceBoardPreferences, type DeviceBoardPreferences, type DevicePreferenceStorage, type DeviceTasksStore } from "./device-store";
+import { DEFAULT_HOST_SCOPE } from "./host-keys";
 import { DEVICE_RUNTIME_VERSION } from "./device-runtime-version";
 import { createDeviceSettingsAdapter, installDeviceSettings, LEGACY_BOARD_KEY, LEGACY_SIDEBAR_KEY, TASKS_DEVICE_SETTINGS, useDeviceSettingsBridge, type DeviceRecord } from "./device-settings";
 
@@ -181,5 +182,5 @@ export function useDeviceTasksPreferences(settings: TasksSettings | null, option
       sidebar: { count: sidebarCount },
     };
   }, [settings, state.values, compact, platform]);
-  return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, update: store.update, restore: store.restore };
+  return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, hostScope: state.values?.hostScope ?? DEFAULT_HOST_SCOPE, update: store.update, restore: store.restore };
 }

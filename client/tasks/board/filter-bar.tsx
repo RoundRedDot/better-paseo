@@ -14,7 +14,7 @@ import { FILTER_ICONS, activeChips, clearedParams, emptyGroupsIcon, groupChips, 
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { activeFilterCount, resolveBoardParams, toggleItem } from "./params";
 import { sortLabel } from "./strings";
-import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
+import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, hostMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
 import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
 import { MENU_EDGE, menuWidth, type MenuSection } from "../../ui/menu/menu-model";
 import { LABEL_GAP, nextBarLayout, type BarBoxes, type BarLayout, type Box } from "./label-fit";
@@ -35,7 +35,7 @@ import { useTasksLanguage } from "../i18n";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 import { LANES } from "./navigation";
 
-export type FilterMenu = "project" | "workspace" | "agent" | "label" | "sort" | "laneWidth" | `chips:${ChipGroupKind}`;
+export type FilterMenu = "host" | "project" | "workspace" | "agent" | "label" | "sort" | "laneWidth" | `chips:${ChipGroupKind}`;
 
 /** Toolbar labels follow the host base size on every platform. */
 const toolbarFontSize = () => F.base;
@@ -531,6 +531,8 @@ const FILTER_BAR_PADDING = 16;
 const BAR_OWN_CONTROLS = new Set(["sub", "win"]);
 /** A long sort ("Duration shortest first") ends in an ellipsis past this. */
 const SORT_LABEL_MAX_WIDTH = 160;
+/** Cap long host names in the filter bar so other filter controls stay visible. */
+const HOST_LABEL_MAX_WIDTH = 140;
 
 export const DesktopFilterBar = memo(DesktopFilterBarView);
 
@@ -557,7 +559,21 @@ function DesktopFilterBarView(props: {
   const toggle = (menuId: FilterMenu) => setMenu(menu === menuId ? null : menuId);
   const shown = shownFilterOptions(options, board.showEmptyGroups);
   useRequestProjectIcons(iconlessProjects(menu === "project" ? shown.projects.map((project) => project.group) : menu === "workspace" ? shown.workspaceGroups : []), board.tasks.requestProjectIcon);
+  const hostOptions = shown.hosts ?? options.hosts ?? [];
+  const selectedHostIds = params.hostIds ?? [];
+  const hostWord = board.hostScope === "current"
+    ? strings.hosts.current
+    : selectedHostIds.length === 0
+      ? strings.hosts.all
+      : selectedHostIds.length === 1
+        ? (hostOptions.find((host) => host.id === selectedHostIds[0])?.label ?? selectedHostIds[0]!)
+        : strings.host + count(selectedHostIds);
+  const offlineNotice = board.aggregating && board.offlineHosts.length > 0
+    ? strings.hosts.offlineNotice(board.offlineHosts.map((host) => host.label))
+    : null;
+  const hostTip = offlineNotice ? `${strings.tips.host}\n${offlineNotice}` : strings.tips.host;
   const words = {
+    host: hostWord,
     project: strings.project + count(shown.projects.filter((project) => project.on)),
     workspace: strings.workspace + count(params.workspaceIds),
     agent: strings.agent + count(params.providers),
@@ -567,6 +583,7 @@ function DesktopFilterBarView(props: {
   };
   // Every word the buttons drop when icon-only: the toggles' only while they show.
   const fit = useLabelFit([
+    ...(board.multiHostAvailable ? [{ text: words.host, maxWidth: HOST_LABEL_MAX_WIDTH }] : []),
     words.agent,
     words.label,
     words.project,
@@ -635,6 +652,42 @@ function DesktopFilterBarView(props: {
       <View pointerEvents="box-none" onLayout={fit.box("filters")} style={{ flex: 1, minWidth: tablet ? 4 * toolbarButtonSize(scale) + 3 * TOOLBAR_GAP : FILTERS_MIN_WIDTH, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: TOOLBAR_GAP, zIndex: menu && menu !== "sort" ? 2 : 1 }}>
         {/* The buttons hold one line: once their words would wrap them, they draw their icons alone. */}
         <View testID="filter-bar-controls" pointerEvents="box-none" onLayout={fit.box("controls")} style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: TOOLBAR_GAP, zIndex: 1 }}>
+          {board.multiHostAvailable ? (
+            <MenuButton
+              icon={offlineNotice ? (
+                <View style={{ position: "relative" }}>
+                  <Icon name={FILTER_ICONS.host} size={compact ? roundIconSize(scale) : MENU_ICON} color={compact ? colors.foreground : colors.foregroundMuted} />
+                  <View testID="host-filter-offline-dot" pointerEvents="none" style={{ position: "absolute", top: -2, right: -2, width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.statusWarning }} />
+                </View>
+              ) : FILTER_ICONS.host}
+              label={words.host}
+              compact={compact}
+              labelMaxWidth={HOST_LABEL_MAX_WIDTH}
+              tip={tip(words.host, hostTip)}
+              open={menu === "host"}
+              onPress={() => toggle("host")}
+              theme={theme}
+              testID="filter-bar-host"
+            >
+              <CascadeMenu
+                sections={hostMenuSections({
+                  hostScope: board.hostScope,
+                  selectedHostIds,
+                  hosts: hostOptions,
+                  theme,
+                  strings,
+                  onSelectScope: board.setHostScope,
+                  onToggleHost: board.toggleHostFilter,
+                })}
+                theme={theme}
+                width={menuWidth(240, scale, window.width - MENU_EDGE * 2)}
+                top={toolbarButtonSize(scale) + 6}
+                align="left"
+                onClose={() => setMenu(null)}
+                testID="host-filter-menu"
+              />
+            </MenuButton>
+          ) : null}
           <MenuButton icon={FILTER_ICONS.agent} label={words.agent} compact={compact} tip={tip(words.agent, strings.tips.agent)} open={menu === "agent"} onPress={() => toggle("agent")} theme={theme}>
             <CascadeMenu
               sections={withEmptyGroups(agentMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, providers: toggleItem(p.providers, id) }))))}
@@ -1032,7 +1085,7 @@ function Divider({ theme, testID }: { theme: PluginTheme; testID?: string }) {
  * icons before native labels truncate; desktop sorts retain `labelMaxWidth`.
  * `compact` drops it for the icon alone, which reads it out.
  */
-function MenuButton(props: { icon: string | React.ReactElement; label: string; compact?: boolean; accessibilityLabel?: string; labelMaxWidth?: number; tip?: string; open: boolean; onPress(): void; theme: PluginTheme; children: ReactNode }) {
+function MenuButton(props: { icon: string | React.ReactElement; label: string; compact?: boolean; accessibilityLabel?: string; labelMaxWidth?: number; tip?: string; open: boolean; onPress(): void; theme: PluginTheme; testID?: string; children: ReactNode }) {
   const colors = props.theme.colors;
   const scale = useTasksFontScale();
   const iconOnly = !!props.compact;
@@ -1046,6 +1099,7 @@ function MenuButton(props: { icon: string | React.ReactElement; label: string; c
         // An open menu covers where the tip would show.
         {...tipProps(props.open ? undefined : props.tip)}
         onPress={props.onPress}
+        testID={props.testID}
         style={(hovered, pressed) => ({
           height: size,
           maxWidth: Platform.OS === "web" ? "100%" : undefined,

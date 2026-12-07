@@ -22,6 +22,7 @@ import { useBoard, type BoardLayoutHandlers } from "./use-board";
 import { TaskQuestionDialog } from "../cards/question-dialog";
 import { consumeBoardOpen } from "./params";
 import { openedTask } from "../data";
+import { splitHostKey } from "../host-keys";
 
 /**
  * The Tasks board (`addScreen` id `tasks`): the lanes side by side, scrolling
@@ -44,14 +45,18 @@ export function TasksBoardScreen(props: PluginScreenProps) {
   const paseo = usePaseo();
   const token = props.params.openRequest;
   useEffect(() => {
-    const agentId = consumeBoardOpen(props.host.id, token);
-    if (!agentId) return;
+    const target = consumeBoardOpen(props.host.id, token);
+    if (!target) return;
     if (!navigation) {
       toast.error(language === "zh" ? "无法打开任务：当前客户端不支持导航" : "Cannot open task: navigation is unavailable in this client");
       return;
     }
-    navigation.openAgent({ agentId });
-    openedTask(paseo, agentId);
+    const parsed = splitHostKey(target);
+    const agentId = parsed?.rawId ?? target;
+    const serverId = parsed?.hostId;
+    const remote = Boolean(serverId && serverId !== props.host.id);
+    navigation.openAgent(remote ? { agentId, serverId } : { agentId });
+    if (!remote) openedTask(paseo, agentId);
   }, [props.host.id, token, navigation, toast, language, paseo]);
   const store = useTasksEnabledStore();
   // Off, as the startup read or the settings page said: say so, and read nothing more.
@@ -97,7 +102,7 @@ function BoardContent(props: PluginScreenProps) {
         <SearchCoverageProvider cancelled={board.searchCancelled} setCancelled={board.setSearchCancelled} cancelText={board.strings.cancelSearch} resumeText={board.strings.resumeSearch} stoppedText={board.strings.searchStopped} status={board.searchStatus} historyLoading={board.searchHistoryLoading} historyError={board.tasks.historyError} retryHistory={board.tasks.clearHistoryError} historyLoadingText={board.strings.historyLoading} historyFailedText={board.strings.historyFailed} query={board.params.query} strings={board.fullConversationSearch ? board.strings.conversationSearchCoverage : board.strings.searchCoverage} fullConversation={board.fullConversationSearch} onFullConversationChange={board.setFullConversationSearch} fullConversationLabel={board.strings.fullConversationSearch} fullConversationShortLabel={board.strings.fullConversationShort} fullConversationHint={board.strings.fullConversationHint(board.fullConversationSearch)}>
           <MenuBoundsContext.Provider value={rootRef}>
             {layout}
-            <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
+            <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} resolvePaseo={board.paseoFor} cardById={board.cardById} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
           </MenuBoundsContext.Provider>
         </SearchCoverageProvider>
       </View>

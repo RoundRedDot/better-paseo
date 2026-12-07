@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../../shared/tasks-rpc";
+import { cardAgentId, isOwnHostCard } from "../host-keys";
 import type { TaskCard } from "../model";
 
 type Entry = { agentId: string; error: string; dismissedAt: number };
@@ -47,19 +48,22 @@ export function isErrorDismissed(card: TaskCard, entry: Entry | undefined): bool
   return !!entry && entry.error === card.error && errorTime(card) <= entry.dismissedAt;
 }
 
-export function useErrorDismissal(card: TaskCard): [boolean, () => Promise<void>] {
-  useEffect(() => { if (card.error && !card.stoppedManually) loadDismissals(); }, [card.error, card.stoppedManually]);
+export function useErrorDismissal(card: TaskCard, ownHostId?: string): [boolean, () => Promise<void>] {
+  const own = !ownHostId || isOwnHostCard(card, ownHostId);
+  const rawId = cardAgentId(card);
+  useEffect(() => { if (own && card.error && !card.stoppedManually) loadDismissals(); }, [own, card.error, card.stoppedManually]);
   const subscribe = useCallback((listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, []);
-  const snapshot = useCallback(() => isErrorDismissed(card, entries.get(card.id)), [card]);
+  const snapshot = useCallback(() => (own ? isErrorDismissed(card, entries.get(rawId)) : false), [own, card, rawId]);
   const hidden = useSyncExternalStore(subscribe, snapshot, snapshot);
   const dismiss = useCallback(async () => {
+    if (!own) throw new Error("Cannot dismiss errors on another host.");
     if (!client || !card.error) throw new Error("Could not reach the plugin server.");
     const current = client;
     const run = generation;
-    const entry = await current.rpc(tasksDismissErrorRpc, { agentId: card.id, error: card.error });
+    const entry = await current.rpc(tasksDismissErrorRpc, { agentId: rawId, error: card.error });
     if (run !== generation) return;
-    entries.set(card.id, entry);
+    entries.set(rawId, entry);
     notify();
-  }, [card]);
+  }, [own, card, rawId]);
   return [hidden, dismiss];
 }

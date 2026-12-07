@@ -14,6 +14,8 @@ import { decodeSort, encodeSort, type BoardSort } from "./sort";
  */
 export interface BoardParams {
   query: string;
+  /** Restrict to specific hosts while aggregating all hosts; empty shows every online host. */
+  hostIds?: string[];
   workspaceIds: string[];
   providers: string[];
   labels: string[];
@@ -40,7 +42,7 @@ export interface BoardDefaults {
 }
 
 // Short keys: params ride in the screen's URL.
-const KEY = { query: "q", workspaceIds: "ws", providers: "agent", labels: "label", hideSubtasks: "sub", doneWindow: "win", sort: "sort" } as const;
+const KEY = { query: "q", hostIds: "host", workspaceIds: "ws", providers: "agent", labels: "label", hideSubtasks: "sub", doneWindow: "win", sort: "sort" } as const;
 
 /** A list as one param: each item URI-encoded, so ids and label names may hold commas. */
 function encodeList(values: readonly string[]): string {
@@ -67,6 +69,7 @@ export function encodeBoardParams(params: BoardParams): PluginScreenParams {
   const out: PluginScreenParams = {};
   const query = params.query.trim();
   if (query) out[KEY.query] = query;
+  if (params.hostIds?.length) out[KEY.hostIds] = encodeList(params.hostIds);
   if (params.workspaceIds.length) out[KEY.workspaceIds] = encodeList(params.workspaceIds);
   if (params.providers.length) out[KEY.providers] = encodeList(params.providers);
   if (params.labels.length) out[KEY.labels] = encodeList(params.labels);
@@ -85,8 +88,10 @@ export function decodeBoardParams(params: PluginScreenParams | null | undefined)
   };
   const sub = read(KEY.hideSubtasks);
   const win = read(KEY.doneWindow);
+  const hostIds = decodeList(read(KEY.hostIds));
   return {
     query: read(KEY.query)?.trim() ?? "",
+    ...(hostIds.length ? { hostIds } : null),
     workspaceIds: decodeList(read(KEY.workspaceIds)),
     providers: decodeList(read(KEY.providers)),
     labels: decodeList(read(KEY.labels)),
@@ -132,6 +137,7 @@ export function resolveBoardParams(params: BoardParams, defaults: BoardDefaults)
   return {
     filters: {
       query: params.query,
+      ...(params.hostIds?.length ? { hostIds: params.hostIds } : null),
       workspaceIds: params.workspaceIds,
       providers: params.providers,
       labels: params.labels,
@@ -143,13 +149,14 @@ export function resolveBoardParams(params: BoardParams, defaults: BoardDefaults)
 
 /**
  * The filter badge on the phone More button, the tablet Filters button, and
- * the desktop sheet's Filters button: one per selected workspace, agent and
+ * the desktop sheet's Filters button: one per selected host, workspace, agent and
  * label, and one for a search. The done window and subtask visibility have
  * their own controls and do not contribute.
  */
 export function activeFilterCount(params: BoardParams, defaults: BoardDefaults): number {
   const { filters } = resolveBoardParams(params, defaults);
   return (
+    (filters.hostIds?.length ?? 0) +
     filters.workspaceIds.length +
     filters.providers.length +
     filters.labels.length +

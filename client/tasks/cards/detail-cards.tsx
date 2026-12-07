@@ -187,7 +187,7 @@ export interface DetailCardsStrings {
   back(title: string): string;
   stopRun: string;
   openTab: string;
-  property: { project: string; parent: string; branch: string; cwd: string; pr: string; labels: string };
+  property: { host?: string; project: string; parent: string; branch: string; cwd: string; pr: string; labels: string };
 }
 
 export interface DetailNotice {
@@ -202,6 +202,10 @@ export interface TaskDetailCardsProps extends TimeSource {
   searchQuery?: string;
   todo?: TodoSummary | null;
   card: TaskCard;
+  /** False for remote host cards so local filesystem reveal stays disabled. */
+  ownHost?: boolean;
+  /** Active host id for fallback ProjectIcon keying. */
+  hostId?: string;
   theme: PluginTheme;
   language: TasksLanguage;
   strings: DetailCardsStrings;
@@ -322,7 +326,8 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
-  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
+  const ownHost = props.ownHost !== false;
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: ownHost ? onRevealPath : undefined }), [cwd, home, mode, onRevealPath, ownHost]);
   return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
 }
 
@@ -970,6 +975,20 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
           renderText={props.searchQuery ? (text) => highlightText(text, props.searchQuery!, tokens.isDark) : undefined}
           testID="detail-model"
         />
+        {card.hostLabel ? (
+          <Chip
+            tokens={tokens}
+            compact={props.compact}
+            height={chipHeight}
+            font={chipFont}
+            muted
+            lead={<Icon name="Server" size={iconSize} color={tokens.foregroundMuted} />}
+            text={card.hostLabel}
+            tip={pair(cardText.hint.host, card.hostLabel)}
+            renderText={props.searchQuery ? (text) => highlightText(text, props.searchQuery!, tokens.isDark) : undefined}
+            testID="detail-host-chip"
+          />
+        ) : null}
         {card.thinkingLabel ? (
           <Chip tokens={tokens} compact={props.compact} height={chipHeight} font={chipFont} muted lead={<Icon name={THINKING_ICON} size={iconSize} color={tokens.foregroundMuted} />} text={card.thinkingLabel} tip={pair(cardText.hint.thinking, card.thinkingLabel)} testID="detail-thinking" />
         ) : null}
@@ -1483,7 +1502,7 @@ function Properties(props: Inner) {
   const details = cardText.details;
   const location = card.location;
   const input = useInputCapabilities();
-  const canOpenFolder = Platform.OS === "web" && !props.touch && !input.touch;
+  const canOpenFolder = props.ownHost !== false && Platform.OS === "web" && !props.touch && !input.touch;
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
   const openFolder = async () => {
@@ -1502,13 +1521,27 @@ function Properties(props: Inner) {
   const common = { m, tokens, language: props.language, wide, searchQuery: props.searchQuery };
   const rows: React.ReactNode[] = [];
 
+  if (card.hostLabel) {
+    rows.push(
+      <PropertyRow
+        {...common}
+        key="host"
+        label={words.host ?? cardText.details.host}
+        icon="Server"
+        value={card.hostLabel}
+        lines={1}
+        testID="detail-host"
+      />,
+    );
+  }
+
   const placeName = location.projectName ?? location.workspaceName;
   if (placeName) {
     const kind = location.workspaceKind;
     const notes: Note[] = [];
     if (location.projectName && location.workspaceName) notes.push({ text: location.workspaceName });
     if (kind) notes.push({ text: cardText.kind[kind] });
-    rows.push(<PropertyRow {...common} key="place" label={words.project} lead={<ProjectIcon location={location} size={16} />} value={placeName} strong hyphens lines={2} notes={notes} testID="detail-place" />);
+    rows.push(<PropertyRow {...common} key="place" label={words.project} lead={<ProjectIcon location={location} size={16} hostId={card.hostId ?? props.hostId} />} value={placeName} strong hyphens lines={2} notes={notes} testID="detail-place" />);
   }
 
   if (location.branch) {
@@ -2305,6 +2338,10 @@ function OutlineButton(props: {
  */
 export function DetailActionBar(props: {
   card: TaskCard;
+  /** False for remote host cards so local filesystem reveal stays disabled. */
+  ownHost?: boolean;
+  /** Active host id for fallback ProjectIcon keying. */
+  hostId?: string;
   theme: PluginTheme;
   language: TasksLanguage;
   strings: DetailCardsStrings;

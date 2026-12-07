@@ -10,7 +10,9 @@ import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
-import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
+import { filterLanes, openedTask, withSubagentCards, type TasksHandle } from "../data";
+import { useMultiHostTasks, type HostSummary } from "../data/multi-host";
+import { ALL_HOSTS_SCOPE_KEY, cardAgentId, isOwnHostCard, qualifyHostKey, splitHostKey, type HostScope } from "../host-keys";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
@@ -26,11 +28,13 @@ import {
   boardClearCount,
   decodeBoardParams,
   encodeBoardParams,
+  lastBoardParams,
   rememberBoardParams,
   rememberBoardRoute,
   restoreBoardRoute,
   resolveBoardParams,
   subscribeBoardParams,
+  toggleItem,
   type BoardDefaults,
   type BoardParams,
 } from "./params";
@@ -45,8 +49,28 @@ import { submitQuestion } from "../actions/submit-question";
 
 /** What both layouts share: settings, data after the filters, the clock, and the card callbacks. */
 export interface BoardController {
-  /** The host the board shows; the cards key project icon colours by it, as Paseo's sidebar does. */
+  /** The active installation's host; the cards key project icon colours by their own `card.hostId ?? hostId`. */
   hostId: string;
+  /** Session / carry key: `__all_hosts__` while aggregating every host, else `hostId`. */
+  sessionHostKey: string;
+  /** Active host scope preference on this device ("current" or "all"). */
+  hostScope: HostScope;
+  /** Switches between active host only and all connected hosts on this device. */
+  setHostScope(scope: HostScope): void;
+  /** Toggles a host filter in multi-host mode, entering all-hosts mode first when needed. */
+  toggleHostFilter(hostId: string): void;
+  /** All hosts configured in Paseo (including offline ones). */
+  hosts: readonly HostSummary[];
+  /** Non-online hosts while aggregating all hosts. */
+  offlineHosts: readonly HostSummary[];
+  /** True when Paseo exposes multi-host APIs and more than one host is configured. */
+  multiHostAvailable: boolean;
+  /** True while the board is actively aggregating across hosts. */
+  aggregating: boolean;
+  /** Resolves the `PaseoApi` for a card's host, falling back to the active host's `paseo`. */
+  paseoFor(card: TaskCard | null | undefined): PaseoApi;
+  /** True when a card belongs to the active installation's daemon (so local server RPCs apply). */
+  isOwnHost(card: TaskCard | null | undefined): boolean;
   language: TasksLanguage;
   strings: BoardStrings;
   settings: TasksSettings;
@@ -202,15 +226,17 @@ export function restoredStops(
   own: ReadonlySet<string>,
   restored: ReadonlyMap<string, string>,
   byId: ReadonlyMap<string, TaskCard>,
+  ownHostId?: string,
 ): ReadonlySet<string> {
   let out: Set<string> | null = null;
   for (const [agentId, stoppedAt] of restored) {
-    if (own.has(agentId)) continue;
-    const card = byId.get(agentId);
-    if (!card) continue;
+    const qualified = ownHostId ? qualifyHostKey(ownHostId, agentId) : null;
+    const key = byId.has(agentId) ? agentId : (qualified && byId.has(qualified) ? qualified : null);
+    if (!key || own.has(key)) continue;
+    const card = byId.get(key)!;
     const prompted = card.timing.lastUserMessageAt ? Date.parse(card.timing.lastUserMessageAt) : Number.NaN;
     if (Number.isFinite(prompted) && prompted > Date.parse(stoppedAt)) continue;
-    (out ??= new Set(own)).add(agentId);
+    (out ??= new Set(own)).add(key);
   }
   return out ?? own;
 }
@@ -259,24 +285,58 @@ export function useBoard(
   const device = useDeviceTasksPreferences(settingsState.status === "ready" ? settingsState.values : null);
   const settings = device.settings ?? sharedSettings;
   const { laneWidth, showArchived, showEmptyGroups } = settings.board;
+  const hostScope = device.hostScope;
   const updateDevice = device.update;
 
-  // Opened with params (a deep link, the sidebar, the Command Center): those;
-  // else what this board showed last in this session.
-  const [storedParams, setParamsState] = useState<BoardParams>(() =>
-    restoreBoardRoute(hostId, props.params),
-  );
+  const [storedParamsByKey, setStoredParamsByKey] = useState<{ key: string; params: BoardParams }>(() => {
+    const initialKey = hostScope === "all" ? ALL_HOSTS_SCOPE_KEY : hostId;
+    return { key: initialKey, params: restoreBoardRoute(initialKey, props.params) };
+  });
   const routeKey = JSON.stringify(encodeBoardParams(decodeBoardParams(props.params)));
+
+  const defaults = useMemo<BoardDefaults>(
+    () => ({ hideSubtasks: settings.board.hideSubtasks, doneWindow: settings.board.doneWindow }),
+    [settings.board.hideSubtasks, settings.board.doneWindow],
+  );
+  const [searchCancelled, setSearchCancelled] = useState(false);
+  const laneOrder = boardLaneOrder(showArchived);
+  const visible = useBoardVisible(rootRef, compact);
+  // Probe multi-host first with a preliminary options key; the live options resolve right below.
+  const preliminaryParams = storedParamsByKey.params;
+  const preliminaryDoneWindow = preliminaryParams.doneWindow ?? defaults.doneWindow;
+  const preliminarySearching = Boolean(preliminaryParams.query.trim());
+  const options = useMemo(
+    () => ({ doneWindow: preliminarySearching ? "all" as const : preliminaryDoneWindow, includeDone: true, includeArchived: showArchived }),
+    [preliminaryDoneWindow, showArchived, preliminarySearching],
+  );
+  const multi = useMultiHostTasks({
+    ownHost: props.host,
+    ownPaseo: paseo,
+    allHosts: hostScope === "all",
+    options,
+    beforeRelease: lingerBoard,
+  });
+  const aggregating = multi.aggregating;
+  const multiHostAvailable = multi.multiHostSupported && multi.hosts.length > 1;
+  const sessionHostKey = aggregating ? ALL_HOSTS_SCOPE_KEY : hostId;
+  const storedParams = storedParamsByKey.key === sessionHostKey ? storedParamsByKey.params : restoreBoardRoute(sessionHostKey, props.params);
+  useEffect(() => {
+    if (storedParamsByKey.key !== sessionHostKey) {
+      setStoredParamsByKey({ key: sessionHostKey, params: restoreBoardRoute(sessionHostKey, props.params) });
+    }
+  }, [sessionHostKey, storedParamsByKey.key, props.params]);
   useEffect(() => {
     if (routeKey === "{}") return;
     const route = JSON.parse(routeKey) as Record<string, string>;
-    const next = restoreBoardRoute(hostId, route);
+    const next = restoreBoardRoute(sessionHostKey, route);
     // An explicit legacy deep link is a local choice, never a daemon settings write.
     const hideSubtasks = decodeBoardParams(route).hideSubtasks;
     if (hideSubtasks !== null && device.ready) void updateDevice({ hideSubtasks }).catch((error: unknown) => latest.current.toast.error(errorText(error)));
-    setParamsState((current) => (JSON.stringify(encodeBoardParams(current)) === routeKey ? current : next));
-  }, [hostId, routeKey, device.ready, updateDevice]);
-  useEffect(() => rememberBoardParams(hostId, { ...storedParams, hideSubtasks: null }), [hostId, storedParams]);
+    setStoredParamsByKey((current) =>
+      current.key === sessionHostKey && JSON.stringify(encodeBoardParams(current.params)) === routeKey ? current : { key: sessionHostKey, params: next },
+    );
+  }, [sessionHostKey, routeKey, device.ready, updateDevice]);
+  useEffect(() => rememberBoardParams(sessionHostKey, { ...storedParams, hideSubtasks: null }), [sessionHostKey, storedParams]);
   const params = useMemo(() => ({ ...storedParams, hideSubtasks: settings.board.hideSubtasks }), [storedParams, settings.board.hideSubtasks]);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -286,13 +346,13 @@ export function useBoard(
       void updateDevice({ hideSubtasks: next.hideSubtasks }).catch((error: unknown) => latest.current.toast.error(errorText(error)));
     }
     paramsRef.current = { ...next, hideSubtasks: next.hideSubtasks ?? paramsRef.current.hideSubtasks };
-    rememberBoardRoute(hostId, JSON.parse(routeKey) as Record<string, string>, next);
-    setParamsState({ ...next, hideSubtasks: null });
-  }, [hostId, routeKey, updateDevice]);
+    rememberBoardRoute(sessionHostKey, JSON.parse(routeKey) as Record<string, string>, next);
+    setStoredParamsByKey({ key: sessionHostKey, params: { ...next, hideSubtasks: null } });
+  }, [sessionHostKey, routeKey, updateDevice]);
 
   // The sidebar's hidden-task dialog cannot pass new params to an open screen;
   // its clear request arrives here and is applied once per request.
-  const clearRequest = useSyncExternalStore(subscribeBoardParams, () => boardClearCount(hostId), () => boardClearCount(hostId));
+  const clearRequest = useSyncExternalStore(subscribeBoardParams, () => boardClearCount(sessionHostKey), () => boardClearCount(sessionHostKey));
   const appliedClear = useRef(clearRequest);
   useEffect(() => {
     if (clearRequest === appliedClear.current) return;
@@ -300,21 +360,38 @@ export function useBoard(
     setParams(clearedParams);
   }, [clearRequest, setParams]);
 
-  const defaults = useMemo<BoardDefaults>(
-    () => ({ hideSubtasks: settings.board.hideSubtasks, doneWindow: settings.board.doneWindow }),
-    [settings.board.hideSubtasks, settings.board.doneWindow],
-  );
-  const { filters, doneWindow } = useMemo(() => resolveBoardParams(params, defaults), [params, defaults]);
-  const [searchCancelled, setSearchCancelled] = useState(false);
+  const { filters } = useMemo(() => resolveBoardParams(params, defaults), [params, defaults]);
   useEffect(() => { setSearchCancelled(false); }, [filters.query]);
-  const searching = Boolean(filters.query.trim());
-  const options = useMemo(() => ({ doneWindow: searching ? "all" as const : doneWindow, includeDone: true, includeArchived: showArchived }), [doneWindow, showArchived, searching]);
-  const laneOrder = boardLaneOrder(showArchived);
   // Closed, the board's data stays warm a while, so a quick reopen sends nothing.
   // After a reconnect the last cards stand in until the store is ready.
-  const visible = useBoardVisible(rootRef, compact);
-  const availability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
+  const availability = useTaskAvailability(useCarriedTasks(sessionHostKey, options, multi.tasks), visible, hostId);
   const tasks = availability.tasks;
+  const apiByHost = multi.apiByHost;
+  const paseoFor = useCallback((card: TaskCard | null | undefined) => (card?.hostId && apiByHost.get(card.hostId)) || paseo, [apiByHost, paseo]);
+  const isOwnHost = useCallback((card: TaskCard | null | undefined) => isOwnHostCard(card, hostId), [hostId]);
+  const setHostScope = useCallback((nextScope: HostScope) => {
+    if (nextScope === "all") {
+      if (hostScope === "all") {
+        if (paramsRef.current.hostIds?.length) setParams((current) => ({ ...current, hostIds: [] }));
+        return;
+      }
+      const remembered = lastBoardParams(ALL_HOSTS_SCOPE_KEY);
+      if (remembered.hostIds?.length) rememberBoardParams(ALL_HOSTS_SCOPE_KEY, { ...remembered, hostIds: [] });
+      void updateDevice({ hostScope: "all" }).catch(() => latest.current.toast.error(latest.current.strings.hosts.saveFailed));
+      return;
+    }
+    if (hostScope === "current") return;
+    void updateDevice({ hostScope: "current" }).catch(() => latest.current.toast.error(latest.current.strings.hosts.saveFailed));
+  }, [hostScope, setParams, updateDevice]);
+  const toggleHostFilter = useCallback((targetHostId: string) => {
+    if (hostScope === "all" && aggregating) {
+      setParams((current) => ({ ...current, hostIds: toggleItem(current.hostIds ?? [], targetHostId) }));
+      return;
+    }
+    const remembered = lastBoardParams(ALL_HOSTS_SCOPE_KEY);
+    rememberBoardParams(ALL_HOSTS_SCOPE_KEY, { ...remembered, hostIds: [targetHostId] });
+    void updateDevice({ hostScope: "all" }).catch(() => latest.current.toast.error(latest.current.strings.hosts.saveFailed));
+  }, [hostScope, aggregating, setParams, updateDevice]);
   const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled);
   useEffect(() => {
     if (tasks.error) toast.error(tasks.error);
@@ -356,20 +433,25 @@ export function useBoard(
     const card = byIdRef.current.get(agentId);
     return card !== undefined && (turnRunning(card) || card.lane === "needs_input");
   }, []);
-  const stop = useStopControl({ cardById: (id) => byIdRef.current.get(id), isActive, toast });
+  const stop = useStopControl({ cardById: (id) => byIdRef.current.get(id), isActive, ownHostId: hostId, toast });
   const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
     latest.current.tasks.refreshUnreads();
   }, []);
-  const read = useReadControl({ isReadable, onRead: afterMarks, toast });
-  const unread = useUnreadControl({ onUnread: afterMarks, toast });
+  const read = useReadControl({ isReadable, ownHostId: hostId, onRead: afterMarks, toast });
+  const unread = useUnreadControl({ ownHostId: hostId, onUnread: afterMarks, toast });
   const reconcileRead = read.reconcile;
   // Unarchive runs through the same CLI as Stop.
   const verifyUnarchive = useCallback((agentId: string) => latest.current.tasks.refreshParent(agentId), []);
-  const unarchive = useUnarchiveControl({ available: stop.available, verify: verifyUnarchive, toast });
-  const archive = useArchiveControl({ paseo, toast });
-  const titleUpdates = useTitleUpdateControl(paseo);
+  const unarchive = useUnarchiveControl({ available: stop.available, ownHostId: hostId, verify: verifyUnarchive, toast });
+  const resolveArchivePaseo = useCallback((agentId: string) => {
+    const card = byIdRef.current.get(agentId);
+    const targetHost = card?.hostId ?? splitHostKey(agentId)?.hostId;
+    return (targetHost && latest.current.apiByHost.get(targetHost)) || latest.current.paseo;
+  }, []);
+  const archive = useArchiveControl({ paseo, resolvePaseo: resolveArchivePaseo, toast });
+  const titleUpdates = useTitleUpdateControl(paseo, "apply", hostId);
   // Follow automatic titles while their source tasks are running.
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
   const automaticTitles = titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
@@ -377,7 +459,7 @@ export function useBoard(
   useEffect(() => {
     if (!tasks.ready) return;
     const running = new Set<string>();
-    for (const [id, card] of tasks.byId) if (turnRunning(card)) running.add(id);
+    for (const [id, card] of tasks.byId) if (turnRunning(card) && isOwnHostCard(card, hostId)) running.add(id);
     if (turnsRunning.current) {
       for (const id of running) {
         if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
@@ -386,18 +468,18 @@ export function useBoard(
       for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
     }
     turnsRunning.current = running;
-  }, [tasks.byId, tasks.ready, automaticTitles, titleUpdates]);
+  }, [tasks.byId, tasks.ready, automaticTitles, titleUpdates, hostId]);
   const revealingTitles = useSyncExternalStore(titleUpdates.subscribe, titleUpdates.revealing, titleUpdates.revealing);
   const previousTitleLanes = useRef(tasks.lanes);
-  const titleLanes = useMemo(() => holdRevealingTitles(previousTitleLanes.current, tasks.lanes, revealingTitles), [tasks.lanes, revealingTitles]);
+  const titleLanes = useMemo(() => holdRevealingTitles(previousTitleLanes.current, tasks.lanes, revealingTitles, hostId), [tasks.lanes, revealingTitles, hostId]);
   previousTitleLanes.current = titleLanes;
   const { stoppedManually, noteRunning, reconcile, restored } = stop;
-  const stoppedIds = useMemo(() => restoredStops(stoppedManually, restored, tasks.byId), [stoppedManually, restored, tasks.byId]);
+  const stoppedIds = useMemo(() => restoredStops(stoppedManually, restored, tasks.byId, hostId), [stoppedManually, restored, tasks.byId, hostId]);
   // Every card the board can draw: the store's, with a card for each provider subagent.
   const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
-  const firstPrompts = useSearchFirstPrompts(paseo, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
-  const conversations = useSearchConversations(paseo, unfiltered, fullConversationSearch ? filters.query : "", !searchCancelled);
+  const firstPrompts = useSearchFirstPrompts(paseo, unfiltered, filters.query, !searchCancelled && !fullConversationSearch, apiByHost);
+  const conversations = useSearchConversations(paseo, unfiltered, fullConversationSearch ? filters.query : "", !searchCancelled, hostId);
   const search = fullConversationSearch ? conversations : firstPrompts;
   const filtered = useMemo(() => filterLanes(unfiltered, filters, search.messages, home), [unfiltered, filters, search.messages, home]);
   // The order is taken when the sort or the cards change, never on a clock
@@ -423,7 +505,7 @@ export function useBoard(
   // A filter is one press, and its cards move: a search would be slow to read if every keystroke slid them, and a new sort reorders every lane.
   const query = params.query.trim();
   const sortKey = encodeSort(params.sort);
-  const scope = useMemo(() => ({ query, sortKey, showArchived, archivedSettling, fullConversationSearch }), [query, sortKey, showArchived, archivedSettling, fullConversationSearch]);
+  const scope = useMemo(() => ({ sessionHostKey, query, sortKey, showArchived, archivedSettling, fullConversationSearch }), [sessionHostKey, query, sortKey, showArchived, archivedSettling, fullConversationSearch]);
   // A stop whose agents have left running is done; a card stopped from the
   // board that runs again drops its "Stopped manually".
   useEffect(() => {
@@ -448,8 +530,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo, apiByHost, setArchivedLane: multi.setArchivedLane, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo, apiByHost, setArchivedLane: multi.setArchivedLane, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -492,10 +574,10 @@ export function useBoard(
   }, [updateDevice]);
   const setShowArchived = useCallback((on: boolean) => {
     // `useTasks` follows the setting afterwards and finds the lane already switched.
-    setTasksArchivedLane(latest.current.paseo, on);
+    latest.current.setArchivedLane(on);
     void updateDevice({ showArchived: on }).catch(() => {
       // The setting kept its old value, which the switch showed: the lane goes back to it.
-      setTasksArchivedLane(latest.current.paseo, !on);
+      latest.current.setArchivedLane(!on);
       latest.current.toast.error(latest.current.strings.archivedLane.saveFailed);
     });
   }, [updateDevice]);
@@ -526,8 +608,8 @@ export function useBoard(
   const toastMessage = useCallback((message: string) => latest.current.toast.show(message), []);
   const open = useCallback((id: string) => {
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
-    const agentId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
-    const card = byIdRef.current.get(agentId);
+    const targetId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
+    const card = byIdRef.current.get(targetId);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -535,9 +617,13 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
-    navigation.openAgent({ agentId });
+    const parsed = splitHostKey(targetId);
+    const rawAgentId = card ? cardAgentId(card) : (parsed?.rawId ?? targetId);
+    const targetHostId = card?.hostId ?? parsed?.hostId ?? latest.current.props.host.id;
+    const remote = targetHostId !== latest.current.props.host.id;
+    navigation.openAgent(remote ? { agentId: rawAgentId, serverId: targetHostId } : { agentId: rawAgentId });
     // Opened is seen: a task marked unread does not stay in review.
-    openedTask(latest.current.paseo, agentId);
+    if (!remote) openedTask(latest.current.paseo, rawAgentId);
   }, []);
   const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
@@ -545,7 +631,14 @@ export function useBoard(
   const questionDialog = useMemo(() => questionDialogStore(paseo).fork(), [paseo]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = latest.current;
-    await submitQuestion(current.paseo, state, current.language, (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
+    await submitQuestion(
+      current.paseo,
+      state,
+      current.language,
+      (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined,
+      (id) => current.availability.check(id, "permission"),
+      (card) => (card.hostId && latest.current.apiByHost.get(card.hostId)) || latest.current.paseo,
+    );
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
@@ -558,7 +651,7 @@ export function useBoard(
           void conversations.status.retryCard(card);
           return;
         }
-        void retrySearchPrompt(latest.current.paseo, card, cardById);
+        void retrySearchPrompt(latest.current.paseo, card, cardById, undefined, undefined, latest.current.apiByHost);
       },
       onOpen: hasNavigation ? open : undefined,
       onReveal: (agentId, parentId) => {
@@ -592,7 +685,8 @@ export function useBoard(
         const requestId = card.permission?.requestId;
         if (!requestId) return;
         write(card.id, "permission", () => {
-          void respondToPermission(latest.current.paseo, card.id, button, requestId).catch((error: unknown) =>
+          const targetPaseo = (card.hostId && latest.current.apiByHost.get(card.hostId)) || latest.current.paseo;
+          void respondToPermission(targetPaseo, cardAgentId(card), button, requestId).catch((error: unknown) =>
             latest.current.toast.error(latest.current.strings.answerFailed(errorText(error))),
           );
         });
@@ -622,6 +716,16 @@ export function useBoard(
 
   const board = {
     hostId,
+    sessionHostKey,
+    hostScope,
+    setHostScope,
+    toggleHostFilter,
+    hosts: multi.hosts,
+    offlineHosts: multi.offlineHosts,
+    multiHostAvailable,
+    aggregating,
+    paseoFor,
+    isOwnHost,
     language,
     strings,
     settings,
@@ -721,14 +825,15 @@ function sameFields(left: CardSettings, right: CardSettings): boolean {
 }
 
 /** Defer a revealing card's title update and position, leaving other updates and lane changes live. */
-export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Record<LaneId, LaneModel>, revealing: ReadonlySet<string>): Record<LaneId, LaneModel> {
+export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Record<LaneId, LaneModel>, revealing: ReadonlySet<string>, ownHostId?: string): Record<LaneId, LaneModel> {
   if (revealing.size === 0) return next;
+  const isRevealing = (card: TaskCard) => revealing.has(card.id) || (isOwnHostCard(card, ownHostId ?? "") && revealing.has(cardAgentId(card)));
   let out = next;
   for (const lane of LANE_ORDER) {
     const current = new Map(next[lane].cards.map((card) => [card.id, card]));
     const held = last[lane].cards.filter((card) => {
       const updated = current.get(card.id);
-      return revealing.has(card.id) && updated !== undefined && updated.title !== card.title;
+      return isRevealing(card) && updated !== undefined && updated.title !== card.title;
     });
     if (held.length === 0) continue;
     const ids = new Set(held.map((card) => card.id));

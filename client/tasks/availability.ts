@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import type { PaseoApi } from "@getpaseo/client";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { tasksAvailabilityRpc, unavailableTask, type TaskAvailability, type TaskIssue, type TaskOperation } from "../../shared/task-availability";
+import { cardAgentId, isOwnHostCard, splitHostKey } from "./host-keys";
 import type { TasksHandle } from "./data";
 import { LANE_ORDER, type TaskCard } from "./model";
 
@@ -17,9 +18,10 @@ export function taskOperationIssue(card: TaskCard, operation: TaskOperation): Ta
 }
 
 /** Unchanged cards retain their identity when a periodic check returns the same facts. */
-export function withTaskAvailability(tasks: TasksHandle, states: ReadonlyMap<string, TaskAvailability>, cache: WeakMap<TaskCard, TaskCard>): TasksHandle {
+export function withTaskAvailability(tasks: TasksHandle, states: ReadonlyMap<string, TaskAvailability>, cache: WeakMap<TaskCard, TaskCard>, ownHostId?: string): TasksHandle {
   const decorate = (card: TaskCard) => {
-    const availability = states.get(card.id) ?? CHECKING;
+    if (ownHostId && !isOwnHostCard(card, ownHostId)) return card;
+    const availability = states.get(cardAgentId(card)) ?? CHECKING;
     const previous = cache.get(card);
     const next = availability.issue === null && Object.keys(availability.blocked).length === 0 ? card : previous?.availability === availability ? previous : { ...card, availability };
     cache.set(card, next);
@@ -99,9 +101,10 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   const states = useSyncExternalStore(store.subscribe, get, get);
   const cache = useMemo(() => new WeakMap<TaskCard, TaskCard>(), []);
   const polling = useRef<{ update(key: string): void } | null>(null);
-  const cards = new Map(tasks.byId);
-  for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) cards.set(card.id, card);
-  const key = JSON.stringify([...cards.values()].map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
+  const cards = new Map<string, TaskCard>();
+  for (const card of tasks.byId.values()) if (isOwnHostCard(card, hostId)) cards.set(cardAgentId(card), card);
+  for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) if (isOwnHostCard(card, hostId)) cards.set(cardAgentId(card), card);
+  const key = JSON.stringify([...cards.entries()].map(([rawId, card]) => [rawId, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
   const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>, success = true) => store.apply(hostId, entries, success), [store, hostId]);
   useEffect(() => {
     if (!visible) return;
@@ -190,16 +193,19 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   }, [visible, apply, store, hostId]);
   useEffect(() => { if (visible) polling.current?.update(key); }, [key, visible, store, hostId]);
   const check = useCallback(async (agentId: string, operation: TaskOperation) => {
-    store.advance(hostId, agentId);
+    const parsed = splitHostKey(agentId);
+    if (parsed && parsed.hostId !== hostId) return undefined;
+    const rawId = parsed?.rawId ?? agentId;
+    store.advance(hostId, rawId);
     try {
-      const result = await latest.current({ agentIds: [agentId] });
+      const result = await latest.current({ agentIds: [rawId] });
       apply(result.entries);
       if (scope.current !== hostId) return UNREACHABLE.issue!;
-      return result.entries.find((entry) => entry.agentId === agentId)?.availability.blocked[operation];
+      return result.entries.find((entry) => entry.agentId === rawId)?.availability.blocked[operation];
     } catch {
-      apply([{ agentId, availability: UNREACHABLE }], false);
+      apply([{ agentId: rawId, availability: UNREACHABLE }], false);
       return UNREACHABLE.issue!;
     }
   }, [apply, hostId, store]);
-  return { tasks: useMemo(() => withTaskAvailability(tasks, states, cache), [tasks, tasks.lanes, tasks.byId, states, cache]), check };
+  return { tasks: useMemo(() => withTaskAvailability(tasks, states, cache, hostId), [tasks, tasks.lanes, tasks.byId, states, cache, hostId]), check };
 }

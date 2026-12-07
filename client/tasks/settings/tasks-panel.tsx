@@ -21,6 +21,7 @@ import {
   type TasksSettings,
 } from "../../../shared/tasks-settings";
 import { CARD_TITLE_LINE_COUNTS } from "../device-store";
+import { HOST_SCOPES, type HostScope } from "../host-keys";
 import { mix, radiusV2, space } from "../../components/theme-tokens";
 import { Group, PHONE_PREVIEW_WIDTH, PlainButton, ResetRow, Section, Segmented, SettingsTips, SettingRow, Toggle, controlStyles, settingsTextStyle, type PageLook } from "../../settings-controls";
 import { HOST_FONT, TaskText, TasksTypography } from "../typography";
@@ -479,6 +480,22 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
   const board = (
     <Section title={strings.boardTitle} look={look}>
       <SettingRow
+        title={strings.hostScope}
+        description={strings.hostScopeHint}
+        control={
+          <Segmented<HostScope>
+            label={strings.hostScope}
+            value={form.hostScope}
+            options={options(HOST_SCOPES, strings.hostScopes)}
+            onChange={(next) => void form.setHostScope(next)}
+            look={look}
+          />
+        }
+        look={look}
+        first
+        stacked
+      />
+      <SettingRow
         title={strings.doneWindow}
         control={
           <Segmented<DoneWindow>
@@ -490,7 +507,6 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
           />
         }
         look={look}
-        first
         stacked
       />
       {/* A phone shows one lane at a time: its lane width has nothing to change there. */}

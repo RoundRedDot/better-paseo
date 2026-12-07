@@ -1,4 +1,5 @@
 import { shortenHome } from "../../paths/format-path";
+import { cardAgentId } from "../host-keys";
 import type { TaskCard } from "../model";
 
 // Reuse text across queries, but invalidate it when the card's title changes.
@@ -11,10 +12,10 @@ export function taskSearchText(card: TaskCard): string {
   const { location } = card;
   const pr = location.pullRequest;
   const text = [
-    card.title, location.projectName, location.workspaceTitle, location.workspaceName, location.branch,
+    card.title, card.hostLabel, location.projectName, location.workspaceTitle, location.workspaceName, location.branch,
     location.folderName, location.folder, location.cwd,
     ...card.labels.map((label) => label.name),
-    card.provider, card.providerLabel, card.model, card.modelLabel, card.id,
+    card.provider, card.providerLabel, card.model, card.modelLabel, cardAgentId(card),
     pr?.number == null ? null : `#${pr.number}`, pr?.title, pr?.url,
   ].filter(Boolean).join(" ").toLowerCase();
   texts.set(card, { title: card.title, text });

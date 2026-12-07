@@ -18,6 +18,7 @@ import { hoverFill } from "../hover-fill";
 import { HoverControl } from "../hover-control";
 import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
 import { LANE_STATUS, turnRunning, type LaneId, type TaskCard } from "../model";
+import { cardAgentId, isOwnHostCard, unqualifyHostKey } from "../host-keys";
 import { activeStopChildren } from "../actions/stop-targets";
 import { SheetFoot, SheetScrollRoom } from "../sheet-motion";
 import { useFirstPrompt } from "../data/first-prompt";
@@ -87,11 +88,22 @@ export function sameDetailsBoard(last: BoardController, next: BoardController): 
   return fields.length === Object.keys(last).length && fields.every((key) => DETAILS_BLIND.has(key) || last[key] === next[key]);
 }
 
+function cardIsOwnHost(board: BoardController, card: TaskCard | null | undefined): boolean {
+  return board.isOwnHost ? board.isOwnHost(card) : isOwnHostCard(card, board.hostId);
+}
+
+function cardPaseoApi(board: BoardController, card: TaskCard | null | undefined) {
+  return board.paseoFor ? board.paseoFor(card) : board.paseo;
+}
+
 /** The action bar's part of a card's details: what it can do now. */
 function detailActions(board: BoardController, card: TaskCard) {
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  const own = cardIsOwnHost(board, card);
+  const stopAvailable = own && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   return {
     card,
+    ownHost: own,
+    hostId: board.hostId,
     language: board.language,
     strings: board.strings.sidebar,
     onOpen: board.callbacks.onOpen,
@@ -100,10 +112,10 @@ function detailActions(board: BoardController, card: TaskCard) {
     submitQuestions: board.submitQuestions,
     questionDialog: board.questionDialog,
     onPermission: (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button),
-    unarchive: board.unarchive.available ? board.unarchive : null,
+    unarchive: own && board.unarchive.available ? board.unarchive : null,
     archive: board.archive,
-    markRead: board.read.available ? board.read : null,
-    markUnread: board.unread ?? null,
+    markRead: own && board.read.available ? board.read : null,
+    markUnread: own ? (board.unread ?? null) : null,
   };
 }
 
@@ -124,7 +136,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   // The counts' summary and the groups read the same options: built once here, and only while one of them is shown.
   const optionsShown = showStats || card === undefined;
   const showEmpty = board.showEmptyGroups;
-  const options = useMemo(() => (optionsShown ? shownFilterOptions(buildFilterOptions(board.tasks, board.params), showEmpty) : null), [optionsShown, board.tasks, board.params, showEmpty]);
+  const options = useMemo(() => (optionsShown ? shownFilterOptions(buildFilterOptions(board.tasks, board.params, board.hosts, board.hostId), showEmpty) : null), [optionsShown, board.tasks, board.params, board.hosts, board.hostId, showEmpty]);
 
   // A short column (an iPad in landscape, a low window) has no room to hold
   // the header still: the fixed part left the sections a strip of 80. There
@@ -255,11 +267,13 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
     ? null
     : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
+  const own = cardIsOwnHost(board, card);
+  const translationAgentId = own ? (card.subagent ? (card.parent ? unqualifyHostKey(card.parent.id) : undefined) : cardAgentId(card)) : undefined;
   return (<>
     <PreferenceSyncSlot />
     <TaskDetailCards
       key={props.tabs ? card.id : undefined}
-      translationAgentId={card.subagent ? card.parent?.id : card.id}
+      translationAgentId={translationAgentId}
       {...detailActions(board, card)}
       searchQuery={board.params.query}
       theme={props.theme}
@@ -277,7 +291,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
         props.onReveal(agentId);
       }}
       onSubtaskMenu={props.onMenu}
-      titleUpdates={board.callbacks.titleUpdates}
+      titleUpdates={own ? board.callbacks.titleUpdates : undefined}
       todo={todo}
       firstPrompt={firstPrompt}
       sessionTokens={sessionTokens}
@@ -297,22 +311,23 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
 
 function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme: PluginTheme; point: { x: number; y: number }; onClose(): void }) {
   const { board, card } = props;
+  const own = cardIsOwnHost(board, card);
   const callbacks = board.callbacks;
-  const title = useTitleUpdateState(callbacks.titleUpdates, card.id);
+  const title = useTitleUpdateState(own ? callbacks.titleUpdates : undefined, card.id);
   const children = activeStopChildren(card).length;
-  const canStop = (card.stoppable || children > 0) && !!callbacks.onStop;
-  return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
-    autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
-    autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
+  const canStop = own && (card.stoppable || children > 0) && !!callbacks.onStop;
+  return <CardContextMenu point={props.point} card={card} canRename={own} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
+    autoTitle: own && callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
+    autoTitlePending: own && (title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id)),
     open: callbacks.onOpen && !card.subagent ? () => callbacks.onOpen?.(card.id) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => callbacks.onOpen?.(card.parent!.id) : undefined,
     revealParent: card.parent ? () => callbacks.onReveal(card.parent!.id) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
-    read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
-    unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
+    read: own && !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
+    unread: own && card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
+    unarchive: own && card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
     archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;
@@ -333,24 +348,27 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
   const subagent = card?.subagent ? card : undefined;
   const agent = card && !card.subagent ? card : undefined;
   const shown = agent !== undefined;
-  const todo = useTodoSummary(board.paseo, agent?.id ?? "", shown && board.visible);
-  const firstPrompt = useFirstPrompt(board.paseo, agent?.id ?? "", shown);
+  const own = cardIsOwnHost(board, card);
+  const cardPaseo = cardPaseoApi(board, card);
+  const rawAgentId = agent ? cardAgentId(agent) : "";
+  const todo = useTodoSummary(cardPaseo, rawAgentId, shown && board.visible);
+  const firstPrompt = useFirstPrompt(cardPaseo, rawAgentId, shown);
   const live = board.visible && agent !== undefined && turnRunning(agent) && agent.closed !== true;
-  const lastMessage = useLastMessage(board.paseo, agent?.id ?? "", agent ? lastMessageVersion(agent) : "", shown, live);
+  const lastMessage = useLastMessage(cardPaseo, rawAgentId, agent ? lastMessageVersion(agent) : "", shown, live);
   const replyEpoch = lastMessage.prompt.state === "ready" ? lastMessage.prompt.position?.epoch : undefined;
-  const humanMessage = useLastHumanMessage(board.paseo, agent?.id ?? "", agent ? `${lastHumanMessageVersion(agent)}|${replyEpoch ?? ""}` : "", shown);
-  const sessionTokens = useSessionTokens(agent?.id ?? "", agent !== undefined && turnRunning(agent) && agent.closed !== true);
+  const humanMessage = useLastHumanMessage(cardPaseo, rawAgentId, agent ? `${lastHumanMessageVersion(agent)}|${replyEpoch ?? ""}` : "", shown);
+  const sessionTokens = useSessionTokens(own ? rawAgentId : "", own && agent !== undefined && turnRunning(agent) && agent.closed !== true);
   const subagentReads = useSubagentTimeline(
     {
-      id: subagent?.id ?? "",
-      parentId: subagent?.parent?.id ?? "",
+      id: subagent ? cardAgentId(subagent) : "",
+      parentId: subagent?.parent ? unqualifyHostKey(subagent.parent.id) : "",
       running: subagent?.status === "running",
       version: subagent ? `${subagent.status}|${subagent.timing.updatedAt}` : "",
     },
-    subagent !== undefined,
+    own && subagent !== undefined,
   );
   const asking = agent?.lane === "needs_input" && agent.permission?.kind === "question" ? agent.permission : null;
-  const questionRead = useQuestionContext(board.paseo, agent?.id ?? "", asking);
+  const questionRead = useQuestionContext(cardPaseo, rawAgentId, asking);
   const questionContext = asking && detailsShowNote(questionRead.context, lastMessage.prompt) ? questionRead : null;
   return subagent ? { ...subagentReads, humanMessage: null, sessionTokens: null, questionContext: null, todo: null } : { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo };
 }
@@ -587,22 +605,28 @@ function GroupCard(props: { board: BoardController; options: ShownFilterOptions;
         .flatMap((group) =>
           group.items.map((item) => ({
             ...pick(item),
-            lead: group.projectId ? <ProjectIcon location={group} size={16} hostId={board.hostId} /> : <Initial name={item.label} tokens={tokens} />,
+            lead: group.projectId ? <ProjectIcon location={group} size={16} hostId={group.hostId ?? board.hostId} /> : <Initial name={item.label} tokens={tokens} />,
             iconFor: group.projectId && group.projectIcon === null ? group.projectId : undefined,
-            detail: group.projectId ? group.projectName : undefined,
+            detail: group.projectId ? (group.hostLabel ? `${group.projectName} \u00b7 ${group.hostLabel}` : group.projectName) : undefined,
             toggle: () => board.setParams((params) => ({ ...params, workspaceIds: toggleItem(params.workspaceIds, item.id) })),
           })),
         )
         .sort(byCount);
     }
     return options.projects
-      .map((project) => ({
-        ...pick(project),
-        lead: <ProjectIcon location={project.group} size={16} hostId={board.hostId} />,
-        iconFor: project.group.projectIcon === null ? project.id : undefined,
-        detail: project.group.projectPath ? tildePath(project.group.projectPath, home) : undefined,
-        toggle: () => board.setParams((params) => toggleProject(params, project)),
-      }))
+      .map((project) => {
+        const path = project.group.projectPath ? tildePath(project.group.projectPath, home) : undefined;
+        const detail = project.group.hostLabel && path
+          ? `${project.group.hostLabel} \u00b7 ${path}`
+          : project.group.hostLabel ?? path;
+        return {
+          ...pick(project),
+          lead: <ProjectIcon location={project.group} size={16} hostId={project.group.hostId ?? board.hostId} />,
+          iconFor: project.group.projectIcon === null ? project.id : undefined,
+          detail,
+          toggle: () => board.setParams((params) => toggleProject(params, project)),
+        };
+      })
       .sort(byCount);
   }, [kind, options, board, tokens, home]);
   const words = searchWords(query);

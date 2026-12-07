@@ -16,13 +16,14 @@ import { SwitchTrack } from "../../ui/switch-track";
 import { useSwitchSpace } from "../../ui/use-switch-space";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { easing } from "../../ui/tokens/motion";
+import { HOST_SCOPES, type HostScope } from "../host-keys";
 import { clearedParams, emptyGroupsIcon, searchWorkspaceGroups, shownFilterOptions, toggleProject, type FilterOption, type FilterOptions } from "./filter-options";
 import { matchesSearch, searchWords } from "./search";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { detailScrollProps } from "../cards/detail-scrollbar";
 import { useLaneScrollbar } from "./lane-scrollbar";
 import { resolveBoardParams, toggleItem } from "./params";
-import { SORT_GROUPS, SORT_ICONS, sortDirectionIcon, sortDirections } from "./board-menus";
+import { HostStatusDot, SORT_GROUPS, SORT_ICONS, sortDirectionIcon, sortDirections } from "./board-menus";
 import { sameSort, type BoardSort, type SortKey } from "./sort";
 import { sortOrderLabel } from "./strings";
 import type { BoardController } from "./use-board";
@@ -171,6 +172,40 @@ export function FilterSheetBody(props: {
             </>
           ) : null}
           {!props.phone && !props.tablet && props.laneWidth ? range : null}
+          {board.multiHostAvailable ? (
+            <CollapsibleGroup title={strings.host} icon="Server" theme={theme} testID="filter-sheet-hosts" initiallyOpen>
+              <View style={{ gap: 10 }}>
+                <Segments<HostScope>
+                  items={HOST_SCOPES}
+                  label={(scope) => (scope === "all" ? strings.hosts.all : strings.hosts.current)}
+                  value={board.hostScope}
+                  onChange={board.setHostScope}
+                  theme={theme}
+                  large
+                  stretch
+                  testID="filter-sheet-host-scope"
+                />
+                {board.aggregating && (shown.hosts ?? []).length > 0 ? (
+                  <ChipWrap>
+                    {(shown.hosts ?? []).map((host) => (
+                      <Chip
+                        key={host.id}
+                        option={host}
+                        theme={theme}
+                        pill={props.phone}
+                        leading={<HostStatusDot status={host.status} theme={theme} />}
+                        hideCount={host.status !== "online"}
+                        onPress={() => board.toggleHostFilter(host.id)}
+                      />
+                    ))}
+                  </ChipWrap>
+                ) : null}
+                {board.aggregating && board.offlineHosts.length > 0 ? (
+                  <Muted text={strings.hosts.offlineNotice(board.offlineHosts.map((host) => host.label))} theme={theme} />
+                ) : null}
+              </View>
+            </CollapsibleGroup>
+          ) : null}
           <CollapsibleGroup title={strings.agent} icon="Bot" theme={theme} testID="filter-sheet-agents">
             {shown.agents.length === 0 ? <Muted text={strings.noOptions} theme={theme} /> : null}
             <ChipWrap>
@@ -210,7 +245,7 @@ export function FilterSheetBody(props: {
         </View>
         <View testID="filter-sheet-projects" style={{ paddingHorizontal: inset, paddingBottom: projectsOpen ? 8 : 0, ...(projectsOpen && (projectSearching || projectQuery.trim() !== "") && viewport > 0 ? { minHeight: viewport } : null) }}>
           {projectsOpen && shown.projects.length > 0 && projects.length === 0 ? <Muted text={strings.menuSearch.empty} theme={theme} /> : null}
-          {projectsOpen ? <ChipWrap>{projects.map((project) => <Chip key={project.id} option={project} theme={theme} leading={<ProjectIcon location={project.group} size={16} hostId={board.hostId} />} onPress={() => setParams((p) => toggleProject(p, project))} />)}</ChipWrap> : null}
+          {projectsOpen ? <ChipWrap>{projects.map((project) => <Chip key={project.id} option={project.group.hostLabel ? { ...project, label: `${project.label} \u00b7 ${project.group.hostLabel}` } : project} theme={theme} leading={<ProjectIcon location={project.group} size={16} hostId={project.group.hostId ?? board.hostId} />} onPress={() => setParams((p) => toggleProject(p, project))} />)}</ChipWrap> : null}
         </View>
         <View testID="filter-sheet-workspace-header" onLayout={(event: LayoutChangeEvent) => (workspacesY.current = event.nativeEvent.layout.y)} style={{ paddingHorizontal: inset, backgroundColor: props.phone ? colors.surface0 : colors.surface1 }}>
           <CollapsibleTitle text={strings.workspace} icon="FolderGit2" theme={theme} open={workspacesOpen} onPress={() => { setSearching(false); setWorkspacesOpen((value) => !value); }} testID="filter-sheet-workspaces-toggle" />
@@ -236,8 +271,8 @@ export function FilterSheetBody(props: {
           {workspacesOpen ? groups.map((group, index) => (
             <View key={group.projectId || "missing"}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: index === 0 ? 0 : 10, paddingBottom: 6 }}>
-                {group.projectId ? <ProjectIcon location={group} size={16} hostId={board.hostId} /> : null}
-                <Text style={{ fontSize: F.sm, color: colors.foreground }}>{group.projectName}</Text>
+                {group.projectId ? <ProjectIcon location={group} size={16} hostId={group.hostId ?? board.hostId} /> : null}
+                <Text style={{ fontSize: F.sm, color: colors.foreground }}>{group.hostLabel ? `${group.projectName} \u00b7 ${group.hostLabel}` : group.projectName}</Text>
               </View>
               <ChipWrap>
                 {group.items.map((item) => (

@@ -1,5 +1,6 @@
 import type { CardField, Density, DoneWindow, LabelLimit, LaneWidth, SidebarCount } from "../../../shared/tasks-settings";
 import type { CardTitleLineCount } from "../device-store";
+import type { HostScope } from "../host-keys";
 import type { TasksLanguage } from "../i18n";
 
 /** The words of the Tasks board's half of the settings page. */
@@ -52,6 +53,9 @@ export interface TasksSettingsStrings {
   compactCards: string;
   compactCardsHint: string;
   boardTitle: string;
+  hostScope: string;
+  hostScopeHint: string;
+  hostScopes: Record<HostScope, string>;
   doneWindow: string;
   doneWindows: Record<DoneWindow, string>;
   showSubtasks: string;
@@ -144,6 +148,9 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     compactCards: "Use minimal cards on phones",
     compactCardsHint: "Phones draw the Minimal card whatever the density above.",
     boardTitle: "Board",
+    hostScope: "Hosts shown",
+    hostScopeHint: "Saved on this device only. When Paseo connects to multiple hosts, aggregate tasks across all online hosts or keep only the active host.",
+    hostScopes: { current: "This host only", all: "All hosts" },
     doneWindow: "Done lane window",
     doneWindows: { "24h": "Last 24 hours", "7d": "Last 7 days", all: "All" },
     showSubtasks: "Show subtasks",
@@ -232,6 +239,9 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     compactCards: "手机上使用精简卡片",
     compactCardsHint: "手机上无论上面选哪种密度，都按精简卡片显示。",
     boardTitle: "看板",
+    hostScope: "显示的主机范围",
+    hostScopeHint: "仅保存在当前设备。当 Paseo 连接了多台主机时，可选择汇总全部在线主机的任务，或仅显示当前主机。",
+    hostScopes: { current: "仅当前主机", all: "全部主机" },
     doneWindow: "已完成默认时间窗口",
     doneWindows: { "24h": "近 24 小时", "7d": "近 7 天", all: "全部" },
     showSubtasks: "显示子任务",

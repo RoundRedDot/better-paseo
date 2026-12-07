@@ -10,6 +10,7 @@ import { getEnhancerPreferences } from "../../preferences";
 import { copiedToast, toolbarLabel } from "../../i18n/toolbar-strings";
 import { COPY_FAILED_MESSAGE } from "../../ui/copy-controller";
 import type { TaskCard } from "../model";
+import { cardAgentId } from "../host-keys";
 import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { cardStrings } from "./strings";
 import { TaskRenameDialog } from "./rename-dialog";
@@ -64,7 +65,7 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
   const location = card.location;
   const copies: [key: string, label: string, toast: string, icon: string, shortcut: string, text: string | null][] = [
     // A provider subagent's id is its tool call's, not a session's.
-    ["copy-id", strings.copySessionId, "Copy session ID", "Hash", "I", card.subagent ? null : card.id],
+    ["copy-id", strings.copySessionId, "Copy session ID", "Hash", "I", card.subagent ? null : cardAgentId(card)],
     ["copy-title", strings.copyTitle, "Copy title", "Type", "C", card.title.trim() || null],
     ["copy-workspace", strings.copyWorkspace, "Copy workspace name", "Folder", "W", location.workspaceTitle ?? location.workspaceName],
     ["copy-project", strings.copyProject, "Copy project name", "Box", "P", location.projectName],
@@ -74,6 +75,7 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
   // Each row's second line names the value it filters to. Labels are not a
   // card filter; the rest stay in FILTER_GROUP_ORDER (Agent, project, workspace).
   const filterRows: [CardFilterKind, string, string, string, string | null][] = [
+    ["host", strings.filterHost, "Server", "H", card.hostLabel ?? null],
     ["agent", strings.filterAgent, "Bot", "G", card.providerLabel || card.provider],
     ["project", strings.filterProject, "Box", "P", location.projectName],
     ["workspace", strings.filterWorkspace, "Folder", "W", location.workspaceTitle ?? location.workspaceName ?? location.branch],
@@ -81,7 +83,7 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
   const filterItems = filters
     ? filterRows.flatMap(([by, label, icon, shortcut, detail]) => {
         const on = filters.state[by];
-        return on === null ? [] : [{ key: `filter-${by}`, label, icon, shortcut, detail: detail ?? undefined, checked: on, onSelect: () => filters.select(by) }];
+        return on === null || on === undefined ? [] : [{ key: `filter-${by}`, label, icon, shortcut, detail: detail ?? undefined, checked: on, onSelect: () => filters.select(by) }];
       })
     : [];
   const sections: MenuSection[] = [
@@ -177,6 +179,8 @@ export function useMenuCopy(): (text: string, label: string) => void {
 export function CardContextMenu(props: {
   point: { x: number; y: number } | null;
   card: TaskCard;
+  /** False hides local-daemon-only rename on remote cards. */
+  canRename?: boolean;
   strings: ReturnType<typeof cardStrings>;
   actions: Omit<CardMenuActions, "copy">;
   theme: PluginTheme;
@@ -191,7 +195,7 @@ export function CardContextMenu(props: {
   const { point } = props;
   const copy = useMenuCopy();
   const [editing, setEditing] = useState(false);
-  const sections = cardMenuSections(props.card, props.strings, { ...props.actions, copy, rename: () => setEditing(true), iconColor: props.actions.iconColor ?? props.theme.colors.foregroundMuted });
+  const sections = cardMenuSections(props.card, props.strings, { ...props.actions, copy, rename: props.canRename === false ? undefined : () => setEditing(true), iconColor: props.actions.iconColor ?? props.theme.colors.foregroundMuted });
   const scale = useTasksFontScale();
   // Read once, on the menu's first render: what the key did is not redone when the card changes.
   const [shortcut] = useState(() => (props.shortcut ? cardMenuShortcut(sections, props.shortcut) : null));

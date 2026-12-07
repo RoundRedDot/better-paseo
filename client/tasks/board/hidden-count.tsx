@@ -6,6 +6,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { CardSettings } from "../../../shared/tasks-settings";
 import { LANE_STATUS, type TaskCard } from "../model";
+import { isOwnHostCard } from "../host-keys";
 import { HOST_FONT, HOST_LINE, TaskText as Text, taskControlHeight, useTasksFontScale } from "../typography";
 import { StatusIcon, TaskCardView } from "../cards";
 import { statusMarkSize } from "../cards/status-icon";
@@ -64,7 +65,7 @@ export function hiddenExampleCard(language: "en" | "zh"): TaskCard {
  * board: the board's own clear-filters action, without touching the subtask
  * switch. Omitted in the settings preview, whose example card is not on a board.
  */
-export function HiddenCount({ tasks, theme, language, fields, compact = false, hostId, onClearFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; hostId?: string; onClearFilters?(): void; clearLabel?: string }) {
+export function HiddenCount({ tasks, theme, language, fields, compact = false, hostId, showHost = false, onClearFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; hostId?: string; showHost?: boolean; onClearFilters?(): void; clearLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const scrollMetrics = useRef({ content: 0, viewport: 0, offset: 0 });
@@ -96,7 +97,7 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
         <Text style={{ color: theme.colors.foregroundMuted, fontWeight: "600" }}>{group.label} · {group.tasks.length}</Text>
       </Pressable>
       {/* Cards are surfaces: on a phone sheet they reach past the content line, the headings stay on it. */}
-      {!collapsed.has(group.lane) ? <View style={{ gap: 8, ...(Platform.OS !== "web" && { marginHorizontal: SHEET_SURFACE_BLEED.marginHorizontal }) }}>{group.tasks.map((task) => <TaskCardView key={task.id} card={task} fields={fields} theme={theme} compact={compact} language={language} hostId={hostId} permissionButtons={[]} stopPhase="idle" focused={false} highlighted={false} onReveal={noop} />)}</View> : null}
+      {!collapsed.has(group.lane) ? <View style={{ gap: 8, ...(Platform.OS !== "web" && { marginHorizontal: SHEET_SURFACE_BLEED.marginHorizontal }) }}>{group.tasks.map((task) => <TaskCardView key={task.id} card={task} fields={fields} theme={theme} compact={compact} language={language} hostId={hostId} ownHost={hostId ? isOwnHostCard(task, hostId) : true} showHost={showHost} permissionButtons={[]} stopPhase="idle" focused={false} highlighted={false} onReveal={noop} />)}</View> : null}
     </View>)}
   </>;
   const touch = Platform.OS !== "web";

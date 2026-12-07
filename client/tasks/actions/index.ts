@@ -4,6 +4,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
 import { tasksCapabilitiesRpc, tasksReadRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
+import { cardAgentId, isOwnHostCard, splitHostKey, unqualifyHostKey } from "../host-keys";
 import type { TaskCard, TaskPermission, TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
@@ -121,7 +122,7 @@ export function permissionButtons(permission: TaskPermission, language: TasksLan
 const pendingQuestionAnswers = new WeakMap<PaseoApi, Set<string>>();
 
 export function questionAnswerPending(paseo: PaseoApi, agentId: string, requestId: string): boolean {
-  return pendingQuestionAnswers.get(paseo)?.has(JSON.stringify([agentId, requestId])) === true;
+  return pendingQuestionAnswers.get(paseo)?.has(JSON.stringify([unqualifyHostKey(agentId), requestId])) === true;
 }
 
 /** Answer the card's first request. Resolves when the daemon accepted it. */
@@ -134,15 +135,16 @@ export async function respondToPermission(
   if (button.kind !== "respond") {
     throw new Error("This permission request must be answered in the agent tab.");
   }
+  const rawId = unqualifyHostKey(agentId);
 
   if (button.answers) {
     let pending = pendingQuestionAnswers.get(paseo);
     if (!pending) pendingQuestionAnswers.set(paseo, pending = new Set());
-    const key = JSON.stringify([agentId, requestId]);
+    const key = JSON.stringify([rawId, requestId]);
     if (pending.has(key)) return;
     pending.add(key);
     // Both options submit an answer. behavior: "deny" would dismiss the question instead.
-    await paseo.agents.ref(agentId).respondToPermission({
+    await paseo.agents.ref(rawId).respondToPermission({
       requestId, response: { behavior: "allow", updatedInput: { answers: button.answers } },
     }).finally(() => pending.delete(key));
     return;
@@ -158,7 +160,7 @@ export async function respondToPermission(
       ? { behavior: "deny" as const, message: "Denied by user" }
       : { behavior: "deny" as const, selectedActionId, message: "Denied by user" };
 
-  await paseo.agents.ref(agentId).respondToPermission({ requestId, response });
+  await paseo.agents.ref(rawId).respondToPermission({ requestId, response });
 }
 
 /**
@@ -328,6 +330,8 @@ function stillRunningMessage(count: number, language: TasksLanguage): string {
 export function useStopControl(options: {
   cardById(agentId: string): TaskCard | undefined;
   isActive?: (agentId: string) => boolean;
+  /** The host whose plugin server backs `tasks.stop`; remote cards are ignored. */
+  ownHostId?: string;
   /** Where the failures are said; the host's toast unless given (the phone board says them at its bottom). */
   toast?: Pick<ReturnType<typeof useToast>, "error">;
 }): StopControl {
@@ -464,7 +468,14 @@ export function useStopControl(options: {
     updatePhase(agentId, "stopping");
     const timeoutMessage = languageRef.current === "zh" ? "停止请求没有响应。" : "The stop request did not answer.";
     // The RPC accepts at most 50 IDs. Keep each batch's successes even if another request fails.
-    const batches = Array.from({ length: Math.ceil(agentIds.length / 50) }, (_, index) => agentIds.slice(index * 50, (index + 1) * 50));
+    const rawToCardId = new Map<string, string>();
+    const rawIds: string[] = [];
+    for (const id of agentIds) {
+      const rawId = unqualifyHostKey(id);
+      rawToCardId.set(rawId, id);
+      rawIds.push(rawId);
+    }
+    const batches = Array.from({ length: Math.ceil(rawIds.length / 50) }, (_, index) => rawIds.slice(index * 50, (index + 1) * 50));
     void Promise.all(batches.map((ids) =>
       withTimeout(Promise.resolve().then(() => stopRpcRef.current({ agentIds: ids })), STOP_RPC_TIMEOUT_MS, timeoutMessage)
         .then((result) => result.results)
@@ -472,7 +483,7 @@ export function useStopControl(options: {
     )).then((batches) => {
       if (!mountedRef.current) return;
       const results = batches.flat();
-      const accepted = results.filter((item) => item.ok).map((item) => item.agentId);
+      const accepted = results.filter((item) => item.ok).map((item) => rawToCardId.get(item.agentId) ?? item.agentId);
       addStoppedIds(accepted);
       const failures = results.filter((item) => !item.ok);
       if (failures.length > 0) {
@@ -499,8 +510,10 @@ export function useStopControl(options: {
 
   const press = useCallback((given: TaskCard, stopOptions?: { withChildren?: boolean; dialog?: boolean }) => {
     if (!available) return;
+    if (options.ownHostId && !isOwnHostCard(given, options.ownHostId)) return;
     const card = cardByIdRef.current(given.id);
     if (!card) return;
+    if (options.ownHostId && !isOwnHostCard(card, options.ownHostId)) return;
     const agentId = card.id;
     const currentPhase = phasesRef.current[agentId] ?? "idle";
     if (currentPhase === "stopping" || askingRef.current) return;
@@ -587,6 +600,8 @@ const READ_RPC_TIMEOUT_MS = 15_000;
  */
 export function useReadControl(options: {
   isReadable?: (agentId: string) => boolean;
+  /** The host whose plugin server backs `tasks.read`; remote cards are ignored. */
+  ownHostId?: string;
   /** The server took the read: the board reads its marks again, so a failed card moves too. */
   onRead?: (agentId: string) => void;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -655,10 +670,12 @@ export function useReadControl(options: {
 
   const press = useCallback((card: TaskCard) => {
     if (!available || card.readable !== true || pendingRef.current.has(card.id)) return;
+    if (options.ownHostId && !isOwnHostCard(card, options.ownHostId)) return;
     const agentId = card.id;
+    const rawId = cardAgentId(card);
     setPending(agentId, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
-    void withTimeout(Promise.resolve().then(() => latest.current.readRpc({ agentIds: [agentId] })), READ_RPC_TIMEOUT_MS, timeoutMessage)
+    void withTimeout(Promise.resolve().then(() => latest.current.readRpc({ agentIds: [rawId] })), READ_RPC_TIMEOUT_MS, timeoutMessage)
       .then((result) => {
         if (!mountedRef.current) return;
         if (!result.ok) {
@@ -700,6 +717,8 @@ export interface UnreadControl {
  * second check of the card.
  */
 export function useUnreadControl(options: {
+  /** The host whose plugin server backs `tasks.unread`; remote cards are ignored. */
+  ownHostId?: string;
   /** The server took the unread mark: the board reads its marks again. */
   onUnread?: (agentId: string) => void;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -737,10 +756,12 @@ export function useUnreadControl(options: {
 
   const press = useCallback((card: TaskCard) => {
     if (card.lane !== "done" || card.archived || card.subagent || pendingRef.current.has(card.id)) return;
+    if (options.ownHostId && !isOwnHostCard(card, options.ownHostId)) return;
     const agentId = card.id;
+    const rawId = cardAgentId(card);
     setPending(agentId, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
-    void withTimeout(Promise.resolve().then(() => latest.current.unreadRpc({ agentIds: [agentId] })), READ_RPC_TIMEOUT_MS, timeoutMessage)
+    void withTimeout(Promise.resolve().then(() => latest.current.unreadRpc({ agentIds: [rawId] })), READ_RPC_TIMEOUT_MS, timeoutMessage)
       .then((result) => {
         if (!mountedRef.current) return;
         if (!result.ok) {
@@ -780,6 +801,8 @@ export interface UnarchiveControl {
  */
 export function useUnarchiveControl(options: {
   available: boolean;
+  /** The host whose plugin server backs `tasks.unarchive`; remote cards are ignored. */
+  ownHostId?: string;
   /** Read the agent again: whether it is still archived, or null when it is gone. */
   verify(agentId: string): Promise<boolean | null>;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -810,11 +833,14 @@ export function useUnarchiveControl(options: {
 
   const press = useCallback((agentId: string) => {
     if (!options.available || pendingRef.current.has(agentId)) return;
+    const parsed = splitHostKey(agentId);
+    if (parsed && options.ownHostId && parsed.hostId !== options.ownHostId) return;
+    const rawId = parsed?.rawId ?? agentId;
     setPending(agentId, true);
     const zh = latest.current.language === "zh";
     const fail = (detail: string) => latest.current.toast.error(zh ? `取消归档失败：${detail}` : `Could not unarchive: ${detail}`);
     const timeoutMessage = zh ? "取消归档请求没有响应。" : "The unarchive request did not answer.";
-    void withTimeout(Promise.resolve().then(() => latest.current.unarchiveRpc({ agentId })), UNARCHIVE_RPC_TIMEOUT_MS, timeoutMessage)
+    void withTimeout(Promise.resolve().then(() => latest.current.unarchiveRpc({ agentId: rawId })), UNARCHIVE_RPC_TIMEOUT_MS, timeoutMessage)
       .then(async (result) => {
         if (!result.ok) {
           if (mountedRef.current) fail(result.error ?? (zh ? "未知错误。" : "Unknown error."));
@@ -854,13 +880,15 @@ const ARCHIVE_TIMEOUT_MS = 15_000;
  */
 export function useArchiveControl(options: {
   paseo: PaseoApi;
+  /** Resolves the target host's `PaseoApi` for a host-qualified card id. */
+  resolvePaseo?: (agentId: string) => PaseoApi | null;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
 }): ArchiveControl {
   const hostToast = useToast();
   const language = useTasksLanguage();
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const latest = useRef({ paseo: options.paseo, toast: options.toast ?? hostToast, language });
-  latest.current = { paseo: options.paseo, toast: options.toast ?? hostToast, language };
+  const latest = useRef({ paseo: options.paseo, resolvePaseo: options.resolvePaseo, toast: options.toast ?? hostToast, language });
+  latest.current = { paseo: options.paseo, resolvePaseo: options.resolvePaseo, toast: options.toast ?? hostToast, language };
   const pendingRef = useRef(new Set<string>());
   const mountedRef = useRef(false);
 
@@ -887,9 +915,11 @@ export function useArchiveControl(options: {
       setPending(agentId, true);
       const timeoutMessage = zh ? "归档请求没有响应。" : "The archive request did not answer.";
       const progress = { detached: 0, archived: 0 };
+      const targetApi = latest.current.resolvePaseo?.(agentId) ?? latest.current.paseo;
+      const rawId = unqualifyHostKey(agentId);
       const request = scope
-        ? archiveScope(latest.current.paseo, agentId, scope, progress)
-        : withTimeout(Promise.resolve().then(() => latest.current.paseo.agents.ref(agentId).archive()), ARCHIVE_TIMEOUT_MS, timeoutMessage);
+        ? archiveScope(targetApi, rawId, scope, progress)
+        : withTimeout(Promise.resolve().then(() => targetApi.agents.ref(rawId).archive()), ARCHIVE_TIMEOUT_MS, timeoutMessage);
       void request
         .catch((error: unknown) => {
           if (!mountedRef.current) return;

@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
 import { titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../../shared/title-generation";
+import { splitHostKey, unqualifyHostKey } from "../host-keys";
 
 const IDLE: TitleUpdateState = { state: "idle" };
 const RUNNING: TitleUpdateState = { state: "running" };
@@ -221,16 +222,54 @@ export type TitleUpdateControl = ReturnType<typeof createTitleUpdateControl>;
 
 // Keep an in-flight action across board remounts, independently for each host API.
 const controls = new WeakMap<PaseoApi, TitleUpdateControl>();
-export function useTitleUpdateControl(paseo: PaseoApi, mode: "apply" | "preview" = "apply"): TitleUpdateControl {
+const scopedControls = new WeakMap<TitleUpdateControl, Map<string, TitleUpdateControl>>();
+export function useTitleUpdateControl(paseo: PaseoApi, mode: "apply" | "preview" = "apply", ownHostId?: string): TitleUpdateControl {
   const call = useRpc(titleUpdateRpc);
   const restore = useRpc(titleUndoRpc);
   return useMemo(() => {
     const existing = mode === "apply" ? controls.get(paseo) : undefined;
-    if (existing) return existing;
-    const control = createTitleUpdateControl((input) => call({ ...input, mode }), (helperId, onChunk) => watchReply(paseo, helperId, onChunk), mode === "apply" ? restore : undefined);
-    if (mode === "apply") controls.set(paseo, control);
-    return control;
-  }, [paseo, call, restore, mode]);
+    const base = existing ?? createTitleUpdateControl(
+      (input) => call({ ...input, agentId: unqualifyHostKey(input.agentId), mode }),
+      (helperId, onChunk) => watchReply(paseo, helperId, onChunk),
+      mode === "apply" ? (input) => restore({ ...input, agentId: unqualifyHostKey(input.agentId) }) : undefined,
+    );
+    if (mode === "apply" && !existing) controls.set(paseo, base);
+    if (!ownHostId) return base;
+    let byHost = scopedControls.get(base);
+    const cached = byHost?.get(ownHostId);
+    if (cached) return cached;
+    const ownRaw = (id: string): string | null => {
+      const parsed = splitHostKey(id);
+      if (parsed && parsed.hostId !== ownHostId) return null;
+      return parsed?.rawId ?? id;
+    };
+    const scoped: TitleUpdateControl = {
+      subscribe: base.subscribe,
+      read: (id) => {
+        const raw = ownRaw(id);
+        return raw === null ? IDLE : base.read(raw);
+      },
+      undoState: (id) => {
+        const raw = ownRaw(id);
+        return raw === null ? null : base.undoState(raw);
+      },
+      revealing: base.revealing,
+      start: (id) => { const raw = ownRaw(id); if (raw !== null) base.start(raw); },
+      attach: (id) => { const raw = ownRaw(id); if (raw !== null) base.attach(raw); },
+      finishReveal: (id) => { const raw = ownRaw(id); if (raw !== null) base.finishReveal(raw); },
+      dismiss: (id) => { const raw = ownRaw(id); if (raw !== null) base.dismiss(raw); },
+      showUndo: (id) => { const raw = ownRaw(id); if (raw !== null) base.showUndo(raw); },
+      enterUndo: (id, surface) => { const raw = ownRaw(id); if (raw !== null) base.enterUndo(raw, surface); },
+      leaveUndo: (id, surface) => { const raw = ownRaw(id); if (raw !== null) base.leaveUndo(raw, surface); },
+      undoTitle: (id) => { const raw = ownRaw(id); return raw === null ? Promise.resolve() : base.undoTitle(raw); },
+    };
+    if (!byHost) {
+      byHost = new Map();
+      scopedControls.set(base, byHost);
+    }
+    byHost.set(ownHostId, scoped);
+    return scoped;
+  }, [paseo, call, restore, mode, ownHostId]);
 }
 
 type LiveApi = { agents: { ref(id: string): { timeline: Pick<PaseoAgentTimelineHandle, "subscribe"> } } };

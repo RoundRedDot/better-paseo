@@ -33,6 +33,9 @@ export interface WorkspaceOption {
   name: string;
   projectId: string;
   projectName: string;
+  /** The host this workspace belongs to when the board aggregates multiple hosts. */
+  hostId?: string;
+  hostLabel?: string;
   /** The project's key and loaded icon, so a filter row draws the same icon as the project's cards. */
   projectKey?: string | null;
   projectIcon?: string | null;
@@ -724,7 +727,7 @@ function archivedOrderAt(card: TaskCard): string {
 }
 
 /** A lane's default order: waiting and running oldest first, the rest newest first. Archived is by archive time. */
-function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
+export function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
   if (lane === "needs_input") return (left, right) => timestamp(left.timing.attentionAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.attentionAt, Number.POSITIVE_INFINITY);
   if (lane === "running") return (left, right) => timestamp(left.timing.turnStartedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.turnStartedAt, Number.POSITIVE_INFINITY);
   if (lane === "review") return (left, right) => timestamp(right.timing.attentionAt ?? right.timing.updatedAt, Number.NEGATIVE_INFINITY) - timestamp(left.timing.attentionAt ?? left.timing.updatedAt, Number.NEGATIVE_INFINITY);
@@ -742,7 +745,7 @@ const subagentCardCache = new WeakMap<TaskCard, TaskCard[]>();
 function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
   const location = card.location;
   const was = previous.location;
-  return previous.id !== card.id || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
+  return previous.id !== card.id || previous.hostId !== card.hostId || previous.hostLabel !== card.hostLabel || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
     || previous.provider !== card.provider || previous.providerLabel !== card.providerLabel || previous.providerMark !== card.providerMark
     || previous.modelLabel !== card.modelLabel || previous.thinkingLabel !== card.thinkingLabel
     || previous.subagent?.subtitle !== card.subagent?.subtitle || previous.subagent?.type !== card.subagent?.type
@@ -762,6 +765,8 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
       const facts = subagentModel(child.subtitle, child.subagentType);
       return {
         id: child.id,
+        ...(parent.hostId ? { hostId: parent.hostId } : null),
+        ...(parent.hostLabel ? { hostLabel: parent.hostLabel } : null),
         title: child.title,
         lane: child.lane!,
         status: child.status,
@@ -1137,7 +1142,7 @@ interface WarmHold {
   historyScan: boolean;
 }
 
-interface TaskStore {
+export interface TaskStore {
   subscribe(listener: () => void, demand: TasksDemand): () => void;
   setHistoryWindow(owner: object, window: DoneWindow | undefined): void;
   /** Keep the board's subscriptions open for `reason`: until `ms` from now, or with no deadline when null. */
@@ -1158,11 +1163,20 @@ interface TaskStore {
   requestProjectIcon(projectId: string): void;
 }
 
+export interface TaskStoreOptions {
+  /**
+   * When false, the store skips the host plugin server's RPC loaders (used for
+   * borrowed remote host clients where the local plugin server cannot answer).
+   */
+  useServerRpc?: boolean;
+}
+
 const stores = new WeakMap<PaseoApi, TaskStore>();
 /** Stores with a warm hold, so turning the board off can drop them all. */
 const heldStores = new Set<TaskStore>();
 
-function createStore(api: PaseoApi): TaskStore {
+function createStore(api: PaseoApi, storeOptions?: TaskStoreOptions): TaskStore {
+  const serverRpc = storeOptions?.useServerRpc !== false;
   const listeners = new Set<() => void>();
   const entries = new Map<string, AgentEntry>();
   const sourceMembers = new Map<string, Set<string>>();
@@ -2812,7 +2826,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a tick so one snapshot's agents go together.
    */
   function requestLastTurnFor(agent: PaseoAgent) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!serverRpc || !lastTurnLoader || boardConsumers === 0) return;
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
@@ -2851,7 +2865,7 @@ function createStore(api: PaseoApi): TaskStore {
    * `turns.last` waits for a record still being written.
    */
   function askAfterTurnEnd(agentId: string) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!serverRpc || !lastTurnLoader || boardConsumers === 0) return;
     const run = generation;
     setTimeout(() => {
       if (run !== generation || !entries.has(agentId)) return;
@@ -2861,7 +2875,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function flushLastTurns(run: number) {
-    const loader = lastTurnLoader;
+    const loader = serverRpc ? lastTurnLoader : null;
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
@@ -2954,7 +2968,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
-    if (!subagentLoader || consumers === 0) return;
+    if (!serverRpc || !subagentLoader || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -2968,7 +2982,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function readSubagents(run: number) {
-    const loader = subagentLoader;
+    const loader = serverRpc ? subagentLoader : null;
     if (!loader || subagentReading) return;
     subagentReading = true;
     try {
@@ -3030,7 +3044,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's inferred origins; a changed one relinks its card to the parent it names. */
   async function readOrigins(run: number) {
-    const loader = parentOriginsLoader;
+    const loader = serverRpc ? parentOriginsLoader : null;
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
@@ -3060,7 +3074,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
-    const loader = readMarksLoader;
+    const loader = serverRpc ? readMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3092,7 +3106,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's unread marks; a changed one moves a done card back to review. */
   async function readUnreads(run: number) {
-    const loader = unreadMarksLoader;
+    const loader = serverRpc ? unreadMarksLoader : null;
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3603,7 +3617,7 @@ function createStore(api: PaseoApi): TaskStore {
    * shows on the next board. Without either, labels keep stand-in colors.
    */
   async function readLabelDefinitions(run: Run) {
-    const loader = labelDefinitionsLoader;
+    const loader = serverRpc ? labelDefinitionsLoader : null;
     if (!loader) return;
     try {
       const labels = await loader();
@@ -4505,7 +4519,7 @@ function createStore(api: PaseoApi): TaskStore {
    * or older server puts the mark back.
    */
   function openedAgent(id: string): void {
-    const clearer = unreadClearer;
+    const clearer = serverRpc ? unreadClearer : null;
     if (!clearer) return;
     if (unreadMarks.delete(id)) {
       batchUpdates(() => {
@@ -4564,7 +4578,7 @@ function createStore(api: PaseoApi): TaskStore {
           const settle = (icons: Map<string, ProjectIconData | null>) => {
             for (const [id, waiting] of batch) for (const done of waiting) done(icons.get(id) ?? null);
           };
-          const loader = projectIconsLoader;
+          const loader = serverRpc ? projectIconsLoader : null;
           if (!loader) return settle(new Map());
           // A server that cannot read the icons leaves the generated ones: an icon is not worth a board error.
           loader([...batch.keys()]).then(
@@ -4579,7 +4593,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   function requestProjectIcon(projectId: string) {
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
-    if (typeof iconApi.icon !== "function" && !projectIconsLoader) return;
+    if (typeof iconApi.icon !== "function" && (!serverRpc || !projectIconsLoader)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;
     const cached = projectIcons.get(projectId);
     if (cached?.revision === revision) return;
@@ -4854,13 +4868,17 @@ function createStore(api: PaseoApi): TaskStore {
   return store;
 }
 
-function getStore(api: PaseoApi): TaskStore {
+export function getTaskStore(api: PaseoApi, options?: TaskStoreOptions): TaskStore {
   let store = stores.get(api);
   if (!store) {
-    store = createStore(api);
+    store = createStore(api, options);
     stores.set(api, store);
   }
   return store;
+}
+
+function getStore(api: PaseoApi): TaskStore {
+  return getTaskStore(api);
 }
 
 /**
@@ -4971,6 +4989,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   const query = filters.query.trim().toLowerCase();
   const matches = (card: TaskCard) => {
     return matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
+      (!filters.hostIds?.length || (card.hostId !== undefined && filters.hostIds.includes(card.hostId))) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));

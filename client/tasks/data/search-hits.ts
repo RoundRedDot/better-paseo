@@ -1,7 +1,8 @@
 import { shortenHome } from "../../paths/format-path";
+import { cardAgentId } from "../host-keys";
 import type { TaskCard, TaskLabel } from "../model";
 
-export type SearchField = "title" | "prompt" | "conversation" | "pr" | "label" | "branch" | "folder" | "project" | "workspace" | "path" | "model" | "id";
+export type SearchField = "host" | "title" | "prompt" | "conversation" | "pr" | "label" | "branch" | "folder" | "project" | "workspace" | "path" | "model" | "id";
 export interface SearchRange {
   start: number;
   end: number;
@@ -27,6 +28,7 @@ export interface SearchVisibility {
   pullRequest: boolean;
   labels: number;
   labelLimit: number;
+  host?: boolean;
 }
 
 /** Highlight each literal keyword, merging overlaps. */
@@ -170,6 +172,7 @@ export function taskSearchHits(card: TaskCard, query: string, visibility: Search
       mono,
     });
   };
+  add("host", [card.hostLabel], visibility.host ? [card.hostLabel] : []);
   add("title", [card.title], visibility.title ? [card.title] : []);
   add(messageField, [prompt]);
   add(
@@ -195,13 +198,13 @@ export function taskSearchHits(card: TaskCard, query: string, visibility: Search
     visibility.modelPill ? [visibility.model && card.modelLabel ? card.modelLabel : card.providerLabel] : [],
     true,
   );
-  add("id", [card.id], [], true);
+  add("id", [cardAgentId(card)], [], true);
   return hits;
 }
 
 /** Visible fields follow the card's reading order; hidden fields retain the summary priority. */
 export function orderedSearchHits(hits: SearchHit[]): SearchHit[] {
-  const order: SearchField[] = ["project", "workspace", "title", "model", "branch", "folder", "path", "label", "pr", "id", "prompt", "conversation"];
+  const order: SearchField[] = ["host", "project", "workspace", "title", "model", "branch", "folder", "path", "label", "pr", "id", "prompt", "conversation"];
   return [
     ...hits.filter((hit) => hit.visible).sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field)),
     ...hits.filter((hit) => !hit.visible),
@@ -218,7 +221,7 @@ export function detailSearchHits(card: TaskCard, query: string): SearchHit[] {
       "model",
       [card.provider, card.providerLabel, card.model, card.modelLabel].filter((value) => value?.toLowerCase() !== model.toLowerCase()),
     ],
-    ["id", [card.id]],
+    ["id", [cardAgentId(card)]],
   ];
   return values.flatMap(([field, texts]) => {
     const text = [...new Set(texts.filter((value): value is string => Boolean(value) && searchRanges(value!, query).length > 0))].join(

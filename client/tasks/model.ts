@@ -220,6 +220,12 @@ export interface TaskChild {
 export interface TaskCard {
   availability?: TaskAvailability;
   id: string;
+  /** Daemon-local agent id when `id` is host-qualified in multi-host mode. */
+  rawId?: string;
+  /** The host this task lives on when the board aggregates multiple hosts. */
+  hostId?: string;
+  /** Display label of `hostId`, shown as a badge in multi-host mode. */
+  hostLabel?: string;
   /** A new agent created by a Paseo schedule. */
   scheduled?: boolean;
   /** The agent's title, else a fallback such as the first prompt line or "Untitled". */
@@ -328,9 +334,11 @@ export interface BoardCounts {
   archived: number;
 }
 
-/** Board filters; travel in the screen's params (string → string). */
+/** Board filters; travel in the screen's params (string -> string). */
 export interface BoardFilters {
   query: string;
+  /** Restrict to specific hosts while aggregating all hosts; empty shows every online host. */
+  hostIds?: string[];
   workspaceIds: string[];
   providers: string[];
   labels: string[];

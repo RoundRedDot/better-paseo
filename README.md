@@ -878,6 +878,14 @@ kept per device. Its options are listed under [Tasks board settings](#tasks-boar
 
 ### Filters, sort and keys
 
+- **Multiple hosts.** When connected to more than one host (Paseo `>=0.16`), a host switcher in
+  the filter bar, filter sheet and Tasks settings switches between **This host only** (default) and
+  **All hosts**, saved per device. In **All hosts** mode the sidebar counts and board aggregate
+  every online host, cards and details carry a host badge, and you can filter by host, jump straight
+  to a remote agent's tab, handle permissions and archive across hosts; offline hosts are noted in
+  the switcher. Actions backed by the active host's plugin-server RPCs (such as Stop, Mark as read,
+  Unarchive, Rename and Automatic titles) stay on the active host's cards and are hidden on remote
+  cards (see [What a plugin cannot do](docs/limitations.md)).
 - Filter by agent, label, project and workspace. The project and workspace menus have a search
   field, each project shows its folder under its name, and picking a project picks all its
   workspaces. The search box matches titles and project, workspace and branch names. Several picks
@@ -1068,6 +1076,7 @@ agent API is required.
 | Board | Lane width | Default | Narrow (260–280pt), Default (300–340pt) or Wide (340–400pt) on desktop, web and tablets, the same choice as the board's lane width menu; a board too narrow for them scrolls the lanes sideways. Phones show one lane at a time and hide this option. Saved on this device only. |
 | Board | Show subtasks | On | Off, subtasks fold into their parent's card; running, waiting and failed ones keep their own card unless the parent's card is in the same lane. Saved on this device only. |
 | Board | Show all | On | The filters and the sidebar list every agent, label, project and workspace in Paseo, with 0 where the board has none, including Done and Archived. Also a switch on the toolbar. Saved on this device only. |
+| Board | Hosts shown | This host only | When connected to multiple hosts (Paseo `>=0.16`), switch between the active host only or aggregating all online hosts across the board and sidebar counts. Saved on this device only. |
 | Reset | Restore the Tasks defaults | — | Puts the card, board and sidebar options back; the board switch and automatic titles stay. Asks for confirmation. |
 
 The Cards and Board groups each have their own reset (the Cards one also restores title lines and

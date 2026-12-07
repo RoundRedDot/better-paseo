@@ -1,8 +1,10 @@
 import React from "react";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { LANE_WIDTHS, type LaneWidth } from "../../../shared/tasks-settings";
 import { BrandMark, ProjectIcon, TagMark, foldPath, taskTokens, tildePath } from "../cards";
-import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
+import type { HostScope } from "../host-keys";
+import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type HostFilterOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
 import type { BoardParams } from "./params";
 import { MENU, type MenuItem, type MenuSection } from "../../ui/menu/menu-model";
 import { NAME_KEYS, sameSort, type BoardSort, type SortDirection, type SortKey } from "./sort";
@@ -114,9 +116,82 @@ export const PROJECT_MENU_WIDTH = 280;
  */
 const PROJECT_PATH_COLUMNS = Math.floor((PROJECT_MENU_WIDTH - 2 * MENU.inset - 2 * 8 - 16 - 3 * MENU.gap - 20 - 14) / 6);
 
+function hostStatusColor(status: HostFilterOption["status"], theme: PluginTheme): string {
+  if (status === "online") return theme.colors.statusSuccess;
+  if (status === "connecting") return theme.colors.statusWarning;
+  return theme.colors.foregroundMuted;
+}
+
+/** A 16x16 host reachability indicator aligned with the menu icon column. */
+export function HostStatusDot(props: { status: HostFilterOption["status"]; theme: PluginTheme; size?: number }) {
+  const dot = props.size ?? 7;
+  return (
+    <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: hostStatusColor(props.status, props.theme) }} />
+    </View>
+  );
+}
+
+/** Host scope ("All hosts" vs "This host only") plus per-host multi-select filters. */
+export function hostMenuSections(params: {
+  hostScope: HostScope;
+  selectedHostIds: readonly string[];
+  hosts: readonly HostFilterOption[];
+  theme: PluginTheme;
+  strings: BoardStrings;
+  onSelectScope(scope: HostScope): void;
+  onToggleHost(hostId: string): void;
+}): MenuSection[] {
+  const { hostScope, selectedHostIds, hosts, theme, strings, onSelectScope, onToggleHost } = params;
+  const sections: MenuSection[] = [
+    {
+      key: "host-scope",
+      items: [
+        {
+          key: "scope-all",
+          label: strings.hosts.all,
+          icon: "Globe",
+          checked: hostScope === "all" && selectedHostIds.length === 0,
+          onSelect: () => onSelectScope("all"),
+        },
+        {
+          key: "scope-current",
+          label: strings.hosts.current,
+          icon: "Laptop",
+          checked: hostScope === "current",
+          onSelect: () => onSelectScope("current"),
+        },
+      ],
+    },
+  ];
+  if (hosts.length > 0) {
+    sections.push({
+      key: "hosts",
+      title: strings.host,
+      items: hosts.map((host) => {
+        const notes: string[] = [];
+        if (host.own) notes.push(strings.hosts.currentTag);
+        if (host.status === "connecting") notes.push(strings.hosts.connecting);
+        else if (host.status === "offline" || host.status === "error") notes.push(strings.hosts.offline);
+        return {
+          key: host.id,
+          label: host.label,
+          leading: <HostStatusDot status={host.status} theme={theme} />,
+          detail: notes.length ? notes.join(" \u00b7 ") : undefined,
+          hint: hostScope === "all" && host.status === "online" ? String(host.count) : undefined,
+          checked: hostScope === "all" && selectedHostIds.includes(host.id),
+          keepOpen: true,
+          onSelect: () => onToggleHost(host.id),
+        };
+      }),
+    });
+  }
+  return sections;
+}
+
 /**
  * One row per project, its icon leading and its folder under its name, home
- * as "~" and a long middle folded to "…/" (a web Text cannot ellipsize at
+ * as "~" and a long middle folded to ".../" (a web Text cannot ellipsize at
  * the head or middle); a click picks or drops all its workspaces.
  */
 export function projectMenuSections(options: ShownFilterOptions, strings: BoardStrings, hostId: string, toggle: (project: ProjectOption) => void, home?: string): MenuSection[] {
@@ -126,9 +201,13 @@ export function projectMenuSections(options: ShownFilterOptions, strings: BoardS
     {
       key: "projects",
       items: projects.map((project) => {
-        const item = optionItem(project, () => toggle(project), { leading: <ProjectIcon location={project.group} size={16} hostId={hostId} /> });
+        const item = optionItem(project, () => toggle(project), { leading: <ProjectIcon location={project.group} size={16} hostId={project.group.hostId ?? hostId} /> });
         const path = project.group.projectPath;
-        return path ? { ...item, detail: foldPath(tildePath(path, home), PROJECT_PATH_COLUMNS, 1) } : item;
+        const folded = path ? foldPath(tildePath(path, home), PROJECT_PATH_COLUMNS, 1) : null;
+        const detail = project.group.hostLabel && folded
+          ? `${project.group.hostLabel} \u00b7 ${folded}`
+          : project.group.hostLabel ?? folded;
+        return detail ? { ...item, detail } : item;
       }),
     },
   ];
@@ -139,8 +218,8 @@ export function workspaceMenuSections(options: ShownFilterOptions, theme: Plugin
   if (options.workspaceGroups.length === 0) return emptySection(strings.noOptions);
   return options.workspaceGroups.map((group) => ({
     key: group.projectId || "missing",
-    title: group.projectName,
-    titleLeading: group.projectId ? <ProjectIcon location={group} size={14} hostId={hostId} /> : undefined,
+    title: group.hostLabel ? `${group.projectName} \u00b7 ${group.hostLabel}` : group.projectName,
+    titleLeading: group.projectId ? <ProjectIcon location={group} size={14} hostId={group.hostId ?? hostId} /> : undefined,
     items: group.items.map((item) => optionItem(item, toggle, { icon: FILTER_ICONS.workspace })),
   }));
 }

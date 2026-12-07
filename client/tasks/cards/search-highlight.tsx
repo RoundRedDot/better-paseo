@@ -107,6 +107,7 @@ const FIRST_MESSAGE_SEARCH_ICON: PluginIcon = {
 };
 
 const ICONS: Record<SearchField, PluginIcon> = {
+  host: "Server",
   title: "Type",
   prompt: FIRST_MESSAGE_SEARCH_ICON,
   conversation: "MessagesSquare",

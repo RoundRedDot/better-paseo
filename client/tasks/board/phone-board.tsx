@@ -25,6 +25,7 @@ import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, request
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
 import { LANE_STATUS, isHistoryLane, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { cardAgentId, isOwnHostCard, unqualifyHostKey } from "../host-keys";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -101,7 +102,7 @@ export function PhoneBoard(props: {
   const [sheet, setSheet] = useState<Sheet>(null);
   // Counted only while the sheet shows them: a filter pressed on the board does not count every card again.
   const filtersOpen = sheet?.kind === "filters";
-  const options = useMemo(() => (filtersOpen ? buildFilterOptions(tasks, board.params) : null), [filtersOpen, tasks, board.params]);
+  const options = useMemo(() => (filtersOpen ? buildFilterOptions(tasks, board.params, board.hosts, board.hostId) : null), [filtersOpen, tasks, board.params, board.hosts, board.hostId]);
   const updateAvailable = useUpdateIndicator(hostId, board.visible) && !!tasksSettingsOpener();
   const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const badge = activeFilterCount(board.params, board.defaults);
@@ -330,9 +331,9 @@ export function PhoneBoard(props: {
   const breathing = useBreathing(!tasks.ready && board.visible);
   // One lane on screen: its cards close the gap a card leaves, and the card fades where it was.
   const motion = useLaneMotion(lanes, { enabled: board.visible && tasks.ready && !reduced, scope: board.scope, flights: false });
-  useTrackNewCards(board.hostId, lanes, tasks.ready);
+  useTrackNewCards(board.sessionHostKey ?? board.hostId, lanes, tasks.ready);
   // A lane not shown with new tasks in it: its tab says so.
-  const unseenLanes = useUnseenLanes(board.hostId);
+  const unseenLanes = useUnseenLanes(board.sessionHostKey ?? board.hostId);
   const renderCopy = useCallback(
     (card: TaskCard) => <CardCell board={board} card={card} theme={theme} compact fresh={false} copy callbacks={callbacks} />,
     [board, theme, callbacks],
@@ -677,12 +678,14 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next);
   };
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  const own = board.isOwnHost ? board.isOwnHost(card) : isOwnHostCard(card, board.hostId);
+  const stopAvailable = own && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
   const noteEdge = useCallback((under: boolean) => props.edge.set({ headerUnderBar: under }), [props.edge]);
   const stepper = index >= 0 && props.count > 1;
+  const translationAgentId = own ? (card.subagent ? (card.parent ? unqualifyHostKey(card.parent.id) : undefined) : cardAgentId(card)) : undefined;
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
@@ -701,7 +704,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={card.id}
-          translationAgentId={card.subagent ? card.parent?.id : card.id}
+          ownHost={own}
+          hostId={board.hostId}
+          translationAgentId={translationAgentId}
           searchQuery={board.params.query}
           card={card}
           theme={theme}
@@ -727,17 +732,17 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           permissionButtons={board.buttonsFor(card)}
           onPermission={onPermission}
           onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
-          titleUpdates={board.callbacks.titleUpdates}
+          titleUpdates={own ? board.callbacks.titleUpdates : undefined}
           todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
           lastMessage={lastMessage}
           questionContext={questionContext}
           sessionTokens={sessionTokens}
-          unarchive={board.unarchive.available ? board.unarchive : null}
+          unarchive={own && board.unarchive.available ? board.unarchive : null}
           archive={board.archive}
-          markRead={board.read.available ? board.read : null}
-          markUnread={board.unread ?? null}
+          markRead={own && board.read.available ? board.read : null}
+          markUnread={own ? (board.unread ?? null) : null}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
@@ -750,7 +755,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge">) {
   const { card, board, theme } = props;
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  const own = board.isOwnHost ? board.isOwnHost(card) : isOwnHostCard(card, board.hostId);
+  const stopAvailable = own && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   return <EdgeActionBar
@@ -766,10 +772,10 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         stop={stop}
         permissionButtons={board.buttonsFor(card)}
         onPermission={onPermission}
-        unarchive={board.unarchive.available ? board.unarchive : null}
+        unarchive={own && board.unarchive.available ? board.unarchive : null}
         archive={board.archive}
-        markRead={board.read.available ? board.read : null}
-        markUnread={board.unread ?? null}
+        markRead={own && board.read.available ? board.read : null}
+        markUnread={own ? (board.unread ?? null) : null}
       />;
 }
 
@@ -964,8 +970,8 @@ const PhoneLane = memo(function PhoneLane(props: {
     board.scope,
   );
   // New tasks: seen once on screen in the lane shown; until then its pill says so.
-  const unseen = useUnseenCards(board.hostId, lane.id);
-  const seen = useSeenCards(board.hostId, lane.id, board.visible && props.active !== false && !restoring);
+  const unseen = useUnseenCards(board.sessionHostKey ?? board.hostId, lane.id);
+  const seen = useSeenCards(board.sessionHostKey ?? board.hostId, lane.id, board.visible && props.active !== false && !restoring);
   // Hidden under copies of its cards while they move (native lane motion).
   const covered = useLaneCovered(lane.id);
   // Its list is what the lane shows: a card that leaves its end lets the list scroll back.

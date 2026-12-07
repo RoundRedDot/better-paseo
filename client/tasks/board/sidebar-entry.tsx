@@ -7,7 +7,9 @@ import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
-import { useTaskCounts, type CountScope } from "../data";
+import { type CountScope } from "../data";
+import { resolveHostTargets, useAvailableHosts, useMultiHostTaskCounts } from "../data/multi-host";
+import { ALL_HOSTS_SCOPE_KEY, cardAgentId, isOwnHostCard, splitHostKey } from "../host-keys";
 import { firstPromptStoreFor } from "../data/first-prompt";
 import { subagentFirstPrompts } from "../data/subagent-timeline";
 import { conversationSearchFor } from "../data/search-conversations";
@@ -46,17 +48,20 @@ const SCREEN_ID = "tasks";
 export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?: ReactNode }) {
   const shared = useTasksSettings(props.host.id);
   const device = useDeviceTasksPreferences(shared, { compact: props.layout.compact, platform: props.layout.platform });
+  const available = useAvailableHosts(props.host);
   const settings = device.settings ?? shared;
   const language = useTasksLanguage();
   if (!settings) return props.placeholder ?? null;
   if (!settings.enabled) return null;
+  const allHosts = device.hostScope === "all";
+  const sessionKey = allHosts && available.supported && available.hosts.length > 1 ? ALL_HOSTS_SCOPE_KEY : props.host.id;
   // Wait for device preferences before subscribing so a device with a local
   // "none" override (or compact native default) never flashes an unwanted subscription (#94).
-  if (!device.ready && !device.error) return <TasksRow {...props} label={BOARD_STRINGS[language].name} />;
+  if (!device.ready && !device.error) return <TasksRow {...props} sessionKey={sessionKey} label={BOARD_STRINGS[language].name} />;
   loadMark("sidebar.full");
   const mode = settings.sidebar.count;
   const label = BOARD_STRINGS[language].name;
-  return mode === "none" ? <TasksRow {...props} label={label} /> : <CountedTasksRow {...props} label={label} mode={mode} settings={settings} />;
+  return mode === "none" ? <TasksRow {...props} sessionKey={sessionKey} label={label} /> : <CountedTasksRow {...props} sessionKey={sessionKey} allHosts={allHosts} label={label} mode={mode} settings={settings} />;
 }
 
 /**
@@ -64,8 +69,9 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
  * pointer over it or focus on web, a touch on iOS and Android. The host's
  * row takes no hover or press-in handler of its own.
  */
-function TasksRow(props: PluginSidebarItemProps & { label: string; trailing?: ReactNode }) {
+function TasksRow(props: PluginSidebarItemProps & { sessionKey?: string; label: string; trailing?: ReactNode }) {
   const intent = useBoardIntent(usePaseo());
+  const paramsKey = props.sessionKey ?? props.host.id;
   return (
     <View {...intent}>
       <SidebarRow
@@ -73,7 +79,7 @@ function TasksRow(props: PluginSidebarItemProps & { label: string; trailing?: Re
         label={props.label}
         active={props.currentScreen?.screenId === SCREEN_ID}
         trailing={props.trailing}
-        onPress={() => props.openScreen({ screenId: SCREEN_ID, params: encodeBoardParams(lastBoardParams(props.host.id)) })}
+        onPress={() => props.openScreen({ screenId: SCREEN_ID, params: encodeBoardParams(lastBoardParams(paramsKey)) })}
       />
     </View>
   );
@@ -84,59 +90,108 @@ function TasksRow(props: PluginSidebarItemProps & { label: string; trailing?: Re
  * last, and this device's hidden subtasks. A search counts the first
  * prompts loaded already, and follows them as they land.
  */
-function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSettings): CountScope {
+function useBoardCountScope(
+  paseo: PaseoApi,
+  sessionKey: string,
+  ownHostId: string,
+  settings: TasksSettings,
+  apiByHost?: ReadonlyMap<string, PaseoApi>,
+): CountScope {
   const home = useHomeDirectory();
-  const params = useSyncExternalStore(subscribeBoardParams, () => lastBoardParams(hostId), () => lastBoardParams(hostId));
+  const params = useSyncExternalStore(subscribeBoardParams, () => lastBoardParams(sessionKey), () => lastBoardParams(sessionKey));
   const shared = useSettings(TASKS_SETTINGS);
   const device = useDeviceTasksPreferences(shared.status === "ready" ? shared.values : null);
   const board = device.settings?.board ?? settings.board;
   const searching = params.query.trim() !== "";
-  const prompts = firstPromptStoreFor(paseo);
+  const promptStores = useMemo(() => {
+    const out = new Map<PaseoApi, ReturnType<typeof firstPromptStoreFor>>();
+    out.set(paseo, firstPromptStoreFor(paseo));
+    if (apiByHost) {
+      for (const api of apiByHost.values()) {
+        if (!out.has(api)) out.set(api, firstPromptStoreFor(api));
+      }
+    }
+    return out;
+  }, [paseo, apiByHost]);
   const conversations = conversationSearchFor(paseo);
   const conversationVersion = useSyncExternalStore(conversations.subscribe, conversations.version, conversations.version);
   const subscribePrompts = useMemo(() => (listener: () => void) => {
     if (!searching) return () => {};
-    const own = prompts.subscribe(listener);
-    const subs = subagentFirstPrompts.subscribe(listener);
-    return () => { own(); subs(); };
-  }, [prompts, searching]);
-  const promptsSnapshot = () => (searching ? `${prompts.version()}:${subagentFirstPrompts.version()}` : "");
+    const unsubs = [...promptStores.values()].map((store) => store.subscribe(listener));
+    unsubs.push(subagentFirstPrompts.subscribe(listener));
+    return () => { for (const stop of unsubs) stop(); };
+  }, [promptStores, searching]);
+  const promptsSnapshot = () => (searching ? `${[...promptStores.values()].map((store) => store.version()).join(",")}:${subagentFirstPrompts.version()}` : "");
   const promptsVersion = useSyncExternalStore(subscribePrompts, promptsSnapshot, promptsSnapshot);
   // A new scope (`promptsVersion` included) counts again.
   return useMemo(() => {
     const { filters } = resolveBoardParams(params, { hideSubtasks: board.hideSubtasks, doneWindow: board.doneWindow });
     if (!searching) return { filters, home };
     const firstMessage = (card: TaskCard) => {
-      if (conversations.query() === params.query.trim().toLowerCase()) return conversations.messages().get(card.id);
-      const prompt = (card.subagent ? subagentFirstPrompts : prompts).read(card.id);
+      if (isOwnHostCard(card, ownHostId) && conversations.query() === params.query.trim().toLowerCase()) {
+        return conversations.messages().get(card.id);
+      }
+      const api = (card.hostId && apiByHost?.get(card.hostId)) || paseo;
+      const store = promptStores.get(api) ?? firstPromptStoreFor(api);
+      const prompt = (card.subagent ? subagentFirstPrompts : store).read(cardAgentId(card));
       return prompt.state === "ready" ? prompt.text : undefined;
     };
     return { filters, firstMessage, home };
-  }, [params, board.hideSubtasks, board.doneWindow, searching, prompts, promptsVersion, conversations, conversationVersion, home]);
+  }, [params, board.hideSubtasks, board.doneWindow, searching, ownHostId, paseo, apiByHost, promptStores, promptsVersion, conversations, conversationVersion, home]);
 }
 
 /** Needs input, running and review, in the board's lane order, as the board's filters leave them; needs input in the warning colour. */
-function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: Exclude<SidebarCount, "none">; settings: TasksSettings }) {
+function CountedTasksRow(props: PluginSidebarItemProps & { sessionKey: string; allHosts: boolean; label: string; mode: Exclude<SidebarCount, "none">; settings: TasksSettings }) {
   const paseo = usePaseo();
-  const scope = useBoardCountScope(paseo, props.host.id, props.settings);
-  const counts = useTaskCounts(paseo, props.mode === "all", scope, true);
+  const available = useAvailableHosts(props.host);
+  const aggregating = props.allHosts && available.supported && available.hosts.length > 1;
+  const targets = useMemo(
+    () => (aggregating ? resolveHostTargets(available.hosts, props.host.id, paseo) : null),
+    [aggregating, available.hosts, props.host.id, paseo],
+  );
+  const scope = useBoardCountScope(paseo, props.sessionKey, props.host.id, props.settings, targets?.apiByHost);
+  const countsResult = useMultiHostTaskCounts({
+    ownHost: props.host,
+    ownPaseo: paseo,
+    allHosts: props.allHosts,
+    review: props.mode === "all",
+    scope,
+    questions: true,
+  });
+  const counts = countsResult.counts;
+  const apiByHost = countsResult.apiByHost;
+  const resolvePaseo = useMemo(
+    () => (card: TaskCard | undefined) => (card?.hostId && apiByHost.get(card.hostId)) || paseo,
+    [apiByHost, paseo],
+  );
   const dialog = useMemo(() => createQuestionDialogStore(), [paseo]);
   const loadAvailability = useRpc(tasksAvailabilityRpc);
   useSyncExternalStore(dialog.subscribe, () => dialog.get()?.key, () => dialog.get()?.key);
   const latestCards = useRef(counts.questions ?? []);
   latestCards.current = counts.questions ?? [];
   const cards = latestCards.current.filter((card) => !dialog.isSubmitted(card));
-  const submit = async (state: NonNullable<ReturnType<typeof dialog.get>>) => submitQuestion(paseo, state, language,
-    (id) => latestCards.current.find((card) => card.id === id), async (id) => {
+  const language = useTasksLanguage();
+  const submit = async (state: NonNullable<ReturnType<typeof dialog.get>>) => submitQuestion(
+    paseo,
+    state,
+    language,
+    (id) => latestCards.current.find((card) => card.id === id),
+    async (id) => {
+      const card = latestCards.current.find((item) => item.id === id);
+      const parsed = splitHostKey(id);
+      const targetHostId = card?.hostId ?? parsed?.hostId;
+      if (targetHostId && targetHostId !== props.host.id) return undefined;
+      const rawId = card ? cardAgentId(card) : (parsed?.rawId ?? id);
       try {
-        const result = await loadAvailability({ agentIds: [id] });
-        return result.entries.find((entry) => entry.agentId === id)?.availability.blocked.permission;
+        const result = await loadAvailability({ agentIds: [rawId] });
+        return result.entries.find((entry) => entry.agentId === rawId)?.availability.blocked.permission;
       } catch {
         return unavailableTask({ code: "host_unavailable", detail: null }).issue!;
       }
-    });
+    },
+    resolvePaseo,
+  );
   if (counts.ready) loadMark("counts.ready");
-  const language = useTasksLanguage();
   const parts = sidebarCountParts(counts, counts.ready ? props.mode : "none");
   const hidden = counts.ready ? (counts.hidden ?? []).filter((card) => props.mode === "all" || card.lane === "needs_input") : [];
   const countsAnchor = useRef<View>(null);
@@ -156,16 +211,16 @@ function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: 
       // The host's row scales its own label with the interface size; the counts follow the same ramp.
       <TasksTypography theme={props.theme}>
         <View ref={countsAnchor} testID="sidebar-counts-area" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6, marginVertical: -6, paddingLeft: 16, marginLeft: -16, paddingRight: 8, marginRight: -8 }}>
-          {hidden.length > 0 ? <HiddenCount tasks={hidden} theme={props.theme} language={language} fields={effectiveCard(props.settings, props.layout.compact)} compact={props.layout.compact} hostId={props.host.id} clearLabel={BOARD_STRINGS[language].clearFilters} onClearFilters={() => {
-            const cleared = clearedParams(lastBoardParams(props.host.id));
+          {hidden.length > 0 ? <HiddenCount tasks={hidden} theme={props.theme} language={language} fields={effectiveCard(props.settings, props.layout.compact)} compact={props.layout.compact} hostId={props.host.id} showHost={countsResult.aggregating} clearLabel={BOARD_STRINGS[language].clearFilters} onClearFilters={() => {
+            const cleared = clearedParams(lastBoardParams(props.sessionKey));
             // The store keeps the sidebar's own counts honest; an open board cannot
             // take new props, so it applies the request itself.
-            rememberBoardParams(props.host.id, cleared);
-            requestBoardClear(props.host.id);
+            rememberBoardParams(props.sessionKey, cleared);
+            requestBoardClear(props.sessionKey);
             if (props.currentScreen?.screenId !== SCREEN_ID) {
               const route = encodeBoardParams(cleared);
               // A newly mounted board restores this route before reading the session.
-              rememberBoardRoute(props.host.id, route, cleared);
+              rememberBoardRoute(props.sessionKey, route, cleared);
               props.openScreen({ screenId: SCREEN_ID, params: route });
             }
           }} /> : null}
@@ -175,11 +230,11 @@ function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: 
         </View>
       </TasksTypography>
     ) : undefined;
-  return <><TasksRow {...props} trailing={trailing} /><TaskQuestionDialog store={dialog} paseo={paseo} cardById={(id) => latestCards.current.find((card) => card.id === id)} submit={submit} cards={cards} compact={props.layout.compact} theme={props.theme} language={language} onOpen={(id) => {
+  return <><TasksRow {...props} trailing={trailing} /><TaskQuestionDialog store={dialog} paseo={paseo} resolvePaseo={resolvePaseo} cardById={(id) => latestCards.current.find((card) => card.id === id)} submit={submit} cards={cards} compact={props.layout.compact} theme={props.theme} language={language} onOpen={(id) => {
     const card = latestCards.current.find((item) => item.id === id);
     const token = requestBoardOpen(props.host.id, card?.subagent ? card.parent?.id ?? id : id);
     dialog.close();
-    props.openScreen({ screenId: SCREEN_ID, params: { ...encodeBoardParams(lastBoardParams(props.host.id)), openRequest: token } });
+    props.openScreen({ screenId: SCREEN_ID, params: { ...encodeBoardParams(lastBoardParams(props.sessionKey)), openRequest: token } });
   }} /></>;
 }
 

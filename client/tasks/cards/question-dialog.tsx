@@ -4,6 +4,7 @@ import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-na
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
+import { cardAgentId, unqualifyHostKey } from "../host-keys";
 import type { TaskCard } from "../model";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
@@ -35,6 +36,8 @@ export function TaskQuestionDialog(props: {
   cards?: TaskCard[];
   /** Reads the agent's note above the question; none without it. */
   paseo?: Parameters<typeof useQuestionContext>[0];
+  /** Resolves the host client for a card in multi-host mode; falls back to `paseo`. */
+  resolvePaseo?: (card: TaskCard | undefined) => Parameters<typeof useQuestionContext>[0];
 }) {
   const key = useSyncExternalStore(props.store.subscribe, () => props.store.get()?.key, () => props.store.get()?.key);
   if (!key) return null;
@@ -81,7 +84,9 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const card = props.cardById(state.agentId);
   const translationAgentId = card ? card.subagent ? card.parent?.id : card.id : undefined;
   // The dialog reads the note itself; the details pass theirs in.
-  const ownContext = useQuestionContext(props.inline ? undefined : props.paseo, state.agentId, state.permission);
+  const contextApi = props.inline ? undefined : (props.resolvePaseo?.(card) ?? props.paseo);
+  const contextAgentId = card ? cardAgentId(card) : unqualifyHostKey(state.agentId);
+  const ownContext = useQuestionContext(contextApi, contextAgentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -117,7 +122,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               <HoverControl base={colors.surface0} foreground={colors.foreground} {...tipProps(words.next)} accessibilityRole="button" accessibilityLabel={words.next} disabled={index === questions!.length - 1} onPress={() => selectQuestion(index + 1)} style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", opacity: index === questions!.length - 1 ? 0.4 : 1 }}><Icon name="ChevronRight" size={18} color={colors.foregroundMuted} /></HoverControl>
             </View> : null}
             {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, ...bleed, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} hostId={card.hostId} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.hostLabel, card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
                 {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => props.onOpen?.(card.id)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>

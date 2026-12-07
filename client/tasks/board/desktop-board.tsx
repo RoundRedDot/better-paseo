@@ -343,7 +343,7 @@ export function DesktopBoard(props: {
   sheetModeRef.current = sheetMode;
   // Built only where they show: the wide filter bar, or the panel while open.
   const optionsShown = !(touch || sheetMode) || filtersOpen;
-  const options = useMemo(() => (optionsShown ? buildFilterOptions(live.tasks, live.params) : null), [optionsShown, live.tasks, live.params]);
+  const options = useMemo(() => (optionsShown ? buildFilterOptions(live.tasks, live.params, live.hosts, live.hostId) : null), [optionsShown, live.tasks, live.params, live.hosts, live.hostId]);
   const rowScrollX = useRef(0);
   // The lanes the row shows now: one out of view waits to draw its cards (`DesktopLane`'s `inView`).
   const viewWidth = lanesWidth - coverRoom;
@@ -690,7 +690,7 @@ export function DesktopBoard(props: {
   const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id)?.lane;
   // Filters, sort and search are the user's: lanes that change with them take their new order at once.
   const motion = useLaneMotion(shownLanes, { enabled: board.visible && tasks.ready && !reduced, scope: board.scope, flights: true, churnLimit: LANE_CHURN_LIMIT });
-  useTrackNewCards(board.hostId, shownLanes, tasks.ready);
+  useTrackNewCards(board.sessionHostKey ?? board.hostId, shownLanes, tasks.ready);
   const [arrivals] = useState(createCollapsedArrivals);
   useEffect(() => {
     arrivals.track(shownLanes, collapsed, board.scope, tasks.ready);
@@ -1671,9 +1671,9 @@ function DesktopLaneView(props: DesktopLaneProps) {
     return () => clearTimeout(timer);
   }, [delayFill, fill.hideSubtasks]);
   // New tasks: seen once on screen; until then the list's pill, or the collapsed lane's dot, says so.
-  const unseen = useUnseenCards(board.hostId, lane.id);
+  const unseen = useUnseenCards(board.sessionHostKey ?? board.hostId, lane.id);
   const arrivalIds = useCollapsedArrivals(props.arrivals, lane.id);
-  const seen = useSeenCards(board.hostId, lane.id, board.visible && props.inView && !props.collapsed);
+  const seen = useSeenCards(board.sessionHostKey ?? board.hostId, lane.id, board.visible && props.inView && !props.collapsed);
   const listRef = useRef<NativeFlatList<TaskCard> | null>(null);
   const pillRef = useRef<View | null>(null);
   // Cards that change lanes fly to the list, or to the pill of a collapsed lane.

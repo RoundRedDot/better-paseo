@@ -3,6 +3,7 @@ import { useSettings } from "@getpaseo/plugin/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, type TasksSettings } from "../../../shared/tasks-settings";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, DEVICE_BOARD_FIELDS, deviceBoardPreferences, sharedTasksSettings, type CardTitleLineCount } from "../device-store";
+import type { HostScope } from "../host-keys";
 import { setTasksEnabled } from "../board/enabled";
 import { DEFAULT_OPEN_TASKS_SHORTCUT } from "../shortcut-model";
 
@@ -99,7 +100,7 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     setLocalError(null);
     // The board fields, title lines and sidebar count reset; clearing sidebarCount lets
     // the device follow the layout default again (hidden on phones, shared default elsewhere).
-    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), openShortcut, sidebarCount: null }, [...DEVICE_BOARD_FIELDS, "titleLines", "sidebarCount"]); }
+    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), openShortcut, sidebarCount: null, hostScope: null }, [...DEVICE_BOARD_FIELDS, "titleLines", "sidebarCount", "hostScope"]); }
     catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); return; }
     if (enabled === null) await reset();
     else if (shared.status === "ready" && revision !== null && !saving) {
@@ -124,7 +125,7 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     if (settings.status !== "ready") return;
     setConflict(false);
     setLocalError(null);
-    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board, device.values?.sidebarCount ?? null), titleLines: device.titleLines, openShortcut }, DEVICE_BOARD_FIELDS); }
+    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board, device.values?.sidebarCount ?? null), titleLines: device.titleLines, openShortcut, hostScope: null }, [...DEVICE_BOARD_FIELDS, "hostScope"]); }
     catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); return; }
     await commit({ ...settings.values, board: DEFAULT_TASKS_SETTINGS.board });
   }, [commit, device.restore, device.titleLines, device.values?.sidebarCount, openShortcut, settings]);
@@ -138,13 +139,18 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     try { await device.update({ titleLines }); }
     catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); }
   }, [device.update]);
+  const setHostScope = useCallback(async (hostScope: HostScope) => {
+    setLocalError(null);
+    try { await device.update({ hostScope }); }
+    catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); }
+  }, [device.update]);
   useEffect(() => {
     if (enabled !== null) setTasksEnabled(enabled);
     // Turned off elsewhere: the hint about the entry no longer holds.
     if (enabled === false) setTurnedOnHere(false);
   }, [enabled]);
 
-  return { settings, openShortcut, shortcutReady: device.ready, setOpenShortcut, titleLines: device.titleLines, setTitleLines, localError: localError ?? device.error, conflict, commit, setEnabled, restoreDefaults, restoreCardDefaults, restoreBoardDefaults, turnedOn: turnedOn && enabled === true };
+  return { settings, openShortcut, shortcutReady: device.ready, setOpenShortcut, titleLines: device.titleLines, setTitleLines, hostScope: device.hostScope, setHostScope, localError: localError ?? device.error, conflict, commit, setEnabled, restoreDefaults, restoreCardDefaults, restoreBoardDefaults, turnedOn: turnedOn && enabled === true };
 }
 
 export type TasksForm = ReturnType<typeof useTasksForm>;

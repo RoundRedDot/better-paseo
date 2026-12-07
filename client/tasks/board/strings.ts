@@ -73,6 +73,16 @@ const en = {
   },
   searchButton: "Search",
   editSearch: "Edit search",
+  host: "Host",
+  hosts: {
+    all: "All hosts",
+    current: "This host only",
+    currentTag: "Current",
+    offline: "Offline",
+    connecting: "Connecting",
+    offlineNotice: (names: string[]) => `${names.join(", ")} offline`,
+    saveFailed: "Couldn't save the host scope setting",
+  },
   project: "Project",
   workspace: "Workspace",
   agent: "Agent",
@@ -89,6 +99,7 @@ const en = {
   /** Several picks of one filter folded into one chip: "2 projects and 1 workspace selected". */
   selected: (parts: string[]) => `${parts.join(" and ")} selected`,
   selectedUnits: {
+    host: (count: number) => `${count} ${count === 1 ? "host" : "hosts"}`,
     project: (count: number) => `${count} ${count === 1 ? "project" : "projects"}`,
     workspace: (count: number) => `${count} ${count === 1 ? "workspace" : "workspaces"}`,
     label: (count: number) => `${count} ${count === 1 ? "label" : "labels"}`,
@@ -157,6 +168,7 @@ const en = {
   },
   /** The desktop bars' hover tips, shown under a control a pointer rests on. */
   tips: {
+    host: "Switch host scope or filter by host",
     project: "Filter by project",
     workspace: "Filter by workspace",
     agent: "Filter by Agent",
@@ -210,7 +222,7 @@ const en = {
     hidden: "Hidden by the current filters",
     deleted: "Task deleted",
     searchMatches: "Search matches",
-    property: { project: "Project", parent: "Parent", branch: "Branch", cwd: "Directory", pr: "PR", labels: "Labels" },
+    property: { host: "Host", project: "Project", parent: "Parent", branch: "Branch", cwd: "Directory", pr: "PR", labels: "Labels" },
   },
 };
 
@@ -276,6 +288,16 @@ const zh: typeof en = {
   },
   searchButton: "搜索",
   editSearch: "编辑搜索",
+  host: "主机",
+  hosts: {
+    all: "全部主机",
+    current: "仅当前主机",
+    currentTag: "当前",
+    offline: "离线",
+    connecting: "连接中",
+    offlineNotice: (names) => `${names.join("、")} 离线`,
+    saveFailed: "主机范围设置没有保存成功",
+  },
   project: "项目",
   workspace: "工作区",
   agent: "Agent",
@@ -289,6 +311,7 @@ const zh: typeof en = {
   clearAll: "清除筛选",
   selected: (parts) => `已选择 ${parts.join("和 ")}`,
   selectedUnits: {
+    host: (count) => `${count} 台主机`,
     project: (count) => `${count} 个项目`,
     workspace: (count) => `${count} 个工作区`,
     label: (count) => `${count} 个标签`,
@@ -344,6 +367,7 @@ const zh: typeof en = {
     saveFailed: "数量为 0 的分组设置没有保存成功",
   },
   tips: {
+    host: "切换主机范围或按主机筛选",
     project: "按项目筛选",
     workspace: "按工作区筛选",
     agent: "按 Agent 筛选",
@@ -397,7 +421,7 @@ const zh: typeof en = {
     hidden: "当前筛选已隐藏这张卡",
     deleted: "任务已删除",
     searchMatches: "搜索命中",
-    property: { project: "项目", parent: "父任务", branch: "分支", cwd: "工作目录", pr: "PR", labels: "标签" },
+    property: { host: "主机", project: "项目", parent: "父任务", branch: "分支", cwd: "工作目录", pr: "PR", labels: "标签" },
   },
 };
 

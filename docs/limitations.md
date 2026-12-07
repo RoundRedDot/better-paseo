@@ -48,6 +48,8 @@ Archive needs no workaround: it uses the plugin API.
 | Cannot | Instead | Waiting on |
 | --- | --- | --- |
 | Open an archived task's tab. A plugin cannot pin the tab it opens, so Paseo drops an archived agent's tab and shows another of that workspace. | An archived task shows **Unarchive** where Open was; once it is back, Open works. Tasks of an archived workspace keep Open. | [#6382](https://github.com/getpaseo/paseo/pull/6382), open draft |
+| Add an "All hosts" option to Paseo's top-header host picker. `addScreen` exposes no host-picker options to plugins. | The board provides its own host switcher (**This host only** / **All hosts**) in the filter bar, filter sheet and Tasks settings, saved per device. | not proposed upstream yet |
+| Run local plugin-server RPC actions on remote hosts in **All hosts** mode (Stop, Mark as read, Keep unread, Unarchive, Rename, Automatic titles, provider sub-agent cards, session tokens, full conversation search, open folder). | Remote-host cards use Paseo's client API directly for live lanes, Open tab, permissions, questions and Archive, and hide local-RPC-only actions until official cross-host APIs exist. | see the feature rows above |
 
 ## Everywhere
 

@@ -17,6 +17,7 @@ import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
 import type { LaneId, TaskCard } from "../model";
+import { cardAgentId, isOwnHostCard } from "../host-keys";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -219,8 +220,8 @@ export function SkeletonCard({ theme, opacity, index, compact = false }: { theme
  * the lane header's count then differ for a reason the lane names.
  */
 export function LaneFilterHint({ board, lane, count, theme }: { board: BoardController; lane: LaneId; count: number; theme: PluginTheme }) {
-  const { tasks, params, defaults, strings } = board;
-  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params), strings) : ""), [count, tasks, params, defaults, strings]);
+  const { tasks, params, defaults, strings, hosts, hostId } = board;
+  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params, hosts, hostId), strings) : ""), [count, tasks, params, defaults, strings, hosts, hostId]);
   if (count === 0) return null;
   const muted = theme.colors.foregroundMuted;
   return (
@@ -442,8 +443,11 @@ export function CardCell(props: CardCellProps) {
       register={props.register}
       copy={props.copy ?? false}
       callbacks={props.callbacks ?? board.callbacks}
-      paseo={board.paseo}
+      paseo={board.paseoFor ? board.paseoFor(card) : board.paseo}
       hostId={board.hostId}
+      sessionHostKey={board.sessionHostKey ?? board.hostId}
+      ownHost={board.isOwnHost ? board.isOwnHost(card) : isOwnHostCard(card, board.hostId)}
+      showHost={board.aggregating ?? false}
       visible={board.visible}
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
       query={query}
@@ -481,6 +485,9 @@ interface CardCellViewProps {
   callbacks: CardCallbacks;
   paseo: BoardController["paseo"];
   hostId: string;
+  sessionHostKey: string;
+  ownHost: boolean;
+  showHost: boolean;
   visible: boolean;
   todoOn: boolean;
   /** The board's search, trimmed; empty when it does not search. */
@@ -509,7 +516,7 @@ const noSubscription = () => () => {};
 
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
-  const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy, card.autoReadTimeline === true);
+  const todo = useTodoSummary(props.paseo, cardAgentId(card), props.todoOn, !props.copy, card.autoReadTimeline === true);
   const searchPrompt = useSyncExternalStore(
     query ? searchStatus.subscribe : noSubscription,
     () => query ? searchStatus.prompt(card) : undefined,
@@ -520,7 +527,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const onArrive = useCallback(() => setArrival((key) => key + 1), []);
   const flashOpacity = useFlash(props.visible ? arrival : 0);
   // A new task, once seen: its outline breathes in its lane's colour.
-  const outline = useNewCardOutline(props.hostId, card, props.copy);
+  const outline = useNewCardOutline(props.sessionHostKey, card, props.copy);
   const motion = useCardMotion(card.id, nodeRef, props.copy, onArrive);
   useEffect(() => {
     if (!register) return;
@@ -566,6 +573,8 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             language={props.language}
             animated={props.visible}
             hostId={props.hostId}
+            ownHost={props.ownHost}
+            showHost={props.showHost}
             {...props.callbacks}
           />
         </EnterOnMount>

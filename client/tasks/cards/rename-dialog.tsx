@@ -5,6 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { tasksRenameRpc } from "../../../shared/tasks-rpc";
+import { unqualifyHostKey } from "../host-keys";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
 import type { cardStrings } from "./strings";
 import { useTitleUpdateControl, useTitleUpdateState } from "../actions/title-update";
@@ -52,7 +53,7 @@ export function TaskRenameDialog(props: {
     setPending(true);
     setError(null);
     try {
-      const result = await rename({ agentId: props.agentId, title: title.trim() });
+      const result = await rename({ agentId: unqualifyHostKey(props.agentId), title: title.trim() });
       if (!result.ok) {
         setError(props.strings.renameFailed(result.error ?? "Unknown error."));
         return;

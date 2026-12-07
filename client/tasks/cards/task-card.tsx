@@ -17,6 +17,7 @@ import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
+import { isOwnHostCard } from "../host-keys";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -160,6 +161,10 @@ export interface TaskCardViewProps extends CardCallbacks {
   copyable?: boolean;
   /** The host's id: with the project id it keys the project icon's colour, as Paseo's sidebar does. */
   hostId?: string;
+  /** False for remote host cards in multi-host mode so local-daemon-only RPC controls stay hidden. */
+  ownHost?: boolean;
+  /** True while aggregating multiple hosts so each card displays its host badge. */
+  showHost?: boolean;
 }
 
 const WEB = Platform.OS === "web";
@@ -586,13 +591,19 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 
 function TaskCardViewImpl(given: TaskCardViewProps) {
   const home = useHomeDirectory();
+  const ownHost = given.ownHost ?? (given.hostId ? isOwnHostCard(given.card, given.hostId) : true);
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   // A provider subagent's card is read-only: no Stop, Mark read or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
-  const props = given.card.subagent
-    ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
-    : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
+  // A remote host card keeps Open, Permission and Archive, and hides local-RPC-only controls.
+  const scoped = ownHost
+    ? given
+    : { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined };
+  const props = scoped.card.subagent
+    ? { ...scoped, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
+    : opensInPaseo(scoped.card) ? scoped : { ...scoped, onOpen: undefined };
   const { card, fields, compact, theme } = props;
+  const iconHostId = card.hostId ?? props.hostId;
   const scale = useTasksFontScale();
   const fontScale = useWindowDimensions().fontScale;
   const tokens = taskTokens(theme);
@@ -601,7 +612,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const language = props.language ?? preferred;
   const strings = cardStrings(language);
   const toast = useToast();
-  const [errorDismissed, dismissError] = useErrorDismissal(card);
+  const [errorDismissed, dismissError] = useErrorDismissal(card, props.hostId);
   const titleUpdate = useTitleUpdateState(props.titleUpdates, card.id);
   // The title streams in under the sweep, then holds until the rename reaches the card.
   const streamedTitle = titleUpdate.state === "running" ? titleUpdate.text?.replace(/\s+/g, " ").trim() : undefined;
@@ -624,7 +635,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const layout = cardLayout(card, fields, compact);
   const query = props.searchQuery ?? "";
   const titleClip = useSearchClip(shownTitle, updatingTitle ? "" : query, 2);
-  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), path: layout.path && tildePath(card.location.cwd, home).toLowerCase().includes(query), title: !updatingTitle && titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field, home), [card, card.title, fields, compact, query, props.searchPrompt, updatingTitle, titleClip.visible, home]);
+  const showHostPill = Boolean(props.showHost && card.hostLabel);
+  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), host: showHostPill, path: layout.path && tildePath(card.location.cwd, home).toLowerCase().includes(query), title: !updatingTitle && titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field, home), [card, card.title, fields, compact, showHostPill, query, props.searchPrompt, updatingTitle, titleClip.visible, home]);
   const hasHiddenHits = searchHits.some((hit) => !hit.visible);
   const minimalSummary = densityOf(fields) === "minimal" && hasHiddenHits;
   const searchPromptUnavailable = props.searchPromptUnavailable || !card.autoReadTimeline || card.closed;
@@ -796,7 +808,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const fold = issue ? mix(background, tokens.foreground, tokens.isDark ? FOLD_TINT.dark : FOLD_TINT.light) : null;
   const markActive = lit || props.current || props.focused;
   const cornerMark = card.parent !== null && !card.parent.detached
-    ? markActive ? markHue(card.location, props.hostId, tokens, fold ? [fold] : undefined) : markRest(tokens, fold ?? background)
+    ? markActive ? markHue(card.location, iconHostId, tokens, fold ? [fold] : undefined) : markRest(tokens, fold ?? background)
     : null;
   // Desktop hover, a pointer's press and a finger's press step the line and raise the shadow; the card keeps its size.
   // An open menu keeps both so the card it belongs to stays raised.
@@ -919,7 +931,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           style={{ width: iconSlot, alignItems: "center" }}
           {...hintProps(location.projectName ? hint("project", () => pair(strings.hint.project, location.projectName!)) : undefined)}
         >
-          <ProjectIcon location={location} size={m.icon} hostId={props.hostId} />
+          <ProjectIcon location={location} size={m.icon} hostId={iconHostId} />
         </View>
       ) : null}
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }} onLayout={query ? (event) => { fit("row")?.(event); setMetaWidth(event.nativeEvent.layout.width); } : fit("row")} testID="task-card-meta-body">
@@ -1119,6 +1131,20 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         icon={THINKING_ICON}
         label={thinking}
         hint={hint("thinking", () => pair(strings.hint.thinking, thinking))}
+      />,
+    );
+  }
+  if (showHostPill && card.hostLabel) {
+    pills.push(
+      <Pill
+        key="host"
+        {...pill}
+        testID="pill-host"
+        icon="Server"
+        label={card.hostLabel}
+        copy={copyOf(card.hostLabel, "Copy host name")}
+        onLongPress={longPress}
+        hint={hint("host", () => pair(strings.hint.host, card.hostLabel!))}
       />,
     );
   }
@@ -1509,7 +1535,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         <Text numberOfLines={3} style={text(m.blockSize, m.blockLine, failureColor)}>{formatCardError(card.error!, card.provider, language, errorNow)}</Text>
         {failureAction ? <Text testID="task-card-error-action" style={[text(m.blockSize, m.blockLine, muted), { marginTop: 4 }]}>{failureAction}</Text> : null}
       </View>
-      {!card.stoppedManually && !card.subagent ? (
+      {!card.stoppedManually && !card.subagent && ownHost ? (
         // The cross sits with the error text. The phone keeps a 44 target through hit slop.
         <ErrorDismissButton label={strings.dismissTaskError} size={taskControlHeight(compact ? 36 : 24, scale)} hitSlop={compact ? 4 : 8} iconSize={m.icon} color={failureColor} background={background} tokens={tokens} onPress={(event) => {
           event.stopPropagation();
@@ -1815,6 +1841,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           point={menuAt === "touch" ? null : menuAt}
           shortcut={menuAt === "touch" ? undefined : menuAt.shortcut}
           card={card}
+          canRename={ownHost}
           strings={strings}
           theme={theme}
           actions={{

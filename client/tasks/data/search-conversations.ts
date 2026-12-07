@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import type { ConversationCursor, ConversationSearchInput, ConversationSearchPage } from "../../../shared/conversation-search";
+import { cardAgentId, isOwnHostCard, unqualifyHostKey } from "../host-keys";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { taskSearchText } from "./search";
 import { searchTimelineEligible, type SearchCoverageControl, type SearchPrompt } from "./search-first-prompts";
@@ -16,7 +17,7 @@ type RecordState = { key: string; prompt: SearchPrompt; cursor?: ConversationCur
 
 /** Only the current query's statuses, cursors and one bounded excerpt per task survive a page. */
 export function createConversationSearch(load: Loader): SearchCoverageControl & {
-  configure(cards: readonly TaskCard[], query: string): void;
+  configure(cards: readonly TaskCard[], query: string, ownHostId?: string): void;
   messages(): ReadonlyMap<string, string>;
   query(): string;
   version(): number;
@@ -24,6 +25,7 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
   setPaused(paused: boolean): void;
 } {
   let query = "";
+  let scopeHostId: string | undefined;
   let paused = false;
   let generation = 0;
   let cards = new Map<string, TaskCard>();
@@ -45,6 +47,7 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     for (const listener of listeners) listener();
   };
   const eligible = (card: TaskCard) => {
+    if (scopeHostId && !isOwnHostCard(card, scopeHostId)) return false;
     const owner = card.subagent ? cards.get(card.parent?.id ?? "") : card;
     return searchTimelineEligible(card, (id) => cards.get(id)) && !owner?.availability?.blocked.read && !card.availability?.blocked.read;
   };
@@ -58,7 +61,7 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     const request = Promise.resolve().then(() => {
       if (generation !== run || query !== currentQuery || records.get(id) !== record) return null;
       const remaining = currentQuery.split(/\s+/).filter((word) => !taskSearchText(card).includes(word)).join(" ");
-      return load({ agentId: id, ...(card.subagent ? { parentAgentId: card.parent!.id } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
+      return load({ agentId: cardAgentId(card), ...(card.subagent ? { parentAgentId: unqualifyHostKey(card.parent!.id) } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
     }).then((page) => {
       if (!page) return;
       if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
@@ -122,7 +125,8 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
       if (!paused) for (const [id, record] of records) if (record.prompt.state === "loading") queue.add(id);
       pump();
     },
-    configure(nextCards, nextQuery) {
+    configure(nextCards, nextQuery, ownHostId) {
+      scopeHostId = ownHostId;
       const normalized = nextQuery.trim().toLowerCase();
       if (query !== normalized) { records.clear(); queue.clear(); matches = EMPTY_MESSAGES; }
       query = normalized;
@@ -161,21 +165,21 @@ export function conversationSearchFor(api: PaseoApi) {
   return store;
 }
 
-export function useSearchConversations(api: PaseoApi, lanes: Record<LaneId, LaneModel>, query: string, enabled = true) {
+export function useSearchConversations(api: PaseoApi, lanes: Record<LaneId, LaneModel>, query: string, enabled = true, ownHostId?: string) {
   const store = conversationSearchFor(api);
   const cards = useMemo(() => LANE_ORDER.flatMap((id) => lanes[id].cards), [lanes]);
-  const key = JSON.stringify(cards.map((card) => [card.id, card.closed, card.autoReadTimeline, card.parent?.id, card.timing.lastUserMessageAt, card.timing.lastTurnEndedAt, card.availability?.blocked.read?.code]));
+  const key = JSON.stringify(cards.map((card) => [card.id, card.hostId, card.closed, card.autoReadTimeline, card.parent?.id, card.timing.lastUserMessageAt, card.timing.lastTurnEndedAt, card.availability?.blocked.read?.code]));
   const latestCards = useRef(cards);
   useLayoutEffect(() => { latestCards.current = cards; }, [cards]);
   useEffect(() => { store.setPaused(!enabled); }, [store, enabled]);
   useEffect(() => {
-    if (!query.trim()) { store.configure([], ""); return; }
-    const timer = setTimeout(() => store.configure(latestCards.current, query), 200);
-    return () => { clearTimeout(timer); store.configure([], ""); };
-  }, [store, query]);
+    if (!query.trim()) { store.configure([], "", ownHostId); return; }
+    const timer = setTimeout(() => store.configure(latestCards.current, query, ownHostId), 200);
+    return () => { clearTimeout(timer); store.configure([], "", ownHostId); };
+  }, [store, query, ownHostId]);
   useLayoutEffect(() => {
-    if (query.trim() && store.query() === query.trim().toLowerCase()) store.configure(cards, query);
-  }, [store, key, query]);
+    if (query.trim() && store.query() === query.trim().toLowerCase()) store.configure(cards, query, ownHostId);
+  }, [store, key, query, ownHostId]);
   const messages = useSyncExternalStore(store.subscribe, store.messages, store.messages);
   return { messages: store.query() === query.trim().toLowerCase() ? messages : EMPTY_MESSAGES, status: store };
 }

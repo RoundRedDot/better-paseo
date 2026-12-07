@@ -15,7 +15,7 @@ const en = {
     context: "Agent note", contextLoading: "Reading the agent's note", contextError: "Couldn't read the agent's note", contextRetry: "Retry", copyContext: "Copy agent note",
   },
   searchHits: {
-    fields: { title: "Title", prompt: "First message", conversation: "Conversation", pr: "PR", label: "Label", branch: "Branch", folder: "Folder", project: "Project", workspace: "Workspace", path: "Path", model: "Model ID", id: "Task ID" },
+    fields: { host: "Host", title: "Title", prompt: "First message", conversation: "Conversation", pr: "PR", label: "Label", branch: "Branch", folder: "Folder", project: "Project", workspace: "Workspace", path: "Path", model: "Model ID", id: "Task ID" },
     viewAll: (count: number) => `View all ${count} matches`,
     more: (count: number) => `+${count} matches`,
     countOnly: (count: number) => `${count} matches`,
@@ -68,6 +68,7 @@ const en = {
   copyProject: "Copy project name",
   /** The card menu's Filter: the board shows only cards sharing this card's agent, workspace or project. */
   filter: "Filter",
+  filterHost: "Only this host",
   filterAgent: "Only this Agent",
   filterWorkspace: "Only this workspace",
   filterProject: "Only this project",
@@ -108,6 +109,7 @@ const en = {
   /** Hover hints on a desktop card: what each mark on it means. */
   hint: {
     pair: (name: string, value: string) => `${name}: ${value}`,
+    host: "Host",
     project: "Project",
     workspace: "Workspace",
     status: "Status",
@@ -138,6 +140,7 @@ const en = {
     directory: "directory",
   } as Record<WorkspaceKind, string>,
   details: {
+    host: "Host",
     project: "Project",
     workspace: "Workspace",
     branch: "Branch",
@@ -282,7 +285,7 @@ const zh: CardStrings = {
     context: "Agent 说明", contextLoading: "正在读取 Agent 说明", contextError: "没能读取 Agent 说明", contextRetry: "重试", copyContext: "复制 Agent 说明",
   },
   searchHits: {
-    fields: { title: "标题", prompt: "首条消息", conversation: "会话内容", pr: "PR", label: "标签", branch: "分支", folder: "文件夹", project: "项目", workspace: "工作区", path: "路径", model: "模型 ID", id: "任务 ID" },
+    fields: { host: "主机", title: "标题", prompt: "首条消息", conversation: "会话内容", pr: "PR", label: "标签", branch: "分支", folder: "文件夹", project: "项目", workspace: "工作区", path: "路径", model: "模型 ID", id: "任务 ID" },
     viewAll: (count) => `查看全部 ${count} 处命中`,
     more: (count) => `+${count} 处命中`,
     countOnly: (count) => `${count} 处命中`,
@@ -334,6 +337,7 @@ const zh: CardStrings = {
   copyWorkspace: "复制工作区名称",
   copyProject: "复制项目名称",
   filter: "筛选",
+  filterHost: "只看此主机",
   filterAgent: "只看此 Agent",
   filterWorkspace: "只看此工作区",
   filterProject: "只看此项目",
@@ -369,6 +373,7 @@ const zh: CardStrings = {
   },
   hint: {
     pair: (name, value) => `${name}：${value}`,
+    host: "主机",
     project: "项目",
     workspace: "工作区",
     status: "状态",
@@ -399,6 +404,7 @@ const zh: CardStrings = {
     directory: "普通目录",
   },
   details: {
+    host: "主机",
     project: "项目",
     workspace: "工作区",
     branch: "分支",
