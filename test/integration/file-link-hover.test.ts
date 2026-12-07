@@ -153,10 +153,10 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     fs.unlinkSync(opened);
     await panel.getByRole("button", { name: "Open containing folder" }).click();
     await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
-    await panel.getByRole("button", { name: "Close preview" }).click();
+    await panel.getByRole("button", { name: "Close details" }).click();
     await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
     await panel.getByText("Sidebar report", { exact: true }).waitFor();
-    await panel.getByRole("button", { name: "Close preview" }).click();
+    await panel.getByRole("button", { name: "Close details" }).click();
     const report = reply.getByRole("link", { name: html, exact: true });
     await report.hover();
     await page.getByRole("dialog", { name: path.basename(html), exact: true }).waitFor();

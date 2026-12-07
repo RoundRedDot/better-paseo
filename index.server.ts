@@ -1,7 +1,7 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { updateCheckRpc } from "./shared/update-check";
 import { agentUpdatesRpc } from "./shared/agent-updates";
@@ -138,13 +138,18 @@ function expandHome(path: string): string {
 /**
  * `stripSelector`, unless the whole string names a file: a path with a space,
  * `#` or `:` in it (`My Shots/a.png`) is a real name, not a path plus selector.
- * The result is absolute. A path under `cwd` that is not there is looked for
- * beside it (`findBesideCwd`), as written first and then without a selector.
+ * The result is absolute. When `allowBeside` is true (explicit user file
+ * actions), a missing path under `cwd` is also looked for beside it
+ * (`findBesideCwd`), as written first and then without a selector.
  *
  * Network and device paths are refused before the first filesystem call; that
  * ordering is the fix for issue #25, so do not move the guard below `stat`.
  */
-async function resolveSelector(path: string, cwd: string, getProjectRoots?: ProjectRootsProvider): Promise<ResolvedSelector> {
+async function resolveSelector(
+  path: string,
+  cwd: string,
+  options?: { allowBeside?: boolean; getProjectRoots?: ProjectRootsProvider },
+): Promise<ResolvedSelector> {
   const trimmed = path.trim();
   const whole = expandHome(trimmed);
   if (!whole) return { error: "No path" };
@@ -156,9 +161,33 @@ async function resolveSelector(path: string, cwd: string, getProjectRoots?: Proj
   if (isNetworkOrDevicePath(stripped)) return { error: "Not a local path" };
   const strippedTarget = isAbsolute(stripped) ? stripped : resolve(cwd, stripped);
   if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
-  const beside = await findBesideCwd(wholeTarget, cwd, homedir(), getProjectRoots)
-    ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir(), getProjectRoots) : null);
-  return { path: beside ?? strippedTarget };
+  if (options?.allowBeside) {
+    const beside = await findBesideCwd(wholeTarget, cwd, homedir(), options.getProjectRoots)
+      ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir(), options.getProjectRoots) : null);
+    if (beside) return { path: beside };
+  }
+  return { path: strippedTarget };
+}
+
+/** Whether `candidate` stays inside `root` (after resolving symlinks). */
+function isWithinDir(root: string, candidate: string): boolean {
+  const rel = relative(root, candidate);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel) && rel !== `..${sep}`);
+}
+
+/**
+ * Confines automatic reads (`file.image` and `file.stat`, triggered on mount
+ * without a user click) to the agent's current working directory, including
+ * after following symlinks.
+ */
+async function resolveInsideWorkspace(target: string, cwd: string): Promise<string | null> {
+  if (!cwd) return null;
+  try {
+    const [realCwd, realTarget] = await Promise.all([realpath(cwd), realpath(target)]);
+    return isWithinDir(realCwd, realTarget) ? realTarget : null;
+  } catch {
+    return null;
+  }
 }
 
 function exists(target: string): Promise<boolean> {
@@ -216,7 +245,7 @@ export default function contribute(server: PluginServerContext) {
     if (input.browser && !input.cwd && !isAbsolute(expandHome(input.path))) {
       return { revealed: null, error: "The working directory is unavailable" };
     }
-    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
+    const resolved = await resolveSelector(input.path, input.cwd, { allowBeside: true, getProjectRoots: () => getProjectRoots(context?.paseo) });
     if ("error" in resolved) return { revealed: null, error: resolved.error };
     const requested = resolved.path;
 
@@ -289,7 +318,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
 
   server.handle(textFileRpc, async (input, context) => {
-    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
+    const resolved = await resolveSelector(input.path, input.cwd, { allowBeside: true, getProjectRoots: () => getProjectRoots(context?.paseo) });
     if ("error" in resolved) {
       return { path: null, text: null, bytes: null, error: resolved.error, errorKind: resolved.error === "No path" ? "no_path" as const : "not_local" as const };
     }
@@ -300,11 +329,13 @@ export default function contribute(server: PluginServerContext) {
       : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
   });
 
-  server.handle(fileStatRpc, async (input, context) => {
-    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
+  server.handle(fileStatRpc, async (input) => {
+    const resolved = await resolveSelector(input.path, input.cwd);
     if ("error" in resolved) return { exists: true, isFile: false, bytes: null, error: resolved.error };
     try {
-      const entry = await stat(resolved.path);
+      const confined = await resolveInsideWorkspace(resolved.path, input.cwd);
+      if (!confined) return { exists: false, isFile: false, bytes: null, error: null };
+      const entry = await stat(confined);
       return { exists: true, isFile: entry.isFile(), bytes: entry.isFile() ? entry.size : null, error: null };
     } catch (error) {
       if (isMissing(error)) return { exists: false, isFile: false, bytes: null, error: null };
@@ -312,9 +343,9 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  server.handle(imageRpc, async (input, context) => {
+  server.handle(imageRpc, async (input) => {
     const empty = { dataUri: null, mime: null, width: null, height: null, bytes: null };
-    const resolved = await resolveSelector(input.path, input.cwd, () => getProjectRoots(context?.paseo));
+    const resolved = await resolveSelector(input.path, input.cwd);
     if ("error" in resolved) return { ...empty, error: resolved.error };
     const requested = resolved.path;
     const kind = requested.slice(requested.lastIndexOf(".") + 1).toLowerCase();
@@ -324,12 +355,14 @@ export default function contribute(server: PluginServerContext) {
     const target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
     let handle: FileHandle | null = null;
     try {
-      const entry = await stat(target);
+      const confined = await resolveInsideWorkspace(target, input.cwd);
+      if (!confined) return { ...empty, error: "Image is outside the workspace" };
+      const entry = await stat(confined);
       if (!entry.isFile()) return { ...empty, error: "Not a file" };
       const version = `${entry.size}:${entry.mtimeMs}`;
       if (input.known === version) return { ...empty, error: null, version, unchanged: true };
 
-      handle = await open(target, "r");
+      handle = await open(confined, "r");
       const headerBuffer = Buffer.alloc(Math.min(4096, entry.size));
       const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
       const headerBytes = headerBuffer.subarray(0, bytesRead);

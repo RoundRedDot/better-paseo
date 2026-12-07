@@ -598,3 +598,81 @@ describe("file.text / file.reveal across registered Paseo project roots", () => 
     expect(listProjects).not.toHaveBeenCalled();
   });
 });
+
+describe("automatic file.image and file.stat stay within the current workspace", () => {
+  const PNG_1PX = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  let workspaceA = "";
+  let workspaceB = "";
+  let outsideDir = "";
+  beforeAll(async () => {
+    workspaceA = join(root, "auto-scope", "project-a");
+    workspaceB = join(root, "auto-scope", "project-b");
+    outsideDir = join(root, "auto-scope", "outside");
+    await mkdir(join(workspaceA, "shots"), { recursive: true });
+    await mkdir(join(workspaceB, "shots"), { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+    await writeFile(join(workspaceA, "shots", "inside.png"), PNG_1PX);
+    await writeFile(join(workspaceB, "shots", "other-project.png"), PNG_1PX);
+    await writeFile(join(outsideDir, "secret.png"), PNG_1PX);
+    await writeFile(join(outsideDir, "secret.txt"), "secret\n");
+    await symlink(join(outsideDir, "secret.png"), join(workspaceA, "shots", "escape.png"));
+    await symlink(join(outsideDir, "secret.txt"), join(workspaceA, "escape.txt"));
+  });
+
+  it("reads an in-workspace image, and refuses sibling, cross-project, absolute outside, and symlink-escape images", async () => {
+    const image = await revealHandler("file.image");
+    const listProjects = vi.fn(async () => ({
+      projects: [{ projectRootPath: workspaceA }, { projectRootPath: workspaceB }],
+    }));
+    const context = { paseo: { projects: { list: listProjects } } };
+
+    const ok = await image({ cwd: workspaceA, path: "shots/inside.png" }, context) as Record<string, unknown>;
+    expect(ok.error).toBeNull();
+    expect(ok.dataUri).toMatch(/^data:image\/png;base64,/);
+
+    // Missing in cwd but unique in sibling / another registered project: must NOT search outside cwd.
+    const crossProject = await image({ cwd: workspaceA, path: "shots/other-project.png" }, context) as Record<string, unknown>;
+    expect(crossProject.dataUri).toBeNull();
+    expect(crossProject.error).toBeTruthy();
+    expect(listProjects).not.toHaveBeenCalled();
+
+    // Direct outside absolute path or ../ traversal: refused.
+    const outside = await image({ cwd: workspaceA, path: join(outsideDir, "secret.png") }, context) as Record<string, unknown>;
+    expect(outside.dataUri).toBeNull();
+    expect(outside.error).toBeTruthy();
+
+    const traversal = await image({ cwd: workspaceA, path: "../outside/secret.png" }, context) as Record<string, unknown>;
+    expect(traversal.dataUri).toBeNull();
+    expect(traversal.error).toBeTruthy();
+
+    // Symlink inside workspace pointing outside workspace: refused after realpath.
+    const escaped = await image({ cwd: workspaceA, path: "shots/escape.png" }, context) as Record<string, unknown>;
+    expect(escaped.dataUri).toBeNull();
+    expect(escaped.error).toBeTruthy();
+  });
+
+  it("keeps file.stat inside the current workspace, including after resolving symlinks", async () => {
+    const fileStat = await revealHandler("file.stat");
+    const listProjects = vi.fn(async () => ({
+      projects: [{ projectRootPath: workspaceA }, { projectRootPath: workspaceB }],
+    }));
+    const context = { paseo: { projects: { list: listProjects } } };
+
+    await expect(fileStat({ cwd: workspaceA, path: "shots/inside.png" }, context)).resolves.toMatchObject({
+      exists: true, isFile: true, error: null,
+    });
+    await expect(fileStat({ cwd: workspaceA, path: "shots/other-project.png" }, context)).resolves.toEqual({
+      exists: false, isFile: false, bytes: null, error: null,
+    });
+    expect(listProjects).not.toHaveBeenCalled();
+    await expect(fileStat({ cwd: workspaceA, path: join(outsideDir, "secret.txt") }, context)).resolves.toEqual({
+      exists: false, isFile: false, bytes: null, error: null,
+    });
+    await expect(fileStat({ cwd: workspaceA, path: "escape.txt" }, context)).resolves.toEqual({
+      exists: false, isFile: false, bytes: null, error: null,
+    });
+  });
+});
