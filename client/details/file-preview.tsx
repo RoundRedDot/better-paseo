@@ -12,7 +12,7 @@ import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import type { RenderContext } from "../components/markdown/render/context";
 import { resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
-import { HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
+import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
 import { ToolbarActionButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
 import { PreviewLines } from "../ui/preview-lines";
@@ -173,18 +173,21 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
     agentId: SIDEBAR_FILE_AGENT, entry, form: "side", detent: "full", fullscreen: false,
     pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom,
   }), [entry, capabilities.hover, close, zoom]);
+  const [bodyScrolled, setBodyScrolled] = useState(false);
   const actions = useMemo<PreviewActions>(() => ({
     maximizable: false, maximized: false, maximize: noop, close, fill: true,
-    wrap: { on: wrapOn, toggle: toggleWrap, tokens },
+    wrap: { on: wrapOn, toggle: toggleWrap, tokens }, setBodyScrolled,
   }), [close, wrapOn, toggleWrap, tokens]);
   return <DetailsShellContext.Provider value={shell}>
     <PreviewChromeContext.Provider value="details">
       <PreviewActionsContext.Provider value={actions}>
-        <TextZoomContext.Provider value={textZoom}>
-          <NoComposerContext.Provider value>
-            <FilePreview {...file} />
-          </NoComposerContext.Provider>
-        </TextZoomContext.Provider>
+        <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
+          <TextZoomContext.Provider value={textZoom}>
+            <NoComposerContext.Provider value>
+              <FilePreview {...file} />
+            </NoComposerContext.Provider>
+          </TextZoomContext.Provider>
+        </DetailsBodyScrolledContext.Provider>
       </PreviewActionsContext.Provider>
     </PreviewChromeContext.Provider>
   </DetailsShellContext.Provider>;

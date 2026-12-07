@@ -85,6 +85,12 @@ export interface PreviewActions {
   openInPanel?(): void;
 }
 export const PreviewActionsContext = createContext<PreviewActions | null>(null);
+/**
+ * In the details chrome, whether the body has scrolled from its top (heard
+ * through `setBodyScrolled`): the toolbar then casts its edge over it. Its
+ * own context, so the flip redraws the bar and not the body.
+ */
+export const DetailsBodyScrolledContext = createContext(false);
 
 /** Keep prose wrapped; optionally leave the wrap control visible and disabled. */
 export function AlwaysWrapPreview({ children, keepControl = false }: { children: ReactNode; keepControl?: boolean }) {
@@ -801,6 +807,7 @@ function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center
   shell: DetailsShellValue;
 }) {
   const actions = useContext(PreviewActionsContext);
+  const scrolled = useContext(DetailsBodyScrolledContext);
   const [toolbar, ...rest] = React.Children.toArray(children);
   // A picture's size, which the hover bar draws in its middle, joins the subtitle.
   const facts = meta ?? (icon === "Image" ? center : undefined);
@@ -808,7 +815,7 @@ function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center
     <View testID="details-chrome" style={[styles.detailsChrome, { backgroundColor: tokens.surface0 }]}>
       <DetailsHeader shell={shell} tokens={tokens} icon={icon} titleText={iconLabel}
         title={facts === center ? undefined : center} meta={facts} streaming={streaming} horizontalInset={detailsInset} />
-      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset}>
+      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset} shadow={scrolled}>
         {toolbar}
       </DetailsToolbar>
       {rest}
@@ -879,7 +886,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   const [bodyTop, setBodyTop] = useState(true);
   const bodyTopRef = useRef(true);
   // Told only when it flips: the latest listener, read at the scroll.
-  const onBodyScrolled = details ? onScrolledChange : actions?.setBodyScrolled;
+  const onBodyScrolled = details ? onScrolledChange ?? actions?.setBodyScrolled : actions?.setBodyScrolled;
   const scrolledListener = useRef(onBodyScrolled);
   scrolledListener.current = onBodyScrolled;
   const scrolledRef = useRef<boolean | undefined>(undefined);
@@ -1012,7 +1019,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
             </PreviewScrollerContext.Provider>
           </Animated.ScrollView>
         ) : (
-          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && styles.sideScroll, horizontalInset, rightPadding]}>
+          <View ref={scopeData ? bindWebBody : webBody} {...(scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : {})} testID="hover-preview-body" style={[styles.body, styles.bodyFill, styles.detailsScroll, shell?.form === "side" && (fullBleed ? styles.sideScroll : styles.sideScrollInset), horizontalInset, rightPadding]}>
             <DetailsStickySourceContext.Provider value={webSticky}>{content}</DetailsStickySourceContext.Provider>
             {wrap && <DetailsSelectionMenu key={memoryKey} body={webBody} tokens={wrap.tokens} />}
           </View>
@@ -1364,6 +1371,8 @@ const styles = StyleSheet.create({
   detailsBody: { flexGrow: 1, flexShrink: 1, minHeight: 0, position: "relative" },
   detailsScroll: { flexGrow: 1, flexShrink: 1, minHeight: 0, marginTop: PREVIEW_HEADER.bodyInset },
   sideScroll: { marginTop: 0 },
+  // Text starts a little below the toolbar, and that room scrolls away under its edge.
+  sideScrollInset: { marginTop: 0, paddingTop: space.sm },
   pressBodyFill: { flexGrow: 1, minHeight: 0 },
   pressBodyContent: { padding: space.md, gap: space.sm },
   fullBleed: { paddingHorizontal: 0 },

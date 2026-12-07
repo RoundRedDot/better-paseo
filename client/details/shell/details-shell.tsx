@@ -29,7 +29,7 @@ import { useBlock, useBlockList } from "../block-registry";
 import { closeDetailsIfCurrent, detailsApi, keepFrameMemory, useDetails } from "../details-store";
 import { DETAILS_BREAKPOINTS, floatingWidth } from "../layout-model";
 import { SWIPE_DISTANCE_RATIO, swipeDecision } from "../gesture-model";
-import { HoverPreviewContext, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../../ui/hover-preview";
+import { DetailsBodyScrolledContext, HoverPreviewContext, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../../ui/hover-preview";
 import { PathContext, usePathContextValue } from "../../ui/path-text";
 import { TimelineProseContext } from "../../components/markdown/markdown-view";
 import { TextZoomContext } from "../../ui/text-zoom";
@@ -451,6 +451,9 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     zoom,
     zoomControls,
   }), [agentId, entry, form, detent, fullscreenOn, pointer, nav.index, nav.count, canStep, step, close, canGoBack, back, toggleFullscreen, touch, headerPan, zoom, zoomControls]);
+  // Each block's body starts at its top: the toolbar's edge waits for its first scroll.
+  const [bodyScrolled, setBodyScrolled] = useState(false);
+  useLayoutEffect(() => setBodyScrolled(false), [entry.id]);
   const actions = useMemo<PreviewActions>(() => ({
     maximizable: true,
     maximized: fullscreenOn,
@@ -461,6 +464,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
     remembered: memory,
     fill: true,
     wrap: { on: wrapOn, toggle: toggleWrap, tokens },
+    setBodyScrolled,
   }), [toggleFullscreen, fullscreenOn, close, entry.id, memory, wrapOn, toggleWrap, tokens]);
 
   const content = (
@@ -470,6 +474,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
         <HoverPreviewContext.Provider value>
           <PathContext.Provider value={paths}>
             <PreviewActionsContext.Provider value={actions}>
+              <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
               <DetailsBodyContext.Provider value={bodyScroll}>
                 <TimelineProseContext.Provider value={zooms || form === "drawer"}>
                   <TextZoomContext.Provider value={textZoom}>
@@ -499,6 +504,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
                   </TextZoomContext.Provider>
                 </TimelineProseContext.Provider>
               </DetailsBodyContext.Provider>
+              </DetailsBodyScrolledContext.Provider>
             </PreviewActionsContext.Provider>
           </PathContext.Provider>
         </HoverPreviewContext.Provider>

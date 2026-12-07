@@ -10,6 +10,7 @@
  * header above names the block.
  */
 import { sheetIconRowInset } from "../../ui/tokens/sheet";
+import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import type { PluginIcon } from "@getpaseo/plugin/client";
@@ -104,7 +105,7 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset, shadow = false }: {
   shell: DetailsShellValue;
   tokens: ExtendedThemeTokens;
   /** The line-wrap toggle; absent for content without lines (a picture). */
@@ -116,6 +117,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   /** The content's translate button, just right of its copies. */
   translate?: ReactNode;
   horizontalInset?: number;
+  /** The body has scrolled under the bar: it casts its edge over it. */
+  shadow?: boolean;
 }) {
   const metrics = HEADER_BUTTONS[shell.pointer ? "pointer" : "touch"];
   const desktopSide = Platform.OS === "web" && shell.pointer && shell.form === "side";
@@ -166,7 +169,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
         testID="details-toolbar"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
         style={[styles.toolbar, { minHeight: DETAILS_TOOLBAR[shell.pointer ? "pointer" : "touch"],
-          paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle }]}
+          paddingHorizontal: inset, borderBottomColor: desktopSide ? tokens.border : tokens.v2.borderSubtle },
+          shadow && { boxShadow: scrollEdgeShadow(tokens.isDark) }]}
       >
         <View testID="details-toolbar-start" onLayout={(event: LayoutChangeEvent) => setLeftLayout({ width: event.nativeEvent.layout.width, views })}
           style={[styles.start, { gap }]}>

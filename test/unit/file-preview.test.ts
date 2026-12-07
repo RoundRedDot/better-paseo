@@ -226,6 +226,32 @@ describe("file links in the timeline", () => {
     expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ top: 0, bottom: 0, left: -12, right: -16 });
   });
 
+  it("starts the sidebar file a little under its toolbar, which casts an edge once the body scrolls", async () => {
+    for (const os of ["web", "ios"]) {
+      // The link renders as on the web; the panel it opens draws for `os`.
+      platform.__rnMockOS = "web";
+      act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: os },
+        React.createElement(MarkdownView, { text: "[Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal }))); });
+      platform.__rnMockOS = os;
+      await pressLink("/repo/notes.md");
+      const host = (id: string) => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0]!;
+      const edge = () => StyleSheet.flatten(host("details-toolbar").props.style).boxShadow;
+      expect(edge()).toBeUndefined();
+      if (os === "web") {
+        expect(StyleSheet.flatten(host("hover-preview-body").props.style)).toMatchObject({ marginTop: 0, paddingTop: 8 });
+      } else {
+        const scroll = (y: number) => act(() => host("hover-preview-body").props.onScroll({ nativeEvent: { contentOffset: { x: 0, y },
+          contentSize: { width: 400, height: 2000 }, layoutMeasurement: { width: 400, height: 600 } } }));
+        scroll(40);
+        expect(edge()).toBe("0px 5px 8px -4px rgba(0, 0, 0, 0.14)");
+        scroll(0);
+        expect(edge()).toBeUndefined();
+      }
+      act(() => renderer!.unmount());
+      renderer = null;
+    }
+  });
+
   it("copies a missing sidebar link even when timeline block details are off", async () => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: false });
