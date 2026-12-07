@@ -19,7 +19,8 @@
     [
       "npm",
       "ci",
-      "--omit=dev"
+      "--omit=dev",
+      "--ignore-scripts"
     ],
     [
       "node",
