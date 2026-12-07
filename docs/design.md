@@ -630,8 +630,9 @@ the outer surface and its placement. Keep the popover's title and option labels 
 14/18 pt, normal weight, matching the primary text in Paseo's subagent popover.
 The title is Agent steps / 工作过程, with a 16 pt Settings icon on the right; a
 hairline separates it from the three choices. The header and option rows are 28 pt
-on wide layouts and 44 pt on compact layouts. On wide layouts the content pulls back
-8 pt of the host's 12 pt popover padding, leaving a 4 pt inset. The settings target
+on wide layouts and 44 pt on compact layouts. Since Paseo 0.20 the host popover
+is a raw canvas with no outer padding, so the wide menu supplies its own 4 pt inset
+and does not use a negative margin. The settings target
 is square and matches the row height.
 
 Simple, Standard and Detailed use 16 pt `Minus`, `Equal` and `Menu` icons in

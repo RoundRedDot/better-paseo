@@ -139,6 +139,7 @@ describe("timeline level pill", () => {
   });
 
   it.each([false, true])("draws the plugin's one menu row for compact=%s", (compact) => {
+    updateEnhancerPreferences({ language: "en" });
     const button = timelineLevelButton(DEFAULT_PREFERENCES, () => {});
     if (button.behavior.kind !== "popover") throw new Error("expected a popover");
     const Content = button.behavior.Content;
@@ -165,8 +166,8 @@ describe("timeline level pill", () => {
     expect(toggleStyle.height).toBeGreaterThanOrEqual(compact ? 44 : MENU.rowHeight);
     expect(toggleStyle.borderRadius).toBe(MENU.rowRadius);
     const menu = renderer.root.findAll((node) => String(node.type) === "View" && node.props.testID === "timeline-level-menu")[0]!;
-    // Wide: the host's 12 pt padding gives way to the menu's own insets.
-    expect(menu.props.style).toEqual(compact ? undefined : { margin: -12, paddingVertical: MENU.padV });
+    // Wide: the host canvas has no outer padding, so the menu keeps its own inset and does not pull back 12 pt.
+    expect(menu.props.style).toEqual(compact ? undefined : { paddingVertical: MENU.padV });
     const children = menu.findAll((node) => String(node.type) === "Pressable" || (String(node.type) === "View" && node.props.testID === "chat-switch-divider"));
     const divider = children.find((node) => node.props.testID === "chat-switch-divider")!;
     expect(children.indexOf(divider)).toBeGreaterThan(children.indexOf(rows[2]!));
@@ -212,7 +213,7 @@ describe("timeline level pill", () => {
   });
 
   it.each([false, true])("keeps the switch accessible and synchronized (compact=%s)", (compact) => {
-    updateEnhancerPreferences({ timelineLevel: "detailed" });
+    updateEnhancerPreferences({ language: "en", timelineLevel: "detailed" });
     const client = fakeClient();
     const control = createTimelineLevelControl(client);
     control.request("a", "w");
@@ -377,6 +378,7 @@ describe("/bp-timeline", () => {
 
 describe("agent steps pills before the chat opens", () => {
   it("gives the most recently updated agents a pill via a one-shot list without opening a subscription", async () => {
+    updateEnhancerPreferences({ language: "en" });
     const paseo = fakePaseo([{ id: "a1", workspaceId: "w1" }, { id: "a2", workspaceId: "w2" }, { id: "a3" }]);
     const client = { ...fakeClient(), paseo };
     const remove = installTimelineLevelControl(client as never, { preloadPills: true });

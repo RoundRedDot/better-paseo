@@ -10,8 +10,6 @@ import { MENU, menuChrome, type MenuItem } from "./ui/menu/menu-model";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, taskControlHeight, useTasksFontScale } from "./tasks/typography";
 import { TIMELINE_LEVEL_ICONS, TIMELINE_LEVELS, timelineLevelStrings } from "./timeline-level-control";
 
-/** The space the host's popover puts around its content. */
-const HOST_POPOVER_INSET = 12;
 /** A finger's row on phones. */
 const TOUCH_ROW = 44;
 
@@ -53,8 +51,9 @@ function LevelMenu(props: PluginButtonContentProps & { select(level: TimelineLev
   const title = compact ? null : <MenuGroupTitle title={text.title} theme={theme} />;
   const levelRows = preferences.chatEnabled ? <>{title}{levels}<View testID="chat-switch-divider"><MenuSeparator color={border} /></View></> : null;
   return (
-    // Wide, the host's popover pads its content; the rows keep the plugin menu's own inset instead.
-    <View testID="timeline-level-menu" style={compact ? undefined : { margin: -HOST_POPOVER_INSET, paddingVertical: MENU.padV }}>
+    // Paseo 0.20 draws this popover as a raw canvas with no outer padding (paseo#12088).
+    // The menu keeps its own 4 pt inset. A negative margin here clips the title against the canvas edge.
+    <View testID="timeline-level-menu" style={compact ? undefined : { paddingVertical: MENU.padV }}>
       {levelRows}
       {chatRow}
       {settings}
