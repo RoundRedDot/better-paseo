@@ -312,10 +312,12 @@ export function useMarkerPhase(agentId: string, id: string): "off" | "on" | "lin
 interface LeaseClaim {
   slotKey: string;
   active: boolean;
+  eligible: boolean;
 }
 
 interface HostLease {
   claims: LeaseClaim[];
+  holder: LeaseClaim | null;
   listeners: Set<() => void>;
 }
 
@@ -324,32 +326,44 @@ const hostLeases = new Map<string, HostLease>();
 function leaseFor(agentId: string): HostLease {
   let lease = hostLeases.get(agentId);
   if (!lease) {
-    lease = { claims: [], listeners: new Set() };
+    lease = { claims: [], holder: null, listeners: new Set() };
     hostLeases.set(agentId, lease);
   }
   return lease;
 }
 
-/** The first mounted host slot owns the shell until it releases the lease. */
+function electHost(lease: HostLease): void {
+  if (lease.holder?.active && lease.holder.eligible) return;
+  const next = lease.claims.find((claim) => claim.eligible) ?? null;
+  if (next === lease.holder) return;
+  lease.holder = next;
+  lease.listeners.forEach((listener) => listener());
+}
+
+/** The first eligible host slot owns the shell until it hides or unmounts. */
 export function claimHostLease(
   agentId: string,
   slotKey: string,
-): { held(): boolean; release(): void; subscribe(listener: () => void): () => void } {
+  eligible = true,
+): { held(): boolean; setEligible(eligible: boolean): void; release(): void; subscribe(listener: () => void): () => void } {
   const lease = leaseFor(agentId);
-  const claim: LeaseClaim = { slotKey, active: true };
-  const wasUnclaimed = lease.claims.length === 0;
+  const claim: LeaseClaim = { slotKey, active: true, eligible };
   lease.claims.push(claim);
-  if (wasUnclaimed) lease.listeners.forEach((listener) => listener());
+  if (eligible) electHost(lease);
 
   return {
-    held: () => claim.active && lease.claims[0] === claim,
+    held: () => lease.holder === claim,
+    setEligible(next) {
+      if (!claim.active || claim.eligible === next) return;
+      claim.eligible = next;
+      electHost(lease);
+    },
     release() {
       if (!claim.active) return;
       claim.active = false;
-      const wasHolder = lease.claims[0] === claim;
       const index = lease.claims.indexOf(claim);
       if (index >= 0) lease.claims.splice(index, 1);
-      if (wasHolder) lease.listeners.forEach((listener) => listener());
+      if (lease.holder === claim) electHost(lease);
     },
     subscribe(listener) {
       lease.listeners.add(listener);

@@ -261,4 +261,34 @@ describe("details store", () => {
     second.release();
     expect(second.held()).toBe(false);
   });
+  it("moves the shell from a retained hidden host without losing the open view", () => {
+    const agentId = "details-hidden-lease";
+    const hidden = claimHostLease(agentId, "retained", false);
+    const visible = claimHostLease(agentId, "visible");
+    const other = claimHostLease(agentId, "other", false);
+    const changed = vi.fn();
+    const unsubscribe = visible.subscribe(changed);
+    detailsApi.open(agentId, "work", { independent: true });
+    expect(visible.held()).toBe(true);
+    expect(hidden.held()).toBe(false);
+
+    hidden.setEligible(true);
+    expect(visible.held()).toBe(true);
+    expect(changed).not.toHaveBeenCalled();
+    visible.setEligible(false);
+    expect(hidden.held()).toBe(true);
+    expect(visible.held()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    hidden.setEligible(false);
+    expect(hidden.held()).toBe(false);
+    expect(readDetails(agentId).openId).toBe("work");
+    other.setEligible(true);
+    expect(other.held()).toBe(true);
+    expect(readDetails(agentId).openId).toBe("work");
+
+    unsubscribe();
+    [hidden, visible, other].forEach((claim) => claim.release());
+    detailsApi.close(agentId, { clearMarker: true });
+  });
 });

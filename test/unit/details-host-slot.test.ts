@@ -3,6 +3,8 @@ import TestRenderer, { act } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
+vi.mock("react-native", () => import("./helpers/rn-mock"));
+
 const preference = vi.hoisted(() => ({ blockDetails: true }));
 vi.mock("../../client/preferences", () => ({ useEnhancerPreferences: () => preference }));
 vi.mock("../../client/details/shell/details-shell", () => ({

@@ -24,7 +24,7 @@ const TITLE = /^Work · \d+ steps? · 4 tool calls$/;
 
 const runnable = Boolean(paseoBin()) && webHostAvailable();
 
-describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () => {
+describe.skipIf(!runnable)("work card, in the real web client", () => {
   let daemon: PrivateDaemon;
   let connection: Connection;
   let browser: Browser;
@@ -54,11 +54,11 @@ describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () 
     fs.mkdirSync(cwd, { recursive: true });
     connection = await connect(daemon.host, "better-paseo-work-kind-tip");
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "work kind tip",
-      prompt: "read:a.txt read:b.txt read:c.txt cmd reply:carded" });
+      prompt: "failcmd read:a.txt read:b.txt cmd reply:carded" });
     await settle(agent.id);
 
     browser = await launchChrome();
-    const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 900 });
+    const connected = await connectPage(browser, web.url, daemon.host, { width: 1700, height: 900 });
     page = connected.page;
     errors = connected.errors;
     await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
@@ -85,7 +85,7 @@ describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const tip = page.locator('[data-testid="work-kind-tip"]');
     await tip.waitFor({ timeout: 5_000 });
-    expect(await tip.innerText()).toMatch(/^File I\/O 3\s*·\s*Command 1$/);
+    expect(await tip.innerText()).toMatch(/^Failed 1\s*·\s*File I\/O 2\s*·\s*Command 1$/);
 
     // The whole bubble is in the window, clear of the title, and nothing paints over it.
     if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, "work-kind-tip.png") });
@@ -108,5 +108,39 @@ describe.skipIf(!runnable)("work card kind tooltip, in the real web client", () 
     await page.mouse.move(5, 5);
     await tip.waitFor({ state: "detached", timeout: 5_000 });
     expect(errors).toEqual([]);
+  });
+
+  it("opens work details while the original host row is hidden but still mounted", async () => {
+    const title = page.getByText(TITLE).first();
+    const sidebar = page.getByTestId("details-side");
+    await title.click();
+    await sidebar.waitFor({ timeout: 5_000 });
+    const owner = await sidebar.evaluateHandle((panel) => {
+      const layer = panel.closest('[data-testid="details-layer"]')!;
+      return layer.closest('[data-plugin-row], [data-message-id]') ?? layer.parentElement!;
+    });
+    const work = title.locator('xpath=ancestor::*[@data-bcworkdetails][1]');
+    const carriesWork = await work.evaluate((card, row) => row.contains(card), owner);
+    expect(carriesWork).toBe(false);
+    await title.click();
+    await sidebar.waitFor({ state: "detached", timeout: 5_000 });
+
+    // The host can keep rows from an inactive pane mounted under display: none.
+    // Keep the original owner mounted to distinguish this from normal unmount handover.
+    await owner.evaluate((row) => (row as HTMLElement).style.setProperty("display", "none"));
+    try {
+      await title.click();
+      expect(await work.getAttribute("aria-pressed")).toBe("true");
+      await expect.poll(() => sidebar.evaluate((panel) => {
+        const rect = panel.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return panel.contains(hit);
+      }, undefined, { timeout: 1_000 }), { timeout: 5_000 }).toBe(true);
+      await page.getByTestId("work-step-list").waitFor({ timeout: 5_000 });
+      expect(errors).toEqual([]);
+    } finally {
+      await owner.evaluate((row) => (row as HTMLElement).style.removeProperty("display"));
+      await owner.dispose();
+    }
   });
 });
