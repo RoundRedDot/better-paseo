@@ -4,6 +4,8 @@ import type { MarkedToken, Token, Tokens } from "../../../vendor/marked";
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import type { MathToken } from "../lex";
 import type { InsightToken } from "../insight";
+import type { DetailsToken } from "../details";
+import { DetailsBlock } from "./details-block";
 import type { CodexToken } from "../codex";
 import { lexBlock } from "../lex";
 import { CodexBlock } from "./codex-block";
@@ -169,6 +171,14 @@ function renderBlock(
         </View>
       </View>
     );
+  }
+
+  if (generic.type === "details") {
+    const details = generic as unknown as DetailsToken;
+    return <DetailsBlock key={key} token={details} context={context} blockKey={key}
+      renderTokens={(children) => renderBlocks(children, { ...context, replyGutter: undefined }, `${key}d`, {
+        ...options, first: true, open: options.open && !details.closed, openingRuleMargin: undefined,
+      })} />;
   }
 
   if (generic.type === "math") {

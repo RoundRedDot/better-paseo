@@ -1,3 +1,4 @@
+import type { DetailsToken } from "../details";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Animated, Platform, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import type { Token, Tokens } from "../../../vendor/marked";
@@ -72,6 +73,10 @@ export function blockSelectionText(blocks: readonly Token[], literalCodex = fals
         if (hasProseMath(block.raw)) return block.raw.trimEnd();
         const table = block as Tokens.Table;
         return [table.header, ...table.rows].map((row) => row.map((cell) => inlineText(cell.tokens, literalCodex)).join("\t")).join("\n");
+      }
+      case "details": {
+        const details = block as unknown as DetailsToken;
+        return [details.summary, blockSelectionText(details.tokens, literalCodex)].filter(Boolean).join("\n\n");
       }
       case "html": return block.raw.replace(/\n+$/, "");
       case "math": return block.raw.trimEnd();

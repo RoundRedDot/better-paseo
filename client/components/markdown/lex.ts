@@ -9,6 +9,7 @@
 import { Lexer, type MarkedOptions, type Token, type TokenizerThis } from "../../vendor/marked";
 import { perfCount, perfOn } from "../../debug/perf";
 import { insightStart, insightTokenizer } from "./insight";
+import { detailsStart, detailsTokenizer } from "./details";
 import { codexBlockStart, codexBlockTokenizer, codexInlineStart, codexInlineTokenizer } from "./codex";
 import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer } from "./mention";
 
@@ -92,9 +93,9 @@ export const LEXER_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {},
     childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer, codexBlockTokenizer as never, mentionBlockTokenizer as never],
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, codexBlockTokenizer as never, mentionBlockTokenizer as never],
     inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
-    startBlock: [mathStart, insightStart, codexBlockStart],
+    startBlock: [mathStart, insightStart, detailsStart, codexBlockStart],
     startInline: [codexInlineStart, mentionInlineStart],
   },
 };
@@ -103,9 +104,9 @@ const LITERAL_OPTIONS: MarkedOptions = {
   ...LEXER_OPTIONS,
   extensions: {
     renderers: {}, childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer, mentionBlockTokenizer as never],
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, mentionBlockTokenizer as never],
     inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, mentionInlineTokenizer as never],
-    startBlock: [mathStart, insightStart],
+    startBlock: [mathStart, insightStart, detailsStart],
     startInline: [mentionInlineStart],
   },
 };
