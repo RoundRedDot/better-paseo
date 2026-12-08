@@ -34,7 +34,7 @@ export function localPath(href: string, nativeFileLinks = false): string | null 
   const destination = nativeFileLinks ? splitFileLocation(trimmed).path : trimmed;
   const windowsDrive = /^[A-Za-z]:[\\/]/.test(destination);
   // Any other scheme (`https:`, `mailto:`, `javascript:`) is not a file.
-  const bareFileWithLines = destination !== trimmed && /\.[A-Za-z0-9]+$/.test(destination);
+  const bareFileWithLines = destination !== trimmed && /^[A-Za-z][A-Za-z0-9+.-]*\.[A-Za-z0-9]+$/.test(destination);
   if (!windowsDrive && !bareFileWithLines && /^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed)) return null;
   const path = decoded(trimmed);
   if (path === null || isNetworkOrDevicePath(path)) return null;
