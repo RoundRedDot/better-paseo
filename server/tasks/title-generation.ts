@@ -285,10 +285,24 @@ export function createTitleGenerator(deps: Dependencies) {
         const source = paseo.agents.ref(agent.id);
         const snapshot = await source.refresh();
         if (!snapshot || snapshot.agent.labels?.[TITLE_HELPER_LABEL]) return false;
-        const prompt = await readFirstPrompt(source.timeline);
-        if (!prompt || prompt.turnId !== turnId) return false;
+        let prompt = await readFirstPrompt(source.timeline);
+        // The host can fire turn-start before the user message lands in the
+        // timeline; poll briefly so the first turn still sees its prompt.
+        for (let i = 0; i < 20 && (!prompt || prompt.turnId !== turnId); i++) {
+          await sleep(250);
+          prompt = await readFirstPrompt(source.timeline);
+        }
+        if (prompt && prompt.turnId !== turnId) prompt = null;
         const title = snapshot.agent.title ?? "";
-        if (title.trim() && title.trim() !== provisionalTitle(prompt.text)) return false;
+        if (!prompt) {
+          // Some entry points (e.g. `paseo run`) never store the first prompt as
+          // a timeline user message; the host seeds the provisional title with it.
+          const seeded = title.trim();
+          if (!seeded || !/-1$/.test(turnId)) return false;
+          prompt = { text: seeded, turnId };
+        } else if (title.trim() && title.trim() !== provisionalTitle(prompt.text)) {
+          return false;
+        }
         attempted.add(agent.id);
         if (jobs.get(`apply:${agent.id}`)?.state === "running") return false;
         start(agent.id, paseo, "apply", title, prompt.text);

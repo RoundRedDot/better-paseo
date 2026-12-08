@@ -120,7 +120,10 @@ export function helperRestrictionsFor(
       options: {
         disallowedTools: [...CLAUDE_DISALLOWED_TOOLS],
         extraArgs: { "strict-mcp-config": null },
-        sandbox: { enabled: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
+        // failIfUnavailable: false lets the helper still run where the host's
+        // sandbox is not available (e.g. Windows with the feature gate off);
+        // tools stay disabled by disallowedTools and plan mode either way.
+        sandbox: { enabled: true, failIfUnavailable: false, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
       },
     };
   }
