@@ -165,8 +165,8 @@ describe("timeline level pill", () => {
     expect(toggleStyle.height).toBeGreaterThanOrEqual(compact ? 44 : MENU.rowHeight);
     expect(toggleStyle.borderRadius).toBe(MENU.rowRadius);
     const menu = renderer.root.findAll((node) => String(node.type) === "View" && node.props.testID === "timeline-level-menu")[0]!;
-    // Wide: the host's 12 pt padding gives way to the menu's own insets.
-    expect(menu.props.style).toEqual(compact ? undefined : { margin: -12, paddingVertical: MENU.padV });
+    // Wide: the host hands popovers a raw canvas, so the menu adds only its own vertical padding without negative margins.
+    expect(menu.props.style).toEqual(compact ? undefined : { paddingVertical: MENU.padV });
     const children = menu.findAll((node) => String(node.type) === "Pressable" || (String(node.type) === "View" && node.props.testID === "chat-switch-divider"));
     const divider = children.find((node) => node.props.testID === "chat-switch-divider")!;
     expect(children.indexOf(divider)).toBeGreaterThan(children.indexOf(rows[2]!));

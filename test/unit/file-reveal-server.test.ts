@@ -654,6 +654,49 @@ describe("automatic file.image and file.stat stay within the current workspace",
     expect(escaped.error).toBeTruthy();
   });
 
+  it("allows Paseo materialized provider images in PASEO_HOME/paseo-attachments and legacy tmpdir, while refusing symlinks or arbitrary files there", async () => {
+    const image = await revealHandler("file.image");
+    const prevPaseoHome = process.env.PASEO_HOME;
+    const fakePaseoHome = join(root, "fake-paseo-home");
+    const attachmentsDir = join(fakePaseoHome, "paseo-attachments");
+    const legacyDir = await mkdtemp(join(tmpdir(), "paseo-attachments-"));
+    const hashA = "a".repeat(64);
+    const hashB = "b".repeat(64);
+    const hashC = "c".repeat(64);
+    try {
+      await mkdir(attachmentsDir, { recursive: true });
+      const persisted = join(attachmentsDir, `${hashA}.png`);
+      const legacy = join(legacyDir, `${hashB}.png`);
+      const nonHash = join(attachmentsDir, "not-a-hash.png");
+      const escapedLink = join(attachmentsDir, `${hashC}.png`);
+      await writeFile(persisted, PNG_1PX);
+      await writeFile(legacy, PNG_1PX);
+      await writeFile(nonHash, PNG_1PX);
+      await symlink(join(outsideDir, "secret.png"), escapedLink);
+      process.env.PASEO_HOME = fakePaseoHome;
+
+      const okPersisted = await image({ cwd: workspaceA, path: persisted }) as Record<string, unknown>;
+      expect(okPersisted.error).toBeNull();
+      expect(okPersisted.dataUri).toMatch(/^data:image\/png;base64,/);
+
+      const okLegacy = await image({ cwd: workspaceA, path: legacy }) as Record<string, unknown>;
+      expect(okLegacy.error).toBeNull();
+      expect(okLegacy.dataUri).toMatch(/^data:image\/png;base64,/);
+
+      const rejectedName = await image({ cwd: workspaceA, path: nonHash }) as Record<string, unknown>;
+      expect(rejectedName.dataUri).toBeNull();
+      expect(rejectedName.error).toBe("Image is outside the workspace");
+
+      const rejectedSymlink = await image({ cwd: workspaceA, path: escapedLink }) as Record<string, unknown>;
+      expect(rejectedSymlink.dataUri).toBeNull();
+      expect(rejectedSymlink.error).toBe("Image is outside the workspace");
+    } finally {
+      if (prevPaseoHome === undefined) delete process.env.PASEO_HOME;
+      else process.env.PASEO_HOME = prevPaseoHome;
+      await rm(legacyDir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps file.stat inside the current workspace, including after resolving symlinks", async () => {
     const fileStat = await revealHandler("file.stat");
     const listProjects = vi.fn(async () => ({
