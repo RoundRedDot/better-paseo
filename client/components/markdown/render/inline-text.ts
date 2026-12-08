@@ -1,15 +1,20 @@
 import type { Token, Tokens } from "../../../vendor/marked";
 import { citationLabel, type CodexToken } from "../codex";
+import { mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
 import { decodeEntities, softBreaks } from "./text";
 
 /** The visible text of an inline run, for measuring and summaries. */
 export function inlineText(tokens: readonly Token[] | undefined, literalCodex = false): string {
-  if (!tokens) return "";
+  const runs = normalizeMentionInlineBreaks(tokens);
+  if (!runs) return "";
   let out = "";
-  for (const token of tokens) {
+  for (const token of runs) {
     switch (token.type) {
       case "codex":
         out += literalCodex ? token.raw : citationLabel(token as unknown as CodexToken);
+        break;
+      case "mention":
+        out += mentionLabel(token as unknown as MentionToken);
         break;
       case "text":
         out += token.tokens ? inlineText(token.tokens, literalCodex) : softBreaks(decodeEntities(token.text));

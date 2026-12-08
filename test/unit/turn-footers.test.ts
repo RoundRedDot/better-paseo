@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import { completedTurnFooters, hostFooterUnderReply, type CompletedTurnFooter } from "../../client/state/turn-duration";
-import { createTurnFooterStore } from "../../client/state/turn-footers";
+import { createTurnFooterStore, type RecordedTurnData } from "../../client/state/turn-footers";
 import type { RecordedTurn } from "../../shared/turn-usage-rpc";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
@@ -10,7 +10,7 @@ const reply = (seq: number, text: string, turnId?: string, at = seq * 1000) => e
 const turns = () => [prompt(1, "one"), reply(2, "intermediate", "one"), reply(3, "first", "one"),
   prompt(4, "two"), reply(5, "second", "two")];
 
-function setup(initial = turns(), loadRecorded?: (since: number) => Promise<RecordedTurn[]>) {
+function setup(initial = turns(), loadRecorded?: (since: number) => Promise<RecordedTurn[] | RecordedTurnData>) {
   let entries = initial;
   let handler: Parameters<PaseoAgentTimelineHandle["subscribe"]>[0] | null = null;
   const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
@@ -245,6 +245,40 @@ describe("shared turn footer timeline", () => {
     try {
       await store.refresh();
       expect(store.get(5000, "second")).toMatchObject({ durationMs: 1000, usage: undefined });
+    } finally { stop(); }
+  });
+
+  it("resolves per-turn model and thinking level from recorded turns, session files, and host turnMetrics", async () => {
+    const firstReply = {
+      ...entry({ type: "assistant_message", text: "first", messageId: "msg_1" }, 2, 2000, "one"),
+    };
+    const secondReply = {
+      ...entry({ type: "assistant_message", text: "second", messageId: "msg_2" }, 4, 4000, "two"),
+    };
+    const thirdReply = {
+      ...entry({ type: "assistant_message", text: "third" }, 6, 6000, "three"),
+      turnMetrics: [{ label: "Model", value: "gemini-4-neon" }],
+    };
+    const rows = [
+      prompt(1, "one"), firstReply,
+      prompt(3, "two"), secondReply,
+      prompt(5, "three"), thirdReply,
+    ];
+    const loadRecorded = vi.fn(async (): Promise<RecordedTurnData> => ({
+      turns: [{ turnId: "one", endedAt: 2100, model: "claude-opus-5-5", thinkingOptionId: "high" }],
+      sessionModels: [
+        { messageId: "msg_2", at: 3900, model: "claude-fable-5-2", thinkingOptionId: "medium" },
+      ],
+    }));
+    const { store } = setup(rows, loadRecorded);
+    store.setRunning(false);
+    const stop = store.retain(2000, "first");
+    try {
+      await store.refresh();
+      expect(store.get(2000, "first")).toMatchObject({ model: "claude-opus-5-5", thinkingOptionId: "high" });
+      expect(store.get(4000, "second")).toMatchObject({ model: "claude-fable-5-2", thinkingOptionId: "medium" });
+      expect(store.get(6000, "third")?.model).toBe("gemini-4-neon");
+      expect(store.get(6000, "third")?.thinkingOptionId).toBeUndefined();
     } finally { stop(); }
   });
 

@@ -372,6 +372,21 @@ describe("tool menu copy order", () => {
 const todo = { id: "todo", phaseName: "Checklist Progress", tasks: [{ id: "t", title: "Fix the bug", status: "pending" as const, phase: "" }] };
 describe("other detail callers", () => {
   it.each([
+    { exitCode: 0, timelineCard: false, mark: null },
+    { exitCode: 2, timelineCard: false, mark: "✗ 2" },
+    { exitCode: 0, timelineCard: true, mark: "✓" },
+  ])("renders exit $exitCode on the row (timelineCard=$timelineCard)", ({ exitCode, timelineCard, mark }) => {
+    const data = call("Bash", { type: "shell", command: "npm test", output: "done", exitCode, durationMs: 1200 });
+    const leading = timelineCard ? undefined : { width: 24, content: <>12</> };
+    render(<ToolCallout data={data} tokens={tokens} leading={leading} timelineCard={timelineCard} />, false);
+    const rendered = textOf(row());
+    expect(rendered).toContain("1.2s");
+    if (mark) expect(rendered).toContain(mark);
+    else expect(rendered).not.toMatch(/[✓✗]/);
+    expect(row().props.accessibilityLabel).toContain(`exit ${exitCode}`);
+  });
+
+  it.each([
     ["completed", "Background command \"Build project\" completed (exit code 0)", "命令已完成"],
     ["failed", "Agent \"Review project\" failed: error", "子任务失败"],
     ["canceled", "Background task \"Run checks\" stopped", "任务已停止"],

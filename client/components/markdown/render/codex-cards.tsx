@@ -304,7 +304,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const name = target === "url" ? urlFileName(raw) : codexFileName(local ?? raw);
   const kind = fileKind(name, token.attrs.artifact_kind);
   const stat = useFileStat(absolute, paths.cwd ?? "");
-  const image = useImageFile(absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, null);
+  const image = useImageFile(absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, paths.cwd ?? null);
   const preview = useFilePreview(context);
   const missing = stat?.exists === false;
   const reveal = context.onRevealPath ?? paths.reveal;

@@ -91,7 +91,13 @@ export function startsTurn(previous: Entry, next: Entry, marks?: TurnMarks): boo
 
 export interface CompletedTurnFooter {
   turnId?: string;
+  /** Provider assistant message ID on the reply entry, used to match session-file model records. */
+  messageId?: string;
   usage?: NonNullable<PaseoAgent["lastUsage"]>;
+  /** Model active for this turn, when known from the turn record, session file, or host `turnMetrics`. */
+  model?: string | null;
+  /** Thinking level active for this turn; null means model default, undefined means unknown. */
+  thinkingOptionId?: string | null;
   at: number;
   text: string;
   completedAt: number;
@@ -143,8 +149,17 @@ export function completedTurnFooters(
     if (active) return;
     let reply: Entry | undefined;
     let replyIndex = -1;
+    let turnMetricModel: string | undefined;
     for (let index = start; index <= end; index++) {
       const entry = entries[index]!;
+      const metrics = (entry as { turnMetrics?: ReadonlyArray<{ label?: unknown; value?: unknown }> }).turnMetrics;
+      if (Array.isArray(metrics)) {
+        for (const metric of metrics) {
+          if (metric?.label === "Model" && typeof metric.value === "string" && metric.value.trim()) {
+            turnMetricModel = metric.value.trim();
+          }
+        }
+      }
       if (entry.item.type === "assistant_message" && entry.item.text.trim() &&
         !isAssistantPlaceholder(entry.item.text) && !parseSystemEnvelope(entry.item.text)) {
         reply = entry;
@@ -166,9 +181,16 @@ export function completedTurnFooters(
       startedAt = recorded ?? (firstAt < completedAt ? firstAt : NaN);
     }
     const duration = completedAt - startedAt;
-    result.push({ ...(turnId ? { turnId } : {}), at, text: reply.item.text, completedAt,
+    const messageId = reply.item.messageId;
+    result.push({
+      ...(turnId ? { turnId } : {}),
+      ...(messageId ? { messageId } : {}),
+      ...(turnMetricModel ? { model: turnMetricModel } : {}),
+      at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
-      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null, endsTurn: hostFooterUnderReply(entries, replyIndex, dropped) });
+      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,
+      endsTurn: hostFooterUnderReply(entries, replyIndex, dropped),
+    });
   };
   for (let index = 1; index < entries.length; index++) {
     if (startsTurn(entries[index - 1]!, entries[index]!, marks)) {

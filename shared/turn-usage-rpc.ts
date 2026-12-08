@@ -33,6 +33,10 @@ export const recordedTurnSchema = z.object({
   endedAt: z.number(),
   /** Absent when the turn reported no new figure. */
   usage: turnUsageSchema.optional(),
+  /** Model active when this turn ran, captured at turn start or end. */
+  model: z.string().optional(),
+  /** Thinking level active when this turn ran; null means model default. */
+  thinkingOptionId: z.string().nullable().optional(),
   /**
    * Why the turn stopped short: the daemon's failure, or the provider's own
    * error that the daemon passed off as the turn's reply (Claude's "You've
@@ -42,11 +46,25 @@ export const recordedTurnSchema = z.object({
 });
 export type RecordedTurn = z.output<typeof recordedTurnSchema>;
 
+/** Per-reply or per-turn model and thinking level recovered from a provider's session file. */
+export const sessionTurnModelSchema = z.object({
+  /** Provider assistant message ID (e.g. Claude `msg_...`), when available. */
+  messageId: z.string().optional(),
+  /** Timestamp of the turn or assistant message in epoch milliseconds. */
+  at: z.number(),
+  model: z.string(),
+  thinkingOptionId: z.string().nullable().optional(),
+});
+export type SessionTurnModel = z.output<typeof sessionTurnModelSchema>;
+
 /** The agent's turns recorded since `since` (epoch ms), oldest first. */
 export const turnUsageRpc = defineRpc({
   name: "turns.usage",
   input: z.object({ agentId: z.string().min(1), since: z.number().optional() }),
-  output: z.object({ turns: z.array(recordedTurnSchema) }),
+  output: z.object({
+    turns: z.array(recordedTurnSchema),
+    sessionModels: z.array(sessionTurnModelSchema).optional(),
+  }),
 });
 
 export const lastTurnSchema = z.object({

@@ -1014,7 +1014,9 @@ const TurnFooter = memo(function TurnFooter({
   const shown = useEnhancerPreferences().showReplyFooter;
   if (!timing || !shown) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
-    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage} hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
+    compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage}
+    turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
+    hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
 });
 
 /**
@@ -1034,7 +1036,7 @@ function hostFooterSpace(takenBack: number): { spaceAbove: number } {
 /** The host's footer hangs under a later row of the turn: nothing to take back. */
 const HOST_FOOTER_ELSEWHERE = { spaceAbove: 0 };
 
-function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, hostFooterBelow, takenBack }: {
+function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compact, durationMs, startedAt, usage, turnModel, turnThinkingOptionId, hostFooterBelow, takenBack }: {
   agentId: string;
   /** The reply row's timestamp, which its split rows share. */
   replyAt: number;
@@ -1046,6 +1048,10 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   durationMs: number | null;
   startedAt: number | null;
   usage?: TurnUsage;
+  /** Model recorded for this completed turn; undefined when unavailable. */
+  turnModel?: string | null;
+  /** Thinking level recorded for this completed turn; null means model default, undefined means unknown. */
+  turnThinkingOptionId?: string | null;
   /**
    * The reply is its turn's last item in the agent's timeline, so the host
    * hangs its turn footer right under it. Read from the timeline, not from
@@ -1057,11 +1063,15 @@ function CompletedReplyFooter({ agentId, replyAt, text, at, theme, tokens, compa
   const agentName = useAgent(agentId, (agent) => agent.provider);
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
   const hostDraws = useDetectHostTurnFooter(workspaceId);
-  const modelId = useAgent(agentId, (agent) => agent.model);
-  const thinkingOptionId = useAgent(agentId, (agent) => agent.thinkingOptionId);
   const cwd = useAgent(agentId, (agent) => agent.cwd);
   const paseo = usePaseo();
-  const model = useFooterModel(paseo, agentName, modelId, thinkingOptionId, cwd);
+  const modelId = turnModel ?? null;
+  const thinkingOptionId = turnThinkingOptionId ?? null;
+  // When the turn recorded `thinkingOptionId: null` (explicit model default),
+  // resolve the model's default label; when unknown (`undefined`, e.g. from
+  // host `turnMetrics` alone), omit the thinking level rather than guessing.
+  const model = useFooterModel(paseo, agentName, modelId, thinkingOptionId, cwd,
+    { defaultThinking: turnThinkingOptionId !== undefined });
   const translation = useMemo(() => ({ agentId, theme, replyKey: replyTranslationKey(agentId, replyAt) }), [agentId, theme, replyAt]);
   return <AssistantFooter translation={translation} text={text} at={at} agentName={agentName} modelId={modelId} modelName={model.modelName}
     thinkingLabel={model.thinkingLabel}

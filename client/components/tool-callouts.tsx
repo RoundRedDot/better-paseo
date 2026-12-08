@@ -306,7 +306,8 @@ function ToolCalloutContent({
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
   );
 
-  const meta = (provider ? [] : summaryMeta).map((entry) => {
+  const visibleMeta = leading ? summaryMeta.filter((entry) => entry !== "exit 0") : summaryMeta;
+  const meta = (provider ? [] : visibleMeta).map((entry) => {
     const exitCode = parseExitMeta(entry);
     const shown = exitCode === undefined ? diffCountSpans(entry) : exitMark(exitCode);
     if (agentStateColor) return <Text style={{ color: agentStateColor }}>{entry}</Text>;

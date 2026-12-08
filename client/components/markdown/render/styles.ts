@@ -189,6 +189,7 @@ export const MOBILE_BULLET_GAP = 2;
 // table column is measured, and matched by the cell's padding so a chip never
 // sits against the column edge.
 export const CODE_CHIP_PADDING = 4;
+export const MENTION_CHIP_PADDING = 5;
 export const TABLE_CELL_PADDING = 6;
 // A row is a line of text, not a list row: at 8 above and below, a table of
 // body-size cells read a size larger than the prose around it.
@@ -258,6 +259,10 @@ export interface MarkdownStyles {
   codeSpan: TextStyle;
   /** `codeSpan` inside a heading or `strong`: the run's own weight. */
   codeSpanBold: TextStyle;
+  /** Feishu `<at ...>Name</at>` mention pill (web) or accented span (native). */
+  mention: TextStyle;
+  /** `mention` inside a heading or `strong`: keeps the run's weight. */
+  mentionBold: TextStyle;
   link: TextStyle;
   /** Added with marked: the one-line summary of a folded code block. */
   codeSummary: ViewStyle;
@@ -283,7 +288,7 @@ export function buildStyles(
   const rule = hairline(tokens.platform);
   const key = JSON.stringify([
     tokens.platform, tokens.fontUi, tokens.fontMono, tokens.foreground, tokens.foregroundMuted,
-    tokens.warning, tokens.warningBg, tokens.accent, tokens.codeInline, tokens.isDark,
+    tokens.warning, tokens.warningBg, tokens.accent, tokens.accentBg, tokens.link, tokens.codeInline, tokens.isDark,
     tokens.v2.surface1, tokens.v2.surface2, tokens.v2.surfaceCode, tokens.v2.border, tokens.v2.borderSubtle,
     variant, metrics, quiet, tone, rule,
   ]);
@@ -332,6 +337,28 @@ export function buildStyles(
   const codeSpanWeight: TextStyle["fontWeight"] = web ? undefined : "600";
   const codeSpan: TextStyle =
     codeSpanWeight === undefined ? codeBase : { ...codeBase, fontWeight: codeSpanWeight };
+  const mentionColor = tone === "warning" ? tokens.warning : quiet ? tokens.foregroundMuted : tokens.link;
+  const mentionBase: TextStyle =
+    web
+      ? {
+          fontFamily: bodyFont,
+          fontSize: metrics.bodySize,
+          backgroundColor: quiet ? tokens.v2.surface2 : withAlpha(mentionColor, tokens.isDark ? 0.18 : 0.1),
+          borderRadius: radiusV2.chip,
+          paddingHorizontal: MENTION_CHIP_PADDING,
+          paddingVertical: 1,
+          color: mentionColor,
+        }
+      : {
+          // Native nested Text cannot carry horizontal padding or border radius
+          // without painting a full line-box slab; distinguish mentions by colour
+          // and medium/semibold weight, matching inline code and links.
+          fontFamily: bodyFont,
+          fontSize: metrics.bodySize,
+          color: mentionColor,
+        };
+  const mention: TextStyle = { ...mentionBase, fontWeight: "500" };
+  const mentionBold: TextStyle = mentionBase;
 
   const styles = StyleSheet.create({
     root: {
@@ -572,6 +599,8 @@ export function buildStyles(
     // Inside bold (a heading, `strong`) the span keeps the run's weight; the
     // medium above would make it lighter than the words around it.
     codeSpanBold: codeBase,
+    mention,
+    mentionBold,
     // No underline: the colour, the weight (and, for a web address, the
     // site's favicon) mark a link; a pointer gets a dashed underline on hover
     // (`link-hover.ts`).

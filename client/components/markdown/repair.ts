@@ -125,11 +125,16 @@ const holdDanglingSyntax: RemendHandler = {
   handle(text) {
     const start = lastLineStart(text);
     if (isWithinCodeBlock(text, text.length)) return text;
-    const marker = DANGLING_MARKER_RE.exec(text.slice(start));
+    const line = text.slice(start);
+    const marker = DANGLING_MARKER_RE.exec(line);
     if (marker !== null) return text.slice(0, start + marker.index + (marker[1] ?? "").length);
-    const label = TRAILING_LABEL_RE.exec(text.slice(start));
+    const label = TRAILING_LABEL_RE.exec(line);
     if (label !== null) {
-      return `${text.slice(0, start + label.index)}${label[1] ?? ""}`;
+      const before = label.index > 0 ? line[label.index - 1] : "";
+      const inner = label[1] ?? "";
+      // Escaped `\[...\]` is display math (or literal brackets), never a link label.
+      if (before === "\\" || inner.endsWith("\\")) return text;
+      return `${text.slice(0, start + label.index)}${inner}`;
     }
     return text;
   },

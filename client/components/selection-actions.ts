@@ -508,6 +508,7 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
 .panel-body.markdown hr { border: 0; border-top: 1px solid var(--bc-bar-border); }
 .panel-body.markdown pre, .panel-body.markdown :not(pre) > code { background: var(--bc-preview-head-bg); border-radius: 4px; }
 .panel-body.markdown :not(pre) > code { padding: 1px 3px; }
+.panel-body.markdown .mention { display: inline-block; padding: 0 5px; border-radius: 5px; background: var(--bc-preview-head-bg); color: var(--bc-bar-accent); font-weight: 500; }
 .panel-body.markdown pre { padding: 6px 8px; overflow: auto; white-space: pre; }
 .panel-body.markdown .markdown-table { overflow-x: auto; }
 .panel-body.markdown table { border-collapse: collapse; }

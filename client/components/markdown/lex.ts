@@ -9,7 +9,9 @@
 import { Lexer, type MarkedOptions, type Token, type TokenizerThis } from "../../vendor/marked";
 import { perfCount, perfOn } from "../../debug/perf";
 import { insightStart, insightTokenizer } from "./insight";
+import { detailsStart, detailsTokenizer } from "./details";
 import { codexBlockStart, codexBlockTokenizer, codexInlineStart, codexInlineTokenizer } from "./codex";
+import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer } from "./mention";
 
 /**
  * `$$ … $$` on its own lines: TeX shown as source (plan D6, no KaTeX). An
@@ -70,6 +72,19 @@ function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
 }
 
 /**
+ * Keep a lone `~` as literal text so numeric ranges such as `170~235ms에서 4~8ms`
+ * never turn the span between two single tildes into GFM strikethrough (#101).
+ * Explicit `~~deleted~~` still falls through to marked's `del` tokenizer, and
+ * inline code spans (`\`...\``) are already handled before or outside `~`.
+ */
+function singleTildeTokenizer(src: string): Token | undefined {
+  if (src.startsWith("~") && src[1] !== "~") {
+    return { type: "text", raw: "~", text: "~" } as Token;
+  }
+  return undefined;
+}
+
+/**
  * The options every lexer in the engine uses. Extensions are given in the
  * shape `marked.use` would build, so no global marked instance is touched.
  */
@@ -78,10 +93,10 @@ export const LEXER_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {},
     childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer, codexBlockTokenizer as never],
-    inline: [bareUrlTokenizer as never, codexInlineTokenizer as never],
-    startBlock: [mathStart, insightStart, codexBlockStart],
-    startInline: [codexInlineStart],
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, codexBlockTokenizer as never, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
+    startBlock: [mathStart, insightStart, detailsStart, codexBlockStart],
+    startInline: [codexInlineStart, mentionInlineStart],
   },
 };
 
@@ -89,13 +104,12 @@ const LITERAL_OPTIONS: MarkedOptions = {
   ...LEXER_OPTIONS,
   extensions: {
     renderers: {}, childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer],
-    inline: [bareUrlTokenizer as never],
-    startBlock: [mathStart, insightStart],
-    startInline: [],
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, mentionInlineTokenizer as never],
+    startBlock: [mathStart, insightStart, detailsStart],
+    startInline: [mentionInlineStart],
   },
 };
-
 /** Block-level tokens only: what the splitter needs, without inline work. */
 export function lexBlockTokens(markdown: string, codex = true): Token[] {
   return new Lexer(codex ? LEXER_OPTIONS : LITERAL_OPTIONS).blockTokens(markdown);

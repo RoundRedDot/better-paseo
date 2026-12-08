@@ -6,7 +6,7 @@ import { openLink } from "../../open-link";
 import { PathText } from "../../../ui/path-text";
 import { useFilePreview } from "../../../details/file-preview";
 import { splitFileLocation } from "../../../paths/file-location";
-import { CHAR_RATIO_DIGIT, CHAR_RATIO_MONO, CODE_CHIP_PADDING } from "./styles";
+import { CHAR_RATIO_DIGIT, CHAR_RATIO_MONO, CODE_CHIP_PADDING, MENTION_CHIP_PADDING } from "./styles";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { decodeEntities, isPathLike, softBreaks } from "./text";
@@ -16,6 +16,7 @@ import { LocalLink, labelled } from "./local-link";
 import { ProseSpan } from "../../../ui/prose-text";
 import { useCopy } from "../../../ui/use-copy";
 import { citationLabel, codexPath, type CodexToken } from "../codex";
+import { mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
@@ -39,12 +40,14 @@ export function renderInline(
   inBold = false,
   inNativeLinkLabel = false,
 ): React.ReactNode[] {
-  if (!tokens) return [];
+  const runs = normalizeMentionInlineBreaks(tokens);
+  if (!runs) return [];
   const { styles } = context;
   const codeStyle = inBold ? styles.codeSpanBold : styles.codeSpan;
+  const mentionStyle = inBold ? styles.mentionBold : styles.mention;
   const out: React.ReactNode[] = [];
 
-  tokens.forEach((token, index) => {
+  runs.forEach((token, index) => {
     const key = `${keyPrefix}i${index}`;
     switch (token.type) {
       case "codex": {
@@ -66,6 +69,16 @@ export function renderInline(
         const path = citation.target === "name" ? null : codexPath(citation.attrs.path!);
         if (path === null) { out.push(<ProseSpan key={key} style={chip}>{label}</ProseSpan>); return; }
         out.push(<LocalLink key={key} path={path} label={label} context={context}><ProseSpan style={chip}>{label}</ProseSpan></LocalLink>);
+        return;
+      }
+      case "mention": {
+        const label = mentionLabel(token as unknown as MentionToken);
+        const spacing = inlineMentionSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
+        out.push(
+          <ProseSpan key={key} selectable style={spacing ? [mentionStyle, spacing] : mentionStyle}>
+            {context.renderText ? context.renderText(label) : label}
+          </ProseSpan>,
+        );
         return;
       }
       case "text":
@@ -129,7 +142,7 @@ export function renderInline(
         // A code path in a link's label must not replace its destination on hover.
         const children = renderInline(token.tokens, { ...context, links: undefined }, key, inBold, !!context.openFile);
         const local = localPath(token.href, !!context.openFile);
-        const spacing = inlineLinkSpacing(tokens[index - 1], tokens[index + 1], context.metrics.bodySize);
+        const spacing = inlineLinkSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
             <LocalLink key={key} path={local} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
@@ -186,6 +199,12 @@ function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, 
   const left = before && /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2));
   const right = after && /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)) && after.type !== "br" && after.type !== "link";
   if (left || right) return { marginLeft: left ? bodySize / 4 : 0, marginRight: right ? bodySize / 4 : 0 };
+}
+function inlineMentionSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {
+  if (Platform.OS !== "web") return;
+  const left = before && (before.type === "mention" || /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2)));
+  const right = after && after.type !== "br" && (after.type === "mention" || /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)));
+  if (left || right) return { marginLeft: left ? Math.round(bodySize / 4) : 0, marginRight: right ? Math.round(bodySize / 4) : 0 };
 }
 
 /** The favicon's edge for body text: a little under the font size, as Codex sets it. */
@@ -288,6 +307,9 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
         break;
       case "codespan":
         width += textWidth(token.text, size, CHAR_RATIO_MONO) + CODE_CHIP_PADDING * 2;
+        break;
+      case "mention":
+        width += textWidth(mentionLabel(token as unknown as MentionToken), size, ratio) + MENTION_CHIP_PADDING * 2;
         break;
       case "escape":
       case "image":

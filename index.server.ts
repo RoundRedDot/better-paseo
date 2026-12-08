@@ -1,7 +1,7 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { updateCheckRpc } from "./shared/update-check";
 import { agentUpdatesRpc } from "./shared/agent-updates";
@@ -173,6 +173,42 @@ async function resolveSelector(
 function isWithinDir(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel) && rel !== `..${sep}`);
+}
+
+/**
+ * Paseo's daemon materializes provider and tool image outputs into
+ * `<PASEO_HOME>/paseo-attachments/<sha256>.<ext>` (Paseo >=0.18) or a legacy
+ * `<tmpdir>/paseo-attachments-<rand>/<sha256>.<ext>` directory, and renders
+ * them as `![Image](file:///...)` in assistant messages.
+ */
+const PROVIDER_IMAGE_FILENAME = /^[0-9a-f]{64}\.[a-z0-9]+$/i;
+const LEGACY_ATTACHMENTS_DIR = /^paseo-attachments-[^/\\]+$/;
+
+async function resolveMaterializedProviderImage(target: string): Promise<string | null> {
+  const name = basename(target);
+  if (!PROVIDER_IMAGE_FILENAME.test(name)) return null;
+  let realTarget: string;
+  try {
+    realTarget = await realpath(target);
+  } catch {
+    return null;
+  }
+  if (!PROVIDER_IMAGE_FILENAME.test(basename(realTarget))) return null;
+  const home = expandHome(process.env.PASEO_HOME || join(homedir(), ".paseo"));
+  try {
+    const realAttachments = await realpath(join(home, "paseo-attachments"));
+    if (dirname(realTarget) === realAttachments) return realTarget;
+  } catch {
+    // The attachments folder does not exist yet on this host.
+  }
+  try {
+    const realTmp = await realpath(tmpdir());
+    const parent = dirname(realTarget);
+    if (dirname(parent) === realTmp && LEGACY_ATTACHMENTS_DIR.test(basename(parent))) return realTarget;
+  } catch {
+    // Ignore inaccessible tmpdir.
+  }
+  return null;
 }
 
 /**
@@ -355,7 +391,8 @@ export default function contribute(server: PluginServerContext) {
     const target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
     let handle: FileHandle | null = null;
     try {
-      const confined = await resolveInsideWorkspace(target, input.cwd);
+      const confined = await resolveInsideWorkspace(target, input.cwd)
+        ?? await resolveMaterializedProviderImage(target);
       if (!confined) return { ...empty, error: "Image is outside the workspace" };
       const entry = await stat(confined);
       if (!entry.isFile()) return { ...empty, error: "Not a file" };

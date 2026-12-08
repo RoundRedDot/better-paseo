@@ -1,3 +1,4 @@
+import type { DetailsToken } from "../details";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Animated, Platform, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import type { Token, Tokens } from "../../../vendor/marked";
@@ -9,6 +10,9 @@ import { inlineText } from "./inline";
 import type { CodexToken } from "../codex";
 import { localImagePath } from "./local-path";
 import { clearPendingTap, dismissSelections, holdSelection, isTap, notePendingTap, takePendingTap, tapPoint, TAP_SLOP, type TapPoint } from "./selection-taps";
+import { hasProseMath, tokensSpanClosedBracketMath } from "../math";
+import { hasCodexInline } from "./native-prose-source";
+import { hasMentionInline } from "../mention";
 
 /**
  * iOS and Android: a double tap selects one block. Both observe touches
@@ -41,15 +45,20 @@ export function selectableBlock(blocks: readonly Token[]): boolean {
       default: return false;
     }
   };
+  if (tokensSpanClosedBracketMath(blocks)) return true;
   return blocks.filter((block) => block.type !== "space").length === 1 && blocks.every(allowed);
 }
 
 /** Visible prose only: formatting delimiters, link targets and UI labels stay out. */
 export function blockSelectionText(blocks: readonly Token[], literalCodex = false): string {
+  if (tokensSpanClosedBracketMath(blocks)) return blocks.map((block) => block.raw).join("").trimEnd();
   return blocks.map((block): string => {
     switch (block.type) {
       case "space": return "";
-      case "paragraph": case "text": case "heading": return inlineText(block.tokens ?? [block], literalCodex);
+      case "paragraph": case "text": case "heading":
+        return hasProseMath(block.raw) && !hasCodexInline(block.tokens ?? []) && !hasMentionInline(block.tokens ?? [])
+          ? block.raw.trimEnd()
+          : inlineText(block.tokens ?? [block], literalCodex);
       case "blockquote": return blockSelectionText((block as Tokens.Blockquote).tokens, true);
       case "list": return (block as Tokens.List).items.map((item) => blockSelectionText(item.tokens, literalCodex)).join("\n");
       case "codex": {
@@ -61,11 +70,16 @@ export function blockSelectionText(blocks: readonly Token[], literalCodex = fals
       }
       case "code": return (block as Tokens.Code).text;
       case "table": {
+        if (hasProseMath(block.raw)) return block.raw.trimEnd();
         const table = block as Tokens.Table;
         return [table.header, ...table.rows].map((row) => row.map((cell) => inlineText(cell.tokens, literalCodex)).join("\t")).join("\n");
       }
+      case "details": {
+        const details = block as unknown as DetailsToken;
+        return [details.summary, blockSelectionText(details.tokens, literalCodex)].filter(Boolean).join("\n\n");
+      }
       case "html": return block.raw.replace(/\n+$/, "");
-      case "math": return String((block as Tokens.Generic).text ?? "");
+      case "math": return block.raw.trimEnd();
       default: return "";
     }
   }).filter(Boolean).join("\n\n");

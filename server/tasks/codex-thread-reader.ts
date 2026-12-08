@@ -1,5 +1,5 @@
-import { spawn as spawnChild, type ChildProcessWithoutNullStreams } from "node:child_process";
-
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
 /** How the host starts a Codex app-server for one provider, as `resolveCodexLaunch` reads it. */
 export interface CodexLaunch {
   command: string;
@@ -17,10 +17,14 @@ export interface CodexThreadSettings {
 }
 
 export type CodexSpawn = (command: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
+export type CodexTerminate = (child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals) => Promise<void> | void;
 
 export interface CodexThreadReaderOptions {
   spawn?: CodexSpawn;
-  /** An app-server with nothing to read is stopped this long after its last answer. */
+  /** Overrides how an unresponsive app-server is terminated after stdin EOF. */
+  terminate?: CodexTerminate;
+  /** Overrides process.platform for tests. */
+  platform?: NodeJS.Platform;
   idleMs?: number;
   /** Spawn and `initialize` together. */
   startTimeoutMs?: number;
@@ -85,8 +89,9 @@ class CodexRpcError extends Error {
 }
 
 const defaultSpawn: CodexSpawn = (command, args, env) =>
-  spawnChild(command, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  spawnProcess(command, args, { env, stdio: "pipe", windowsHide: true });
 
+const defaultTerminate: CodexTerminate = (child, signal) => terminateProcess(child, signal);
 /** A timer that does not hold the process open. */
 export function unref(timer: unknown): void {
   (timer as { unref?: () => void } | null)?.unref?.();
@@ -113,6 +118,8 @@ function text(value: unknown): string | null {
  */
 export function createCodexThreadReader(options: CodexThreadReaderOptions = {}): CodexThreadReader {
   const spawn = options.spawn ?? defaultSpawn;
+  const terminate = options.terminate ?? defaultTerminate;
+  const platform = options.platform ?? process.platform;
   const idleMs = options.idleMs ?? 20_000;
   const startTimeoutMs = options.startTimeoutMs ?? 15_000;
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
@@ -146,16 +153,30 @@ export function createCodexThreadReader(options: CodexThreadReaderOptions = {}):
     } catch {
       // Already closed.
     }
+    let kill: ReturnType<typeof setTimeout> | undefined;
+    const signal = (sig: NodeJS.Signals) => {
+      try {
+        void Promise.resolve(terminate(child, sig)).catch(() => {});
+      } catch {
+        // Already gone or could not signal.
+      }
+    };
     const term = setTimeout(() => {
       if (child.exitCode !== null || child.signalCode !== null) return;
-      child.kill("SIGTERM");
-      const kill = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      }, stopGraceMs);
-      unref(kill);
+      signal("SIGTERM");
+      // On Windows, terminateProcess already force-kills the process tree via taskkill /T /F.
+      if (platform !== "win32") {
+        kill = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) signal("SIGKILL");
+        }, stopGraceMs);
+        unref(kill);
+      }
     }, stopGraceMs);
     unref(term);
-    void server.exited.then(() => clearTimeout(term));
+    void server.exited.then(() => {
+      clearTimeout(term);
+      clearTimeout(kill);
+    });
   }
 
   function request(key: string, server: AppServer, method: string, params: unknown, timeoutMs: number): Promise<unknown> {

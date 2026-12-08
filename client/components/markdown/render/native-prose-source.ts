@@ -7,6 +7,7 @@ import { lexBlock } from "../lex";
 import { parseWebLink } from "../../../tools/web-link";
 import { splitFileLocation } from "../../../paths/file-location";
 import { publicHost } from "../../../../shared/public-host";
+import { hasMentionInline, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
 
 export type ProseLink = { kind: "path" | "file" | "url"; target: string; copyLabel?: string };
 export const PROSE_CODE_PATH_PREFIX = "bc-prose://path/";
@@ -89,12 +90,14 @@ function proseWriter(favicon?: FaviconPolicy, nativeFileLinks = false) {
   };
   // Links are bold (the native link style has no weight): a label is wrapped
   // once, and `bold` drops the markers of a `strong` inside it.
-  const walk = (runs: readonly Token[] = [], bold = false, inNativeLinkLabel = false): string => runs.map((token): string => {
+  const walk = (runs: readonly Token[] = [], bold = false, inNativeLinkLabel = false): string =>
+    (normalizeMentionInlineBreaks(runs) ?? []).map((token): string => {
     switch (token.type) {
       case "text": return token.tokens ? walk(token.tokens, bold, inNativeLinkLabel) : escapeProse(softBreaks(decodeEntities(token.text)));
       case "escape": return escapeProse(token.text);
       case "br": return "\n";
       case "html": return escapeProse(token.raw);
+      case "mention": return escapeProse(mentionLabel(token as unknown as MentionToken));
       case "codespan": {
         const label = code(token.text);
         const path = isPathLike(token.text) || (nativeFileLinks && isPathLike(splitFileLocation(token.text).path));
@@ -127,13 +130,13 @@ export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPol
   return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
 }
 
-/** Local images retain their existing preview UI. */
+/** Local images and styled mentions retain their own renderers off iOS native prose. */
 export function hasCodexInline(tokens: readonly Token[]): boolean {
   return tokens.some((token) => token.type === "codex" || ("tokens" in token && token.tokens && hasCodexInline(token.tokens)));
 }
 
 export function nativeParagraphs(tokens: readonly Token[]): boolean {
-  return !hasCodexInline(tokens) && tokens.some((token) => token.type === "paragraph" || token.type === "text") && tokens.every((token) =>
+  return !hasCodexInline(tokens) && !hasMentionInline(tokens) && tokens.some((token) => token.type === "paragraph" || token.type === "text") && tokens.every((token) =>
     token.type === "space" || ((token.type === "paragraph" || token.type === "text") &&
       !token.tokens?.some((run) => run.type === "image" && localImagePath(run.href) !== null)));
 }

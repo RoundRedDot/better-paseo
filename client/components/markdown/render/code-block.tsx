@@ -63,7 +63,7 @@ export function CodeBlock({
   const Frame = collapseCode && variant === "compact" ? FadeIn : View;
   return (
     <Frame style={styles.codeBlock}>
-      {lang.toLowerCase() === "mermaid" && closed ? (
+      {(lang.toLowerCase() === "mermaid" || (lang.toLowerCase() === "math" && token.text.trim() !== "")) && closed ? (
         <Markdown>{token.raw}</Markdown>
       ) : isTextFence(lang) ? (
         <MarkdownCodePreview code={token.text} language={language} context={context} closed={closed}
