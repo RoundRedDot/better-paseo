@@ -4,6 +4,7 @@ import type { ExtendedThemeTokens } from "./theme-tokens";
 import { insertIntoComposer, type SelectionMenuTarget } from "./selection-actions";
 import { blockSelectionText } from "./markdown/render/block-selection";
 import { lexBlock } from "./markdown/lex";
+import { tokensSpanClosedBracketMath } from "./markdown/math";
 import { selectionViewLoading, selectionViewRetryable } from "../translation/selection";
 import type { InlineTranslationState } from "../translation/inline";
 import { SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "../translation/ui";
@@ -30,7 +31,9 @@ export interface ReplyBlockMenuActions {
 
 /** The block's text as read: what Copy and Quote put out, without formatting marks, link targets or fences. */
 export function replyBlockCopy(markdown: string, codexDirectives: boolean): { text: string } {
-  const blocks: Token[] = lexBlock(markdown, false, codexDirectives).filter((token) => token.type !== "space" && token.type !== "def");
+  const tokens = lexBlock(markdown, false, codexDirectives);
+  if (tokensSpanClosedBracketMath(tokens)) return { text: markdown.trimEnd() };
+  const blocks: Token[] = tokens.filter((token) => token.type !== "space" && token.type !== "def");
   return { text: blockSelectionText(blocks) };
 }
 

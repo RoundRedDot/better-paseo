@@ -1,7 +1,7 @@
 import React from "react";
 import { Platform, Text, View } from "react-native";
 import type { MarkedToken, Token, Tokens } from "../../../vendor/marked";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import type { MathToken } from "../lex";
 import type { InsightToken } from "../insight";
 import type { CodexToken } from "../codex";
@@ -13,10 +13,12 @@ import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { contentTextProps, contentTextStyle } from "../../../ui/content-text";
 import { MarkdownProse, NativeProseGroup } from "./prose";
-import { nativeList, nativeParagraphs } from "./native-prose-source";
+import { hasCodexInline, nativeList, nativeParagraphs } from "./native-prose-source";
+import { hasMentionInline } from "../mention";
 import { CopyButton } from "../../../ui/copy-button";
 import { LocalImage } from "./local-image";
 import { splitLocalImages } from "./local-path";
+import { hasProseMath, tokenHasRenderableMath, tokensSpanClosedBracketMath } from "../math";
 import {
   BULLETS,
   CHAR_RATIO_MONO,
@@ -49,6 +51,11 @@ export interface BlockOptions {
 function optionSource(options: BlockOptions): string {
   return `${options.first ? 1 : 0}${options.open ? 1 : 0}${options.inQuote ? 1 : 0}`;
 }
+function delegatesMathToHost(raw: string, context: RenderContext, inlineTokens?: readonly Token[]): boolean {
+  if (context.renderText) return false;
+  if (inlineTokens && (hasCodexInline(inlineTokens) || hasMentionInline(inlineTokens))) return false;
+  return hasProseMath(raw);
+}
 
 /** Block tokens as React Native nodes; `space` and link definitions draw nothing. */
 export function renderBlocks(
@@ -57,10 +64,17 @@ export function renderBlocks(
   keyPrefix: string,
   options: BlockOptions,
 ): React.ReactNode[] {
+  if (!context.renderText && tokensSpanClosedBracketMath(tokens)) {
+    const raw = tokens.map((token) => token.raw).join("").trimEnd();
+    return [<Markdown key={keyPrefix}>{raw}</Markdown>];
+  }
   if (Platform.OS === "ios" && !context.plainProse) {
     const list = tokens.find((token) => token.type !== "space");
-    if (nativeParagraphs(tokens) ||
-      (list && nativeList(list) && tokens.every((token) => token === list || token.type === "space"))) {
+    if (
+      !tokens.some(tokenHasRenderableMath) &&
+      (nativeParagraphs(tokens) ||
+        (list && nativeList(list) && tokens.every((token) => token === list || token.type === "space")))
+    ) {
       return [<NativeProseGroup key={keyPrefix} context={context} tokens={tokens} inQuote={options.inQuote} />];
     }
   }
@@ -158,8 +172,11 @@ function renderBlock(
   }
 
   if (generic.type === "math") {
-    // TeX source on the code face (plan D6): readable, and copyable as TeX.
     const math = generic as unknown as MathToken;
+    if (!context.renderText && math.closed && math.text !== "") {
+      return <Markdown key={key}>{math.raw.trimEnd()}</Markdown>;
+    }
+    // While unclosed or under custom text decoration, keep readable TeX source.
     return (
       <MarkdownProse key={key} context={context} {...(codeSurface as object)} style={styles.plain} text={math.text} />
     );
@@ -172,6 +189,22 @@ function renderBlock(
       return null;
 
     case "heading": {
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return (
+          <View
+            key={key}
+            style={
+              options.first
+                ? styles.headingBlockFirst
+                : Math.min(4, Math.max(1, token.depth)) <= 2
+                  ? styles.headingBlock
+                  : styles.headingBlockMinor
+            }
+          >
+            <Markdown>{token.raw.trimEnd()}</Markdown>
+          </View>
+        );
+      }
       // Deeper hashes clamp to 4: a chat bubble has no room for six tiers.
       const level = Math.min(4, Math.max(1, token.depth));
       const headingStyle = styles[HEADING_KEYS[level - 1] ?? "h4"];
@@ -197,16 +230,22 @@ function renderBlock(
       if (parts.some((part) => part.kind === "image")) {
         return (
           <View key={key}>
-            {parts.map((part, index) =>
-              part.kind === "image" ? (
-                <LocalImage key={index} path={part.path} context={context} />
-              ) : (
+            {parts.map((part, index) => {
+              if (part.kind === "image") return <LocalImage key={index} path={part.path} context={context} />;
+              const partRaw = part.tokens.map((run) => run.raw ?? "").join("");
+              if (delegatesMathToHost(partRaw, context, part.tokens)) {
+                return <Markdown key={index}>{partRaw.trimEnd()}</Markdown>;
+              }
+              return (
                 <MarkdownProse key={index} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
                   tokens={part.tokens} />
-              ),
-            )}
+              );
+            })}
           </View>
         );
+      }
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
       }
       return (
         <MarkdownProse key={key} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
@@ -217,11 +256,13 @@ function renderBlock(
     // A bare text block: a tight list item's body, or prose marked could not
     // place anywhere else.
     case "text":
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
+      }
       return (
         <MarkdownProse key={key} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
           tokens={token.tokens ?? [token]} />
       );
-
     case "list":
       return renderList(token, context, key, options);
 
@@ -234,10 +275,18 @@ function renderBlock(
     case "hr":
       return <View key={key} style={options.openingRuleMargin ? [styles.rule, { marginBottom: options.openingRuleMargin }] : styles.rule} />;
 
-    case "table":
+    case "table": {
+      const tableInlineTokens = [
+        ...token.header.flatMap((cell) => cell.tokens),
+        ...token.rows.flatMap((row) => row.flatMap((cell) => cell.tokens)),
+      ];
+      if (delegatesMathToHost(token.raw, context, tableInlineTokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
+      }
       return (
         <MdTable key={key} token={token} context={context} open={options.open} keyPrefix={key} />
       );
+    }
 
     // HTML is shown as the source the author wrote, never interpreted.
     case "html": {
@@ -354,13 +403,23 @@ function renderRow(
   const only = body.length === 1 ? body[0] : undefined;
   const bodyNode =
     only !== undefined && (only.type === "text" || only.type === "paragraph") ? (
-      <MarkdownProse context={context} style={textStyle} tokens={(only as Tokens.Text).tokens ?? [only]} />
+      delegatesMathToHost(only.raw, context, (only as Tokens.Text).tokens) ? (
+        <View style={styles.listItemBody}>
+          <Markdown>{only.raw.trimEnd()}</Markdown>
+        </View>
+      ) : (
+        <MarkdownProse context={context} style={textStyle} tokens={(only as Tokens.Text).tokens ?? [only]} />
+      )
     ) : (
       <View style={[styles.listItemBody, { gap: metrics.itemGap }]}>
         {body.map((child, index) =>
           child.type === "text" || child.type === "paragraph" ? (
-            <MarkdownProse key={`${key}b${index}`} context={context} style={[textStyle, styles.listItemText]}
-              tokens={(child as Tokens.Text).tokens ?? [child]} />
+            delegatesMathToHost(child.raw, context, (child as Tokens.Text).tokens) ? (
+              <Markdown key={`${key}b${index}`}>{child.raw.trimEnd()}</Markdown>
+            ) : (
+              <MarkdownProse key={`${key}b${index}`} context={context} style={[textStyle, styles.listItemText]}
+                tokens={(child as Tokens.Text).tokens ?? [child]} />
+            )
           ) : (
             renderBlocks([child], context, `${key}b${index}`, { ...options, first: false })
           ),

@@ -24,6 +24,7 @@
 import type { Token } from "../../vendor/marked";
 import { lexBlockTokens } from "./lex";
 import { directiveChanged } from "./codex";
+import { hasUnclosedBracketMath } from "./math";
 
 // Footnote identifiers are alphanumeric, underscore or hyphen ([^1], [^note]).
 const footnoteReferencePattern = /\[\^[\w-]{1,200}\](?!:)/;
@@ -159,8 +160,11 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
   const htmlStack: string[] = [];
   // Whether the last block holds only output files (and the blank lines between them).
   let outputRun = false;
+  // Index in `tokens` up to which a closed multiline `\[...\]` span stays merged.
+  let bracketMathEndIndex = -1;
 
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
     const current = token.raw;
     const count = merged.length;
 
@@ -194,6 +198,11 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
       continue;
     }
 
+    if (index <= bracketMathEndIndex && count > 0) {
+      merged[count - 1] += current;
+      continue;
+    }
+
     if (isOutputFile(token)) {
       if (outputRun && count > 0) {
         merged[count - 1] += current;
@@ -205,12 +214,28 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
     }
     outputRun = false;
 
-    // An unclosed math block owns what follows until its `$$` pair arrives.
+    // An unclosed `$$` math block owns what follows until its `$$` pair arrives.
     if (count > 0) {
       const previous = merged[count - 1] ?? "";
       if (/^ {0,3}\$\$/.test(previous) && countDoubleDollars(previous) % 2 === 1) {
         merged[count - 1] = previous + current;
         continue;
+      }
+    }
+
+    // A multiline `\[...\]` display-math block split by blank lines merges
+    // only when a matching `\]` actually closes it before a code block; an
+    // unclosed `\[` in a completed reply leaves following blocks separate.
+    if (token.type !== "code" && hasUnclosedBracketMath(current)) {
+      let acc = current;
+      for (let look = index + 1; look < tokens.length; look += 1) {
+        const next = tokens[look]!;
+        if (next.type === "code") break;
+        acc += next.raw;
+        if (next.type !== "space" && !hasUnclosedBracketMath(acc)) {
+          bracketMathEndIndex = look;
+          break;
+        }
       }
     }
 
@@ -227,6 +252,13 @@ function reuse(previous: BlockCache, input: string, codex: boolean): BlockCache 
   if (linkDefinitionPattern.test(input)) return null;
   const stableCount = countStableBlocks(previous.blocks);
   if (stableCount === 0) return null;
+  if (
+    previous.input.includes("\\[") &&
+    input.slice(previous.input.length).includes("]") &&
+    previous.blocks.slice(0, stableCount).some((block) => !/^ {0,3}(`{3,}|~{3,})/.test(block) && hasUnclosedBracketMath(block))
+  ) {
+    return null;
+  }
   // An unfinished review can change earlier blocks when its header or closing
   // delimiter arrives. Ordinary appends can continue reusing those blocks.
   const appended = previous.input.slice(-2) + input.slice(previous.input.length);

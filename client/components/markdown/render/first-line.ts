@@ -121,8 +121,8 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
       case "code": {
         const code = token as Tokens.Code;
         const lang = codeLanguage(code.lang);
-        // A closed Mermaid fence is the host's diagram, which has no text line.
-        if (lang.toLowerCase() === "mermaid") return offset + metrics.bodyLineHeight / 2;
+        // A closed Mermaid or math fence is rendered by the host, which has no code header.
+        if (lang.toLowerCase() === "mermaid" || lang.toLowerCase() === "math") return offset + metrics.bodyLineHeight / 2;
         if (isTextFence(lang)) return offset + (metrics.codeCompact ? space.xs : space.sm) + CODE_HEADER_HEIGHT / 2;
         return offset + codeBlockFirstLineCenter(code.text, lang === "" ? "plaintext" : lang, metrics.codeCompact, layout.monoLineHeight);
       }
