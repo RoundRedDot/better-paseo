@@ -191,3 +191,70 @@ describe("the image viewer's hover names", () => {
     act(() => renderer.unmount());
   });
 });
+
+describe("the image viewer's web popover layer and Escape handling (#107)", () => {
+  it("opens as a top-layer manual popover, closes on Escape while consuming the event, and hides the popover on unmount", () => {
+    const keyListeners: Array<(event: KeyboardEvent) => void> = [];
+    const ownerDocument = {
+      addEventListener: vi.fn((type: string, listener: (event: KeyboardEvent) => void, capture?: boolean) => {
+        if (type === "keydown" && capture) keyListeners.push(listener);
+      }),
+      removeEventListener: vi.fn((type: string, listener: (event: KeyboardEvent) => void, capture?: boolean) => {
+        if (type === "keydown" && capture) {
+          const idx = keyListeners.indexOf(listener);
+          if (idx >= 0) keyListeners.splice(idx, 1);
+        }
+      }),
+    };
+    const attrs = new Map<string, string>();
+    const layerNode = {
+      ownerDocument,
+      style: {} as Record<string, string>,
+      setAttribute: vi.fn((name: string, value: string) => attrs.set(name, value)),
+      showPopover: vi.fn(),
+      hidePopover: vi.fn(),
+    };
+    const onClose = vi.fn();
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => {
+      renderer = TestRenderer.create(
+        React.createElement(ImageViewer, {
+          open: true, onClose, uri: "data:image/png;base64,AAAA", width: 40, height: 30,
+          label: PATH, path: PATH, tokens,
+        }),
+        {
+          createNodeMock: (element) => (element.props as { testID?: string }).testID === "image-viewer-layer" ? layerNode : null,
+        },
+      );
+    });
+
+    expect(attrs.get("popover")).toBe("manual");
+    expect(layerNode.showPopover).toHaveBeenCalledTimes(1);
+    expect(keyListeners).toHaveLength(1);
+
+    // Composing or modified Escape must not close the viewer.
+    const ignored = {
+      key: "Escape", isComposing: true, defaultPrevented: false,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn(),
+    } as unknown as KeyboardEvent;
+    keyListeners[0]!(ignored);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Bare Escape closes the viewer and stops propagation.
+    const escape = {
+      key: "Escape", isComposing: false, defaultPrevented: false,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn(),
+    } as unknown as KeyboardEvent;
+    keyListeners[0]!(escape);
+    expect(escape.preventDefault).toHaveBeenCalledTimes(1);
+    expect(escape.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(escape.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.unmount());
+    expect(layerNode.hidePopover).toHaveBeenCalledTimes(1);
+    expect(keyListeners).toHaveLength(0);
+  });
+});

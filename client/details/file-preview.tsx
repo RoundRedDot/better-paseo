@@ -214,8 +214,9 @@ export function bindSidebarFileEscape(node: unknown, close: () => void): () => v
     const active = doc.activeElement;
     if (active && active !== doc.body && !scope.contains(active)) return;
     if (scope.querySelector?.('[data-testid="task-card-menu"]')) return;
-    // The toolbar's "⋯" menu takes Escape for itself.
+    // The toolbar's "⋯" menu or a fullscreen image viewer takes Escape for itself.
     if (doc.querySelector?.('[data-testid="details-copy-menu"]')) return;
+    if (doc.querySelector?.('[data-testid="image-viewer-layer"]')) return;
     if (hoverPreviewOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();

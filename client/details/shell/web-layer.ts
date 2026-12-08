@@ -122,8 +122,9 @@ export function layerTakesKey(node: unknown, event?: KeyboardEvent): boolean {
   const layer = node as HTMLElement | null;
   if (!layer || typeof layer.getClientRects !== "function" || layer.getClientRects().length === 0) return false;
   if (event?.key !== "Escape") return true;
-  // The copy menu's own Escape closes the menu, not the panel.
+  // The copy menu's or fullscreen image viewer's own Escape closes that layer first.
   if (layer.querySelector?.('[data-testid="details-copy-menu"]')) return false;
+  if (layer.ownerDocument.querySelector?.('[data-testid="image-viewer-layer"]')) return false;
   return !previewOpenBesides(layer);
 }
 
