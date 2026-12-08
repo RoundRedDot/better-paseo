@@ -455,7 +455,6 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   Translate when available, the model with its provider logo, the clock and the duration.
   The footer's Translate opens a preview of the whole reply. On a phone the footer drops the
   clock, then the model, to stay on one line.
-  With **Use Paseo’s file viewer** on, matching replies use the native footer instead.
 - Rows take back 12 of the host's 16 between timeline items (`ROW_GAP_COMPENSATION`).
 
 ### Markdown
@@ -498,8 +497,6 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
 - Images: a `surfaceCode` card with a 28 header and a show/hide toggle, the canvas on `surface0`,
   at most 480 tall inline; chips give the dimensions and size. The viewer is a 90% black backdrop,
   zoom 0.25 to 8; a double tap resets, and a 96 pt drag, a flick, Escape or back closes it.
-- With **Use Paseo’s file viewer** on, local-file and local-image replies use the native
-  viewer. Other replies and tool rows retain their plugin file controls.
 - Selected text on the web raises a floating Copy / Add to chat bar; native uses the platform
   menu.
 - On iOS and Android a double tap selects one prose block, with a Copy selected / Translate menu

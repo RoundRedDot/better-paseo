@@ -152,6 +152,35 @@ describe("inline path theme color", () => {
 });
 
 describe("iOS Markdown prose", () => {
+  it.each(["web", "ios"])("opens the Markdown destination and inline line range in the native viewer on %s", async (platform) => {
+    os.__rnMockOS = platform;
+    const openFile = vi.fn(() => true);
+    const source = "[`label.ts`](main.ts#L11-L19) and `src/app.ts:23-25`";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownView, {
+      text: source, tokens, variant: "document", openFile,
+    })); });
+    try {
+      await act(async () => {
+        if (platform === "ios") {
+          const press = native(renderer)[0]!.props.onLinkPress;
+          press({ nativeEvent: { url: "bc-prose://0" } });
+          press({ nativeEvent: { url: "bc-prose://path/1" } });
+        } else {
+          const pressPath = (label: string) => renderer.root.findAll((node) =>
+            node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!.props.onPress();
+          pressPath("main.ts#L11-L19");
+          pressPath("src/app.ts");
+        }
+      });
+      expect(openFile.mock.calls).toEqual([["main.ts#L11-L19"], ["src/app.ts:23-25"]]);
+      expect(openPath).not.toHaveBeenCalled();
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
   it("uses one selectable native view across all inline runs, with existing reading styles", async () => {
     const renderer = await render("See **bold** and *italic* with `value`.");
     expect(native(renderer)).toHaveLength(1);

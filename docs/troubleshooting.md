@@ -9,7 +9,7 @@
 | Symptom | What to do |
 | --- | --- |
 | Rows overlap, or a reply overlaps the row below | Turn off **Tight rows** or **Tight reply**. |
-| A reply needs a remote image | Turn off **Plugin markdown for replies**. |
+| A reply needs a host image or Paseo's file links | Turn off **Plugin markdown for replies**. |
 | A selected table cell has no **Add to chat** action on a phone | Paseo does not yet let plugins write into the composer; **Copy selected** is always available. |
 | A sent prompt lost its image or attachment, or has no rewind menu | Turn off **Enhanced prompt bubble**. Paseo 0.14.0 to 0.19.1 do not pass a prompt's images or attachments to plugins, so the plugin bubble cannot show them or hand those prompts back on its own. Turning it off is a workaround until Paseo passes them on ([#11559](https://github.com/getpaseo/paseo/issues/11559)). |
 | Ctrl/Cmd+F misses old messages | Scroll up to load them, or hand replies back to Paseo as above. |

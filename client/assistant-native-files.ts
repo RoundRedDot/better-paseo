@@ -30,7 +30,7 @@ function containsFile(tokens: readonly Token[]): boolean {
   });
 }
 
-/** Leave file-opening replies to Paseo; plugin rows cannot navigate its file panel. */
+/** Find replies to hand back on clients without the workspace layout API. */
 export function assistantNeedsNativeFiles(text: string): boolean {
   // Keep references with their definitions, using the lexer's existing
   // transient cache rather than retaining whole replies in the block LRU.

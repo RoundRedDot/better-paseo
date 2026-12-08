@@ -97,12 +97,13 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
   const sites = useMemo(() => webLinkSites(blockTokens ?? tokens), [blockTokens, tokens]);
   const favicons = useFaviconSites(sites);
   const lookup = context.links?.favicon ?? null;
+  const nativeFileLinks = !!context.openFile;
   const source = useMemo<NativeProseSource>(() => {
     const policy: FaviconPolicy = (site) => faviconLoaded(site) ? siteFaviconUrl(site)
       : faviconFailed(site) ? faviconSource(site, lookup) : null;
-    return blockTokens ? nativeBlockSource(blockTokens, policy)
-      : text === undefined ? nativeProseSource(tokens ?? [], policy) : { markdown: escapeProse(text), links: [], hosts: [] };
-  }, [tokens, text, blockTokens, favicons, lookup]); // eslint-disable-line react-hooks/exhaustive-deps
+    return blockTokens ? nativeBlockSource(blockTokens, policy, nativeFileLinks)
+      : text === undefined ? nativeProseSource(tokens ?? [], policy, nativeFileLinks) : { markdown: escapeProse(text), links: [], hosts: [] };
+  }, [tokens, text, blockTokens, favicons, lookup, nativeFileLinks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Again when a site's state changes: a failure that has expired asks once more.
   useEffect(() => {
     for (const site of sites) prefetchFavicon(site);
@@ -148,6 +149,7 @@ function IOSProseWithPaths({ component: Component, nativeProps, source, context 
     const link = source.links[linkIndex(nativeEvent.url)];
     if (!link) return;
     if (link.kind === "url") { openLink(link.target); return; }
+    if (context.openFile?.(link.target)) return;
     const absolutePath = link.kind === "file" ? resolveLocalLink(link.target, paths.cwd) : formatPath(link.target, paths).absolutePath;
     // A text file, linked or in code, opens in the details panel.
     const copyLabel = () => void copy(link.copyLabel ?? link.target, { feedback: "toast" });

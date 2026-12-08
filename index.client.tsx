@@ -20,6 +20,7 @@ import { transformNotification } from "./client/notice-transform";
 import { agentMessageSchema } from "./client/tools/agent-message";
 import { assistantRows, hasBrowserPromptFence, hasUiFence } from "./client/assistant-transform";
 import { assistantNeedsNativeFiles } from "./client/assistant-native-files";
+import { workspaceFileOpener } from "./client/workspace-file-opener";
 import { externalHistoryRows } from "./client/external-history";
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { markBitmapsRpc } from "./shared/mark-rpc";
@@ -41,6 +42,7 @@ function toJsonValue(value: unknown): JsonValue {
 }
 
 export default function contribute(client: PluginClientContext) {
+  const openWorkspaceFile = workspaceFileOpener(client);
   loadMark("contribute.start");
   // The daemon's preferences, asked for before anything else: iOS and Android
   // have no local copy, and a row's settings hook would ask only once rows
@@ -257,7 +259,7 @@ export default function contribute(client: PluginClientContext) {
           const imported = externalHistoryRows(item.text, phase, item.messageId);
           // Imported tool output is source, not prose. Keep its specialized
           // cards unless an actual prose row needs native file navigation.
-          const nativeFiles = preferences.fileOpeningMode === "paseo" && (imported
+          const nativeFiles = !openWorkspaceFile && preferences.fileOpeningMode === "paseo" && (imported
             ? imported.some((row) => {
               const data = row.data;
               return row.kind === "omp-assistant" && data !== null &&
@@ -277,7 +279,7 @@ export default function contribute(client: PluginClientContext) {
     schema: z.object({ text: z.string(), phase: z.string().optional(),
       blockIndex: z.number().int().nonnegative().optional(), messageText: z.string().optional(),
       listContinuation: z.boolean().optional(), imagePaths: z.array(z.string()).optional() }),
-    Component: LiveAssistantRenderer,
+    Component: (props) => <LiveAssistantRenderer {...props} openWorkspaceFile={openWorkspaceFile} />,
   });
 
   // A host notice — the ⓘ row a finished background job produces — is the

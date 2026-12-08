@@ -44,6 +44,7 @@ import { isSystemErrorReply } from "./assistant-text";
 import { HOST_REWIND_MENU } from "./ui/host-rewind";
 import { publishHubSnapshot } from "./hub-activity";
 import { MarkdownView } from "./components/markdown/markdown-view";
+import type { OpenWorkspaceFile } from "./workspace-file-opener";
 import { lexBlock } from "./components/markdown/lex";
 import { replyImagePaths, splitLocalImages } from "./components/markdown/render/local-path";
 import { variantMetrics } from "./components/markdown/render/styles";
@@ -560,14 +561,24 @@ const ASSISTANT_REVEAL = { web: false, native: true } as const;
 /**
  * The assistant's own reply, drawn with the plugin's markdown renderer.
  *
- * Mermaid fences delegate to the host Markdown component. Host images and
- * file-path links still need `assistantMarkdown` off to hand the turn back.
+ * Mermaid fences delegate to the host Markdown component.
  */
-function LiveAssistantRendererBody(props: PluginTimelineItemProps<LiveAssistantPayload>) {
+type AssistantRendererProps = PluginTimelineItemProps<LiveAssistantPayload> & {
+  openWorkspaceFile?: OpenWorkspaceFile;
+};
+
+function LiveAssistantRendererBody({ openWorkspaceFile, ...props }: AssistantRendererProps) {
+  const { agentId } = props;
+  const paths = useContext(PathContext);
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  const openFile = useCallback((path: string) =>
+    !!workspaceId && openWorkspaceFile?.(workspaceId, agentId, path, paths.cwd, paths.home) === true,
+  [openWorkspaceFile, workspaceId, agentId, paths.cwd, paths.home]);
   if (parseSystemEnvelope(props.item.data.text)) return <LiveAssistantMessageRenderer {...props} />;
   return <InlineTranslation agentId={props.agentId} kind="assistant_message" text={props.item.data.text} streaming={props.item.data.phase === "streaming"}>
     {(inline) => props.item.data.blockIndex !== undefined && props.item.data.messageText === undefined
-      ? <AssistantBlockRenderer {...props} inline={inline} /> : <LiveAssistantMessageRenderer {...props} inline={inline} />}
+      ? <AssistantBlockRenderer {...props} inline={inline} openFile={openWorkspaceFile ? openFile : undefined} />
+      : <LiveAssistantMessageRenderer {...props} inline={inline} openFile={openWorkspaceFile ? openFile : undefined} />}
   </InlineTranslation>;
 }
 
@@ -675,7 +686,10 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
 }
 
 /** Interior blocks have no message footer, tail registration or timing reads. */
-function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inline }: PluginTimelineItemProps<LiveAssistantPayload> & { inline: InlineTranslationState }) {
+function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inline, openFile }: PluginTimelineItemProps<LiveAssistantPayload> & {
+  inline: InlineTranslationState;
+  openFile?: (path: string) => boolean;
+}) {
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences, layout.platform);
   useSelectionActions(tokens, preferences.selectionActions);
@@ -703,6 +717,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
       <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant} replyGutter={replyGutter}
         compact={layout.compact} firstBlock={item.data.blockIndex === 0} openingRuleMargin={openingRuleMargin} onRevealPath={onRevealPath}
         listContinuation={item.data.listContinuation} imagePaths={imagePaths}
+        openFile={preferences.fileOpeningMode === "paseo" ? openFile : undefined}
         probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} />}</InlineReplyBlock>
     </SelectionTranslationScope>
     <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
@@ -721,7 +736,8 @@ function LiveAssistantMessageRenderer({
   layout,
   timestamp,
   inline,
-}: PluginTimelineItemProps<LiveAssistantPayload> & { inline?: InlineTranslationState }) {
+  openFile,
+}: PluginTimelineItemProps<LiveAssistantPayload> & { inline?: InlineTranslationState; openFile?: (path: string) => boolean }) {
   const messageText = item.data.messageText ?? item.data.text;
   const streaming = item.data.phase === "streaming";
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
@@ -826,6 +842,7 @@ function LiveAssistantMessageRenderer({
             compact={layout.compact}
             streaming={streaming}
             onRevealPath={handleRevealPath}
+            openFile={preferences.fileOpeningMode === "paseo" ? openFile : undefined}
             imagePaths={imagePaths}
             probeId={`assistant:${timestamp.getTime()}`}
           />}</InlineReplyBlock> : null}
@@ -1259,7 +1276,8 @@ function LiveUserMessageRendererBody({
 const ToolCallMemo = memo(LiveToolCallRendererBody, toolPropsEqual);
 const ReasoningMemo = memo(LiveReasoningRendererBody, reasoningPropsEqual);
 const TodoMemo = memo(LiveTodoRendererBody, todoPropsEqual);
-const AssistantMemo = memo(LiveAssistantRendererBody, assistantPropsEqual);
+const AssistantMemo = memo(LiveAssistantRendererBody, (previous, next) =>
+  previous.openWorkspaceFile === next.openWorkspaceFile && assistantPropsEqual(previous, next));
 const NoticeMemo = memo(LiveNoticeRendererBody, noticePropsEqual);
 const UserMessageMemo = memo(LiveUserMessageRendererBody, userMessagePropsEqual);
 
@@ -1304,7 +1322,7 @@ function AgentPaths({ agentId, children }: { agentId: string; children: React.Re
   return <PathContext.Provider value={usePathContextValue(agentId)}>{children}</PathContext.Provider>;
 }
 
-export function LiveAssistantRenderer(props: PluginTimelineItemProps<LiveAssistantPayload>) {
+export function LiveAssistantRenderer(props: AssistantRendererProps) {
   const held = useHeldRow({ compact: props.layout.compact });
   if (held) return held;
   // The agent's directory, so a relative path in the reply (a link, or inline

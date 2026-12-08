@@ -42,7 +42,7 @@ const TRANSFORMERS = [
   "omp-enhanced-error",
 ];
 
-function fakeClient(read: () => unknown, readTranslation?: () => unknown) {
+function fakeClient(read: () => unknown, readTranslation?: () => unknown, workspaceLayout?: () => unknown) {
   const registrations: Registration[] = [];
   const rpc = vi.fn((contract: { name: string }) => {
     if (contract.name === "settings.presentation.read") return read();
@@ -65,6 +65,7 @@ function fakeClient(read: () => unknown, readTranslation?: () => unknown) {
   };
   const client = {
     rpc,
+    workspaceLayout,
     paseo: { observeEvents },
     addTimelineTransformer(contribution: { id: string; transform: Transform }) {
       const entry = { id: contribution.id, transform: contribution.transform, removed: false };
@@ -258,6 +259,21 @@ describe("preferences read while the plugin loads", () => {
       const text = "[Docs](https://example.com/notes.md)";
       expect(assistant!.transform({ item: { type: "assistant_message", text }, phase }))
         .toMatchObject({ items: [{ kind: "omp-assistant", data: { text } }] });
+    }
+    cleanup();
+  });
+
+  it("preserves Plugin Markdown in native file mode when workspace layouts are available", async () => {
+    const { contribute, preferences } = await load();
+    preferences.updateEnhancerPreferences({ fileOpeningMode: "paseo" });
+    const plugin = fakeClient(() => new Promise(() => {}), undefined, () => ({}));
+    const cleanup = contribute(plugin.client as never);
+    const transform = plugin.active("omp-enhanced-assistant")[0]!.transform;
+    for (const phase of ["streaming", "complete"]) {
+      for (const text of ["[Design](docs/WORKFLOW.md#L7-L9)", "Read `src/main.ts`.", "![Image](file:///tmp/screenshot.png)"]) {
+        expect(transform({ item: { type: "assistant_message", text }, phase }))
+          .toMatchObject({ items: [{ kind: "omp-assistant", data: { text } }] });
+      }
     }
     cleanup();
   });

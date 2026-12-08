@@ -66,6 +66,7 @@ export interface MarkdownViewProps {
   size?: number;
   /** The timeline reply’s file images, including across virtual rows. */
   imagePaths?: readonly string[];
+  openFile?: RenderContext["openFile"];
   /** Press on a file path in the prose. */
   onRevealPath?: (path: string, onMissing?: () => void) => void;
   /** Debug only: names this message so the perf probes can track it across chunks. */
@@ -114,6 +115,7 @@ export function MarkdownView({
   replyGutter,
   replyProseAction,
   size,
+  openFile,
   onRevealPath,
   imagePaths,
   probeId,
@@ -181,12 +183,13 @@ export function MarkdownView({
       codexDirectives,
       blockSelection,
       replyGutter,
+      openFile,
       onRevealPath,
       imagePaths,
       renderText,
       links,
     }),
-    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, replyGutter, onRevealPath, imagePaths, renderText, links],
+    [styles, tokens, metrics, variant, collapseCode, plainProse, codexDirectives, blockSelection, replyGutter, openFile, onRevealPath, imagePaths, renderText, links],
   );
 
   // A streamed chunk changes the tail and leaves every block before it as it
