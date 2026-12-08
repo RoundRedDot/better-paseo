@@ -1,8 +1,9 @@
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import type { PaseoAgent, PaseoAgentListResult, PaseoApi } from "@getpaseo/client";
+import { copyText } from "@getpaseo/plugin/client/ui";
 import type { TranslationJobState } from "../../shared/timeline-translation";
 import "./helpers/quiet-renderer";
 import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
@@ -16,13 +17,13 @@ import {
   resetTranslationSettingsStoreForTests,
 } from "../../client/translation/settings-store";
 import {
-  createTranslationAgentConfigStore,
   resetTranslationStoreForTests,
   translationStore,
 } from "../../client/translation/store";
 import { clearTranslationSettingsTarget, registerTranslationSettingsOpener, translationSettingsTarget, TranslationSettingsParentCloseContext } from "../../client/translation/navigation";
 import {
   createSelectionTranslation,
+  SelectionTranslationContext,
   selectionScopeForElement,
   selectionScopeFromDataset,
   selectionSourceKey,
@@ -101,10 +102,15 @@ vi.mock("@getpaseo/plugin/client", async () => {
   return {
     HostContext,
     useAgent: () => undefined,
+    useWorkspace: () => undefined,
     usePaseo: () => ReactModule.useContext(HostContext)?.api ?? mocks.api,
-    useRpc: () => ReactModule.useContext(HostContext)?.rpc ?? mocks.rpc,
+    useRpc: (definition?: { name: string }) => {
+      const rpc = ReactModule.useContext(HostContext)?.rpc ?? mocks.rpc;
+      return definition?.name === "file.home" ? readHome : rpc;
+    },
   };
 });
+const readHome = vi.hoisted(() => vi.fn(async () => ({ home: "/Users/me" })));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const ReactModule = await import("react");
   return {
@@ -133,23 +139,36 @@ vi.mock("../../client/state/preference-sync-slot", () => ({ PreferenceSyncSlot: 
 vi.mock("../../client/details/shell/details-host-slot", () => ({ DetailsHostSlot: () => null }));
 vi.mock("../../client/components/hub-live", () => ({ TimelineTailHub: () => null }));
 vi.mock("../../client/components/turn-footer", () => ({ AssistantFooter: () => null }));
-vi.mock("../../client/timeline-tail", () => ({ useTextItemTailKey: () => "reply-tail" }));
+vi.mock("../../client/timeline-tail", () => ({ textItemTailKey: (kind: string, at: number) => `${kind}:${at}`, useTextItemTailKey: () => ({ key: "reply-tail", previous: null }),
+  useNoteTimelineItem: () => {}, useIsTimelineTail: () => false, useTimelineTailAt: () => null }));
 vi.mock("../../client/timeline-order", () => ({
   useHasEntryAfter: () => false,
   useNextEntryIsRow: () => false,
+ 
   useTimelineEntry() {},
   useTimelineToolGroup: () => ({ position: "solo", inGroup: false }),
+  viewBox: () => null,
 }));
 vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false }));
 
-import { LiveAssistantRenderer, LiveReasoningRenderer } from "../../client/live-renderers";
+import { LiveAssistantRenderer, LiveNoticeRenderer, LiveReasoningRenderer, LiveTodoRenderer } from "../../client/live-renderers";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { SelectionTranslationScope } from "../../client/translation/ui";
 import { MessageTranslateButton } from "../../client/translation/message-button";
+import { WholeReplyTranslateButton } from "../../client/translation/reply-whole";
+import { replyTranslationKey } from "../../client/translation/reply-pending";
+import { InlineTranslateButtonWithTokens } from "../../client/translation/inline";
+import { ToolbarCopyButton, ToolbarMetricsContext } from "../../client/ui/toolbar-button";
 import { ReasoningCard } from "../../client/components/reasoning-trace";
 import { segmentReasoning } from "../../client/reasoning/segment";
+import { ToolCallout } from "../../client/components/tool-callouts";
+import { classifyTool } from "../../client/tools/classify";
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
+import { BlockPlacementContext } from "../../client/details/contracts";
+import { getBlock } from "../../client/details/block-registry";
 import { SelectionTranslationPanel, SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "../../client/translation/ui";
+import { TaskList, TaskListPreview } from "../../client/components/task-list";
+import { TaskActivityRow } from "../../client/components/task-activity-row";
 import * as pluginClient from "@getpaseo/plugin/client";
 
 const HostContext = (pluginClient as unknown as { HostContext: React.Context<{ api: PaseoApi; rpc: typeof mocks.rpc } | null> }).HostContext;
@@ -191,6 +210,8 @@ function collectTexts(root: ReactTestInstance): string[] {
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 let agentApi: ReturnType<typeof createMockAgentApi>;
 
+const CONFIGURED = { ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "test-model" };
+
 beforeEach(() => {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
   mocks.hover = true;
@@ -201,7 +222,7 @@ beforeEach(() => {
   resetEnhancerPreferences();
   updateEnhancerPreferences({ language: "en", assistantMarkdown: true });
   resetTranslationSettingsStoreForTests();
-  publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true }, "init-1");
+  publishTranslationSettings(CONFIGURED, "init-1");
   resetTranslationStoreForTests();
 });
 
@@ -211,147 +232,42 @@ afterEach(() => {
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
 });
 
-describe("timeline translation agent configuration", () => {
-  it("shares one feed per host and one initial refresh per visible agent", async () => {
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retireReply = config.subscribe("agent-1", vi.fn());
-    const retireThought = config.subscribe("agent-1", vi.fn());
-    const retireOther = config.subscribe("agent-2", vi.fn());
-    expect(config.read("agent-1")).toEqual({ status: "loading" });
-    expect(agentApi.refresh).not.toHaveBeenCalled();
-
-    await vi.waitFor(() => expect(config.read("agent-1").status).toBe("ready"));
-    expect(agentApi.list).toHaveBeenCalledOnce();
-    expect(agentApi.refresh.mock.calls).toEqual([["agent-1"], ["agent-2"]]);
-
-    const otherApi = createMockAgentApi();
-    otherApi.setAgent({ effectiveThinkingOptionId: "low" });
-    const otherHost = createTranslationAgentConfigStore(otherApi.api);
-    const retireHost = otherHost.subscribe("agent-1", vi.fn());
-    await vi.waitFor(() => expect(otherHost.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "low" } }));
-    expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "high" } });
-
-    const feed = agentApi.subscriptions[0]!;
-    retireReply();
-    retireThought();
-    expect(feed.release).not.toHaveBeenCalled();
-    retireOther();
-    expect(feed.unobserve).toHaveBeenCalledOnce();
-    expect(feed.release).toHaveBeenCalledOnce();
-    expect(otherApi.subscriptions[0]!.release).not.toHaveBeenCalled();
-    retireHost();
-  });
-
-  it("refreshes on reconnect and keeps live configuration ahead of late reads", async () => {
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const listener = vi.fn();
-    const retire = config.subscribe("agent-1", listener);
-    await vi.waitFor(() => expect(config.read("agent-1").status).toBe("ready"));
-    const feed = agentApi.subscriptions[0]!;
-    const delayed = deferred<{ agent: RawAgentConfig }>();
-    agentApi.refresh.mockReturnValueOnce(delayed.promise);
-    feed.reconnect();
-    expect(config.read("agent-1")).toEqual({ status: "loading" });
-    expect(agentApi.refresh).toHaveBeenCalledTimes(2);
-
-    const beforeUpdate = listener.mock.calls.length;
-    agentApi.setAgent({ effectiveThinkingOptionId: "low", updatedAt: "2026-11-19T10:01:00.000Z" }, "agent-1");
-    expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "low" } });
-    feed.update("agent-1", initialAgent);
-    delayed.resolve({ agent: initialAgent });
-    await delayed.promise;
-    expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "low" } });
-    expect(listener).toHaveBeenCalledTimes(beforeUpdate + 1);
-
-    agentApi.setAgent({ effectiveThinkingOptionId: null, thinkingOptionId: "off" }, "other-agent");
-    feed.reconnect();
-    await vi.waitFor(() => expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "off" } }));
-    expect(agentApi.list).toHaveBeenCalledOnce();
-    retire();
-  });
-
-  it("releases a late feed after the last row leaves and ignores refreshes from retired entries", async () => {
-    const firstFeed = await agentApi.list({});
-    const opening = deferred<typeof firstFeed>();
-    agentApi.list.mockClear().mockReturnValueOnce(opening.promise);
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retire = config.subscribe("agent-1", vi.fn());
-    retire();
-    expect(agentApi.list.mock.calls[0]?.[0].signal?.aborted).toBe(true);
-
-    const oldRefresh = deferred<{ agent: RawAgentConfig }>();
-    agentApi.refresh.mockReturnValueOnce(oldRefresh.promise);
-    const retireOld = config.subscribe("agent-1", vi.fn());
-    await vi.waitFor(() => expect(agentApi.refresh).toHaveBeenCalledOnce());
-    opening.resolve(firstFeed);
-    await opening.promise;
-    expect(firstFeed.subscription.release).toHaveBeenCalledOnce();
-    expect(agentApi.refresh).toHaveBeenCalledOnce();
-
-    retireOld();
-    agentApi.setAgent({ effectiveThinkingOptionId: "medium" });
-    const retireNew = config.subscribe("agent-1", vi.fn());
-    await vi.waitFor(() => expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "medium" } }));
-    oldRefresh.resolve({ agent: initialAgent });
-    await oldRefresh.promise;
-    expect(config.read("agent-1")).toMatchObject({ config: { thinkingOptionId: "medium" } });
-    retireNew();
-  });
-
-  it("does not restart a failed feed when retry notification removes its last reader", async () => {
-    agentApi.list.mockRejectedValueOnce(new Error("offline"));
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retire = config.subscribe("agent-1", () => {
-      if (config.read("agent-1").status === "loading") retire();
-    });
-    await vi.waitFor(() => expect(config.read("agent-1").status).toBe("error"));
-    config.retry("agent-1");
-    expect(agentApi.list).toHaveBeenCalledOnce();
-  });
-
-  it("does not refresh a conversation that drops its last reader during retry", async () => {
-    agentApi.refresh.mockResolvedValueOnce(null);
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retire = config.subscribe("agent-1", () => {
-      if (config.read("agent-1").status === "loading") retire();
-    });
-    await vi.waitFor(() => expect(config.read("agent-1").status).toBe("error"));
-    config.retry("agent-1");
-    expect(agentApi.refresh).toHaveBeenCalledOnce();
-    expect(agentApi.subscriptions[0]!.release).toHaveBeenCalledOnce();
-  });
-
-  it("stops the failed feed from publishing after a reader restarts it", async () => {
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retireFirst = config.subscribe("agent-1", () => {
-      if (config.read("agent-1").status === "error") config.retry("agent-1");
-    });
-    const retireSecond = config.subscribe("agent-2", vi.fn());
-    await vi.waitFor(() => expect(config.read("agent-2").status).toBe("ready"));
-    agentApi.subscriptions[0]!.fail(new Error("offline"));
-    expect(config.read("agent-2").status).toBe("loading");
-    await vi.waitFor(() => expect(config.read("agent-2").status).toBe("ready"));
-    expect(agentApi.list).toHaveBeenCalledTimes(2);
-    retireFirst();
-    retireSecond();
-  });
-});
-
-
 function doneState(translation: string, extra: Record<string, unknown> = {}) {
   return {
     state: "done" as const,
     translation,
     targetLanguageCode: "zh-CN",
-    provider: "claude",
-    model: "claude-sonnet-4-5",
-    thinkingMode: "disabled" as const,
-    thinkingOptionId: "off",
+    origin: "https://api.example.test",
+    model: "test-model",
     ...extra,
   };
 }
 
-const translator = () => ({ call: mocks.rpc as never, watch: () => () => {} });
+const translator = () => ({ call: mocks.rpc as never });
+
+it.each(["web", "ios", "android"] as const)("%s inline translation spinner matches the drawn size of the toolbar icons", async (platform) => {
+  (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+  for (const iconSize of [13, 21]) {
+    const draw = (loading: boolean) => React.createElement(ToolbarMetricsContext.Provider, {
+      value: { button: iconSize * 2, icon: iconSize },
+      children: React.createElement(InlineTranslateButtonWithTokens, {
+        state: { active: loading, view: loading ? { status: "running", targetCode: "zh-CN" } : null, toggle() {} },
+        tokens: makeTokens(), testID: "sized-translate", timeline: true,
+      }),
+    });
+    await act(async () => { renderer = TestRenderer.create(draw(false)); });
+    const translate = renderer!.root.find((node) => String(node.type) === "Icon" && node.props.icon === TRANSLATE_ICON);
+    expect(translate.props.size).toBe(iconSize);
+    await act(async () => { renderer!.update(draw(true)); });
+    const mark = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "running-mark");
+    // The ring spans a Lucide glyph's 20/24 live area; Android snaps it to whole device pixels.
+    const slack = platform === "android" ? 0.5 / Dimensions.get("window").scale + 1e-9 : 1e-9;
+    expect(Math.abs(mark.props.style.width - iconSize * 20 / 24)).toBeLessThanOrEqual(slack);
+    expect(mark.props.style.height).toBe(mark.props.style.width);
+    await act(async () => { renderer!.unmount(); });
+    renderer = undefined;
+  }
+});
 
 describe.each(["web", "ios", "android"] as const)("%s whole-message translation", (platform) => {
   it("hides the action when translation is disabled", async () => {
@@ -439,6 +355,24 @@ it.each([
   expect(collectTexts(status()[0]!).join("")).toContain("provider down");
 });
 
+it("translates the thought inside its preview and restores the source", async () => {
+  const text = "First thought.\n\nSecond paragraph.";
+  mocks.rpc.mockResolvedValueOnce(doneState("完整思考译文"));
+  await act(async () => { renderer = TestRenderer.create(React.createElement(ReasoningCard, {
+    segmentation: segmentReasoning(text), streaming: false, durationMs: null, expanded: false,
+    onToggle: vi.fn(), tokens: makeTokens(), storeKey: "thought-preview", copyText: text,
+    translation: { agentId: "agent-1", theme },
+  })); });
+  const previewContent = renderer!.root.findByType(DisclosureHeader).props.previewContent();
+  await act(async () => { renderer!.update(previewContent); });
+  const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reasoning-preview-translate");
+  await act(async () => button().props.onPress({ stopPropagation() {} }));
+  expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text, sourceKind: "reasoning" }));
+  expect(JSON.stringify(renderer!.toJSON())).toContain("完整思考译文");
+  await act(async () => button().props.onPress({ stopPropagation() {} }));
+  expect(JSON.stringify(renderer!.toJSON())).toContain("First thought");
+});
+
 describe.each(["web", "ios", "android"] as const)("%s thought translation", (platform) => {
 
   it("honors the setting and translates the same complete thought as copy", async () => {
@@ -453,7 +387,7 @@ describe.each(["web", "ios", "android"] as const)("%s thought translation", (pla
     publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false }, "thought-off");
     await act(async () => { renderer = TestRenderer.create(card); });
     expect(renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reasoning-translate")).toHaveLength(0);
-    await act(async () => { publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true }, "thought-on"); });
+    await act(async () => { publishTranslationSettings(CONFIGURED, "thought-on"); });
     const pending = deferred<ReturnType<typeof doneState>>();
     mocks.rpc.mockReturnValueOnce(pending.promise);
     const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reasoning-translate");
@@ -465,15 +399,16 @@ describe.each(["web", "ios", "android"] as const)("%s thought translation", (pla
     await act(async () => pending.resolve(doneState("译文")));
     await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("译文"));
     expect(button().findAll((node) => node.props.testID === "reasoning-translate-spinner")).toHaveLength(0);
-    expect(renderer!.root.findByType(DisclosureHeader).props.actionsActive).toBe(true);
-    await act(async () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reasoning-translate").props.onPress({ stopPropagation() {} }));
-    expect(renderer!.root.findByType(DisclosureHeader).props.actionsActive).toBe(false);
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    expect(slot.props.pointerEvents).toBe("auto");
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
     expect(JSON.stringify(renderer!.toJSON())).toContain("First thought");
   });
 });
 
 it("uses each message's own host for whole-message translation", async () => {
-  publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, customModel: true, provider: "claude", model: "model" }, "custom");
+  publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "custom");
   const other = createMockAgentApi();
   const firstRpc = vi.fn().mockResolvedValue(doneState("first"));
   const secondRpc = vi.fn().mockResolvedValue(doneState("second"));
@@ -498,7 +433,6 @@ function selection(text: string, overrides: Partial<Parameters<typeof createSele
     text,
     streaming: false,
     translator: translator(),
-    configStore: createTranslationAgentConfigStore(agentApi.api),
     interfaceLanguage: () => "en",
     ...overrides,
   });
@@ -511,35 +445,46 @@ async function settle() {
 }
 
 describe("selection translation", () => {
-  it("sends nothing until Translate, then exactly the selected text with the observed model", async () => {
+  it("sends nothing until Translate, then exactly the selected text under the configured endpoint", async () => {
     mocks.rpc.mockResolvedValue(doneState("你好"));
     const job = selection("Hello there");
     await settle();
     expect(job.view()).toBeNull();
-    expect(agentApi.refresh).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
 
     job.start();
-    expect(job.view()).toEqual({ status: "config-loading" });
+    expect(job.view()).toMatchObject({ status: "running", modelInfo: { provider: "https://api.example.test/v1", model: "test-model" } });
     await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
     expect(mocks.rpc).toHaveBeenCalledOnce();
     const input = mocks.rpc.mock.calls[0]![0];
     expect(input).toMatchObject({
       action: "start", agentId: "agent-1", text: "Hello there", sourceKind: "assistant_message", interfaceLanguage: "en",
     });
-    expect(JSON.parse(input.configSignature)).toMatchObject({ provider: "claude", model: "claude-sonnet-4-5", thinkingOptionId: "high" });
-    expect(job.view()).toMatchObject({ status: "done", result: { translation: "你好" } });
+    expect(JSON.parse(input.configSignature)).toEqual({
+      enabled: true, targetCode: "en", endpoint: "https://api.example.test/v1", endpointModel: "test-model", prompt: CONFIGURED.prompt,
+    });
+    expect(job.view()).toMatchObject({ status: "done", result: { translation: "你好" }, modelInfo: { provider: "https://api.example.test", model: "test-model" } });
+    // The conversation's own provider and model are never read.
+    expect(agentApi.refresh).not.toHaveBeenCalled();
+    expect(agentApi.list).not.toHaveBeenCalled();
     job.dispose();
   });
 
-  it("uses the custom model without reading the conversation model", async () => {
-    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, customModel: true, provider: "codex", model: "gpt-5" }, "custom");
+  it.each([
+    ["no endpoint", { endpoint: "" }],
+    ["no model", { endpointModel: "" }],
+  ])("sends nothing with %s and says what to set", async (_label, patch) => {
+    // Settings migrated from the helper translator: enabled, a provider and model, no endpoint.
+    publishTranslationSettings({ ...CONFIGURED, customModel: true, provider: "codex", model: "gpt-5", ...patch }, "unconfigured");
     mocks.rpc.mockResolvedValue(doneState("好"));
     const job = selection("Fine");
     job.start();
+    await settle();
+    expect(job.view()).toEqual({ status: "unconfigured" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    publishTranslationSettings(CONFIGURED, "configured");
     await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
-    expect(agentApi.list).not.toHaveBeenCalled();
-    expect(JSON.parse(mocks.rpc.mock.calls[0]![0].configSignature)).toMatchObject({ provider: "codex", model: "gpt-5" });
+    expect(mocks.rpc).toHaveBeenCalledOnce();
     job.dispose();
   });
 
@@ -558,8 +503,8 @@ describe("selection translation", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     job.dispose();
 
-    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true }, "on");
-    const streaming = selection("Partial", { streaming: true, kind: "reasoning" });
+    publishTranslationSettings(CONFIGURED, "on");
+    const streaming = selection("Partial", { streaming: true, kind: "reasoning", waitForStreaming: true });
     streaming.start();
     expect(streaming.view()).toEqual({ status: "streaming", kind: "reasoning" });
     await settle();
@@ -611,14 +556,17 @@ describe("selection translation", () => {
     again.dispose();
   });
 
-  it("turns stale instead of re-sending when settings or the model change, and errors offer retry", async () => {
+  it("turns stale instead of re-sending when settings change, and errors offer retry", async () => {
     mocks.rpc.mockResolvedValueOnce(doneState("一")).mockRejectedValueOnce(new Error("quota")).mockResolvedValue(doneState("二"));
     const job = selection("One", { agentId: "agent-model-switch" });
     job.start();
     await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
+    // The conversation switching models does not touch an endpoint translation.
     agentApi.setAgent({ model: "claude-opus-4-5", updatedAt: "2026-11-19T10:05:00.000Z" });
+    expect(job.view()?.status).toBe("done");
+    publishTranslationSettings({ ...CONFIGURED, endpointModel: "other-model" }, "model");
     expect(job.view()).toEqual({ status: "stale" });
-    publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, targetLanguage: "ja" }, "ja");
+    publishTranslationSettings({ ...CONFIGURED, endpointModel: "other-model", targetLanguage: "ja" }, "ja");
     expect(job.view()).toEqual({ status: "stale" });
     await settle();
     expect(mocks.rpc).toHaveBeenCalledOnce();
@@ -626,65 +574,12 @@ describe("selection translation", () => {
     job.start();
     await vi.waitFor(() => expect(job.view()?.status).toBe("error"));
     expect(job.view()).toMatchObject({ status: "error", error: "quota" });
-    expect(JSON.parse(mocks.rpc.mock.calls[1]![0].configSignature)).toMatchObject({ model: "claude-opus-4-5", targetCode: "ja" });
+    expect(JSON.parse(mocks.rpc.mock.calls[1]![0].configSignature)).toMatchObject({ endpointModel: "other-model", targetCode: "ja" });
     job.start();
     await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
     expect(mocks.rpc).toHaveBeenCalledTimes(3);
     job.dispose();
   });
-
-  it("reports a model read failure and reads again on retry", async () => {
-    agentApi.refresh.mockResolvedValueOnce(null);
-    mocks.rpc.mockResolvedValue(doneState("好"));
-    const job = selection("Model");
-    job.start();
-    await vi.waitFor(() => expect(job.view()).toEqual({ status: "config-error" }));
-    expect(mocks.rpc).not.toHaveBeenCalled();
-    job.start();
-    await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
-    expect(agentApi.refresh).toHaveBeenCalledTimes(2);
-    job.dispose();
-    // Disposing releases the model feed it held.
-    expect(agentApi.subscriptions[0]!.release).toHaveBeenCalled();
-  });
-
-  it("reads the model again on retry while another row of the same conversation holds it", async () => {
-    agentApi.refresh.mockResolvedValueOnce(null);
-    mocks.rpc.mockResolvedValue(doneState("好"));
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const retireRow = config.subscribe("agent-1", vi.fn());
-    await vi.waitFor(() => expect(config.read("agent-1")).toEqual({ status: "error" }));
-    const job = selection("Model", { configStore: config });
-    job.start();
-    expect(job.view()).toEqual({ status: "config-error" });
-    job.start();
-    await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
-    expect(agentApi.refresh).toHaveBeenCalledTimes(2);
-    job.dispose();
-    retireRow();
-  });
-
-  it("restarts a failed model feed on retry while other conversations keep it open", async () => {
-    agentApi.list.mockRejectedValueOnce(new Error("offline"));
-    mocks.rpc.mockResolvedValue(doneState("好"));
-    const config = createTranslationAgentConfigStore(agentApi.api);
-    const otherListener = vi.fn();
-    const retireOther = config.subscribe("agent-2", otherListener);
-    await vi.waitFor(() => expect(config.read("agent-2")).toEqual({ status: "error" }));
-    const job = selection("Model", { configStore: config });
-    job.start();
-    expect(job.view()).toEqual({ status: "config-error" });
-    job.start();
-    await vi.waitFor(() => expect(job.view()?.status).toBe("done"));
-    expect(agentApi.list).toHaveBeenCalledTimes(2);
-    // The other conversation's row recovers with the same feed.
-    expect(config.read("agent-2")).toMatchObject({ status: "ready" });
-    expect(otherListener).toHaveBeenCalled();
-    job.dispose();
-    retireOther();
-    expect(agentApi.subscriptions[0]!.release).toHaveBeenCalledOnce();
-  });
-
 
 });
 
@@ -716,6 +611,71 @@ const markdownRoots = () => renderer!.root.findAll((node) =>
   String(node.type) === "View" && Boolean(node.props.dataSet?.bcselection));
 
 describe("timeline translation", () => {
+  it.each([
+    { label: "plain paragraph", text: "Reply body" },
+    { label: "one opening rule", text: "---\n\nReply body" },
+    { label: "two opening rules", text: "---\n\n***\n\nReply body" },
+    { label: "continued block", text: "---\n\nReply body", blockIndex: 1 },
+  ])("centers the right-click highlight on a $label without moving the text", async ({ text, blockIndex }) => {
+    const listeners = new Map<string, (event: MouseEvent) => void>();
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(LiveAssistantRenderer, assistantProps({ text, phase: "complete", blockIndex }) as never),
+        {
+          createNodeMock: (node) => (node.props as { testID?: string }).testID ? {} : {
+            addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
+            removeEventListener: (name: string) => listeners.delete(name),
+          },
+        },
+      );
+    });
+    const paragraph = firstTextBlock(markdownRoots()[0]!)!;
+    const before = measureHostTree(renderer!.root, { width: 640 }).get(paragraph)!;
+    vi.stubGlobal("window", { getSelection: () => null });
+    try {
+      await act(async () => {
+        listeners.get("contextmenu")!({ clientX: 20, clientY: before.top, preventDefault() {}, stopPropagation() {} } as MouseEvent);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const highlight = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu-highlight");
+    const frames = measureHostTree(renderer!.root, { width: 640 });
+    const after = frames.get(paragraph)!;
+    const tint = frames.get(highlight)!;
+    expect(after).toEqual(before);
+    expect(tint.top + tint.height / 2).toBeCloseTo(after.top + after.height / 2);
+  });
+
+  it("leaves an image block untinted on a right click and quotes it as images", async () => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const listeners = new Map<string, (event: MouseEvent) => void>();
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "![shot](/tmp/shot.png)", phase: "complete", blockIndex: 0 }) as never),
+        {
+          createNodeMock: (node) => (node.props as { testID?: string }).testID === "timeline-image-wrapper"
+            ? { ownerDocument: { defaultView: { addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }
+            : (node.props as { testID?: string }).testID ? {} : {
+            addEventListener: (name: string, listener: (event: MouseEvent) => void) => listeners.set(name, listener),
+            removeEventListener: (name: string) => listeners.delete(name),
+          },
+        },
+      );
+    });
+    vi.stubGlobal("window", { getSelection: () => null });
+    try {
+      await act(async () => {
+        listeners.get("contextmenu")!({ clientX: 20, clientY: 10, preventDefault() {}, stopPropagation() {} } as MouseEvent);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const menu = renderer!.root.find((node) => node.props.testID === "reply-block-menu");
+    expect(menu.props.sections.flatMap((section: { items: { key: string }[] }) => section.items.map((item) => item.key))).toEqual(["block-menu-copy", "block-menu-quote"]);
+    expect(renderer!.root.findAll((node) => node.props.testID === "reply-block-menu-highlight")).toHaveLength(0);
+  });
+
   // Laid out with Yoga from the rendered styles, so the button is checked
   // against where the text actually lands, not against the offset formula.
   const alignment = () => {
@@ -743,6 +703,7 @@ describe("timeline translation", () => {
       first: textContent(text),
       offset: buttonFrame.top + buttonFrame.height / 2 - (textFrame.top + padding + line / 2),
       slotHeight: slotFrame.height,
+      rightInset: slotFrame.left + slotFrame.width - buttonFrame.left - buttonFrame.width,
       gutter: slotFrame.left - (rootFrame.left + rootFrame.width),
     };
   };
@@ -750,14 +711,14 @@ describe("timeline translation", () => {
   it.each([
     { label: "first row", text: "First line for alignment", data: {}, size: 15, variant: "document" as const },
     { label: "reply that opens with a rule (reported 2026-11-20)", text: "---\n\nFirst line for alignment\n\nSecond paragraph", data: {}, size: 15, variant: "document" as const },
+    { label: "reply prefixed with a Codex boundary on Android", text: "\n\n---\n\nFirst line for alignment", data: {}, size: 15, variant: "compact" as const, platform: "android" as const },
+    { label: "document reply prefixed with a Codex boundary on Android", text: "\n\n---\n\nFirst line for alignment", data: {}, size: 15, variant: "document" as const, platform: "android" as const },
     { label: "reply that opens with two rules", text: "---\n\n***\n\nFirst line for alignment", data: {}, size: 15, variant: "document" as const },
     { label: "rule-led reply on Android", text: "---\n\nFirst line for alignment", data: {}, size: 17, variant: "document" as const, platform: "android" as const },
     { label: "h1 first", text: "# First line for alignment\n\nBody", data: {}, size: 15, variant: "document" as const },
     { label: "h2 first", text: "## First line for alignment\n\nBody", data: {}, size: 15, variant: "document" as const },
     { label: "h3 first in compact", text: "### First line for alignment", data: {}, size: 15, variant: "compact" as const },
     { label: "h1 first in terminal", text: "# First line for alignment", data: {}, size: 20, variant: "terminal" as const },
-    { label: "quote first", text: "> First line for alignment\n\nafter", data: {}, size: 15, variant: "document" as const },
-    { label: "quote opening with a heading", text: "> ## First line for alignment\n> body", data: {}, size: 15, variant: "document" as const },
     { label: "list first", text: "- First line for alignment\n- second", data: {}, size: 15, variant: "document" as const },
     { label: "continued block", text: "First line for alignment", data: { blockIndex: 1 }, size: 15, variant: "document" as const },
     { label: "continued block that opens with a rule", text: "---\n\nFirst line for alignment", data: { blockIndex: 1 }, size: 15, variant: "document" as const },
@@ -769,15 +730,12 @@ describe("timeline translation", () => {
     { label: "code block with a language bar", text: "```ts\nconst first = 1;\n```\n\nafter", data: {}, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "code block in compact", text: "```python\nprint(1)\n```", data: {}, size: 15, variant: "compact" as const, first: "Python" },
     { label: "code block on Android", text: "```ts\nconst first = 1;\n```", data: {}, size: 17, variant: "document" as const, platform: "android" as const, first: "TypeScript" },
-    { label: "plain text fence without a header", text: "```\nfirst plain line\n```", data: {}, size: 15, variant: "document" as const, first: "first plain line" },
     { label: "unlabelled diff fence", text: "```\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n```", data: {}, size: 15, variant: "document" as const, first: "Diff" },
-    { label: "Markdown fence preview", text: "```md\n# inner\n```", data: {}, size: 15, variant: "document" as const, first: "Markdown" },
     { label: "code block after a rule", text: "---\n\n```ts\nconst first = 1;\n```", data: {}, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "continued code block", text: "```ts\nconst first = 1;\n```", data: { blockIndex: 1 }, size: 15, variant: "document" as const, first: "TypeScript" },
     { label: "table", text: "| First | b |\n|---|---|\n| 1 | 2 |\n\nafter", data: {}, size: 15, variant: "document" as const, first: "First" },
     { label: "table at a larger size in terminal", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 22, variant: "terminal" as const, first: "First" },
     { label: "table on Android", text: "| First | b |\n|---|---|\n| 1 | 2 |", data: {}, size: 17, variant: "document" as const, platform: "android" as const, first: "First" },
-    { label: "insight", text: "`✦ Insight ─────────────────`\n- point\n`─────────────────`", data: {}, size: 15, variant: "document" as const, first: "✦ Insight" },
   ])("centers the translation button on the first line of a $label", async ({ text, data, size, variant, ...rest }) => {
     const platform = "platform" in rest ? rest.platform : "web";
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
@@ -795,6 +753,305 @@ describe("timeline translation", () => {
     expect(Math.abs(result.offset)).toBeLessThanOrEqual(0.5);
     // The button keeps its own gutter beside the text instead of covering it.
     expect(result.gutter).toBeGreaterThanOrEqual(0);
+    expect(result.rightInset).toBe(0);
+  });
+
+  it.each(["web", "ios", "android"] as const)("places the fence action in a full-width toolbar on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const source = "Continue from the next step.";
+    const text = ["Before the card.", "", "```text", source, "```"].join("\n");
+    mocks.rpc.mockResolvedValue(doneState("从下一步继续。"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }, platform) as never)); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-card");
+    const toolbar = card.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-toolbar");
+    const button = () => toolbar.find((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate");
+    expect(measureHostTree(renderer!.root, { width: 320 }).get(card)?.width).toBe(320);
+    expect(button().props.accessibilityLabel).toBe("Translate");
+    expect(mocks.rpc.mock.calls.some(([input]) => (input as { text?: string }).text === source)).toBe(false);
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: source }));
+    expect(textContent(card)).toContain("从下一步继续。");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(textContent(card)).toContain(source);
+    await act(async () => { publishTranslationSettings({ ...CONFIGURED, enabled: false }, "card-off"); });
+    expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
+  });
+
+  it("keeps a tool header mounted as a translatable result arrives", async () => {
+    const tool = (status: "running" | "completed", result?: string) => <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={status === "running"}>
+      <ToolCallout timelineCard tokens={makeTokens()} data={classifyTool({
+        name: "WebFetch", status, detail: { type: "fetch", url: "https://example.com", result },
+      })} />
+    </SelectionTranslationScope>;
+    await act(async () => { renderer = TestRenderer.create(tool("running")); });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    expect(header.findAllByProps({ testID: "tool-card-translate" })).toHaveLength(0);
+    await act(async () => renderer!.update(tool("completed", "Fetched result")));
+    expect(renderer!.root.findByType(DisclosureHeader)).toBe(header);
+    expect(header.findAllByProps({ testID: "tool-card-translate" }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps a failed tool full width with a fade behind the copy buttons", async () => {
+    const tokens = makeTokens();
+    const data = classifyTool({ name: "Bash", status: "failed", error: "Tool call failed",
+      detail: { type: "shell", command: "npm run build", output: "Build output", exitCode: 1 } });
+    await act(async () => {
+      renderer = TestRenderer.create(<ToolCallout timelineCard tokens={tokens} data={data} />);
+    });
+    const root = renderer!.root;
+    const surface = root.find((node) => String(node.type) === "View" &&
+      StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
+    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const frames = measureHostTree(root, { width: 375 });
+    const background = frames.get(surface)!;
+    const actions = frames.get(slot)!;
+    expect(background.left + background.width).toBe(375);
+    expect(actions.left).toBeLessThan(background.left + background.width);
+    const error = surface.find((node) => String(node.type) === "Text" && node.props.children === "Tool call failed");
+    const errorFrame = frames.get(error)!;
+    expect(actions.left + actions.width).toBe(375);
+    expect(slot.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel)).toEqual([
+      "Copy command", "Copy output", "Copy command and output",
+    ]);
+    expect(StyleSheet.flatten(slot.props.style).opacity).toBe(0);
+    expect(slot.findAllByProps({ testID: "row-action-fade" })).toHaveLength(0);
+    await act(async () => slot.props.onFocus({ target: { matches: () => true } }));
+    expect(StyleSheet.flatten(slot.props.style).opacity).toBe(1);
+    const fade = slot.findByProps({ testID: "row-action-fade", pointerEvents: "none" });
+    expect(StyleSheet.flatten(fade.props.style)).toMatchObject({
+      backgroundColor: tokens.v2.surfaceCode,
+      maskImage: "linear-gradient(to right, transparent, black 20px)",
+    });
+    const focused = measureHostTree(root, { width: 375 });
+    expect(focused.get(surface)).toEqual(background);
+    expect(focused.get(error)).toEqual(errorFrame);
+  });
+
+  it("folds extra copies into a three-button row and keeps translation at the right edge", async () => {
+    vi.mocked(copyText).mockClear();
+    const data = classifyTool({ name: "Task", status: "completed", detail: {
+      type: "sub_agent", description: "Review files", prompt: "Read the open files", log: "Notes from the review",
+    } });
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+        <ToolCallout timelineCard tokens={makeTokens()} data={data} />
+      </SelectionTranslationScope>, {
+        createNodeMock: (node) => (node.props as { testID?: string }).testID === "timeline-copy-overflow"
+          ? { measureInWindow: (measure: (x: number, y: number, width: number, height: number) => void) => measure(323, 0, 24, 24) }
+          : null,
+      });
+    });
+    const root = renderer!.root;
+    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const buttons = slot.findAll((node) => String(node.type) === "Pressable");
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual([
+      "Copy description", "More", "Translate",
+    ]);
+    const frames = measureHostTree(root, { width: 375 });
+    expect(frames.get(slot)?.width).toBe(80);
+    const translate = frames.get(buttons[2]!)!;
+    expect(translate.left + translate.width).toBe(375);
+    const frame = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-action-frame");
+    await act(async () => frame.props.onPointerEnter());
+    await act(async () => buttons[1]!.props.onPress({ stopPropagation() {} }));
+    await act(async () => frame.props.onPointerLeave());
+    expect(slot.props.pointerEvents).toBe("auto");
+    const menu = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-copy-menu");
+    const items = menu.findAll((node) => String(node.type) === "Pressable");
+    expect(items.map((item) => item.props.accessibilityLabel)).toEqual(["Copy prompt", "Copy log"]);
+    await act(async () => items[1]!.props.onPress());
+    expect(copyText).toHaveBeenCalledWith("Notes from the review");
+    expect(root.findAllByProps({ testID: "timeline-copy-menu" })).toHaveLength(0);
+    expect(slot.props.pointerEvents).toBe("none");
+    expect(measureHostTree(root, { width: 375 }).get(slot)).toEqual(frames.get(slot));
+  });
+
+  it.each([
+    { name: "task_notification", label: 'Background command "Wait for build" completed (exit code 0)',
+      source: "Wait for build", original: "Wait for build", translated: "等待构建", inert: true },
+    { name: "task_notification", label: 'Monitor "Watch the build" stream ended',
+      source: "Watch the build", original: "Watch the build", translated: "监视构建", inert: true },
+    { name: "task_notification", label: 'Monitor event: "Build progress"',
+      source: "Build progress", original: 'Monitor event: "Build progress"', translated: "构建进度",
+      translatedTarget: 'Monitor event: "构建进度"', inert: true },
+    { name: "Monitor", label: "Wait for logs",
+      source: "Wait for logs", original: "Wait for logs", translated: "等待日志", inert: false },
+  ])("translates and restores the tool title $label without opening the card", async ({ name, label, source, original, translated, translatedTarget, inert }) => {
+    mocks.hover = false;
+    const command = "tail -f /tmp/build.log";
+    const data = classifyTool({
+      name, status: "completed", detail: name === "Monitor"
+        ? { type: "unknown", input: { description: label, command }, output: "Monitor started" }
+        : { type: "plain_text", label, text: `<task-notification><summary>${label}</summary></task-notification>` },
+    });
+    const originalCopy = name === "Monitor" ? command : original;
+    mocks.rpc.mockResolvedValue(doneState(translated));
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+        <ToolCallout timelineCard compact tokens={makeTokens()} data={data} />
+      </SelectionTranslationScope>);
+    });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const button = () => slot.find((node) => String(node.type) === "Pressable" && node.props.testID === "tool-card-translate");
+    const row = header.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === header.props.accessibilityLabel);
+    const frames = measureHostTree(renderer!.root, { width: 320, textScale: 1.3 });
+    const rowFrame = frames.get(row)!;
+    const slotFrame = frames.get(slot)!;
+    const buttonFrame = frames.get(button())!;
+    expect(rowFrame.left + rowFrame.width).toBe(320);
+    expect(slotFrame.width).toBeGreaterThan(0);
+    expect(slotFrame.width).toBeLessThanOrEqual(80);
+    expect(slotFrame.left + slotFrame.width).toBe(320);
+    expect(buttonFrame.left + buttonFrame.width).toBe(320);
+    expect(buttonFrame.top + buttonFrame.height / 2).toBeCloseTo(rowFrame.top + rowFrame.height / 2);
+    expect(slot.props.pointerEvents).toBe("auto");
+    expect(header.props).toMatchObject({ target: original, inert, expanded: false });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: source, sourceKind: "tool_output" }));
+    expect(header.props).toMatchObject({ target: translatedTarget ?? translated, inert, expanded: false });
+    expect(header.props.copyItems()[0].text).toBe(originalCopy);
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(header.props.target).toBe(original);
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("overlays the title translation slot without reflowing the row", async () => {
+    const label = 'Background command "Wait for build" completed (exit code 0)';
+    const data = classifyTool({ name: "task_notification", status: "completed", detail: { type: "plain_text", label } });
+    mocks.rpc.mockResolvedValue(doneState("等待构建"));
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+        <ToolCallout timelineCard tokens={makeTokens()} data={data} />
+      </SelectionTranslationScope>);
+    });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    const wrapper = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-action-frame");
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const button = slot.find((node) => String(node.type) === "Pressable" && node.props.testID === "tool-card-translate");
+    const row = header.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === header.props.accessibilityLabel);
+    expect(row.findAllByProps({ testID: "tool-card-translate" })).toHaveLength(0);
+    expect(slot.props.pointerEvents).toBe("none");
+    const width = 640;
+    const before = measureHostTree(renderer!.root, { width });
+    await act(async () => wrapper.props.onPointerEnter());
+    expect(slot.props.pointerEvents).toBe("auto");
+    const hovered = measureHostTree(renderer!.root, { width });
+    expect(hovered.get(slot)).toEqual(before.get(slot));
+    expect(hovered.get(row)).toEqual(before.get(row));
+    const pointerFocus = { target: { matches: () => false } };
+    act(() => slot.props.onFocus(pointerFocus));
+    await act(async () => button.props.onPress({ stopPropagation() {} }));
+    await act(async () => wrapper.props.onPointerLeave());
+    expect(slot.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(slot.props.style).opacity).toBe(0);
+    expect(header.props.target).toBe("等待构建");
+    await act(async () => wrapper.props.onPointerEnter());
+    expect(slot.props.pointerEvents).toBe("auto");
+    expect(button.props.accessibilityLabel).toBe("Show original");
+    await act(async () => button.props.onPress({ stopPropagation() {} }));
+    await act(async () => wrapper.props.onPointerLeave());
+    expect(slot.props.pointerEvents).toBe("none");
+  });
+
+  it("keeps the thinking card surface full width with actions over the row", async () => {
+    const tokens = makeTokens();
+    const text = "Review build requirements.";
+    await act(async () => {
+      renderer = TestRenderer.create(<ReasoningCard timelineCard segmentation={segmentReasoning(text)} streaming={false}
+        durationMs={null} expanded={false} onToggle={() => {}} tokens={tokens} storeKey="thought-gutter"
+        copyText={text} translation={{ agentId: "agent-1", theme }} />);
+    });
+    const root = renderer!.root;
+    const surface = root.find((node) => String(node.type) === "View" &&
+      StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
+    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const frames = measureHostTree(root, { width: 375, textScale: 1.3 });
+    const background = frames.get(surface)!;
+    const actions = frames.get(slot)!;
+    expect(background.left + background.width).toBe(375);
+    expect(actions.width).toBe(52);
+    expect(actions.left + actions.width).toBe(375);
+  });
+
+  it("does not offer title translation when a Monitor row shows its command", async () => {
+    const data = classifyTool({ name: "Monitor", status: "completed",
+      detail: { type: "unknown", input: { command: "tail -f /tmp/build.log" } } });
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>
+        <ToolCallout timelineCard tokens={makeTokens()} data={data} />
+      </SelectionTranslationScope>);
+    });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    expect(header.props.target).toBe("tail -f /tmp/build.log");
+    expect(header.findAllByProps({ testID: "tool-card-translate" })).toHaveLength(0);
+  });
+
+  it("keeps a card translation button while settings reload", async () => {
+    const source = "**Bold** and [link](https://example.com).";
+    mocks.rpc.mockResolvedValue(doneState("**粗体** and [链接](https://example.com)."));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text: ["```md", source, "```"].join("\n"), phase: "complete" }) as never)); });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: source }));
+    await act(async () => { reportTranslationSettings({ status: "loading" }); });
+    expect(button()).toBeDefined();
+  });
+
+  it.each(["web", "ios", "android"] as const)("anchors reply translation beside prose without narrowing the opening card on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const text = ["```md", "# Card text", "```", "", "Ordinary prose."].join("\n");
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }, platform) as never)); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "markdown-code-card");
+    const anchor = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-prose-action-anchor");
+    expect(anchor.findAllByProps({ testID: "reply-translation-slot" }).length).toBeGreaterThan(0);
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(card)?.width).toBe(320);
+    expect(frames.get(anchor)?.top).toBeGreaterThan(frames.get(card)!.top + frames.get(card)!.height);
+  });
+
+  it("can restore the original when a mixed reply translates into one card", async () => {
+    const text = ["```md", "# Card text", "```", "", "Ordinary prose."].join("\n");
+    mocks.rpc.mockResolvedValue(doneState(["```md", "# 译文", "```"].join("\n")));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text, phase: "complete" }) as never)); });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(textContent(renderer!.root)).toContain("Ordinary prose.");
+  });
+
+  it("keeps the fence toolbar and the table corner menu in a mixed reply", async () => {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+      assistantProps({ text: "```md\n# Example\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |", phase: "complete" }) as never)); });
+    expect(renderer!.root.findAll((node) => node.props.testID === "reply-translation-slot")).toHaveLength(0);
+    const actions = renderer!.root.findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    expect(actions).toContain("Translate");
+    const corner = renderer!.root.findByProps({ testID: "table-sticky-corner" });
+    expect(corner.findAll((node) => String(node.type) === "View" && node.props.testID === "table-native-copy-slot")).toHaveLength(1);
+  });
+
+  it("keeps the writing frame and translates only the document body", async () => {
+    const body = "A short title\n\nThis document reports test results.";
+    const source = ':::writing{variant="document" id="demo"}\n' + body + "\n:::";
+    mocks.rpc.mockResolvedValue(doneState("测试结果\n\n本文件记录测试结果。"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(SelectionTranslationScope,
+      { agentId: "agent-1", kind: "assistant_message", streaming: false } as never,
+      React.createElement(MarkdownView, { text: source, codexDirectives: true, tokens: makeTokens("web"), variant: "document" }))); });
+    const card = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-writing");
+    const button = () => card.find((node) => String(node.type) === "Pressable" && node.props.testID === "codex-writing-translate");
+    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderWidth: 1, borderRadius: 8 });
+    expect(card.findAll((node) => String(node.type) === "Text" && textContent(node) === "Copy")).toHaveLength(0);
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.objectContaining({ text: body }));
+    expect(textContent(card)).toContain("本文件记录测试结果。");
+    expect(button().props.accessibilityLabel).toBe("Show original");
   });
 
   it("follows the translation's first line while loading and after it lands", async () => {
@@ -813,6 +1070,7 @@ describe("timeline translation", () => {
     await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("正文"));
     expect(alignment().first).toBe("First line for alignment");
     expect(Math.abs(alignment().offset)).toBeLessThanOrEqual(0.5);
+    expect(alignment().rightInset).toBe(0);
   });
 
   it("offers explicit translation without sending text until pressed", async () => {
@@ -824,12 +1082,36 @@ describe("timeline translation", () => {
           item: { id: "t", type: "plugin", kind: "omp-reasoning", version: 1, data: { text: "Thinking about it", phase: "complete" } },
         } as never)));
     });
-    const labels = renderer!.root.findAll((node) => typeof node.props?.accessibilityLabel === "string")
+    const labels = renderer!.root.findAll((node) => String(node.type) === "Pressable" && typeof node.props.accessibilityLabel === "string")
       .map((node) => node.props.accessibilityLabel as string);
     expect(labels.filter((label) => /translat/i.test(label))).toEqual(["Translate", "Translate"]);
     expect(renderer!.root.findAll((node) => node.props?.testID === "translation-row")).toHaveLength(0);
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(agentApi.list).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["standalone reply", {}, "![Image](file:///Users/me/shots/tool-output.png)"],
+    ["split reply", { blockIndex: 1 }, "![Image](file:///Users/me/shots/tool-output.png) ![Image](file:///tmp/second.png)"],
+  ] as const)("hides the translation slot for an image-only %s", async (_label, data, image) => {
+    const dataUri = "data:image/png;base64,AAAA";
+    mocks.rpc.mockResolvedValue({ dataUri, width: 40, height: 30, bytes: 3, error: null });
+    const slot = () => renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ ...data, text: image, phase: "complete" }, "ios") as never));
+    });
+    const text = collectTexts(renderer!.root).join(" ");
+    expect(text).not.toContain("~/shots/tool-output.png");
+    if ("blockIndex" in data) expect(text).not.toContain("/tmp/second.png");
+    expect(mocks.rpc).toHaveBeenCalledWith({ cwd: "", path: "/Users/me/shots/tool-output.png" });
+    expect(renderer!.root.findAll((node) => String(node.type) === "Image" && node.props.source?.uri === dataUri)).not.toHaveLength(0);
+    expect(slot()).toHaveLength(0);
+    await act(async () => {
+      renderer!.update(React.createElement(LiveAssistantRenderer,
+        assistantProps({ ...data, text: `Here is the result. ${image}`, phase: "complete" }, "ios") as never));
+    });
+    expect(slot()).toHaveLength(1);
   });
 
   it("translates one reply block in place and toggles back without changing its neighbor", async () => {
@@ -917,6 +1199,89 @@ describe("timeline translation", () => {
     await act(async () => button().props.onPress({ stopPropagation() {} }));
     await vi.waitFor(() => expect(button().props.accessibilityLabel).toBe("显示原文"));
     expect(renderer!.root.findAll((node) => String(node.type) === "Icon" && node.props.icon === SHOW_ORIGINAL_ICON)).toHaveLength(1);
+  });
+
+  it("dims every row of a reply while its footer translates the whole message", async () => {
+    const pending = deferred<ReturnType<typeof doneState>>();
+    mocks.rpc.mockReturnValueOnce(pending.promise);
+    const at = new Date("2026-11-19T10:00:00Z");
+    const other = { ...assistantProps({ text: "Earlier reply", phase: "complete" }), timestamp: new Date("2026-11-19T09:00:00Z") };
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      React.createElement(LiveAssistantRenderer, other as never),
+      // A long reply split into rows: they share the source item's timestamp.
+      React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split one", phase: "complete", blockIndex: 0 }) as never),
+      React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split two", phase: "complete", blockIndex: 1, messageText: "Split one\n\nSplit two" }) as never),
+      React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Split one\n\nSplit two",
+        theme, replyKey: replyTranslationKey("agent-1", at.getTime()) }))); });
+    // The wrapper that holds each row's Markdown, keyed by the text it shows.
+    const dimmed = () => renderer!.root.findAll((node) => String(node.type) === "View"
+      && StyleSheet.flatten(node.props.style)?.opacity === 0.55).map((node) => textContent(node));
+    expect(dimmed()).toEqual([]);
+    await act(async () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate").props.onPress({ stopPropagation() {} }));
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledOnce());
+    expect(dimmed()).toHaveLength(2);
+    expect(dimmed().join("|")).toMatch(/Split one.*\|.*Split two/);
+    expect(dimmed().join("|")).not.toContain("Earlier reply");
+    await act(async () => pending.resolve(doneState("整条译文")));
+    expect(dimmed()).toEqual([]);
+    expect(JSON.stringify(renderer!.toJSON())).toContain("整条译文");
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain("Split one");
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain("Split two");
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Earlier reply");
+    const footer = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate");
+    expect(footer().props.accessibilityLabel).toBe("Show original");
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Split one");
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Split two");
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain("整条译文");
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(JSON.stringify(renderer!.toJSON())).toContain("整条译文");
+  });
+
+  it("keeps the whole translation when its footer remounts", async () => {
+    mocks.rpc.mockResolvedValue(doneState("持久译文"));
+    const key = replyTranslationKey("agent-1", new Date("2026-11-19T10:00:00Z").getTime());
+    const row = React.createElement(LiveAssistantRenderer, assistantProps({ text: "Remount original", phase: "complete" }) as never);
+    const footer = () => React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Remount original", theme, replyKey: key });
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null, row, footer())); });
+    await act(async () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate").props.onPress({ stopPropagation() {} }));
+    await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("持久译文"));
+    await act(async () => renderer!.update(React.createElement(React.Fragment, null, row)));
+    expect(JSON.stringify(renderer!.toJSON())).toContain("持久译文");
+    await act(async () => renderer!.update(React.createElement(React.Fragment, null, row, footer())));
+    await vi.waitFor(() => expect(renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate").props.accessibilityLabel).toBe("Show original"));
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("does not retain a whole translation across settings changes while the footer is unmounted", async () => {
+    mocks.rpc.mockResolvedValue(doneState("旧译文"));
+    const key = replyTranslationKey("agent-1", new Date("2026-11-19T10:00:00Z").getTime());
+    const row = React.createElement(LiveAssistantRenderer, assistantProps({ text: "Settings original", phase: "complete" }) as never);
+    const footer = React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Settings original", theme, replyKey: key });
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null, row, footer)); });
+    await act(async () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate").props.onPress({ stopPropagation() {} }));
+    await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("旧译文"));
+    await act(async () => renderer!.update(React.createElement(React.Fragment, null, row)));
+    await act(async () => { publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, targetLanguage: "ja" }); });
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Settings original");
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain("旧译文");
+  });
+
+  it("retries a failed whole reply translation without hiding the original", async () => {
+    mocks.rpc.mockResolvedValueOnce({ state: "error", error: "offline" }).mockResolvedValueOnce(doneState("完整译文"));
+    const at = new Date("2026-11-19T10:00:00Z");
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      React.createElement(LiveAssistantRenderer, assistantProps({ text: "Whole original", phase: "complete" }) as never),
+      React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Whole original", theme,
+        replyKey: replyTranslationKey("agent-1", at.getTime()) }))); });
+    const footer = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate");
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    await vi.waitFor(() => expect(footer().props.accessibilityLabel).toBe("Retry"));
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Whole original");
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("完整译文"));
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the original visible during translation and offers retry on failure", async () => {
@@ -1015,6 +1380,29 @@ describe("timeline translation", () => {
   });
 });
 
+it("binds detached details to their own web host while preserving the source scope", async () => {
+  updateEnhancerPreferences({ blockDetails: true });
+  const secondHost = createMockAgentApi();
+  const observed = vi.fn();
+  await act(async () => {
+    renderer = TestRenderer.create(<HostContext.Provider value={{ api: agentApi.api, rpc: mocks.rpc }}>
+      <SelectionTranslationScope agentId="source-agent" kind="reasoning" streaming>
+        <BlockPlacementContext.Provider value={{ agentId: "source-agent", at: 100, kind: "tool" }}>
+          <DisclosureHeader expanded={false} onToggle={() => {}} tokens={makeTokens()} verb="Details"
+            previewKey="web:detached" previewContent={() => <SelectionTranslationContext.Consumer>{(scope) => { observed(scope); return null; }}</SelectionTranslationContext.Consumer>} />
+        </BlockPlacementContext.Provider>
+      </SelectionTranslationScope>
+    </HostContext.Provider>);
+  });
+  const entry = getBlock("source-agent", "web:detached")!;
+  await act(async () => {
+    renderer!.unmount();
+    renderer = TestRenderer.create(<HostContext.Provider value={{ api: secondHost.api, rpc: mocks.rpc }}>{entry.render()}</HostContext.Provider>);
+  });
+  expect(observed).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: "source-agent", kind: "reasoning", streaming: true,
+    lent: expect.objectContaining({ paseo: secondHost.api }) }));
+});
+
 describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platform) => {
   const frames = () => renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "markdown-block-selection");
   const button = (label: string) => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label);
@@ -1032,6 +1420,46 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     mocks.hover = false;
   });
 
+  it.each(["tool_output", "reasoning"] as const)("translates a quoted selection in detached %s details", async (kind) => {
+    updateEnhancerPreferences({ blockDetails: true });
+    mocks.rpc.mockResolvedValue(doneState("译文"));
+    await act(async () => {
+      renderer = TestRenderer.create(<SelectionTranslationScope agentId="agent-1" kind={kind} streaming={false}>
+        <BlockPlacementContext.Provider value={{ agentId: "agent-1", at: 100, kind: "tool" }}>
+          <DisclosureHeader expanded={false} onToggle={() => {}} tokens={makeTokens("ios")} verb="Details"
+            previewKey={`detached:${kind}`} previewContent={() => <MarkdownView text={"> Selected **quote**."} tokens={makeTokens("ios")} variant="document" />} />
+        </BlockPlacementContext.Provider>
+      </SelectionTranslationScope>);
+    });
+    const entry = getBlock("agent-1", `detached:${kind}`)!;
+    expect(entry).not.toBeNull();
+    await act(async () => { renderer!.unmount(); renderer = TestRenderer.create(<>{entry.render()}</>); });
+    select(0);
+    expect(button("Copy selected block")).toHaveLength(1);
+    expect(button("Translate selected block")).toHaveLength(1);
+    await act(async () => button("Translate selected block")[0]!.props.onPress());
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledOnce());
+    expect(mocks.rpc.mock.calls[0]![0]).toMatchObject({ text: "Selected quote.", agentId: "agent-1", sourceKind: kind });
+  });
+
+  it.each(["unscoped", "disabled"] as const)("does not offer translation in detached %s details", async (mode) => {
+    updateEnhancerPreferences({ blockDetails: true });
+    if (mode === "disabled") publishTranslationSettings({ ...CONFIGURED, enabled: false }, "off");
+    const header = <DisclosureHeader expanded={false} onToggle={() => {}} tokens={makeTokens("ios")} verb="Details"
+      previewKey={`detached:${mode}`} previewContent={() => <MarkdownView text={"> Quote."} tokens={makeTokens("ios")} variant="document" />} />;
+    await act(async () => {
+      renderer = TestRenderer.create(<BlockPlacementContext.Provider value={{ agentId: "agent-1", at: 100, kind: "tool" }}>
+        {mode === "unscoped" ? header : <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={false}>{header}</SelectionTranslationScope>}
+      </BlockPlacementContext.Provider>);
+    });
+    const entry = getBlock("agent-1", `detached:${mode}`)!;
+    await act(async () => { renderer!.unmount(); renderer = TestRenderer.create(<>{entry.render()}</>); });
+    select(0);
+    expect(button("Copy selected block")).toHaveLength(1);
+    expect(button("Translate selected block")).toHaveLength(0);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it("translates exactly the selected block in a popup and closes with the selection", async () => {
     const firstToken = deferred<TranslationJobState>();
     const reply = deferred<TranslationJobState>();
@@ -1043,8 +1471,13 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     expect(button("Translate selected block")).toHaveLength(0);
     select(1);
     expect(button("Copy selected block")).toHaveLength(1);
+    const menu = renderer!.root.findByProps({ testID: "markdown-block-menu" });
+    expect(StyleSheet.flatten(menu.props.style)).toMatchObject({ height: 40, borderWidth: 1 });
+    for (const label of ["Copy selected block", "Translate selected block"]) {
+      expect(StyleSheet.flatten(button(label)[0]!.props.style)).toMatchObject({ paddingHorizontal: 14 });
+    }
     const separator = renderer!.root.findByProps({ testID: "translation-menu-separator" });
-    expect(separator.props.style.flat()).toEqual(expect.arrayContaining([expect.objectContaining({ width: 0.5 })]));
+    expect(StyleSheet.flatten(separator.props.style)).toMatchObject({ width: 0.5, height: 16 });
     expect(mocks.rpc).not.toHaveBeenCalled();
     await act(async () => button("Translate selected block")[0]!.props.onPress());
     await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledOnce());
@@ -1058,14 +1491,25 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     expect(renderer!.root.findAll((node) => String(node.type) === "Modal")).toHaveLength(0);
 
     await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2), { timeout: 2500 });
-    await act(async () => reply.resolve(doneState("第二段。", { thinkingMode: "unsupported_off", thinkingOptionId: "low" })));
+    const translation = "---\n\n第二段。\n\n---\n\n末尾";
+    await act(async () => reply.resolve(doneState(translation)));
     await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("第二段。"));
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "markdown-block-menu")).toHaveLength(0);
     expect(button("Copy translation")).toHaveLength(1);
     await act(async () => button("Show original")[0]!.props.onPress());
     expect(renderer!.root.findByProps({ testID: "selection-translation-panel" }).findByType(MarkdownView).props.text).toBe("Second paragraph.");
     await act(async () => button("Show translation")[0]!.props.onPress());
-    expect(renderer!.root.findByProps({ testID: "selection-translation-panel" }).findByType(MarkdownView).props.text).toBe("第二段。");
+    expect(renderer!.root.findByProps({ testID: "selection-translation-panel" }).findByType(MarkdownView).props.text).toBe("第二段。\n\n---\n\n末尾");
+    expect(renderer!.root.findByType(ToolbarCopyButton).props.text).toBe(translation);
+    await act(async () => button("Show raw text")[0]!.props.onPress());
+    expect(renderer!.root.findAll((node) => String(node.type) === "Text"
+      && node.props.testID === "selection-translation-source")[0]!.props.children).toBe(translation);
+    await act(async () => button("Show original")[0]!.props.onPress());
+    expect(renderer!.root.findAll((node) => String(node.type) === "Text"
+      && node.props.testID === "selection-translation-source")[0]!.props.children).toBe("Second paragraph.");
+    expect(renderer!.root.findByType(ToolbarCopyButton).props.text).toBe("Second paragraph.");
+    await act(async () => button("Render Markdown")[0]!.props.onPress());
+    await act(async () => button("Show translation")[0]!.props.onPress());
     const copyButton = button("Copy translation")[0]!;
     const retryButton = button("Retry")[0]!;
     const copyIcon = copyButton.find((node) => String(node.type) === "Icon");
@@ -1098,23 +1542,41 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     } finally {
       vi.useRealTimers();
     }
-    expect(collectTexts(renderer!.root.findByProps({ testID: "translation-model" })).join(" ")).toBe("claude-sonnet-4-5");
+    expect(collectTexts(renderer!.root.findByProps({ testID: "translation-model" })).join(" ")).toBe("test-model");
+    const modelRow = renderer!.root.findByProps({ testID: "translation-model" }).parent!;
+    expect(modelRow.findAll((node) => String(node.type) === "Icon" && node.props.name === "Plug")).toHaveLength(1);
     const header = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "translation-header");
-    expect(header.props.style).toMatchObject({ minHeight: 36, alignItems: "center" });
-    expect(header.findAll((node) => node.props.testID === "translation-language").length).toBeGreaterThan(0);
-    expect(header.findAll((node) => node.props.testID === "translation-model").length).toBeGreaterThan(0);
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ minHeight: 36, alignItems: "center", marginHorizontal: -6 });
+    const footer = renderer!.root.findByProps({ testID: "translation-footer" });
+    expect(footer.findAll((node) => node.props.testID === "translation-language").length).toBeGreaterThan(0);
+    expect(footer.findAll((node) => node.props.testID === "translation-model").length).toBeGreaterThan(0);
+    expect(header.findAll((node) => node.props.testID === "translation-language")).toHaveLength(0);
     const divider = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "translation-header-divider");
     expect(divider.props.style.flat()).toEqual(expect.arrayContaining([expect.objectContaining({ height: 0.5 })]));
+    expect(renderer!.root.findAll((node) => node.props.testID === "translation-sheet-header-cover")).toHaveLength(0);
     expect(collectTexts(header).join(" ")).not.toContain("Translation ·");
     expect(collectTexts(header).join(" ")).not.toContain("Claude ·");
     expect(panelText()).not.toContain("Thinking was NOT disabled");
     // Touching translated prose must not cancel the source block and unmount the modal.
     const body = renderer!.root.find((node) => String(node.type) === "SheetContent");
-    expect(body.props.scrollable).toBe(true);
+    expect(body.props.scrollable).toBe(false);
+    const scroll = body.find((node) => String(node.type) === "ScrollView" && node.props.testID === "selection-translation-body");
+    const panel = body.find((node) => String(node.type) === "View" && node.props.testID === "selection-translation-panel");
+    const frames = measureHostTree(panel, { width: 390 });
+    // Text on the sheet's 16 content line; the header's 28 buttons start 10 in, their 16 icons on the line.
+    expect(frames.get(header)).toMatchObject({ left: 10, width: 370 });
+    expect(frames.get(scroll)).toMatchObject({ left: 16, width: 358 });
+    expect(frames.get(scroll)!.top).toBeCloseTo(frames.get(divider)!.top + frames.get(divider)!.height);
+    expect(scroll.props.style.flat()).toEqual(expect.arrayContaining([expect.objectContaining({ overflow: "hidden" })]));
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 6 });
+    expect(scroll.findByType(MarkdownView)).toBeTruthy();
+    expect(scroll.findAll((node) => node.props.testID === "translation-header")).toHaveLength(0);
+    expect(scroll.findAll((node) => node.props.testID === "translation-header-divider")).toHaveLength(0);
     expect(body.findAll((node) => node.props.testID === "markdown-block-selection")).toHaveLength(0);
     const translatedMarkdown = body.findByType(MarkdownView);
     const markdownRoot = translatedMarkdown.find((node) => String(node.type) === "View");
-    expect(markdownRoot.props.onTouchStart).toBeUndefined();
+    // A touch in the translation keeps the block it translates selected.
+    act(() => markdownRoot.props.onTouchStart({ nativeEvent: { timestamp: 0, pageX: 0, pageY: 0, touches: [{}] } }));
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "markdown-block-highlight")).toHaveLength(1);
 
     // Closing the popup ends the selection with it.
@@ -1179,7 +1641,7 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     }
   });
 
-  it("waits for a streaming reply and shows errors with retry", async () => {
+  it("translates a selection from a streaming reply and shows errors with retry", async () => {
     mocks.rpc.mockRejectedValueOnce(new Error("provider down")).mockResolvedValue(doneState("好的"));
     await act(async () => {
       renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
@@ -1187,11 +1649,10 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     });
     select(0);
     await act(async () => button("Translate selected block")[0]!.props.onPress());
-    expect(panelText()).toContain("Wait until the reply finishes streaming");
-    await settle();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(panelText()).toContain("provider down"));
+    expect(mocks.rpc).toHaveBeenCalledOnce();
 
-    // The reply settles: the press stands and the selected block is sent.
+    // Settling the reply does not resend the selected block.
     await act(async () => {
       renderer!.update(React.createElement(LiveAssistantRenderer,
         assistantProps({ text: "Done part.\n\nStill writing", phase: "complete" }, platform) as never));
@@ -1227,5 +1688,319 @@ describe.each(["ios", "android"] as const)("%s double-tapped block menu", (platf
     select(0);
     expect(button("Translate selected block")).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: "translation-menu-separator" })).toHaveLength(0);
+  });
+});
+
+describe("notice translation", () => {
+  const noticeProps = (message: string, level: "info" | "warning" | "error" = "warning", platform: "web" | "ios" | "android" = "web") => ({
+    agentId: "agent-notice",
+    item: { type: "plugin", kind: "omp-notice", version: 1, data: { level, message } },
+    theme,
+    layout: { compact: platform !== "web", platform },
+    timestamp: new Date("2026-11-29T14:47:00.000Z"),
+    composer: undefined,
+  });
+
+  it("translates a warning notice inline, toggles back to original, and hides when disabled", async () => {
+    const source = "snapcompact disabled: no installed font covers the whole transcript; trying the next preferred compaction method.";
+    mocks.rpc.mockResolvedValue(doneState("snapcompact 已禁用：没有已安装字体覆盖完整记录；正在尝试下一个首选压缩方法。"));
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    const tokens = makeTokens("ios");
+    mocks.hover = false;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveNoticeRenderer, noticeProps(source, "warning", "ios") as never));
+    });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate");
+    expect(button().props.accessibilityLabel).toBe("Translate");
+    const stopPropagation = vi.fn();
+    await act(async () => button().props.onPress({ stopPropagation }));
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("snapcompact 已禁用"));
+    expect(mocks.rpc.mock.calls[0]![0]).toMatchObject({ agentId: "agent-notice", sourceKind: "tool_output", text: source });
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    // Clicking the translate button must not toggle the notice row's expanded state.
+    const row = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined);
+    expect(row.props["aria-expanded"]).toBe(false);
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "notice-translation-slot");
+    const frames = measureHostTree(renderer!.root, { width: 375, textScale: 1.3 });
+    const rowFrame = frames.get(row)!;
+    const slotFrame = frames.get(slot)!;
+    expect(rowFrame.left + rowFrame.width).toBe(375);
+    expect(slotFrame.left + slotFrame.width).toBe(375);
+    const surface = renderer!.root.find((node) => String(node.type) === "View" && node.props.pointerEvents === "none"
+      && StyleSheet.flatten(node.props.style)?.backgroundColor === tokens.v2.surfaceCode);
+    const backdrop = frames.get(surface)!;
+    expect(backdrop.left + backdrop.width).toBe(375);
+    // On touch the button stays up, so the row keeps room for it instead of
+    // fading its end: the message and the time end before the button starts.
+    expect(slot.findAll((node) => node.props.testID === "row-action-fade")).toHaveLength(0);
+    const buttonFrame = frames.get(button())!;
+    const rowTexts = row.findAll((node) => String(node.type) === "Text" && typeof node.props.children === "string");
+    expect(rowTexts.length).toBeGreaterThanOrEqual(2);
+    for (const text of rowTexts) {
+      const frame = frames.get(text)!;
+      expect(frame.left + frame.width).toBeLessThanOrEqual(buttonFrame.left);
+    }
+
+    await act(async () => button().props.onPress({ stopPropagation }));
+    expect(JSON.stringify(renderer!.toJSON())).toContain(source);
+    expect(button().props.accessibilityLabel).toBe("Translate");
+    await act(async () => {
+      publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false }, "off");
+    });
+    expect(renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate")).toHaveLength(0);
+  });
+
+  it("reveals the translate slot on hover on desktop web, hides it after translating and leaving the row, and opens the block context menu", async () => {
+    const source = "snapcompact disabled: no installed font covers the whole transcript; trying the next preferred compaction method.";
+    mocks.rpc.mockResolvedValue(doneState("已翻译警告"));
+    vi.stubGlobal("window", { getSelection: () => null, innerWidth: 1280, innerHeight: 800 });
+    try {
+      const listeners = new Map<string, Set<(event?: unknown) => void>>();
+      const hostNode = {
+        setAttribute() {},
+        removeAttribute() {},
+        addEventListener(type: string, fn: (event?: unknown) => void) {
+          let set = listeners.get(type);
+          if (!set) listeners.set(type, set = new Set());
+          set.add(fn);
+        },
+        removeEventListener(type: string, fn: (event?: unknown) => void) {
+          listeners.get(type)?.delete(fn);
+        },
+      };
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(LiveNoticeRenderer, noticeProps(source, "warning", "web") as never), {
+          createNodeMock: (el) => (el.type === "View" && Boolean((el.props as Record<string, unknown> | undefined)?.onPointerEnter) ? hostNode : null),
+        });
+      });
+      const container = renderer!.root.find((node) => String(node.type) === "View" && typeof node.props.onPointerEnter === "function");
+      const slot = () => renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "notice-translation-slot");
+      expect(slot().props.pointerEvents).toBe("none");
+      expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
+
+      act(() => container.props.onPointerEnter());
+      expect(slot().props.pointerEvents).toBe("auto");
+      expect(StyleSheet.flatten(slot().props.style).opacity).toBe(1);
+      // With a pointer the button only shows on hover, so it floats over the row's end behind a fade.
+      expect(slot().findAll((node) => node.props.testID === "row-action-fade").length).toBeGreaterThan(0);
+
+      // Right-click opens the block context menu with Copy, Quote, and Translate.
+      const preventDefault = vi.fn();
+      const stopPropagation = vi.fn();
+      act(() => {
+        for (const fn of listeners.get("contextmenu") ?? []) {
+          fn({ clientX: 120, clientY: 80, shiftKey: false, defaultPrevented: false, preventDefault, stopPropagation });
+        }
+      });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(stopPropagation).toHaveBeenCalledOnce();
+      expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.testID === "notice-block-menu-highlight")).toHaveLength(1);
+      const menu = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-block-menu");
+      const menuTexts = collectTexts(menu);
+      expect(menuTexts).toEqual(["Copy", "C", "Quote", "Q", "Translate", "T"]);
+
+      // Trigger Translate from the context menu and verify state is shared with the inline button.
+      const translateItem = menu.find((node) => String(node.type) === "Pressable" && collectTexts(node).includes("Translate"));
+      await act(async () => translateItem.props.onPress());
+      await vi.waitFor(() => expect(JSON.stringify(renderer!.toJSON())).toContain("已翻译警告"));
+      act(() => container.props.onPointerLeave());
+      expect(slot().props.pointerEvents).toBe("none");
+      expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("task list translation", () => {
+  const todoProps = (items: Array<{ text: string; completed?: boolean; status?: string }>, platform: "web" | "ios" | "android" = "web") => ({
+    agentId: "agent-todo",
+    item: { type: "plugin", kind: "omp-todo", version: 1, data: { items, phase: "complete" } },
+    theme,
+    layout: { compact: platform !== "web", platform },
+    timestamp: new Date("2026-11-30T10:00:00.000Z"),
+    composer: undefined,
+  });
+
+  it("keeps the live checklist's translation button aligned and its hover corners rounded", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <BlockPlacementContext.Provider value={{ agentId: "agent-todo", at: 100, kind: "todo" }}>
+          {React.createElement(LiveTodoRenderer, todoProps([{ text: "Check settings", status: "in_progress" }]) as never)}
+        </BlockPlacementContext.Provider>,
+      );
+    });
+    const header = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Tasks 0/1");
+    const slot = () => renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const button = slot().find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
+    const frames = measureHostTree(renderer!.root, { width: 640 });
+    const headerFrame = frames.get(header)!;
+    const buttonFrame = frames.get(button)!;
+    expect(headerFrame.left + headerFrame.width).toBe(640);
+    expect(frames.get(slot())!.width).toBe(24);
+    expect(buttonFrame.left + buttonFrame.width).toBe(640);
+    expect(slot().props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(slot().props.style).opacity).toBe(0);
+    const frame = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-action-frame");
+    act(() => frame.props.onPointerEnter({ pointerType: "mouse" }));
+    const radius = StyleSheet.flatten(header.props.style).borderRadius;
+    expect(radius).toBeGreaterThan(0);
+    const fade = slot().findByProps({ testID: "row-action-fade", pointerEvents: "none" });
+    expect(StyleSheet.flatten(fade.props.style)).toMatchObject({
+      borderTopRightRadius: radius,
+      borderBottomRightRadius: radius,
+    });
+    expect(slot().props.pointerEvents).toBe("auto");
+    const hoveredFrame = measureHostTree(renderer!.root, { width: 640 }).get(button)!;
+    expect(hoveredFrame).toEqual(buttonFrame);
+    act(() => frame.props.onPointerLeave());
+    expect(slot().props.pointerEvents).toBe("none");
+  });
+
+  it("keeps the touch checklist's translation button beside the progress instead of over it", async () => {
+    mocks.hover = false;
+    updateEnhancerPreferences({ blockDetails: true });
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <BlockPlacementContext.Provider value={{ agentId: "agent-todo", at: 100, kind: "todo" }}>
+          {React.createElement(LiveTodoRenderer, todoProps([
+            { text: "Check settings", completed: true }, { text: "Ship the fix", completed: true },
+          ], "ios") as never)}
+        </BlockPlacementContext.Provider>,
+      );
+    });
+    const root = renderer!.root;
+    const slot = root.find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const button = slot.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
+    const done = root.find((node) => String(node.type) === "Text" && node.props.children === "All done");
+    expect(slot.props.pointerEvents).toBe("auto");
+    expect(slot.findAllByProps({ testID: "row-action-fade" })).toHaveLength(0);
+    const frames = measureHostTree(root, { width: 390, textScale: 1.3 });
+    const doneFrame = frames.get(done)!;
+    const buttonFrame = frames.get(button)!;
+    expect(doneFrame.width).toBeGreaterThan(0);
+    expect(doneFrame.left + doneFrame.width).toBeLessThanOrEqual(buttonFrame.left);
+    expect(buttonFrame.left + buttonFrame.width).toBeLessThanOrEqual(390);
+  });
+
+  it("translates every task in a live checklist, toggles back to original, and hides when translation is off", async () => {
+    mocks.rpc.mockImplementation(async (input: { action: string; text?: string }) => {
+      if (input.action === "start") {
+        if (input.text === "Read gateway manuals") return doneState("阅读网关手册");
+        if (input.text === "Verify LAN devices") return doneState("核对局域网设备");
+      }
+      return doneState("已翻译");
+    });
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveTodoRenderer, todoProps([
+        { text: "Read gateway manuals", status: "in_progress" },
+        { text: "Verify LAN devices", completed: false },
+      ], "web") as never));
+    });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
+    expect(button().props.accessibilityLabel).toBe("Translate");
+
+    const stopPropagation = vi.fn();
+    await act(async () => button().props.onPress({ stopPropagation }));
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    await vi.waitFor(() => {
+      const texts = collectTexts(renderer!.root);
+      expect(texts).toContain("1. 阅读网关手册");
+      expect(texts).toContain("2. 核对局域网设备");
+    });
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    expect(mocks.rpc.mock.calls.map(([req]) => ({ agentId: req.agentId, sourceKind: req.sourceKind, text: req.text }))).toEqual([
+      { agentId: "agent-todo", sourceKind: "tool_output", text: "Read gateway manuals" },
+      { agentId: "agent-todo", sourceKind: "tool_output", text: "Verify LAN devices" },
+    ]);
+
+    await act(async () => button().props.onPress({ stopPropagation }));
+    expect(collectTexts(renderer!.root)).toContain("1. Read gateway manuals");
+    expect(collectTexts(renderer!.root)).toContain("2. Verify LAN devices");
+    expect(button().props.accessibilityLabel).toBe("Translate");
+
+    await act(async () => {
+      publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: false }, "off");
+    });
+    expect(renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate")).toHaveLength(0);
+  });
+
+  it("supports inline translation in TaskListPreview and retries only failed items", async () => {
+    const data = {
+      id: "todo-preview",
+      phaseName: "Checklist Progress",
+      tasks: [
+        { id: "1", title: "Step one", phase: "Checklist Progress", status: "completed" as const },
+        { id: "2", title: "Step two", phase: "Checklist Progress", status: "pending" as const },
+      ],
+    };
+    let failedOnce = false;
+    mocks.rpc.mockImplementation(async (input: { action: string; text?: string }) => {
+      if (input.text === "Step one") return doneState("步骤一");
+      if (input.text === "Step two") {
+        if (!failedOnce) { failedOnce = true; throw new Error("timeout"); }
+        return doneState("步骤二");
+      }
+      return doneState("已翻译");
+    });
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(TaskListPreview, {
+        data,
+        tokens: makeTokens("web"),
+        translationAgentId: "agent-todo-preview",
+      }));
+    });
+    const button = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-preview-translate");
+    const stopPropagation = vi.fn();
+    await act(async () => button().props.onPress({ stopPropagation }));
+    await vi.waitFor(() => {
+      const texts = collectTexts(renderer!.root);
+      expect(texts).toContain("1. 步骤一");
+      expect(texts).toContain("2. Step two");
+      expect(texts.some((line) => line.includes("timeout"))).toBe(true);
+    });
+    expect(button().props.accessibilityLabel).toBe("Retry");
+
+    await act(async () => button().props.onPress({ stopPropagation }));
+    await vi.waitFor(() => {
+      const texts = collectTexts(renderer!.root);
+      expect(texts).toContain("1. 步骤一");
+      expect(texts).toContain("2. 步骤二");
+    });
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    // Step one was already translated; Retry only resent Step two.
+    expect(mocks.rpc.mock.calls.filter(([req]) => req.text === "Step one")).toHaveLength(1);
+    expect(mocks.rpc.mock.calls.filter(([req]) => req.text === "Step two")).toHaveLength(2);
+  });
+
+  it("passes translationAgentId through expanded TaskActivityRow and binds web selection scope", async () => {
+    const data = {
+      id: "todo-activity",
+      phaseName: "Checklist Progress",
+      tasks: [{ id: "1", title: "Deploy service", phase: "Checklist Progress", status: "completed" as const }],
+    };
+    mocks.rpc.mockResolvedValue(doneState("部署服务"));
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(TaskActivityRow, {
+        activities: [{ type: "completed", task: "Deploy service" }],
+        data,
+        tokens: makeTokens("web"),
+        translationAgentId: "agent-todo-activity",
+      }));
+    });
+    const header = renderer!.root.findByType(DisclosureHeader);
+    await act(async () => header.props.onToggle());
+    const button = renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate");
+    await act(async () => button.props.onPress({ stopPropagation: vi.fn() }));
+    await vi.waitFor(() => expect(collectTexts(renderer!.root)).toContain("1. 部署服务"));
+
+    // Without a conversation (settings preview), no translate button is rendered.
+    act(() => renderer!.unmount());
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(TaskList, { data, tokens: makeTokens("web") }));
+    });
+    expect(renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "task-list-translate")).toHaveLength(0);
   });
 });

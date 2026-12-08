@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { ViewProps } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { mix } from "../../components/theme-tokens";
+import { hostScrollbarColors } from "../../ui/host-scrollbar";
 import { DETAIL_SCROLLBAR, type DetailScrollbarKind } from "../cards";
 
 const STYLE_ELEMENT_ID = "better-paseo-lane-scrollbar";
@@ -17,17 +17,9 @@ const SCROLLING_ATTR = "data-bcscrolling";
 /** Marks a lane's list on web, where its scrollbar is restyled below. */
 export const laneScrollProps = { dataSet: { bclane: "" } } as unknown as ViewProps;
 
-/**
- * The host's scrollbar colours (`install-web-scrollbar-styles.web.ts`): its
- * extra-muted foreground at 40% at rest, the muted foreground under the
- * pointer. The plugin theme has no extra-muted colour, so the host's CSS
- * variable is read first; the fallback mixes muted a third of the way to the
- * surface, which lands on the host's value in its light and dark themes.
- */
+/** The host's scrollbar colours, read from the board's theme. */
 function thumbColors(theme: PluginTheme): { thumb: string; pressed: string } {
-  const { foregroundMuted, surface0 } = theme.colors;
-  const extraMuted = `var(--colors-foreground-extra-muted, ${mix(foregroundMuted, surface0, 0.35)})`;
-  return { thumb: `color-mix(in srgb, ${extraMuted} 40%, transparent)`, pressed: foregroundMuted };
+  return hostScrollbarColors(theme.colors.foregroundMuted, theme.colors.surface0);
 }
 
 /**

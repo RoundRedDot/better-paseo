@@ -68,6 +68,14 @@ describe("host Mermaid diagrams", () => {
     expect(diagrams()[0]!.props.children).toBe(fence());
   });
 
+  it("draws a reply's diagram bare, without a titled card", () => {
+    render(`Before.\n\n${fence()}`, { replyGutter: 28 });
+    expect(diagrams()).toHaveLength(1);
+    const texts = renderer.root.findAll((node) => String(node.type) === "Text")
+      .flatMap((node) => React.Children.toArray(node.props.children)).filter((child) => typeof child === "string");
+    expect(texts).not.toContain("Mermaid");
+  });
+
   it.each([
     "flowchart TD\n A --> B",
     "sequenceDiagram\n Alice->>Bob: Hello",

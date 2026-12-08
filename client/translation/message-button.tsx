@@ -10,6 +10,7 @@ import { selectionViewLoading, useSelectionTranslation } from "./selection";
 import { openTranslationSettings, TranslationSettingsParentCloseContext } from "./navigation";
 import { useTranslationSettingsState } from "./settings-store";
 import type { TranslationSourceKind } from "./store";
+import { holdReplyTranslation } from "./reply-pending";
 import { SelectionTranslationPanel, TranslationSheet, TRANSLATE_ICON } from "./ui";
 import { ToolbarItem } from "../ui/toolbar-button";
 import { radiusV2 } from "../components/theme-tokens";
@@ -23,6 +24,8 @@ type Props = {
   theme: PluginTheme;
   testID: string;
   size?: number;
+  /** `replyTranslationKey` of the reply this translates: its text dims while the translation runs. */
+  replyKey?: string;
   onOpenChange?(open: boolean): void;
 };
 
@@ -37,13 +40,15 @@ function MessageTranslationButton(props: Props) {
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(props.theme, preferences);
   const [text, setText] = useState<string | null>(null);
-  const { view, start } = useSelectionTranslation(props, text);
+  const { view, start } = useSelectionTranslation(props, text, true);
   const loading = text !== null && (!view || selectionViewLoading(view));
   // Once shown, the translation stays open through Retry; closing ends it.
   const [opened, setOpened] = useState(false);
   const shown = text !== null && view !== null && (opened || !loading);
   if (shown && !opened) setOpened(true);
   useEffect(() => { start(); }, [start]);
+  const replyKey = props.replyKey;
+  useEffect(() => replyKey && loading ? holdReplyTranslation(replyKey) : undefined, [replyKey, loading]);
   const anchor = useRef<View>(null);
   useEffect(() => () => props.onOpenChange?.(false), [props.onOpenChange]);
   const close = () => { setText(null); setOpened(false); props.onOpenChange?.(false); };
@@ -70,7 +75,7 @@ function MessageTranslationButton(props: Props) {
   </View>;
 }
 
-function WebMessageTranslation(props: {
+export function WebMessageTranslation(props: {
   original: string;
   anchor: React.RefObject<View | null>;
   view: NonNullable<ReturnType<typeof useSelectionTranslation>["view"]>;

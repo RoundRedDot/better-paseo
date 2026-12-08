@@ -27,6 +27,7 @@ import { HScroll } from "../../client/ui/h-scroll";
 import { ToolbarButton } from "../../client/ui/toolbar-button";
 import { toolCopyPlan } from "../../client/tools/copy";
 import { toolHasDetail } from "../../client/tools/detail";
+import { TextZoomContext, type TextZoom } from "../../client/ui/text-zoom";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -134,6 +135,25 @@ describe("AskUserQuestion transcript data", () => {
 });
 
 describe("AskUserQuestion presentation", () => {
+  it.each<[TextZoom, number, number]>([
+    [0, tokens.typography.block.label.size, tokens.typography.block.meta.size],
+    [20, 20, Math.round(tokens.typography.block.meta.size * 20 / tokens.typography.block.label.size)],
+    [12, 12, Math.round(tokens.typography.block.meta.size * 12 / tokens.typography.block.label.size)],
+    [{ scale: 1.5 }, Math.round(tokens.typography.block.label.size * 1.5), Math.round(tokens.typography.block.meta.size * 1.5)],
+  ])("sets the question's text to the details text size %j", (zoom, prose, meta) => {
+    const data = call();
+    let view!: ReturnType<typeof TestRenderer.create>;
+    act(() => { view = TestRenderer.create(React.createElement(TextZoomContext.Provider, { value: zoom },
+      React.createElement(ToolPreviewContent, { data, tokens, compact: false, resolvePath: (p) => p }))); });
+    try {
+      const size = (node: ReactTestInstance) => ([node.props.style].flat(Infinity) as Array<{ fontSize?: number } | null | undefined>)
+        .reduce<number | undefined>((found, entry) => entry?.fontSize ?? found, undefined);
+      const question = view.root.find((node) => typeof node.type === "string" && text(node) === questions[0]!.question);
+      const header = view.root.find((node) => typeof node.type === "string" && text(node) === questions[0]!.header);
+      expect(size(question)).toBe(prose);
+      expect(size(header)).toBe(meta);
+    } finally { act(() => view.unmount()); }
+  });
   it.each([false, true])("starts a long question row at the beginning (compact: %s)", (compact) => {
     const question = `拍板 1/12: ${"问题内容很长".repeat(30)}`;
     const data = call({ questions: [{ question, options: [{ label: "Yes" }] }] });
@@ -225,6 +245,9 @@ describe("AskUserQuestion presentation", () => {
       act(() => button(view.root, "Next question").props.onPress());
       expect(text(view.root)).toContain("Free text");
       expect(text(view.root)).toContain("Works well");
+      // No empty options box: it would add a second gap between the question and the answer divider.
+      const card = view.root.find((node) => node.props.testID === "user-question");
+      expect(React.Children.toArray(card.props.children)).toHaveLength(3);
       act(() => button(view.root, "Show raw data").props.onPress());
       expect(view.root.findByType(SyntaxHighlightBlock).props.code).toBe(JSON.stringify(data.questionData, null, 2));
       act(() => button(view.root, "Show questions").props.onPress());
@@ -334,5 +357,95 @@ describe("AskUserQuestion presentation", () => {
     for (const value of ["Show raw data", "Show questions", "Previous question", "Next question", "Select one", "Select multiple", "Answer"]) {
       expect(toolbarLabel(value, "zh")).not.toBe(value);
     }
+  });
+});
+
+describe("Antigravity ask_question", () => {
+  // As Antigravity records it: options as strings, `is_multi_select`, answers as `A<n>:` lines.
+  const input = { questions: [
+    { is_multi_select: false, options: ["(Recommended) Check only", "Check, then upgrade"], question: "Check only, or upgrade?" },
+    { is_multi_select: true, options: ["(Recommended) Everything", "Agents, skills, and plugins", "Native CLIs"], question: "Which scope?" },
+  ] };
+  const output = "Created At: 2026-12-02T12:32:30+08:00\nCompleted At: 2026-12-02T12:56:11+08:00\n" +
+    "A1: Check, then upgrade\nA2: (Recommended) Everything, Agents, skills, and plugins";
+  const ask = (out?: string, status = "completed") => classifyTool({
+    name: "ask_question", callId: "aq-1", status, detail: { type: "unknown", input, ...(out !== undefined ? { output: out } : {}) },
+  });
+
+  it("reads the questions, the multi-select flag and each answer line", () => {
+    const data = readUserQuestions(ask(output))!;
+    expect(data.questions.map((q) => q.multiSelect)).toEqual([false, true]);
+    expect(data.questions[0]!.selected).toEqual(["Check, then upgrade"]);
+    expect(data.questions[1]!.selected).toEqual(["(Recommended) Everything", "Agents, skills, and plugins"]);
+    expect(data.response).toBeUndefined();
+  });
+
+  it("keeps a written-in answer that is not an option", () => {
+    const data = readUserQuestions(ask("A1: Something else"))!;
+    expect(data.questions[0]!.answer).toBe("Something else");
+    expect(data.questions[0]!.selected).toBeUndefined();
+  });
+
+  it("is waiting while the question runs", () => {
+    const data = readUserQuestions(ask(undefined, "running"))!;
+    expect(data.running).toBe(true);
+    expect(data.questions.every((q) => q.answer === undefined)).toBe(true);
+  });
+
+  it("reads answered entries by option id", () => {
+    const data = readUserQuestions(classifyTool({ name: "ask_question", status: "completed", detail: { type: "unknown", input: { questions: [
+      { question: "Pick", isMultiSelect: true, options: [{ id: "a", text: "Alpha" }, { id: "b", text: "Beta" }],
+        selectedOptionIds: ["b"], writeInResponse: "and more" },
+    ] } } }))!;
+    expect(data.questions[0]!.options.map((o) => o.label)).toEqual(["Alpha", "Beta"]);
+    expect(data.questions[0]!.answer).toBe("Beta, and more");
+  });
+
+  it("draws the question card and toggles to the raw data", () => {
+    updateEnhancerPreferences({ language: "en" });
+    let view!: ReturnType<typeof TestRenderer.create>;
+    act(() => { view = TestRenderer.create(React.createElement(ToolCallout, { data: ask(output), tokens, defaultExpanded: true })); });
+    try {
+      const options = view.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "user-question-option");
+      expect(options.map((node) => node.props.accessibilityState.selected)).toEqual([false, true]);
+      expect(text(view.root)).not.toContain("A1:");
+      act(() => button(view.root, "Show raw data").props.onPress());
+      expect(text(view.root)).toContain("A1: Check, then upgrade");
+    } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
+  });
+});
+
+describe("OMP ask as Paseo records it", () => {
+  // The host's plain-text record: the first question as the label, then `question\nanswer` per question.
+  const omp = (detail: Record<string, unknown>, status = "completed", name = "ask") =>
+    classifyTool({ name, callId: "omp-ask", status, detail: { type: "plain_text", ...detail } });
+
+  it("draws each question with the option it chose", () => {
+    const data = readUserQuestions(omp({ label: "Rollout scope",
+      text: "Rollout scope\n(Recommended) All three environments\n\nNotify the team?\nYes, post in the channel" }))!;
+    expect(data.questions.map((q) => [q.question, q.answer, q.selected])).toEqual([
+      ["Rollout scope", "(Recommended) All three environments", ["(Recommended) All three environments"]],
+      ["Notify the team?", "Yes, post in the channel", ["Yes, post in the channel"]],
+    ]);
+  });
+
+  it("draws the card in the opened row", () => {
+    updateEnhancerPreferences({ language: "en" });
+    let view!: ReturnType<typeof TestRenderer.create>;
+    act(() => { view = TestRenderer.create(React.createElement(ToolCallout, {
+      data: omp({ label: "Rollout scope", text: "Rollout scope\nStaging only" }), tokens, defaultExpanded: true })); });
+    try {
+      const options = view.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "user-question-option");
+      expect(options.map((node) => node.props.accessibilityState.selected)).toEqual([true]);
+      expect(text(view.root)).toContain("Rollout scope");
+    } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
+  });
+
+  it.each([
+    ["a waiting ask", { label: "Rollout scope" }, "running"],
+    ["an interrupted ask", { label: "Rollout scope", text: "Ask interrupted by message" }, "failed"],
+    ["text that does not lead with the label", { label: "Rollout scope", text: "Something else\nanswer" }, "completed"],
+  ])("leaves %s as plain text", (_label, detail, status) => {
+    expect(readUserQuestions(omp(detail, status))).toBeUndefined();
   });
 });

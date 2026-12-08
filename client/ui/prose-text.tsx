@@ -15,6 +15,7 @@ import {
 } from "react";
 import { Platform, StyleSheet, Text, UIManager, type TextProps, type TextStyle } from "react-native";
 import { contentTextProps, contentTextStyle } from "./content-text";
+import { selectionColorProps } from "../components/text-selection";
 
 /**
  * Prose that iOS can select a range of.
@@ -56,6 +57,7 @@ function nativeProse(): boolean {
 interface Run {
   style: TextStyle;
   onPress?: TextProps["onPress"];
+  onLongPress?: TextProps["onLongPress"];
 }
 
 /** The run a nested span inherits from; `null` outside a native root. */
@@ -139,6 +141,7 @@ function fragments(children: ReactNode, run: Run): ReactNode[] {
         text: String(child),
         style: run.style,
         onPress: run.onPress,
+        onLongPress: run.onLongPress,
       });
     }
     return isValidElement(child) ? child : null;
@@ -163,7 +166,7 @@ export function ProseText({ style, children, ...rest }: TextProps) {
   const redraw = useContext(ProseRedrawContext);
   if (!native) {
     return (
-      <Text selectable style={[style, contentTextStyle()]} {...rest} {...contentTextProps()}>
+      <Text selectable style={[style, contentTextStyle()]} {...selectionColorProps()} {...rest} {...contentTextProps()}>
         {children}
       </Text>
     );
@@ -247,7 +250,7 @@ export const ProseSelectionContext = createContext(false);
 
 /** Selectable text: `ProseText` under `ProseSelectionContext`, else `<Text selectable>`. */
 export function SelectableText(props: TextProps) {
-  return useContext(ProseSelectionContext) ? <ProseText {...props} /> : <Text selectable {...props} />;
+  return useContext(ProseSelectionContext) ? <ProseText {...props} /> : <Text selectable {...selectionColorProps()} {...props} />;
 }
 
 /**
@@ -264,7 +267,7 @@ export function SelectableSpan(props: TextProps) {
  * `Text` it replaces, with the props it is given. A run inherits its parent's
  * press handler, so the bold words of a link still open it.
  */
-export function ProseSpan({ style, onPress, children, ...rest }: TextProps) {
+export function ProseSpan({ style, onPress, onLongPress, children, ...rest }: TextProps) {
   const parent = useContext(RunContext);
   const run = useMemo<Run | null>(
     () =>
@@ -273,12 +276,13 @@ export function ProseSpan({ style, onPress, children, ...rest }: TextProps) {
         : {
             style: fragmentStyle(parent.style, style),
             onPress: onPress ?? parent.onPress,
+            onLongPress: onLongPress ?? parent.onLongPress,
           },
-    [parent, style, onPress],
+    [parent, style, onPress, onLongPress],
   );
   if (run === null) {
     return (
-      <Text style={[style, contentTextStyle()]} onPress={onPress} {...rest} {...contentTextProps()}>
+      <Text style={[style, contentTextStyle()]} onPress={onPress} onLongPress={onLongPress} {...rest} {...contentTextProps()}>
         {children}
       </Text>
     );

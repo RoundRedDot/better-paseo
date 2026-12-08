@@ -1,27 +1,27 @@
 /**
- * The details toolbar's copy buttons: as many as fit side by side, the rest
- * in a "⋯" menu (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md, "复制按钮"). The
- * order is the content's, its first copy the main one, so the fold starts at
- * the last and the first always stays. An empty copy, or one with the label or
- * text of an earlier one, is not offered at all.
+ * The details toolbar's foldable buttons: the content's copies (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md, "复制按钮"),
+ * its render / raw toggle and its translate button. They draw side by side
+ * while the whole row fits; once it does not, all of them go into one "⋯"
+ * menu, so the row keeps the controls that read in place (wrap, text size, a
+ * pager). An empty copy, or one with the label or text of an earlier one, is
+ * not offered at all.
  *
- * The buttons are the content's own `ToolbarCopyButton`s; under
- * `CopyOverflowContext` each registers here and draws only while it fits.
+ * The buttons are the content's own `ToolbarCopyButton`s, `ToolbarFoldButton`s
+ * and timeline translate button; under `CopyOverflowContext` each registers
+ * here and draws only while the row fits.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import type { ExtendedThemeTokens } from "../../components/theme-tokens";
-import { radiusV2, space } from "../../components/theme-tokens";
-import { unselectable } from "../../components/selection";
-import { floatShadow } from "../../ui/tokens/float";
-import { AnchoredToolbarDetails, ToolbarButton, type CopyOverflow, type CopyOverflowItem } from "../../ui/toolbar-button";
+import { space } from "../../components/theme-tokens";
+import { ToolbarButton, type CopyOverflow, type CopyOverflowItem } from "../../ui/toolbar-button";
 import { bindDetailsEscape, bindTouchDismiss } from "../../web";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
-import { usePreviewEntrance } from "../../ui/use-preview-entrance";
-import { useHover } from "../../ui/use-hover";
-import { DROPDOWN_REVEAL } from "../../ui/tokens/motion";
+import { CascadeMenu, type MenuSection } from "../../ui/menu/cascade-menu";
+import { MenuPopover } from "../../ui/menu/menu-popover";
+import { PointMenu } from "../../ui/menu/point-menu";
+import { TasksTypography } from "../../tasks/typography";
 
 interface Registered {
   seq: number;
@@ -49,14 +49,39 @@ export function foldCopies<T extends { label: string; text: string | undefined }
   return { shown: kept.slice(0, visible), folded: kept.slice(visible) };
 }
 
-/** How many buttons of `button` with `gap` between them fit in `width`; every one when it is not measured yet. */
-export function copySlots(width: number | null, button: number, gap: number): number {
-  if (width === null) return Number.POSITIVE_INFINITY;
-  return Math.max(1, Math.floor((width + gap) / (button + gap)));
+/** What a toolbar's foldable buttons come to, after empty and repeated copies are dropped. */
+export interface FoldCounts {
+  /** Toggles of what the body shows (render / raw). */
+  views: number;
+  copies: number;
+  /** 1 while the translate button registers. */
+  translate: number;
 }
 
-/** The context the toolbar provides around its copies, and the copies it folded. */
-export function useCopyOverflow(slots: number, copiedColor: string): { overflow: CopyOverflow; folded: CopyOverflowItem[] } {
+/**
+ * The details toolbar's foldable buttons. `all` folds every one of them into
+ * "⋯" (the toolbar has no room for them side by side); otherwise each draws
+ * in place. Empty and repeated copies are never drawn.
+ */
+export function foldToolbar<T extends { label: string; text: string | undefined; kind?: "view" | "translate" }>(items: readonly T[], all: boolean): { shown: T[]; folded: T[]; counts: FoldCounts } {
+  const views = items.filter((item) => item.kind === "view");
+  const translate = items.filter((item) => item.kind === "translate").slice(0, 1);
+  const copies = foldCopies(items.filter((item) => item.kind === undefined), Number.POSITIVE_INFINITY).shown;
+  const counts = { views: views.length, copies: copies.length, translate: translate.length };
+  // The menu lists what the body shows, then the copies, then the translation.
+  const kept = [...views, ...copies, ...translate];
+  return all ? { shown: [], folded: kept, counts } : { shown: kept, folded: [], counts };
+}
+
+/**
+ * The registry the toolbar provides around its buttons: what registered, in
+ * order, and the context its buttons read whether they draw from, given
+ * whether everything folds.
+ */
+export function useCopyOverflow(copiedColor: string): {
+  counts: FoldCounts;
+  resolve(all: boolean): { overflow: CopyOverflow; folded: CopyOverflowItem[] };
+} {
   const items = useRef(new Map<string, Registered>());
   const next = useRef(0);
   const [version, setVersion] = useState(0);
@@ -77,107 +102,114 @@ export function useCopyOverflow(slots: number, copiedColor: string): { overflow:
     entry.seen = now;
     bump();
   }, [bump]);
-  return useMemo(() => {
-    const ordered = [...items.current.entries()].sort((a, b) => a[1].seq - b[1].seq)
-      .map(([key, entry]) => ({ key, ...entry.read() }));
-    const { shown, folded } = foldCopies(ordered, slots);
-    const drawn = new Set(shown.map((item) => item.key));
-    return {
-      overflow: {
-        register,
-        update,
-        // A button not registered yet draws, as it would anywhere else.
-        shows: (key: string) => !items.current.has(key) || drawn.has(key),
-        copiedColor,
-      },
-      folded,
+  const ordered = useMemo(() => [...items.current.entries()].sort((a, b) => a[1].seq - b[1].seq)
+    // The press reads the button's latest action, which may change without a new signature.
+    .map(([key, entry]) => ({ key, ...entry.read(), copy: () => entry.read().copy() })),
+  // `version` stands for the registered buttons, which live in a ref.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [version]);
+  const counts = useMemo(() => foldToolbar(ordered, false).counts, [ordered]);
+  const resolved = useMemo(() => {
+    const make = (all: boolean) => {
+      const { shown, folded } = foldToolbar(ordered, all);
+      const drawn = new Set(shown.map((item) => item.key));
+      return {
+        overflow: {
+          register,
+          update,
+          // A button not registered yet draws, as it would anywhere else.
+          shows: (key: string) => !items.current.has(key) || drawn.has(key),
+          copiedColor,
+        },
+        folded,
+      };
     };
-    // `version` stands for the registered buttons, which live in a ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, slots, copiedColor, register, update]);
+    return { false: make(false), true: make(true) };
+  }, [ordered, copiedColor, register, update]);
+  return { counts, resolve: (all) => resolved[all ? "true" : "false"] };
 }
 
 function signature(item: CopyOverflowItem): string {
   return `${item.label}\u0000${item.icon}\u0000${item.text === undefined ? "\u0001" : item.text}`;
 }
 
-/** "⋯" and its menu of the copies that did not fit. */
-export function CopyOverflowMenu({ items, tokens }: { items: readonly CopyOverflowItem[]; tokens: ExtendedThemeTokens }) {
+/**
+ * "⋯" and its menu of the buttons that did not fit (copies, and in the
+ * details toolbar the render / raw toggle and the translate button): the plugin's one menu
+ * (`ui/menu/`), hung under the button on web and as a popover over the
+ * native panel's Modal on iOS and Android.
+ */
+export function CopyOverflowMenu({ items, tokens, timeline = false, onOpenChange }: {
+  items: readonly CopyOverflowItem[];
+  tokens: ExtendedThemeTokens;
+  timeline?: boolean;
+  onOpenChange?(open: boolean): void;
+}) {
   const [open, setOpen] = useState(false);
+  // Native: where the menu hangs, the button's bottom right in the window.
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const [buttonHeight, setButtonHeight] = useState(0);
   const anchorRef = useRef<View>(null);
-  const close = useCallback(() => setOpen(false), []);
+  const { language } = useEnhancerPreferences();
+  const close = useCallback(() => { setOpen(false); setPoint(null); }, []);
   useEffect(() => {
-    if (items.length === 0) setOpen(false);
-  }, [items.length]);
-  // Web draws the menu on the panel's own layer; a press outside or Esc closes it.
+    if (items.length === 0) close();
+  }, [items.length, close]);
   useLayoutEffect(() => {
-    if (!open || Platform.OS !== "web") return;
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
+  // Web: a scroll of the panel closes it too; the menu takes a press outside and Escape.
+  useLayoutEffect(() => {
+    if (!open || timeline || Platform.OS !== "web") return;
     const releaseOutside = bindTouchDismiss(anchorRef.current, close, { allowInsideScroll: true });
     const releaseEscape = bindDetailsEscape(anchorRef.current, close);
     return () => { releaseOutside(); releaseEscape(); };
-  }, [open, close]);
+  }, [open, timeline, close]);
   if (items.length === 0) return null;
-  const menu = <CopyMenu items={items} tokens={tokens} close={close} />;
+  const theme = tokens.hostTheme;
+  const sections: MenuSection[] = (["view", undefined, "translate"] as const).map((kind) => ({
+    key: kind ?? "copies",
+    items: items.filter((item) => item.kind === kind).map((item) => ({
+      key: item.label, label: toolbarLabel(item.label, language), icon: item.leading ? undefined : item.icon,
+      leading: item.leading, onSelect: item.copy,
+    })),
+  })).filter((section) => section.items.length > 0);
+  const toggle = () => {
+    if (open) { close(); return; }
+    if (timeline) {
+      anchorRef.current?.measureInWindow((x, y, width, height) => {
+        setPoint({ x: x + width, y: y + height });
+        setOpen(true);
+      });
+      return;
+    }
+    setOpen(true);
+    if (Platform.OS !== "web") anchorRef.current?.measureInWindow((x, y, width, height) => setPoint({ x: x + width, y: y + height }));
+  };
   return (
-    <View ref={anchorRef} collapsable={false} testID="details-copy-overflow" style={styles.anchor}>
-      <ToolbarButton icon="MoreVertical" label="More" checked={open} onPress={() => setOpen((value) => !value)} tokens={tokens} align="end" />
-      {open ? Platform.OS === "web" ? (
-        <CopyDropdown tokens={tokens}>{menu}</CopyDropdown>
-      ) : (
-        // A native panel is a Modal already; only another one can rise over it and take the press outside.
-        <AnchoredToolbarDetails anchor={anchorRef} close={close} width={220} tokens={tokens}>{menu}</AnchoredToolbarDetails>
-      ) : null}
+    <View ref={anchorRef} collapsable={false} testID={timeline ? "timeline-copy-overflow" : "details-copy-overflow"} style={styles.anchor}
+      onLayout={(event) => setButtonHeight(event.nativeEvent.layout.height)}>
+      <ToolbarButton icon="MoreVertical" label="More" checked={open} onPress={toggle} tokens={tokens} align="end" />
+      {open ? <TasksTypography theme={theme}>
+        {timeline && point ? (
+          <PointMenu point={point} sections={sections} theme={theme} width={MENU_WIDTH}
+            closeLabel={toolbarLabel("Close menu", language)} testID="timeline-copy-menu" onClose={close} />
+        ) : Platform.OS === "web" ? (
+          <CascadeMenu sections={sections} theme={theme} width={MENU_WIDTH} fitContent top={buttonHeight + space.xs} align="right"
+            anchorRef={anchorRef} ownsKeys onClose={close} testID="details-copy-menu" />
+        ) : point ? (
+          // A native panel is a Modal already; only another one can rise over it and take the press outside.
+          <MenuPopover point={point} sections={sections} theme={theme} closeLabel={toolbarLabel("Close menu", language)} testID="details-copy-menu" onClose={close} />
+        ) : null}
+      </TasksTypography> : null}
     </View>
   );
 }
 
-/** Mount the animation with each opening, rather than with the persistent trigger. */
-function CopyDropdown({ tokens, children }: { tokens: ExtendedThemeTokens; children: ReactNode }) {
-  const entrance = usePreviewEntrance({ ready: true, from: -DROPDOWN_REVEAL.shift, dropdown: true });
-  return <Animated.View testID="details-copy-dropdown" style={[styles.dropdown, menuLook(tokens), entrance]}>{children}</Animated.View>;
-}
-
-function CopyMenu({ items, tokens, close }: { items: readonly CopyOverflowItem[]; tokens: ExtendedThemeTokens; close(): void }) {
-  const { language } = useEnhancerPreferences();
-  return (
-    <View testID="details-copy-menu" accessibilityRole="menu" style={styles.menu}>
-      {items.map((item) => (
-        <CopyMenuItem key={item.label} item={item} label={toolbarLabel(item.label, language)} tokens={tokens} close={close} />
-      ))}
-    </View>
-  );
-}
-
-function CopyMenuItem({ item, label, tokens, close }: { item: CopyOverflowItem; label: string; tokens: ExtendedThemeTokens; close(): void }) {
-  const { hovered, hoverProps } = useHover();
-  return <Pressable accessibilityRole="menuitem" accessibilityLabel={label} {...hoverProps}
-    onPress={() => { item.copy(); close(); }}
-    style={({ pressed }) => [styles.item, Platform.OS === "web" && styles.pointer, (hovered || pressed) && { backgroundColor: tokens.v2.surface2 }]}>
-    <Icon name={item.icon} size={16} color={tokens.foregroundMuted} />
-    <Text selectable={false} numberOfLines={1} style={[styles.label, unselectable, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{label}</Text>
-  </Pressable>;
-}
-
-function menuLook(tokens: ExtendedThemeTokens) {
-  return { backgroundColor: tokens.surface0, borderColor: tokens.v2.border, boxShadow: floatShadow(tokens) };
-}
+const MENU_WIDTH = 220;
 
 const styles = StyleSheet.create({
   anchor: { position: "relative", flexShrink: 0, zIndex: 2 },
-  dropdown: {
-    position: "absolute",
-    top: "100%",
-    right: 0,
-    marginTop: space.xs,
-    minWidth: 200,
-    borderWidth: 1,
-    borderRadius: radiusV2.card,
-    overflow: "hidden",
-    zIndex: 10,
-    transformOrigin: "right top",
-  },
-  menu: { paddingVertical: space.xs },
-  item: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 36, borderRadius: 18, paddingHorizontal: space.md },
-  pointer: { cursor: "pointer" } as object,
-  label: { flexShrink: 1, fontSize: 14 },
 });

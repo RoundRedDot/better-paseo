@@ -1,0 +1,218 @@
+import fs from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { expect, it } from "vitest";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { LINK_CARD } from "../../client/components/link-card-model";
+import { pluginCopy } from "./helpers/plugin-copy";
+
+const runnable = process.platform === "darwin" && Boolean(paseoBin()) && webHostAvailable();
+
+it.skipIf(!runnable)("shows a Markdown file card with its size and runs its actions in the real web client", async () => {
+  const web = await serveWebHost();
+  const env = { PATH: process.env.PATH ?? "" };
+  const daemon = await createPrivateDaemon({
+    config: { daemon: { cors: { allowedOrigins: [web.url] } } },
+    env,
+  });
+  let cwd: string | undefined;
+  let plugin: string | undefined;
+  let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
+  let connection: Awaited<ReturnType<typeof connect>> | undefined;
+  try {
+    // Exercise the real reveal RPC and record the system opener's arguments.
+    const bin = path.join(daemon.home, "bin");
+    const opened = path.join(daemon.home, "opened");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "open"), '#!/bin/sh\nprintf "%s\\n" "$@" > "${0%/*}/../opened"\n', { mode: 0o700 });
+    env.PATH = `${bin}:${env.PATH}`;
+    await daemon.start();
+    await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
+    plugin = pluginCopy(undefined);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+
+    cwd = fs.mkdtempSync(path.join(homedir(), ".bp-file-link-test-"));
+    const directory = path.join(cwd, "build output");
+    const filename = "app release.apk";
+    const file = path.join(directory, filename);
+    fs.mkdirSync(directory, { recursive: true });
+    const firstImage = "build output/first.png";
+    const nextImage = "build output/next.png";
+    fs.copyFileSync(path.resolve(__dirname, "../../assets/icon.png"), path.join(cwd, firstImage));
+    fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/system.png"), path.join(cwd, nextImage));
+    const html = path.join(directory, "report page.html");
+    const configDirectory = path.join(cwd, ".config");
+    fs.mkdirSync(configDirectory);
+    const homeConfig = `~/${path.relative(homedir(), configDirectory)}/config`;
+    fs.writeFileSync(path.join(configDirectory, "config"), Buffer.alloc(1024));
+    fs.mkdirSync(path.join(directory, "verification.xcresult"));
+    fs.writeFileSync(path.join(directory, "notes.md"), "# Sidebar report");
+    fs.writeFileSync(html, "<title>Report</title>");
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, 198 * 1024 * 1024);
+    connection = await connect(daemon.host, "better-paseo-file-link");
+    const agent = await connection.api.agents.create({
+      config: { provider: "bp-footer/footer" }, cwd, title: "File card",
+      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](build%20output/report%20page.html)_已提交至[\`abcdef0\`](https://github.com/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。配置位于\`${homeConfig}\`。`,
+    });
+
+    browser = await launchChrome();
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
+    await allowPlugin(page);
+
+    const link = page.getByRole("link", { name: file, exact: true });
+    await link.waitFor({ timeout: 60_000 });
+    const fileMargins = await link.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const range = document.createRange();
+      range.setStart(element.previousSibling!, 0);
+      range.setEnd(element.nextSibling!, 1);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      return [style.marginLeft, style.marginRight];
+    });
+    expect(fileMargins.every((value) => parseFloat(value) > 0)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("打开插件首页预览，");
+    const { fragments, originalStyle } = await link.evaluate((element) => {
+      const paragraph = element.parentElement!;
+      const originalStyle = paragraph.style.cssText;
+      paragraph.style.display = "block";
+      paragraph.style.width = "7em";
+      const fragments = Array.from(element.getClientRects(), ({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+      return { fragments, originalStyle };
+    });
+    expect(fragments.length).toBeGreaterThan(1);
+    const card = page.getByRole("dialog", { name: filename, exact: true });
+    for (const fragment of [fragments[0]!, fragments[1]!]) {
+      await page.mouse.move((fragment.left + fragment.right) / 2, (fragment.top + fragment.bottom) / 2);
+      await expect.poll(() => card.boundingBox()).toMatchObject({
+        x: Math.round(Math.max(LINK_CARD.margin, fragment.left - LINK_CARD.lead)),
+        y: Math.round(fragment.bottom + LINK_CARD.gap),
+      });
+    }
+    await card.getByText("198 MB", { exact: true }).waitFor();
+    const displayPath = `~/${path.relative(homedir(), file)}`;
+    expect(await card.getByText(displayPath, { exact: true }).isVisible()).toBe(true);
+    const copy = card.getByRole("button", { name: "Copy path" });
+    await copy.hover();
+    // Crossing the gap must cancel the close timer, even if the reader pauses.
+    await page.waitForTimeout(LINK_CARD.hideDelay * 2);
+    expect(await card.isVisible()).toBe(true);
+    await copy.click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(displayPath);
+    await card.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trimEnd().split("\n") : null).toEqual(["-R", file]);
+
+    await page.keyboard.press("Escape");
+    await link.evaluate((element, style) => { element.parentElement!.style.cssText = style; }, originalStyle);
+    await page.getByRole("link", { name: homeConfig, exact: true }).hover();
+    const configCard = page.getByRole("dialog", { name: "config", exact: true });
+    await configCard.getByText("1 KB", { exact: true }).waitFor();
+    expect(await configCard.getByText(homeConfig, { exact: true }).isVisible()).toBe(true);
+    await configCard.getByRole("button", { name: "Copy path" }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(homeConfig);
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: html, exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
+      "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
+    ]);
+
+    const site = page.getByRole("link", { name: "我的工单" });
+    const margins = await site.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const before = element.previousSibling!;
+      const after = element.nextSibling!;
+      const range = document.createRange();
+      range.setStart(before, before.textContent!.length - 1);
+      range.setEnd(after, 2);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      return [style.marginLeft, style.marginRight];
+    });
+    expect(margins.every((value) => parseFloat(value) > 0)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("在我的工单查看");
+    await site.hover();
+    const webCard = page.getByRole("dialog", { name: "example.com", exact: true });
+    await webCard.getByRole("button", { name: "Open in browser" }).waitFor();
+    expect(await webCard.getByRole("button", { name: "Copy link" }).isVisible()).toBe(true);
+    await page.setViewportSize({ width: 1800, height: 1050 });
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await page.getByTestId(`task-card-${agent.id}`).click();
+    await page.getByTestId("detail-tab-messages").click();
+    const reply = page.getByTestId("detail-message-text");
+    const panel = page.getByTestId("sidebar-file-panel");
+    const bundle = path.join(directory, "verification.xcresult");
+    await reply.getByRole("link", { name: bundle, exact: true }).click();
+    await panel.getByText(bundle, { exact: true }).waitFor();
+    fs.unlinkSync(opened);
+    await panel.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd()).toBe(directory);
+    await panel.getByRole("button", { name: "Close details" }).click();
+    await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
+    await panel.getByText("Sidebar report", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "Close details" }).click();
+    const report = reply.getByRole("link", { name: html, exact: true });
+    await report.hover();
+    await page.getByRole("dialog", { name: path.basename(html), exact: true }).waitFor();
+    fs.unlinkSync(opened);
+    await report.click();
+    await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
+      "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
+    ]);
+    await reply.getByRole("link", { name: file, exact: true }).hover();
+    await card.getByRole("button", { name: "Open containing folder" }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual(["-R", file]);
+    await reply.getByRole("link", { name: "我的工单" }).hover();
+    await webCard.getByRole("button", { name: "Copy link" }).waitFor();
+    await page.mouse.move(0, 0);
+    await webCard.waitFor({ state: "hidden" });
+    const commit = reply.getByRole("link", { name: "abcdef0" });
+    await commit.hover();
+    await page.getByRole("dialog", { name: "github.com", exact: true }).waitFor();
+    const underline = await commit.evaluate((element) => {
+      const label = element.querySelector("[data-bclinklabel]")!;
+      const chip = label.querySelector("[data-pmono]")!;
+      const style = getComputedStyle(label);
+      const height = parseFloat(style.backgroundSize.split(" ")[1]!);
+      return {
+        chipBackground: getComputedStyle(chip).backgroundImage,
+        gap: label.getBoundingClientRect().bottom - height - chip.getBoundingClientRect().bottom,
+      };
+    });
+    expect(underline.chipBackground).toBe("none");
+    expect(underline.gap).toBeGreaterThanOrEqual(2);
+    const images = await connection.api.agents.create({
+      config: { provider: "bp-footer/footer" }, cwd, title: "Relative images",
+      prompt: "reply:![First](build%20output/first.png)_![Next](build%20output/next.png)",
+    });
+    await page.goto(`${web.url}/h/${serverId}/agent/${images.id}`);
+    await page.getByTestId("timeline-image-frame").getByRole("button", { name: "Open the image full screen" }).first().click();
+    await page.getByRole("button", { name: "Next image", exact: true }).click();
+    await page.getByRole("button", { name: "Open file", exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(path.join(cwd!, nextImage));
+    await page.getByRole("button", { name: "Close the image" }).click();
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await page.getByTestId(`task-card-${images.id}`).click();
+    await page.getByTestId("detail-tab-messages").click();
+    const imageReply = page.getByTestId("detail-message-text");
+    await imageReply.getByRole("img", { name: firstImage, exact: true }).waitFor();
+    await imageReply.getByRole("button", { name: "Open the image full screen" }).first().click();
+    await page.getByRole("button", { name: "Open file", exact: true }).click();
+    await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd()).toBe(path.join(cwd!, firstImage));
+    await page.getByRole("button", { name: "Close the image" }).click();
+    expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
+  } finally {
+    await browser?.close();
+    await web.close();
+    await connection?.close();
+    await daemon.dispose();
+    if (cwd) fs.rmSync(cwd, { recursive: true, force: true });
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  }
+}, 900_000);

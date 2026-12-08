@@ -5,8 +5,10 @@ import type { PluginServerContext, PluginTurnOutcome } from "@getpaseo/plugin/se
 import { z } from "zod";
 import { pluginDataDir } from "./plugin-data";
 import { onHookEvent } from "./hooks";
-import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn } from "../shared/turn-usage-rpc";
-
+import { canAutoReadTimeline } from "../shared/auto-read-timeline";
+import { isClaudeErrorReply } from "../shared/error-reply";
+import { lastTurnsRpc, recordedTurnSchema, turnUsageRpc, turnUsageSchema, type LastTurn, type RecordedTurn, type SessionTurnModel } from "../shared/turn-usage-rpc";
+import { createSessionModelReader, type SessionModelReader } from "./session-turn-models";
 /** A file-name safe agent ID; anything else is neither read nor written. */
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 /** The turns kept per agent; the oldest go first. */
@@ -24,10 +26,10 @@ export function createTurnUsageLedger(dir: string) {
 
   async function load(agentId: string): Promise<RecordedTurn[]> {
     try {
-      const parsed = ledgerSchema.safeParse(JSON.parse(await readFile(join(dir, `${agentId}.json`), "utf8")));
-      return parsed.success ? parsed.data : [];
-    } catch {
-      return [];
+      return ledgerSchema.parse(JSON.parse(await readFile(join(dir, `${agentId}.json`), "utf8")));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
     }
   }
 
@@ -41,7 +43,7 @@ export function createTurnUsageLedger(dir: string) {
   return {
     read(agentId: string): Promise<RecordedTurn[]> {
       if (!AGENT_ID_PATTERN.test(agentId)) return Promise.resolve([]);
-      return queued(agentId, () => load(agentId));
+      return queued(agentId, () => load(agentId)).catch(() => []);
     },
     record(agentId: string, turn: RecordedTurn): Promise<void> {
       if (!AGENT_ID_PATTERN.test(agentId)) return Promise.resolve();
@@ -57,8 +59,7 @@ export function createTurnUsageLedger(dir: string) {
             entry = timing;
           }
         }
-        // A turn with neither a figure, a start nor an error adds nothing to the record.
-        if (!entry.usage && entry.startedAt === undefined && entry.error === undefined) return;
+        // Keep every known end, including one without usage, so it supersedes the previous turn.
         turns.push(entry);
         await mkdir(dir, { recursive: true });
         const path = join(dir, `${agentId}.json`);
@@ -69,14 +70,6 @@ export function createTurnUsageLedger(dir: string) {
     },
   };
 }
-
-/**
- * The errors Claude Code writes as a synthetic assistant reply (its JSONL marks
- * them `isApiErrorMessage`). The SDK reports such a turn as `success` with
- * `is_error: true`, and the daemon reads only the subtype, so the turn
- * "completes" with the error as its answer and the agent idles as if done.
- */
-const CLAUDE_ERROR_REPLY = /^(?:You've hit your [^\n]*limit|You're out of extra usage|Claude AI usage limit reached|API Error:|Credit balance is too low|Prompt is too long|Invalid API key)/;
 
 interface TurnItem {
   type: string;
@@ -90,7 +83,7 @@ export function turnError(provider: string, outcome: PluginTurnOutcome, timeline
   const last = timeline.at(-1);
   if (last?.type !== "assistant_message" || typeof last.text !== "string") return undefined;
   const text = last.text.trim();
-  return CLAUDE_ERROR_REPLY.test(text) ? text : undefined;
+  return isClaudeErrorReply(text) ? text : undefined;
 }
 
 /** The host may omit hook timeline items; match the tail to the recorded turn. */
@@ -103,25 +96,64 @@ async function readTurnTail(timeline: PaseoAgentTimelineHandle, turnId: string):
 /** Turn starts kept in memory until their end; more than this means ends were missed. */
 const STARTS_KEPT = 1_000;
 
+interface TurnStartSnapshot {
+  at: number;
+  model?: string;
+  thinkingOptionId?: string | null;
+  ready?: Promise<void>;
+}
+
+function readModelConfig(snapshot: {
+  model?: string | null;
+  thinkingOptionId?: string | null;
+  effectiveThinkingOptionId?: string | null;
+} | null | undefined): { model?: string; thinkingOptionId?: string | null } {
+  if (!snapshot) return {};
+  const model = typeof snapshot.model === "string" && snapshot.model.trim() ? snapshot.model.trim() : undefined;
+  const rawThinking = snapshot.effectiveThinkingOptionId !== undefined
+    ? snapshot.effectiveThinkingOptionId
+    : snapshot.thinkingOptionId;
+  const thinkingOptionId = rawThinking === undefined
+    ? undefined
+    : (typeof rawThinking === "string" && rawThinking.trim() ? rawThinking.trim() : null);
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(thinkingOptionId !== undefined ? { thinkingOptionId } : {}),
+  };
+}
+
 /**
- * Records each turn's start and end as the daemon announces them, the usage of
- * each completed turn, and answers `turns.usage`. The daemon updates the
- * agent's `lastUsage` before it announces the end, so the refreshed agent
- * carries this turn's figure.
+ * Records each turn's start and end as the daemon announces them, the usage and
+ * active model/thinking level of each turn, and answers `turns.usage`.
  */
 export function registerTurnUsageServer(
   server: PluginServerContext,
   ledger = createTurnUsageLedger(turnUsageDir()),
   now = () => Date.now(),
+  sessionModels: SessionModelReader = createSessionModelReader(),
 ): void {
-  const starts = new Map<string, number>();
-  /** Each agent's turn end still being recorded, so `turns.last` answers with it. */
+  const starts = new Map<string, TurnStartSnapshot>();
+  /** Each agent's turn end still being recorded, so `turns.last` and `turns.usage` wait for it. */
   const ending = new Map<string, Promise<void>>();
   const key = (agentId: string, turnId: string) => `${agentId}\n${turnId}`;
 
-  onHookEvent(server, "agent.turn.before", ({ agent, turnId }) => {
+  onHookEvent(server, "agent.turn.before", ({ agent, turnId }, context) => {
     if (!turnId) return;
-    starts.set(key(agent.id, turnId), now());
+    const entry: TurnStartSnapshot = { at: now() };
+    const paseo = context?.paseo;
+    if (paseo) {
+      entry.ready = (async () => {
+        try {
+          const refreshed = await paseo.agents.ref(agent.id).refresh();
+          const config = readModelConfig(refreshed?.agent);
+          if (config.model !== undefined) entry.model = config.model;
+          if (config.thinkingOptionId !== undefined) entry.thinkingOptionId = config.thinkingOptionId;
+        } catch {
+          // A failed start snapshot falls back to the end snapshot.
+        }
+      })();
+    }
+    starts.set(key(agent.id, turnId), entry);
     if (starts.size > STARTS_KEPT) starts.delete(starts.keys().next().value!);
   });
 
@@ -132,9 +164,11 @@ export function registerTurnUsageServer(
     const paseo = context?.paseo;
     if (!turnId) return;
     const endedAt = now();
-    const startedAt = starts.get(key(agent.id, turnId));
+    const startEntry = starts.get(key(agent.id, turnId));
     starts.delete(key(agent.id, turnId));
     const done = (async () => {
+      if (startEntry?.ready) await startEntry.ready;
+      const startedAt = startEntry?.at;
       let items: readonly TurnItem[] = timeline ?? [];
       if (agent.provider === "claude" && outcome.kind === "completed" && items.length === 0) {
         try {
@@ -144,22 +178,35 @@ export function registerTurnUsageServer(
         }
       }
       const error = turnError(agent.provider, outcome, items);
-      const timing = {
-        turnId,
-        ...(startedAt !== undefined && startedAt <= endedAt ? { startedAt } : {}),
-        endedAt,
-        ...(error !== undefined ? { error } : {}),
-      };
       let usage: RecordedTurn["usage"];
-      if (outcome.kind === "completed") {
+      let model = startEntry?.model;
+      let thinkingOptionId = startEntry?.thinkingOptionId;
+      if (outcome.kind === "completed" || model === undefined) {
         try {
-          const parsed = turnUsageSchema.safeParse((await paseo?.agents.ref(agent.id).refresh())?.agent.lastUsage);
-          if (parsed.success && Object.keys(parsed.data).length) usage = parsed.data;
+          const refreshed = await paseo?.agents.ref(agent.id).refresh();
+          if (outcome.kind === "completed") {
+            const parsed = turnUsageSchema.safeParse(refreshed?.agent.lastUsage);
+            if (parsed.success && Object.keys(parsed.data).length) usage = parsed.data;
+          }
+          const endConfig = readModelConfig(refreshed?.agent);
+          if (model === undefined && endConfig.model !== undefined) model = endConfig.model;
+          if (thinkingOptionId === undefined && endConfig.thinkingOptionId !== undefined) {
+            thinkingOptionId = endConfig.thinkingOptionId;
+          }
         } catch {
           // A missed reading costs one turn's figures, never its timing.
         }
       }
-      try { await ledger.record(agent.id, usage ? { ...timing, usage } : timing); }
+      const record: RecordedTurn = {
+        turnId,
+        ...(startedAt !== undefined && startedAt <= endedAt ? { startedAt } : {}),
+        endedAt,
+        ...(usage ? { usage } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(thinkingOptionId !== undefined ? { thinkingOptionId } : {}),
+        ...(error !== undefined ? { error } : {}),
+      };
+      try { await ledger.record(agent.id, record); }
       catch { /* A full disk costs the record, never the turn. */ }
     })();
     ending.set(agent.id, done);
@@ -167,33 +214,54 @@ export function registerTurnUsageServer(
     return done;
   });
 
-  server.handle(turnUsageRpc, async ({ agentId, since }) => ({
-    turns: (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since),
-  }));
-
+  server.handle(turnUsageRpc, async ({ agentId, since }, { paseo }) => {
+    await ending.get(agentId);
+    const turns = (await ledger.read(agentId)).filter((turn) => since === undefined || turn.endedAt >= since);
+    let recovered: SessionTurnModel[] | undefined;
+    try {
+      const refreshed = await paseo.agents.ref(agentId).refresh();
+      if (refreshed?.agent) {
+        const read = await sessionModels.read(refreshed.agent, since);
+        if (read.length) recovered = read;
+      }
+    } catch {
+      // Session file recovery is best-effort; ledger turns still return.
+    }
+    return recovered ? { turns, sessionModels: recovered } : { turns };
+  });
   server.handle(lastTurnsRpc, async ({ agentIds }, { paseo }) => {
     const turns = await Promise.all([...new Set(agentIds)].map(async (agentId): Promise<LastTurn | null> => {
       await ending.get(agentId);
       const turns = await ledger.read(agentId);
-      const last = turns.at(-1);
+      // Hook reads for an older turn can finish after the newest turn is written.
+      let last: RecordedTurn | undefined;
+      let lastCosted: RecordedTurn | undefined;
+      for (const turn of turns) {
+        if (!last || turn.endedAt >= last.endedAt) last = turn;
+        if (turn.usage?.totalCostUsd !== undefined && (!lastCosted || turn.endedAt >= lastCosted.endedAt)) lastCosted = turn;
+      }
       let error = last?.error;
       if (last && !error && last.usage?.inputTokens === 0 && last.usage.outputTokens === 0) {
         try {
           const source = paseo.agents.ref(agentId);
           const snapshot = await source.refresh();
-          if (snapshot?.agent.provider === "claude") {
+          if (snapshot?.agent.provider === "claude" && canAutoReadTimeline(snapshot.agent)) {
             error = turnError("claude", { kind: "completed" }, await readTurnTail(source.timeline, last.turnId));
           }
         } catch {
           // The recorded timing remains available if the timeline cannot be read.
         }
       }
-      const cost = turns.findLast((turn) => turn.usage?.totalCostUsd !== undefined)?.usage?.totalCostUsd;
+      const { inputTokens, cachedInputTokens, outputTokens } = last?.usage ?? {};
+      const tokens = inputTokens !== undefined || cachedInputTokens !== undefined || outputTokens !== undefined
+        ? { inputTokens, cachedInputTokens, outputTokens } : undefined;
+      const cost = lastCosted?.usage?.totalCostUsd;
       return last
         ? {
             agentId,
             ...(last.startedAt !== undefined ? { startedAt: last.startedAt } : {}),
             endedAt: last.endedAt,
+            ...(tokens && !error ? { tokens } : {}),
             ...(error !== undefined ? { error } : {}),
             ...(cost !== undefined ? { totalCostUsd: cost } : {}),
           }

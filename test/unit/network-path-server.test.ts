@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (actual) => {
 const PNG_1PX =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 
-type Handler = (input: { cwd: string; path: string }) => Promise<Record<string, unknown>>;
+type Handler = (input: { cwd: string; path: string; known?: string }) => Promise<Record<string, unknown>>;
 
 let root = "";
 let image: Handler;
@@ -109,5 +109,25 @@ describe("network and device paths (issue #25)", () => {
     expect(result.height).toBe(1);
     expect(fsp.stat).toHaveBeenCalled();
     expect(fsp.open).toHaveBeenCalled();
+  });
+
+  it("answers a client that holds the current version with a stat and no bytes", async () => {
+    const { version } = await image({ cwd: root, path: "shot.png" });
+    expect(version).toEqual(expect.any(String));
+    fsp.open.mockClear();
+    await expect(image({ cwd: root, path: "shot.png", known: version as string })).resolves.toEqual({
+      dataUri: null, mime: null, width: null, height: null, bytes: null, error: null, version, unchanged: true,
+    });
+    expect(fsp.open).not.toHaveBeenCalled();
+  });
+
+  it("sends the bytes again once the file changed", async () => {
+    await writeFile(join(root, "edited.png"), Buffer.from(PNG_1PX, "base64"));
+    const { version } = await image({ cwd: root, path: "edited.png" });
+    await writeFile(join(root, "edited.png"), Buffer.concat([Buffer.from(PNG_1PX, "base64"), Buffer.alloc(4)]));
+    const result = await image({ cwd: root, path: "edited.png", known: version as string });
+    expect(result.unchanged).toBeUndefined();
+    expect(result.dataUri).toMatch(/^data:image\/png;base64,/);
+    expect(result.version).not.toBe(version);
   });
 });

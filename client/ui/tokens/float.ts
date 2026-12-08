@@ -9,7 +9,7 @@
  * The edge is a light border that never darkens, and the
  * shadow lifts the frame off the content under it.
  */
-import { mix, radiusV2, type ExtendedThemeTokens } from "../../components/theme-tokens";
+import { mix, radiusV2, space, type ExtendedThemeTokens } from "../../components/theme-tokens";
 import { cssShadow } from "./css-shadow";
 
 const ITEM_HEIGHT = 24;
@@ -17,6 +17,11 @@ const ITEM_HEIGHT = 24;
 export const FLOAT = {
   /** The frame's height, its border included; also the closed table control's side. */
   control: 30,
+  capsuleRadius: radiusV2.menu,
+  cellRadius: radiusV2.menu - 1,
+  touchHeight: 40,
+  dividerWidth: 0.5,
+  dividerHeight: 16,
   item: ITEM_HEIGHT,
   /** Between an item and the frame's inner edge, and between two items. */
   inset: 2,
@@ -48,6 +53,40 @@ export function floatShadow(tokens: ExtendedThemeTokens, visible = true): string
     shadowOpacity: visible ? (tokens.isDark ? 0.36 : 0.22) : 0,
   });
 }
+
+/**
+ * The hover preview's header: a tinted strip over the body, its toolbar
+ * buttons the floating items (`FLOAT.item`, `FLOAT.iconSize`). The selection
+ * bar's translation panel draws the same strip, so both panels read as one.
+ */
+export const PREVIEW_HEADER = {
+  paddingX: space.md,
+  paddingY: space.sm,
+  gap: space.xs,
+  border: 1,
+  /** The body's inset under the header. */
+  bodyInset: space.md,
+  /** Under a footer of icon buttons, whose boxes already pad the icons. */
+  footerInset: 6,
+} as const;
+
+export function previewHeaderLook(tokens: ExtendedThemeTokens): { backgroundColor: string; borderBottomColor: string } {
+  return { backgroundColor: tokens.v2.surface1, borderBottomColor: tokens.v2.borderSubtle };
+}
+
+/**
+ * The soft edge a bar casts over content scrolled under it: down from a
+ * header while its body has left the top, up from a footer while more lies
+ * below. With nothing under it a bar has none, and its divider alone
+ * separates the two. The hover preview's header, the floating panels', the
+ * work card's and the task details' bars all use this one.
+ */
+export function scrollEdgeShadow(isDark: boolean, direction: "down" | "up" = "down"): string {
+  return `0px ${direction === "down" ? 5 : -5}px 8px -4px rgba(0, 0, 0, ${isDark ? 0.36 : 0.14})`;
+}
+
+/** A toolbar glyph's stroke: the host draws every Lucide icon at 1.5, which the preview's buttons use. */
+export const PREVIEW_ICON_STROKE = 1.5;
 
 /** A hovered item: the preview toolbar's hover fill. */
 export function floatHover(tokens: ExtendedThemeTokens): string {

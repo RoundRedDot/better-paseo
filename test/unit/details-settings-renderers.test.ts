@@ -17,7 +17,8 @@ vi.mock("../../client/ui/chat-composer", async () => {
   const ReactModule = await import("react");
   return { ChatComposerContext: ReactModule.createContext(null) };
 });
-vi.mock("../../client/preferences", () => ({
+vi.mock("../../client/preferences", async (original) => ({
+  ...await original<object>(),
   useEnhancerPreferences: () => ({
     uiFont: "host", selectionActions: false, compactRowSpacing: true, compactReplySpacing: true,
     toolDetail: "collapsed", markdownVariant: "document", pathDisplay: "relative", previewWrap: true,
@@ -54,7 +55,8 @@ vi.mock("../../client/components/hub-live", () => ({ TimelineTailHub: () => null
 vi.mock("../../client/components/turn-footer", () => ({ AssistantFooter: () => null }));
 vi.mock("../../client/components/system-card", () => ({ SystemCard: () => null }));
 vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView: () => null }));
-vi.mock("../../client/timeline-tail", () => ({ useTextItemTailKey: () => "reply-key" }));
+vi.mock("../../client/timeline-tail", () => ({ textItemTailKey: (kind: string, at: number) => `${kind}:${at}`, useTextItemTailKey: () => ({ key: "reply-key", previous: null }),
+  useNoteTimelineItem: () => {}, useIsTimelineTail: () => false, useTimelineTailAt: () => null }));
 vi.mock("../../client/timeline-order", () => ({
   useHasEntryAfter: () => false, useNextEntryIsRow: () => false, useTimelineEntry() {},
   useTimelineToolGroup: () => ({ group: null, anythingBelow: false, rowBelow: false, copiesBelow: 0, copiesBelowHeight: 0 }),
@@ -70,7 +72,8 @@ vi.mock("../../client/tools/disclosure", () => ({ defaultToolExpanded: () => fal
 vi.mock("../../client/debug/perf", () => ({ probeCard: () => ({ node: null, viewProps: {} }), textItemKey: () => "text-key" }));
 vi.mock("../../client/ui/use-revealed-text", () => ({ useRevealedText: (text: string) => text }));
 vi.mock("../../client/state/latest-prompt", () => ({ useIsLatestPrompt: () => false }));
-vi.mock("../../client/state/turn-footers", () => ({ useTurnFooter: () => null }));
+vi.mock("../../client/state/turn-footers", () => ({ useTurnFooter: () => null, useTurnWork: () => ({ store: null, work: null }) }));
+vi.mock("../../client/components/turn-work-card", () => ({ TurnWorkCard: () => null }));
 vi.mock("../../client/state/agent-message-senders", () => ({ useAgentMessageSender: () => null }));
 vi.mock("../../client/state/footer-model", () => ({ useFooterModel: () => ({ modelName: null, thinkingLabel: null }) }));
 vi.mock("../../client/system-envelope", () => ({ parseSystemEnvelope: () => null }));

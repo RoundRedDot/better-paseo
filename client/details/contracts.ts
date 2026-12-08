@@ -5,6 +5,8 @@
  * these; change them only together with their users.
  */
 import { createContext, type ReactNode } from "react";
+import type { DetailsZoomControls } from "./shell/zoom-controls";
+import type { PreviewMemory } from "../ui/preview-memory";
 
 /**
  * drawer: full-width bottom sheet with a scrim (W < 600).
@@ -60,6 +62,7 @@ export interface BlockEntry {
   /** Header title (single line, tap to expand to 4), mono for commands and paths. */
   title: string;
   titleMono: boolean;
+  compactTitle?: boolean;
   /** Header subtitle parts, joined with " · ": status, duration. The index "i / n" is added by the shell. */
   subtitle: readonly string[];
   /** Status tone of the subtitle's first part. */
@@ -68,6 +71,10 @@ export interface BlockEntry {
   iconColor?: string;
   /** The row reads an image: a tap opens the viewer instead of the panel. */
   readsImage: boolean;
+  /** A desktop side panel opened for this entry closes on a click outside. */
+  dismissOnOutside?: boolean;
+  /** Reserve space in the desktop timeline while this entry is shown at the side. */
+  reserveTimeline?: boolean;
   /** The preview content, the same tree the hover panel draws. */
   render(): ReactNode;
   copies(): readonly CopyItem[];
@@ -79,25 +86,50 @@ export interface BlockEntry {
 
 export interface DetailsState {
   openId: string | null;
+  /** Keep the host available for a panel explicitly opened outside block details. */
+  independent: boolean;
   form: DetailsForm;
   detent: Detent;
   /** Drawer / floating at full height, or the side panel widened. */
   fullscreen: boolean;
   /** The block whose row marker lingers 1.2 s after the panel closed. */
   lingerId: string | null;
+  /** Opened at the side on request ("open in panel"): on desktop it reserves timeline space like work details. */
+  docked?: boolean;
+  /** The views a link inside the panel opened over, oldest first: Back and Escape return to the last. */
+  back?: readonly DetailsFrame[];
+  /** The view Back just returned to, with the scroll and wrap it was left at. */
+  restored?: { id: string; memory: PreviewMemory | null } | null;
+}
+
+/** A view the panel showed before a link inside it opened another one. */
+export interface DetailsFrame {
+  id: string;
+  independent: boolean;
+  detent: Detent;
+  fullscreen: boolean;
+  docked: boolean;
+  /** The view's scroll and wrap, recorded as the panel left it. */
+  memory: PreviewMemory | null;
 }
 
 export interface OpenOptions {
   detent?: Detent;
+  /** Open even when ordinary block details are disabled. */
+  independent?: boolean;
   /** False for a code block: no ‹ ›, not counted. */
   navigable?: boolean;
-  /** Force a form (the desktop hover's "open in panel" asks for side). */
+  /** Force a form (the desktop hover's "open in panel" asks for side, which also docks the panel). */
   form?: DetailsForm;
+  /** Opened from a link inside the panel: keep the current view to come back to. */
+  push?: boolean;
 }
 
 export interface DetailsApi {
   open(agentId: string, id: string, options?: OpenOptions): void;
-  close(agentId: string): void;
+  close(agentId: string, options?: { clearMarker?: boolean }): void;
+  /** Returns to the view a link inside the panel opened over; false when there is none. */
+  back(agentId: string): boolean;
   /** Previous (-1) or next (1) navigable block. */
   step(agentId: string, direction: -1 | 1): void;
   setDetent(agentId: string, detent: Detent): void;
@@ -117,7 +149,10 @@ export interface BlockPlacement {
 }
 export const BlockPlacementContext = createContext<BlockPlacement | null>(null);
 
-/** Independent native details text size, in points (`detailsFontSize`). */
+/** The details text size the body draws at its own size; others scale it. */
+export const DETAILS_FONT_SIZE_REFERENCE = 14;
+
+/** Independent details text size (`detailsFontSize`). */
 export interface DetailsZoom {
   /** The fixed default size used by Reset. */
   base: number;
@@ -148,11 +183,15 @@ export interface DetailsShellValue {
   canStep: { previous: boolean; next: boolean };
   step(direction: -1 | 1): void;
   close(): void;
+  /** Returns to the view this one was opened over, when there is one. */
+  back?(): void;
   /** Drawer / floating: fit to full and back, offered for every block. Side: normal to wide and back. */
   toggleFullscreen?(): void;
   /** Spread on the header: vertical drag moves the drawer, horizontal swipe steps (touch only). */
   headerHandlers?: Record<string, unknown>;
-  /** Native details text zoom, set by a body pinch or the badge's buttons; absent on web. */
+  /** Details text zoom, set by native pinch or desktop toolbar controls. */
   zoom?: DetailsZoom;
+  /** The native body's text size controls, published for the toolbar (`zoom-controls.ts`). */
+  zoomControls?: DetailsZoomControls;
 }
 export const DetailsShellContext = createContext<DetailsShellValue | null>(null);

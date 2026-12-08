@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpaseo/client";
-import { completedTurnFooters, type CompletedTurnFooter } from "../../client/state/turn-duration";
-import { createTurnFooterStore } from "../../client/state/turn-footers";
+import { completedTurnFooters, hostFooterUnderReply, type CompletedTurnFooter } from "../../client/state/turn-duration";
+import { createTurnFooterStore, type RecordedTurnData } from "../../client/state/turn-footers";
 import type { RecordedTurn } from "../../shared/turn-usage-rpc";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
@@ -10,7 +10,7 @@ const reply = (seq: number, text: string, turnId?: string, at = seq * 1000) => e
 const turns = () => [prompt(1, "one"), reply(2, "intermediate", "one"), reply(3, "first", "one"),
   prompt(4, "two"), reply(5, "second", "two")];
 
-function setup(initial = turns(), loadRecorded?: (since: number) => Promise<RecordedTurn[]>) {
+function setup(initial = turns(), loadRecorded?: (since: number) => Promise<RecordedTurn[] | RecordedTurnData>) {
   let entries = initial;
   let handler: Parameters<PaseoAgentTimelineHandle["subscribe"]>[0] | null = null;
   const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
@@ -46,14 +46,61 @@ describe("completed turn footers", () => {
   it("excludes system envelopes and still uses the turn's final event for timing", () => {
     const rows = [prompt(1), reply(2, "answer"), entry({ type: "reasoning", text: "later" }, 3),
       reply(4, "<system-notice>Job finished</system-notice>")];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000 }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
+  });
+
+  it("marks the reply that is its turn's last item, where the host footer hangs", () => {
+    const rows = [prompt(1), reply(2, "ends"), prompt(3), reply(4, "then a call"),
+      entry({ type: "tool_call", callId: "c2", name: "read", status: "completed", error: null,
+        detail: { type: "plain_text", label: "Read", text: "file" } }, 5)];
+    expect(completedTurnFooters(rows, false, null).map((row) => [row.text, row.endsTurn]))
+      .toEqual([["ends", true], ["then a call", false]]);
+  });
+
+  it("skips the items the host never lays out when it marks the turn's end", () => {
+    const rows = [prompt(1), reply(2, "then a folded read"),
+      entry({ type: "tool_call", callId: "c3", name: "read", status: "completed", error: null,
+        detail: { type: "plain_text", label: "Read", text: "file" } }, 3)];
+    const dropped = (row: (typeof rows)[number]) => row.item.type === "tool_call";
+    expect(completedTurnFooters(rows, false, null, { dropped })[0]!.endsTurn).toBe(true);
+    expect(completedTurnFooters(rows, false, null)[0]!.endsTurn).toBe(false);
+  });
+
+  describe("where the host hangs its turn footer (its own turn rule)", () => {
+    const call = (seq: number, extra: Record<string, unknown> = {}, turnId?: string) => entry({ type: "tool_call", callId: `c${seq}`,
+      name: "read", status: "completed", error: null, detail: { type: "plain_text", label: "Read", text: "file" }, ...extra } as TimelineEntry["item"], seq, seq * 1000, turnId);
+    it.each([
+      { case: "the newest item", rows: [prompt(1), reply(2, "a")], under: true },
+      { case: "a prompt next", rows: [prompt(1), reply(2, "a"), prompt(3)], under: true },
+      { case: "a call of the turn next, without turn ids", rows: [prompt(1), reply(2, "a"), call(3)], under: false },
+      { case: "an agent message next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "agent_message", agentMessage: { event: "message" } })], under: true },
+      { case: "a heartbeat next, which opens a turn", rows: [prompt(1), reply(2, "a"), call(3, { name: "heartbeat" })], under: true },
+      { case: "another turn's id next", rows: [prompt(1, "t1"), reply(2, "a", "t1"), call(3, {}, "t2")], under: true },
+      { case: "the same turn's id next, even after a prompt-shaped row", rows: [prompt(1, "t1"), reply(2, "a", "t1"), prompt(3, "t1")], under: false },
+    ])("$case", ({ rows, under }) => {
+      expect(hostFooterUnderReply(rows, 1)).toBe(under);
+    });
+    it("skips what the host never lays out, and compares the reply with the next item it does", () => {
+      const rows = [prompt(1), reply(2, "a"), call(3), call(4), prompt(5)];
+      expect(hostFooterUnderReply(rows, 1)).toBe(false);
+      expect(hostFooterUnderReply(rows, 1, (row) => row.item.type === "tool_call")).toBe(true);
+    });
+    it("ignores the recorded marks that split the plugin's own turns", () => {
+      // The recorded end splits the plugin's turn after the reply; the host's list keeps the call in that turn.
+      const rows = [prompt(1), reply(2, "a"), call(10)];
+      const footers = completedTurnFooters(rows, false, null, { marks: { starts: [], ends: [3000] } });
+      // The plugin's turn did end at the reply…
+      expect(footers.find((footer) => footer.text === "a")?.completedAt).toBe(2000);
+      // …but the host's footer hangs under the call.
+      expect(footers.find((footer) => footer.text === "a")?.endsTurn).toBe(false);
+    });
   });
 
   it("treats omp's single-dot filler as no reply of its own", () => {
     const rows = [prompt(1), reply(2, "answer"), reply(3, "."),
       entry({ type: "tool_call", callId: "c1", name: "read", status: "completed", error: null,
         detail: { type: "plain_text", label: "Read", text: "file" } }, 4)];
-    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000 }]);
+    expect(completedTurnFooters(rows, false, null)).toEqual([{ at: 2000, text: "answer", startedAt: 1000, completedAt: 4000, durationMs: 3000, endsTurn: false }]);
   });
 
   it("retains prompt boundaries when canonical turn IDs are unavailable", () => {
@@ -198,6 +245,40 @@ describe("shared turn footer timeline", () => {
     try {
       await store.refresh();
       expect(store.get(5000, "second")).toMatchObject({ durationMs: 1000, usage: undefined });
+    } finally { stop(); }
+  });
+
+  it("resolves per-turn model and thinking level from recorded turns, session files, and host turnMetrics", async () => {
+    const firstReply = {
+      ...entry({ type: "assistant_message", text: "first", messageId: "msg_1" }, 2, 2000, "one"),
+    };
+    const secondReply = {
+      ...entry({ type: "assistant_message", text: "second", messageId: "msg_2" }, 4, 4000, "two"),
+    };
+    const thirdReply = {
+      ...entry({ type: "assistant_message", text: "third" }, 6, 6000, "three"),
+      turnMetrics: [{ label: "Model", value: "gemini-4-neon" }],
+    };
+    const rows = [
+      prompt(1, "one"), firstReply,
+      prompt(3, "two"), secondReply,
+      prompt(5, "three"), thirdReply,
+    ];
+    const loadRecorded = vi.fn(async (): Promise<RecordedTurnData> => ({
+      turns: [{ turnId: "one", endedAt: 2100, model: "claude-opus-5-5", thinkingOptionId: "high" }],
+      sessionModels: [
+        { messageId: "msg_2", at: 3900, model: "claude-fable-5-2", thinkingOptionId: "medium" },
+      ],
+    }));
+    const { store } = setup(rows, loadRecorded);
+    store.setRunning(false);
+    const stop = store.retain(2000, "first");
+    try {
+      await store.refresh();
+      expect(store.get(2000, "first")).toMatchObject({ model: "claude-opus-5-5", thinkingOptionId: "high" });
+      expect(store.get(4000, "second")).toMatchObject({ model: "claude-fable-5-2", thinkingOptionId: "medium" });
+      expect(store.get(6000, "third")?.model).toBe("gemini-4-neon");
+      expect(store.get(6000, "third")?.thinkingOptionId).toBeUndefined();
     } finally { stop(); }
   });
 
@@ -484,5 +565,32 @@ describe("turn footer timing after a reload", () => {
       await store.refresh();
       expect(store.get(15000, "notified")).toMatchObject({ startedAt: 10000, durationMs: 5000 });
     } finally { stop(); }
+  });
+});
+
+describe("running work handed from row to row", () => {
+  it("keeps the turn's live calls when one row releases the live read in the commit the next row retains it", async () => {
+    const harness = setup([prompt(1, "t")]);
+    const settle = async () => { for (let index = 0; index < 5; index++) await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+    harness.store.setRunning(true);
+    const first = harness.store.retainLive();
+    const unsubscribeFirst = harness.store.subscribeWork({ kind: "live" }, () => {});
+    await settle();
+    const edit = { type: "tool_call", name: "Edit", callId: "e1", status: "completed", error: null,
+      detail: { type: "edit", filePath: "a.ts", unifiedDiff: "@@\n-a\n+b" } } as const;
+    harness.emit({ type: "timeline", provider: "codex", item: edit, turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+    const owns = () => true;
+    expect(harness.store.work({ kind: "live" }, owns)?.files.map((file) => file.path)).toEqual(["a.ts"]);
+    const reads = harness.refetch.mock.calls.length;
+    // The card leaves one row and mounts under the next one in the same commit.
+    unsubscribeFirst();
+    first();
+    const second = harness.store.retainLive();
+    const unsubscribeSecond = harness.store.subscribeWork({ kind: "live" }, () => {});
+    await settle();
+    expect(harness.store.work({ kind: "live" }, owns)?.files.map((file) => file.path)).toEqual(["a.ts"]);
+    expect(harness.refetch.mock.calls.length).toBe(reads);
+    unsubscribeSecond();
+    second();
   });
 });

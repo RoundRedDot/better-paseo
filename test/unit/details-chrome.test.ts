@@ -4,6 +4,7 @@
  * and toolbar (https://github.com/RoundRedDot/better-paseo/blob/f2ab453297c4ccb88a08e2129af0cb3528c4e628/docs/prototypes/block-details-sheet.md, tables 5.2, 5.8, 5.9).
  * The shell is stubbed: slice B provides `DetailsShellContext` in the app.
  */
+import { MENU } from "../../client/ui/menu/menu-model";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
@@ -34,10 +35,13 @@ import {
   AlwaysWrapPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext,
   type PreviewActions,
 } from "../../client/ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton, ToolbarGroup } from "../../client/ui/toolbar-button";
+import { InlineTranslateButtonWithTokens } from "../../client/translation/inline";
 import { DetailsShellContext, type BlockEntry, type DetailsShellValue } from "../../client/details/contracts";
-import { copySlots, foldCopies } from "../../client/details/chrome/copy-overflow";
+import { foldCopies, foldToolbar } from "../../client/details/chrome/copy-overflow";
 import { backToLatestText } from "../../client/details/chrome/back-to-latest";
+import { TextZoomContext } from "../../client/ui/text-zoom";
+import { ToolPager } from "../../client/ui/tool-pager";
 import { DetailsHeader } from "../../client/details/chrome/details-header";
 import { StyleSheet } from "./helpers/rn-mock";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -103,8 +107,8 @@ function rowPreview(element: React.ReactElement): React.ReactNode {
   return content;
 }
 
-function mount(element: React.ReactElement) {
-  act(() => { renderer = TestRenderer.create(element); });
+function mount(element: React.ReactElement, options?: Parameters<typeof TestRenderer.create>[1]) {
+  act(() => { renderer = TestRenderer.create(element, options); });
   return renderer!.root;
 }
 
@@ -142,12 +146,13 @@ describe("details header", () => {
     const root = mount(details(rowPreview(callout(bash))));
     const header = byId(root, "details-header");
     expect(header.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 52 })]));
-    expect(byId(root, "details-header-icon").props.style).toEqual(expect.arrayContaining([
-      expect.objectContaining({ width: 28, height: 28, borderRadius: 7 }), { backgroundColor: tokens.v2.surface1 }]));
+    expect(StyleSheet.flatten(header.props.style)).toMatchObject({ paddingLeft: 8, gap: 10 });
+    expect(StyleSheet.flatten(byId(root, "details-header-icon").props.style)).toMatchObject({ width: 20, height: 20, marginRight: -4 });
+    expect(StyleSheet.flatten(byId(root, "details-header-icon").props.style).backgroundColor).toBeUndefined();
     const title = byId(root, "details-header-title").findByType("Text" as never);
     expect(textOf(title)).toBe("npm run build");
     expect(title.props.numberOfLines).toBe(1);
-    expect(title.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontFamily: tokens.fontMono, fontSize: 13 })]));
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontFamily: tokens.fontMono, fontSize: 13 });
     const subtitle = byId(root, "details-header-subtitle");
     expect(textOf(subtitle)).toBe("Exit code 1 · 2.1s · 6 / 15");
     const status = subtitle.findAll((node) => (node.type as unknown) === "Text" && textOf(node) === "Exit code 1");
@@ -160,14 +165,15 @@ describe("details header", () => {
     expect(hosts(root, "hover-preview-header")).toHaveLength(0);
   });
 
-  it("opens the title to four lines on a tap, and back to one on another block", () => {
-    const value = shell();
-    const content = rowPreview(callout(bash));
-    const root = mount(details(content, value));
-    act(() => byId(root, "details-header-title").props.onPress());
-    expect(byId(root, "details-header-title").findByType("Text" as never).props.numberOfLines).toBe(4);
-    act(() => renderer!.update(details(content, { ...value, entry: entry({ id: "other" }) })));
-    expect(byId(renderer!.root, "details-header-title").findByType("Text" as never).props.numberOfLines).toBe(1);
+  it("keeps the title and subtitle on one centered row before the buttons", () => {
+    const root = mount(details(rowPreview(callout(bash))));
+    const title = byId(root, "details-header-title");
+    const subtitle = byId(root, "details-header-subtitle");
+    expect(title.parent).toBe(subtitle.parent);
+    expect(StyleSheet.flatten(title.parent!.props.style)).toMatchObject({ flexDirection: "row", alignItems: "center", flex: 1 });
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
+    expect(StyleSheet.flatten(subtitle.props.style)).toMatchObject({ flexShrink: 1 });
+    expect(title.findByType("Text" as never).props.numberOfLines).toBe(1);
   });
 
   it("steps and closes through the shell, disabled at the ends, and spreads its header handlers", () => {
@@ -180,6 +186,17 @@ describe("details header", () => {
     expect(value.step).toHaveBeenCalledWith(1);
     expect(value.close).toHaveBeenCalledOnce();
     expect(byId(root, "details-header").props.onResponderGrant).toBe(onResponderGrant);
+  });
+
+  it("offers Back before the tile only over a view a link opened it from", () => {
+    expect(hosts(mount(h(DetailsHeader, { shell: shell(), tokens })), "details-header-back")).toHaveLength(0);
+    const back = vi.fn();
+    updateEnhancerPreferences({ language: "zh" });
+    const root = mount(h(DetailsHeader, { shell: shell({ back }), tokens }));
+    const header = byId(root, "details-header");
+    expect(labels(header)[0]).toBe("返回");
+    act(() => find(root, "返回").props.onPress());
+    expect(back).toHaveBeenCalledOnce();
   });
 
   it("speaks its buttons in the reader's language", () => {
@@ -220,6 +237,55 @@ describe("details header", () => {
     expect(byId(root, "details-toolbar").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 36 })]));
   });
 
+  it.each(["ios", "android"])("aligns the %s tablet side header with the host while keeping touch controls", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const root = mount(details(rowPreview(callout(bash)), shell({ form: "side" })));
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({
+      minHeight: 44, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style).minHeight).toBe(44);
+    expect(find(root, "Close details").props.style).toEqual(expect.arrayContaining([expect.objectContaining({ width: 36, height: 36 })]));
+  });
+
+  it.each(["ios", "android"])("uses host screen-title typography and color for a %s tablet side title", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const sizedTokens = { ...tokens, foreground: "#123456", fontUi: "custom-ui",
+      typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size: 18 } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", entry: entry({ titleMono: false }) }), tokens: sizedTokens }));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 18, fontWeight: "300", color: "#123456", fontFamily: undefined });
+    expect(StyleSheet.flatten(title.props.style).lineHeight).toBeUndefined();
+  });
+
+  it.each([{ zoom: { scale: 0.75 }, size: 12, lineHeight: 18 },
+    { zoom: { scale: 1.25 }, size: 20, lineHeight: 30 },
+    { zoom: 17, size: 17, lineHeight: 26 }])("sizes the file path like preview text at $size", ({ zoom, size, lineHeight }) => {
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography,
+      mono: { ...tokens.typography.mono, size: 16, lineHeight: 24 } } };
+    const root = mount(h(TextZoomContext.Provider, { value: zoom }, h(DetailsHeader, {
+      shell: shell({ form: "side", pointer: true, entry: entry({ title: "/tmp/preview.log", compactTitle: true }) }),
+      tokens: sizedTokens,
+    })));
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: size, lineHeight, fontFamily: tokens.fontMono });
+  });
+
+  it.each([[true, 12], [false, 14], [true, 18], [false, 20]] as const)("uses the host UI size in a desktop side header (titleMono=%s, size=%s)", (titleMono, size) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const sizedTokens = { ...tokens, typography: { ...tokens.typography, ui: { ...tokens.typography.ui, size } } };
+    const root = mount(h(DetailsHeader, { shell: shell({ form: "side", pointer: true, entry: entry({ titleMono }) }), tokens: sizedTokens }));
+    const header = StyleSheet.flatten(byId(root, "details-header").props.style);
+    const title = byId(root, "details-header-title").findByType("Text" as never);
+    const subtitle = byId(root, "details-header-subtitle").findAllByType("Text" as never)[0]!;
+    const titleStyle = StyleSheet.flatten(title.props.style);
+    const subtitleStyle = StyleSheet.flatten(subtitle.props.style);
+    expect(header).toMatchObject({ minHeight: 36, paddingVertical: 0, borderBottomWidth: 1 });
+    expect(titleStyle).toMatchObject({ fontSize: size, fontWeight: "400", fontFamily: titleMono ? tokens.fontMono : tokens.fontUi });
+    expect(titleStyle.lineHeight).toBeUndefined();
+    expect(subtitleStyle.lineHeight).toBe(16);
+    expect(title.props.numberOfLines).toBe(1);
+  });
+
   it("leaves out ‹ › and the place for a block outside the sequence (a code block)", () => {
     const root = mount(details(rowPreview(callout(bash)), shell({ index: 0, count: 15 })));
     expect(labels(byId(root, "details-header"))).not.toContain("Previous block");
@@ -238,6 +304,71 @@ describe("details header", () => {
 });
 
 describe("details toolbar", () => {
+  it.each(["drawer", "floating", "side"] as const)("puts the translate button right after the copies in the %s", (form) => {
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const root = mount(details(h(HoverPreviewHeader, { tokens, left: h(ToolbarButton, { icon: "Code", label: "Show raw text", onPress() {}, tokens }), translate },
+      h(React.Fragment, null,
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }))), shell({ form, toggleFullscreen: undefined })));
+    expect(labels(byId(root, "details-toolbar-start"))).not.toContain("Translate");
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "Copy output", "Translate"]);
+  });
+
+  it.each([["drawer", 0], ["floating", 4], ["side", 4]] as const)("spaces every toolbar button alike in the %s", (form, gap) => {
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const root = mount(details(h(HoverPreviewHeader, { tokens, translate },
+      h(ToolbarGroup, { style: { justifyContent: "flex-end" } },
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }))), shell({ form, toggleFullscreen: undefined })));
+    const gapOf = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style).gap;
+    expect(gapOf(hosts(root, "details-toolbar-start")[0]!)).toBe(gap);
+    expect(gapOf(hosts(root, "details-toolbar-end")[0]!)).toBe(gap);
+    // A content's own group of buttons keeps the toolbar's spacing.
+    const group = root.findByType(ToolbarGroup).findAll((node) => typeof node.type === "string")[0]!;
+    expect(gapOf(group)).toBe(gap);
+  });
+
+  it.each([["drawer", false, 0, 36, 13], ["floating", false, 4, 36, 13], ["side", true, 4, 28, 12]] as const)(
+    "spaces a pager and sizes its number as the %s toolbar's buttons and text size", (form, pointer, gap, button, size) => {
+      const root = mount(details(h(HoverPreviewHeader, { tokens, left: h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }) },
+        h(ToolbarCopyButton, { text: "a", label: "Copy", tokens })), shell({ form, pointer, toggleFullscreen: undefined })));
+      expect(StyleSheet.flatten(hosts(root, "tool-pager")[0]!.props.style).gap).toBe(gap);
+      const label = hosts(root, "tool-pager-label")[0]!;
+      expect(StyleSheet.flatten(label.props.style)).toMatchObject({ fontSize: size, fontVariant: ["tabular-nums"] });
+      expect(StyleSheet.flatten(hosts(root, "tool-pager-slot")[0]!.props.style).minWidth).toBe(button);
+    });
+
+  it("keeps a pager outside a toolbar as it was", () => {
+    const root = mount(h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }));
+    expect(StyleSheet.flatten(hosts(root, "tool-pager")[0]!.props.style).gap).toBe(2);
+    expect(hosts(root, "tool-pager-label")).toHaveLength(0);
+  });
+
+  it("leaves the copies less room once the translate button is measured", () => {
+    screen.width = 390;
+    screen.height = 844;
+    const translate = h(ToolbarButton, { icon: "Languages", label: "Translate", onPress() {}, tokens });
+    const content = h(HoverPreviewHeader, { tokens, translate },
+      h(React.Fragment, null,
+        h(ToolbarCopyButton, { text: "a", label: "Copy command", tokens }),
+        h(ToolbarCopyButton, { text: "b", label: "Copy output", tokens }),
+        h(ToolbarCopyButton, { text: "c", label: "Copy command and output", tokens })));
+    const root = mount(details(content, shell({ form: "drawer" })));
+    const translateWidth = (width: number) => act(() =>
+      byId(root, "details-toolbar-translate").props.onLayout({ nativeEvent: { layout: { width, height: 44 } } }));
+    // Some toolbar width fits all three copies only while the button draws nothing.
+    let folds = false;
+    for (let width = 160; width <= 320 && !folds; width += 4) {
+      layout(root, width, 44);
+      translateWidth(0);
+      const without = copyLabels(root).length;
+      translateWidth(44);
+      folds = without === 3 && copyLabels(root).length < 3;
+    }
+    expect(folds).toBe(true);
+    expect(labels(byId(root, "details-toolbar-end")).at(-1)).toBe("Translate");
+  });
+
   it.each([
     { width: 390, height: 844, form: "drawer" as const, pointer: false },
     { width: 844, height: 390, form: "side" as const, pointer: false },
@@ -360,7 +491,8 @@ describe("details toolbar", () => {
     expect(labels(byId(root, "details-toolbar-start"))).toEqual(["Do not wrap lines", "Show raw text"]);
     expect(wrapButton(root)!.props.disabled).toBe(true);
     expect(copyLabels(root)).toEqual(["Copy code"]);
-    expect(labels(byId(root, "details-header"))).toEqual(["Code block · tsx", "Close details"]);
+    expect(textOf(byId(root, "details-header-title"))).toBe("Code block · tsx");
+    expect(labels(byId(root, "details-header"))).toEqual(["Close details"]);
   });
 
   it("titles an agent card in words with its status tone, falling back to the card's own label", () => {
@@ -407,24 +539,76 @@ describe("details toolbar", () => {
     act(() => renderer!.update(details(content, shell({ fullscreen: true }))));
     expect(labels(byId(renderer!.root, "details-toolbar-end")).at(-1)).toBe("Exit full screen");
   });
+
+  it("offers desktop text size steps and reset in the toolbar", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const commit = vi.fn();
+    const value = shell({ pointer: true, zoom: { base: 13, current: () => 13, preview() {}, commit } });
+    const root = mount(details(rowPreview(callout(bash)), value));
+    const start = byId(root, "details-toolbar-start");
+    expect(labels(start).slice(0, 4)).toEqual(["Do not wrap lines", "Decrease text size", "Reset zoom", "Increase text size"]);
+    act(() => find(root, "Increase text size").props.onPress());
+    act(() => find(root, "Decrease text size").props.onPress());
+    act(() => find(root, "Reset zoom").props.onPress());
+    expect(commit.mock.calls).toEqual([[14], [12], [13]]);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
+    expect(find(root, "Decrease text size").props.disabled).toBe(true);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
+    expect(find(root, "Increase text size").props.disabled).toBe(true);
+  });
+});
+
+describe("body inset", () => {
+  it.each(["ios", "android", "web"].flatMap((os) => (["side", "floating"] as const).map((form) => [os, form] as const)))(
+    "keeps the %s %s panel's text 16 from each side, like the Tasks details sidebar", (os, form) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const root = mount(details(rowPreview(callout(bash)), shell({ form })));
+      const body = hosts(root, "hover-preview-body")[0]!;
+      expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
+        .toMatchObject({ paddingHorizontal: 16 });
+    });
 });
 
 describe("copy overflow", () => {
-  it("folds from the last copy into ⋯ at 360 with a wide left group, and fits all three at 390", async () => {
+  it.each(["ios", "android", "web"])("puts the drawer's icons and body on the sheet's content line and fits three command copies at 318pt on %s", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 320;
+    screen.height = 640;
+    const root = mount(details(rowPreview(callout(bash)), shell({ form: "drawer" })));
+    // 36 buttons around 18 icons: 7 + 9 puts the first and last icons 16 in, on the body's line.
+    expect(StyleSheet.flatten(byId(root, "details-toolbar").props.style)).toMatchObject({ paddingHorizontal: 7 });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ paddingLeft: 14, paddingRight: 7 });
+    // Two lines like the host sheet's header: the title (weight 500) over the status and place.
+    const title = byId(root, "details-header-title");
+    expect(StyleSheet.flatten(title.parent!.props.style)).toMatchObject({ flexDirection: "column" });
+    expect(StyleSheet.flatten(byId(root, "details-header").props.style)).toMatchObject({ minHeight: 64 });
+    const body = hosts(root, "hover-preview-body")[0]!;
+    expect(StyleSheet.flatten(os === "web" ? body.props.style : body.props.contentContainerStyle))
+      .toMatchObject({ paddingHorizontal: 16 });
+    // 2 × 7 insets + a 188 left group + 8 + three abutting 36 copies.
+    layout(root, 318, 188);
+    expect(copyLabels(root)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
+    // A point short, every copy goes into ⋯.
+    layout(root, 317, 188);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
+  });
+
+  it("folds every copy into ⋯ at 360 with a wide left group, and fits all three at 390", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const root = mount(details(rowPreview(callout(bash))));
     // Wrap, a pager and a raw toggle: 200 wide.
     layout(root, 360, 200);
-    expect(copyLabels(root)).toEqual(["Copy command"]);
-    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy command", "More", "Full screen"]);
+    expect(copyLabels(root)).toEqual([]);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More", "Full screen"]);
     expect(find(root, "More").findByProps({ name: "MoreVertical" })).toBeDefined();
     act(() => find(root, "More").props.onPress());
     const menu = byId(root, "details-copy-menu");
-    expect(labels(menu)).toEqual(["Copy output", "Copy command and output"]);
+    expect(labels(menu)).toEqual(["Copy command", "Copy output", "Copy command and output"]);
     const item = find(menu, "Copy output");
-    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ minHeight: 36, borderRadius: 18 });
+    // The plugin's one menu row, as a task card's and a timeline row's menu draw it.
+    expect(StyleSheet.flatten(item.props.style)).toMatchObject({ borderRadius: MENU.rowRadius, marginHorizontal: MENU.inset });
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(find(menu, "Copy output").props.style).backgroundColor).not.toBe("transparent");
     await act(async () => find(menu, "Copy output").props.onPress());
     expect(clipboard.copyText).toHaveBeenLastCalledWith(expect.stringContaining("vite v5.4.8 building for production..."));
     expect(hosts(root, "details-copy-menu")).toHaveLength(0);
@@ -435,12 +619,77 @@ describe("copy overflow", () => {
     expect(hosts(root, "details-copy-overflow")).toHaveLength(0);
   });
 
-  it("keeps the first copy even with no room, and fits a plain toolbar at 360", () => {
+  it("folds every copy even with no room, and fits a plain toolbar at 360", () => {
     const root = mount(details(rowPreview(callout(bash))));
     layout(root, 360, 36);
     expect(copyLabels(root)).toHaveLength(3);
     layout(root, 360, 330);
-    expect(copyLabels(root)).toEqual(["Copy command"]);
+    expect(copyLabels(root)).toEqual([]);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More", "Full screen"]);
+  });
+
+  it("keeps a lone copy in place where ⋯ would take its room", () => {
+    const root = mount(details(h(HoverPreviewHeader, { tokens }, h(ToolbarCopyButton, { text: "a", label: "Copy output", tokens }))));
+    layout(root, 200, 190);
+    expect(copyLabels(root)).toEqual(["Copy output"]);
+    expect(hosts(root, "details-copy-overflow")).toHaveLength(0);
+  });
+
+  it("folds a question's raw toggle, its copy and translate into ⋯ on a full row, leaving wrap and the pager", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    screen.width = 390;
+    screen.height = 844;
+    const toggles: string[] = [];
+    const state = { view: null, active: false, toggle: () => toggles.push("translate") };
+    const left = h(ToolbarGroup, null,
+      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress: () => toggles.push("raw"), tokens }),
+      h(ToolPager, { index: 0, count: 2, onChange() {}, tokens }));
+    const root = mount(details(h(HoverPreviewHeader, { tokens, left,
+      translate: h(InlineTranslateButtonWithTokens, { state, tokens, timeline: true, testID: "question-translate" }) },
+    // The floating panel folds by width alone; a phone's drawer with a pager always folds (below).
+    h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form: "floating", toggleFullscreen: undefined })),
+    // The native menu hangs from the button's place in the window.
+    { createNodeMock: () => ({ measureInWindow: (done: (...box: number[]) => void) => done(256, 100, 44, 44) }) });
+    expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
+    // Wrap, the raw toggle and a three-slot pager: about five 44 buttons; the copy and translate leave no room.
+    layout(root, 300, 5 * 44);
+    expect(labels(byId(root, "details-toolbar-start"))).not.toContain("Show raw data");
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
+    // Measured again without the toggle, the row still folds: no flip back.
+    layout(root, 300, 4 * 44);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["More"]);
+    act(() => find(root, "More").props.onPress());
+    const menu = root.findAll((node) => node.props.testID === "details-copy-menu")[0];
+    expect(menu).toBeDefined();
+    expect(labels(menu!).filter((label) => label !== "Close menu")).toEqual(["Show raw data", "Copy questions", "Translate"]);
+    act(() => find(menu!, "Show raw data").props.onPress());
+    act(() => find(root, "More").props.onPress());
+    act(() => find(root.findAll((node) => node.props.testID === "details-copy-menu")[0]!, "Translate").props.onPress());
+    expect(toggles).toEqual(["raw", "translate"]);
+    // With room again everything draws in place.
+    layout(root, 600, 4 * 44);
+    expect(labels(byId(root, "details-toolbar-start"))).toContain("Show raw data");
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(["Copy questions", "Translate"]);
+  });
+
+  it.each([
+    ["drawer", true, true],
+    ["drawer", false, false],
+    ["floating", true, false],
+  ] as const)("in the %s with a pager (%s) folds the actions even with room: %s", (form, paged, folds) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    screen.width = 390;
+    screen.height = 844;
+    const left = h(ToolbarGroup, null,
+      h(ToolbarFoldButton, { icon: "FileJson", label: "Show raw data", onPress() {}, tokens }),
+      paged ? h(ToolPager, { subject: "question", index: 0, count: 3, onChange() {}, tokens }) : null);
+    const root = mount(details(h(HoverPreviewHeader, { tokens, left },
+      h(ToolbarCopyButton, { text: "question", label: "Copy questions", tokens })), shell({ form, toggleFullscreen: undefined })));
+    layout(root, 600, 5 * 44);
+    expect(labels(byId(root, "details-toolbar-start")).includes("Show raw data")).toBe(!folds);
+    expect(labels(byId(root, "details-toolbar-end"))).toEqual(folds ? ["More"] : ["Copy questions"]);
+    if (folds) expect(labels(byId(root, "details-toolbar-start"))).toContain("Next question");
   });
 
   it("drops empty and repeated copies", () => {
@@ -455,16 +704,21 @@ describe("copy overflow", () => {
     expect(copyLabels(root)).toEqual(["Copy prompt", "Copy arguments"]);
   });
 
+  it("folds the toolbar's buttons all or none, views first and translate last", () => {
+    const items = [{ label: "t", text: undefined, kind: "translate" as const }, { label: "a", text: "a" },
+      { label: "v", text: undefined, kind: "view" as const }, { label: "b", text: "a" }];
+    expect(foldToolbar(items, false)).toEqual({ shown: [items[2], items[1], items[0]], folded: [],
+      counts: { views: 1, copies: 1, translate: 1 } });
+    expect(foldToolbar(items, true).shown).toEqual([]);
+    expect(foldToolbar(items, true).folded.map((item) => item.label)).toEqual(["v", "a", "t"]);
+  });
+
   it("folds by order and counts slots", () => {
     const items = ["a", "b", "c", "d"].map((label) => ({ label, text: label }));
     expect(foldCopies(items, 4).folded).toEqual([]);
     expect(foldCopies(items, 3)).toEqual({ shown: items.slice(0, 2), folded: items.slice(2) });
     expect(foldCopies(items, 1)).toEqual({ shown: items.slice(0, 1), folded: items.slice(1) });
     expect(foldCopies([{ label: "x", text: " " }, { label: "y", text: undefined }], 3).shown.map((item) => item.label)).toEqual(["y"]);
-    expect(copySlots(null, 36, 4)).toBe(Number.POSITIVE_INFINITY);
-    expect(copySlots(116, 36, 4)).toBe(3);
-    expect(copySlots(115, 36, 4)).toBe(2);
-    expect(copySlots(0, 36, 4)).toBe(1);
   });
 });
 
@@ -503,6 +757,32 @@ describe("details body", () => {
     act(() => byId(root, "details-back-to-latest").props.onPress());
     expect(hosts(root, "details-back-to-latest")).toHaveLength(0);
     expect(scrolls.at(-1)).toEqual({ y: 800 + 3 * lineHeight, animated: true });
+  });
+
+  it("on the web lets a work steps body scroll sideways itself, so pinned rows keep it as their scroller", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    let mounts = 0;
+    function Steps() {
+      React.useEffect(() => { mounts += 1; }, []);
+      return h("Text", null, "a long line");
+    }
+    const steps = (wrap: PreviewActions["wrap"]) => details(h(HoverPreviewBody, { stickySteps: true, children: h(Steps) }), shell(), wrap);
+    const wrapOff = { ...wrapOn, on: false };
+    const sideways = (root: ReactTestInstance) => root.findAll((node) => typeof node.type === "string" && node.props.horizontal === true);
+    const columns = (root: ReactTestInstance) => root.findAll((node) => typeof node.type === "string"
+      && (StyleSheet.flatten(node.props.style) as { width?: unknown } | undefined)?.width === "max-content");
+    act(() => { renderer = TestRenderer.create(steps(wrapOn)); });
+    expect(sideways(renderer!.root)).toHaveLength(0);
+    // Unwrapped: no sideways scroller between the steps and the body; the column is as wide as its widest line.
+    act(() => renderer!.update(steps(wrapOff)));
+    expect(sideways(renderer!.root)).toHaveLength(0);
+    expect(columns(renderer!.root)).toHaveLength(1);
+    expect(StyleSheet.flatten(columns(renderer!.root)[0]!.props.style)).toMatchObject({ minWidth: "100%" });
+    // Turning the wrap keeps the steps mounted, and an opened step open.
+    expect(mounts).toBe(1);
+    // Any other details body still scrolls sideways inside a scroller of its own.
+    act(() => renderer!.update(details(h(HoverPreviewBody, { children: h(Steps) }), shell(), wrapOff)));
+    expect(sideways(renderer!.root)).toHaveLength(1);
   });
 
   it("words the pill", () => {

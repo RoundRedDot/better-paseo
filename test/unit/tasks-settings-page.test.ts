@@ -1,3 +1,4 @@
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/example" }));
 import { measureHostTree } from "./helpers/yoga-host-layout";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import type { AgentUpdate } from "../../shared/agent-updates";
@@ -16,7 +17,8 @@ const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: false, board: { ...
 
 const state = vi.hoisted(() => ({ current: null as unknown, previews: [] as Array<Record<string, unknown>>, language: "en" as "en" | "zh", rpc: vi.fn(async (): Promise<unknown> => ({ state: "idle" })), copyText: vi.fn(async () => {}), agents: vi.fn(async (): Promise<unknown> => ({ state: "idle", entries: [], error: null })), openTerminal: vi.fn(async (): Promise<unknown> => ({ status: "opened" })), editors: vi.fn(async (): Promise<unknown> => ({ apps: [] })) }));
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
+const surfacePaseo = vi.hoisted(() => ({}));
+vi.mock("@getpaseo/plugin/client", () => ({ usePaseo: () => surfacePaseo, useSettings: (definition: { id: string }) => definition.id === "title-generation" || definition.id === "timeline-translation" ? { status: "loading", saving: false, saveError: null, save: vi.fn(async () => true), reset: vi.fn(async () => true), reload: vi.fn() } : state.current, useRpc: (definition: { name: string }) => definition.name === "file.editors" ? state.editors : definition.name === "settings.agent-updates" ? state.agents : definition.name === "settings.open-terminal" ? state.openTerminal : state.rpc }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   // The plugin imports all of these from `client/ui` now; where both mocks name a key, the UI one wins.
   const fromReactNative = await (async () => {
@@ -104,6 +106,8 @@ function panel(compact = false, side = false) {
 
 const textOf = (node: Node | string): string =>
   typeof node === "string" ? node : node.children.map((child) => textOf(child as Node | string)).join("");
+/** Visible text plus the Markdown handed to the host's native renderer on iOS and Android. */
+const shownText = (node: Node): string => textOf(node) + node.findAll((child) => typeof child.props.markdown === "string").map((child) => child.props.markdown as string).join("\n");
 const byTestID = (r: Renderer, id: string) => r.root.findAll((node) => typeof node.type === "string" && node.props.testID === id);
 const byLabel = (r: Renderer, label: string) => r.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
 const button = (r: Renderer, label: string) =>
@@ -328,16 +332,43 @@ describe("Tasks half of the settings page", () => {
 
   it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", (count, expected) => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count } } });
-    const r = panel(true);
+    const r = panel(false);
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(textOf(preview)).toContain("Tasks");
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(expected);
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID === "hidden-tasks-count")).toHaveLength(count === "none" ? 0 : 1);
   });
 
+  it("defaults sidebar count to hidden on compact native, saves local overrides, and clears override on restoreDefaults (#94)", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
+    const r = panel(true);
+    const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
+    await act(async () => byLabel(r, "Waiting · Running · Review").props.onPress());
+    expect(api.save).not.toHaveBeenCalled();
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBe("all");
+    const updatedPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(updatedPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(3);
+
+    // Resetting defaults clears the local sidebarCount override and resets the host's fallback sidebar count.
+    await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
+    await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
+    const resetPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
+    expect(resetPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
+  });
+
+  it("restores a legacy host sidebar count to the default on non-compact desktop when resetting defaults (#94)", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "none" } } });
+    const r = panel(false);
+    await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
+    await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
+    expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "all" } }), expect.any(String));
+    expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
+  });
   it("opens the hidden-task example from the sidebar preview", () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
-    const r = panel(true);
+    const r = panel(false);
     const button = byTestID(r, "hidden-tasks-count")[0]!;
     expect(button.props.accessibilityLabel).toBe("1 hidden task");
     act(() => button.props.onPress());
@@ -665,7 +696,7 @@ it("checks the plugin directory version from its settings tab", async () => {
   expect(textOf(r.root)).toContain("Current version1.0.1(1111111)");
   expect(textOf(r.root)).toContain("Latest version1.0.0(2222222)");
   expect(textOf(r.root)).not.toContain("202610311637");
-  expect(textOf(r.root)).toContain("Fix scrolling");
+  expect(shownText(r.root)).toContain("Fix scrolling");
   expect(r.root.findAll((node) => (node.type as unknown) === "Text" && node.props.children === SETTINGS_STRINGS.en.releaseNotesTitle)).toHaveLength(1);
   act(() => r.unmount());
 });
@@ -689,70 +720,62 @@ it("shows the latest release notes even when the installation is up to date", as
   state.rpc.mockResolvedValue({ state: "done", source: "git", current: "1".repeat(40), latest: "1".repeat(40), matches: true, checkedAt: 1, versions: { status: "available", current: "1.0.1", latest: "1.0.1", currentBuild: 202610311637, latestBuild: 202610311637 }, notes: { status: "available", releases: [{ version: "1.0.1", en: ["Market release notes"], zh: ["市场版本说明"] }] } });
   let r!: Renderer;
   await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "web", compact: false } as never, host: {} as never })); });
-  expect(textOf(r.root)).toContain("Market release notes");
+  expect(shownText(r.root)).toContain("Market release notes");
   expect(byTestID(r, "update-badge")).toHaveLength(0);
   expect(r.root.findAll((node) => node.props.accessibilityLabel === "Copy update command")).toHaveLength(0);
   act(() => r.unmount());
 });
 
-it.each(["en", "zh"] as const)("renders version summaries with wrapping text in %s", async (language) => {
+const markdownNotes = {
+  status: "available" as const, releases: [
+    { version: "1.7.0", zh: ["纯文本说明"], en: ["Plain note"], markdown: {
+      zh: "- 新增翻译。\n\n### 补充致谢\n\n感谢此前的贡献：\n\n- 渲染 `ui` 代码块 ([#19](https://github.com/RoundRedDot/better-paseo/pull/19) BY [@HybridRbt](https://github.com/HybridRbt))。",
+      en: "- Adds translation.\n\n### Contributor acknowledgments\n\nThanks for earlier work:\n\n- Render `ui` code blocks ([#19](https://github.com/RoundRedDot/better-paseo/pull/19) BY [@HybridRbt](https://github.com/HybridRbt))." } },
+    { version: "1.6.0", zh: ["时间线", "简洁：只保留对话和结果。"], en: ["Timeline", "Simple: keeps only conversation and results."] },
+  ] };
+
+async function renderNotes(language: "en" | "zh", platform: "ios" | "web") {
   makeSettings();
   updateEnhancerPreferences({ language });
   setSettingsTab("version");
   state.rpc.mockReset();
   state.rpc.mockResolvedValue({ state: "done", source: "git", current: "1".repeat(40), latest: "1".repeat(40), matches: true, checkedAt: 1,
-    versions: { status: "available", current: "1.1.5", latest: "1.1.5", currentBuild: 202611020746, latestBuild: 202611020746 },
-    notes: { status: "available", releases: [
-      { version: "1.1.5", en: ["A long update that wraps naturally"], zh: ["一条会自动换行的更新说明"] },
-      { version: "1.1.4", en: ["Previous update"], zh: ["上一版本更新"] },
-    ] } });
+    versions: { status: "available", current: "1.7.0", latest: "1.7.0", currentBuild: 202611260927, latestBuild: 202611260927 }, notes: markdownNotes });
   let r!: Renderer;
-  await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "ios", compact: true } as never, host: {} as never })); });
-  const text = language === "en" ? "A long update that wraps naturally" : "一条会自动换行的更新说明";
-  const body = r.root.find((node) => (node.type as unknown) === "Text" && node.props.children === text);
-  expect(StyleSheet.flatten(body.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
-  expect(body.props.numberOfLines).toBeUndefined();
-  expect(textOf(r.root)).toContain("1.1.5");
-  expect(textOf(r.root)).toContain("1.1.4");
-  expect(textOf(r.root)).not.toContain(language === "en" ? "一条会自动换行的更新说明" : "A long update that wraps naturally");
+  await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform, compact: platform === "ios" } as never, host: {} as never })); });
+  return r;
+}
+
+it.each(["en", "zh"] as const)("renders %s release notes as Markdown grouped by version on the web", async (language) => {
+  vi.stubGlobal("__rnMockOS", "web");
+  const r = await renderNotes(language, "web");
+  const zh = language === "zh";
+  const latest = r.root.findByProps({ testID: "release-notes-1.7.0" });
+  const older = r.root.findByProps({ testID: "release-notes-1.6.0" });
+  for (const text of ["1.7.0", zh ? "补充致谢" : "Contributor acknowledgments", zh ? "感谢此前的贡献：" : "Thanks for earlier work:", "#19", "@HybridRbt"]) expect(textOf(latest)).toContain(text);
+  expect(textOf(latest)).not.toContain("`");
+  expect(textOf(latest)).not.toContain("](");
+  expect(textOf(latest)).not.toContain(zh ? "纯文本说明" : "Plain note");
+  expect(textOf(latest)).not.toContain(zh ? "Adds translation." : "新增翻译。");
+  expect(latest.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link" && typeof node.props.onPress === "function").map((node) => textOf(node))).toEqual(["#19", "@HybridRbt"]);
+  expect(textOf(older)).toContain("1.6.0");
+  expect(textOf(older)).toContain(zh ? "时间线" : "Timeline");
+  expect(textOf(older)).toContain(zh ? "简洁：只保留对话和结果。" : "Simple: keeps only conversation and results.");
   act(() => r.unmount());
+  vi.unstubAllGlobals();
 });
 
-it.each(["zh", "en"] as const)("renders %s release-note group titles without bullets", async (language) => {
-  makeSettings();
-  updateEnhancerPreferences({ language });
-  setSettingsTab("version");
-  state.rpc.mockReset();
-  state.rpc.mockResolvedValue({ state: "done", source: "git", current: "1".repeat(40), latest: "1".repeat(40), matches: true, checkedAt: 1,
-    versions: { status: "available", current: "1.6.0", latest: "1.6.0", currentBuild: 202611161008, latestBuild: 202611161008 },
-    notes: { status: "available", releases: [
-      { version: "1.6.0",
-        zh: ["时间线", "简洁：只保留对话和结果。", "任务面板", "工作区很多时，任务留在原泳道。"],
-        en: ["Timeline", "Simple: keeps only conversation and results.", "Task panel", "When there are many workspaces, tasks stay in their lanes."] },
-      { version: "1.5.7", zh: ["修复回答问题弹窗背景过暗的问题。"], en: ["Fix the question dialog background being too dark."] },
-    ] } });
-  let r!: Renderer;
-  await act(async () => { r = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, { theme: theme as never, layout: { platform: "ios", compact: true } as never, host: {} as never })); });
-  const headingText = language === "zh" ? "时间线" : "Timeline";
-  const nextHeadingText = language === "zh" ? "任务面板" : "Task panel";
-  const bulletText = language === "zh" ? "简洁：只保留对话和结果。" : "Simple: keeps only conversation and results.";
-  const olderText = language === "zh" ? "修复回答问题弹窗背景过暗的问题。" : "Fix the question dialog background being too dark.";
-  const heading = r.root.find((node) => (node.type as unknown) === "Text" && node.props.children === headingText);
-  const nextHeading = r.root.find((node) => (node.type as unknown) === "Text" && node.props.children === nextHeadingText);
-  const bullet = r.root.find((node) => (node.type as unknown) === "Text" && node.props.children === bulletText);
-  const older = r.root.find((node) => (node.type as unknown) === "Text" && node.props.children === olderText);
-  const rowOf = (node: Node) => node.parent?.parent as Node | undefined;
-  expect(heading.props.accessibilityRole).toBe("header");
-  expect(nextHeading.props.accessibilityRole).toBe("header");
-  expect(StyleSheet.flatten(heading.props.style)).toMatchObject({ fontWeight: "600", marginTop: 0 });
-  expect(StyleSheet.flatten(nextHeading.props.style)).toMatchObject({ fontWeight: "600", marginTop: 8 });
-  expect(rowOf(heading)?.props.style?.flexDirection).toBeUndefined();
-  expect(rowOf(nextHeading)?.props.style?.flexDirection).toBeUndefined();
-  for (const item of [bullet, older]) {
-    expect(rowOf(item)?.props.style?.flexDirection).toBe("row");
-    expect(rowOf(item)?.findAll((node) => (node.type as unknown) === "View" && node.props.style?.width === 5 && node.props.style?.height === 5)).toHaveLength(1);
-  }
+it("hands each version's Markdown to the native renderer on phones", async () => {
+  vi.stubGlobal("__rnMockOS", "ios");
+  const r = await renderNotes("zh", "ios");
+  const latest = r.root.findByProps({ testID: "release-notes-1.7.0" });
+  const older = r.root.findByProps({ testID: "release-notes-1.6.0" });
+  expect(latest.findAll((node) => typeof node.props.markdown === "string").length).toBeGreaterThan(0);
+  for (const text of ["新增翻译。", "补充致谢", "感谢此前的贡献：", "#19**](", "@HybridRbt**]("]) expect(shownText(latest)).toContain(text);
+  for (const text of ["时间线", "简洁：只保留对话和结果。"]) expect(shownText(older)).toContain(text);
+  expect(shownText(latest)).not.toContain("纯文本说明");
   act(() => r.unmount());
+  vi.unstubAllGlobals();
 });
 
 it("updates an open settings page after an automatic check finishes", async () => {

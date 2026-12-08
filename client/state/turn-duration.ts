@@ -5,6 +5,32 @@ import { getAgentTimelinePageReader } from "./agent-timeline-page-reader";
 
 export type Entry = Awaited<ReturnType<PaseoAgentTimelineHandle["refetch"]>>["entries"][number];
 
+/**
+ * Paseo's own turn rule (`continuesTimelineTurn` and `isTimelineTurnTrigger`
+ * in `@getpaseo/protocol/timeline-turn`), which places the host's turn footer.
+ * Unlike `continuesTurn` it also opens a turn at an agent message or heartbeat
+ * call, and it never splits by the recorded marks.
+ */
+export function hostContinuesTurn(previous: Entry, next: Entry): boolean {
+  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  const item = next.item as { type: string; name?: string; agentMessage?: unknown };
+  const trigger = item.type === "user_message" ||
+    (item.type === "tool_call" && (item.agentMessage !== undefined || item.name === "heartbeat"));
+  return !trigger;
+}
+
+/**
+ * Whether the host hangs its turn footer right under the reply at `index`:
+ * the next item it lays out (`dropped` ones never reach it) opens another turn,
+ * or there is none. The host compares neighbours in its own list, so the items
+ * the plugin drops are skipped, not counted.
+ */
+export function hostFooterUnderReply(entries: readonly Entry[], index: number, dropped?: (entry: Entry) => boolean): boolean {
+  let next = index + 1;
+  while (next < entries.length && dropped?.(entries[next]!)) next++;
+  return next >= entries.length || !hostContinuesTurn(entries[index]!, entries[next]!);
+}
+
 export function continuesTurn(previous: Entry, next: Entry): boolean {
   if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
   return next.item.type !== "user_message";
@@ -65,16 +91,30 @@ export function startsTurn(previous: Entry, next: Entry, marks?: TurnMarks): boo
 
 export interface CompletedTurnFooter {
   turnId?: string;
+  /** Provider assistant message ID on the reply entry, used to match session-file model records. */
+  messageId?: string;
   usage?: NonNullable<PaseoAgent["lastUsage"]>;
+  /** Model active for this turn, when known from the turn record, session file, or host `turnMetrics`. */
+  model?: string | null;
+  /** Thinking level active for this turn; null means model default, undefined means unknown. */
+  thinkingOptionId?: string | null;
   at: number;
   text: string;
   completedAt: number;
   startedAt: number | null;
   durationMs: number | null;
+  /**
+   * Nothing the host lays out follows the reply in its turn, by the host's own
+   * turn rule (`hostFooterUnderReply`), so the host's turn footer (Paseo
+   * 0.17.5+) hangs right under it rather than under a later row of the turn.
+   */
+  endsTurn: boolean;
 }
 
 export interface TurnFooterOptions {
   marks?: TurnMarks;
+  /** An item the host never lays out (`hostDropsItem`): it does not end a turn below its reply. */
+  dropped?: (entry: Entry) => boolean;
   /** The entries begin at the agent's first item, so the first turn starts there. */
   fromStart?: boolean;
 }
@@ -90,7 +130,7 @@ export function completedTurnFooters(
   entries: readonly Entry[],
   running: boolean,
   activeTurnId: string | null,
-  { marks, fromStart = false }: TurnFooterOptions = {},
+  { marks, fromStart = false, dropped }: TurnFooterOptions = {},
 ): CompletedTurnFooter[] {
   const result: CompletedTurnFooter[] = [];
   const identities = new Map<number, Map<string, number>>();
@@ -108,10 +148,23 @@ export function completedTurnFooters(
     const active = running && (activeTurnId && turnId ? activeTurnId === turnId : end === entries.length - 1);
     if (active) return;
     let reply: Entry | undefined;
+    let replyIndex = -1;
+    let turnMetricModel: string | undefined;
     for (let index = start; index <= end; index++) {
       const entry = entries[index]!;
+      const metrics = (entry as { turnMetrics?: ReadonlyArray<{ label?: unknown; value?: unknown }> }).turnMetrics;
+      if (Array.isArray(metrics)) {
+        for (const metric of metrics) {
+          if (metric?.label === "Model" && typeof metric.value === "string" && metric.value.trim()) {
+            turnMetricModel = metric.value.trim();
+          }
+        }
+      }
       if (entry.item.type === "assistant_message" && entry.item.text.trim() &&
-        !isAssistantPlaceholder(entry.item.text) && !parseSystemEnvelope(entry.item.text)) reply = entry;
+        !isAssistantPlaceholder(entry.item.text) && !parseSystemEnvelope(entry.item.text)) {
+        reply = entry;
+        replyIndex = index;
+      }
     }
     if (!reply || reply.item.type !== "assistant_message") return;
     const at = Date.parse(reply.timestamp);
@@ -128,9 +181,16 @@ export function completedTurnFooters(
       startedAt = recorded ?? (firstAt < completedAt ? firstAt : NaN);
     }
     const duration = completedAt - startedAt;
-    result.push({ ...(turnId ? { turnId } : {}), at, text: reply.item.text, completedAt,
+    const messageId = reply.item.messageId;
+    result.push({
+      ...(turnId ? { turnId } : {}),
+      ...(messageId ? { messageId } : {}),
+      ...(turnMetricModel ? { model: turnMetricModel } : {}),
+      at, text: reply.item.text, completedAt,
       startedAt: Number.isFinite(duration) && duration >= 0 ? startedAt : null,
-      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null });
+      durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,
+      endsTurn: hostFooterUnderReply(entries, replyIndex, dropped),
+    });
   };
   for (let index = 1; index < entries.length; index++) {
     if (startsTurn(entries[index - 1]!, entries[index]!, marks)) {

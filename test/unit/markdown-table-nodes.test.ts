@@ -66,9 +66,12 @@ describe("a native table's host views", () => {
       const count = countHostViews(view(TABLE), os);
       // The reply's root, the table's outer View, its scroller and frame, a
       // View per row, a Text per cell, and the copy control's slot, button
-      // anchor, Pressable and icon.
-      expect(count.byType).toEqual({ View: 1 + 1 + 1 + 6 + 2, ScrollView: 1, Text: CELLS, Pressable: 1, Icon: 1 });
-      expect(count.views).toBe(32);
+      // anchor, Pressable, icon fill and icon. Off iOS the cell's web link adds its
+      // favicon: the inline frame, the globe's tile and icon, and the image.
+      const favicon = os === "ios" ? 0 : 1;
+      expect(count.byType).toEqual({ View: 1 + 1 + 1 + 6 + 3 + 2 * favicon, ScrollView: 1, Text: CELLS, Pressable: 1,
+        Icon: 1 + favicon, ...(favicon ? { Image: 1 } : null) });
+      expect(count.views).toBe(33 + 4 * favicon);
       expect(count.views).toBeLessThan(BEFORE);
     });
   }

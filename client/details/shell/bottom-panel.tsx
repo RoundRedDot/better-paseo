@@ -2,10 +2,9 @@
  * What the bottom drawer and the floating bottom panel share (design 4c):
  * two detents, a handle, the drag and the open and close motion.
  *
- * At fit the panel is as tall as its content up to a cap (0.58 of the
- * available height for the drawer, 0.5 for the floating panel), and lays
+ * At fit the panel is as tall as its content up to a cap, and lays
  * itself out: a `maxHeight` of that cap, so a running block that grows grows
- * the panel up to it. The full detent (available - 8, or - 24 floating) is
+ * the panel up to it. The full detent is
  * always offered: three long unwrapped lines want the room as much as a long
  * output does. At full, and while a finger or a settle moves it, the height
  * is set. The panel opens off-screen, so its first layout (the measure) is
@@ -19,37 +18,34 @@ import type { Detent } from "../contracts";
 import { detentHeights, releaseDetent, settleMs } from "../detent-model";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
-import { DETAILS_MOTION, animate, animateLayout, panelShadow } from "./motion";
+import { DETAILS_MOTION, animate, animateLayout, useNativeAnimatedValue } from "./motion";
 import { OVERDRAG, panelResponder, type DragTarget } from "./gestures";
 import { detailsPalette } from "./scrim";
 import type { Insets } from "./safe-area";
 import type { BodyWatch } from "./body-handover";
 import { keepOffWindowDrag } from "./web-layer";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
+import { edgeShadow, edgeTone } from "../../ui/edge";
+import { SHEET_CORNER, SHEET_HANDLE, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 
-/** The handle's strip: a 36 × 5 grabber 8 below the panel's top, in a row a finger can take. */
-export const HANDLE = 28;
-export const CORNER = 16;
-/** The floating panel's gap above the bottom safe area. */
-export const FLOATING_GAP = 12;
-/** The floating panel's fit cap and full gap (design table 5.2); the drawer's come from the detent model. */
-const FLOATING = { fit: 0.5, fullGap: 24 } as const;
+/** The handle's strip: the host sheet's 30 × 4 bar, centred in a row a finger can take. */
+export const HANDLE = SHEET_HANDLE.strip;
+export const CORNER = SHEET_CORNER;
+const WEB_FLOATING = { fit: 0.5, topGap: 24, bottomGap: 12 } as const;
 
 export type BottomForm = "drawer" | "floating";
 
-/**
- * The fit and full heights in whole points: the drawer's from the detent
- * model (0.58, available - 8), the floating panel's 0.5 and available - 24.
- */
-export function panelHeights(form: BottomForm, content: number, available: number): { fit: number; full: number } {
+/** The fit and full heights in whole points. */
+export function panelHeights(form: BottomForm, content: number, available: number, maxHeight = Infinity): { fit: number; full: number } {
   if (form === "drawer") {
     const { fit, full } = detentHeights(content, available);
     return { fit: Math.round(fit), full: Math.max(0, Math.round(full)) };
   }
-  const cap = Math.round(available * FLOATING.fit);
+  const { fit, topGap } = Platform.OS === "web" ? WEB_FLOATING : TABLET_SHEET;
+  const cap = Math.min(Math.round(available * fit), maxHeight);
   return {
     fit: Math.round(Math.min(content, cap)),
-    full: Math.max(0, Math.round(available - FLOATING.fullGap)),
+    full: Math.min(Math.max(0, Math.round(available - topGap)), maxHeight),
   };
 }
 
@@ -68,7 +64,7 @@ export interface BottomPanelProps {
   /** The body's reports (native), for the new content's height. */
   body: BodyWatch;
   tokens: ExtendedThemeTokens;
-  stage: { width: number; height: number };
+  stage: { width: number; height: number; gutter?: number; viewportTop?: number };
   insets: Insets;
   detent: Detent;
   reduced: boolean;
@@ -98,45 +94,57 @@ export interface BottomPanelProps {
   bottomPad: number;
   /** Height the detents divide. */
   available: number;
+  /** The floating panel's hard ceiling under the native timeline viewport top. */
+  maxHeight?: number;
   children: ReactNode;
 }
 
 /** The height the detents divide: under the top safe area, and for the floating panel above its bottom gap. */
 export function availableHeight(form: BottomForm, stageHeight: number, insets: Insets): number {
   if (form === "drawer") return Math.max(0, stageHeight - insets.top);
-  return Math.max(0, stageHeight - insets.top - FLOATING_GAP - insets.bottom);
+  return Math.max(0, stageHeight - insets.top - floatingBottom(insets));
+}
+
+export function floatingBottom(insets: Insets): number {
+  return insets.bottom + (Platform.OS === "web" ? WEB_FLOATING.bottomGap : TABLET_SHEET.bottomGap);
 }
 
 export function BottomPanel(props: BottomPanelProps) {
-  const { tokens, detent, reduced, available } = props;
+  const { tokens, detent, reduced, available, maxHeight } = props;
   const language = useEnhancerPreferences().language;
   const latest = useRef(props);
   latest.current = props;
-  const cap = panelHeights(props.form, Number.POSITIVE_INFINITY, available).fit;
+  const cap = panelHeights(props.form, Number.POSITIVE_INFINITY, available, maxHeight).fit;
   const capRef = useRef(cap);
   capRef.current = cap;
-  // The panel's own height at fit, as last laid out; null before the first layout.
+  const initialFull = panelHeights(props.form, Number.POSITIVE_INFINITY, available, maxHeight).full;
+  // Opening straight at full lays out at full height from the first render,
+  // avoiding a mid-slide height jump and a redundant layout animation.
   const [measured, setMeasured] = useState<number | null>(null);
   // Set height (full, a drag, a settle) rather than the content's, up to the cap.
-  const [fixed, setFixed] = useState(false);
+  const [fixed, setFixed] = useState(props.detent === "full");
   // A height within a point of the cap is the cap: the content passes it.
   const capped = measured !== null && measured >= cap - 1;
   const heights = useMemo(
-    () => panelHeights(props.form, capped ? Number.POSITIVE_INFINITY : measured ?? 0, available),
-    [props.form, capped, measured, available],
+    () => panelHeights(props.form, capped ? Number.POSITIVE_INFINITY : measured ?? 0, available, maxHeight),
+    [props.form, capped, measured, available, maxHeight],
   );
   const heightsRef = useRef(heights);
   heightsRef.current = heights;
-  const height = useRef(new Animated.Value(0)).current;
+  const height = useRef(new Animated.Value(props.detent === "full" ? initialFull : 0)).current;
   // The first layout (the measure) happens in place and unseen, as the press
   // preview's does: never translated off the screen, where native text and
   // images laid out there stayed blank until a later layout.
-  const translate = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
-  const backdrop = useRef(new Animated.Value(props.entrance === "none" ? 1 : 0)).current;
+  const translate = useNativeAnimatedValue(0);
+  const opacity = useNativeAnimatedValue(props.entrance === "none" ? 1 : 0);
+  const backdrop = useNativeAnimatedValue(props.entrance === "none" ? 1 : 0);
   // What the values hold; Animated values are not read back while they move.
-  const now = useRef({ height: 0, translate: 0 });
+  const now = useRef({ height: props.detent === "full" ? initialFull : 0, translate: 0 });
   const entered = useRef(false);
+  const slidingIn = useRef(false);
+  const deferredMeasured = useRef<number | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const dragging = useRef(false);
   // A drag ends with a press on the handle it moved with: that press must not switch the detent back.
   const dragged = useRef(false);
@@ -177,21 +185,37 @@ export function BottomPanel(props: BottomPanelProps) {
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const laid = Math.round(event.nativeEvent.layout.height);
-    if (fixedRef.current || laid <= 0) return;
+    if (laid <= 0) return;
+    if (fixedRef.current) {
+      if (!entered.current) setMeasured(laid);
+      return;
+    }
     now.current.height = laid;
+    // Defer height-measurement commits while the native slide-in is running so
+    // Fabric does not overwrite the live native transform with the stale JS value.
+    if (slidingIn.current) {
+      deferredMeasured.current = laid;
+      return;
+    }
     setMeasured(laid);
   }, []);
 
   // The first layout measured the content: open at the asked detent, from where the entrance says.
   useEffect(() => {
     if (measured === null || entered.current) return;
-    entered.current = true;
     const now0 = latest.current;
     if (now0.detent === "full") {
-      fixedRef.current = true;
-      setFixed(true);
-      setHeight(heightsRef.current.full);
+      if (!fixedRef.current) {
+        fixedRef.current = true;
+        setHeight(heightsRef.current.full);
+        setFixed(true);
+        return;
+      }
+      if (now.current.height !== heightsRef.current.full) {
+        setHeight(heightsRef.current.full);
+      }
     }
+    entered.current = true;
     const panel = now.current.height;
     if (now0.entrance === "slide" && !now0.reduced) {
       if (Platform.OS === "web" && now0.form === "floating") {
@@ -206,6 +230,7 @@ export function BottomPanel(props: BottomPanelProps) {
       setTranslate(panel);
       opacity.setValue(1);
       now.current.translate = 0;
+      slidingIn.current = true;
       // iOS draws a selectable text's string when it is next displayed; one
       // that changed while the panel was below the screen (highlighting that
       // landed late) stayed blank until a relayout. At rest, the text that
@@ -213,14 +238,20 @@ export function BottomPanel(props: BottomPanelProps) {
       // rest stays mounted, since mounting it all again flashed the body.
       const ios = Platform.OS === "ios";
       if (ios) now0.body.slideIn();
-      animate(translate, 0, DETAILS_MOTION.openMs, ios ? () => latest.current.body.redraw() : undefined);
+      animate(translate, 0, DETAILS_MOTION.openMs, () => {
+        slidingIn.current = false;
+        const pending = deferredMeasured.current;
+        deferredMeasured.current = null;
+        if (alive.current && pending !== null && !fixedRef.current) setMeasured(pending);
+        if (ios) latest.current.body.redraw();
+      });
       animate(backdrop, 1, DETAILS_MOTION.scrimMs, undefined, "linear");
     } else if (now0.entrance !== "none") {
       const ms = now0.reduced ? DETAILS_MOTION.reducedMs : DETAILS_MOTION.formInMs;
       animate(opacity, 1, ms);
       animate(backdrop, 1, ms, undefined, "linear");
     }
-  }, [measured, opacity, backdrop, translate, setHeight, setTranslate]);
+  }, [measured, fixed, opacity, backdrop, translate, setHeight, setTranslate]);
 
   // The resting top, for the timeline sync: the stage's height less the panel's resting box.
   const restingTop = measured === null ? null
@@ -235,6 +266,7 @@ export function BottomPanel(props: BottomPanelProps) {
     if (settling.current === detent) return;
     const ms = latest.current.reduced ? 0 : DETAILS_MOTION.detentMs;
     if (detent === "full") {
+      if (fixedRef.current && Math.abs(now.current.height - heights.full) < 1) return;
       fix();
       moveHeight(heights.full, ms);
     } else if (fixedRef.current) {
@@ -315,6 +347,8 @@ export function BottomPanel(props: BottomPanelProps) {
       }
       return;
     }
+    slidingIn.current = false;
+    deferredMeasured.current = null;
     const done = () => latest.current.onExited();
     if (Platform.OS === "web" && latest.current.form === "floating") {
       done();
@@ -353,6 +387,8 @@ export function BottomPanel(props: BottomPanelProps) {
     };
     return {
       begin() {
+        slidingIn.current = false;
+        deferredMeasured.current = null;
         dragging.current = true;
         dragged.current = true;
         fix();
@@ -362,7 +398,7 @@ export function BottomPanel(props: BottomPanelProps) {
         const { fit, full } = heightsRef.current;
         const want = visible - travel;
         if (want > full) {
-          setHeight(full + (want - full) * OVERDRAG);
+          setHeight(Math.min(full + (want - full) * OVERDRAG, latest.current.maxHeight ?? Infinity));
           setTranslate(0);
         } else if (want >= fit) {
           setHeight(want);
@@ -466,7 +502,12 @@ export function BottomPanel(props: BottomPanelProps) {
             cornerStyle,
             props.corners === "top" && styles.openBottom,
             { backgroundColor: tokens.surface0, borderColor: palette.border },
-            fixed ? { height } : { maxHeight: cap },
+            // Web: the floating panel's edge is a half-point ring (`ui/edge.ts`). The drawer, like the host sheet, has none.
+            Platform.OS === "web" && props.corners !== "top" && {
+              borderWidth: 0,
+              boxShadow: edgeShadow(edgeTone(palette.border, tokens.foreground, tokens.isDark)),
+            },
+            fixed ? { height, maxHeight } : { maxHeight: cap },
           ] as never}
         >
           <View testID="details-handle-zone" {...handlePan.panHandlers} style={[styles.handle, Platform.OS === "web" && styles.grab]}>
@@ -477,7 +518,7 @@ export function BottomPanel(props: BottomPanelProps) {
               onPress={toggle}
               style={styles.handlePress}
             >
-              <View style={[styles.grabber, { backgroundColor: palette.grabber }]} />
+              <View style={styles.grabber} />
             </Pressable>
           </View>
           <View style={[styles.content, fixed && styles.contentFill]}>{props.children}</View>
@@ -491,11 +532,11 @@ export function BottomPanel(props: BottomPanelProps) {
 const styles = StyleSheet.create({
   frame: { position: "absolute" },
   panel: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
-  // The drawer meets the screen's bottom edge.
-  openBottom: { borderBottomWidth: 0, borderLeftWidth: 0, borderRightWidth: 0 },
+  // The drawer meets the screen's bottom edge and, like the host sheet, draws no border.
+  openBottom: { borderWidth: 0 },
   handle: { height: HANDLE, flexShrink: 0, alignItems: "stretch" },
-  handlePress: { flex: 1, alignItems: "center", paddingTop: 8 },
-  grabber: { width: 36, height: 5, borderRadius: 3 },
+  handlePress: { flex: 1, alignItems: "center", justifyContent: "center" },
+  grabber: { width: SHEET_HANDLE.width, height: SHEET_HANDLE.height, borderRadius: SHEET_HANDLE.radius, backgroundColor: SHEET_HANDLE.color },
   grab: { cursor: "grab", touchAction: "none" } as unknown as ViewStyle,
   content: { flexShrink: 1, minHeight: 0 },
   contentFill: { flexGrow: 1 },

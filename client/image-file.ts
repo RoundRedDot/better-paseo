@@ -3,13 +3,13 @@ import { useRpc } from "@getpaseo/plugin/client";
 import type { output as ZodOutput } from "zod";
 import { imageRpc } from "../shared/image-rpc";
 import { isNetworkOrDevicePath } from "../shared/network-path";
-import { probeImageRpc } from "./debug/perf";
+import { perfCount, probeImageRpc } from "./debug/perf";
 
 type ImageRpcResult = ZodOutput<typeof imageRpc.output>;
 /**
  * One read of one cwd/path pair and its result, shared by every card that
- * shows it. Kept while a card holds it or the RPC is out, then dropped: this
- * is not a cache, a later mount of the same image reads it again.
+ * shows it. Kept while a card holds it or the RPC is out, then dropped. The
+ * drawn file itself outlives it in `keptImages`.
  */
 interface ImageRead {
   request: Promise<ImageRpcResult>;
@@ -30,6 +30,48 @@ const newlyStartedImageReads = new WeakSet<Promise<unknown>>();
 
 const imageKey = (cwd: string, path: string) => JSON.stringify([cwd, path]);
 
+/**
+ * Drawn images kept after their cards unmount, most recently read last.
+ *
+ * The native timeline is virtualized: a card scrolled about two screens away
+ * unmounts and mounts again on the way back. Reading the file afresh each time
+ * sent the whole picture as base64 again, parsed it on the JS thread, and
+ * showed a one-line "Reading the file" card that then grew by the picture's
+ * height while the list was scrolling, so the rows around it jumped. A kept
+ * image draws at its final size on the first render instead; the mount still
+ * asks the daemon whether the file changed (`known`), which costs a `stat`.
+ *
+ * Bounded by the data URIs' length, which is what the JS heap holds.
+ */
+const keptImages = new Map<string, { file: ImageFile; version: string }>();
+let keptChars = 0;
+export const KEPT_IMAGE_CHARS = 16 * 1024 * 1024;
+
+function forgetImage(key: string): void {
+  const kept = keptImages.get(key);
+  if (!kept) return;
+  keptImages.delete(key);
+  keptChars -= kept.file.dataUri?.length ?? 0;
+}
+
+function keepImage(key: string, file: ImageFile, version: string): void {
+  forgetImage(key);
+  const chars = file.dataUri?.length ?? 0;
+  if (chars === 0 || chars > KEPT_IMAGE_CHARS) return;
+  keptImages.set(key, { file, version });
+  keptChars += chars;
+  for (const [oldest] of keptImages) {
+    if (keptChars <= KEPT_IMAGE_CHARS) break;
+    forgetImage(oldest);
+  }
+}
+
+/** Test hook: drops every kept image. */
+export function resetKeptImages(): void {
+  keptImages.clear();
+  keptChars = 0;
+}
+
 function subscribeImage(key: string, listener: () => void): () => void {
   let set = imageListeners.get(key);
   if (!set) imageListeners.set(key, set = new Set());
@@ -48,6 +90,22 @@ function dropImageRead(key: string, entry: ImageRead): void {
   if (entry.holders > 0 || !entry.done || imageReads.get(key) !== entry) return;
   imageReads.delete(key);
   notifyImage(key);
+}
+
+/**
+ * The file a card shows for this cwd/path, for an action outside the card
+ * (Quote): the card's own read or the kept copy, else a fresh read.
+ */
+export async function readShownImage(
+  load: (input: { cwd: string; path: string }) => Promise<ImageRpcResult>,
+  cwd: string | null,
+  path: string,
+): Promise<ImageFile> {
+  const key = imageKey(cwd ?? "", path);
+  const shown = imageReads.get(key)?.file ?? keptImages.get(key)?.file;
+  if (shown?.dataUri) return shown;
+  const result = await load({ cwd: cwd ?? "", path });
+  return { dataUri: result.dataUri, width: result.width, height: result.height, bytes: result.bytes, error: result.error };
 }
 
 /** What the daemon side could tell the client about one image file. */
@@ -105,7 +163,8 @@ function endsInImageExtension(path: string): boolean {
 /**
  * Reads an image through the plugin's own daemon-side RPC.
  *
- * Null while the read is in flight. A failure resolves to a record carrying
+ * Null while the read is in flight, unless a kept copy of the file can stand
+ * in until the daemon confirms it. A failure resolves to a record carrying
  * the reason rather than throwing, so a missing file shows its message in the
  * card instead of taking the timeline down.
  */
@@ -124,23 +183,39 @@ export function useImageFile(path: string | undefined, cwd: string | null): Imag
         return { key, entry: shared, afterCommit, commit };
       }
 
-      const request = rpcLoad(input);
+      const kept = keptImages.get(key);
+      if (kept) {
+        // Most recently used last.
+        keptImages.delete(key);
+        keptImages.set(key, kept);
+        perfCount("image.keptHit");
+      }
+      const request = rpcLoad(kept ? { ...input, known: kept.version } : input);
       const entry: ImageRead = { request, settled: Promise.resolve(), file: null, committed, holders: 1, done: false };
       entry.settled = request.then(
-        (result) => ({
-          dataUri: result.dataUri,
-          width: result.width,
-          height: result.height,
-          bytes: result.bytes,
-          error: result.error,
-        }),
-        (error: unknown) => ({
+        (result): ImageFile => {
+          // The same object the card already draws, so nothing re-renders below it.
+          if (result.unchanged && kept) return kept.file;
+          const file: ImageFile = {
+            dataUri: result.dataUri,
+            width: result.width,
+            height: result.height,
+            bytes: result.bytes,
+            error: result.error,
+          };
+          if (file.dataUri && result.version) keepImage(key, file, result.version);
+          else forgetImage(key);
+          return file;
+        },
+        // A request that never reached the file says nothing about it, so a
+        // kept copy stays; a missing file is a result with `error`, above.
+        (error: unknown): ImageFile => kept ? kept.file : {
           dataUri: null,
           width: null,
           height: null,
           bytes: null,
           error: error instanceof Error ? error.message : String(error),
-        }),
+        },
       ).then((file) => {
         entry.file = file;
         entry.done = true;
@@ -166,9 +241,13 @@ export function useImageFile(path: string | undefined, cwd: string | null): Imag
   }, [delivered]);
   const subscribe = useCallback((listener: () => void) => (key === null ? () => {} : subscribeImage(key, listener)), [key]);
   const read = useCallback(() => {
-    // A changed path shows nothing from its first render, not the previous image.
-    const current = key === null ? undefined : imageReads.get(key);
-    return current && current === delivered?.read ? current.file : null;
+    if (key === null) return null;
+    // A changed path shows nothing from its first render, not the previous
+    // image: both lookups are by the new key.
+    const current = imageReads.get(key);
+    if (current && current === delivered?.read) return current.file;
+    // Until this card's own read is delivered, the kept copy of this file.
+    return keptImages.get(key)?.file ?? null;
   }, [key, delivered]);
   const file = useSyncExternalStore(subscribe, read, read);
 

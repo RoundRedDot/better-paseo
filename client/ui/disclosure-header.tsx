@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type TextProps } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type TextProps, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
-import { space } from "../components/theme-tokens";
+import { mix, radiusV2, space, withAlpha } from "../components/theme-tokens";
 import { selectableTextStyle, unselectable } from "../components/selection";
 import { selectionSurface } from "../components/selection-actions";
 import { surfaceProps } from "../components/view-props";
@@ -13,8 +13,9 @@ import { TYPE } from "./tokens/typography";
 import { useHover } from "./use-hover";
 import { useInputCapabilities } from "./use-input-capabilities";
 import { useEnhancerPreferences } from "../preferences";
-import { ToolbarHoverColorContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
+import { TimelineToolbarContext, TooltipAlignContext, TooltipSideContext } from "./toolbar-button";
 import { HoverPreview, HoverPreviewContext, RowLongPressContext, useHoverPreview } from "./hover-preview";
+import { HoverTip, type HoverTipContent } from "./hover-tip";
 import { useScrollAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { useContainerButton } from "./container-button";
 import { BlockPlacementContext, type BlockEntry, type CopyItem } from "../details/contracts";
@@ -24,6 +25,11 @@ import { rowPressAction } from "../details/click-model";
 import { CurrentMarker } from "../details/current-marker";
 import { RowMenu, type RowMenuAnchor } from "../details/row-menu";
 import { toolbarLabel } from "../i18n/toolbar-strings";
+import { SelectionTranslationContext } from "../translation/selection";
+import { SelectionTranslationScope } from "../translation/ui";
+import { selectionColorProps } from "../components/text-selection";
+import { useTimelineActionVisibility } from "./timeline-actions";
+import { StickyStepContext, StickyStripeContext } from "../details/sticky-step";
 
 /**
  * Row geometry (S7 design spec §2.5, F0 "Row heights and hit areas").
@@ -33,7 +39,8 @@ import { toolbarLabel } from "../i18n/toolbar-strings";
  * a failed row's error line and an opened body share one text column at
  * `textColumn`. The slot is exactly as wide as the 14pt icon, so the icon's
  * left edge sits on the prose edge rather than centred a few points in; the
- * slot's trailing pad keeps the icon-to-text gap at 10. Rows are 26 tall on desktop and 28 on touch, tighter than
+ * slot's trailing pad and `slotTrim` keep the icon-to-text gap at 6 while the
+ * row's other parts stay `gap` apart. Rows are 26 tall on desktop and 28 on touch, tighter than
  * the host's own 30, and touch rows reach 44 through `hitSlop`.
  */
 export const DISCLOSURE_HEADER = {
@@ -46,12 +53,17 @@ export const DISCLOSURE_HEADER = {
   /** The slot's trailing pad: the slot's content box is the icon's 14pt square. */
   iconSlotPad: 2,
   icon: 14,
+  /**
+   * The slot's trailing margin: it pulls the text in from the row's `gap` to
+   * `space.xs`, so the icon sits close to its text.
+   */
+  slotTrim: space.xs - space.sm,
   verb: TYPE.label.size,
   target: TYPE.target,
   meta: TYPE.meta.size,
   chevron: 14,
-  /** Slot + gap: where the verb, an error line and an opened body start. */
-  textColumn: 16 + space.sm,
+  /** Slot + the trimmed gap: where the verb, an error line and an opened body start. */
+  textColumn: 16 + space.xs,
   /** Middle-truncation budget for a string target, in characters. */
   targetBudget: { desktop: 72, compact: 40 },
 } as const;
@@ -128,12 +140,14 @@ export function RowText({ part, style, ...props }: TextProps & { part: keyof Row
   return <Text {...props} style={[palette ? { color: palette[part] } : null, style]} />;
 }
 
-/** The hover actions' backing, laid over the end of the target. */
 const ACTION_GAP = space.xs;
+
+export const TIMELINE_CARD_ACTION_SLOTS = 3;
 
 export interface DisclosureHeaderProps {
   expanded: boolean;
   onToggle(): void;
+  expandOnBodyPress?: boolean;
   detailsTitle?: string | { text: string; mono: boolean };
   detailsSubtitle?: readonly string[];
   detailsTone?: BlockEntry["tone"];
@@ -141,9 +155,19 @@ export interface DisclosureHeaderProps {
   copyItems?(): CopyItem[];
   readsImage?: boolean;
   onViewImage?(): void;
+  /**
+   * Selection for a separately registered details entry. Such a row only
+   * opens the panel: it reports `selected` rather than `expanded`, and its
+   * hover hint is the panel icon rather than a chevron.
+   */
+  detailsMarker?: { agentId: string; id: string; selected: boolean };
   tokens: ExtendedThemeTokens;
   /** `layout.compact`. */
   compact?: boolean;
+  /** A fixed-width prefix inside the row's hover and press area. */
+  leading?: { content: ReactNode; width: number };
+  /** Vertical space included in a work step's painted and interactive header. */
+  cellPaddingY?: number;
   /** The status slot: a muted tool icon, a `RunningDot`, a failure mark. */
   icon?: ReactNode;
   /**
@@ -157,6 +181,8 @@ export interface DisclosureHeaderProps {
    * accessibility label.
    */
   verb: string;
+  /** Leave room for the target when the verb contains a user-visible title. */
+  fitVerb?: boolean;
   /**
    * What it happened to. A string is drawn monospace and middle-truncated. A
    * node (a `PathText` with `grow`, a preview `Text`) must take the free width
@@ -174,17 +200,16 @@ export interface DisclosureHeaderProps {
   meta?: ReadonlyArray<string | ReactNode>;
   /** A view before the meta Text that cannot be a span (a pressable path). */
   metaLead?: ReactNode;
-  /**
-   * Buttons for the block (its copies). On a hover device they appear while the
-   * row is hovered, over the end of the target, so the meta never moves; on
-   * touch they sit at the end of the row while the block is expanded and are
-   * absent when it is collapsed, where `onLongPress` is the entry instead.
-   */
+  /** Row-end buttons keep their slots when hovering or tabbing into the row. */
   actions?: ReactNode;
-  /** Show `actions` regardless of hover and expansion. */
-  actionsAlwaysVisible?: boolean;
+  /** Overlay the actions on a timeline row without a card surface. */
+  overlayActions?: boolean;
+  /** The row carries actions that must be available even while collapsed on touch. */
+  actionsOnTouch?: boolean;
   /** Keep hover actions shown without the pointer, e.g. while a menu of theirs is open. */
   actionsActive?: boolean;
+  /** Keep the content surface highlighted while a caller-owned menu is open. */
+  rowHighlighted?: boolean;
   /**
    * Touch entry for the primary action (plan §3.8): long-press the row. On iOS
    * and Android a collapsed row with `previewContent` opens its preview on a
@@ -231,6 +256,13 @@ export interface DisclosureHeaderProps {
    * its actions, so the copy button stays in reach.
    */
   inert?: boolean;
+  /** The row is the header of a card inside the timeline column. */
+  card?: boolean;
+  /**
+   * A tooltip a pointer resting on the row brings up, until it presses the
+   * row or the details panel shows it. Built only while it shows.
+   */
+  hoverTip?(): HoverTipContent;
 }
 
 /**
@@ -238,8 +270,8 @@ export interface DisclosureHeaderProps {
  *
  *   [slot] Verb  target……………………  meta
  *
- * No frame and no fill of its own. Hover paints `surface1`, a press or a held
- * long-press `surface2`. There is no chevron at rest: the whole row is the
+ * No frame and no fill of its own. Hover, a press or a held
+ * long-press paints a translucent highlight. There is no chevron at rest: the whole row is the
  * control. Where the pointer can hover, the slot shows a chevron while the row
  * is hovered, in place of the icon, so nothing moves; an opened row keeps a
  * down chevron there.
@@ -265,19 +297,26 @@ export interface DisclosureHeaderProps {
 export function DisclosureHeader({
   expanded,
   onToggle,
+  expandOnBodyPress = false,
   tokens,
   compact = false,
+  card = false,
+  leading,
+  cellPaddingY = 0,
   icon,
   iconIsStatus = false,
   verb,
+  fitVerb = false,
   target,
   targetTruncation = "middle",
   count,
   meta,
   metaLead,
   actions,
-  actionsAlwaysVisible = false,
+  overlayActions: overlayRowActions = false,
+  actionsOnTouch = false,
   actionsActive = false,
+  rowHighlighted = false,
   onLongPress,
   accessibilityLabel,
   previewContent,
@@ -298,9 +337,17 @@ export function DisclosureHeader({
   copyItems,
   readsImage = false,
   onViewImage,
+  detailsMarker,
+  hoverTip,
 }: DisclosureHeaderProps) {
   const preferences = useEnhancerPreferences();
+  const cellInsets = useContext(StickyStepContext)?.cellInsets;
+  const leadingInsets = cellInsets ? {
+    marginLeft: -cellInsets.left, marginRight: -cellInsets.right,
+    paddingLeft: cellInsets.left, paddingRight: cellInsets.right,
+  } : styles.leadingInsets;
   const placement = useContext(BlockPlacementContext);
+  const selectionScope = useContext(SelectionTranslationContext);
   const previewOwner = useContext(HoverPreviewContext);
   const detailsEnabled = Boolean(preferences.blockDetails && placement && previewKey && !previewOwner);
   const details = useDetails(detailsEnabled ? placement!.agentId : "");
@@ -336,8 +383,10 @@ export function DisclosureHeader({
   }, [anchor, onToggle]);
   const capabilities = useInputCapabilities(compact);
   const hover = useHover(anchorRef);
+  const actionHover = useHover();
   // An inert row's hover only brings up its actions.
-  const hovered = hover.hovered && !inert;
+  const actionFrame = card || overlayRowActions;
+  const hovered = (hover.hovered || (actionFrame && actionHover.hovered)) && !inert;
   const { hoverProps } = hover;
   const [pressed, setPressed] = useState(false);
   const pressIn = useCallback(() => {
@@ -345,7 +394,7 @@ export function DisclosureHeader({
     anchor.hold();
   }, [anchor]);
   const pressOut = useCallback(() => setPressed(false), []);
-  const palette = rowPalette(tokens, tone, hovered || pressed || expanded || menuOpen || isCurrent);
+  const palette = rowPalette(tokens, tone, hovered || pressed || expanded || menuOpen || isCurrent || Boolean(detailsMarker?.selected));
   const rowLabelStyle = preferences.rowLabelStyle;
   // Icon-only rows still need words: a row with no target keeps its verb.
   const hasTarget = target !== undefined && target !== null && target !== "";
@@ -353,19 +402,19 @@ export function DisclosureHeader({
   const showIcon = rowLabelStyle !== "label" || iconIsStatus;
   const block = tokens.typography.block;
   const height = compact ? block.rowHeight.compact : block.rowHeight.desktop;
-  const slop = capabilities.touch ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
+  const slop = capabilities.touch && !cellPaddingY ? Math.max(0, (DISCLOSURE_HEADER.hit - height) / 2) : 0;
   const targetType = block.target;
   const textSelect = inert && !detailsEnabled ? selectableTextStyle : unselectable;
 
-  const persistentActions =
-    actions !== undefined &&
-    (actionsAlwaysVisible || (capabilities.touch && !capabilities.hover && expanded));
-  // A row whose actions show on hover keeps its target in their box from the
-  // start: wrapping it as the pointer arrived remounted the text under it, and
-  // a click that came with the pointer (its press before that commit, its
-  // release after) lost its target and never fired.
-  const hoverSlot = actions !== undefined && !persistentActions && capabilities.hover;
-  const hoverActions = hoverSlot && (hover.hovered || actionsActive);
+  const touchActions = capabilities.touch && (actionsOnTouch || expanded);
+  const actionSlot = actions !== undefined && (capabilities.hover || touchActions);
+  // Only transient (hover-revealed) actions float over the row's end; actions
+  // that stay up on touch take their own slot so they never cover the meta.
+  const floatActions = actionFrame && !touchActions;
+  const overlayActions = floatActions || (cellInsets !== undefined && capabilities.hover);
+  const highlightRow = hovered || rowHighlighted || (detailsEnabled && (menuOpen || (!actionFrame && actionsActive) || pressed));
+  const { visible: showActions, focusProps: actionFocusProps } =
+    useTimelineActionVisibility(hover.hovered || (actionFrame && actionHover.hovered) || actionsActive || touchActions);
   // An opened row shows which way it went; a status icon (running, failed)
   // keeps its place, since it says more than the direction.
   const showChevron = !inert && ((capabilities.hover && hovered) || (expanded && !iconIsStatus));
@@ -382,7 +431,11 @@ export function DisclosureHeader({
     subtitle: (detailsSubtitle ?? meta?.filter((part): part is string => typeof part === "string") ?? [])
       .map((part) => toolbarLabel(part, preferences.language)),
     tone: detailsTone, icon: detailsIcon ?? "FileText", readsImage,
-    render: previewContent ?? (() => null), copies: copyItems ?? (() => []), onOpen: onPreviewOpen,
+    render: previewContent && selectionScope ? () => <SelectionTranslationScope
+      agentId={selectionScope.agentId} kind={selectionScope.kind} streaming={selectionScope.streaming}>
+      {previewContent()}
+    </SelectionTranslationScope> : previewContent ?? (() => null),
+    copies: copyItems ?? (() => []), onOpen: onPreviewOpen,
     measure: () => new Promise((resolve) => {
       const node = anchorRef.current;
       if (!node) return resolve(null);
@@ -412,6 +465,7 @@ export function DisclosureHeader({
   const longPress = detailsEnabled ? openMenu : legacyLongPress;
   const bodyPress = () => {
     if (menuOpen || moved.current) return;
+    if (expandOnBodyPress && !inert) return toggle();
     const action = rowPressAction({ pointer: capabilities.hover, hasBody: !inert, readsImage,
       isCurrent, form: details.openId ? details.form : null });
     switch (action) {
@@ -443,7 +497,7 @@ export function DisclosureHeader({
     typeof target === "string" ? (
       <Text
         {...((inert ? surfaceProps(selectionSurface, codeSurface) : codeSurface) as object)}
-        selectable={inert && !detailsEnabled}
+        selectable={inert && !detailsEnabled} {...selectionColorProps()}
         numberOfLines={1}
         ellipsizeMode="tail"
         style={[
@@ -498,19 +552,38 @@ export function DisclosureHeader({
   // Native pointers (iPad) arrive through the Pressable's hover.
   const pointerProps = Platform.OS === "web" ? {} : hoverProps;
 
-  return (
-    <>
+  const rowActions = actionSlot ? (
+    <View testID="timeline-row-actions" {...actionFocusProps}
+      pointerEvents={showActions ? "auto" : "none"}
+      onPointerEnter={() => preview.hold(true)}
+      onPointerLeave={() => { preview.hold(false); preview.enter(); }}
+      style={[overlayActions ? styles.trailingActions : styles.inlineActions,
+        // A card's inline actions still end at its edge, as the floating ones do.
+        card && !overlayActions && { marginRight: -(leading ? cellInsets?.right ?? space.md : DISCLOSURE_HEADER.paddingX) },
+        { opacity: showActions ? 1 : 0 }]}>
+      {overlayActions && showActions ? (
+        <RowActionFade tokens={tokens} card={card} roundedEnd={card || (floatActions && !cellPaddingY)} highlighted={highlightRow} />
+      ) : null}
+      <RowTooltips>{actions}</RowTooltips>
+    </View>
+  ) : null;
+
+  const row = (
       <RowPaletteContext.Provider value={palette}>
         <HoverPreviewContext.Provider value={previewOwner || (Boolean(previewContent) && !expanded)}>
           <RowBodyPressContext.Provider value={detailsEnabled ? bodyPress : undefined}>
             <RowLongPressContext.Provider value={detailsEnabled ? openMenu : pressPreview ? preview.press : longPress}>
               <Pressable
                 ref={button.ref}
+                {...(Platform.OS === "web" && (detailsMarker || detailsEnabled) ? { dataSet: { bcworkdetails: detailsMarker?.id ?? previewKey } } : {})}
                 accessibilityRole={button.accessibilityRole}
                 accessibilityLabel={label}
-                accessibilityState={inert ? undefined : { expanded }}
+                // A row that only opens the details panel (`detailsMarker`) never
+                // expands in place: it reports whether the panel shows it instead.
+                accessibilityState={inert ? undefined : detailsMarker ? { selected: detailsMarker.selected } : { expanded }}
                 // React Native Web reads the ARIA prop, not `accessibilityState`.
-                aria-expanded={inert ? undefined : expanded}
+                aria-expanded={inert || detailsMarker ? undefined : expanded}
+                aria-pressed={detailsMarker ? detailsMarker.selected : undefined}
                 disabled={inert && !detailsEnabled}
                 onPressIn={pressIn}
                 onPressOut={pressOut}
@@ -531,16 +604,20 @@ export function DisclosureHeader({
                 {...(pointerProps as object)}
                 style={({ pressed: pressedState }) => [
                   styles.row,
-                  { height, borderRadius: height / 2 },
-                  hovered && { backgroundColor: tokens.v2.surface1 },
-                  (pressedState || (detailsEnabled && (menuOpen || actionsActive || pressed))) && { backgroundColor: tokens.v2.surface2 },
+                  leading ? leadingInsets : styles.rowInsets,
+                  card ? { marginHorizontal: 0 } : floatActions && { marginRight: 0 },
+                  { height: height + cellPaddingY * 2, borderRadius: cellPaddingY ? 0 : radiusV2.block },
+                  (pressedState || highlightRow) && { backgroundColor: tokens.row.hover },
                 ]}
               >
-                {detailsEnabled && hasMarker.current ? <CurrentMarker agentId={placement!.agentId} id={previewKey!} tokens={tokens} radius={height / 2} /> : null}
+                {detailsEnabled && hasMarker.current ? <CurrentMarker agentId={placement!.agentId} id={previewKey!} tokens={tokens} radius={radiusV2.block} /> : null}
+                {detailsMarker ? <CurrentMarker agentId={detailsMarker.agentId} id={detailsMarker.id} tokens={tokens} radius={radiusV2.block} /> : null}
+                {leading ? <View style={{ width: leading.width, marginRight: -DISCLOSURE_HEADER.gap }}>{leading.content}</View> : null}
                 <View style={styles.slot}>
                   {showChevron ? (
                     <Icon
-                      name={expanded ? "ChevronDown" : "ChevronRight"}
+                      // A panel-only row hints at the details panel, as "Open details" does.
+                      name={expanded ? "ChevronDown" : detailsMarker ? "PanelRight" : "ChevronRight"}
                       size={DISCLOSURE_HEADER.chevron}
                       color={palette.icon}
                     />
@@ -551,10 +628,11 @@ export function DisclosureHeader({
                 {showVerb ? (
                   <Text
                     {...((inert ? selectionSurface : {}) as object)}
-                    selectable={inert && !detailsEnabled}
+                    selectable={inert && !detailsEnabled} {...selectionColorProps()}
                     numberOfLines={1}
                     style={[
                       styles.verb,
+                      fitVerb && styles.fitVerb,
                       textSelect,
                       {
                         color: verbColor ?? palette.target,
@@ -567,44 +645,42 @@ export function DisclosureHeader({
                     {verb}
                   </Text>
                 ) : null}
-                {hoverActions || (hoverSlot && countedTarget) ? (
-                  <View style={styles.targetBox}>
-                    <View style={styles.targetContent}>{countedTarget}</View>
-                    {hoverActions ? (
-                      <View style={styles.overlay}>
-                        <ToolbarHoverColorContext.Provider value={tokens.surface2}>
-                          <RowTooltips>{actions}</RowTooltips>
-                        </ToolbarHoverColorContext.Provider>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : (
-                  countedTarget
-                )}
+                {countedTarget}
                 {metaLead}
                 {metaText}
-                {persistentActions ? (
-                  <View style={styles.inlineActions}>
-                    <RowTooltips>{actions}</RowTooltips>
-                  </View>
-                ) : null}
+                {!floatActions ? rowActions : null}
                 {detailsEnabled && !inert ? (
                   <Pressable testID="details-chevron" accessibilityRole="button"
                     accessibilityLabel={toolbarLabel(expanded ? "Collapse in timeline" : "Expand in timeline", preferences.language)}
                     onLongPress={openMenu} delayLongPress={500}
                     onPress={(event) => { event.stopPropagation(); toggle(); }}
                     hitSlop={slop > 0 ? { top: slop, bottom: slop } : undefined}
-                    style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
+                    style={{ position: "absolute", left: leading ? (cellInsets?.left ?? space.md) + leading.width - DISCLOSURE_HEADER.bleed : 0,
+                      top: 0, bottom: 0, width: capabilities.hover ? 28 : 44 }} />
+                ) : null}
+                {hoverTip ? (
+                  <HoverTip shown={capabilities.hover && hover.hovered && !pressed && !isCurrent && !detailsMarker?.selected}
+                    anchor={anchorRef} tokens={tokens} tip={hoverTip} />
                 ) : null}
               </Pressable>
             </RowLongPressContext.Provider>
           </RowBodyPressContext.Provider>
         </HoverPreviewContext.Provider>
       </RowPaletteContext.Provider>
+  );
+  return (
+    <>
+      {actionFrame ? (
+        <View testID="timeline-row-action-frame"
+          onPointerEnter={actionHover.hoverProps.onHoverIn} onPointerLeave={actionHover.hoverProps.onHoverOut}>
+          {row}
+          {floatActions ? rowActions : null}
+        </View>
+      ) : row}
       {detailsEnabled && menuAnchor ? <RowMenu anchor={menuAnchor} title={title}
         subtitle={detailsSubtitle} hasBody={!inert} readsImage={readsImage} copyItems={copyItems?.() ?? []}
         expanded={expanded} detailsOpen={isCurrent}
-        tokens={tokens} onOpen={() => detailsApi.open(placement!.agentId, previewKey!)}
+        tokens={tokens} onOpen={(form) => detailsApi.open(placement!.agentId, previewKey!, { form })}
         onToggle={toggle} onViewImage={onViewImage} onClose={closeMenu} /> : null}
       {preview.open && previewContent ? (
         <HoverPreview preview={preview} tokens={tokens} wraps={previewWraps}>{previewContent()}</HoverPreview>
@@ -620,12 +696,42 @@ export function DisclosureHeader({
 function RowTooltips({ children }: { children: ReactNode }) {
   return (
     <TooltipSideContext.Provider value="auto">
-      <TooltipAlignContext.Provider value="end">{children}</TooltipAlignContext.Provider>
+      <TooltipAlignContext.Provider value="end"><TimelineToolbarContext.Provider value>{children}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>
     </TooltipSideContext.Provider>
   );
 }
 
+export function RowActionFade({ tokens, card = false, roundedEnd = card, highlighted }: {
+  tokens: ExtendedThemeTokens; card?: boolean; roundedEnd?: boolean; highlighted: boolean;
+}) {
+  const stripe = useContext(StickyStripeContext);
+  const surface = card ? tokens.v2.surfaceCode : tokens.surface0;
+  // Repaint the row under the controls so the fade softens the text without changing the row's color.
+  const backgroundImage = [highlighted ? tokens.row.hover : null, stripe]
+    .filter(Boolean).map((color) => `linear-gradient(${color}, ${color})`).join(", ");
+  const fill = highlighted ? mix(surface, tokens.foreground, tokens.isDark ? 0.08 : 0.06) : surface;
+  const paint = Platform.OS === "web" ? {
+    backgroundColor: surface, backgroundImage: backgroundImage || undefined,
+    maskImage: `linear-gradient(to right, transparent, black ${actionFadeWidth}px)`,
+  } as ViewStyle : {
+    // Fade from the fill's own clear stop: native interpolates `transparent`
+    // (clear black) unpremultiplied, which paints a grey band on light cards.
+    experimental_backgroundImage: `linear-gradient(to right, ${withAlpha(fill, 0)}, ${fill} ${actionFadeWidth}px, ${fill})`,
+  } as ViewStyle;
+  return <View testID="row-action-fade" pointerEvents="none"
+    style={[styles.actionFade, roundedEnd && styles.actionFadeRoundedEnd, paint]} />;
+}
+
+const actionFadeWidth = space.lg + space.xs;
 const styles = StyleSheet.create({
+  actionFade: {
+    position: "absolute",
+    top: 0,
+    left: -actionFadeWidth,
+    right: 0,
+    bottom: 0,
+  },
+  actionFadeRoundedEnd: { borderTopRightRadius: radiusV2.block, borderBottomRightRadius: radiusV2.block },
   countedTarget: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xs },
   countedTitle: { flexShrink: 1, minWidth: 0 },
   countBadge: { width: 22, height: 22, borderRadius: 11, flexShrink: 0, alignItems: "center", justifyContent: "center" },
@@ -634,12 +740,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: DISCLOSURE_HEADER.gap,
+  },
+  rowInsets: {
     paddingHorizontal: DISCLOSURE_HEADER.paddingX,
     marginHorizontal: -DISCLOSURE_HEADER.bleed,
   },
+  leadingInsets: { marginHorizontal: -space.md, paddingHorizontal: space.md },
   slot: {
     width: DISCLOSURE_HEADER.iconSlot,
     paddingRight: DISCLOSURE_HEADER.iconSlotPad,
+    marginRight: DISCLOSURE_HEADER.slotTrim,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -652,28 +762,12 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     flexShrink: 0,
   },
+  fitVerb: { maxWidth: "50%", flexShrink: 1 },
   targetText: {
     includeFontPadding: false,
     textAlignVertical: "center",
     flex: 1,
     minWidth: 0,
-  },
-  targetBox: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "stretch",
-  },
-  targetContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  overlay: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: ACTION_GAP,
-    paddingLeft: ACTION_GAP,
   },
   metaText: {
     includeFontPadding: false,
@@ -690,6 +784,18 @@ const styles = StyleSheet.create({
   inlineActions: {
     flexDirection: "row",
     alignItems: "center",
+    gap: ACTION_GAP,
+    flexShrink: 0,
+    marginLeft: ACTION_GAP - DISCLOSURE_HEADER.gap,
+  },
+  trailingActions: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
     gap: ACTION_GAP,
   },
 });

@@ -21,7 +21,7 @@ async function fixture() {
   const directoryApi = fakeWorkspaceDirectory(workspaces);
   const workspace = directoryApi.fetchWorkspaces;
   const timeline = vi.fn();
-  const providers = [{ provider: "codex", enabled: true, status: "ready" }, { provider: "claude", enabled: true, status: "ready" }];
+  const providers: Array<{ provider: string; enabled: boolean; status: string; modes?: unknown[] }> = [{ provider: "codex", enabled: true, status: "ready" }, { provider: "claude", enabled: true, status: "ready" }];
   const snapshot = vi.fn(async () => ({ entries: providers }));
   const listModels = vi.fn(async () => ({ error: null as string | null, models: [{ id: "gpt-5.5", isSelectable: true }] }));
   const api = { agents: { ref: () => ({ refresh, timeline: { refetch: timeline } }) }, workspaces: directoryApi.api, providers: { snapshot, listModels } } as unknown as PaseoApi;
@@ -54,7 +54,7 @@ describe("task operation availability", () => {
     const result = await f.read(f.api, ["a"]);
     expect(result.entries[0]?.availability.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
     expect(Object.keys(result.entries[0]!.availability.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
-    expect(f.workspace).not.toHaveBeenCalled();
+    expect(f.connect).not.toHaveBeenCalled();
     f.source.agent.cwd = f.directory;
     expect((await f.read(f.api, ["a"])).entries[0]!.availability).toEqual({ issue: null, blocked: {} });
   });
@@ -99,14 +99,50 @@ describe("task operation availability", () => {
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.unarchive?.code).toBe("provider_unavailable");
   });
 
-  it("does not mistake a missing workspace record or a worktree requiring recreation for normal archiving", async () => {
+  it("does not mistake a missing workspace record for normal archiving", async () => {
     const f = await fixture();
     f.workspaces.length = 0;
     const missing = (await f.read(f.api, ["a"])).entries[0]!.availability;
     expect(missing.issue?.code).toBe("workspace_unavailable");
     expect(missing.blocked.unarchive?.code).toBe("workspace_unavailable");
+  });
+
+  it("offers Unarchive for a removed worktree that Paseo can restore, and nothing else", async () => {
+    const f = await fixture();
+    f.source.agent.cwd = join(f.directory, "removed-worktree");
+    f.workspaces[0]!.archivedAt = "2026-10-28T00:00:00Z";
     f.inspectWorkspaceRecovery.mockResolvedValueOnce({ kind: "recoverable", action: "restore" });
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability).toEqual(missing);
+    const availability = (await f.read(f.api, ["a"])).entries[0]!.availability;
+    expect(availability.issue).toBeNull();
+    expect(availability.blocked.unarchive).toBeUndefined();
+    expect(availability.blocked.rename?.code).toBe("workspace_archived");
+    expect(availability.blocked.autoTitle?.code).toBe("workspace_archived");
+    expect(f.daemon.restoreWorkspace).not.toHaveBeenCalled();
+    expect(await taskUpdateIssue(f.source as never, f.api)).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
+  });
+
+  it("keeps a removed folder blocked when Paseo would only unarchive its workspace", async () => {
+    const f = await fixture();
+    f.source.agent.cwd = join(f.directory, "removed-worktree");
+    f.workspaces[0]!.archivedAt = "2026-10-28T00:00:00Z";
+    f.inspectWorkspaceRecovery.mockResolvedValueOnce({ kind: "recoverable", action: "unarchive" });
+    const availability = (await f.read(f.api, ["a"])).entries[0]!.availability;
+    expect(availability.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
+    expect(availability.blocked.unarchive?.code).toBe("directory_missing");
+    expect(Object.keys(availability.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
+  });
+
+  it("keeps a removed folder blocked when its workspace is active or Paseo cannot recover it", async () => {
+    const f = await fixture();
+    f.source.agent.cwd = join(f.directory, "removed-worktree");
+    const active = (await f.read(f.api, ["a"])).entries[0]!.availability;
+    expect(active.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
+    expect(active.blocked.unarchive?.code).toBe("directory_missing");
+    expect(f.connect).not.toHaveBeenCalled();
+    f.workspaces.length = 0;
+    const unrecoverable = (await f.read(f.api, ["a"])).entries[0]!.availability;
+    expect(unrecoverable.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
+    expect(Object.keys(unrecoverable.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
   });
 
   it("does not substitute another active workspace at the same directory for the task's own workspace", async () => {
@@ -130,6 +166,28 @@ describe("task operation availability", () => {
     f.workspaces.length = 0;
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("workspace_unavailable");
     expect(f.inspectWorkspaceRecovery).toHaveBeenCalledTimes(2);
+  });
+
+  it("inspects distinct archived workspaces concurrently with a bounded batch", async () => {
+    const f = await fixture();
+    const ids = Array.from({ length: 7 }, (_, index) => "workspace-" + index);
+    const cwd = join(f.directory, "removed-worktree");
+    const api = { ...f.api, agents: { ref: (workspaceId: string) => ({
+      refresh: async () => ({ ...f.source, agent: { ...f.source.agent, cwd, workspaceId } }),
+    }) } } as unknown as PaseoApi;
+    let pending = 0;
+    let peak = 0;
+    f.inspectWorkspaceRecovery.mockImplementation(async () => {
+      peak = Math.max(peak, ++pending);
+      await Promise.resolve();
+      pending--;
+      return { kind: "recoverable", action: "restore" };
+    });
+    const result = await f.read(api, [...ids, ids[0]!]);
+    expect(f.inspectWorkspaceRecovery).toHaveBeenCalledTimes(ids.length);
+    expect(peak).toBe(4);
+    expect(result.entries).toHaveLength(ids.length);
+    expect(result.entries.every(({ availability }) => availability.blocked.unarchive === undefined)).toBe(true);
   });
 
   it("reports a disconnected host separately and recovers on the next check", async () => {
@@ -164,6 +222,25 @@ describe("task operation availability", () => {
     Object.assign(f.values, { customModel: true, provider: "claude", model: "gpt-5.5" });
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
     expect(f.listModels).toHaveBeenCalledWith("claude");
+  });
+
+  it("blocks automatic titles on a provider that cannot be kept from running tools", async () => {
+    const f = await fixture();
+    f.providers.push({ provider: "grok", enabled: true, status: "ready", modes: [] });
+    Object.assign(f.values, { customModel: true, provider: "grok", model: "gpt-5.5" });
+    const state = (await f.read(f.api, ["a"])).entries[0]!.availability;
+    expect(state.blocked.autoTitle).toEqual({ code: "provider_unrestricted", detail: "grok" });
+    expect(state.blocked.rename).toBeUndefined();
+    f.providers[2]!.modes = [{ id: "ask", colorTier: "safe" }];
+    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
+  });
+
+  it("does not block titles that follow the card's agent, whatever its provider", async () => {
+    const f = await fixture();
+    f.providers.push({ provider: "grok", enabled: true, status: "ready", modes: [] });
+    Object.assign(f.source.agent, { provider: "grok" });
+    Object.assign(f.values, { customModel: false });
+    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle?.code).not.toBe("provider_unrestricted");
   });
 
   it("keeps metadata writable when only the model catalog request fails", async () => {

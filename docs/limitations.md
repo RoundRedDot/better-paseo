@@ -16,7 +16,7 @@ for. Upstream states are as of the same date.
 | Cannot | Instead | Waiting on |
 | --- | --- | --- |
 | Open a pressed file in Paseo's file panel. Plugins get no navigation to a file; 0.13 lets a plugin add a file viewer, but still not open a file. | Desktop opens it in its default app or reveals it in Finder or Explorer; touch copies the path ([Opening files](../README.md#opening-files)). | [getpaseo/paseo#7318](https://github.com/getpaseo/paseo/pull/7318), open |
-| Show the images pasted into a prompt. Paseo strips them from the item a plugin receives. | **Enhanced prompt bubble** is off by default, so Paseo keeps the prompt and its images; when on, a prompt with an attachment the plugin cannot draw stays with Paseo. | [#6736](https://github.com/getpaseo/paseo/pull/6736), open draft |
+| Show the images and attachments sent with a prompt. Paseo 0.14.0 to 0.19.1 (checked 2026-12-04) strip them from the item a plugin receives, and the plugin cannot tell that a prompt had any. | **Enhanced prompt bubble** is off by default, so Paseo draws the prompt with its images and attachments. With it on, those prompts show their text only; turn it off if you send images or files. This is a workaround, not a fix. | Issue [#11559](https://github.com/getpaseo/paseo/issues/11559); [#11609](https://github.com/getpaseo/paseo/pull/11609), open as of 2026-12-04 |
 | Offer Paseo's rewind menu on the plugin's prompt bubble, or its Fork action on the plugin's reply footer. A plugin replaces a row whole and cannot borrow the host's menus. | Turn **Enhanced prompt bubble** off for rewind, **Plugin markdown for replies** off for Fork. | [#6677](https://github.com/getpaseo/paseo/pull/6677) (rewind), [#7462](https://github.com/getpaseo/paseo/pull/7462) (fork), open |
 | Let Paseo's Ctrl/Cmd+F reveal a row the plugin drew. | The plugin's own find bar, over loaded messages ([Finding text](../README.md#finding-text)). | nothing filed |
 | Space its rows like Paseo's native tool rows. Paseo puts a 16pt gap under each plugin row. | **Tight rows** and **Tight reply** take most of it back where it is safe. | [#6602](https://github.com/getpaseo/paseo/pull/6602), open |
@@ -39,7 +39,7 @@ switches to an official API once Paseo has one.
 | --- | --- | --- |
 | Label colours and project icons | The plugin's server reads the label definitions and project icons from the daemon (`tasks.labels`, `tasks.project-icons`). The board asks the plugin API first, so on a Paseo that exposes them it uses the official calls by itself. If neither answers, labels take a colour picked by their name and projects a generated initial. | [#7482](https://github.com/getpaseo/paseo/pull/7482), open ([Discussion #7481](https://github.com/getpaseo/paseo/discussions/7481)) |
 | Stop | Runs `paseo agent stop`; hidden where the CLI is not found. | nothing filed |
-| Unarchive | Runs `paseo agent reload`; hidden where the CLI is not found. | nothing filed |
+| Unarchive | Runs `paseo agent reload`; hidden where the CLI is not found. When archiving the workspace removed its worktree, Paseo's `restoreWorkspace` rebuilds it first (uncommitted files are not recovered). | nothing filed |
 | Mark as read | Clears the agent's attention over the server's own daemon connection; hidden where that connection is unavailable. | [#7647](https://github.com/getpaseo/paseo/pull/7647) (a CLI command), open |
 | Provider sub-agent cards | The server reads a session's sub-agents from the daemon and follows their updates; without the connection the board shows none. | nothing filed |
 
@@ -75,4 +75,4 @@ developers in [`docs/plugin-sdk-limitations.md`](plugin-sdk-limitations.md).
 
 Better Paseo requires Paseo 0.14.0 or later. The Tasks board uses its background-workspace
 discovery API to keep a parent running while its hidden child tasks are still active.
-The performance measurements were made on Paseo 0.13.0 and have not been repeated on 0.14.0 (see [Performance Benchmarks](performance.md)).
+The current performance measurements were made on Paseo 0.18.2 (see [Performance Benchmarks](performance.md)).

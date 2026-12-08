@@ -3,21 +3,18 @@
  * the current level and switches it, and `/bp-timeline` as the fallback.
  *
  * Paseo hangs a composer pill on one agent, and tells a plugin neither which
- * agent is open nor when one opens. So the pills go up ahead of time
- * (`watchAgentPills`): one for each of the daemon's most recently updated
- * agents, and one for any agent the daemon reports a change for later, such
- * as a new one. A pill only shows in its own agent's composer, so a chat
- * opened at the standard level, where this plugin may draw no row for
- * minutes, has its pill from the start. An agent outside that list (an older
- * one nobody has touched since) still gets its pill from the first timeline
- * row this plugin draws for it (`useTimelineLevelPill`), or from
- * `/bp-timeline`. A pill stays for the session.
- *
+ * agent is open nor when one opens. On web, a one-shot list of the most
+ * recently updated agents (`watchAgentPills`) puts pills up ahead of time
+ * without opening a persistent subscription (#94). Native clients skip that
+ * upfront fetch and let each opened chat get its pill from the first timeline
+ * row this plugin draws for it (`useTimelineLevelPill`) or from `/bp-timeline`.
+ * A pill stays for the session.
  * The level is the shared preference, so every pill, the settings page and
  * the other clients follow one switch; the transformers re-register on it
  * (`followPreference`).
  */
 import { createElement, useEffect } from "react";
+import { Platform } from "react-native";
 import type { PaseoApi, PaseoAgentListOptions } from "@getpaseo/client";
 import type {
   PluginButton,
@@ -40,12 +37,13 @@ import { resolveLanguage, type SettingsLanguage } from "./i18n/settings-strings"
 
 export const TIMELINE_LEVELS: readonly TimelineLevel[] = ["simple", "standard", "detailed"];
 
-const STRINGS: Readonly<Record<SettingsLanguage, { title: string; settings: string; levels: Record<TimelineLevel, string>; descriptions: Record<TimelineLevel, string>; command: string; hint: string; switched: string }>> = {
+const STRINGS: Readonly<Record<SettingsLanguage, { title: string; settings: string; chat: string; levels: Record<TimelineLevel, string>; descriptions: Record<TimelineLevel, string>; command: string; hint: string; switched: string }>> = {
   en: {
     title: "Agent steps",
     settings: "Chat settings",
+    chat: "Enhance conversation timeline",
     levels: { simple: "Simple", standard: "Standard", detailed: "Detailed" },
-    descriptions: { simple: "Conversation and results", standard: "Changes and failed steps", detailed: "Every step" },
+    descriptions: { simple: "Conversation and results", standard: "Summarize changes, show failures", detailed: "Every step" },
     command: "Switch how many agent steps the chat shows",
     hint: "1 simple | 2 standard | 3 detailed",
     switched: "Agent steps: {level}",
@@ -53,8 +51,9 @@ const STRINGS: Readonly<Record<SettingsLanguage, { title: string; settings: stri
   zh: {
     title: "工作过程",
     settings: "聊天设置",
+    chat: "优化对话时间线",
     levels: { simple: "简洁", standard: "标准", detailed: "详细" },
-    descriptions: { simple: "只看对话和结果", standard: "加上改动和失败步骤", detailed: "显示每一步" },
+    descriptions: { simple: "只看对话和结果", standard: "汇总改动，列出失败", detailed: "显示每一步" },
     command: "切换对话里显示多少工作过程",
     hint: "1 简洁 | 2 标准 | 3 详细",
     switched: "工作过程：{level}",
@@ -107,15 +106,14 @@ export function timelineLevelButton(preferences: EnhancerPreferences, openSettin
     title: text.title,
     label: text.levels[preferences.timelineLevel],
     icon: "ListCollapse",
-    // The level only shapes the chat this plugin draws.
-    visible: preferences.chatEnabled,
+    visible: true,
     behavior: { kind: "popover", Content: (props) => createElement(TimelineLevelMenu, { ...props, select: switchLevel, openSettings }) },
   };
 }
 
 /** What the pill shows; a change in anything else leaves the pills alone. */
 function buttonKey(preferences: EnhancerPreferences): string {
-  return `${preferences.timelineLevel}|${preferences.chatEnabled}|${resolveLanguage(preferences.language)}`;
+  return `${preferences.timelineLevel}|${resolveLanguage(preferences.language)}`;
 }
 
 export interface TimelineLevelControl {
@@ -181,7 +179,6 @@ const AGENT_PILL_LIST: PaseoAgentListOptions = {
   filter: { includeBackground: true },
   sort: [{ key: "updated_at", direction: "desc" }],
   page: { limit: AGENT_PILL_PAGE },
-  subscribe: {},
 };
 
 /** What `paseo.agents.list` throws on a host without background workspaces. */
@@ -190,61 +187,52 @@ const BACKGROUND_WORKSPACES_GATE = "Update the host to use background workspaces
 type ListedAgent = { id: string; workspaceId?: string | null };
 
 /**
- * Gives the daemon's recent agents their pills before their chats open, and
- * every agent the daemon reports a change for after that (a new agent comes
- * in as one). Pills stay when an agent leaves the list. A failed list leaves
- * the timeline rows and the slash command to ask. Returns the cleanup.
+ * Gives the daemon's recent agents their pills before their chats open.
+ *
+ * Uses a one-shot list instead of a persistent subscription so idle clients
+ * do not receive a duplicate `agent_update` copy for every agent change on
+ * the host (#94). New or older agents still receive their pill from the
+ * first timeline row this plugin draws (`useTimelineLevelPill`) or from
+ * `/bp-timeline`. A failed list leaves those paths to ask. Returns the cleanup.
  */
 export function watchAgentPills(paseo: Pick<PaseoApi, "agents"> | undefined, control: TimelineLevelControl): () => void {
   if (typeof paseo?.agents?.list !== "function") return () => {};
   let stopped = false;
-  let release: (() => void) | null = null;
   const take = (agent: ListedAgent) => {
     if (!stopped && agent.workspaceId) control.request(agent.id, agent.workspaceId);
   };
-  const open = async (options: PaseoAgentListOptions) => {
-    const result = await paseo.agents.list({ ...options, subscribe: {} });
-    const subscription = result.subscription;
-    if (stopped) {
-      await subscription?.release();
-      return;
-    }
+  const seed = async (options: PaseoAgentListOptions) => {
+    const { subscribe: _subscribe, ...query } = options;
+    const result = await paseo.agents.list(query);
+    if (stopped) return;
     for (const entry of result.entries) take(entry.agent);
-    // A reconnect brings a fresh first page; a change brings one agent.
-    const unobserve = subscription?.subscribe({
-      snapshot: (snapshot) => { for (const entry of snapshot.entries) take(entry.agent); },
-      update: (message) => {
-        if (message.type === "agent_update" && message.payload.kind === "upsert") take(message.payload.agent);
-      },
-      error: () => {},
-    });
-    release = () => {
-      unobserve?.();
-      subscription?.release().catch(() => {});
-    };
   };
   const failed = (caught: unknown) => {
     if (!stopped) console.warn("[better-paseo] agent steps pills wait for timeline rows", caught);
   };
-  open(AGENT_PILL_LIST).catch((caught: unknown) => {
+  seed(AGENT_PILL_LIST).catch((caught: unknown) => {
     if (stopped) return;
     if ((caught instanceof Error ? caught.message : String(caught)) !== BACKGROUND_WORKSPACES_GATE) return failed(caught);
     // An older host: the same list without background workspaces.
-    return open({ ...AGENT_PILL_LIST, filter: {} }).catch(failed);
+    return seed({ ...AGENT_PILL_LIST, filter: {} }).catch(failed);
   });
   return () => {
     stopped = true;
-    release?.();
-    release = null;
   };
 }
 
 /** Installs the pills and `/bp-timeline`. Returns the cleanup. */
-export function installTimelineLevelControl(client: Pick<PluginClientContext, "addComposerPill" | "addSlashCommand" | "openSettings"> & { paseo?: Pick<PaseoApi, "agents"> }): () => void {
+export function installTimelineLevelControl(
+  client: Pick<PluginClientContext, "addComposerPill" | "addSlashCommand" | "openSettings"> & { paseo?: Pick<PaseoApi, "agents"> },
+  options?: { preloadPills?: boolean },
+): () => void {
   const control = createTimelineLevelControl(client);
   active = control;
   const removeCommand = client.addSlashCommand(timelineLevelSlashCommand(control));
-  const stopWatching = watchAgentPills(client.paseo, control);
+  // Native clients rely on timeline rows / `/bp-timeline` to add pills lazily
+  // instead of issuing a 50-agent list fetch on connect (#94).
+  const preload = options?.preloadPills ?? Platform.OS === "web";
+  const stopWatching = preload ? watchAgentPills(client.paseo, control) : () => {};
   return () => {
     stopWatching();
     removeCommand();

@@ -1,6 +1,9 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { timelineCardSurface } from "../ui/timeline-card";
+import { useTranslationSettingsState } from "../translation/settings-store";
+import { useTimelineActionVisibility } from "../ui/timeline-actions";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { radiusV2, space } from "./theme-tokens";
+import { space } from "./theme-tokens";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionSurface } from "./selection-actions";
@@ -9,7 +12,7 @@ import { MarkdownView } from "./markdown/markdown-view";
 import { variantMetrics } from "./markdown/render/styles";
 import type { ReasoningTraceData } from "../../shared/contracts";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowText } from "../ui/disclosure-header";
 import { STICKY_SUPPORTED, StickyCard } from "../ui/sticky-header";
 import { useScrollAnchor } from "../ui/scroll-anchor";
@@ -31,27 +34,23 @@ import {
 } from "../reasoning/segment";
 import { plainInline, reasoningHeaderText } from "../reasoning/preview";
 import { toolbarLabel } from "../i18n/toolbar-strings";
+import { FoldedText } from "../tasks/cards/folded-text";
+import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
 import { fitsRow } from "../tools/detail";
 import { CLAMPED_LINES, splitBodyRuns, type BodyRun } from "../reasoning/paragraphs";
 import { TYPE, blockProseBase } from "../ui/tokens/typography";
-
-/** Four lines of a thought's body: quiet compact Markdown at the block's size. */
-function clampHeight(tokens: ExtendedThemeTokens): number {
-  return variantMetrics("compact", blockProseBase(tokens.typography), false, true).bodyLineHeight * CLAMPED_LINES;
-}
+import { selectionColorProps } from "./text-selection";
 
 function copyTextOf(text: string): string {
   return copyPlan({ kind: "reasoning", text }).primary?.text ?? "";
 }
 
-/** "Show more" is 28 tall; this brings it to a 44pt target on touch. */
-const MORE_SLOP = 8;
-
 // --- Body ------------------------------------------------------------------
 
 interface LongParagraphProps {
   text: string;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   /** Growing under the reader's eyes when it mounted. */
@@ -64,71 +63,65 @@ interface LongParagraphProps {
  * open, so text the reader watched arrive never snaps shut under them. The
  * choice lives in the disclosure store, so remounting into history keeps it.
  */
-function LongParagraph({ text, tokens, storeKey, live }: LongParagraphProps) {
+function LongParagraph({ text, tokens, storeKey, live, fadeColor }: LongParagraphProps) {
+  const { language } = useEnhancerPreferences();
+  const { touch } = useInputCapabilities();
+  const size = blockProseBase(tokens.typography);
   const [liveAtMount] = useState(live);
   const [open, setOpen] = useDisclosure(storeKey, liveAtMount);
   useLayoutEffect(() => {
     if (liveAtMount && getDisclosure(storeKey) === undefined) setDisclosure(storeKey, true);
   }, [liveAtMount, storeKey]);
   return (
-    <View>
-      <View style={open ? null : { maxHeight: clampHeight(tokens), overflow: "hidden" }}>
-        <MarkdownView text={text} tokens={tokens} variant="compact" collapseCode quiet size={blockProseBase(tokens.typography)} />
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOpen(!open)}
-        hitSlop={MORE_SLOP}
-        style={styles.moreButton}
-      >
-        <Text
-          selectable={false}
-          style={[
-            styles.moreText,
-            unselectable,
-            {
-              color: tokens.foregroundMuted,
-              fontFamily: tokens.fontUi,
-              fontSize: tokens.typography.block.button.size,
-              lineHeight: tokens.typography.block.button.lineHeight,
-            },
-          ]}
-        >
-          {open ? "Show less" : "Show more"}
-        </Text>
-      </Pressable>
-    </View>
+    <FoldedText
+      id={storeKey}
+      language={resolveLanguage(language)}
+      tokens={tokens}
+      line={variantMetrics("compact", size, false, true).bodyLineHeight}
+      limit={CLAMPED_LINES}
+      expanded={open}
+      fadeColor={fadeColor}
+      touch={touch}
+      animate={false}
+      onToggle={() => setOpen(!open)}
+    >
+      <MarkdownView text={text} tokens={tokens} variant="compact" collapseCode quiet size={size} />
+    </FoldedText>
   );
 }
 
 interface BodyRunViewProps {
   run: BodyRun;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   live: boolean;
 }
 
 const BodyRunView = memo(
-  function BodyRunView({ run, tokens, storeKey, live }: BodyRunViewProps) {
+  function BodyRunView({ run, tokens, storeKey, live, fadeColor }: BodyRunViewProps) {
     // Fenced code starts folded as `ts · 24 lines ›` (plan §3.4 item 4).
     if (!run.long) return <MarkdownView text={run.text} tokens={tokens} variant="compact" collapseCode quiet size={blockProseBase(tokens.typography)} />;
-    return <LongParagraph text={run.text} tokens={tokens} storeKey={storeKey} live={live} />;
+    return <LongParagraph fadeColor={fadeColor} text={run.text} tokens={tokens} storeKey={storeKey} live={live} />;
   },
   (a, b) =>
     a.run.text === b.run.text &&
     a.run.long === b.run.long &&
+    a.fadeColor === b.fadeColor &&
     a.tokens === b.tokens &&
     a.storeKey === b.storeKey &&
     a.live === b.live,
 );
 
 function SectionBody({
+  fadeColor,
   body,
   tokens,
   storeKey,
   live,
 }: {
   body: string;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   storeKey: string;
   live: boolean;
@@ -141,6 +134,7 @@ function SectionBody({
           // Offsets are stable while the body grows; earlier runs keep their key.
           key={run.offset}
           run={run}
+          fadeColor={fadeColor}
           tokens={tokens}
           storeKey={`${storeKey}:${run.offset}`}
           // Only the newest run of a streaming section is still growing.
@@ -155,6 +149,7 @@ function SectionBody({
 
 interface SectionViewProps {
   section: ReasoningSection;
+  fadeColor: string;
   tokens: ExtendedThemeTokens;
   compact: boolean;
   storeKey: string;
@@ -167,7 +162,7 @@ interface SectionViewProps {
  * section's own text — revealed on hover where the pointer can hover, and
  * always shown (muted) on touch, where the body only exists once expanded.
  */
-function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionViewProps) {
+function SectionViewBody({ section, tokens, compact, storeKey, live, fadeColor }: SectionViewProps) {
   const capabilities = useInputCapabilities(compact);
   const { hovered, hoverProps } = useHover();
   const copySource = useCallback(
@@ -175,14 +170,14 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
     [section],
   );
   if (section.title === null) {
-    return <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
+    return <SectionBody fadeColor={fadeColor} body={section.body} tokens={tokens} storeKey={storeKey} live={live} />;
   }
-  const showCopy = !capabilities.hover || hovered;
+  const { visible: showCopy, focusProps } = useTimelineActionVisibility(!capabilities.hover || hovered);
   return (
     <View style={styles.section}>
       <Pressable accessible={false} focusable={false} {...hoverProps} style={styles.sectionTitleRow}>
         <Text
-          selectable
+          selectable {...selectionColorProps()}
           style={[
             styles.sectionTitle,
             {
@@ -196,12 +191,12 @@ function SectionViewBody({ section, tokens, compact, storeKey, live }: SectionVi
           {section.title}
         </Text>
         {/* Always laid out, only hidden, so revealing it moves nothing. */}
-        <View style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
-          <CopyButton text={copySource} tokens={tokens} label="Copy section" />
+        <View {...focusProps} style={showCopy ? null : styles.hidden} pointerEvents={showCopy ? "auto" : "none"}>
+          <CopyButton timelineAction text={copySource} tokens={tokens} label="Copy section" />
         </View>
       </Pressable>
       {section.body ? (
-        <SectionBody body={section.body} tokens={tokens} storeKey={storeKey} live={live} />
+        <SectionBody fadeColor={fadeColor} body={section.body} tokens={tokens} storeKey={storeKey} live={live} />
       ) : null}
     </View>
   );
@@ -214,6 +209,7 @@ const SectionView = memo(
   (a, b) =>
     a.section.title === b.section.title &&
     a.section.body === b.section.body &&
+    a.fadeColor === b.fadeColor &&
     a.tokens === b.tokens &&
     a.compact === b.compact &&
     a.storeKey === b.storeKey &&
@@ -221,6 +217,7 @@ const SectionView = memo(
 );
 
 interface ReasoningSectionsViewProps {
+  fadeColor?: string;
   segmentation: ReasoningSegmentation;
   tokens: ExtendedThemeTokens;
   /** Prefix for the long-paragraph disclosure keys. */
@@ -236,10 +233,11 @@ export function ReasoningSectionsView({
   storeKey,
   streaming = false,
   compact = false,
+  fadeColor = tokens.v2.surface0,
 }: ReasoningSectionsViewProps) {
   if (segmentation.kind === "prose") {
     return (
-      <SectionBody body={segmentation.body} tokens={tokens} storeKey={`${storeKey}:p`} live={streaming} />
+      <SectionBody fadeColor={fadeColor} body={segmentation.body} tokens={tokens} storeKey={`${storeKey}:p`} live={streaming} />
     );
   }
   const last = segmentation.sections.length - 1;
@@ -250,6 +248,7 @@ export function ReasoningSectionsView({
           // Sections only append; a position names the same step throughout.
           key={index}
           section={section}
+          fadeColor={fadeColor}
           tokens={tokens}
           compact={compact}
           storeKey={`${storeKey}:s${index}`}
@@ -299,6 +298,7 @@ export function ReasoningSections({
 // --- Card ------------------------------------------------------------------
 
 export interface ReasoningCardProps {
+  timelineCard?: boolean;
   segmentation: ReasoningSegmentation;
   /** Whether the model is still thinking. */
   streaming: boolean;
@@ -317,10 +317,8 @@ export interface ReasoningCardProps {
 
 /**
  * A thought as one line that opens into its sections (plan §3.4, §3.6).
- * Collapsed it is a bare `DisclosureHeader` row — no border, no fill — whose
- * preview follows the stream (a pulsing dot in the title bar, the newest
- * text in the body); expanded, its sections sit in the row's text column with
- * no box and no rule (S7 3.2). The body is not mounted while collapsed.
+ * The disclosure header follows the stream, with a running dot and a
+ * preview of the latest thought. The body is mounted only while expanded.
  *
  * The only motion is the `RunningDot`, mounted while thinking, and the body's
  * fade-in on expansion.
@@ -332,7 +330,36 @@ export function ReasoningCard(props: ReasoningCardProps) {
   </InlineTranslation>;
 }
 
-function ReasoningCardContent({ segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+function ReasoningPreview({ text, streaming, tokens, translation }: {
+  text: string; streaming: boolean; tokens: ExtendedThemeTokens; translation?: { agentId: string; theme: PluginTheme };
+}) {
+  if (!translation || !text) return <ReasoningPreviewContent text={text} streaming={streaming} tokens={tokens} />;
+  return <InlineTranslation agentId={translation.agentId} kind="reasoning" text={text} streaming={streaming}>
+    {(inline) => <ReasoningPreviewContent text={text} streaming={streaming} tokens={tokens} translation={translation} inline={inline} />}
+  </InlineTranslation>;
+}
+
+function ReasoningPreviewContent({ text, streaming, tokens, translation, inline }: {
+  text: string; streaming: boolean; tokens: ExtendedThemeTokens;
+  translation?: { agentId: string; theme: PluginTheme }; inline?: InlineTranslationState;
+}) {
+  const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : text;
+  return <>
+    <HoverPreviewHeader tokens={tokens} streaming={streaming} translate={inline && translation ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-preview-translate" timeline /> : null}>
+      <View style={styles.previewActions}>
+        <ToolbarCopyButton text={text} tokens={tokens} label="Copy thought" />
+      </View>
+    </HoverPreviewHeader>
+    <HoverPreviewBody streaming={streaming}>
+      {inline && translation ? <InlineTranslationNotice state={inline} theme={translation.theme} /> : null}
+      <MarkdownView text={shown} tokens={tokens} variant="compact" quiet streaming={streaming} size={blockProseBase(tokens.typography)} />
+    </HoverPreviewBody>
+  </>;
+}
+
+function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+  const translationSettings = useTranslationSettingsState();
+  const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
   const segmentation = useMemo(() => translated === null ? originalSegmentation : segmentReasoning(translated), [originalSegmentation, translated]);
   const label = reasoningHeaderText(segmentation, streaming, durationMs);
@@ -361,6 +388,7 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
       expanded={expanded}
       onToggle={onToggle}
       scrollAnchor={scrollAnchor}
+      card={timelineCard}
       previewKey={`${storeKey}:preview`}
       detailsTitle={label.preview || toolbarLabel(label.verb, language)}
       detailsSubtitle={[streaming ? "Thinking" : "Completed", ...label.meta]}
@@ -401,24 +429,16 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
         ) : undefined
       }
       meta={label.meta.map((part) => toolbarLabel(part, language))}
-      actionsActive={inline?.active}
+      actionsActive={inlineTranslationLoading(inline)}
+      actionsOnTouch={showTranslate}
       actions={<>
-        {translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
         <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
+        {showTranslate && translation && inline ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-translate" timeline /> : null}
       </>}
       onLongPress={onLongPress}
       accessibilityLabel={label.preview ? `${label.verb}: ${label.preview}` : label.verb}
       previewContent={() => (
-        <>
-          <HoverPreviewHeader tokens={tokens} streaming={streaming}>
-            <View style={styles.previewActions}>
-              <ToolbarCopyButton text={copySource} tokens={tokens} label="Copy thought" />
-            </View>
-          </HoverPreviewHeader>
-          <HoverPreviewBody streaming={streaming}>
-            <MarkdownView text={reasoningText(segmentation)} tokens={tokens} variant="compact" quiet streaming={streaming} size={blockProseBase(tokens.typography)} />
-          </HoverPreviewBody>
-        </>
+        <ReasoningPreview text={copySource()} streaming={streaming} tokens={tokens} translation={translation} />
       )}
     />
   );
@@ -426,11 +446,12 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
   // Closed (or with nothing to open), the header carries a finished translation; a failure or wait shows under it.
   const body = expanded ? (
     <FadeIn>
-      <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface]}>
+      <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface, timelineCard && { paddingHorizontal: space.md }]}>
         {notice}
-        <View style={inline?.active && inline.view && ["running", "settings-loading", "config-loading"].includes(inline.view.status) ? { opacity: 0.55 } : undefined}>
+        <View style={inlineTranslationLoading(inline) ? { opacity: 0.55 } : undefined}>
         <ReasoningSectionsView
           segmentation={segmentation}
+          fadeColor={timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0}
           tokens={tokens}
           storeKey={storeKey}
           streaming={streaming}
@@ -441,19 +462,21 @@ function ReasoningCardContent({ segmentation: originalSegmentation, streaming, d
     </FadeIn>
   ) : notice;
 
+  const Frame = timelineCard ? View : React.Fragment;
+  const frameProps = timelineCard ? { style: timelineCardSurface(tokens) } : {};
   // A long opened thought pins its row on a host with the sticky API (S6).
   if (expanded && STICKY_SUPPORTED) {
     return (
-      <StickyCard tokens={tokens} compact={compact} header={header}>
-        {body}
-      </StickyCard>
+      <Frame {...frameProps}>
+        <StickyCard tokens={tokens} compact={compact} card={timelineCard} header={header}>{body}</StickyCard>
+      </Frame>
     );
   }
   return (
-    <>
+    <Frame {...frameProps}>
       {header}
       {body}
-    </>
+    </Frame>
   );
 }
 
@@ -549,15 +572,5 @@ const styles = StyleSheet.create({
   },
   hidden: {
     opacity: 0,
-  },
-  moreButton: {
-    alignSelf: "flex-start",
-    height: 28,
-    justifyContent: "center",
-  },
-  moreText: {
-    fontSize: TYPE.button.size,
-    lineHeight: TYPE.button.lineHeight,
-    fontWeight: "500",
   },
 });

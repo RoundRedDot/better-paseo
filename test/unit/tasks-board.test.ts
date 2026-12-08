@@ -49,6 +49,42 @@ import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
 describe("title refresh", () => {
+  it("accepts timeline eligibility changes while holding the title and position", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
+    const updated = { ...target, title: "New title", autoReadTimeline: false };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
+      .toEqual([first, { ...target, autoReadTimeline: false }]);
+  });
+
+  it("accepts availability and status while holding the title and position", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
+    const availability = { issue: null, blocked: { read: { code: "directory_missing" as const, detail: "/fixture/missing" } } };
+    const updated = { ...target, title: "New title", status: "failed" as const, availability };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
+      .toEqual([first, { ...target, status: "failed", availability }]);
+  });
+
+  it("does not duplicate a historical child when its parent's old title is still revealing", () => {
+    const sample = sampleCards().find((card) => card.id === "sample-done")!;
+    const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", status: "archived", archived: "agent", children: [], parent: { id: "parent", title: "Old title", missing: false, archived: false } };
+    const parent: TaskCard = { ...sample, id: "parent", title: "Old title", lane: "archived", status: "archived", archived: "agent", parent: null, children: [{ id: child.id, title: child.title, status: child.status, lane: child.lane, timing: child.timing }] };
+    const lanes = handle().lanes;
+    const previous = { ...lanes, archived: { ...lanes.archived, cards: [parent, child] } };
+    const next = { ...lanes, archived: { ...lanes.archived, cards: [{ ...parent, title: "New title", children: [] }, { ...child, parent: { ...child.parent!, detached: true as const } }] } };
+    const held = holdRevealingTitles(previous, next, new Set([parent.id]));
+    const filtered = filterLanes(held, { ...EMPTY_FILTERS, hideSubtasks: true });
+    expect(filtered.archived.cards.map((card) => card.id)).toEqual([parent.id]);
+    expect(filtered.archived.cards[0]?.children.map((row) => row.id)).toEqual([child.id]);
+  });
+
   it.each(LANE_ORDER)("holds only the revealing card at its old position, then accepts the final update once (%s)", (lane) => {
     const lanes = handle().lanes;
     const first = { ...lanes.done.cards[0]!, id: "first", lane };
@@ -323,7 +359,7 @@ function handle(): TasksHandle {
     counts: { needsInput: 1, running: 2, review: 2, done: 1, archived: 0 },
     byId: new Map(cards.map((card) => [card.id, card])),
     workspaces: [
-      { id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo", projectPath: "/Users/luke/better-paseo" },
+      { id: "wks_sample", name: "tasks-board", projectId: "prj_sample", projectName: "better-paseo", projectPath: "/Users/alice/better-paseo" },
       { id: "wks_other", name: "main", projectId: "prj_other", projectName: "paseo" },
     ],
     providers: [
@@ -403,7 +439,7 @@ describe("filter options", () => {
     // Five active cards plus the done card in this workspace, and the archived copy in the other.
     expect(options.workspaceGroups[0]!.items[0]).toMatchObject({ id: "wks_sample", count: 6, on: false });
     expect(options.workspaceGroups[1]!.items[0]).toMatchObject({ id: "wks_other", count: 1, on: false });
-    expect(options.workspaceGroups[0]!.projectPath).toBe("/Users/luke/better-paseo");
+    expect(options.workspaceGroups[0]!.projectPath).toBe("/Users/alice/better-paseo");
     expect(options.agents).toEqual([
       { id: "claude", label: "Claude", count: 5, on: false },
       { id: "codex", label: "Codex", count: 2, on: true },

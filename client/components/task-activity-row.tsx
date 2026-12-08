@@ -16,8 +16,9 @@ interface TaskActivityRowProps {
   tokens: ExtendedThemeTokens;
   /** `layout.compact`. */
   compact?: boolean;
+  /** Conversation owning this checklist, enabling inline and selection translation. */
+  translationAgentId?: string;
 }
-
 /** Paseo's badge icons for each change (`taskActivityIcon` in its `message.tsx`). */
 const ACTIVITY_ICON: Record<TodoActivity["type"], string> = {
   created: "ListChecks",
@@ -50,9 +51,10 @@ const styles = StyleSheet.create({
  * that list the way a tool row previews its output. Only the newest update
  * draws its checklist open (`state/todo-timeline.ts`).
  */
-export function TaskActivityRow({ activities, data, tokens, compact = false }: TaskActivityRowProps) {
+export function TaskActivityRow({ activities, data, tokens, compact = false, translationAgentId }: TaskActivityRowProps) {
   const [expanded, setExpanded] = useState(false);
   const placement = useContext(BlockPlacementContext);
+  const agentId = translationAgentId ?? placement?.agentId;
   const first = activities[0];
   const done = data.tasks.filter((task) => task.status === "completed").length;
   const meta: string[] = [];
@@ -79,11 +81,11 @@ export function TaskActivityRow({ activities, data, tokens, compact = false }: T
         target={target}
         meta={meta}
         accessibilityLabel={label || `Tasks ${done}/${data.tasks.length}`}
-        previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} />}
+        previewContent={() => <TaskListPreview data={data} tokens={tokens} compact={compact} translationAgentId={agentId} />}
       />
       {expanded ? (
         <FadeIn style={styles.body}>
-          <BlockPlacementContext.Provider value={null}><TaskList data={data} tokens={tokens} compact={compact} /></BlockPlacementContext.Provider>
+          <BlockPlacementContext.Provider value={null}><TaskList data={data} tokens={tokens} compact={compact} translationAgentId={agentId} /></BlockPlacementContext.Provider>
         </FadeIn>
       ) : null}
     </>

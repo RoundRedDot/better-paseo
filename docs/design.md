@@ -51,16 +51,50 @@ outside scrolling clips and within the viewport.
 - Chat, details and settings space on `space` (4, 8, 12, 16; 24 only between settings sections)
   and round on `radiusV2`: chip 4, block 6, card 8, overlay 12, bubble 16 with a 2 tail, pill full
   (`client/components/theme-tokens.ts`).
-- The board keeps its own constants and does not read `space` or `radiusV2`: card 8
+- The board uses its own card and lane geometry: card 8
   (`CARD_RADIUS`), lane panel 5 (`PANEL_RADIUS`), detail card 12 (`DETAIL_CARD`), menu 12
   (`MENU.radius`), control rows 6, and circular icon-only toolbar buttons.
-- Lines: borders, dividers and pills are a hairline (`HAIRLINE`); action buttons are 0.5
-  (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card and a card's inner block divider
-  are 1. `devicePixel()` gives one device pixel on the web.
+- Lines: borders, dividers and pills are a hairline (`HAIRLINE`); action buttons and a card's inner
+  block dividers are 0.5 (`BUTTON_LINE`, see [Buttons](#look)); a dashed subagent card is 1.
+  `devicePixel()` gives one device pixel on the web.
+
+### Mobile bottom sheets
+
+Every bottom sheet on a phone uses one geometry from `client/ui/tokens/sheet.ts`: the plugin's
+own drawers (block details, the board sheet) and the bodies it puts in the host `Modal`. Measure
+from the sheet's sides after safe area handling, to what the eye reads as the edge: the first
+character of text or the stroke of an icon, not a button's box.
+
+| What | Where it starts | Token |
+| --- | --- | --- |
+| Text, icons, chips, switches, footer buttons | 16 pt in from each side (the content line) | `SHEET_EDGE` |
+| A row of icon buttons | the content line less the room a button leaves around its icon (36 / 18: 7 pt) | `sheetIconRowInset` |
+| A surface that holds text: a card, a field, a menu row, a pressed highlight | its edge 8 pt in, its text padded back onto the line | `SHEET_SURFACE_INSET`, `SHEET_SURFACE_PADDING`, `SHEET_SURFACE_BLEED` |
+| Dividers, row stripes, the pinned step background | side to side | |
+
+- The host draws its `Modal` header (title at 24, × at 32); the plugin cannot move it, so only
+  what lies under the header follows the content line.
+- The plugin's own drawers take the host sheet's look: top corners 16 (`SHEET_CORNER`), no
+  border, a 30 × 4 `zinc600` handle in a 24 strip (`SHEET_HANDLE`) and a 45% black scrim
+  (`SHEET_SCRIM`). The board sheet keeps no scrim so the lanes above stay live.
+- The block details drawer's header is 64 tall with two lines: the title at 14 / 500 over the
+  status and place. Its icon and ‹ › × sit on the content line, as do the toolbar's first and last
+  icons. Use the toolbar's real insets when calculating how many copy actions fit or when folding
+  the size controls.
+- In Work details, the filters, intent and step rows start on the content line.
+- A footer (`sheetFooterStyle`) has 12 above its buttons, the content line at its sides and a
+  1 pt `surface2` rule on top. Its buttons (`sheetButtonStyle`) are borderless 44 pills: the
+  primary one filled with the accent, the others with `surface2`.
+- Task detail cards are surfaces at 8 pt padded 8 on a phone sheet (`sheetEdge`), so their
+  header, section rows and tabs start on the content line; the tablet sidebar and desktop keep
+  12. Hidden task cards keep the board card's own padding. The native task scrollbar borrows the surface inset and restores it as
+  content padding so cards keep symmetric margins. The phone sheet's action bar keeps the task
+  action buttons (see [Buttons](#look)) and starts them on the content line.
+- Anchored menus and desktop panels keep their own geometry.
 
 ### Surfaces and states
 
-A resting, hover or selection state is a mix into the surface under it (`mix(from, to, t)`),
+A Tasks resting, hover or selection state is a mix into the surface under it (`mix(from, to, t)`),
 so it reads the same on any card. The transient lane/reply flash uses an animated accent overlay
 (`useFlash`), and text-edge fades use bands of the underlying fill. The board's card surface is `surface0` on a light theme and
 `surface2` on a dark one (`cardTokens`, `client/tasks/cards/tokens.ts`).
@@ -88,8 +122,12 @@ Tasks has two hover treatments:
 - A pointer on an iPad can show hover; touch shows the press state. The colour mix follows the active theme, including dark themes.
 - Menu chrome (`menuChrome`): `surface0`, hairline border, hover foreground 5%,
   shadow `0 4 24` and `0 1 3` at 8% and 4% (45% and 30% dark). `panelChrome` reuses it.
-- Chat rows have no surface at rest: `surface1` hovered, `surface2` pressed or held. The chat's
-  `surface1` and `surface2` are the foreground at 2.5% and 4.5% (3% and 6% dark) over the page.
+- Chat disclosure rows have no fill of their own at rest. Hover, press, held long-press and an
+  open row menu use `row.hover`: the theme foreground at 6% opacity in light themes and 8% in
+  dark themes (`client/components/theme-tokens.ts`). This translucent overlay preserves the
+  actual surface beneath it, including the alternating backgrounds in the work-details sidebar.
+  The work file rows use the same highlight. The chat's separate `surface1` and `surface2` tokens
+  remain foreground at 2.5% and 4.5% opacity (3% and 6% dark).
 
 ### Motion
 
@@ -204,6 +242,14 @@ For these icon-only switches, the archive slash and hidden-subtask badge appear 
 Audit the remaining chat, settings and detail controls separately rather than treating them as automatic changes. Reconcile each implemented control's description here in the same change. Measure the actual icon box and wrappers; update fitting calculations with visual gaps. Check `en` and `zh`, large system text, dark and light themes, and desktop, tablet and phone. Mockups are not native-client verification.
 
 ### Timeline icon family
+
+Timeline cards use the code surface and a 6 pt corner radius. The compact header
+holds the title, status and icon actions. The body uses the card's width.
+Translate appears with the other header actions when translation is enabled and
+the card has a translatable body. Icon actions keep their accessible names and
+hover tips. Approval, submission and stop actions keep their visible labels.
+Codex writing cards keep their framed document layout and use icons for header
+actions.
 
 Every icon in the timeline is one line family: the host's Lucide set, drawn at the host's stroke.
 A tool row, a preview header, a hub or agent card all draw from it. Where a call belongs to a
@@ -337,7 +383,7 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
 | Part | Rule |
 | --- | --- |
 | Height | 26 desktop, 28 touch; a 44 hit area on touch |
-| Bleed | 8 into the gutter on each side, padded 8 back; radius half the row height |
+| Bleed | 8 into the gutter on each side, padded 8 back; radius 6 (`radiusV2.block`) |
 | Icon slot | 16 wide plus a 2 trailing pad around a 14 icon; text starts at 24 (`textColumn`) |
 | Verb | 13/18, weight 500 |
 | Target | 12/18 mono, cut in the middle at 72 characters (40 compact) |
@@ -357,11 +403,14 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
 - **Status in the slot**: a running row draws the accent running dot; a failed row draws its icon
   and its failure meta (`exit N`, `failed`, `timed out`) in `danger`, and while collapsed adds one
   selectable error line under the text. Exit 0 reads `✓`, any other exit `✗ N`.
-- **States**: no frame or fill at rest, `surface1` hovered, `surface2` pressed or held. With a
-  pointer the chevron replaces the icon while the row is hovered; an open row keeps a down chevron
-  unless its icon reports status. A row with nothing to open is inert: it does not light up and
+- **States**: no frame or fill of its own at rest; hover, press and held states use the translucent
+  `row.hover` overlay described in [Lift](#lift), including rows in work details. The highlight is
+  a rounded rectangle with a fixed 6 pt radius on all four corners (`radiusV2.block`), covering
+  the row rather than a pill with half-height corners. The work file header and file rows use the
+  same 6 pt corners. With a pointer the chevron replaces the icon while the row is hovered; an open
+  row keeps a down chevron unless its icon reports status. A row with nothing to open is inert: it does not light up and
   its text is selectable. `rowLabelStyle` may hide the verb or the icon; the slot stays, so the
-  text column never moves. The current-row marker uses the same half-height radius.
+  text column never moves. The current-row marker uses the same 6 pt radius.
 - **Expanding**: tools start collapsed. A failure opens when the reader chose to expand failures,
   and a child agent that needs permission always opens. The body is a `surface1` slab, radius 6,
   padded 8 × 12, 2 above and 6 below, with no frame; a permission or warning body adds a 1 pt
@@ -372,7 +421,8 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   fill, so the meta never moves, and their tips open above. On touch the actions show at the row's
   end only while it is open; a collapsed row opens its menu on a long press (500 ms; a 10 pt move
   cancels), which the web's context menu also opens. Menu rows use a half-height radius for
-  hover and press feedback.
+  hover and press feedback. An address row's copy and open buttons have no extra gap between
+  their target boxes; the query copy uses the `Copy` icon.
 
 ### Thoughts, todos and messages
 
@@ -393,8 +443,18 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   `OctagonX` at weight 500; error and fatal add a 2 pt left rule. Long or technical text opens in
   a mono block on `surfaceCode`. The host's own background-job notice and error item both transform
   into this row; nothing about a notice is drawn as a tinted card.
-- **Turn footer**: one line 24 high, 8 above and 16 below: Copy, the model with its provider logo,
-  the clock, the duration. On a phone it drops the clock, then the model, rather than wrap.
+- The **reply block translation** control (`InlineReplyBlock`) is an icon-only 24 × 24 pt button
+  in a reserved 32 pt right gutter. The button's right edge is flush with the reply content
+  column's right edge. Its centre follows the first visible line of the original or translated
+  block, including the header of a code block. The gutter keeps the control clear of the text
+  without adding a row or changing the gap between blocks. Show it on hover with a pointer,
+  on touch, and while translation is active. Translate and Show original share the same button
+  box and right alignment, with their own icons and action hints. Image-only reply blocks
+  have no inline translation control or gutter.
+- The **turn footer** fits on one line 24 high, with 8 above and 16 below. It holds Copy,
+  Translate when available, the model with its provider logo, the clock and the duration.
+  The footer's Translate opens a preview of the whole reply. On a phone the footer drops the
+  clock, then the model, to stay on one line.
 - Rows take back 12 of the host's 16 between timeline items (`ROW_GAP_COMPENSATION`).
 
 ### Markdown
@@ -418,9 +478,20 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   its temporary success icon.
 - Tables: a 1 pt frame, radius 6; the header row on `surface2` with muted weight-500 text;
   all-numeric columns right-aligned; sideways scroll with the indicator shown only while
-  scrolling. The copy control sits at the top left: on the web the expandable 30 pt frame
-  has radius 12 and opens to Copy as Markdown and Copy as image; the standalone 30 pt
-  control is circular. Their action feedback follows the icon and row rules below.
+  scrolling. The copy control sits at the top left, a 30 pt square with the menu radius (10),
+  closed or expanded. On the web it expands under the pointer (a long press on touch) to Copy
+  as Markdown, Copy as image, Quote and Translate, lifted on the float shadow; native keeps the
+  single outlined button.
+- The table's copy control pins 8 pt under the top of its scroller (under a scroller's own pinned
+  header) while the table passes beneath, and leaves with the table's end, never past it. The web
+  pins it with `position: sticky` in any scroller, the host's timeline included; iOS and Android
+  pin it in plugin-owned scrollers (block details, task details) on the native driver
+  (`client/ui/scroll-sticky.ts`). The host's native timeline gives plugins no scroll offset, so
+  there it stays at the table's corner.
+- Selected table cells (a double click or tap, or a held range) expand the same corner into
+  Copy selected, Add to chat and Translate. The entries follow the hover menu's: 1 pt in from the
+  frame and centred in it, 2 pt apart, a 28 pt rounded fill (radius 9) on hover and press with a
+  100 ms transition; on the web the open frame takes the float shadow and drops it as it closes.
 - Paths (`PathText`): a pointer press reveals the file, and hovering shows the full path after
   400 ms with an underline; a tap copies the absolute path with a toast.
 - Images: a `surfaceCode` card with a 28 header and a show/hide toggle, the canvas on `surface0`,
@@ -428,6 +499,15 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   zoom 0.25 to 8; a double tap resets, and a 96 pt drag, a flick, Escape or back closes it.
 - Selected text on the web raises a floating Copy / Add to chat bar; native uses the platform
   menu.
+- On iOS and Android a double tap selects one prose block, with a Copy selected / Translate menu
+  at its top right; in plugin-owned scrollers the menu pins as a table's copy control does.
+- A selected block or set of table cells, and its menu, stays through scrolling: a wheel, a
+  swipe, a scrollbar press, a sideways table scroll or the host nudging its list never drops it.
+  Only a press elsewhere does. On the web that is a mouse press outside the menu (not on a
+  scrollbar) or a touch tap; Escape also closes. On iOS and Android it is a tap anywhere in the
+  plugin's Markdown, or a finger resting there (where the platform's range selection begins);
+  touches on the host's own controls do not reach the plugin. A press on the menu never drops
+  it. The rules are shared in `client/components/markdown/render/selection-taps.ts`.
 - The desktop web translation popup uses the same floating bar for timeline selections and Tasks
   message translations (`client/components/selection-actions.ts`). Its scrollable translation body
   has a 4 px vertical scrollbar with a 2 px radius, a transparent track and a thumb in
@@ -455,8 +535,17 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
 - Header 44 pointer, 52 touch: a 28 `surface1` icon tile (radius 7, 16 icon), the title 14/20
   weight 600, a subtitle with `i / n`, then previous, next and close. Toolbar 36, 44 on touch. The
   current row in the timeline takes an `accentSoft` fill and a 2 pt accent bar.
-- Text size: on native a pinch sets an absolute size from 12 to 26 (default 14), and the Text size
-  badge, with − / + and Reset, stays 2 s after the fingers lift. The web has no pinch.
+- Text size: on native a pinch sets an absolute size from 9 to 26 (default 14), and the Text size
+  badge, with − / + and Reset, stays 2 s after the fingers lift. The web has no pinch. The toolbar
+  carries − / size / + after line wrap, as on the desktop; pressing the size resets it. Where the
+  three would leave the copies no room for one button, a phone folds them into one Text size button
+  that raises the badge.
+- An opened work step in the details panel pins its row under the toolbar while its output scrolls
+  past, however short the output, and the step's end pushes it out. Closing the row while it is
+  pinned brings the list back to the row; switching blocks or closing the panel leaves the scroll.
+  On the web the browser pins it (`position: sticky`), so it holds at any scroll speed; with lines
+  unwrapped the steps list scrolls sideways in the panel body itself, under the body's own
+  scrollbar, rather than in a scroller with its own track.
 - Hover preview: on the web it opens after the reader's hover delay (default 1 s) and closes
   150 ms after the pointer leaves; it spans the content column 6 below the row, above it when
   below has no room, at most 360 tall. Native opens it pinned on a long press. Its toolbar ends
@@ -1132,9 +1221,17 @@ A card that waits on a request names the request, then gives its answers.
   opens the host `Modal` titled with the card, with flattened submenus and 18 pt icons.
 - The filter sheet opens in the host `Modal` on phones and narrow web boards. Tablets use a toolbar
   popover with width `menuWidth(320, scale, board.width - 24)` and height `max(0, board.height - 18)`,
-  leaving room around the popover while using the available board height. Sections have 16 pt padding and
-  muted `sm` titles; chips are 32 high (radius 4, accent border and `accentSoft` when on), toggle
-  rows 48, sort rows 44, and the footer pins Reset and an accent Show pill, both 44.
+  leaving room around the popover while using the available board height. Phone sections and the
+  footer start on the sheet's 16 pt content line (`SHEET_EDGE`), as do the tablet popover and
+  narrow desktop panel. Sections have muted `sm` titles. Chips are 32 high (radius 4,
+  accent border and `accentSoft` when on), toggle rows 48, sort rows 44, and the footer pins Reset
+  (a `surface2` pill) and an accent Show pill, both 44.
+- Section titles, switch rows and sort rows light up on hover and press as a rounded rectangle:
+  the fill bleeds 8 pt past the content edge on each side, padded 8 back, radius 6
+  (`radiusV2.block`). A fold's clip widens by the same 8 so the rows inside keep their corners.
+- On iOS and Android a section folds through a Fabric layout transaction configured in the press,
+  before the state update (180 ms open, 140 ms close, ease-out), with the content's fade on the
+  native driver; JS writes no height per frame. Web keeps the measured height animation.
 - While the desktop/tablet filter panel is open, its controls update immediately and lane
   rendering waits 180 ms (`SWITCH_MS + 40`) so the switch's 140 ms slide can finish. Closing the
   panel releases the latest lane state immediately; preferences still save on the control change.
@@ -1174,8 +1271,8 @@ A card that waits on a request names the request, then gives its answers.
   panel width, keeps lane widths stable and updates the lanes' visible area. Release remembers
   the width without changing the sidebar's remembered open preference; double click restores
   380. Keep this handle available after dismissing and reopening the same card's details.
-- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; radius 16 on
-  top, a 36 × 5 handle. Its bottom pad is 4. On Android that pad is the window's system bottom
+- The board sheet has a 58% half detent; full height leaves 8 of the lanes showing; the host
+  sheet's top corners (16) and handle (`SHEET_HANDLE`), no border. Its bottom pad is 4. On Android that pad is the window's system bottom
   inset (navigation or gesture bar) when the inset is larger, read from the safe-area module.
   iOS, including iPad, stays at 4.
 - On a phone or tablet sheet, on iOS and Android, place the vertical scroll indicator outside the cards.
@@ -1226,8 +1323,8 @@ A card that waits on a request names the request, then gives its answers.
 - With no card chosen, the sidebar shows stat cells (at least 56, 64 on touch, radius 8, the count
   at xl; needs input with a warning border and count) and the group card: round 28 segments (36 on
   touch) over group rows of 36 (44), radius 6, `surface2` when on.
-- A phone's details sheet has a 40 stepper and an action bar of 48 buttons (radius 12) over a
-  hairline.
+- A phone's details sheet has a 40 pt stepper whose chevrons sit on the content line (inset 4 pt
+  for 44 pt targets around 20 pt icons) and an action bar on the content line over a hairline.
 
 ### Host sidebar counts
 
@@ -1307,7 +1404,9 @@ with a Chat and a Tasks tab.
 | --- | --- |
 | `Toggle` | the 40 × 24 `SwitchTrack` with an 18 knob, a 10 hit slop; see [Switches](#switches) |
 | `Segmented` | a `surface2` track padded 2, radius 6, 28 high (32 on touch, equal widths); the chosen segment on `surface0` with a border, weight 500 |
-| Choice menu | `ChoiceMenuSelect` (`client/settings-choice-menu.tsx`), the one select on the page. Closed: a bordered button (radius `radiusV2.block`, 36 high, 44 on touch, `surface0`, `surface2` pressed) with the choice's logo, its name in weight 500 and a drawn chevron that turns up while open; it shrinks beside neighbours and truncates the name. Open: a menu anchored 4 below the button (above it when there is no room), at least 220 wide, radius 12, `surface0` with a hairline border and a `0 8 32` shadow at 12% (50% dark), padded 6. Rows are 32 high (44 on touch), inset 6, radius `radiusV2.block`, logo and name 8 apart; the chosen row takes `surface2` and weight 500, the others are muted, and there is no check mark. A press outside, Escape (web, via a manual popover) or the system back (a transparent native `Modal`) closes it. Use it for every list choice on the settings page instead of a host `Modal` |
+| Select | Every settings dropdown builds on `client/settings-select.tsx`: `SelectTrigger`, `selectMenuSurface` and `SelectOption`. Closed: a bordered button (radius `radiusV2.block`, 36 high, 44 on touch, `surface0`, `surface2` hovered or pressed) with an optional logo, the value in weight 500, and the host Lucide `ChevronDown` at 14 in `foregroundMuted` (`SELECT_CHEVRON`), pushed to the far end and turned to `ChevronUp` while open; the border turns `accent` while open. It shrinks beside neighbours and truncates the value. Do not draw a chevron by hand: the host Lucide icon carries the host's 1.5 stroke. The menu card is `surface0`, radius `radiusV2.overlay` (12), a hairline border and a `0 8 32` shadow at 12% (50% dark). Rows are 32 high (44 on touch), inset 6, padded 8, radius `radiusV2.block`, logo and name 8 apart, `accessibilityRole="radio"`; the chosen row takes `surface2` and weight 500, the others are muted and take `surface2` on hover or press. There is no check mark and no accent text; an optional trailing detail (a language code) sits at the far end in 11 mono `foregroundMuted` |
+| Choice menu | `ChoiceMenuSelect` (`client/settings-choice-menu.tsx`), a select for a short list. Open: the menu is anchored 4 below the button (above it when there is no room), at least 220 wide, padded 6 top and bottom. A press outside, Escape (web, via a manual popover) or the system back (a transparent native `Modal`) closes it. Use it for every short list choice on the settings page instead of a host `Modal` |
+| Language select | `SearchableLanguageSelect` (`client/translation/language-picker.tsx`), the translation target language: a select at least 168 wide whose menu adds a search box over the list. On the web the menu is a fixed popover beside the control, at least 280 wide, padded 8 top and bottom (`placeLanguageMenu`); the search box and rows share the choice menu's 6 side inset, and each row trails its language code (`auto` for following the interface language). Native opens the list in a host `Modal` |
 | Automatic title model | Provider, Model and Thinking level are choice menus. Provider rows draw the 20pt `ProviderLogo` (monochrome marks in `foreground`) and the host's own provider label from `tasks.title-models` (`providerLabels`, the same names as the Agent versions list, so a custom provider reads "Codex (NewAPI)"), falling back to the brand name; Cursor sorts last with its warning. Model and Thinking level rows have no logo; the model refresh button stays to the left of the menu |
 | File open | a choice menu (`client/settings-file-open.tsx`). Closed, it shows the current editor's 20pt colour logo, its name and a chevron. The menu lists System app plus the editors this host can launch (`file.editors`, the same lookup that opens a file). While that scan has not returned, the menu offers System app and the saved choice; if the scan fails, every supported editor is listed. Logos are the colour rasters `editor:*`: each editor's own macOS app icon, taken from its official app bundle, at 60px (`assets/editor-marks`, `node scripts/build-editor-marks.mjs`), not the monochrome tool marks. The list keeps fifteen common editors; Windsurf is listed as Devin (Windsurf), its current name |
 | `PlainButton` | at least 32 high, 1 pt border, radius 6, 13 weight 500 muted; `surface2` pressed, 0.4 opacity disabled |

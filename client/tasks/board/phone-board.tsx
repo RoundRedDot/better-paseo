@@ -1,4 +1,7 @@
+import { SHEET_DETAIL_CARD_INSET, SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
+import { selectionWithoutComposer } from "../../components/selection-actions";
+import { SidebarFilePanel } from "../../details/file-preview";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
 import { HoverControl } from "../hover-control";
@@ -19,7 +22,6 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskControlHeight } from "../typography";
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
-import { panelChrome } from "../cards/panel";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
 import { LANE_STATUS, isHistoryLane, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
@@ -29,7 +31,7 @@ import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
 import { BoardEmptyState } from "./empty-state";
-import { CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards, useUnseenLanes } from "./new-cards";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -583,37 +585,7 @@ export function PhoneBoard(props: {
           <LaneMotionLayer store={motion} renderCard={renderCopy} />
         </LaneMotionProvider>
       </View>
-      {board.notice ? (
-        // The board's messages sit at its bottom: the host's toast, at the
-        // top, covered the header's task count for seconds.
-        <View pointerEvents="box-none" style={{ position: "absolute", left: 12, right: 12, bottom: 16, alignItems: "center", zIndex: 30 }}>
-          <Pressable
-            key={board.notice.id}
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            onPress={board.dismissNotice}
-            testID="phone-board-notice"
-            style={{
-              ...panelChrome(theme),
-              elevation: 6,
-              maxWidth: 480,
-              minHeight: 44,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Icon
-              name={board.notice.tone === "error" ? "CircleAlert" : "Info"}
-              size={16}
-              color={board.notice.tone === "error" ? taskTokens(theme).danger : colors.foregroundMuted}
-            />
-            <Text style={{ flexShrink: 1, fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground }}>{board.notice.message}</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <BoardNoticeBanner notice={board.notice} theme={theme} onDismiss={board.dismissNotice} testID="phone-board-notice" />
       {/* The host draws a sheet in its own portal, outside the board's type scale: each sheet carries its own. */}
       <Modal title={strings.more} open={sheet?.kind === "filters"} onOpenChange={(open) => !open && setSheet(null)}>
         <Modal.Content contentContainerStyle={SHEET_FILTER_BODY} scrollable={false}>
@@ -700,7 +672,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const { card, board, theme, index } = props;
   const colors = theme.colors;
   useParentTitle(board, card);
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext } = useDetailReads(board, card);
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
   const step = (delta: number) => {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next);
@@ -710,11 +682,12 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
   const noteEdge = useCallback((under: boolean) => props.edge.set({ headerUnderBar: under }), [props.edge]);
+  const stepper = index >= 0 && props.count > 1;
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
-      {index >= 0 && props.count > 1 ? (
-        <View style={{ minHeight: 40, paddingHorizontal: 12, flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
+      {stepper ? (
+        <View style={{ minHeight: 40, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
           <SheetStep icon="ChevronLeft" label={board.strings.sidebar.previous} disabled={index <= 0} onPress={() => step(-1)} theme={theme} />
           <Text style={{ flex: 1, textAlign: "center", fontSize: F.sm, color: colors.foregroundMuted, fontVariant: ["tabular-nums"] }}>
             {`${board.strings.lanes[card.lane]} · ${index + 1} / ${props.count}`}
@@ -722,8 +695,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           <SheetStep icon="ChevronRight" label={board.strings.sidebar.next} disabled={index >= props.count - 1} onPress={() => step(1)} theme={theme} />
         </View>
       ) : null}
-      {/* Keyed by the card: a jump to the parent or a step starts on its messages. */}
-      <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12 }}>
+      {/* Keyed by the card: a jump to the parent or a step starts on its messages. The card stands 4 further in than other sheet surfaces, and 8 under the sheet's header; the stepper's 40-point row already leaves room, so 4 under it (2026-12-03). */}
+      <View {...selectionWithoutComposer} testID="sheet-card-frame" style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_DETAIL_CARD_INSET, paddingTop: stepper ? 4 : 8, paddingBottom: 12 }}>
+        <SidebarFilePanel taskId={card.id}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={card.id}
@@ -742,6 +716,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           back={props.backTitle ? { title: props.backTitle, onPress: () => props.navigate({ type: "back" }) } : null}
           scrollHeader
           indicatorOutside
+          sheetEdge
           actions={false}
           questionActionsInHeader
           clock={board.clock}
@@ -753,6 +728,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           onPermission={onPermission}
           onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
           titleUpdates={board.callbacks.titleUpdates}
+          todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
           lastMessage={lastMessage}
@@ -765,6 +741,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
+        </SidebarFilePanel>
       </View>
       {props.inlineFooter && !requestInSection(card, board.buttonsFor(card)) ? <DetailsSheetFooter card={card} board={board} theme={theme} onOpen={props.onOpen} edge={props.edge} /> : null}
     </View>
@@ -779,6 +756,7 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
   return <EdgeActionBar
         chrome={props.edge}
         scrollHeader
+        horizontalInset={SHEET_EDGE}
         flushBottom={Platform.OS === "ios"}
         card={card}
         theme={theme}
@@ -795,6 +773,9 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
       />;
 }
 
+/** The stepper's ‹ ›: 44 × 40 targets around a 20 icon, the icons on the sheet's content line. */
+const SHEET_STEP = { button: 44, height: 40, icon: 20 } as const;
+
 function SheetStep(props: { icon: string; label: string; disabled: boolean; onPress(): void; theme: PluginTheme }) {
   return (
     <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground}
@@ -804,9 +785,9 @@ function SheetStep(props: { icon: string; label: string; disabled: boolean; onPr
       disabled={props.disabled}
       onPress={props.onPress}
       hitSlop={4}
-      style={{ width: 44, height: 40, alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.35 : 1 }}
+      style={{ width: SHEET_STEP.button, height: SHEET_STEP.height, alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.35 : 1 }}
     >
-      <Icon name={props.icon} size={20} color={props.theme.colors.foreground} />
+      <Icon name={props.icon} size={SHEET_STEP.icon} color={props.theme.colors.foreground} />
     </HoverControl>
   );
 }
@@ -1030,8 +1011,11 @@ const PhoneLane = memo(function PhoneLane(props: {
   }, [restoring, loadingCards, count, initialOffset, board.hostId, lane.id]);
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { callbacks } = props;
-  const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ highlighted, stop, read, fields, callbacks }), [highlighted, stop, read, fields, callbacks]);
+  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const extraData = useMemo(
+    () => ({ highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks }),
+    [highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks],
+  );
   const renderItem = useCallback(
     ({ item }: { item: TaskCard }) => <CardCell board={board} card={item} theme={theme} compact callbacks={callbacks} fresh={isFresh(item.id)} />,
     [board, theme, callbacks, isFresh],
@@ -1040,7 +1024,7 @@ const PhoneLane = memo(function PhoneLane(props: {
     return (
       <View style={{ padding: 12, gap: 12 }}>
         {[0, 1, 2].map((index) => (
-          <SkeletonCard key={index} index={index} theme={theme} opacity={props.breathing} />
+          <SkeletonCard key={index} index={index} theme={theme} opacity={props.breathing} compact />
         ))}
       </View>
     );

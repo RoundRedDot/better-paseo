@@ -1,3 +1,4 @@
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/alice" }));
 /**
  * On web, React Native Web draws `role="button"` as a `<button>`, and a
  * button inside another is invalid HTML that the host turns into an error
@@ -98,7 +99,7 @@ import { TasksTypographyScale } from "../../client/tasks/typography";
 import { OVERLAY_ROW_Z } from "../../client/tasks/cards/task-card";
 import { cardMenuSections, type CardMenuActions } from "../../client/tasks/cards/card-menu";
 import { cardStrings } from "../../client/tasks/cards/strings";
-import { MENU_FOCUS, menuKeyReducer, selectableItems, type MenuSection } from "../../client/tasks/board/menu-model";
+import { MENU_FOCUS, menuKeyReducer, selectableItems, type MenuSection } from "../../client/ui/menu/menu-model";
 
 afterAll(() => {
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
@@ -728,6 +729,23 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("floats Archive between Mark read and Open on a review task's hover", async () => {
+    const onOpen = vi.fn();
+    const onArchive = vi.fn();
+    const onRead = vi.fn();
+    const card: TaskCard = { ...sampleCards(NOW).find((candidate) => candidate.id === "sample-unread")!, readable: true };
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onOpen, onArchive, onRead }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    const overlay = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-read-overlay");
+    const buttons = overlay.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
+    expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(["标为已读", "归档", "打开"]);
+    await act(async () => buttons[1]!.props.onPress());
+    expect(onArchive).toHaveBeenCalledWith(card.id);
+    expect(onRead).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it("floats Mark read over the row's end on hover, keeps it while pending, and fades it out", async () => {
     const onRead = vi.fn();
     const card: TaskCard = { ...sampleCards(NOW).find((candidate) => candidate.id === "sample-unread")!, readable: true };
@@ -1209,7 +1227,7 @@ describe("TaskCardView hover hints", () => {
   }
 
   it.each([
-    ["zh", "/Users/luke/work/project", "工作目录：~/work/project"],
+    ["zh", "/Users/alice/work/project", "工作目录：~/work/project"],
     ["en", "/srv/project", "Directory: /srv/project"],
     ["zh", "", ""],
   ] as const)("shows the working directory in the location hint (%s, %s)", async (language, cwd, expected) => {

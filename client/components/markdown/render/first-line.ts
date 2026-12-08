@@ -3,23 +3,27 @@
  * the reply (the inline translate button) can center on it. Pure module: it
  * mirrors the vertical layout `blocks.tsx` gives each block kind.
  */
-import type { Token, Tokens } from "../../../vendor/marked";
+import type { Token, TokenizerThis, Tokens } from "../../../vendor/marked";
 import { space } from "../../theme-tokens";
 import { lexBlockTokens } from "../lex";
 import type { VariantMetrics } from "./styles";
-import { codeBlockFirstLineCenter } from "../../syntax-highlight";
-import { COPY_BUTTON_BOX } from "../../../ui/copy-button";
+import { CODE_HEADER_HEIGHT, codeBlockFirstLineCenter, looksLikeUnifiedDiff } from "../../syntax-highlight";
 import { tableFirstLineCenter } from "./table";
-import { codeLanguage } from "./text";
+import { codeLanguage, isTextFence } from "./text";
+import { codexBlockTokenizer, type CodexToken } from "../codex";
+import { fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 
 export interface FirstLineLayout {
   metrics: VariantMetrics;
   /** A `---` rule's laid-out height on the platform. */
   ruleHeight: number;
+  /** Spacing adjustment below the first rule, when it marks a reply boundary. */
+  openingRuleMargin?: number;
   /** The code face's line height, for a code block without a header. */
   monoLineHeight: number;
   /** Whether the Markdown is the start of its reply, where a heading drops its top margin. */
   first?: boolean;
+  codexDirectives?: boolean;
 }
 
 /**
@@ -27,7 +31,13 @@ export interface FirstLineLayout {
  * paragraph or fence keeps its block kind, and a streaming reply past it gives
  * a memo the same source and is not lexed again per chunk.
  */
-export function firstLineSource(text: string): string {
+export function firstLineSource(text: string, codexDirectives = true): string {
+  if (text.includes("\r")) text = text.replace(/\r\n|\r/g, "\n");
+  if (codexDirectives && /^ {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/.test(text)) {
+    const prefix = text.slice(0, 16_384);
+    const token = codexBlockTokenizer.call({} as TokenizerThis, prefix);
+    if (token) return prefix.slice(0, token.raw.length);
+  }
   return text.length > 1024 ? text.slice(0, 1024) : text;
 }
 
@@ -43,11 +53,46 @@ export function firstLineSource(text: string): string {
  * else (a rendered Mermaid diagram) falls back to a body line at the top.
  */
 export function firstLineCenter(text: string, layout: FirstLineLayout): number {
-  const tokens = lexBlockTokens(firstLineSource(text));
-  return centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  return firstLinePosition(text, layout).center;
 }
 
-function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number, first: boolean): number | null {
+export function replyTranslationCard(token: Token): "card" | "writing" | null {
+  if (token.type === "insight") return "card";
+  if (token.type === "code") {
+    const code = token as Tokens.Code;
+    return isTextFence(codeLanguage(code.lang)) && !looksLikeUnifiedDiff(code.text.split("\n", 8)) ? "card" : null;
+  }
+  if (token.type !== "codex") return null;
+  const codex = token as unknown as CodexToken;
+  if (codex.kind === "writing") return "writing";
+  return codex.kind === "review" && (codex.attrs.body ?? codex.body) ? "card" : null;
+}
+
+/** Blocks without a translation action of their own can anchor the reply's action. */
+export function anchorsReplyTranslation(token: Token): boolean {
+  return token.type !== "space" && token.type !== "def" && token.type !== "hr" &&
+    token.type !== "table" && replyTranslationCard(token) === null;
+}
+
+/** The first line's center and the top of the content after any opening rules. */
+export function firstLinePosition(text: string, layout: FirstLineLayout) {
+  const tokens = lexBlockTokens(firstLineSource(text, layout.codexDirectives ?? true), layout.codexDirectives ?? true);
+  let leadingRuleOffset = 0;
+  let openingCard: ReturnType<typeof replyTranslationCard> = null;
+  for (const token of tokens) {
+    if (token.type === "space" || token.type === "def") continue;
+    if (token.type !== "hr") {
+      openingCard = replyTranslationCard(token);
+      break;
+    }
+    leadingRuleOffset += layout.ruleHeight + layout.metrics.blockGap;
+  }
+  const margin = leadingRuleOffset > 0 ? layout.openingRuleMargin ?? 0 : 0;
+  const center = centerIn(tokens, layout, layout.metrics.blockGap, layout.first ?? true) ?? layout.metrics.bodyLineHeight / 2;
+  return { center: center + margin, leadingRuleOffset: leadingRuleOffset + margin, openingCard };
+}
+
+function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number, first: boolean, inQuote = false): number | null {
   const { metrics, ruleHeight } = layout;
   let offset = 0;
   for (const token of tokens) {
@@ -70,22 +115,32 @@ function centerIn(tokens: readonly Token[], layout: FirstLineLayout, gap: number
       }
       case "blockquote": {
         // A quote's blocks are never the reply's first.
-        const inner = centerIn((token as Tokens.Blockquote).tokens, layout, space.xs, false);
+        const inner = centerIn((token as Tokens.Blockquote).tokens, layout, space.xs, false, true);
         return offset + space.xs + (inner ?? metrics.bodyLineHeight / 2);
       }
       case "code": {
         const code = token as Tokens.Code;
         const lang = codeLanguage(code.lang);
-        // A closed Mermaid fence is the host's diagram, which has no text line.
-        if (lang.toLowerCase() === "mermaid") return offset + metrics.bodyLineHeight / 2;
+        // A closed Mermaid or math fence is rendered by the host, which has no code header.
+        if (lang.toLowerCase() === "mermaid" || lang.toLowerCase() === "math") return offset + metrics.bodyLineHeight / 2;
+        if (isTextFence(lang)) return offset + (metrics.codeCompact ? space.xs : space.sm) + CODE_HEADER_HEIGHT / 2;
         return offset + codeBlockFirstLineCenter(code.text, lang === "" ? "plaintext" : lang, metrics.codeCompact, layout.monoLineHeight);
       }
       case "table":
         return offset + tableFirstLineCenter(metrics.cellLineHeight);
       case "insight":
-        // `styles.insight`: a 1 px border and `space.md` padding around a
-        // header row of the title and its Copy button.
-        return offset + 1 + space.md + Math.max(metrics.bodyLineHeight, COPY_BUTTON_BOX) / 2;
+        return offset + CODE_HEADER_HEIGHT / 2;
+      case "codex": {
+        if (inQuote) return offset + metrics.bodyLineHeight / 2;
+        const codex = token as unknown as CodexToken;
+        if (codex.kind === "memory") return offset + Math.max(32, metrics.bodyLineHeight) / 2;
+        if (codex.kind === "writing") return offset + WRITING_HEADER_HEIGHT / 2;
+        if (codex.kind === "citation") return offset + fileRowFirstLineCenter(metrics.bodyLineHeight);
+        if (codex.kind === "followups") return offset + FOLLOWUP_HEIGHT / 2;
+        if (codex.kind === "thread") return offset + THREAD_NOTE_HEIGHT / 2;
+        const padding = codex.kind === "browser" ? 3 : 13;
+        return offset + padding + metrics.bodyLineHeight / 2;
+      }
       default:
         return offset + metrics.bodyLineHeight / 2;
     }

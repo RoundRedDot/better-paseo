@@ -1,0 +1,416 @@
+import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { useRpc } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { revealPathRpc } from "../../shared/file-rpc";
+import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
+import { BlockPlacementContext, DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { registerBlock } from "./block-registry";
+import { beginDetailsOpen, detailsApi } from "./details-store";
+import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
+import type { RenderContext } from "../components/markdown/render/context";
+import { resolveLocalLink } from "../components/markdown/render/local-path";
+import { MarkdownView } from "../components/markdown/markdown-view";
+import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
+import { TextZoomContext } from "../ui/text-zoom";
+import { ToolbarActionButton, ToolbarCopyButton, ToolbarFoldButton } from "../ui/toolbar-button";
+import { PreviewLines } from "../ui/preview-lines";
+import { selectionColorProps } from "../components/text-selection";
+import { PathContext } from "../ui/path-text";
+import { shortenHome } from "../paths/format-path";
+import { useHomeDirectory } from "../state/home-directory";
+import { space } from "../components/theme-tokens";
+import { TYPE } from "../ui/tokens/typography";
+import { getEnhancerPreferences, updateEnhancerPreferences, useEnhancerPreferences } from "../preferences";
+import { clampDetailsFontSize, DETAILS_FONT_SIZE_DEFAULT } from "../../shared/preferences-settings";
+import { resolveLanguage } from "../i18n/settings-strings";
+import { NoComposerContext } from "../ui/chat-composer";
+import { useInputCapabilities } from "../ui/use-input-capabilities";
+import { KEY_OWNER } from "../ui/key-owner";
+
+export { isMarkdownPath, previewsAsText };
+
+const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
+  no_path: { en: "No path", zh: "没有路径" },
+  not_local: { en: "Not a local path", zh: "不是本地路径" },
+  unsupported: { en: "This file type does not open in the panel", zh: "这种文件不能在面板中打开" },
+  missing: { en: "The file does not exist on the daemon host", zh: "daemon 主机上没有这个文件" },
+  not_file: { en: "Not a file", zh: "不是文件" },
+  too_large: { en: "The file is larger than 1 MB; open it in the editor", zh: "文件超过 1 MB，请用编辑器打开" },
+  binary: { en: "Not a text file", zh: "不是文本文件" },
+  read_failed: { en: "Could not read the file", zh: "无法读取文件" },
+};
+
+const STRINGS = {
+  loading: { en: "Loading…", zh: "正在读取…" },
+};
+
+function say(text: { en: string; zh: string }, language = getEnhancerPreferences().language): string {
+  return resolveLanguage(language) === "zh" ? text.zh : text.en;
+}
+
+/** The panel's message for a failed read. */
+export function fileErrorText(errorKind: TextFileErrorKind | null, error: string, language = getEnhancerPreferences().language): string {
+  if (!errorKind) return error;
+  const message = say(FILE_ERRORS[errorKind], language);
+  return errorKind === "read_failed" ? `${message}: ${error}` : message;
+}
+
+type FilePreviewContext = Pick<RenderContext, "tokens" | "variant" | "onRevealPath"> & {
+  metrics: Pick<RenderContext["metrics"], "bodySize">;
+};
+
+interface PreviewTarget {
+  agentId: string;
+  at: number;
+  path: string;
+  context: FilePreviewContext;
+  reveal: ((path: string) => void) | undefined;
+}
+
+type SidebarFile = Pick<PreviewTarget, "path" | "context" | "reveal"> & { bundle: boolean };
+type SidebarOpen = (
+  file: SidebarFile, load?: ReturnType<typeof loadTextFile>, onMissing?: () => void, onUnreadable?: () => void,
+) => void;
+
+function readErrorAction(errorKind: TextFileErrorKind | null, onMissing?: () => void, onUnreadable?: () => void) {
+  return errorKind === "missing" ? onMissing ?? onUnreadable : onUnreadable;
+}
+const SidebarFileContext = createContext<SidebarOpen | null>(null);
+
+/**
+ * The side insets of the column around the task details (the desktop
+ * sidebar's room for its resize handle and scroll bar). The file page
+ * reaches over them, edge to edge with the column.
+ */
+export const SidebarFileBleedContext = createContext<{ left: number; right: number }>({ left: 0, right: 0 });
+
+export function SidebarFileBleed({ insets, children }: { insets: { left: number; right: number }; children?: React.ReactNode }) {
+  return <SidebarFileBleedContext.Provider value={insets}>{children}</SidebarFileBleedContext.Provider>;
+}
+
+/** The file preview belongs to the selected task, independently of its details. */
+export function SidebarFilePanel({ taskId = null, children }: { taskId?: string | null; children?: React.ReactNode }) {
+  const [selection, setSelection] = useState<{ taskId: string | null; file: SidebarFile | null }>({ taskId, file: null });
+  if (selection.taskId !== taskId) setSelection({ taskId, file: null });
+  const pending = useRef<SidebarFile | null>(null);
+  useLayoutEffect(() => () => { pending.current = null; }, [taskId]);
+  const open = useCallback<SidebarOpen>((file, load, onMissing, onUnreadable) => {
+    pending.current = file;
+    if (!load || (!onMissing && !onUnreadable)) {
+      setSelection({ taskId, file });
+      return;
+    }
+    void load.then((result) => {
+      if (pending.current !== file) return;
+      pending.current = null;
+      if (!result) return;
+      if (result.status === "error") {
+        const action = readErrorAction(result.errorKind, onMissing, onUnreadable);
+        if (action) return action();
+      }
+      setSelection({ taskId, file });
+    });
+  }, [taskId]);
+  const close = useCallback(() => {
+    pending.current = null;
+    setSelection({ taskId, file: null });
+  }, [taskId]);
+  const file = selection.taskId === taskId ? selection.file : null;
+  const panelRef = useRef<View>(null);
+  const bleed = useContext(SidebarFileBleedContext);
+  const shown = file !== null;
+  useEffect(() => shown ? bindSidebarFileEscape(panelRef.current, close) : undefined, [shown, close]);
+  return <SidebarFileContext.Provider value={open}>
+    {children}
+    {file ? <View ref={panelRef} testID="sidebar-file-panel" style={[StyleSheet.absoluteFill, { left: -bleed.left, right: -bleed.right, zIndex: 2, backgroundColor: file.context.tokens.v2.surface0 }]}>
+      <SidebarFileShell key={file.path} file={file} close={close} />
+    </View> : null}
+  </SidebarFileContext.Provider>;
+}
+
+const SIDEBAR_FILE_AGENT = "sidebar-file";
+const noop = () => {};
+const NO_STEP = { previous: false, next: false } as const;
+
+/**
+ * The sidebar's file in the details panel's own chrome, as a file a work
+ * step opens: its header (Back, the file's icon and path, ×) and toolbar
+ * (wrap, text size, then the file's buttons, which fold into "⋯" when the
+ * row is full). There is no block behind it: the shell value is the page's
+ * own, with no neighbours to step to and nothing to widen.
+ */
+function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void }) {
+  const { tokens } = file.context;
+  const capabilities = useInputCapabilities();
+  const paths = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
+  const read = useTextFile(file.path);
+  const shownPath = read?.status === "ready" && read.path ? read.path : file.path;
+  const [wrapOn, toggleWrap] = usePanelWrap();
+  const { detailsFontSize } = useEnhancerPreferences();
+  // Web sets the text size from the toolbar; a phone keeps the sidebar's own size.
+  const web = Platform.OS === "web";
+  const zoom = useMemo<DetailsZoom | undefined>(() => web ? {
+    base: DETAILS_FONT_SIZE_DEFAULT,
+    current: () => getEnhancerPreferences().detailsFontSize,
+    preview: noop,
+    commit(next) {
+      const size = clampDetailsFontSize(next);
+      if (getEnhancerPreferences().detailsFontSize !== size) updateEnhancerPreferences({ detailsFontSize: size });
+    },
+  } : undefined, [web]);
+  const textZoom = web && detailsFontSize !== DETAILS_FONT_SIZE_REFERENCE ? { scale: detailsFontSize / DETAILS_FONT_SIZE_REFERENCE } : 0;
+  const title = shortenHome(shownPath, home);
+  const entry = useMemo<BlockEntry>(() => ({
+    id: `${SIDEBAR_FILE_AGENT}:${file.path}`, agentId: SIDEBAR_FILE_AGENT, at: 0, kind: "tool", seq: 0,
+    navigable: false, hasBody: true, mounted: true, title, titleMono: true, compactTitle: true, subtitle: [],
+    icon: "FileText", readsImage: false, render: () => null, copies: () => [],
+  }), [file.path, title]);
+  const shell = useMemo<DetailsShellValue>(() => ({
+    agentId: SIDEBAR_FILE_AGENT, entry, form: "side", detent: "full", fullscreen: false,
+    pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom,
+  }), [entry, capabilities.hover, close, zoom]);
+  const [bodyScrolled, setBodyScrolled] = useState(false);
+  const actions = useMemo<PreviewActions>(() => ({
+    maximizable: false, maximized: false, maximize: noop, close, fill: true,
+    wrap: { on: wrapOn, toggle: toggleWrap, tokens }, setBodyScrolled,
+  }), [close, wrapOn, toggleWrap, tokens]);
+  return <DetailsShellContext.Provider value={shell}>
+    <PreviewChromeContext.Provider value="details">
+      <PreviewActionsContext.Provider value={actions}>
+        <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
+          <TextZoomContext.Provider value={textZoom}>
+            <NoComposerContext.Provider value>
+              <FilePreview {...file} />
+            </NoComposerContext.Provider>
+          </TextZoomContext.Provider>
+        </DetailsBodyScrolledContext.Provider>
+      </PreviewActionsContext.Provider>
+    </PreviewChromeContext.Provider>
+  </DetailsShellContext.Provider>;
+}
+
+/**
+ * Web: Escape puts the sidebar's file away and returns to the task, before
+ * the board's own Escape would clear the selection (the board listens on
+ * the way up and skips a handled key). The key is the panel's only while it
+ * is shown (Paseo keeps hidden panes mounted), focus is in its board or
+ * nowhere, and nothing above it takes the key first: a hover preview, the
+ * card menu, or a field the board blurs.
+ */
+export function bindSidebarFileEscape(node: unknown, close: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const panel = node as HTMLElement | null;
+  const doc = panel?.ownerDocument;
+  if (!panel || !doc) return () => {};
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (typeof panel.getClientRects !== "function" || panel.getClientRects().length === 0) return;
+    const scope = panel.closest?.(KEY_OWNER) ?? panel;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && !scope.contains(active)) return;
+    if (scope.querySelector?.('[data-testid="task-card-menu"]')) return;
+    // The toolbar's "⋯" menu or a fullscreen image viewer takes Escape for itself.
+    if (doc.querySelector?.('[data-testid="details-copy-menu"]')) return;
+    if (doc.querySelector?.('[data-testid="image-viewer-layer"]')) return;
+    if (hoverPreviewOpen(doc)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+  doc.addEventListener("keydown", keydown, true);
+  return () => doc.removeEventListener("keydown", keydown, true);
+}
+
+/** A hover preview's layer is up: its Escape closes it first. */
+function hoverPreviewOpen(doc: Document): boolean {
+  return Array.from(doc.querySelectorAll?.<HTMLElement>('[data-testid="hover-preview"]') ?? []).some((preview) => {
+    try {
+      return preview.matches(":popover-open");
+    } catch {
+      return preview.getClientRects().length > 0;
+    }
+  });
+}
+
+/** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
+function openFilePreview({ agentId, at, path, title, context, reveal, push }: PreviewTarget & { title: string; push: boolean }): void {
+  const id = `${agentId}:file:${path}`;
+  const copies = () => {
+    const file = getTextFile(path);
+    return [
+      { id: "path", label: "Copy path", icon: "Link", text: path },
+      ...(file?.status === "ready" ? [{ id: "content", label: "Copy file content", icon: "Copy", text: file.text }] : []),
+    ];
+  };
+  const entry: BlockEntry = {
+    id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
+    title, titleMono: true, compactTitle: true, subtitle: [],
+    // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
+    icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
+    render: () => <FilePreview key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
+    copies,
+  };
+  registerBlock(entry).release();
+  detailsApi.open(agentId, id, { navigable: false, detent: "full", push });
+}
+
+/**
+ * Opens a file in the panel; false when it cannot preview as text. A failed
+ * read calls `onMissing` for a missing file and `onUnreadable` for any other
+ * failure. Without a matching action the timeline shows a toast and the
+ * sidebar shows the read error in its own preview.
+ */
+export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
+
+/**
+ * Routes a file press to the enclosing task sidebar or timeline details panel.
+ */
+export function useFilePreview(context: FilePreviewContext, knownPath?: string): FilePreviewOpen | null {
+  const placement = useContext(BlockPlacementContext);
+  const sidebar = useContext(SidebarFileContext);
+  // A link inside the details panel keeps the view it was pressed in, for Back.
+  const inPanel = useContext(DetailsShellContext) !== null;
+  const paths = useContext(PathContext);
+  const { blockDetails } = useEnhancerPreferences();
+  const fallbackHome = useHomeDirectory((sidebar !== null || (placement !== null && blockDetails)) && paths.home === undefined);
+  const home = paths.home ?? fallbackHome;
+  const read = useRpc(textFileRpc);
+  const toast = useToast();
+  const pending = useRef<(() => boolean) | null>(null);
+  const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
+  useLayoutEffect(() => () => {
+    pending.current?.();
+    pending.current = null;
+  }, [timelineAgentId]);
+  if (!sidebar && (!placement || !blockDetails)) return null;
+  const reveal = context.onRevealPath ?? paths.reveal;
+  const cwd = paths.cwd ?? "";
+  if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
+  return (target, onMissing, onUnreadable) => {
+    if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
+      const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
+      sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
+      return true;
+    }
+    const textPath = textPreviewPath(target, cwd);
+    if (!textPath) return false;
+    const absolutePath = home && textPath.startsWith("~/") ? home + textPath.slice(1) : textPath;
+    if (sidebar) {
+      const path = resolveLocalLink(absolutePath, cwd);
+      sidebar({ path, context, reveal, bundle: false }, loadTextFile(path, (target) => read({ cwd, path: target })), onMissing, onUnreadable);
+      return true;
+    }
+    if (!placement) return false;
+    const { agentId, at } = placement;
+    const claim = beginDetailsOpen(agentId);
+    pending.current = claim;
+    void loadTextFile(absolutePath, (path) => read({ cwd, path })).then((file) => {
+      if (pending.current === claim) pending.current = null;
+      if (!claim() || !file) return;
+      if (file.status === "error") {
+        const action = readErrorAction(file.errorKind, onMissing, onUnreadable);
+        if (action) return action();
+        const language = getEnhancerPreferences().language;
+        const message = fileErrorText(file.errorKind, file.error, language);
+        const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
+        toast.error(file.errorKind === "missing" ? message + separator + shortenHome(file.path ?? absolutePath, home) : message);
+        return;
+      }
+      const shownPath = file.path || absolutePath;
+      openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
+    });
+    return true;
+  };
+}
+
+function textPreviewPath(target: string, cwd: string): string | null {
+  // `index.ts:12`, `index.ts:12-20`, `index.ts#L12-L20` name the file; the panel shows it whole.
+  const path = target
+    .replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "")
+    .replace(/(?::\d+){1,2}(?:-\d+)?$/, "");
+  if (!previewsAsText(path)) return null;
+  // Without the agent's directory the daemon would resolve a relative path from its own.
+  if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
+  return path;
+}
+
+function folderOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
+}
+
+const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle }: { agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+  const { tokens, metrics, variant } = context;
+  const { language } = useEnhancerPreferences();
+  // Opening reveals the file on the daemon's machine, which a phone cannot see: as the image viewer, no button there.
+  const capabilities = useInputCapabilities();
+  const touchFirst = capabilities.touch && !capabilities.hover;
+  // A relative link inside the file names a file beside it.
+  const outer = useContext(PathContext);
+  const file = useTextFile(path);
+  const shownPath = file?.status === "ready" && file.path ? file.path : path;
+  const folder = folderOf(shownPath);
+  const revealPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  const openFolder = useCallback(() => {
+    if (!folder) return;
+    void revealPath({ cwd: folder, path: shownPath, reveal: true })
+      .then((result) => {
+        if (result.error && !copyOpenerFallback(result, folder, shownPath, toast)) toast.error(fileOpenError(result));
+      })
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)));
+  }, [folder, revealPath, shownPath, toast]);
+  const paths = useMemo(() => ({ ...outer, cwd: folder || outer.cwd, reveal: reveal ?? outer.reveal }), [outer, folder, reveal]);
+  const placement = useMemo(() => agentId ? { agentId, at, kind: "tool" as const } : null, [agentId, at]);
+  const markdown = isMarkdownPath(path);
+  const [raw, setRaw] = useState(false);
+  const text = file?.text ?? null;
+  const lines = useMemo(() => text?.split("\n") ?? [], [text]);
+  const mono = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+  let body: React.ReactNode;
+  if (bundle) {
+    body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
+  } else if (text !== null && markdown && !raw) {
+    body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
+  } else if (text !== null) {
+    body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
+  } else {
+    const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language) : say(STRINGS.loading, language);
+    body = <View style={{ paddingVertical: space.md }}>
+      <Text style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi,
+        fontSize: TYPE.label.size, lineHeight: TYPE.label.lineHeight }}>{message}</Text>
+    </View>;
+  }
+  return <>
+    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={markdown && text !== null ? (
+      <ToolbarFoldButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+        onPress={() => setRaw((value) => !value)} tokens={tokens} />
+    ) : undefined}>
+      {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+      <>
+        {reveal && !touchFirst ? (
+          bundle
+            ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
+            : <>
+                {folder ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
+                <ToolbarActionButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
+              </>
+        ) : null}
+        {/* The details panel copies the path from its own menu (`copies`); the sidebar's page has only this bar. */}
+        {agentId ? null : <ToolbarCopyButton text={shownPath} icon="Link" label="Copy path" tokens={tokens} />}
+        {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
+      </>
+    </HoverPreviewHeader>
+    <HoverPreviewBody key={raw ? "raw" : "rendered"}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+  </>;
+});

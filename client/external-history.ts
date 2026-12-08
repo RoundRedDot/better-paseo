@@ -1,4 +1,5 @@
 import type { PluginTimelineItem } from "@getpaseo/plugin";
+import { replyImagePaths } from "./components/markdown/render/local-path";
 
 /** Codex imports external tool events as tagged assistant text. */
 export function externalHistoryRows(text: string, phase: string, messageId?: string) {
@@ -33,6 +34,7 @@ export function externalHistoryRows(text: string, phase: string, messageId?: str
   if (!parts.length) return undefined;
   if (position < text.length) parts.push({ kind: "text", text: text.slice(position), offset: position });
 
+  const imagePaths = [...new Set(parts.flatMap((part) => part.kind === "text" ? replyImagePaths(part.text, true) : []))];
   const lastText = parts.findLastIndex((part) => part.kind === "text" && part.text.trim());
   let hash = 2166136261;
   for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
@@ -51,6 +53,7 @@ export function externalHistoryRows(text: string, phase: string, messageId?: str
     rows.push({
       type: "plugin" as const, kind: "omp-assistant", version: 1,
       data: { text: part.text, phase, blockIndex: index,
+        ...(imagePaths.length > 0 ? { imagePaths } : {}),
         ...(index === lastText ? { messageText: text } : {}) },
     });
   });

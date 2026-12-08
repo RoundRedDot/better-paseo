@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 
 import type { TodoTask } from "../../state/todo-timeline";
@@ -29,10 +29,10 @@ export function summarizePlan(text: string): TodoSummary | null {
 }
 
 export function createTodoSummaryStore(api: Api) {
-  const entries = new Map<string, { value: TodoSummary | null; listeners: Set<() => void>; release?: () => void; revision: number; watchers: number }>();
+  const entries = new Map<string, { value: TodoSummary | null; listeners: Set<() => void>; release?: () => void; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
-    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0 }; entries.set(id, entry); }
+    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
     return entry;
   };
   const set = (id: string, value: TodoSummary | null) => {
@@ -42,6 +42,11 @@ export function createTodoSummaryStore(api: Api) {
     entry.value = value;
     for (const listener of entry.listeners) listener();
   };
+  const allowHistory = (id: string) => {
+    const entry = entryFor(id);
+    if (++entry.historyWatchers === 1) entry.backfill?.();
+    return () => { entry.historyWatchers -= 1; };
+  };
   return {
     read: (id: string) => entryFor(id).value,
     subscribe(id: string, listener: () => void) {
@@ -49,20 +54,32 @@ export function createTodoSummaryStore(api: Api) {
       entry.listeners.add(listener);
       return () => { entry.listeners.delete(listener); };
     },
-    watch(id: string) {
+    allowHistory,
+    watch(id: string, history = true) {
       const entry = entryFor(id);
       entry.watchers += 1;
-      if (entry.release) return () => { if (--entry.watchers === 0) { entry.release?.(); entry.release = undefined; } };
+      const disallow = history ? allowHistory(id) : undefined;
+      const unwatch = () => {
+        disallow?.();
+        if (--entry.watchers > 0) return;
+        entry.release?.();
+        entry.release = undefined;
+        entry.backfill = undefined;
+      };
+      if (entry.release) return unwatch;
       const timeline = api.agents.ref(id).timeline;
       let active = true;
+      let ready = false;
       let request = 0;
       const refresh = async () => {
+        if (!ready || !active || !entry.historyWatchers) return;
         const ticket = ++request;
         const revision = entry.revision;
+        const canContinue = () => active && entry.historyWatchers > 0 && ticket === request && entry.revision === revision;
         let cursor: Cursor;
-        for (let pageNumber = 0; pageNumber < 25 && active; pageNumber += 1) {
+        for (let pageNumber = 0; pageNumber < 25 && canContinue(); pageNumber += 1) {
           const page = await timeline.refetch({ direction: cursor ? "before" : "tail", projection: "projected", limit: 40, ...(cursor ? { cursor } : {}) });
-          if (!active || ticket !== request || entry.revision !== revision || page.error || page.reset && cursor) return;
+          if (!canContinue() || page.error || page.reset && cursor) return;
           const row = [...page.entries].reverse().find((candidate) => candidate.item.type === "todo" || candidate.item.type === "tool_call" && candidate.item.detail?.type === "plan");
           if (row) {
             if (row.item.type === "todo") set(id, summarizeTodo(row.item));
@@ -73,11 +90,13 @@ export function createTodoSummaryStore(api: Api) {
           if (!page.startCursor || cursor && (cursor.epoch !== page.startCursor.epoch || page.startCursor.seq >= cursor.seq)) return;
           cursor = page.startCursor;
         }
-        if (active && ticket === request && entry.revision === revision) set(id, null);
+        if (canContinue()) set(id, null);
       };
+      const backfill = () => { void refresh().catch(() => {}); };
       const subscription = timeline.subscribe((update) => {
+        if (update.event.type === "subscription_restored") ready = true;
         if (update.event.type === "subscription_restored" || update.event.type === "replacement") {
-          void refresh().catch(() => {});
+          backfill();
           return;
         }
         if (update.event.type !== "timeline") return;
@@ -88,8 +107,9 @@ export function createTodoSummaryStore(api: Api) {
         else if (item.type === "tool_call" && item.detail?.type === "plan") set(id, summarizePlan(item.detail.text));
       });
       entry.release = () => { active = false; subscription(); };
-      void subscription.ready.then(refresh).catch(() => {});
-      return () => { if (--entry.watchers === 0) { entry.release?.(); entry.release = undefined; } };
+      entry.backfill = backfill;
+      void subscription.ready.then(() => { ready = true; backfill(); }).catch(() => {});
+      return unwatch;
     },
   };
 }
@@ -98,11 +118,12 @@ const stores = new WeakMap<object, ReturnType<typeof createTodoSummaryStore>>();
 const emptySubscribe = () => () => {};
 const emptyRead = () => null;
 
-export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true): TodoSummary | null {
+export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {
   let store = api && stores.get(api);
   if (api && !store) { store = createTodoSummaryStore(api); stores.set(api, store); }
   const summary = useSyncExternalStore(store && enabled ? (listener) => store.subscribe(id, listener) : emptySubscribe,
     store && enabled ? () => store.read(id) : emptyRead, emptyRead);
-  useEffect(() => store && enabled && watch ? store.watch(id) : undefined, [store, id, enabled, watch]);
+  useEffect(() => store && enabled && watch ? store.watch(id, false) : undefined, [store, id, enabled, watch]);
+  useLayoutEffect(() => store && enabled && watch && history ? store.allowHistory(id) : undefined, [store, id, enabled, watch, history]);
   return summary;
 }

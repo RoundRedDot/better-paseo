@@ -22,6 +22,26 @@ describe("the item after a reply", () => {
     for (const done of forget) done();
   });
 
+  it("uses the rendered neighbour when a failed call above the reply has a later timestamp", () => {
+    const reply = nextAt();
+    const failed = nextAt();
+    const next = nextAt();
+    const box = (top: number, left = 0) => () => ({ top, left, width: 400, height: 20 });
+    const forget = [
+      registerTimelineEntry(AGENT, failed, "tool", "failed", box(0)),
+      registerTimelineEntry(AGENT, reply, "reply", "reply", box(36)),
+      registerTimelineEntry(AGENT, next, "reply", "next", box(72)),
+      registerTimelineEntry(AGENT, failed, "tool", "failed", box(60, 500)),
+    ];
+    try {
+      expect(nextEntryIsRow(AGENT, reply, "reply", box(36))).toBe(false);
+      forget.push(registerTimelineEntry(AGENT, next, "tool", "visible", box(60)));
+      expect(nextEntryIsRow(AGENT, reply, "reply", box(36))).toBe(true);
+    } finally {
+      for (const done of forget) done();
+    }
+  });
+
   it("is not a row when a prompt or another reply arrived next", () => {
     const reply = nextAt();
     const prompt = nextAt();

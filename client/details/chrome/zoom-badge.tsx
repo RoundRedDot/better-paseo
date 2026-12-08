@@ -8,6 +8,7 @@ import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { radiusV2, space } from "../../components/theme-tokens";
 import { unselectable } from "../../components/selection";
 import { floatShadow } from "../../ui/tokens/float";
+import { edgeTone, floatEdge } from "../../ui/edge";
 import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { Glyph } from "../../components/glyph";
@@ -37,8 +38,7 @@ export function ZoomBadge({ size, onReset, onStep, onInteraction, canDecrease, c
         onTouchCancel={(event) => { event.stopPropagation(); onInteraction(false); }}
         style={[styles.pill, mobile && styles.mobilePill, {
           backgroundColor: tokens.surface0,
-          borderColor: tokens.v2.border,
-          boxShadow: floatShadow(tokens),
+          ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)),
         }]}>
         <Pressable testID="details-zoom-decrease" accessibilityRole="button"
           accessibilityLabel={toolbarLabel("Decrease text size", language)}
@@ -79,7 +79,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
     paddingHorizontal: space.md,
     borderRadius: radiusV2.pill,
-    borderWidth: 1,
   },
   label: { alignItems: "center", justifyContent: "center", height: 32 },
   reset: { alignItems: "center", justifyContent: "center", height: 32 },

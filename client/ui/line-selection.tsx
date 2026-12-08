@@ -1,12 +1,8 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, type ViewProps } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Platform, View, type ViewProps } from "react-native";
+import { SelectionCapsule } from "./selection-capsule";
+import { FLOAT } from "./tokens/float";
 import type { ExtendedThemeTokens } from "../components/theme-tokens";
-import { FLOAT, floatPressed } from "./tokens/float";
-import { unselectable } from "../components/selection";
-import { useEnhancerPreferences } from "../preferences";
-import { toolbarLabel } from "../i18n/toolbar-strings";
-import { useCopy } from "./use-copy";
 import { PreviewScrollerContext } from "./preview-scroller";
 import { claimContentTouch } from "../details/touch-claim";
 
@@ -16,7 +12,7 @@ const MOVE_SLOP = 8;
 const EDGE_STEP = 2;
 const MAX_EDGE_STEP = 24;
 /** The phone menu's height, fixed so it can be placed before it lays out. */
-const MENU_HEIGHT = 40;
+const MENU_HEIGHT = FLOAT.touchHeight;
 const MENU_GAP = 6;
 
 export interface LineRange { from: number; to: number }
@@ -302,7 +298,7 @@ export function useLineSelection({ enabled, lines, tops, bottom, contentRef }: {
     height: (tops[range.to + 1] ?? bottom) - (tops[range.from] ?? 0),
   } : null;
   return {
-    gutterRef, gutterProps, range, dismiss,
+    gutterRef, gutterProps, range, band, dismiss,
     // Only the selected source text reaches the clipboard, including empty
     // lines and indentation. Display numbers never participate in the range.
     selectedText: range ? lines.slice(range.from, range.to + 1).join("\n") : "",
@@ -320,43 +316,17 @@ function menuTop(band: { top: number; height: number }, bottom: number): number 
   return below + MENU_HEIGHT <= bottom ? below : band.top + MENU_GAP;
 }
 
-/** The phone's Copy for a gutter range, drawn like the web selection bar, icon and all. */
+/**
+ * The phone's Copy, and Translate where the preview belongs to a conversation,
+ * for a gutter range, drawn like the web selection bar, icons and all.
+ */
 export function LineSelectionMenu({ top, text, tokens, dismiss }: {
   top: number;
   text: string;
   tokens: ExtendedThemeTokens;
   dismiss(): void;
 }) {
-  const { copy } = useCopy();
-  const { language } = useEnhancerPreferences();
-  return (
-    <View pointerEvents="box-none" style={[styles.slot, { top }]}>
-      <View testID="preview-line-selection-menu" style={[styles.menu, tokens.v2.elevation.overlay, {
-        backgroundColor: tokens.surface0,
-        borderColor: tokens.v2.border,
-      }]}>
-        <View style={styles.raise}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Copy selected lines"
-            onPress={() => { void copy(text, { feedback: "toast" }).then((ok) => { if (ok) dismiss(); }); }}
-            style={({ pressed }) => [styles.button, pressed && { backgroundColor: floatPressed(tokens) }]}>
-            <Icon name="Copy" size={FLOAT.iconSize} color={tokens.foregroundMuted} />
-            <Text selectable={false} style={[unselectable, styles.label, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>
-              {toolbarLabel("Copy", language)}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    </View>
-  );
+  return <View pointerEvents="box-none" style={{ position: "absolute", top, left: 0, right: 0, zIndex: 2, alignItems: "center" }}>
+    <SelectionCapsule subject="lines" text={text} tokens={tokens} dismiss={dismiss} />
+  </View>;
 }
-
-const styles = StyleSheet.create({
-  slot: { position: "absolute", left: 0, right: 0, zIndex: 2, alignItems: "center" },
-  // The floating controls' frame (float.ts) at a touch target's height.
-  menu: { height: MENU_HEIGHT, borderWidth: 1, borderRadius: FLOAT.radius },
-  raise: { flex: 1, padding: FLOAT.inset, flexDirection: "row" },
-  // Sized by its icon and label: a `flex: 1` item in a frame sized by its
-  // content shrinks to its minimum on iOS and Android, and the label spills out.
-  button: { minWidth: 64, paddingHorizontal: 14, borderRadius: FLOAT.itemRadius, flexDirection: "row", gap: FLOAT.iconText, justifyContent: "center", alignItems: "center" },
-  label: { fontSize: 13, fontWeight: "500" },
-});

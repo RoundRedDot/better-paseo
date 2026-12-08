@@ -10,8 +10,8 @@ import { CornerBadge, HoverPressable, RollingTotal, SlashMark } from "./board-pa
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { HAIRLINE, MOTION } from "./board-style";
 import { laneWidthMenuSections, sortMenuSections } from "./board-menus";
-import { CascadeMenu, type MenuSection } from "./menu";
-import { menuChrome, menuWidth } from "./menu-model";
+import { CascadeMenu, type MenuSection } from "../../ui/menu/cascade-menu";
+import { menuChrome, menuWidth } from "../../ui/menu/menu-model";
 import { activeFilterCount, resolveBoardParams } from "./params";
 import type { BoardController } from "./use-board";
 import { FullConversationSwitch, SearchCancelToggle, SearchInput, SearchStatusMark, useSearchStatusText } from "./search-loading";
@@ -24,6 +24,7 @@ import { useUpdateIndicator } from "./update-indicator";
 import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
 import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
 import { useTasksLanguage } from "../i18n";
+import { floatEdge } from "../../ui/edge";
 
 type ViewPage = "view" | "sort";
 
@@ -185,7 +186,7 @@ export function TabletToolbar(props: {
         <ToolbarButton icon="X" label={strings.closeMenu} theme={theme} onPress={() => setSearchOpen(false)} testID="tablet-search-close" />
       </View> : null}
       {props.filters ? (
-        <View testID="tablet-filter-popover" onAccessibilityEscape={props.filters.onClose} style={{ position: "absolute", top: height + 6, right: filterRight, width: menuWidth(320, scale, props.width - 24), height: Math.min(600, Math.max(0, props.filters.height * 0.8)), borderRadius: 12, borderWidth: HAIRLINE, borderColor: colors.border, backgroundColor: colors.surface1, boxShadow: menuChrome(theme).shadow, elevation: 8, paddingBottom: 16, overflow: "hidden", zIndex: 30 }}>
+        <View testID="tablet-filter-popover" onAccessibilityEscape={props.filters.onClose} style={{ position: "absolute", top: height + 6, right: filterRight, width: menuWidth(320, scale, props.width - 24), height: Math.min(600, Math.max(0, props.filters.height * 0.8)), borderRadius: 12, ...floatEdge(menuChrome(theme).edge, menuChrome(theme).shadow), backgroundColor: colors.surface1, elevation: 8, paddingBottom: 16, overflow: "hidden", zIndex: 30 }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: taskControlHeight(48, scale), borderBottomWidth: HAIRLINE, borderBottomColor: colors.border }}>
             <Text accessibilityRole="header" style={{ flex: 1, fontSize: F.base, fontWeight: "600", color: colors.foreground }}>{strings.filters}</Text>
             <ToolbarButton size={compact ? 28 : 44} icon="X" label={strings.closeMenu} theme={theme} testID="tablet-filter-close" onPress={props.filters.onClose} />

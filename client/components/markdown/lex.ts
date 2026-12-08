@@ -6,9 +6,12 @@
  * of a streaming reply, or the same snippet in another message, is never
  * lexed twice. Pure module: no React.
  */
-import { Lexer, type MarkedOptions, type Token } from "../../vendor/marked";
+import { Lexer, type MarkedOptions, type Token, type TokenizerThis } from "../../vendor/marked";
 import { perfCount, perfOn } from "../../debug/perf";
 import { insightStart, insightTokenizer } from "./insight";
+import { detailsStart, detailsTokenizer } from "./details";
+import { codexBlockStart, codexBlockTokenizer, codexInlineStart, codexInlineTokenizer } from "./codex";
+import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer } from "./mention";
 
 /**
  * `$$ … $$` on its own lines: TeX shown as source (plan D6, no KaTeX). An
@@ -45,6 +48,42 @@ function mathStart(src: string): number | undefined {
   return match[0].startsWith("\n") ? match.index + 1 : match.index;
 }
 
+const BARE_URL_START = /^(?:(?:https?|ftp):\/\/|www\.)/i;
+
+/**
+ * CJK and full-width punctuation: dashes, curly quotes, the ellipsis, the CJK
+ * symbols block (、。「」…) and the full-width forms (，：；！？（）…).
+ * A URL never contains these unencoded, but a Chinese sentence puts one right
+ * after a URL without a space.
+ */
+const WIDE_PUNCTUATION = /[\u2014\u2018-\u201f\u2026\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/;
+
+/**
+ * A bare URL that stops at CJK punctuation. GFM's extended autolink runs to
+ * the next space or `<`, so in `打开 http://a.io/x，然后看。` the link would take
+ * `，然后看。` too. Only the URL is cut: the rest goes back to the lexer, so its
+ * markdown still renders. CJK letters are left in the URL (`/wiki/中文`).
+ */
+function bareUrlTokenizer(this: TokenizerThis, src: string): Token | undefined {
+  if (this.lexer.state.inLink || !BARE_URL_START.test(src)) return undefined;
+  const stop = src.search(WIDE_PUNCTUATION);
+  if (stop < 0) return undefined;
+  return this.lexer.options.tokenizer?.url(src.slice(0, stop)) ?? undefined;
+}
+
+/**
+ * Keep a lone `~` as literal text so numeric ranges such as `170~235ms에서 4~8ms`
+ * never turn the span between two single tildes into GFM strikethrough (#101).
+ * Explicit `~~deleted~~` still falls through to marked's `del` tokenizer, and
+ * inline code spans (`\`...\``) are already handled before or outside `~`.
+ */
+function singleTildeTokenizer(src: string): Token | undefined {
+  if (src.startsWith("~") && src[1] !== "~") {
+    return { type: "text", raw: "~", text: "~" } as Token;
+  }
+  return undefined;
+}
+
 /**
  * The options every lexer in the engine uses. Extensions are given in the
  * shape `marked.use` would build, so no global marked instance is touched.
@@ -54,14 +93,26 @@ export const LEXER_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {},
     childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer],
-    startBlock: [mathStart, insightStart],
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, codexBlockTokenizer as never, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
+    startBlock: [mathStart, insightStart, detailsStart, codexBlockStart],
+    startInline: [codexInlineStart, mentionInlineStart],
   },
 };
 
+const LITERAL_OPTIONS: MarkedOptions = {
+  ...LEXER_OPTIONS,
+  extensions: {
+    renderers: {}, childTokens: {},
+    block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, mentionInlineTokenizer as never],
+    startBlock: [mathStart, insightStart, detailsStart],
+    startInline: [mentionInlineStart],
+  },
+};
 /** Block-level tokens only: what the splitter needs, without inline work. */
-export function lexBlockTokens(markdown: string): Token[] {
-  return new Lexer(LEXER_OPTIONS).blockTokens(markdown);
+export function lexBlockTokens(markdown: string, codex = true): Token[] {
+  return new Lexer(codex ? LEXER_OPTIONS : LITERAL_OPTIONS).blockTokens(markdown);
 }
 
 const LRU_LIMIT = 500;
@@ -82,28 +133,30 @@ const tails = new Map<string, Token[]>();
  * treat the result as read-only: it is shared by every block with this
  * source. `open` marks the tail of a reply that is still streaming.
  */
-export function lexBlock(raw: string, open = false): Token[] {
-  const hit = lru.get(raw);
+export function lexBlock(raw: string, open = false, codex = true): Token[] {
+  const key = (codex ? "1" : "0") + raw;
+  const options = codex ? LEXER_OPTIONS : LITERAL_OPTIONS;
+  const hit = lru.get(key);
   if (hit !== undefined) {
     // Re-inserting moves the key to the young end of the insertion order.
-    lru.delete(raw);
-    lru.set(raw, hit);
+    lru.delete(key);
+    lru.set(key, hit);
     return hit;
   }
   if (!open && perfOn()) perfCount("md.lexFinalMiss");
   if (open) {
-    const tail = tails.get(raw);
+    const tail = tails.get(key);
     if (tail !== undefined) return tail;
-    const tokens: Token[] = Lexer.lex(raw, LEXER_OPTIONS);
-    tails.set(raw, tokens);
+    const tokens: Token[] = Lexer.lex(raw, options);
+    tails.set(key, tokens);
     if (tails.size > TAIL_LIMIT) {
       const oldest = tails.keys().next().value;
       if (oldest !== undefined) tails.delete(oldest);
     }
     return tokens;
   }
-  const tokens: Token[] = Lexer.lex(raw, LEXER_OPTIONS);
-  lru.set(raw, tokens);
+  const tokens: Token[] = Lexer.lex(raw, options);
+  lru.set(key, tokens);
   while (lru.size > LRU_LIMIT) {
     const oldest = lru.keys().next().value;
     if (oldest === undefined) break;

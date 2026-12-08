@@ -6,3 +6,4 @@
 export function isAssistantPlaceholder(text: string): boolean {
   return text.trim() === ".";
 }
+export { isSystemErrorReply } from "../shared/error-reply";

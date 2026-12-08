@@ -9,6 +9,6 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 300_000,
     fileParallelism: false,
-    setupFiles: ["test/unit/helpers/forget-carried.ts"],
+    setupFiles: ["test/unit/helpers/no-node-web-storage.ts", "test/unit/helpers/forget-carried.ts"],
   },
 });

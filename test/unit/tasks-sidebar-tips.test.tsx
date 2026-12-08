@@ -1,3 +1,4 @@
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/dev" }));
 import React from "react";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -312,7 +313,7 @@ describe("sidebar action tips", () => {
     };
     await act(async () => host(root, "sidebar-group-tab-FolderKanban").props.onPress());
     expectLines(rows()[0]!, "Payments", "~/code/payments");
-    expectLines(rows()[1]!, "Website", "~/code/website");
+    expectLines(rows()[1]!, "Website", "/home/dev/code/website");
     expectLines(rows()[2]!, "Server", "/srv/server");
     expect(rows()[3]!.props.style.height).toBe(touch ? 44 : 36);
     await act(async () => rows()[0]!.props.onPress());
@@ -501,7 +502,7 @@ describe("sidebar action tips", () => {
 });
 
 describe("sidebar tips in the board layer", () => {
-  it.each(["E", "S", "A", "G", ",", "]", "/", "Esc", "Space", "空格"])("keeps tooltip prose intact and renders the %s shortcut separately", async (shortcut) => {
+  it.each(["E", "S", "⇧S", "A", "⇧A", "G", ",", "]", "/", "Esc", "Space", "空格"])("keeps tooltip prose intact and renders the %s shortcut separately", async (shortcut) => {
     vi.useFakeTimers();
     const listeners = new Map<string, (event: unknown) => void>();
     const root = {

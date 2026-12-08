@@ -148,6 +148,11 @@ export interface EnhancerPreferences {
    */
   selectionActions: boolean;
   /**
+   * iOS and Android: a table cell's text selects like prose, with a cursor and
+   * handles. The hold and double tap that select cells are off then.
+   */
+  tableTextSelection: boolean;
+  /**
    * The plugin's own markdown rendering for assistant replies. Off hands the
    * turn back to Paseo's renderer, which is the safety valve: the plugin
    * cannot import the host markdown pipeline, so its version is a reasonable
@@ -158,6 +163,21 @@ export interface EnhancerPreferences {
   liveUiReplies: boolean;
   /** Case-insensitive regexes for a fence language whose reply is left to the host. */
   nativeBlockLanguages: string[];
+  /** The plugin's footer under a completed turn's final reply. Paseo 0.17.5 and later draw their own below it. */
+  showReplyFooter: boolean;
+  /** Tool names and MCP server names whose calls stay with the host or another plugin. */
+  passThroughTools: string;
+  /**
+   * When a site's own favicon fails, ask Google's favicon service (through
+   * the daemon) for it. Off by default: it sends every such link's domain to
+   * Google, and Google is out of reach on some networks.
+   */
+  googleFavicons: boolean;
+  /**
+   * The link card a pointer opens over a link (desktop) shows the page's
+   * title, read by the daemon. Intranet names and addresses are never read.
+   */
+  linkTitles: boolean;
   /** Which look the markdown renderer uses. */
   markdownVariant: MarkdownVariantPreference;
   /**
@@ -242,9 +262,16 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   timelineLevel: "standard",
   enhancedUserBubble: false,
   selectionActions: true,
+  tableTextSelection: false,
   assistantMarkdown: true,
-  liveUiReplies: false,
+  // Replies with ```ui/```app fences go to genui (or another live renderer)
+  // by default; without one Paseo shows ordinary Markdown.
+  liveUiReplies: true,
   nativeBlockLanguages: [],
+  showReplyFooter: true,
+  passThroughTools: "",
+  googleFavicons: false,
+  linkTitles: true,
   markdownVariant: "document",
   rowLabelStyle: "icon",
   compactRowSpacing: true,

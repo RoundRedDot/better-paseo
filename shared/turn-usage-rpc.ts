@@ -13,10 +13,13 @@ import { z } from "zod";
  * The server sees every turn start and end, whether or not a client is open,
  * and keeps them on disk.
  */
-export const turnUsageSchema = z.object({
+export const turnTokensSchema = z.object({
   inputTokens: z.number().optional(),
   cachedInputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
+});
+
+export const turnUsageSchema = turnTokensSchema.extend({
   totalCostUsd: z.number().optional(),
   contextWindowMaxTokens: z.number().optional(),
   contextWindowUsedTokens: z.number().optional(),
@@ -30,6 +33,10 @@ export const recordedTurnSchema = z.object({
   endedAt: z.number(),
   /** Absent when the turn reported no new figure. */
   usage: turnUsageSchema.optional(),
+  /** Model active when this turn ran, captured at turn start or end. */
+  model: z.string().optional(),
+  /** Thinking level active when this turn ran; null means model default. */
+  thinkingOptionId: z.string().nullable().optional(),
   /**
    * Why the turn stopped short: the daemon's failure, or the provider's own
    * error that the daemon passed off as the turn's reply (Claude's "You've
@@ -39,17 +46,33 @@ export const recordedTurnSchema = z.object({
 });
 export type RecordedTurn = z.output<typeof recordedTurnSchema>;
 
+/** Per-reply or per-turn model and thinking level recovered from a provider's session file. */
+export const sessionTurnModelSchema = z.object({
+  /** Provider assistant message ID (e.g. Claude `msg_...`), when available. */
+  messageId: z.string().optional(),
+  /** Timestamp of the turn or assistant message in epoch milliseconds. */
+  at: z.number(),
+  model: z.string(),
+  thinkingOptionId: z.string().nullable().optional(),
+});
+export type SessionTurnModel = z.output<typeof sessionTurnModelSchema>;
+
 /** The agent's turns recorded since `since` (epoch ms), oldest first. */
 export const turnUsageRpc = defineRpc({
   name: "turns.usage",
   input: z.object({ agentId: z.string().min(1), since: z.number().optional() }),
-  output: z.object({ turns: z.array(recordedTurnSchema) }),
+  output: z.object({
+    turns: z.array(recordedTurnSchema),
+    sessionModels: z.array(sessionTurnModelSchema).optional(),
+  }),
 });
 
 export const lastTurnSchema = z.object({
   agentId: z.string(),
   startedAt: z.number().optional(),
   endedAt: z.number(),
+  /** Token counts from this turn. Earlier turns are never used here. */
+  tokens: turnTokensSchema.optional(),
   /** The recorded turn's `error`. */
   error: z.string().optional(),
   /**
@@ -63,7 +86,7 @@ export type LastTurn = z.output<typeof lastTurnSchema>;
 
 /**
  * Each agent's latest recorded turn, for the Tasks board's "last turn" time
- * and the cost a running card shows.
+ * and token counts, plus the latest reported cost.
  * The agent's `updatedAt` moves whenever the daemon touches it (a resume, a
  * mode change), so it cannot say when a turn ended. Agents without a record
  * are left out.

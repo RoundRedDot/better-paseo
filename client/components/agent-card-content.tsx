@@ -1,18 +1,20 @@
-import React, { useMemo, useState, type ReactNode } from "react";
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import React, { useContext, useMemo, useState, type ReactNode } from "react";
+import { View, Text, Pressable, Platform, StyleSheet, useWindowDimensions } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useAgent } from "@getpaseo/plugin/client";
 import { Glyph } from "./glyph";
 import { ProviderLogo } from "./provider-logo";
 import { MarkdownView } from "./markdown/markdown-view";
 import { PreviewLines } from "../ui/preview-lines";
-import { usePreviewPanel } from "../ui/hover-preview";
+import { PreviewChromeContext, usePreviewPanel } from "../ui/hover-preview";
+import { DetailsShellContext } from "../details/contracts";
 import { blockProseBase } from "../ui/tokens/typography";
 import { mix, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
 import { useCopy } from "../ui/use-copy";
 import { useHover } from "../ui/use-hover";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { providerName, shortAgentId, shouldFold } from "../tools/agent-row";
+import { selectionColorProps } from "./text-selection";
 
 /*
  * The opened body of every agent card (agent cards design 5.2). The row above
@@ -87,18 +89,22 @@ export function AgentIdentityStrip({ testID, provider, leading, fields = [], sta
   mobile: boolean;
 }) {
   const label = providerName(provider);
+  // The desktop side panel's body starts flush under the toolbar's rule, so
+  // the strip takes the divider's gap above it too and sits centred between them.
+  const shell = useContext(DetailsShellContext);
+  const flush = useContext(PreviewChromeContext) === "details" && Platform.OS === "web" && shell?.form === "side";
   // The ID sits outside the wrapping fields, so it ends the last line instead of wrapping onto one alone.
-  return <View testID={`${testID}-metadata`} style={styles.stripRow}><View style={styles.strip}>
+  return <View testID={`${testID}-metadata`} style={[styles.stripRow, flush && styles.stripFlush]}><View style={styles.strip}>
     {leading ?? (provider ? <View style={styles.item}>
       <ProviderLogo provider={provider} size={12} neutralColor={tokens.foregroundMuted} />
-      <Text selectable style={[styles.provider, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{label}</Text>
+      <Text selectable {...selectionColorProps()} style={[styles.provider, { color: tokens.foreground, fontFamily: tokens.fontUi }]}>{label}</Text>
     </View> : null)}
     {fields.map((field) => <AgentCardMetadataItem key={field.key} testID={`${testID}-${field.key}`}
       accessibilityLabel={field.accessibilityLabel ?? field.label} icon={field.icon} iconColor={field.iconColor ?? tokens.foregroundMuted}
       label={field.label} tokens={tokens} />)}
     {state ? <View testID={`${testID}-state`} style={styles.item} accessibilityLabel={stateLabel ?? state}>
       <View style={[styles.dot, { backgroundColor: agentStateColor(state, tokens) }]} />
-      <Text selectable style={[styles.field, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{stateLabel ?? state}</Text>
+      <Text selectable {...selectionColorProps()} style={[styles.field, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{stateLabel ?? state}</Text>
     </View> : null}
   </View>
     {agentId ? <AgentId agentId={agentId} testID={testID} tokens={tokens} mobile={mobile} /> : null}
@@ -111,7 +117,7 @@ export function AgentCardMetadataItem({ testID, accessibilityLabel, icon, iconCo
 }) {
   return <View testID={testID} accessibilityLabel={accessibilityLabel} style={styles.item}>
     <Icon name={icon} size={12} color={iconColor} />
-    <Text selectable numberOfLines={1} style={[styles.field, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{label}</Text>
+    <Text selectable {...selectionColorProps()} numberOfLines={1} style={[styles.field, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{label}</Text>
   </View>;
 }
 
@@ -146,7 +152,7 @@ export function AgentSection({ label, tokens, children, testID }: {
 export function AgentErrorLine({ text, tokens }: { text: string; tokens: ExtendedThemeTokens }) {
   return <View testID="agent-error" style={styles.errorRow}>
     <View style={styles.errorIcon}><Icon name="CircleX" size={14} color={tokens.danger} /></View>
-    <Text selectable style={[styles.errorText, { color: tokens.danger, fontFamily: tokens.fontUi }]}>{text}</Text>
+    <Text selectable {...selectionColorProps()} style={[styles.errorText, { color: tokens.danger, fontFamily: tokens.fontUi }]}>{text}</Text>
   </View>;
 }
 
@@ -154,7 +160,7 @@ export function AgentErrorLine({ text, tokens }: { text: string; tokens: Extende
 export function AgentNote({ text, tokens, testID }: { text: string; tokens: ExtendedThemeTokens; testID?: string }) {
   return <View testID={testID} style={styles.note}>
     <Icon name="Info" size={12} color={tokens.foregroundMuted} />
-    <Text selectable style={[styles.noteText, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{text}</Text>
+    <Text selectable {...selectionColorProps()} style={[styles.noteText, { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{text}</Text>
   </View>;
 }
 
@@ -166,8 +172,8 @@ const FADE_STEPS = 8;
  * Markdown the card is about. Inline, a long body folds to 200px under a fade
  * with "Show all - N lines"; a hover preview never folds, its panel scrolls.
  */
-export function AgentMarkdown({ text, tokens, mobile, raw = false, testID }: {
-  text: string; tokens: ExtendedThemeTokens; mobile: boolean; raw?: boolean; testID?: string;
+export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codexDirectives = false }: {
+  text: string; tokens: ExtendedThemeTokens; mobile: boolean; raw?: boolean; testID?: string; codexDirectives?: boolean;
 }) {
   const inPreview = usePreviewPanel() !== null;
   const lines = useMemo(() => text.split("\n"), [text]);
@@ -175,9 +181,14 @@ export function AgentMarkdown({ text, tokens, mobile, raw = false, testID }: {
   const [open, setOpen] = useState(false);
   const folded = foldable && !open;
   const surface = tokens.row.outputBg;
-  const content = raw ? <PreviewLines text={text} lines={lines} tokens={tokens} style={{ color: tokens.foreground,
-    fontFamily: tokens.fontMono, fontSize: tokens.typography.mono.size, lineHeight: tokens.typography.mono.lineHeight }} /> :
-    <MarkdownView text={text} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />;
+  const rawStyle = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+  const content = raw ? <PreviewLines text={text} lines={lines} tokens={tokens} style={rawStyle} /> :
+    <MarkdownView text={text} codexDirectives={codexDirectives} tokens={tokens} variant="document" compact={mobile} size={blockProseBase(tokens.typography)} />;
   return <View testID={testID}>
     <View testID={folded ? "agent-body-folded" : undefined} style={folded ? styles.folded : undefined}>
       {content}
@@ -203,7 +214,7 @@ export function permissionBorder(tokens: ExtendedThemeTokens): string {
 /** Inline code-like line: a command or a request ID. */
 export function AgentCode({ text, tokens }: { text: string; tokens: ExtendedThemeTokens }) {
   return <View style={[styles.code, { backgroundColor: tokens.v2.surface2 }]}>
-    <Text selectable style={{ color: tokens.foreground, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 18 }}>{text}</Text>
+    <Text selectable {...selectionColorProps()} style={{ color: tokens.foreground, fontFamily: tokens.fontMono, fontSize: 12, lineHeight: 18 }}>{text}</Text>
   </View>;
 }
 
@@ -216,13 +227,14 @@ export function useCardMobile(compact = false): boolean {
 
 const styles = StyleSheet.create({
   stripRow: { flexDirection: "row", alignItems: "flex-end", gap: space.md, minWidth: 0 },
+  stripFlush: { paddingTop: space.sm },
   strip: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.md, rowGap: space.xs, minHeight: 20, minWidth: 0 },
   item: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, maxWidth: "100%", flexShrink: 1 },
   provider: { fontSize: 12, lineHeight: 20, fontWeight: "500" },
   field: { fontSize: 12, lineHeight: 20, flexShrink: 1 },
   // State labels are lowercase, so the dot centres on the x-height, which sits 1px below the line box's centre.
   dot: { width: 6, height: 6, borderRadius: 3, transform: [{ translateY: 1 }] },
-  id: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 20, borderRadius: radiusV2.block },
+  id: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 20, borderRadius: radiusV2.block },
   idText: { fontSize: 11, lineHeight: 16 },
   divider: { height: 1, marginHorizontal: -BODY_PAD },
   section: { gap: 2, minWidth: 0 },

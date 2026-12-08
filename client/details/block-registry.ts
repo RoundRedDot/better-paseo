@@ -250,10 +250,12 @@ function subscribeEntry(agentId: string, id: string | null, listener: () => void
   };
 }
 
+const NOOP = () => {};
+
 /** Every known block for an agent, in stable timeline order. */
-export function useBlockList(agentId: string): readonly BlockEntry[] {
-  const subscribe = useCallback((listener: () => void) => subscribeList(agentId, listener), [agentId]);
-  const snapshot = useCallback(() => getBlockList(agentId), [agentId]);
+export function useBlockList(agentId: string | null): readonly BlockEntry[] {
+  const subscribe = useCallback((listener: () => void) => agentId === null ? NOOP : subscribeList(agentId, listener), [agentId]);
+  const snapshot = useCallback(() => agentId === null ? EMPTY : getBlockList(agentId), [agentId]);
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 

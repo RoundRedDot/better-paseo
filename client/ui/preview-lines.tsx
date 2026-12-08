@@ -1,5 +1,6 @@
 import React, { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  Dimensions,
   Platform,
   StyleSheet,
   Text,
@@ -12,7 +13,9 @@ import {
 import { space, type ExtendedThemeTokens } from "../components/theme-tokens";
 import { diffLineNumbers } from "../components/diff-lines";
 import { lineNumberWidth } from "../components/syntax-highlight";
-import { selectionCodeText } from "../components/selection-actions";
+import { selectionCodeText, selectionSurface } from "../components/selection-actions";
+import { surfaceProps } from "../components/view-props";
+import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { unselectable } from "../components/selection";
 import { useEnhancerPreferences } from "../preferences";
 import { usePreviewWraps } from "./hover-preview";
@@ -78,9 +81,12 @@ export function sameLineTops(a: readonly number[], b: readonly number[] | null):
 /**
  * The same tops on web, where text reports no layout: the first character of
  * each source line, measured with a range. An empty line is its own `\n`,
- * which may have no box; it then sits one line below the line before.
+ * which may have no box; it then sits one line below the line before. So
+ * does a last line left empty by a final `\n`, as most files end: it has no
+ * character at all, and without it the count never matched, which left every
+ * number a line height below the last whatever the lines wrapped to.
  */
-function measureWebTops(root: HTMLElement, lineHeight: number, count: number): number[] | null {
+export function measureWebTops(root: HTMLElement, lineHeight: number, count: number): number[] | null {
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = doc.createRange();
@@ -98,6 +104,7 @@ function measureWebTops(root: HTMLElement, lineHeight: number, count: number): n
       starts = text[index] === "\n";
     }
   }
+  if (starts && tops.length > 0) tops.push(Number.NaN);
   if (tops.length !== count || !Number.isFinite(tops[0])) return null;
   // A glyph box sits inside its line by half the leading; the first line is at 0.
   const first = tops[0]!;
@@ -135,9 +142,17 @@ interface PreviewLinesProps {
  * numbers are placed from where that text laid each source line out.
  */
 export function PreviewLines(props: PreviewLinesProps) {
+  const scope = useContext(SelectionTranslationContext);
+  const bindScope = useCallback((node: View | null) => {
+    if (!node || !scope) return;
+    bindSelectionScopeElement(node, scope);
+    return () => bindSelectionScopeElement(node, null);
+  }, [scope]);
   if (Platform.OS !== "web" && (props.lines.length > TEXT_CHUNK_LINES * 4 || props.text.length > TEXT_CHUNK_CHARS)) {
     return <ChunkedPreviewLines {...props} />;
   }
+  const scopeData = Platform.OS === "web" ? selectionScopeDataSet(scope) : null;
+  if (scopeData) return <View ref={bindScope} {...surfaceProps(selectionSurface, { dataSet: scopeData } as never)}><PreviewLinesBody {...props} /></View>;
   return <PreviewLinesBody {...props} />;
 }
 
@@ -154,7 +169,15 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
     : props.lines.map((_, index) => (props.firstLine ?? 1) + index), [props.diff, props.lines, props.firstLine]);
   const gutter = lineNumberWidth(numbers.reduce<number>((max, number) => Math.max(max, number ?? 0), 0), tokens.typography.mono.size);
   const [width, setWidth] = useState(0);
-  const [loaded, setLoaded] = useState(() => new Set(["0:0"]));
+  // Mount enough leading chunks on the first render to cover the initial
+  // viewport before the drawer slides in, so visible chunks do not mount mid-slide
+  // and remount on iOS when the drawer comes to rest.
+  const [loaded, setLoaded] = useState(() => initialLoadedChunks(chunks, {
+    width: Dimensions.get("window").width || 320,
+    lineHeight: tokens.typography.mono.lineHeight,
+    fontSize: tokens.typography.mono.size,
+    wraps,
+  }, Dimensions.get("window").height || 800));
   const layouts = useRef(new Map<string, { y: number; height: number }>());
   const frame = useRef<number | null>(null);
   const alive = useRef(false);
@@ -203,7 +226,8 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
     {chunks.map((chunk) => {
       const key = `${chunk.from}:${chunk.offset}`;
       return <View key={key} testID="preview-text-chunk" onLayout={(event) => {
-        layouts.current.set(key, event.nativeEvent.layout);
+        const { y, height } = event.nativeEvent.layout;
+        layouts.current.set(key, { y, height });
         measure();
       }}>
         {!viewport || loaded.has(key) ? <PreviewChunk props={props} chunk={chunk} numbers={numbers} gutter={gutter} />
@@ -211,6 +235,22 @@ function ChunkedPreviewLines(props: PreviewLinesProps) {
       </View>;
     })}
   </View>;
+}
+
+function initialLoadedChunks(
+  chunks: readonly TextChunk[],
+  layout: { width: number; fontSize: number; lineHeight: number; wraps: boolean },
+  targetHeight: number,
+): Set<string> {
+  const keys = new Set<string>();
+  let y = 0;
+  for (const chunk of chunks) {
+    keys.add(`${chunk.from}:${chunk.offset}`);
+    y += estimatedChunkHeight(chunk, layout);
+    if (y >= targetHeight) break;
+  }
+  if (keys.size === 0) keys.add("0:0");
+  return keys;
 }
 
 function estimatedChunkHeight(chunk: TextChunk, layout: { width: number; fontSize: number; lineHeight: number; wraps: boolean }): number {
@@ -345,6 +385,8 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
         // whole column, never an individual number. Numbers stay out of copies.
         <View ref={selection.gutterRef} {...selection.gutterProps} pointerEvents="box-only"
           testID="preview-line-numbers" style={[styles.gutter, { width: gutter }, !wraps && stickyGutter(tokens)]}>
+          {selection.band ? <View testID="preview-gutter-selection" pointerEvents="none"
+            style={[styles.stripe, selection.band, { backgroundColor: tokens.textSelection }]} /> : null}
           {numbers.map((number, index) => (
             <Text key={index} selectable={false}
               style={[styles.number, {
@@ -378,7 +420,7 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
         ) : null}
         {selection.selectionStyle ? (
           <View testID="preview-line-selection" pointerEvents="none" style={[
-            styles.stripe, selection.selectionStyle, { backgroundColor: tokens.accentBg },
+            styles.stripe, selection.selectionStyle, { backgroundColor: tokens.textSelection },
           ]} />
         ) : null}
         {body}

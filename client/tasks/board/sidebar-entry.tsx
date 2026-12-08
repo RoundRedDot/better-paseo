@@ -1,3 +1,4 @@
+import { useHomeDirectory } from "../../state/home-directory";
 import React, { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PaseoApi } from "@getpaseo/client";
@@ -10,7 +11,7 @@ import { useTaskCounts, type CountScope } from "../data";
 import { firstPromptStoreFor } from "../data/first-prompt";
 import { subagentFirstPrompts } from "../data/subagent-timeline";
 import { conversationSearchFor } from "../data/search-conversations";
-import { useDeviceSettingsReport, useDeviceTasksPreferences } from "../device-preferences";
+import { useDeviceTasksPreferences } from "../device-preferences";
 import { LANE_STATUS, type TaskCard } from "../model";
 import { HOST_FONT, TaskText as Text, TasksTypography } from "../typography";
 import { useTasksLanguage } from "../i18n";
@@ -43,11 +44,15 @@ const SCREEN_ID = "tasks";
  * item only in providers, so a null item leaves no gap.
  */
 export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?: ReactNode }) {
-  useDeviceSettingsReport();
-  const settings = useTasksSettings(props.host.id);
+  const shared = useTasksSettings(props.host.id);
+  const device = useDeviceTasksPreferences(shared, { compact: props.layout.compact, platform: props.layout.platform });
+  const settings = device.settings ?? shared;
   const language = useTasksLanguage();
   if (!settings) return props.placeholder ?? null;
   if (!settings.enabled) return null;
+  // Wait for device preferences before subscribing so a device with a local
+  // "none" override (or compact native default) never flashes an unwanted subscription (#94).
+  if (!device.ready && !device.error) return <TasksRow {...props} label={BOARD_STRINGS[language].name} />;
   loadMark("sidebar.full");
   const mode = settings.sidebar.count;
   const label = BOARD_STRINGS[language].name;
@@ -80,6 +85,7 @@ function TasksRow(props: PluginSidebarItemProps & { label: string; trailing?: Re
  * prompts loaded already, and follows them as they land.
  */
 function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSettings): CountScope {
+  const home = useHomeDirectory();
   const params = useSyncExternalStore(subscribeBoardParams, () => lastBoardParams(hostId), () => lastBoardParams(hostId));
   const shared = useSettings(TASKS_SETTINGS);
   const device = useDeviceTasksPreferences(shared.status === "ready" ? shared.values : null);
@@ -99,14 +105,14 @@ function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSett
   // A new scope (`promptsVersion` included) counts again.
   return useMemo(() => {
     const { filters } = resolveBoardParams(params, { hideSubtasks: board.hideSubtasks, doneWindow: board.doneWindow });
-    if (!searching) return { filters };
+    if (!searching) return { filters, home };
     const firstMessage = (card: TaskCard) => {
       if (conversations.query() === params.query.trim().toLowerCase()) return conversations.messages().get(card.id);
       const prompt = (card.subagent ? subagentFirstPrompts : prompts).read(card.id);
       return prompt.state === "ready" ? prompt.text : undefined;
     };
-    return { filters, firstMessage };
-  }, [params, board.hideSubtasks, board.doneWindow, searching, prompts, promptsVersion, conversations, conversationVersion]);
+    return { filters, firstMessage, home };
+  }, [params, board.hideSubtasks, board.doneWindow, searching, prompts, promptsVersion, conversations, conversationVersion, home]);
 }
 
 /** Needs input, running and review, in the board's lane order, as the board's filters leave them; needs input in the warning colour. */

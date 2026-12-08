@@ -131,6 +131,25 @@ describe("the host's gap between rows", () => {
     await act(async () => { renderer.unmount(); forget(); });
   });
 
+  it("decides nothing from the row under a merged row, which takes back gaps it counts", async () => {
+    // The merged row takes back its member's gap whether or not that member
+    // is drawn under it in this pane; a pane without it shows the next row
+    // touching it, which must not read as a stacking host.
+    resetHostRowGap();
+    const boxes = [{ top: 100, height: 40 }, { top: 0, height: 0 }, { top: 140, height: 40 }];
+    let created = 0;
+    const createNodeMock = () => {
+      const box = boxes[created++] ?? { top: 0, height: 0 };
+      return { measureInWindow: (callback: (x: number, y: number, w: number, h: number) => void) => callback(0, box.top, 300, box.height) };
+    };
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      tool("counted-1", 5500, "/tmp/counted.ts"), tool("counted-2", 5501, "/tmp/counted.ts"), tool("counted-after", 5502)),
+    { createNodeMock }); });
+    expect(hostStacksRows()).toBeNull();
+    await act(async () => renderer.unmount());
+  });
+
   it("gives a merged row's gap back by what follows its last member on a stacking host", async () => {
     resetHostRowGap();
     noteRowGap(0);

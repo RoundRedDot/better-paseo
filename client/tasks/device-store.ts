@@ -1,12 +1,17 @@
-import { LANE_WIDTHS, type TasksSettings } from "../../shared/tasks-settings";
+import { LANE_WIDTHS, SIDEBAR_COUNTS, type SidebarCount, type TasksSettings } from "../../shared/tasks-settings";
 import { DEFAULT_OPEN_TASKS_SHORTCUT, validTasksShortcut } from "./shortcut-model";
 
 export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "laneWidth"] as const;
 export const CARD_TITLE_LINE_COUNTS = ["1", "2", "3", "4", "all"] as const;
-const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut"] as const;
+const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount"] as const;
 export type CardTitleLineCount = (typeof CARD_TITLE_LINE_COUNTS)[number];
 export const DEFAULT_CARD_TITLE_LINES: CardTitleLineCount = "2";
-export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE_BOARD_FIELDS)[number]> & { titleLines: CardTitleLineCount; openShortcut: string | null };
+export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE_BOARD_FIELDS)[number]> & {
+  titleLines: CardTitleLineCount;
+  openShortcut: string | null;
+  /** Explicit per-device sidebar count; `null` or omitted follows the layout default. */
+  sidebarCount?: SidebarCount | null;
+};
 /** Why a record is written: a first seed, an edit of some fields, or (none) a full replace. */
 export type DeviceWriteIntent = { kind: "seed" } | { kind: "patch"; patch: Partial<DeviceBoardPreferences> };
 
@@ -16,21 +21,50 @@ export interface DevicePreferenceStorage {
   write(value: string, intent?: DeviceWriteIntent): void | string | null | Promise<void | string | null>;
 }
 
-export function deviceBoardPreferences(board: TasksSettings["board"]): DeviceBoardPreferences {
-  return { hideSubtasks: board.hideSubtasks, showArchived: board.showArchived, showEmptyGroups: board.showEmptyGroups, laneWidth: board.laneWidth, titleLines: DEFAULT_CARD_TITLE_LINES, openShortcut: DEFAULT_OPEN_TASKS_SHORTCUT };
+export function deviceBoardPreferences(board: TasksSettings["board"], sidebarCount: SidebarCount | null = null): DeviceBoardPreferences {
+  return {
+    hideSubtasks: board.hideSubtasks,
+    showArchived: board.showArchived,
+    showEmptyGroups: board.showEmptyGroups,
+    laneWidth: board.laneWidth,
+    titleLines: DEFAULT_CARD_TITLE_LINES,
+    openShortcut: DEFAULT_OPEN_TASKS_SHORTCUT,
+    ...(sidebarCount !== null ? { sidebarCount } : null),
+  };
 }
 
 function decode(raw: string): DeviceBoardPreferences {
   const value = JSON.parse(raw) as Partial<DeviceBoardPreferences>;
-  if (!value || typeof value.hideSubtasks !== "boolean" || typeof value.showArchived !== "boolean" || typeof value.showEmptyGroups !== "boolean" || !LANE_WIDTHS.includes(value.laneWidth!) || value.titleLines !== undefined && !CARD_TITLE_LINE_COUNTS.includes(value.titleLines) || value.openShortcut !== undefined && !validTasksShortcut(value.openShortcut)) {
+  if (
+    !value ||
+    typeof value.hideSubtasks !== "boolean" ||
+    typeof value.showArchived !== "boolean" ||
+    typeof value.showEmptyGroups !== "boolean" ||
+    !LANE_WIDTHS.includes(value.laneWidth!) ||
+    (value.titleLines !== undefined && !CARD_TITLE_LINE_COUNTS.includes(value.titleLines)) ||
+    (value.openShortcut !== undefined && !validTasksShortcut(value.openShortcut)) ||
+    (value.sidebarCount !== undefined && value.sidebarCount !== null && !SIDEBAR_COUNTS.includes(value.sidebarCount))
+  ) {
     throw new Error("Invalid device Tasks preferences");
   }
-  return { hideSubtasks: value.hideSubtasks, showArchived: value.showArchived, showEmptyGroups: value.showEmptyGroups, laneWidth: value.laneWidth!, titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES, openShortcut: value.openShortcut === undefined ? DEFAULT_OPEN_TASKS_SHORTCUT : value.openShortcut };
+  return {
+    hideSubtasks: value.hideSubtasks,
+    showArchived: value.showArchived,
+    showEmptyGroups: value.showEmptyGroups,
+    laneWidth: value.laneWidth!,
+    titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES,
+    openShortcut: value.openShortcut === undefined ? DEFAULT_OPEN_TASKS_SHORTCUT : value.openShortcut,
+    ...(value.sidebarCount !== undefined && value.sidebarCount !== null ? { sidebarCount: value.sidebarCount } : null),
+  };
 }
 
 /** The old host fields are migration input only; never send a device edit back to the daemon. */
 export function sharedTasksSettings(next: TasksSettings, saved: TasksSettings): TasksSettings {
-  return { ...next, board: { ...next.board, hideSubtasks: saved.board.hideSubtasks, showArchived: saved.board.showArchived, showEmptyGroups: saved.board.showEmptyGroups, laneWidth: saved.board.laneWidth } };
+  return {
+    ...next,
+    board: { ...next.board, hideSubtasks: saved.board.hideSubtasks, showArchived: saved.board.showArchived, showEmptyGroups: saved.board.showEmptyGroups, laneWidth: saved.board.laneWidth },
+    sidebar: saved.sidebar,
+  };
 }
 
 /**
@@ -47,6 +81,8 @@ export function createDeviceTasksStore(storage: DevicePreferenceStorage, provisi
   let inflight = 0;
   /** The latest record reported while a write was pending. */
   let deferred: string | null = null;
+  const same = (a: DeviceBoardPreferences, b: DeviceBoardPreferences) =>
+    DEVICE_PREFERENCE_FIELDS.every((key) => (a[key] ?? null) === (b[key] ?? null));
   /** Shows a reported record, keeping any error a failed write left. */
   const take = (raw: string) => {
     let values: DeviceBoardPreferences;
@@ -55,7 +91,7 @@ export function createDeviceTasksStore(storage: DevicePreferenceStorage, provisi
     } catch {
       return;
     }
-    if (state.values && DEVICE_PREFERENCE_FIELDS.every((key) => state.values![key] === values[key])) return;
+    if (state.values && same(state.values, values)) return;
     state = { ...state, values, ready: true };
     emit();
   };
@@ -92,7 +128,7 @@ export function createDeviceTasksStore(storage: DevicePreferenceStorage, provisi
     } catch {
       return;
     }
-    if (!state.values || DEVICE_PREFERENCE_FIELDS.some((key) => state.values![key] !== values[key])) accept(values);
+    if (!state.values || !same(state.values, values)) accept(values);
   };
   return {
     snapshot: () => state,

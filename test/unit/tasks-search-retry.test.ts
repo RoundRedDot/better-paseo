@@ -4,7 +4,7 @@ import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import type { TaskCard } from "../../client/tasks/model";
 
-const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed });
+const card = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, autoReadTimeline: !closed });
 const page = (text: string) => ({ entries: [{ item: { type: "user_message", text } }], error: null });
 // `Promise.withResolvers` needs lib ES2024; this repo's tests use this helper instead.
 function deferred<T>() {
@@ -61,6 +61,19 @@ describe("first-message coverage counts", () => {
 });
 
 describe("single-card retry guard", () => {
+  it("keeps a normal card's in-flight read when its parent origin arrives", async () => {
+    const request = deferred<unknown>();
+    const read = vi.fn().mockImplementationOnce(() => request.promise).mockResolvedValueOnce(page("hello"));
+    const api = { agents: { ref: () => ({ timeline: { refetch: read } }) } } as never;
+    let current = card("paged");
+    const retried = retrySearchPrompt(api, current, () => current);
+    current = { ...current, parent: { id: "origin", title: "Origin", missing: false, archived: true } };
+    request.resolve({ error: null, entries: [], hasNewer: true, endCursor: { epoch: "one", seq: 8 } });
+    await retried;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(firstPromptStoreFor(api).read(current.id)).toMatchObject({ state: "ready", text: "hello" });
+  });
+
   it("stops pagination if the owner closes and uses the same guard for single-card retry", async () => {
     const request = deferred<unknown>();
     const read = vi.fn(() => request.promise);

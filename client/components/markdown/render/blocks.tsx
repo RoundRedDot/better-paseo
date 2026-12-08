@@ -1,18 +1,26 @@
 import React from "react";
 import { Platform, Text, View } from "react-native";
 import type { MarkedToken, Token, Tokens } from "../../../vendor/marked";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import type { MathToken } from "../lex";
 import type { InsightToken } from "../insight";
+import type { DetailsToken } from "../details";
+import { DetailsBlock } from "./details-block";
+import type { CodexToken } from "../codex";
+import { lexBlock } from "../lex";
+import { CodexBlock } from "./codex-block";
+import { CodexFileGroup } from "./codex-cards";
 import { CodeBlock } from "./code-block";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
 import { contentTextProps, contentTextStyle } from "../../../ui/content-text";
 import { MarkdownProse, NativeProseGroup } from "./prose";
-import { nativeList, nativeParagraphs } from "./native-prose-source";
+import { hasCodexInline, nativeList, nativeParagraphs } from "./native-prose-source";
+import { hasMentionInline } from "../mention";
 import { CopyButton } from "../../../ui/copy-button";
 import { LocalImage } from "./local-image";
 import { splitLocalImages } from "./local-path";
+import { hasProseMath, tokenHasRenderableMath, tokensSpanClosedBracketMath } from "../math";
 import {
   BULLETS,
   CHAR_RATIO_MONO,
@@ -28,6 +36,7 @@ import { reuseNode, type NodeReuse } from "./reuse";
 import { blockSelectionText } from "./block-selection";
 import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { space } from "../../theme-tokens";
+import { MarkdownProseCard } from "./prose-card";
 
 export interface BlockOptions {
   /** The first block of the message: a heading there takes no top margin. */
@@ -38,10 +47,16 @@ export interface BlockOptions {
   inQuote?: boolean;
   /** The open tail's parts as drawn last, for the parts a chunk left alone. */
   reuse?: NodeReuse;
+  openingRuleMargin?: number;
 }
 
 function optionSource(options: BlockOptions): string {
   return `${options.first ? 1 : 0}${options.open ? 1 : 0}${options.inQuote ? 1 : 0}`;
+}
+function delegatesMathToHost(raw: string, context: RenderContext, inlineTokens?: readonly Token[]): boolean {
+  if (context.renderText) return false;
+  if (inlineTokens && (hasCodexInline(inlineTokens) || hasMentionInline(inlineTokens))) return false;
+  return hasProseMath(raw);
 }
 
 /** Block tokens as React Native nodes; `space` and link definitions draw nothing. */
@@ -51,31 +66,62 @@ export function renderBlocks(
   keyPrefix: string,
   options: BlockOptions,
 ): React.ReactNode[] {
+  if (!context.renderText && tokensSpanClosedBracketMath(tokens)) {
+    const raw = tokens.map((token) => token.raw).join("").trimEnd();
+    return [<Markdown key={keyPrefix}>{raw}</Markdown>];
+  }
   if (Platform.OS === "ios" && !context.plainProse) {
     const list = tokens.find((token) => token.type !== "space");
-    if (nativeParagraphs(tokens) ||
-      (list && nativeList(list) && tokens.every((token) => token === list || token.type === "space"))) {
+    if (
+      !tokens.some(tokenHasRenderableMath) &&
+      (nativeParagraphs(tokens) ||
+        (list && nativeList(list) && tokens.every((token) => token === list || token.type === "space")))
+    ) {
       return [<NativeProseGroup key={keyPrefix} context={context} tokens={tokens} inQuote={options.inQuote} />];
     }
   }
   const out: React.ReactNode[] = [];
   let first = options.first;
-  tokens.forEach((token, index) => {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     const key = `${keyPrefix}.${index}`;
-    const blockOptions = { ...options, first };
-    const node = reuseNode(
-      options.reuse,
-      key,
-      `${optionSource(blockOptions)}${token.type}:${token.raw}`,
-      () => token,
-      () => renderBlock(token, context, key, blockOptions),
-    );
+    const openingRuleMargin = out.length === 0 && token.type === "hr" ? options.openingRuleMargin : undefined;
+    const blockOptions = { ...options, first, openingRuleMargin };
+    let node: React.ReactNode;
+    if (!options.inQuote && !context.literalCodex && isOutputFile(token)) {
+      // Output files in a row, blank lines between them, share one frame.
+      const files = [token as unknown as CodexToken];
+      let end = index;
+      for (let next = index + 1; next < tokens.length; next++) {
+        const candidate = tokens[next]!;
+        if (candidate.type === "space") continue;
+        if (!isOutputFile(candidate)) break;
+        files.push(candidate as unknown as CodexToken);
+        end = next;
+      }
+      index = end;
+      node = reuseNode(options.reuse, key, `${optionSource(blockOptions)}files:${files.map((file) => file.raw).join("\n")}`,
+        () => files, () => <CodexFileGroup key={key} files={files} context={context} />);
+    } else {
+      node = reuseNode(
+        options.reuse,
+        key,
+        `${optionSource(blockOptions)}${openingRuleMargin ?? 0}:${token.type}:${token.raw}`,
+        () => token,
+        () => renderBlock(token, context, key, blockOptions),
+      );
+    }
     if (node !== null) {
       out.push(node);
       first = false;
     }
-  });
+  }
   return out;
+}
+
+function isOutputFile(token: Token): boolean {
+  const codex = token as unknown as CodexToken;
+  return token.type === "codex" && codex.kind === "citation" && codex.attrs.purpose === "output";
 }
 
 function renderBlock(
@@ -86,28 +132,61 @@ function renderBlock(
 ): React.ReactNode {
   const { styles, metrics } = context;
 
+  if (generic.type === "codex") {
+    if (options.inQuote) return <MarkdownProse key={key} context={context} style={styles.quoteText} text={generic.raw} />;
+    const codex = generic as unknown as CodexToken;
+    return <CodexBlock key={key} token={codex} context={context} open={options.open}
+      renderBody={(body) => renderBlocks(lexBlock(body, false, false), context, `${key}-body`, { first: true, open: false })}
+      renderTokens={(tokens, suffix) => renderBlocks(tokens, context, `${key}-${suffix}`, {
+        first: true, open: options.open && codex.closed === false, reuse: options.reuse,
+      })} />;
+  }
+
   if (generic.type === "insight") {
     const insight = generic as unknown as InsightToken;
     const insightContext = {
       ...context,
+      replyGutter: undefined,
       styles: { ...styles, listBlock: styles.insightList },
     };
+    if (context.replyGutter !== undefined) {
+      return <MarkdownProseCard key={key} title="Insight" source={insight.text.trim()} copyLabel="Copy section"
+        tokens={context.tokens} streaming={options.open && !insight.closed}>
+        {(translation) => <View style={{ gap: metrics.blockGap }}>{renderBlocks(
+          translation === undefined ? insight.tokens : lexBlock(translation, false, false),
+          insightContext, `${key}i`, { ...options, first: true, open: options.open && !insight.closed },
+        )}</View>}
+      </MarkdownProseCard>;
+    }
     return (
       <View key={key} style={styles.insight}>
         <View style={styles.insightHeader}>
-          <MarkdownProse context={context} style={styles.insightTitle} text="✦ Insight" />
-          <CopyButton text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
+          <MarkdownProse context={context} style={styles.insightTitle} text="Insight" />
+          <CopyButton timelineAction text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
         </View>
-        {renderBlocks(insight.tokens, insightContext, `${key}i`, {
-          ...options, first: true, open: options.open && !insight.closed,
-        })}
+        <View style={styles.insightBody}>
+          {renderBlocks(insight.tokens, insightContext, `${key}i`, {
+            ...options, first: true, open: options.open && !insight.closed,
+          })}
+        </View>
       </View>
     );
   }
 
+  if (generic.type === "details") {
+    const details = generic as unknown as DetailsToken;
+    return <DetailsBlock key={key} token={details} context={context} blockKey={key}
+      renderTokens={(children) => renderBlocks(children, { ...context, replyGutter: undefined }, `${key}d`, {
+        ...options, first: true, open: options.open && !details.closed, openingRuleMargin: undefined,
+      })} />;
+  }
+
   if (generic.type === "math") {
-    // TeX source on the code face (plan D6): readable, and copyable as TeX.
     const math = generic as unknown as MathToken;
+    if (!context.renderText && math.closed && math.text !== "") {
+      return <Markdown key={key}>{math.raw.trimEnd()}</Markdown>;
+    }
+    // While unclosed or under custom text decoration, keep readable TeX source.
     return (
       <MarkdownProse key={key} context={context} {...(codeSurface as object)} style={styles.plain} text={math.text} />
     );
@@ -120,6 +199,22 @@ function renderBlock(
       return null;
 
     case "heading": {
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return (
+          <View
+            key={key}
+            style={
+              options.first
+                ? styles.headingBlockFirst
+                : Math.min(4, Math.max(1, token.depth)) <= 2
+                  ? styles.headingBlock
+                  : styles.headingBlockMinor
+            }
+          >
+            <Markdown>{token.raw.trimEnd()}</Markdown>
+          </View>
+        );
+      }
       // Deeper hashes clamp to 4: a chat bubble has no room for six tiers.
       const level = Math.min(4, Math.max(1, token.depth));
       const headingStyle = styles[HEADING_KEYS[level - 1] ?? "h4"];
@@ -145,16 +240,22 @@ function renderBlock(
       if (parts.some((part) => part.kind === "image")) {
         return (
           <View key={key}>
-            {parts.map((part, index) =>
-              part.kind === "image" ? (
-                <LocalImage key={index} path={part.path} context={context} />
-              ) : (
+            {parts.map((part, index) => {
+              if (part.kind === "image") return <LocalImage key={index} path={part.path} context={context} />;
+              const partRaw = part.tokens.map((run) => run.raw ?? "").join("");
+              if (delegatesMathToHost(partRaw, context, part.tokens)) {
+                return <Markdown key={index}>{partRaw.trimEnd()}</Markdown>;
+              }
+              return (
                 <MarkdownProse key={index} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
                   tokens={part.tokens} />
-              ),
-            )}
+              );
+            })}
           </View>
         );
+      }
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
       }
       return (
         <MarkdownProse key={key} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
@@ -165,11 +266,13 @@ function renderBlock(
     // A bare text block: a tight list item's body, or prose marked could not
     // place anywhere else.
     case "text":
+      if (delegatesMathToHost(token.raw, context, token.tokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
+      }
       return (
         <MarkdownProse key={key} context={context} style={options.inQuote ? styles.quoteText : styles.paragraph}
           tokens={token.tokens ?? [token]} />
       );
-
     case "list":
       return renderList(token, context, key, options);
 
@@ -180,12 +283,20 @@ function renderBlock(
       return <CodeBlock key={key} token={token} context={context} open={options.open} />;
 
     case "hr":
-      return <View key={key} style={styles.rule} />;
+      return <View key={key} style={options.openingRuleMargin ? [styles.rule, { marginBottom: options.openingRuleMargin }] : styles.rule} />;
 
-    case "table":
+    case "table": {
+      const tableInlineTokens = [
+        ...token.header.flatMap((cell) => cell.tokens),
+        ...token.rows.flatMap((row) => row.flatMap((cell) => cell.tokens)),
+      ];
+      if (delegatesMathToHost(token.raw, context, tableInlineTokens)) {
+        return <Markdown key={key}>{token.raw.trimEnd()}</Markdown>;
+      }
       return (
         <MdTable key={key} token={token} context={context} open={options.open} keyPrefix={key} />
       );
+    }
 
     // HTML is shown as the source the author wrote, never interpreted.
     case "html": {
@@ -206,13 +317,13 @@ function renderBlock(
 function QuoteBlock({ token, context, prefix, options }: {
   token: Tokens.Blockquote; context: RenderContext; prefix: string; options: BlockOptions;
 }) {
-  const text = blockSelectionText(token.tokens);
+  const text = blockSelectionText(token.tokens, true);
   return <View style={[context.styles.quote, { flexDirection: "row", alignItems: "flex-start" }]}>
     <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
-      {renderBlocks(token.tokens, context, prefix, { ...options, first: false, inQuote: true })}
+      {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}
     </View>
     <View style={{ flexDirection: "row", flexShrink: 0 }}>
-      <ToolbarCopyButton text={text} label="Copy quote" tokens={context.tokens} align="end" />
+      <ToolbarCopyButton timelineAction text={text} label="Copy quote" tokens={context.tokens} align="end" />
     </View>
   </View>;
 }
@@ -302,13 +413,23 @@ function renderRow(
   const only = body.length === 1 ? body[0] : undefined;
   const bodyNode =
     only !== undefined && (only.type === "text" || only.type === "paragraph") ? (
-      <MarkdownProse context={context} style={textStyle} tokens={(only as Tokens.Text).tokens ?? [only]} />
+      delegatesMathToHost(only.raw, context, (only as Tokens.Text).tokens) ? (
+        <View style={styles.listItemBody}>
+          <Markdown>{only.raw.trimEnd()}</Markdown>
+        </View>
+      ) : (
+        <MarkdownProse context={context} style={textStyle} tokens={(only as Tokens.Text).tokens ?? [only]} />
+      )
     ) : (
       <View style={[styles.listItemBody, { gap: metrics.itemGap }]}>
         {body.map((child, index) =>
           child.type === "text" || child.type === "paragraph" ? (
-            <MarkdownProse key={`${key}b${index}`} context={context} style={[textStyle, styles.listItemText]}
-              tokens={(child as Tokens.Text).tokens ?? [child]} />
+            delegatesMathToHost(child.raw, context, (child as Tokens.Text).tokens) ? (
+              <Markdown key={`${key}b${index}`}>{child.raw.trimEnd()}</Markdown>
+            ) : (
+              <MarkdownProse key={`${key}b${index}`} context={context} style={[textStyle, styles.listItemText]}
+                tokens={(child as Tokens.Text).tokens ?? [child]} />
+            )
           ) : (
             renderBlocks([child], context, `${key}b${index}`, { ...options, first: false })
           ),

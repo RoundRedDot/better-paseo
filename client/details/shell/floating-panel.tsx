@@ -1,30 +1,36 @@
 /**
- * The tablet's floating bottom panel (design board 2, table 5.2):
- * min(W − 32, 760) wide and centred, all corners 16, 12 above the bottom safe
- * area, the drawer's handle and no dim. It opens at min(content, 0.5 ×
- * available) and goes full at available − 24. On iOS and Android a tap
+ * The floating bottom panel has four rounded corners and the drawer's
+ * handle. It is centred in its pane and sits above the bottom safe area.
+ * On iOS and Android a tap
  * outside closes it (nothing under the Modal reaches the timeline); on web
  * the timeline behind stays live.
  */
 import React from "react";
 import { Platform } from "react-native";
 import { floatingWidth } from "../layout-model";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 import { OutsideCatcher } from "./scrim";
-import { BottomPanel, FLOATING_GAP, availableHeight } from "./bottom-panel";
+import { BottomPanel, availableHeight, floatingBottom } from "./bottom-panel";
 import type { FormPanelProps } from "./bottom-drawer";
 
 export function FloatingPanel(props: FormPanelProps) {
   const { onOutside, ...panel } = props;
-  const width = floatingWidth(props.stage.width);
+  const { stage, insets } = props;
+  const width = floatingWidth(stage.width, stage.gutter);
+  const bottom = floatingBottom(insets);
+  // The native scroll viewport starts below the workspace tabs.
+  const maxHeight = stage.viewportTop === undefined ? undefined
+    : Math.max(0, Math.floor(stage.height - bottom - Math.max(insets.top, stage.viewportTop) - TABLET_SHEET.topGap));
   return (
     <BottomPanel
       {...panel}
       form="floating"
       testID="details-floating"
-      frame={{ left: Math.round((props.stage.width - width) / 2), width, bottom: FLOATING_GAP + props.insets.bottom }}
+      frame={{ left: Math.round((stage.width - width) / 2), width, bottom }}
       corners="all"
       bottomPad={0}
-      available={availableHeight("floating", props.stage.height, props.insets)}
+      available={availableHeight("floating", stage.height, insets)}
+      maxHeight={maxHeight}
       behind={Platform.OS === "web" ? undefined : () => <OutsideCatcher onPress={onOutside} />}
     />
   );

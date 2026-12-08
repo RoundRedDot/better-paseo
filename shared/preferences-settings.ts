@@ -44,6 +44,7 @@ export const TIMELINE_LEVELS = ["simple", "standard", "detailed"] as const;
 export const TOOL_DETAILS = ["collapsed", "expand-failed"] as const;
 export const PATH_DISPLAYS = ["relative", "absolute"] as const;
 export const ROW_LABEL_STYLES = ["icon", "label", "both"] as const;
+export const PASS_THROUGH_TOOLS_MAX_LENGTH = 2000;
 export const MARKDOWN_VARIANTS_STORED = ["document", "compact", "terminal"] as const;
 export const SETTINGS_LANGUAGES = ["system", "en", "zh"] as const;
 /** The desktop hover preview's delay, in seconds, typed by the reader. */
@@ -60,9 +61,9 @@ export function clampCodeFontSize(value: number): number {
   return Math.min(CODE_FONT_SIZE_MAX, Math.max(CODE_FONT_SIZE_MIN, Math.round(value)));
 }
 
-/** An independent size for native details; never follows the timeline's size. */
-export const DETAILS_FONT_SIZE_DEFAULT = 14;
-export const DETAILS_FONT_SIZE_MIN = 12;
+/** The initial and reset value for the details size control. */
+export const DETAILS_FONT_SIZE_DEFAULT = 13;
+export const DETAILS_FONT_SIZE_MIN = 9;
 export const DETAILS_FONT_SIZE_MAX = 26;
 
 export function clampDetailsFontSize(value: number): number {
@@ -166,9 +167,14 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   timelineLevel: z.enum(TIMELINE_LEVELS).catch("standard"),
   enhancedUserBubble: flag(false),
   selectionActions: flag(true),
+  tableTextSelection: flag(false),
   assistantMarkdown: flag(true),
-  liveUiReplies: flag(false),
+  liveUiReplies: flag(true),
   nativeBlockLanguages: z.array(z.string()).catch([]),
+  showReplyFooter: flag(true),
+  passThroughTools: z.string().trim().max(PASS_THROUGH_TOOLS_MAX_LENGTH).catch(""),
+  googleFavicons: flag(false),
+  linkTitles: flag(true),
   markdownVariant: z.enum(MARKDOWN_VARIANTS_STORED).catch("document"),
   rowLabelStyle: z.enum(ROW_LABEL_STYLES).catch("icon"),
   compactRowSpacing: flag(true),

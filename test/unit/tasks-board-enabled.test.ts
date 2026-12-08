@@ -203,6 +203,48 @@ describe("Tasks sidebar entry, opt-in", () => {
     expect(fake.openSubscriptions()).toBe(0);
     expect(tasksEnabled()).toBe(false);
   });
+
+  it("defaults sidebar counts to hidden on compact native layouts and keeps them active on web and tablets (#94)", async () => {
+    const holder = globalThis as Record<string, unknown>;
+    let stored: string | null = null;
+    holder.__betterPaseoDeviceTasksStorageForTests = {
+      read: () => stored,
+      write: (next: string) => { stored = next; },
+    };
+    onTestFinished(() => { delete holder.__betterPaseoDeviceTasksStorageForTests; });
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "all" } };
+    const entry = (layout: { compact: boolean; platform: "ios" | "android" | "web" }) =>
+      React.createElement(TasksSidebarEntry, {
+        ...hostProps,
+        layout,
+        currentScreen: null,
+        openScreen: vi.fn(),
+        openPopover: vi.fn(),
+      });
+    // Compact native (phone): defaults to "none", opens no subscriptions.
+    await mount(entry({ compact: true, platform: "ios" }));
+    expect(renderer!.root.findAll((node) => (node.type as unknown) === "SidebarRow")).toHaveLength(1);
+    expect(fake.openSubscriptions()).toBe(0);
+    expect(fake.calls.filter((call) => call.method === "agents.list" || call.method === "workspaces.list")).toEqual([]);
+
+    // Explicit per-device override on phone re-enables sidebar counts.
+    const { deviceTasksStore } = await import("../../client/tasks/device-preferences");
+    await act(async () => { await deviceTasksStore().update({ sidebarCount: "all" }); });
+    expect(fake.openSubscriptions()).toBeGreaterThan(0);
+
+    // Clear local override back to default and check compact web + non-compact native tablet.
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    stored = null;
+    delete holder.__betterPaseoDeviceTasksRuntime;
+    await mount(entry({ compact: true, platform: "web" }));
+    expect(fake.openSubscriptions()).toBeGreaterThan(0);
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    delete holder.__betterPaseoDeviceTasksRuntime;
+    await mount(entry({ compact: false, platform: "ios" }));
+    expect(fake.openSubscriptions()).toBeGreaterThan(0);
+  });
 });
 
 describe("Tasks board screen, opt-in", () => {

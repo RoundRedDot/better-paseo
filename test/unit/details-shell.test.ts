@@ -9,29 +9,65 @@ import "./helpers/quiet-renderer";
 // Modal and on web in a top-layer popover. The stores are slice A's; here a
 // small fake stands in for them.
 
-const screen = vi.hoisted(() => ({ width: 390, height: 844 }));
+const screen = vi.hoisted(() => {
+  let width = 390;
+  let height = 844;
+  let snapshot = { width, height, scale: 3, fontScale: 1 };
+  const listeners = new Set<() => void>();
+  const sync = () => {
+    if (snapshot.width === width && snapshot.height === height) return;
+    snapshot = { width, height, scale: 3, fontScale: 1 };
+    listeners.forEach((listener) => listener());
+  };
+  return {
+    get width() { return width; },
+    set width(next: number) { width = next; },
+    get height() { return height; },
+    set height(next: number) { height = next; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    snapshot() {
+      if (snapshot.width !== width || snapshot.height !== height) {
+        snapshot = { width, height, scale: 3, fontScale: 1 };
+      }
+      return snapshot;
+    },
+    sync,
+  };
+});
 const caps = vi.hoisted(() => ({ hover: false, touch: true }));
 const motion = vi.hoisted(() => ({ reduced: false }));
 const timings = vi.hoisted(() => [] as { toValue: number; duration: number; native?: boolean }[]);
+const heldMotion = vi.hoisted(() => ({ enabled: false, holdOpen: false, pending: [] as {
+  toValue: number; duration: number; stopped: boolean; finish(): void;
+}[] }));
 
 vi.mock("react-native", async () => {
   const rn = await import("./helpers/rn-mock");
-  const { createContext } = await import("react");
+  const { createContext, useSyncExternalStore } = await import("react");
   return {
     ...rn,
     VirtualizedList: { contextType: createContext(null) },
     UIManager: { hasViewManagerConfig: () => false },
-    useWindowDimensions: () => ({ width: screen.width, height: screen.height, scale: 3, fontScale: 1 }),
+    useWindowDimensions: () => useSyncExternalStore(screen.subscribe, screen.snapshot, screen.snapshot),
     // Every animation lands at once, so a close or a switch completes inside `act`.
     Animated: {
       ...rn.Animated,
       timing: (value: { setValue(next: number): void }, config: { toValue: number; duration: number; useNativeDriver: boolean }) => ({
         start(done?: (result: { finished: boolean }) => void) {
           timings.push({ toValue: config.toValue, duration: config.duration, native: config.useNativeDriver });
+          if (heldMotion.enabled && (config.duration === 240 || config.duration === 180 || (heldMotion.holdOpen && config.duration === 280))) {
+            const pending = { toValue: config.toValue, duration: config.duration, stopped: false,
+              finish() { if (!pending.stopped) { value.setValue(config.toValue); done?.({ finished: true }); } } };
+            heldMotion.pending.push(pending);
+            return;
+          }
           value.setValue(config.toValue);
           done?.({ finished: true });
         },
-        stop() {},
+        stop() { const pending = heldMotion.pending.findLast((item) => item.toValue === config.toValue && item.duration === config.duration && !item.stopped); if (pending) pending.stopped = true; },
       }),
     },
   };
@@ -45,6 +81,8 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
   },
 }));
 const clipboard = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}) }));
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/home/test" }));
+
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: rn.View, ScrollView: rn.ScrollView, TextInput: rn.TextInput,
@@ -64,7 +102,7 @@ const fake = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((listener) => listener());
   const box = {
-    state: { openId: null, form: "drawer", detent: "fit", fullscreen: false, lingerId: null } as State,
+    state: { openId: null, independent: false, form: "drawer", detent: "fit", fullscreen: false, lingerId: null } as State,
     blocks: [] as Entry[],
   };
   const set = (patch: Partial<State>) => {
@@ -73,8 +111,23 @@ const fake = vi.hoisted(() => {
   };
   const navigable = () => box.blocks.filter((entry) => entry.navigable && entry.hasBody);
   const api = {
-    open: vi.fn((_agent: string, id: string, options?: { detent?: "fit" | "full" }) => set({ openId: id, detent: options?.detent ?? "fit", fullscreen: false })),
-    close: vi.fn(() => set({ openId: null, lingerId: box.state.openId })),
+    open: vi.fn((_agent: string, id: string, options?: { detent?: "fit" | "full"; form?: State["form"]; push?: boolean }) => set({
+      openId: id, detent: options?.detent ?? "fit", fullscreen: false,
+      docked: options?.form !== undefined ? options.form === "side" : box.state.openId !== null && box.state.docked === true,
+      back: options?.push && box.state.openId !== null ? [...box.state.back ?? [], {
+        id: box.state.openId, independent: box.state.independent, detent: box.state.detent,
+        fullscreen: box.state.fullscreen, docked: box.state.docked === true, memory: null,
+      }] : [],
+      restored: null,
+    })),
+    close: vi.fn(() => set({ openId: null, lingerId: box.state.openId, back: [], restored: null })),
+    back: vi.fn(() => {
+      const frames = box.state.back ?? [];
+      const frame = frames[frames.length - 1];
+      if (box.state.openId === null || !frame) return false;
+      set({ openId: frame.id, detent: frame.detent, back: frames.slice(0, -1), restored: { id: frame.id, memory: frame.memory } });
+      return true;
+    }),
     step: vi.fn((_agent: string, direction: -1 | 1) => {
       const list = navigable();
       const at = list.findIndex((entry) => entry.id === box.state.openId);
@@ -110,7 +163,7 @@ const fake = vi.hoisted(() => {
       return () => listeners.delete(listener);
     },
     reset() {
-      box.state = { openId: null, form: "drawer", detent: "fit", fullscreen: false, lingerId: null };
+      box.state = { openId: null, independent: false, form: "drawer", detent: "fit", fullscreen: false, lingerId: null };
       box.blocks = [];
       queue.length = 0;
     },
@@ -121,18 +174,31 @@ vi.mock("../../client/details/details-store", async () => {
   const { useSyncExternalStore } = await import("react");
   return {
     detailsApi: fake.api,
+    closeDetailsIfCurrent: (_agent: string, id: string) => { if (fake.box.state.openId === id) fake.api.close(); },
     useDetails: () => useSyncExternalStore(fake.subscribe, () => fake.box.state, () => fake.box.state),
+    useIndependentDetails: () => useSyncExternalStore(fake.subscribe, () => fake.box.state.independent, () => fake.box.state.independent),
     useMarkerPhase: () => "off",
     claimHostLease: fake.claim,
+    keepFrameMemory: (_agent: string, id: string, memory: unknown) => {
+      const frame = fake.box.state.back?.find((candidate) => candidate.id === id);
+      if (frame) (frame as { memory: unknown }).memory = memory;
+      return Boolean(frame);
+    },
   };
 });
 vi.mock("../../client/details/block-registry", async () => {
   const { useSyncExternalStore } = await import("react");
+  const empty: Entry[] = [];
+  const noop = () => () => {};
   const find = (id: string | null) => (id === null ? null : fake.box.blocks.find((entry) => entry.id === id) ?? null);
   return {
     registerBlock: () => ({ update() {}, release() {} }),
     setOrderShift: vi.fn(),
-    useBlockList: () => useSyncExternalStore(fake.subscribe, () => fake.box.blocks, () => fake.box.blocks),
+    useBlockList: (agentId: string | null) => useSyncExternalStore(
+      agentId === null ? noop : fake.subscribe,
+      () => (agentId === null ? empty : fake.box.blocks),
+      () => (agentId === null ? empty : fake.box.blocks),
+    ),
     useBlock: (_agent: string, id: string | null) => useSyncExternalStore(fake.subscribe, () => find(id), () => find(id)),
     getBlock: (_agent: string, id: string) => find(id),
   };
@@ -152,12 +218,13 @@ import { hasActiveDetailsKeyboard } from "../../client/details/keyboard";
 import { useDetailsBodyScroll, type DetailsBodyReport } from "../../client/details/shell/body-handover";
 import { claimContentTouch, contentOwnsTouch, resetContentTouches } from "../../client/details/touch-claim";
 import { CONTENT_HOLD_MS } from "../../client/details/shell/gestures";
-import { HoverPreviewBody } from "../../client/ui/hover-preview";
+import { HoverPreviewBody, HoverPreviewHeader } from "../../client/ui/hover-preview";
 import { ProseRedrawContext } from "../../client/ui/prose-text";
 import { useLineSelection } from "../../client/ui/line-selection";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { DiffPreview, ToolOutput } from "../../client/components/tool-output";
+import { sidebarShadow, sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({ surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -198,6 +265,7 @@ function block(id: string, at: number, patch: Partial<Entry> = {}): Entry {
 // Web: every host node is this element; the layer binds Escape on its window.
 const web = {
   keydown: [] as ((event: unknown) => void)[],
+  outside: new Map<string, Set<(event: unknown) => void>>(),
   openPreviews: [] as unknown[],
   hidden: false,
   /** Where a native body was scrolled to. */
@@ -206,6 +274,8 @@ const web = {
   glides: [] as number[],
   row: 0,
   pane: null as { left: number; right: number; contentRight: number } | null,
+  reserveHost: false,
+  timelinePadding: "16px",
   /** Each node's inline `-webkit-app-region`, by test ID. */
   appRegion: new Map<string, string>(),
 };
@@ -232,19 +302,50 @@ function fakeElement(testID?: string): unknown {
   };
   const scroller = {
     parentElement: null, ownerDocument: null as unknown,
+    matches: () => web.reserveHost,
+    firstElementChild: null as unknown,
     scrollTop: 0, scrollHeight: 3000, clientHeight: 750,
     getBoundingClientRect: () => ({ top: 100, bottom: 850, height: 750, left: web.pane!.left, right: web.pane!.right }),
   };
-  const column = { ownerDocument: null as unknown, parentElement: scroller, getBoundingClientRect: () => ({ right: web.pane!.contentRight }) };
+  const column = { ownerDocument: null as unknown, parentElement: scroller, matches: () => false, getBoundingClientRect: () => ({ right: web.pane!.contentRight }) };
+  const content = { ownerDocument: null as unknown, style: {
+    getPropertyValue: () => "16px", getPropertyPriority: () => "",
+    setProperty: (_name: string, value: string) => { web.timelinePadding = value; },
+    removeProperty: () => { web.timelinePadding = ""; },
+  } };
+  scroller.firstElementChild = content;
   view.getComputedStyle = ((element: unknown) => ({
     overflowY: element === scroller ? "auto" : "visible",
     maxWidth: element === column ? "720px" : "none",
+    paddingRight: "16px",
   })) as typeof view.getComputedStyle;
-  const doc = { defaultView: view, querySelectorAll: () => web.openPreviews, addEventListener() {}, removeEventListener() {} };
+  const doc = { defaultView: view, querySelectorAll: () => web.openPreviews,
+    addEventListener(type: string, listener: (event: unknown) => void) {
+      if (!web.outside.has(type)) web.outside.set(type, new Set());
+      web.outside.get(type)!.add(listener);
+    },
+    removeEventListener(type: string, listener: (event: unknown) => void) { web.outside.get(type)?.delete(listener); },
+  };
   scroller.ownerDocument = doc;
   column.ownerDocument = doc;
+  content.ownerDocument = doc;
   return {
-    setAttribute() {}, ownerDocument: doc, parentElement: testID === "details-pane-probe" && web.pane ? column : null,
+    setAttribute() {}, ownerDocument: doc,
+    get parentElement() {
+      if (testID !== "details-pane-probe") return null;
+      if (nativeViewport.current) {
+        const { left, width, top } = nativeViewport.current;
+        return {
+          id: "",
+          parentElement: {
+            id: "agent-chat-scroll-native-virtualized",
+            getBoundingClientRect: () => ({ left, right: left + width, top }),
+            parentElement: null,
+          },
+        };
+      }
+      return web.pane ? column : null;
+    },
     style: {
       setProperty(name: string, value: string, priority?: string) {
         if (name === "-webkit-app-region" && testID) web.appRegion.set(testID, `${value} ${priority ?? ""}`.trim());
@@ -255,7 +356,8 @@ function fakeElement(testID?: string): unknown {
     },
     showPopover() {}, hidePopover() {}, getClientRects: () => (web.hidden ? [] : [1]), contains: () => false,
     querySelector: () => null, addEventListener() {}, removeEventListener() {},
-    measureInWindow: (done: (...box: number[]) => void) => done(0, 300, 390, 28),
+    measureInWindow: (done: (...box: number[]) => void) => testID === "details-pane-probe"
+      ? done(nativePane.current?.left ?? 0, 300, nativePane.current?.width ?? screen.width, 0) : done(0, 300, 390, 28),
     // A phone body's place: 300 tall from 400 down, as the gutter in it.
     measure: (done: (...box: number[]) => void) => done(0, 0, 390, 300, 0, 400),
     scrollTo: (to: { y: number; animated?: boolean }) => { (to.animated ? web.glides : web.scrolls).push(to.y); },
@@ -265,12 +367,19 @@ function fakeElement(testID?: string): unknown {
   };
 }
 
+const nativePane: { current: { left: number; width: number } | null } = { current: null };
+const nativeViewport: { current: { left: number; width: number; top?: number } | null } = { current: null };
 const mounted: ReactTestRenderer[] = [];
 function render(element: React.ReactElement): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = TestRenderer.create(element, { createNodeMock: (node) => fakeElement((node.props as { testID?: string }).testID) });
   });
+  const baseUpdate = renderer.update.bind(renderer);
+  renderer.update = (nextElement: React.ReactElement) => {
+    screen.sync();
+    baseUpdate(nextElement);
+  };
   mounted.push(renderer);
   return renderer;
 }
@@ -362,9 +471,12 @@ beforeEach(() => {
   caps.touch = true;
   motion.reduced = false;
   web.keydown = [];
+  web.outside.clear();
   web.openPreviews = [];
   web.hidden = false;
   web.pane = null;
+  web.reserveHost = false;
+  web.timelinePadding = "16px";
   web.appRegion.clear();
   web.scrolls = [];
   web.glides = [];
@@ -377,6 +489,9 @@ beforeEach(() => {
   fake.box.blocks = [block("a", 1), block("b", 2), block("c", 3)];
 });
 afterEach(() => {
+  heldMotion.enabled = false;
+  heldMotion.holdOpen = false;
+  heldMotion.pending.length = 0;
   act(() => mounted.splice(0).forEach((renderer) => renderer.unmount()));
   delete (globalThis as { document?: unknown }).document;
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
@@ -385,6 +500,34 @@ afterEach(() => {
 });
 
 describe("DetailsHostSlot", () => {
+  it("closes a work side panel on an outside click and detaches its listener", async () => {
+    vi.useFakeTimers();
+    webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight: 1000 };
+    fake.box.blocks = [block("work", 1, { dismissOnOutside: true })];
+    const renderer = render(slot());
+    await act(async () => fake.set({ openId: "work", independent: true }));
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    const event = { button: 0, clientX: 10, clientY: 10, target: {}, composedPath: () => [] };
+    act(() => { web.outside.get("pointerdown")?.forEach((fn) => fn(event)); web.outside.get("click")?.forEach((fn) => fn(event)); });
+    expect(fake.api.close).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(fake.api.close).toHaveBeenCalledOnce();
+    expect(fake.box.state.openId).toBeNull();
+    expect(web.outside.get("click")?.size ?? 0).toBe(0);
+  });
+  it("closes an ordinary block side panel on an outside click", async () => {
+    vi.useFakeTimers();
+    webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight: 1000 };
+    fake.box.blocks = [block("a", 1)];
+    render(slot());
+    await act(async () => fake.set({ openId: "a" }));
+    const event = { button: 0, clientX: 10, clientY: 10, target: {}, composedPath: () => [] };
+    act(() => { web.outside.get("pointerdown")?.forEach((fn) => fn(event)); web.outside.get("click")?.forEach((fn) => fn(event)); });
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(fake.box.state.openId).toBeNull();
+  });
   it("lets translation settings close the containing details drawer", () => {
     render(slot());
     open("a");
@@ -437,13 +580,199 @@ describe("DetailsHostSlot", () => {
 });
 
 describe("form", () => {
-  it("exposes the resize handle on an iPad side panel but not on an iPhone", () => {
-    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+  it("slides the desktop side panel out and reverses an interrupted close", async () => {
+    webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight: 1000 };
+    fake.box.blocks = [block("work", 1, { dismissOnOutside: true })];
+    heldMotion.enabled = true;
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    expect(heldMotion.pending.map(({ toValue, duration }) => [toValue, duration])).toContainEqual([1, 240]);
+    act(() => heldMotion.pending.at(-1)!.finish());
+    act(() => fake.api.close());
+    const closing = heldMotion.pending.at(-1)!;
+    expect([closing.toValue, closing.duration]).toEqual([0, 180]);
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    expect(byTestId(renderer, "details-side")!.props).toMatchObject({ pointerEvents: "none", "aria-hidden": true });
+    act(() => fake.api.open(AGENT, "work"));
+    expect(closing.stopped).toBe(true);
+    expect(byTestId(renderer, "details-side")!.props).toMatchObject({ pointerEvents: "auto", "aria-hidden": false });
+    expect(heldMotion.pending.at(-1)).toMatchObject({ toValue: 1, duration: 240 });
+    act(() => closing.finish());
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    act(() => fake.api.close());
+    act(() => heldMotion.pending.at(-1)!.finish());
+    expect(byTestId(renderer, "details-side")).toBeNull();
+  });
+
+  it("closes the desktop side panel immediately with reduced motion", async () => {
+    webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight: 1000 };
+    motion.reduced = true;
+    fake.box.blocks = [block("work", 1)];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    act(() => fake.api.close());
+    expect(byTestId(renderer, "details-side")).toBeNull();
+  });
+
+  it("reserves the desktop timeline for work details, aligns the chrome and restores it on close", async () => {
+    webDesktop();
+    screen.width = 1280;
+    web.reserveHost = true;
+    web.pane = { left: 240, right: 1280, contentRight: 1280 };
+    fake.box.blocks = [block("work", 1, { reserveTimeline: true, render: () => createElement(React.Fragment, null,
+      createElement(HoverPreviewHeader, { tokens, icon: "List" }),
+      createElement(HoverPreviewBody, null, createElement(Probe, { id: "work" }))) })];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    expect(byTestId(renderer, "details-floating")).toBeNull();
+    expect(web.timelinePadding).toBe("calc(16px + 420px)");
+    expect(flat(byTestId(renderer, "details-header")!.props.style)).toMatchObject({
+      minHeight: 36, paddingVertical: 0, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(flat(byTestId(renderer, "details-toolbar")!.props.style)).toMatchObject({
+      minHeight: 36, borderBottomWidth: 1, borderBottomColor: tokens.border,
+    });
+    expect(flat(byTestId(renderer, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    expect(flat(byTestId(renderer, "hover-preview-body")!.props.style).marginTop).toBe(0);
+    act(() => seen.shell!.toggleFullscreen!());
+    expect(web.timelinePadding).toBe("calc(16px + 624px)");
+    act(() => fake.api.close());
+    expect(web.timelinePadding).toBe("16px");
+  });
+
+  it("docks an ordinary detail opened in the panel beside the timeline even without an empty gutter", async () => {
+    webDesktop();
+    screen.width = 1280;
+    web.reserveHost = true;
+    web.pane = { left: 240, right: 1280, contentRight: 1280 };
+    fake.box.blocks = [block("a", 1)];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a", { form: "side" }));
+    expect(byTestId(renderer, "details-side")).not.toBeNull();
+    expect(byTestId(renderer, "details-floating")).toBeNull();
+    expect(web.timelinePadding).toBe("calc(16px + 420px)");
+    act(() => fake.api.close());
+    expect(web.timelinePadding).toBe("16px");
+    // A plain open of the same detail keeps the floating form.
+    await act(async () => fake.api.open(AGENT, "a"));
+    expect(byTestId(renderer, "details-floating")).not.toBeNull();
+    expect(web.timelinePadding).toBe("16px");
+  });
+
+  it("keeps the floating form without reserving the timeline when the desktop pane is too narrow", async () => {
+    webDesktop();
+    screen.width = 1000;
+    web.reserveHost = true;
+    web.pane = { left: 240, right: 1000, contentRight: 1000 };
+    fake.box.blocks = [block("work", 1, { reserveTimeline: true })];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    expect(byTestId(renderer, "details-floating")).not.toBeNull();
+    expect(web.timelinePadding).toBe("16px");
+  });
+
+  it("releases the reserved timeline when switching from work to another detail", async () => {
+    webDesktop();
+    screen.width = 1280;
+    web.reserveHost = true;
+    web.pane = { left: 240, right: 1280, contentRight: 1280 };
+    fake.box.blocks = [block("work", 1, { reserveTimeline: true }), block("other", 2)];
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "work"));
+    expect(web.timelinePadding).toBe("calc(16px + 420px)");
+    await act(async () => fake.api.open(AGENT, "other"));
+    expect(web.timelinePadding).toBe("16px");
+    expect(byTestId(renderer, "details-floating")).not.toBeNull();
+  });
+
+  it("updates reserved space when the timeline pane narrows and widens", async () => {
+    webDesktop();
+    screen.width = 1280;
+    web.reserveHost = true;
+    web.pane = { left: 240, right: 1280, contentRight: 1280 };
+    let changed!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { changed = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      fake.box.blocks = [block("work", 1, { reserveTimeline: true })];
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "work"));
+      expect(web.timelinePadding).toBe("calc(16px + 420px)");
+      web.pane.left = 500;
+      await act(async () => changed());
+      expect(byTestId(renderer, "details-floating")).not.toBeNull();
+      expect(web.timelinePadding).toBe("16px");
+      web.pane.left = 240;
+      await act(async () => changed());
+      expect(byTestId(renderer, "details-side")).not.toBeNull();
+      expect(web.timelinePadding).toBe("calc(16px + 420px)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([[1000, "details-side"], [1100, "details-floating"]] as const)("waits for desktop space before mounting %s", async (contentRight, panel) => {
+    webDesktop();
+    web.pane = { left: 240, right: 1440, contentRight };
+    const renderer = render(slot());
+    open("a");
+    expect(byTestId(renderer, "details-floating")).toBeNull();
+    await act(async () => {});
+    expect(byTestId(renderer, panel)).not.toBeNull();
+  });
+  it.each([[1440, 1000, "details-side"], [1280, 1000, "details-floating"]] as const)(
+    "shows independent work in %s px layout with ordinary details disabled", async (width, contentRight, panel) => {
+      webDesktop();
+      screen.width = width;
+      web.pane = { left: 240, right: width, contentRight };
+      updateEnhancerPreferences({ blockDetails: false });
+      const renderer = render(slot());
+      await act(async () => fake.set({ openId: "a", independent: true }));
+      expect(byTestId(renderer, panel)).not.toBeNull();
+      expect(byTestId(renderer, "content-a")).not.toBeNull();
+    },
+  );
+  it.each(["ios", "android"])("resizes the %s tablet side panel and keeps its side shadow", (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
     screen.width = 1194;
     screen.height = 834;
     const renderer = render(slot());
     open("a");
-    expect(byTestId(renderer, "details-side-native-edge")).not.toBeNull();
+    const handle = byTestId(renderer, "details-side-native-edge")!.props;
+    expect(byTestId(renderer, "details-side-grabber")).not.toBeNull();
+    expect(flat(byTestId(renderer, "details-side-grabber")!.props.style)).toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
+    const panelStyle = flat(byTestId(renderer, "details-side")!.props.style);
+    expect(panelStyle).toMatchObject({ backgroundColor: tokens.surface0 });
+    expect(panelStyle.boxShadow).toBeUndefined();
+    expect(panelStyle.borderLeftWidth ?? 0).toBe(0);
+    const rule = byTestId(renderer, "details-side-rule")!;
+    expect(rule.props.pointerEvents).toBe("none");
+    expect(flat(rule.props.style)).toMatchObject({ width: 1 });
+    expect(flat(byTestId(renderer, "details-side-rule-top")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${tokens.v2.border} 100%)` });
+    expect(flat(byTestId(renderer, "details-side-rule-bottom")!.props.style)).toMatchObject({ height: 44,
+      experimental_backgroundImage: `linear-gradient(to bottom, ${tokens.v2.border} 0%, transparent 100%)` });
+    const shadow = byTestId(renderer, "details-side-shadow")!;
+    expect(shadow.props.pointerEvents).toBe("none");
+    expect(flat(shadow.props.style)).toMatchObject({ top: 47, bottom: 0, width: 32, right: Number(panelStyle.width) - 1, overflow: "hidden" });
+    expect(flat(byTestId(renderer, "details-side-shadow-source")!.props.style)).toMatchObject({ top: 20, bottom: 20, left: 31, width: 32, boxShadow: sidebarShadow(tokens.isDark) });
+    const initial = Number(flat(byTestId(renderer, "details-side")!.props.style).width);
+    act(() => {
+      handle.onStartShouldSetPanResponderCapture(event(800, 400));
+      handle.onPanResponderGrant(event(800, 400));
+    });
+    act(() => handle.onPanResponderMove(event(700, 400)));
+    act(() => handle.onPanResponderRelease(event(700, 400)));
+    expect(flat(byTestId(renderer, "details-side")!.props.style).width).toBe(initial + 100);
+    expect(flat(byTestId(renderer, "details-side-shadow")!.props.style).right).toBe(initial + 99);
     act(() => renderer.unmount());
     (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = false;
     screen.width = 844;
@@ -451,9 +780,21 @@ describe("form", () => {
     const phone = render(slot());
     open("a");
     expect(byTestId(phone, "details-side")).not.toBeNull();
+    expect(flat(byTestId(phone, "details-side")!.props.style)).toMatchObject(sidebarSurface(tokens.surface0, tokens.isDark));
+    expect(byTestId(phone, "details-side-shadow")).toBeNull();
+    expect(byTestId(phone, "details-side-rule")).toBeNull();
     expect(byTestId(phone, "details-side-native-edge")).toBeNull();
   });
-  it.each([1280, 1400, 1560, 1799, 1800, 1920])("uses only measured empty space for a side panel at %i px", async (width) => {
+  it("clips the side shadow in a short iPad window", () => {
+    (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+    screen.width = 1194;
+    screen.height = 480;
+    const renderer = render(slot());
+    open("a");
+    expect(flat(byTestId(renderer, "details-side")!.props.style).boxShadow).toBeUndefined();
+    expect(byTestId(renderer, "details-side-shadow")).not.toBeNull();
+  });
+  it.each([1280, 1400, 1560, 1799, 1800, 1920])("starts in empty space and widens on request at %i px", async (width) => {
     webDesktop();
     screen.width = width;
     web.pane = { left: 240, right: width, contentRight: (width + 240 + 720) / 2 };
@@ -466,9 +807,12 @@ describe("form", () => {
       return;
     }
     const panelWidth = () => Number(flat(byTestId(renderer, "details-side")!.props.style).width);
-    expect(panelWidth()).toBeLessThanOrEqual(space);
+    const initial = panelWidth();
+    expect(initial).toBeLessThanOrEqual(space);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(panelWidth()).toBeLessThanOrEqual(space);
+    expect(panelWidth()).toBe(Math.max(initial, Math.round((width - 240) * 0.6)));
+    act(() => seen.shell!.toggleFullscreen!());
+    expect(panelWidth()).toBe(initial);
   });
 
   it("remeasures the pane and column without a window resize and releases its observer", async () => {
@@ -501,6 +845,67 @@ describe("form", () => {
     }
   });
 
+  it.each(["ios", "android"])("keeps the phone drawer full width despite timeline insets on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 390;
+    screen.height = 844;
+    nativePane.current = { left: 20, width: 350 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 390 });
+      expect(flat(byTestId(renderer, "details-drawer-frame")!.props.style)).toMatchObject({ left: 0, width: 390 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
+  it.each(["ios", "android"])("on %s aligns the floating panel to the viewport outside a padded timeline row", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198.5, width: 505.5 };
+    nativePane.current = { left: 222.5, width: 457.5 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
+      const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+      expect(stage()).toMatchObject({ left: 198.5, width: 505.5 });
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(frame()).toMatchObject({ left: 8, width: 489.5 });
+      nativeViewport.current = { left: 0, width: 704 };
+      nativePane.current = { left: 24, width: 656 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(stage()).toMatchObject({ left: 0, width: 704 });
+      expect(frame()).toMatchObject({ left: 8, width: 688 });
+    } finally {
+      nativeViewport.current = null;
+      nativePane.current = null;
+    }
+  });
+
+  it("keeps the native panel inside the measured row without a host viewport", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    screen.width = 834;
+    screen.height = 900;
+    nativePane.current = { left: 260, width: 574 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 260, width: 574 });
+      // The probe already sits inside the timeline's padding: no second gutter.
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 0, width: 574 });
+      nativePane.current = { left: 0, width: 834 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 834 });
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 37, width: 760 });
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
   it.each(["ios", "android"])("keeps the panel inside the timeline as its sidebar and window change on %s", async (os) => {
     vi.useFakeTimers();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
@@ -519,10 +924,11 @@ describe("form", () => {
     const stage = () => flat(byTestId(renderer, "details-stage")!.props.style);
     const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(stage().overflow).toBeUndefined();
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     act(() => seen.shell!.toggleFullscreen!());
     expect(stage()).toMatchObject({ left: 260, width: 574 });
-    expect(frame()).toMatchObject({ left: 16, width: 542 });
+    expect(frame()).toMatchObject({ left: 8, width: 558 });
     pane.left = 0;
     pane.width = 834;
     await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
@@ -534,7 +940,8 @@ describe("form", () => {
     pane.width = 934;
     await act(async () => renderer.update(element()));
     act(() => { vi.advanceTimersByTime(200); });
-    expect(stage()).toMatchObject({ left: 260, width: 934 });
+    // The side panel slides in from the pane's right edge, never over a pane beside it.
+    expect(stage()).toMatchObject({ left: 260, width: 934, overflow: "hidden" });
     const panel = flat(byTestId(renderer, "details-side")!.props.style);
     expect(Number(panel.width)).toBeLessThanOrEqual(934);
   });
@@ -544,7 +951,7 @@ describe("form", () => {
     { os: "ios", width: 834, height: 1194, hover: false, form: "floating" },
     { os: "ios", width: 1194, height: 834, hover: false, form: "side" },
     { os: "web", width: 1440, height: 900, hover: true, form: "floating" },
-  ])("$width×$height draws the $form", ({ os, width, height, hover, form }) => {
+  ])("$width×$height draws the $form", async ({ os, width, height, hover, form }) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     screen.width = width;
     screen.height = height;
@@ -552,6 +959,7 @@ describe("form", () => {
     caps.touch = !hover;
     const renderer = render(slot());
     open("a");
+    await act(async () => {});
     expect(byTestId(renderer, `details-${form}`)).not.toBeNull();
     expect(seen.shell!.form).toBe(form);
     expect(fake.box.state.form).toBe(form);
@@ -630,8 +1038,122 @@ describe("drawer", () => {
   it("opens straight at full when asked (a code block)", () => {
     const renderer = render(slot());
     open("a", { detent: "full" });
-    layOut(renderer, "details-drawer", 462);
+    // Full height is fixed from the very first render, before layout and reveal,
+    // so the panel never pops from half-height or runs a redundant layout animation.
+    const before = flat(byTestId(renderer, "details-drawer")!.props.style);
+    expect(value(before.height)).toBe(789);
+    expect(before.maxHeight).toBeUndefined();
+    timings.length = 0;
+    layOut(renderer, "details-drawer", 789);
     expect(value(flat(byTestId(renderer, "details-drawer")!.props.style).height)).toBe(789);
+    expect(timings.filter((item) => item.native === false)).toEqual([]);
+  });
+
+  it("keeps full height on the first frame of a lease handover", () => {
+    const first = render(slot("first"));
+    const second = render(slot("second"));
+    open("a", { detent: "full" });
+    layOut(first, "details-drawer", 789);
+    act(() => first.unmount());
+    const handedOver = flat(byTestId(second, "details-drawer")!.props.style);
+    expect(value(handedOver.height)).toBe(789);
+    expect(handedOver.maxHeight).toBeUndefined();
+    expect(value(flat(byTestId(second, "details-drawer-frame")!.props.style).opacity)).toBe(1);
+  });
+
+  it("does not redraw a non-navigable file preview when other timeline blocks update", () => {
+    const renderPreview = vi.fn(() => createElement("Text", null, "file content"));
+    fake.box.blocks = [block("file", 1, { navigable: false, render: renderPreview })];
+    const renderer = render(slot());
+    open("file", { detent: "full" });
+    layOut(renderer, "details-drawer", 789);
+    const draws = renderPreview.mock.calls.length;
+    act(() => {
+      fake.box.blocks = [...fake.box.blocks, block("live-tool", 2, { navigable: true })];
+      fake.emit();
+    });
+    expect(renderPreview).toHaveBeenCalledTimes(draws);
+  });
+
+  it("attaches native-driver Animated.Values from mount on iOS/Android so entrance setValue does not trigger Fabric's 48 ms JS sync", () => {
+    for (const os of ["ios", "android", "web"] as const) {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const renderer = render(slot());
+      open("a", { detent: "full" });
+      const frameStyle = flat(byTestId(renderer, "details-drawer-frame")!.props.style);
+      const transform = frameStyle.transform as Array<{ translateY: { __native?: boolean } }>;
+      const opacity = frameStyle.opacity as { __native?: boolean };
+      const scrimParent = renderer.root.findAll((node) => String(node.type) === "Animated.View"
+        && node.findAll((child) => child.props.testID === "details-scrim").length > 0)[0]!;
+      const backdrop = flat(scrimParent.props.style).opacity as { __native?: boolean };
+      const expected = os !== "web";
+      expect(transform[0]!.translateY.__native).toBe(expected);
+      expect(opacity.__native).toBe(expected);
+      expect(backdrop.__native).toBe(expected);
+      act(() => renderer.unmount());
+      fake.api.close();
+    }
+  });
+
+  it("does not redraw the drawer when its host timeline row re-renders or while a portrait phone pane settles", async () => {
+    const renderPreview = vi.fn(() => createElement("Text", null, "file content"));
+    fake.box.blocks = [block("file", 1, { navigable: false, render: renderPreview })];
+    nativePane.current = { left: 20, width: 350 };
+    try {
+      const renderer = render(slot());
+      open("file", { detent: "full" });
+      layOut(renderer, "details-drawer", 789);
+      const draws = renderPreview.mock.calls.length;
+      const frameStyle = byTestId(renderer, "details-drawer-frame")!.props.style;
+      // Portrait phone drawer skips async pane measurement and ignores parent row re-renders.
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      act(() => renderer.update(slot()));
+      expect(renderPreview).toHaveBeenCalledTimes(draws);
+      expect(byTestId(renderer, "details-drawer-frame")!.props.style).toBe(frameStyle);
+    } finally {
+      nativePane.current = null;
+    }
+  });
+
+  it("measures and avoids the sidebar after unfolding from a portrait phone drawer", async () => {
+    vi.useFakeTimers();
+    screen.width = 390;
+    screen.height = 844;
+    nativeViewport.current = { left: 198.5, width: 505.5 };
+    nativePane.current = { left: 222.5, width: 457.5 };
+    try {
+      const renderer = render(slot());
+      open("a");
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 0, width: 390 });
+      screen.width = 704;
+      screen.height = 758;
+      await act(async () => renderer.update(slot()));
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(flat(byTestId(renderer, "details-stage")!.props.style)).toMatchObject({ left: 198.5, width: 505.5 });
+      expect(flat(byTestId(renderer, "details-floating-frame")!.props.style)).toMatchObject({ left: 8, width: 489.5 });
+      act(() => fake.api.close());
+    } finally {
+      nativeViewport.current = null;
+      nativePane.current = null;
+    }
+  });
+
+  it("defers fit-detent height re-measurements until the drawer finishes sliding in", () => {
+    heldMotion.enabled = true;
+    heldMotion.holdOpen = true;
+    const renderer = render(slot());
+    open("b");
+    layOut(renderer, "details-drawer", 300);
+    expect(heldMotion.pending.some((item) => item.duration === 280)).toBe(true);
+    const frameStyle = byTestId(renderer, "details-drawer-frame")!.props.style;
+    // Content growing mid-slide must not commit a React re-render on the animated frame.
+    layOut(renderer, "details-drawer", 420);
+    expect(byTestId(renderer, "details-drawer-frame")!.props.style).toBe(frameStyle);
+    act(() => {
+      for (const pending of heldMotion.pending) pending.finish();
+    });
+    // Once the slide finishes, the buffered height is committed so restingTop/detent stay accurate.
+    expect(byTestId(renderer, "details-drawer-frame")!.props.style).not.toBe(frameStyle);
   });
 
   it.each([266, 462])("has the handle's tap switch between fit and full for content %i tall", (content) => {
@@ -876,10 +1398,11 @@ describe("tablet swipe hints", () => {
     act(() => seen.shell!.close());
   });
 
-  it("does not add swipe hints to a pointer-only desktop panel", () => {
+  it("does not add swipe hints to a pointer-only desktop panel", async () => {
     webDesktop();
     const renderer = render(slot());
     open("b");
+    await act(async () => {});
     expect(byTestId(renderer, "details-swipe-previous")).toBeNull();
     expect(byTestId(renderer, "details-swipe-next")).toBeNull();
     act(() => seen.shell!.close());
@@ -937,27 +1460,70 @@ describe("Android bottom inset", () => {
       byTestId(renderer, "details-inset-probe")!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
     });
     const drawer = byTestId(renderer, "details-drawer")!;
-    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24);
+    // The handle's strip is 24 tall too; the pad is the only other one.
+    // The host sheet's handle: a 30 × 4 bar in a 24 strip, without a border around the drawer.
+    expect(flat(byTestId(renderer, "details-handle-zone")!.props.style)).toMatchObject({ height: 24 });
+    expect(flat(byTestId(renderer, "details-handle")!.findAll((node) => (node.type as unknown) === "View")[0]!.props.style)).toMatchObject({ width: 30, height: 4, borderRadius: 2 });
+    expect(flat(drawer.props.style).borderWidth).toBe(0);
+    const pad = drawer.findAll((node) => (node.type as unknown) === "View" && flat(node.props.style).height === 24 && node.props.testID !== "details-handle-zone");
     expect(pad.length).toBe(1);
   });
 });
 
 describe("floating panel", () => {
-  // 1194 tall, insets 47 / 34, 12 above the bottom: 1101 available, a fit cap of 551, full at 1077.
-  it("opens at min(content, 0.5 × available) and goes full at available − 24", () => {
+  it.each(["ios", "android"])("on %s keeps the expanded panel below the timeline viewport top", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 704;
+    screen.height = 758;
+    nativeViewport.current = { left: 198, width: 506, top: 126 };
+    try {
+      const renderer = render(slot());
+      await act(async () => fake.api.open(AGENT, "a"));
+      layOut(renderer, "details-floating", 300);
+      const panel = () => flat(byTestId(renderer, "details-floating")!.props.style);
+      const bottom = flat(byTestId(renderer, "details-floating-frame")!.props.style).bottom as number;
+      expect(bottom).toBe(38);
+      expect(panel().maxHeight).toBe(390);
+      const top = () => screen.height - bottom - Number(value(panel().height));
+      act(() => seen.shell!.toggleFullscreen!());
+      expect(top()).toBe(134);
+
+      nativeViewport.current = { left: 198, width: 506, top: 140.25 };
+      await act(async () => byTestId(renderer, "details-pane-probe")!.props.onLayout());
+      expect(top()).toBe(149);
+    } finally {
+      nativeViewport.current = null;
+    }
+  });
+
+  it.each([["ios", 34, 38], ["android", 24, 28], ["web", 0, 12]])("on %s keeps the same bottom gap at both detents", (os, inset, bottom) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 834;
+    screen.height = 1194;
+    resetSafeInsets({ top: 0, bottom: inset });
+    const renderer = render(slot());
+    open("a");
+    const frame = () => flat(byTestId(renderer, "details-floating-frame")!.props.style);
+    expect(frame().bottom).toBe(bottom);
+    act(() => seen.shell!.toggleFullscreen!());
+    expect(frame().bottom).toBe(bottom);
+  });
+
+  // 1194 tall, insets 47 / 34, 4 above the safe area: 1109 available, fit at 643 and full at 1101.
+  it("opens at min(content, 0.58 × available) and goes full at available − 8", () => {
     screen.width = 834;
     screen.height = 1194;
     const renderer = render(slot());
     open("a");
     layOut(renderer, "details-floating", 300);
-    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(551);
+    expect(flat(byTestId(renderer, "details-floating")!.props.style).maxHeight).toBe(643);
     // Short content goes full too.
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
     act(() => seen.shell!.toggleFullscreen!());
-    layOut(renderer, "details-floating", 551);
+    layOut(renderer, "details-floating", 643);
     act(() => seen.shell!.toggleFullscreen!());
-    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1077);
+    expect(value(flat(byTestId(renderer, "details-floating")!.props.style).height)).toBe(1101);
   });
 });
 
@@ -993,7 +1559,7 @@ describe("block switch height", () => {
     // Settled: the panel lays itself out again.
     const style = flat(byTestId(renderer, "details-floating")!.props.style);
     expect(style.height).toBeUndefined();
-    expect(style.maxHeight).toBe(551);
+    expect(style.maxHeight).toBe(643);
   });
 
   it("jumps under reduced motion", () => {
@@ -1063,6 +1629,45 @@ describe("closing", () => {
     expect(fake.api.close).toHaveBeenCalledWith(AGENT);
   });
 
+  it("returns to the view a link opened over, at its scroll, before Android's back closes", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "android";
+    // As the work details and the file preview: different trees, so the work body mounts afresh on Back.
+    fake.box.blocks = [block("work", 1, { navigable: false }), block("file", 2, { navigable: false,
+      render: () => createElement("View", null, createElement(HoverPreviewBody, null, createElement(Probe, { id: "file" }))) })];
+    const renderer = render(slot());
+    open("work");
+    layOut(renderer, "details-drawer", 462);
+    const body = () => byTestId(renderer, "hover-preview-body")!.props as Record<string, (...args: unknown[]) => unknown>;
+    act(() => {
+      body().onLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 300 } } });
+      body().onContentSizeChange!(390, 900);
+      body().onScroll!({ nativeEvent: { contentOffset: { y: 240 }, layoutMeasurement: { height: 300 }, contentSize: { height: 900 } } });
+    });
+    expect(seen.shell!.back).toBeUndefined();
+
+    act(() => { fake.api.open(AGENT, "file", { detent: "full", push: true }); });
+    expect(byTestId(renderer, "content-file")).not.toBeNull();
+    expect(seen.shell!.back).toEqual(expect.any(Function));
+    expect(fake.box.state.back?.[0]?.memory).toMatchObject({ offset: 240 });
+
+    web.scrolls = [];
+    const requestClose = () => renderer.root.findAll((node) => (node.type as unknown) === "Modal")[0]!.props.onRequestClose();
+    act(() => requestClose());
+    expect(fake.api.back).toHaveBeenCalledWith(AGENT);
+    expect(fake.api.close).not.toHaveBeenCalled();
+    expect(byTestId(renderer, "content-work")).not.toBeNull();
+    expect(fake.box.state.detent).toBe("fit");
+    expect(seen.shell!.back).toBeUndefined();
+    act(() => {
+      body().onLayout!({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 300 } } });
+      body().onContentSizeChange!(390, 900);
+    });
+    expect(web.scrolls).toContain(240);
+
+    act(() => requestClose());
+    expect(fake.api.close).toHaveBeenCalledWith(AGENT);
+  });
+
   it("closes the floating panel on a tap outside it", () => {
     screen.width = 834;
     screen.height = 1194;
@@ -1107,6 +1712,7 @@ describe("closing", () => {
     const keys = webDesktop();
     render(slot());
     open("b");
+    await act(async () => {});
     keys.press("ArrowRight");
     expect(fake.api.step).toHaveBeenCalledWith(AGENT, 1);
     expect(seen.shell!.entry.id).toBe("c");
@@ -1219,7 +1825,8 @@ describe("timeline sync", () => {
     act(() => { vi.advanceTimersByTime(200); });
     layOut(renderer, "details-floating", 300);
     await act(async () => {});
-    expect(scroll).toHaveBeenCalledWith(164, 240);
+    // The panel top is 496; leave the row's bottom at 472.
+    expect(scroll).toHaveBeenCalledWith(156, 240);
   });
 
   it("scrolls the row up to 24 above the panel's top on open", async () => {
@@ -1476,9 +2083,9 @@ describe("content gestures in the drawer", () => {
     const panel = panelOf(renderer);
     const frame = () => renderer.root.findAll((node) => (node.type as unknown) === "View"
       && typeof node.props.onTouchStart === "function" && typeof node.props.onMoveShouldSetResponder === "function")[0]!.props as Handlers;
-    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] } });
+    const touch = (pageX: number, pageY: number, timestamp: number) => ({ nativeEvent: { pageX, pageY, timestamp, touches: [{}] }, stopPropagation: () => {} });
     const highlighted = () => renderer.root.findAll((node) => (node.type as unknown) === "Text"
-      && node.props.testID === "markdown-table-cell" && flat(node.props.style).backgroundColor === tokens.selectionFill).length;
+      && node.props.testID === "markdown-table-cell" && flat(node.props.style).backgroundColor === tokens.textSelection).length;
     web.row = 0;
     act(() => {
       panel.onTouchStartCapture!(event(10, 440, 1000));
@@ -1837,7 +2444,7 @@ describe("iOS text after the slide in", () => {
 
 describe("a pinch in the phone drawer", () => {
   type Handlers = Record<string, (...args: unknown[]) => unknown>;
-  const zooms: number[] = [];
+  const zooms: (number | { scale: number })[] = [];
   let zoomMounts = 0;
   function ZoomProbe() {
     const zoom = useContext(TextZoomContext);
@@ -1847,10 +2454,10 @@ describe("a pinch in the phone drawer", () => {
   }
   const zoomed = () => createElement(HoverPreviewBody, null, createElement(ZoomProbe));
   it.each([
-    { width: 390, height: 844, sizes: [16, 24, 36, 12] },
-    { width: 844, height: 390, sizes: [16, 24, 36, 12] },
-    { width: 834, height: 1194, sizes: [14, 21, 32, 11] },
-    { width: 1194, height: 834, sizes: [14, 21, 32, 11] },
+    { width: 390, height: 844, sizes: [15, 22, 36, 12] },
+    { width: 844, height: 390, sizes: [15, 22, 36, 12] },
+    { width: 834, height: 1194, sizes: [13, 20, 32, 11] },
+    { width: 1194, height: 834, sizes: [13, 20, 32, 11] },
   ])("sizes panel prose and code relative to the timeline at $width×$height", ({ width, height, sizes }) => {
     screen.width = width;
     screen.height = height;
@@ -1920,13 +2527,13 @@ describe("a pinch in the phone drawer", () => {
         act(() => byTestId(renderer, "details-zoom-increase")!.props.onPress());
         act(() => { vi.advanceTimersByTime(149); });
       }
-      expect(shown()).toBe("16");
+      expect(shown()).toBe("15");
       expect(zoomMounts).toBe(mounts);
       expect(notified).not.toHaveBeenCalled();
       const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-      expect(words).toContain("Text size 21");
+      expect(words).toContain("Text size 20");
       act(() => { vi.advanceTimersByTime(1); });
-      expect(shown()).toBe("24");
+      expect(shown()).toBe("23");
       expect(zoomMounts).toBe(mounts + 1);
       expect(notified).toHaveBeenCalledTimes(1);
       act(() => byTestId(renderer, "details-zoom-reset")!.props.onPress());
@@ -1948,23 +2555,23 @@ describe("a pinch in the phone drawer", () => {
     // Held still: the fingers moving apart do not scroll the body.
     expect(body().scrollEnabled).toBe(false);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
-    // 100 apart to 150: the relative zoom grows by 1.5, from 16 to 24.
+    // 100 apart to 150: the relative zoom grows by 1.5, from 15 to 23.
     act(() => { panel().onTouchMove!(fingers(475, 625)); });
-    expect(shown()).toBe("24");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(shown()).toBe("23");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     // The midpoint, 150 into the body, was half way down the content: still there at 1350.
     act(() => { body().onContentSizeChange!(390, 1350); });
     expect(web.scrolls.at(-1)).toBe(525);
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(21);
-    expect(shown()).toBe("24");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(20);
+    expect(shown()).toBe("23");
     expect(body().scrollEnabled).toBe(true);
     const words = byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words).toEqual(expect.arrayContaining(["Text size 21", "Reset"]));
+    expect(words).toEqual(expect.arrayContaining(["Text size 20", "Reset"]));
     act(() => { (byTestId(renderer, "details-zoom-reset")!.props.onPress as () => void)(); });
     act(() => { vi.advanceTimersByTime(150); });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
-    expect(shown()).toBe("16");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(shown()).toBe("15");
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
   });
@@ -1981,16 +2588,16 @@ describe("a pinch in the phone drawer", () => {
     });
     // The badge counts; the text waits.
     const words = () => byTestId(renderer, "details-zoom-badge")!.findAll((node) => typeof node.props.children === "string").map((node) => node.props.children);
-    expect(words()).toContain("Text size 21");
-    expect(shown()).toBe("16");
+    expect(words()).toContain("Text size 20");
+    expect(shown()).toBe("15");
     act(() => { panel().onTouchEnd!(fingers(475)); });
-    expect(shown()).toBe("24");
+    expect(shown()).toBe("23");
     // 3150 of 9000 under the midpoint: at 13500 that is 4725, 150 into the body.
     act(() => { body().onContentSizeChange!(390, 13500); });
     expect(web.scrolls.at(-1)).toBe(4575);
   });
 
-  it("keeps the saved size within 12 and 26 points", () => {
+  it("keeps the saved size within 9 and 26 points", () => {
     const { panel, shown } = drawer("pinch-far");
     act(() => {
       panel().onTouchStart!(fingers(500, 600));
@@ -2003,8 +2610,8 @@ describe("a pinch in the phone drawer", () => {
       panel().onTouchMove!(fingers(545, 555));
       panel().onTouchEnd!(fingers());
     });
-    expect(getEnhancerPreferences().detailsFontSize).toBe(12);
-    expect(shown()).toBe("14");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(9);
+    expect(shown()).toBe(String(Math.round(16 * 9 / 14)));
   });
 
   it("lets go of the drawer's pull once a second finger comes down", () => {
@@ -2030,7 +2637,7 @@ describe("a pinch in the phone drawer", () => {
     expect(fake.api.close).not.toHaveBeenCalled();
   });
 
-  it("draws the saved size in the drawer, and leaves web unchanged", () => {
+  it("draws the saved size in the drawer and scales web details", async () => {
     updateEnhancerPreferences({ detailsFontSize: 19 });
     const { panel, shown } = drawer("pinch-saved");
     expect(shown()).toBe("22");
@@ -2040,8 +2647,55 @@ describe("a pinch in the phone drawer", () => {
     fake.box.blocks = [block("pinch-side", 1, { render: zoomed })];
     const side = render(slot());
     open("pinch-side");
-    expect(byTestId(side, "zoom-probe")!.props.children).toBe("0");
+    await act(async () => {});
+    expect(zooms.at(-1)).toEqual({ scale: 19 / 14 });
+    act(() => updateEnhancerPreferences({ detailsFontSize: 14 }));
+    expect(zooms.at(-1)).toBe(0);
     expect(byTestId(side, "details-body")!.props.onTouchStart).toBeUndefined();
+  });
+
+  it("applies desktop toolbar changes and keeps the size when changing blocks", async () => {
+    webDesktop();
+    const renderBlock = () => createElement(React.Fragment, null,
+      createElement(HoverPreviewHeader, { tokens, icon: "FileText" }), zoomed());
+    fake.box.blocks = [block("zoom-a", 1, { render: renderBlock }), block("zoom-b", 2, { render: renderBlock })];
+    const renderer = render(slot());
+    open("zoom-a");
+    await act(async () => {});
+    const button = (label: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
+    act(() => button("Increase text size").props.onPress());
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(zooms.at(-1)).toBe(0);
+    act(() => fake.api.open(AGENT, "zoom-b"));
+    expect(zooms.at(-1)).toBe(0);
+    act(() => button("Decrease text size").props.onPress());
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+    act(() => button("Increase text size").props.onPress());
+    act(() => button("Reset zoom").props.onPress());
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
+  });
+
+  it("changes and resets desktop text size from the keyboard within its bounds", async () => {
+    const keys = webDesktop();
+    fake.box.blocks = [block("keyboard-zoom", 1, { render: zoomed })];
+    render(slot());
+    open("keyboard-zoom");
+    await act(async () => {});
+    keys.press("+");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(zooms.at(-1)).toBe(0);
+    keys.press("-");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
+    keys.press("+");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(26);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
+    keys.press("-");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(9);
+    keys.press("0");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    expect(zooms.at(-1)).toEqual({ scale: 13 / 14 });
   });
 
   it.each([
@@ -2090,11 +2744,65 @@ describe("a pinch in the phone drawer", () => {
     expect(shown()).toBe("23");
     expect(getEnhancerPreferences().detailsFontSize).toBe(23);
     press("reset");
-    expect(shown()).toBe("14");
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(shown()).toBe("13");
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
     press("reset");
     expect(byTestId(renderer, "details-zoom-reset")).not.toBeNull();
+  });
+
+  it.each(["ios", "android"])("offers phone text size steps in the %s drawer toolbar, folding them where the copies need room", async (os) => {
+    vi.useFakeTimers();
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    screen.width = 390;
+    screen.height = 844;
+    updateEnhancerPreferences({ detailsFontSize: 13 });
+    const renderBlock = () => createElement(React.Fragment, null,
+      createElement(HoverPreviewHeader, { tokens, icon: "FileText" }), zoomed());
+    fake.box.blocks = [block("phone-toolbar-zoom", 1, { render: renderBlock })];
+    const renderer = render(slot());
+    open("phone-toolbar-zoom");
+    await act(async () => {});
+    expect(byTestId(renderer, "details-drawer")).not.toBeNull();
+    const button = (label: string) => renderer.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === label)[0];
+    const startLabels = () => byTestId(renderer, "details-toolbar-zoom")!.findAll((node) => typeof node.type === "string"
+      && typeof node.props.accessibilityLabel === "string").map((node) => node.props.accessibilityLabel);
+    const size = () => byTestId(renderer, "details-toolbar-zoom")!.findAll((node) => typeof node.props.children === "number")[0]!.props.children;
+    expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
+    expect(size()).toBe(13);
+    act(() => button("Increase text size")!.props.onPress());
+    // The toolbar counts the step at once and saves it once the presses pause; the badge stays down.
+    expect(size()).toBe(14);
+    expect(byTestId(renderer, "details-zoom-badge")).toBeNull();
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("16");
+    act(() => button("Reset zoom")!.props.onPress());
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
+    expect(button("Decrease text size")!.props.accessibilityState?.disabled ?? button("Decrease text size")!.props.disabled).toBe(true);
+    act(() => updateEnhancerPreferences({ detailsFontSize: 13 }));
+
+    // A toolbar too narrow for − / size / + and one more button keeps one text size button.
+    const layout = (id: string, width: number) => act(() => byTestId(renderer, id)!.props.onLayout({ nativeEvent: { layout: { width, height: 44 } } }));
+    // Line wrap, then the three controls; the copies need at least one 36 button after them; drawer buttons abut.
+    layout("details-toolbar-start", 36 + 3 * 36);
+    layout("details-toolbar-zoom", 3 * 36);
+    // The drawer's insets are 7: its icons, not their buttons, sit on the sheet's content line.
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 8 + 36);
+    expect(startLabels()).toEqual(["Decrease text size", "Reset zoom", "Increase text size"]);
+    layout("details-toolbar", 2 * 7 + 36 + 3 * 36 + 8 + 35);
+    expect(startLabels()).toEqual(["Text size"]);
+    // Folded, the measured group is narrower; the choice does not flip back.
+    layout("details-toolbar-zoom", 36);
+    layout("details-toolbar-start", 36 + 36);
+    expect(startLabels()).toEqual(["Text size"]);
+    act(() => button("Text size")!.props.onPress());
+    expect(byTestId(renderer, "details-zoom-badge")).not.toBeNull();
+    act(() => byTestId(renderer, "details-zoom-increase")!.props.onPress());
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
   });
 
   it("keeps tablet zoom across a side-to-floating layout change", () => {
@@ -2115,8 +2823,8 @@ describe("a pinch in the phone drawer", () => {
     act(() => renderer.update(slot()));
     act(() => { vi.advanceTimersByTime(150); });
     expect(byTestId(renderer, "details-floating")).not.toBeNull();
-    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("15");
+    expect(byTestId(renderer, "zoom-probe")!.props.children).toBe("14");
     expect(byTestId(renderer, "details-body")!.props.onTouchStart).toBeDefined();
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
   });
 });

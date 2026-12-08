@@ -7,16 +7,16 @@
  */
 import React from "react";
 import { Animated, Pressable, StyleSheet } from "react-native";
-import { withAlpha, type ExtendedThemeTokens } from "../../components/theme-tokens";
+import type { ExtendedThemeTokens } from "../../components/theme-tokens";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { useEnhancerPreferences } from "../../preferences";
+import { SHEET_SCRIM } from "../../ui/tokens/sheet";
 
 /** Colours the design adds (table 5.6), from the theme. */
 export function detailsPalette(tokens: ExtendedThemeTokens) {
   return {
-    /** #000 at 20% on a light theme, 50% on a dark one. */
-    scrim: tokens.isDark ? "rgba(0, 0, 0, 0.5)" : "rgba(0, 0, 0, 0.2)",
-    grabber: withAlpha(tokens.foregroundMuted, 0.35),
+    /** The host sheet's scrim, #000 at 45% on both themes. */
+    scrim: SHEET_SCRIM,
     border: tokens.v2.border,
   };
 }

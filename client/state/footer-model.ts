@@ -96,8 +96,16 @@ export function footerModel(
   catalog: PaseoProviderModelsResult,
   modelId: string,
   thinkingOptionId: string | null,
+  { defaultThinking = true }: { defaultThinking?: boolean } = {},
 ): FooterModel {
-  const model = catalog.models?.find((entry) => entry.id === modelId || entry.aliases?.includes(modelId));
+  const model = catalog.models?.find((entry) => {
+    if (entry.id === modelId || entry.aliases?.includes(modelId)) return true;
+    const meta = (entry as { metadata?: { modelId?: unknown } }).metadata;
+    return typeof meta?.modelId === "string" && meta.modelId === modelId;
+  });
+  if (!defaultThinking && thinkingOptionId === null) {
+    return { modelName: model?.label ?? null, thinkingLabel: null };
+  }
   const optionId = thinkingOptionId ?? model?.defaultThinkingOptionId;
   const thinking = optionId
     ? model?.thinkingOptions?.find((entry) => entry.id === optionId)
@@ -111,12 +119,12 @@ export function useFooterModel(
   modelId: string | null,
   thinkingOptionId: string | null,
   cwd: string | null,
-  { requireCwd = true }: { requireCwd?: boolean } = {},
+  { requireCwd = true, defaultThinking = true }: { requireCwd?: boolean; defaultThinking?: boolean } = {},
 ): FooterModel {
   const { providers } = paseo;
   const catalog = useCatalog(providers, "models", provider, cwd, !!modelId && (!requireCwd || cwd !== null),
     () => providers.listModels(provider!, cwd === null ? undefined : { cwd }));
-  const labels = catalog && modelId ? footerModel(catalog, modelId, thinkingOptionId) : null;
+  const labels = catalog && modelId ? footerModel(catalog, modelId, thinkingOptionId, { defaultThinking }) : null;
   const modelName = labels?.modelName ?? null;
   const thinkingLabel = labels?.thinkingLabel ?? null;
   return useMemo(() => ({ modelName, thinkingLabel }), [modelName, thinkingLabel]);

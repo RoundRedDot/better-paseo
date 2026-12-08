@@ -125,7 +125,7 @@ describe("commandIcon", () => {
     ["ng serve", "brand:angular"],
     ["firebase deploy", "brand:firebase"],
     ["stripe listen", "brand:stripe"],
-    ["ssh rrd-mac-studio uptime", "Server"],
+    ["ssh build-host uptime", "Server"],
     ["rsync -a a/ b/", "Server"],
     ["tar -xzf a.tgz", "Archive"],
     ["jq .version package.json", "Braces"],

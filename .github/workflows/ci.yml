@@ -80,10 +80,16 @@ jobs:
       - name: Install dependencies
         run: node scripts/npm-retry.mjs ci
 
-      # vitest.config.ts allows 30 s per case. The long-fixture sweeps override
-      # that, up to 180 s. The suite is several minutes on a GitHub runner.
+      # vitest.config.ts allows 30 s per case. The suite is several minutes on
+      # a GitHub runner.
       - name: Test
         run: npm test
+        timeout-minutes: 15
+
+      # Left out of npm test locally; CI always runs them. They override the
+      # per-case timeout, up to 180 s.
+      - name: Markdown exhaustive sweeps
+        run: npm test markdown
         timeout-minutes: 15
 
   client:
@@ -108,3 +114,36 @@ jobs:
 
       - name: Check Hermes
         run: npm run check:hermes
+
+  # Not path-gated: a doc or a commit message can leak as easily as code.
+  privacy:
+    name: privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          sudo install "$RUNNER_TEMP/gitleaks" /usr/local/bin/gitleaks
+
+      - name: Check tracked files
+        run: node scripts/check-privacy.mjs --tree
+
+      - name: Check new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: node scripts/check-privacy.mjs --range "$BASE" "$HEAD" --require-gitleaks

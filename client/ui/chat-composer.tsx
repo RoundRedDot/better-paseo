@@ -14,6 +14,13 @@ export type ComposerTimelineItemProps<Data = unknown> = SdkTimelineItemProps<Dat
 
 export const ChatComposerContext = createContext<ChatComposer | undefined>(undefined);
 
-export function quoteCell(text: string): string {
-  return text.split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n") + "\n\n";
+/**
+ * True where no message box belongs, such as the Tasks details: menus there
+ * leave out Quote and Add to chat even on web, where a composer could still
+ * be found elsewhere on the page.
+ */
+export const NoComposerContext = createContext(false);
+
+export function composerQuoteText(text: string): string {
+  return text.endsWith("\n") ? text : text + "\n";
 }
