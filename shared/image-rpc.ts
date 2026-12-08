@@ -12,6 +12,11 @@ import { z } from "zod";
  *
  * `dataUri` is null whenever the file cannot be shown — missing, too large,
  * not an image — and `error` says which.
+ *
+ * `version` names the file's state (size and modification time). A client
+ * that still holds a drawn copy sends it back as `known`; while the file is
+ * unchanged the reply is `unchanged: true` with no bytes, so a card that a
+ * virtualized list unmounted and mounted again costs a `stat`, not the file.
  */
 export const imageRpc = defineRpc({
   // The host accepts lower-case, dotted RPC names only.
@@ -19,6 +24,7 @@ export const imageRpc = defineRpc({
   input: z.object({
     cwd: z.string(),
     path: z.string(),
+    known: z.string().optional(),
   }),
   output: z.object({
     dataUri: z.string().nullable(),
@@ -27,5 +33,7 @@ export const imageRpc = defineRpc({
     height: z.number().nullable(),
     bytes: z.number().nullable(),
     error: z.string().nullable(),
+    version: z.string().nullable().optional(),
+    unchanged: z.boolean().optional(),
   }),
 });

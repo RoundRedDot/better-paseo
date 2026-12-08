@@ -1,0 +1,119 @@
+import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "./helpers/quiet-renderer";
+
+vi.mock("react-native", () => import("./helpers/rn-mock"));
+
+import { MAX_CORRECTION, hostFooterGap, useHostFooterGapCorrection } from "../../client/components/host-footer-gap";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A page in document order: each element has a box, maybe a parent row. */
+interface Fake { id: string; top: number; height: number; row?: Fake; testId?: string; isRow?: boolean }
+function page(elements: Fake[]) {
+  const index = (element: Fake) => elements.indexOf(element);
+  const wrap = (element: Fake): unknown => ({
+    getBoundingClientRect: () => ({ top: element.top, bottom: element.top + element.height, height: element.height }),
+    closest: (selector: string) => selector === "[data-history-row-id]" && element.row ? wrap(element.row) : null,
+    compareDocumentPosition: (other: { __fake: Fake }) => index(other.__fake) > index(element) ? 4 : 2,
+    contains: (other: { __fake: Fake }) => other.__fake.row === element,
+    __fake: element,
+  });
+  const cache = new Map(elements.map((element) => [element, wrap(element)]));
+  const doc = {
+    querySelectorAll: (selector: string) => elements.filter((element) =>
+      selector === '[data-testid="turn-footer"]' ? element.testId === "turn-footer" : selector === "[data-history-row-id]" ? element.isRow : false)
+      .map((element) => cache.get(element)),
+  };
+  return { node: (element: Fake) => cache.get(element) as never, doc: doc as never };
+}
+
+describe("hostFooterGap", () => {
+  it("reads the gap to the footer in the reply's own row (a turn in history)", () => {
+    const row: Fake = { id: "row", top: 0, height: 120, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const host: Fake = { id: "host", top: 120, height: 32, row, testId: "turn-footer" };
+    const { node, doc } = page([row, ours, host]);
+    expect(hostFooterGap(node(ours), doc)).toBe(36);
+  });
+
+  it("reads the gap to the list's own footer under the newest row", () => {
+    const row: Fake = { id: "row", top: 0, height: 84, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const host: Fake = { id: "host", top: 88, height: 32, testId: "turn-footer" };
+    const { node, doc } = page([row, ours, host]);
+    expect(hostFooterGap(node(ours), doc)).toBe(4);
+  });
+
+  it("reads nothing when a row with content sits between: that row carries the footer", () => {
+    const row: Fake = { id: "row", top: 0, height: 100, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const call: Fake = { id: "call", top: 100, height: 40, isRow: true };
+    const host: Fake = { id: "host", top: 160, height: 32, testId: "turn-footer" };
+    const { node, doc } = page([row, ours, call, host]);
+    expect(hostFooterGap(node(ours), doc)).toBeNull();
+  });
+
+  it("passes over an empty row between, and reads nothing with no footer yet or from a hidden row", () => {
+    const row: Fake = { id: "row", top: 0, height: 84, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const empty: Fake = { id: "empty", top: 84, height: 0, isRow: true };
+    const host: Fake = { id: "host", top: 104, height: 32, testId: "turn-footer" };
+    expect(hostFooterGap(page([row, ours, empty, host]).node(ours), page([row, ours, empty, host]).doc)).toBe(20);
+    const alone = page([row, ours]);
+    expect(hostFooterGap(alone.node(ours), alone.doc)).toBeNull();
+    const hidden: Fake = { ...ours, height: 0 };
+    const off = page([row, hidden, host]);
+    expect(hostFooterGap(off.node(hidden), off.doc)).toBeNull();
+  });
+});
+
+describe("useHostFooterGapCorrection", () => {
+  const globals = globalThis as { __rnMockOS?: string; document?: unknown; requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
+  afterEach(() => {
+    delete globals.__rnMockOS; delete globals.document; delete globals.requestAnimationFrame; delete globals.cancelAnimationFrame;
+  });
+
+  it("moves the row until the host footer sits at the target, within its bound", () => {
+    globals.__rnMockOS = "web";
+    const frames: Array<() => void> = [];
+    globals.requestAnimationFrame = (callback: () => void) => frames.push(callback);
+    globals.cancelAnimationFrame = () => {};
+    // The host's footer moves with the row's bottom margin, which the correction lowers.
+    const layout = { correction: 0, modelGap: 36 };
+    const row: Fake = { id: "row", top: 0, height: 120, isRow: true };
+    const ours: Fake = { id: "ours", top: 60, height: 24, row };
+    const host: Fake = { id: "host", top: 0, height: 32, row, testId: "turn-footer" };
+    Object.defineProperty(host, "top", { get: () => 84 + layout.modelGap - layout.correction });
+    const { node, doc } = page([row, ours, host]);
+    globals.document = doc;
+    const ref = { current: node(ours) };
+    const seen: number[] = [];
+    function Probe() {
+      const { correction } = useHostFooterGapCorrection(ref, true, 4);
+      layout.correction = correction;
+      seen.push(correction);
+      return null;
+    }
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    for (let i = 0; i < 5 && frames.length; i++) act(() => { frames.splice(0).forEach((frame) => frame()); });
+    expect(seen.at(-1)).toBe(32);
+    // A far larger reading is not this footer's: the correction stops at its bound.
+    layout.modelGap = 200;
+    layout.correction = 0;
+    act(() => renderer.update(React.createElement(Probe)));
+    for (let i = 0; i < 5 && frames.length; i++) act(() => { frames.splice(0).forEach((frame) => frame()); });
+    expect(Math.abs(seen.at(-1)!)).toBeLessThanOrEqual(MAX_CORRECTION);
+    act(() => renderer.unmount());
+  });
+
+  it("stays 0 off web", () => {
+    globals.__rnMockOS = "ios";
+    let value = -1;
+    function Probe() { value = useHostFooterGapCorrection({ current: null }, true, 4).correction; return null; }
+    act(() => { TestRenderer.create(React.createElement(Probe)); });
+    expect(value).toBe(0);
+  });
+});

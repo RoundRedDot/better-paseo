@@ -1,3 +1,4 @@
+import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -15,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -46,9 +47,9 @@ import { CardContextMenu } from "./card-menu";
 import { PlanViewButton, TaskPlanDialog } from "./plan-dialog";
 import { bindContextMenu, openToolbarDetailsLayer } from "../../web";
 import { ArchivedTag, parentTag } from "./archived-tag";
-import { CascadeMenu, MENU, type MenuSection } from "../board/menu";
+import { CascadeMenu, MENU, type MenuSection } from "../../ui/menu/cascade-menu";
 import type { CardFilterKind, CardFilterState } from "../board/filter-options";
-import { layoutMenu } from "../board/menu-model";
+import { layoutMenu } from "../../ui/menu/menu-model";
 import { BUTTON_LINE, buttonOutline } from "../board/board-style";
 import { tipChrome } from "./panel";
 import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary } from "./strings";
@@ -584,6 +585,7 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 // --- The card -----------------------------------------------------------------
 
 function TaskCardViewImpl(given: TaskCardViewProps) {
+  const home = useHomeDirectory();
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   // A provider subagent's card is read-only: no Stop, Mark read or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
@@ -622,11 +624,12 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const layout = cardLayout(card, fields, compact);
   const query = props.searchQuery ?? "";
   const titleClip = useSearchClip(shownTitle, updatingTitle ? "" : query, 2);
-  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), path: layout.path && tildePath(card.location.cwd).toLowerCase().includes(query), title: !updatingTitle && titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field), [card, card.title, fields, compact, query, props.searchPrompt, updatingTitle, titleClip.visible]);
+  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), path: layout.path && tildePath(card.location.cwd, home).toLowerCase().includes(query), title: !updatingTitle && titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field, home), [card, card.title, fields, compact, query, props.searchPrompt, updatingTitle, titleClip.visible, home]);
   const hasHiddenHits = searchHits.some((hit) => !hit.visible);
   const minimalSummary = densityOf(fields) === "minimal" && hasHiddenHits;
+  const searchPromptUnavailable = props.searchPromptUnavailable || !card.autoReadTimeline || card.closed;
   const promptNote = query && props.searchPrompt && props.searchPrompt.state !== "ready" && props.searchPrompt.state !== "none"
-    ? props.searchPrompt.state === "error" || props.searchPromptUnavailable || card.closed
+    ? props.searchPrompt.state === "error" || props.searchPrompt.state === "idle" && searchPromptUnavailable
       ? props.searchPrompt.field === "conversation" ? strings.searchHits.conversationUnavailable : strings.searchHits.unavailable
       : props.searchPrompt.field === "conversation" ? strings.searchHits.conversationLoading : strings.searchHits.loading : undefined;
   const mark = (value: string, branch = false) => highlightText(value, query, tokens.isDark, branch);
@@ -654,14 +657,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
   const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
   // Right click and tablet long press keep their window point.
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | "touch" | null>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; shortcut?: string } | "touch" | null>(null);
   // "View plan": the plan request it was opened on, so a newer plan closes it.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
   useLayoutEffect(
     () =>
-      bindContextMenu(rootRef.current, (point, target) => {
+      bindContextMenu(rootRef.current, (point, target, shortcut) => {
         if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"]')) return;
-        setMenuAt(point);
+        setMenuAt(shortcut ? { ...point, shortcut } : point);
       }),
     [],
   );
@@ -744,8 +747,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const canUnarchive = card.archived === "agent" && !!props.onUnarchive;
   const unarchivePending = props.unarchivePending === true;
   const showUnarchive = canUnarchive && !compact && (TOUCH || hovered || unarchivePending);
-  // A done task can be archived from its card, before Open tab.
-  const canArchive = card.lane === "done" && !card.archived && !!props.onArchive;
+  // A task in review or done can be archived from its card, before Open tab.
+  const canArchive = archivable(card) && !!props.onArchive;
   const archivePending = props.archivePending === true;
   const showArchive = canArchive && !compact && (TOUCH || hovered || archivePending || archiveMenuOpen);
   const showControl = showStop || showRead || showUnread || showOpen || showUnarchive || showArchive;
@@ -839,19 +842,15 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     fontWeight: weight,
   });
   const muted = tokens.foregroundMuted;
+  const sectionBorder = tokens.isDark ? look.buttonBorder : look.border;
   const block: ViewStyle = {
     marginTop: m.rowGap,
     paddingTop: m.rowGap,
-    borderTopWidth: 1,
-    borderTopColor: look.border,
   };
-  // The shared block rule is 1 px. A failed card's rules (its reason and its
-  // subtasks) are the 0.5 pt danger outline, selected or not. On the web that
-  // outline is an inset shadow, so the 1 px border has to be cleared first or
-  // it stays and the line reads as a whole pixel.
-  const failedRule: ViewStyle[] | null = failed
-    ? [{ borderTopWidth: 0 }, buttonOutline(look.failedBorder, { right: null, bottom: null, left: null })]
-    : null;
+  // Every inner block rule is 0.5 pt (inset box-shadow on web so Chromium does
+  // not snap it to 1 px); failed cards tint their reason and subtask rules in
+  // danger, selected or not.
+  const topRule = (color: string): ViewStyle => buttonOutline(color, { right: null, bottom: null, left: null });
 
   const location = card.location;
   const metaParts: string[] = [];
@@ -936,7 +935,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
                   lines(
                     layout.project && location.projectName && pair(strings.hint.project, location.projectName),
                     layout.workspace && location.workspaceName && pair(strings.hint.workspace, location.workspaceName),
-                    location.cwd && pair(strings.hint.path, tildePath(location.cwd)),
+                    location.cwd && pair(strings.hint.path, tildePath(location.cwd, home)),
                   ),
                 ),
               )}
@@ -1159,10 +1158,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         {...pill}
         testID="pill-path"
         icon="FolderOpen"
-        label={tildePath(location.cwd)}
+        label={tildePath(location.cwd, home)}
         copy={copyOf(location.cwd, "Copy path")}
         onLongPress={longPress}
-        hint={hint("path", () => pair(strings.hint.path, tildePath(location.cwd)))}
+        hint={hint("path", () => pair(strings.hint.path, tildePath(location.cwd, home)))}
       />,
     );
   } else if (layout.folder && location.folder) {
@@ -1175,7 +1174,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         label={location.folder}
         copy={copyOf(location.folder, "Copy folder name")}
         onLongPress={longPress}
-        hint={hint("folder", () => lines(pair(strings.hint.folder, location.folder!), tildePath(location.cwd)))}
+        hint={hint("folder", () => lines(pair(strings.hint.folder, location.folder!), tildePath(location.cwd, home)))}
       />,
     );
   }
@@ -1493,7 +1492,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     <View
       style={[
         block,
-        failedRule,
+        topRule(failed ? look.failedBorder : look.border),
         { flexDirection: "row", alignItems: "flex-start", gap: GAP },
       ]}
       testID="task-card-reason"
@@ -1555,9 +1554,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     layout.permission && permission ? (
       // The divider replaces the block's rule. As much room above and below it
       // as any block keeps around its rule (the block's gap adds 8 below).
-      <View style={[block, { borderTopWidth: 0, paddingTop: 0, marginTop: m.rowGap, gap: 8, zIndex: answerRow ? footerZ : undefined }]} testID="task-card-permission">
+      <View style={[block, { paddingTop: 0, marginTop: m.rowGap, gap: 8, zIndex: answerRow ? footerZ : undefined }]} testID="task-card-permission">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: m.rowGap - 8 }} testID="task-card-question-divider">
-          <View style={{ flex: 1, height: 0.5, backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
+          <View style={{ flex: 1, ...(WEB ? { height: 1, transform: [{ scaleY: BUTTON_LINE }], transformOrigin: "center" } : { height: BUTTON_LINE }), backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
             <Text numberOfLines={1} ellipsizeMode="tail" style={[text(11, 16, tokens.status.warning, "600"), { flexShrink: 1 }]}>{requestDividerLabel(permission.kind, strings)}</Text>
             {dividerWait ? <Text style={text(11, 16, tokens.status.warning)}>·</Text> : null}
@@ -1567,7 +1566,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               </View>
             ) : null}
           </View>
-          <View style={{ flex: 1, height: 0.5, backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
+          <View style={{ flex: 1, ...(WEB ? { height: 1, transform: [{ scaleY: BUTTON_LINE }], transformOrigin: "center" } : { height: BUTTON_LINE }), backgroundColor: mix(look.border, tokens.status.warning, 0.12) }} />
         </View>
         {/* The divider names the request, so its text starts at the card's edge, over its answers. */}
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: GAP }}>
@@ -1601,7 +1600,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
 
   const todoList = fields.plan && props.todo?.items.length ? (
     <SubtaskPanel expanded={todoExpanded} animated={props.animated} testID="task-card-todo-panel">
-      <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: look.border, paddingTop: 4 }} testID="task-card-todo">
+      <View style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]} testID="task-card-todo">
         {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
       </View>
     </SubtaskPanel>
@@ -1611,7 +1610,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated}>
-        <View style={[block, failedRule, { paddingTop: m.rowGap - 4 }]} testID="task-card-subtasks">
+        <View style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]} testID="task-card-subtasks">
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}
@@ -1691,7 +1690,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       ? () => props.onOpen?.(card.id)
       : undefined;
 
-  const hiddenHitsRow = hasHiddenHits && !minimalSummary ? <SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal={false} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !props.searchPromptUnavailable && !card.closed && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} /> : null;
+  const hiddenHitsRow = hasHiddenHits && !minimalSummary ? <SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal={false} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !searchPromptUnavailable && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} /> : null;
   const cornerLayer = (issue && hit !== null) || cornerMark ? (
     <>
       {issue && hit !== null ? (
@@ -1717,7 +1716,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </View> : null}
     </>
   );
-  const footRow = minimalSummary ? <View style={{ marginTop: m.rowGap, minHeight: footHeight, zIndex: footerZ, flexDirection: "row", alignItems: "center" }}><SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal rowHeight={footHeight} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !props.searchPromptUnavailable && !card.closed && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} />{footerContent}</View> : footer;
+  const footRow = minimalSummary ? <View style={{ marginTop: m.rowGap, minHeight: footHeight, zIndex: footerZ, flexDirection: "row", alignItems: "center" }}><SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal rowHeight={footHeight} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !searchPromptUnavailable && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} />{footerContent}</View> : footer;
   // Below the title, in order. Each starts `m.rowGap` under the row above it,
   // except the search summary's 6 pt rule (`SearchHitSummary`).
   // A request's controls come before its section; any other card ends with them.
@@ -1814,6 +1813,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       {menuAt ? (
         <CardContextMenu
           point={menuAt === "touch" ? null : menuAt}
+          shortcut={menuAt === "touch" ? undefined : menuAt.shortcut}
           card={card}
           strings={strings}
           theme={theme}
@@ -1835,7 +1835,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
-            unarchive: canUnarchive ? () => props.onUnarchive?.(card.id) : undefined,
+            unarchive: canUnarchive && !unarchivePending ? () => props.onUnarchive?.(card.id) : undefined,
             archive: canArchive && !archivePending ? () => props.onArchive?.(card.id) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}

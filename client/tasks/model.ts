@@ -268,8 +268,10 @@ export interface TaskCard {
    * next prompt (`withReadMark`), unless something fails after the mark.
    */
   readable?: boolean;
-  /** The daemon has not loaded the agent: reading its timeline would resume it. */
+  /** The daemon snapshot reports status "closed". */
   closed?: boolean;
+  /** The snapshot positively identifies a session eligible for automatic timeline reads. */
+  autoReadTimeline?: boolean;
   /**
    * In the archived lane: "agent" when the task itself is archived (Unarchive
    * brings it back), "workspace" when its workspace or project is.
@@ -290,6 +292,11 @@ export interface TaskCard {
  */
 export function opensInPaseo(card: { archived?: "agent" | "workspace" }): boolean {
   return card.archived !== "agent";
+}
+
+/** A finished Paseo task can be archived from review or done. */
+export function archivable(card: Pick<TaskCard, "lane" | "archived" | "subagent">): boolean {
+  return !card.subagent && !card.archived && (card.lane === "review" || card.lane === "done");
 }
 
 /** Its parent's tab opens in Paseo: an archived parent's would not, for the same reason. */

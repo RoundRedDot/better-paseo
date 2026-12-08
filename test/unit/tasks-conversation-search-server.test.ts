@@ -5,7 +5,7 @@ import { searchConversationPage } from "../../server/tasks/conversation-search";
 const empty = { match: null, nextCursor: null, unavailable: false, error: null };
 const cursor = { epoch: "history", seq: 16 };
 function fixture() {
-  const source = { agent: { status: "idle", cwd: process.cwd() } };
+  const source = { agent: { status: "idle", cwd: process.cwd(), capabilities: { supportsStreaming: true } } };
   const refresh = vi.fn(async () => source);
   const refetch = vi.fn(async () => ({ entries: [] as Array<{ item: unknown }>, error: null as string | null, hasNewer: false, endCursor: null as typeof cursor | null, reset: false }));
   const fetchProviderSubagentTimeline = vi.fn(async () => ({ rows: [] as Array<{ item: unknown }>, error: null, hasNewer: false, endCursor: null as typeof cursor | null }));
@@ -91,6 +91,22 @@ describe("bounded conversation page search", () => {
     expect((await f.search({ agentId: "a", query: "target" })).unavailable).toBe(true);
     f.refetch.mockResolvedValueOnce({ entries: [], error: "offline", hasNewer: false, endCursor: null, reset: false });
     expect(await f.search({ agentId: "a", query: "target" })).toEqual({ ...empty, error: "offline" });
+  });
+
+  it.each([undefined, "parent"])("rechecks the owner snapshot on each page (parent %s)", async (parentAgentId) => {
+    const f = fixture();
+    const input = { agentId: "a", parentAgentId, query: "target" };
+    f.source.agent.capabilities.supportsStreaming = false;
+    expect(await f.search(input)).toEqual({ ...empty, unavailable: true });
+    expect(f.refetch).not.toHaveBeenCalled();
+    expect(f.connect).not.toHaveBeenCalled();
+    f.source.agent.capabilities.supportsStreaming = true;
+    expect(await f.search(input)).toEqual(empty);
+    f.source.agent.capabilities.supportsStreaming = false;
+    expect(await f.search({ ...input, cursor })).toEqual({ ...empty, unavailable: true });
+    expect(f.refresh).toHaveBeenCalledTimes(3);
+    expect(f.refetch).toHaveBeenCalledTimes(parentAgentId ? 0 : 1);
+    expect(f.fetchProviderSubagentTimeline).toHaveBeenCalledTimes(parentAgentId ? 1 : 0);
   });
 
   it.each(["reset", "stalled", "epoch", "missing-cursor"])("reports %s pagination rather than a false no-match", async (failure) => {

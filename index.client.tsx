@@ -9,16 +9,16 @@ import { extractPromptImages } from "./client/prompt-images";
 import { getEnhancerPreferences } from "./client/preferences";
 import { followPreference } from "./client/state/follow-preference";
 import { readPreferencesAtStartup, watchPreferenceChanges } from "./client/state/preference-sync-slot";
-import { setTranslationPaseo } from "./client/translation/store";
 import { perfSlashCommand } from "./client/debug/perf-command";
 import { installTimelineLevelControl } from "./client/timeline-level-control";
 import { loadMark } from "./client/debug/load-marks";
 import { scheduleLoadTraceDump } from "./client/debug/load-trace";
-import { transformCompaction, transformToolCall } from "./client/tools/transform";
-import { showToolAtLevel } from "./client/tools/timeline-level";
+import { transformCompaction, transformToolCallAt } from "./client/tools/transform";
+import { hostDropsItem } from "./client/tools/host-dropped";
+import { standardFoldActive } from "./client/tools/standard-fold";
 import { transformNotification } from "./client/notice-transform";
 import { agentMessageSchema } from "./client/tools/agent-message";
-import { assistantRows, hasUiFence } from "./client/assistant-transform";
+import { assistantRows, hasBrowserPromptFence, hasUiFence } from "./client/assistant-transform";
 import { assistantNeedsNativeFiles } from "./client/assistant-native-files";
 import { externalHistoryRows } from "./client/external-history";
 import { embeddedFontsRpc } from "./shared/font-rpc";
@@ -50,7 +50,6 @@ export default function contribute(client: PluginClientContext) {
   // Other clients' changes, also while no plugin row or settings page is
   // mounted (the chat switch off): the switch must be able to come back on.
   const stopPreferenceWatch = watchPreferenceChanges(client);
-  const stopTranslationPaseo = setTranslationPaseo(client.paseo);
 
   // Every chat contribution follows General → Enable Better Paseo chat. Off
   // leaves the whole timeline to Paseo; the Tasks board does not depend on it.
@@ -83,12 +82,15 @@ export default function contribute(client: PluginClientContext) {
   const removeUpdateIndicator = indicatorHost.addUpdateIndicator?.(PluginUpdateIndicator);
 
   // Live chat timeline interception: render real tool calls, reasoning, and todos with enhanced UI.
-  const removeToolTransformer = followPreference("timelineLevel", () => addChatTransformer({
+  // Standard folds successful edits into the assistant reply's work card
+  // while the plugin draws that reply (`standardFoldActive`).
+  const removeToolTransformer = followPreference(
+    (preferences) => `${preferences.timelineLevel}|${standardFoldActive(preferences)}|${preferences.passThroughTools}`,
+    () => addChatTransformer({
     id: "omp-enhanced-tool-call",
     query: { itemType: "tool_call" },
     transform(input) {
-      if (!showToolAtLevel(input.item, getEnhancerPreferences().timelineLevel)) return { items: [] };
-      return transformToolCall(input);
+      return transformToolCallAt(input, getEnhancerPreferences());
     },
   }));
 
@@ -97,7 +99,7 @@ export default function contribute(client: PluginClientContext) {
     id: "omp-enhanced-compaction",
     query: { itemType: "compaction" },
     transform(input) {
-      if (getEnhancerPreferences().timelineLevel === "simple") return { items: [] };
+      if (hostDropsItem(input.item, getEnhancerPreferences())) return { items: [] };
       return transformCompaction(input);
     },
   }));
@@ -125,7 +127,7 @@ export default function contribute(client: PluginClientContext) {
     query: { itemType: "reasoning" },
     transform({ item, phase }) {
       if (item.type !== "reasoning") return undefined;
-      if (getEnhancerPreferences().timelineLevel !== "detailed") return { items: [] };
+      if (hostDropsItem(item, getEnhancerPreferences())) return { items: [] };
       return {
         items: [
           {
@@ -157,7 +159,7 @@ export default function contribute(client: PluginClientContext) {
     query: { itemType: "todo" },
     transform({ item, phase }) {
       if (item.type !== "todo") return undefined;
-      if (getEnhancerPreferences().timelineLevel === "simple") return { items: [] };
+      if (hostDropsItem(item, getEnhancerPreferences())) return { items: [] };
       return {
         items: [
           {
@@ -251,6 +253,7 @@ export default function contribute(client: PluginClientContext) {
           if (!preferences.assistantMarkdown) return undefined;
           if (!item.text.trim()) return undefined;
           if (preferences.liveUiReplies && hasUiFence(item.text, phase)) return undefined;
+          if (hasBrowserPromptFence(item.text)) return undefined;
           const imported = externalHistoryRows(item.text, phase, item.messageId);
           // Imported tool output is source, not prose. Keep its specialized
           // cards unless an actual prose row needs native file navigation.
@@ -273,7 +276,7 @@ export default function contribute(client: PluginClientContext) {
     version: 1,
     schema: z.object({ text: z.string(), phase: z.string().optional(),
       blockIndex: z.number().int().nonnegative().optional(), messageText: z.string().optional(),
-      listContinuation: z.boolean().optional() }),
+      listContinuation: z.boolean().optional(), imagePaths: z.array(z.string()).optional() }),
     Component: LiveAssistantRenderer,
   });
 
@@ -321,10 +324,9 @@ export default function contribute(client: PluginClientContext) {
   // Debug only: `/bp-perf on|off|reset|dump [label]` for hosts without a console.
   const removePerfCommand = client.addSlashCommand(perfSlashCommand);
 
-  // General → Agent steps from the chat: a composer pill per agent, up before
-  // its chat opens, and `/bp-timeline` for any agent.
+  // General → Agent steps from the chat: a composer pill per agent (seeded once
+  // on web, lazy on native from timeline rows), and `/bp-timeline` for any agent.
   const removeTimelineLevelControl = installTimelineLevelControl(client);
-
   // The Tasks board: a screen, its sidebar entry and a Command Center item;
   // its options are the Tasks half of the settings page (docs/tasks-board.md).
   const removeTasks = contributeTasks(client);
@@ -337,7 +339,6 @@ export default function contribute(client: PluginClientContext) {
     stopLoadTrace();
     stopPreferenceRead();
     stopPreferenceWatch();
-    stopTranslationPaseo();
     removeTasks();
     removeSettings();
     removeUpdateIndicator?.();

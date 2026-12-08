@@ -16,7 +16,7 @@ import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { SyntaxHighlightBlock, TerminalOutput } from "../../client/components/syntax-highlight";
 import { DiffPreview } from "../../client/components/tool-output";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { HoverPreviewBody } from "../../client/ui/hover-preview";
+import { HoverPreviewBody, PreviewActionsContext } from "../../client/ui/hover-preview";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { TextZoomContext } from "../../client/ui/text-zoom";
 import { DIFF_TEXT_CHUNK_LINES, TEXT_CHUNK_CHARS, TEXT_CHUNK_LINES } from "../../client/ui/text-chunks";
@@ -98,8 +98,10 @@ describe.each(["ios", "android"])("large native previews on %s", (os) => {
     const lines = ["@@ -900,400 +1000,400 @@", ...Array.from({ length: 400 }, (_, index) => index === 80 ? "-old" : index === 81 ? "+new" : ` context-${index}`)];
     const { renderer, scroll } = render(React.createElement(HoverPreviewBody, null,
       React.createElement(DiffPreview, { text: lines.join("\n"), filename: "x.ts", tokens, style: {}, running: true })));
-    const firstGutter = renderer.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "preview-line-numbers");
-    expect(firstGutter.children).toHaveLength(DIFF_TEXT_CHUNK_LINES);
+    const initialGutters = renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "preview-line-numbers");
+    expect(initialGutters.length).toBeGreaterThanOrEqual(1);
+    expect(initialGutters.every((gutter) => gutter.children.length === DIFF_TEXT_CHUNK_LINES)).toBe(true);
+    expect(renderer.root.findAllByProps({ testID: "preview-text-placeholder" }).length).toBeGreaterThan(0);
     scroll(64 * tokens.typography.mono.lineHeight);
     const gutters = renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "preview-line-numbers");
     const numbers = gutters.flatMap((gutter) => gutter.children.map(textOf));
@@ -167,6 +169,22 @@ describe.each(["ios", "android"])("large native previews on %s", (os) => {
     const copy = renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Copy selected lines");
     await act(async () => copy.props.onPress());
     expect(clipboard.copyText).toHaveBeenLastCalledWith(complete);
+  });
+
+  it("mounts enough leading chunks for the initial viewport before slide-in measure runs", () => {
+    // 100 unwrapped lines of ~300 chars split into ~26-line chunks (~468pt each),
+    // so a single chunk would leave the lower half of an 844pt screen empty until
+    // rAF measure ran during the drawer slide-in.
+    const lines = Array.from({ length: 100 }, (_, index) => `node-${index} = ${"a".repeat(280)}`);
+    const unwrapped = render(React.createElement(
+      PreviewActionsContext.Provider,
+      { value: { maximizable: false, maximized: false, maximize() {}, close() {}, fill: true, wrap: { on: false, toggle() {}, tokens } } },
+      React.createElement(HoverPreviewBody, null,
+        React.createElement(PreviewLines, { text: lines.join("\n"), lines, tokens, style: {} })),
+    ));
+    const initialChunks = unwrapped.renderer.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "preview-line-numbers");
+    expect(initialChunks.length).toBeGreaterThanOrEqual(2);
+    expect(unwrapped.renderer.root.findAllByProps({ testID: "preview-text-placeholder" }).length).toBeGreaterThan(0);
   });
 });
 

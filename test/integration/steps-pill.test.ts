@@ -1,8 +1,7 @@
 /**
  * The Agent steps pill goes up before its chat opens (`watchAgentPills`):
- * the daemon's list must take the request as sent (sort, page, background
- * workspaces, subscribe), and a new agent must reach it while its first turn
- * still runs, when this plugin has drawn no row for it yet.
+ * the daemon's list must take the one-shot request as sent (sort, page,
+ * background workspaces) without opening a persistent subscription (#94).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -50,32 +49,34 @@ describe.skipIf(!paseoBin())("agent steps pills from the daemon's agent list", (
     return agent!.workspaceId!;
   }
 
-  it("gives an existing agent its pill from the first page, and a new one while its first turn runs", async () => {
+  it("gives existing agents (including in background workspaces) their pills from the one-shot first page without subscribing", async () => {
     const existing = await other.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "pills: existing", prompt: "hold:200" });
+    const background = await other.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "pills: background", prompt: "hold:20000", background: true });
+    const existingWorkspace = await workspaceOf(existing.id);
+    const backgroundWorkspace = await workspaceOf(background.id);
     const { requests, control } = recorder();
     const stop = watchAgentPills(connection.api, control);
     try {
-      const existingWorkspace = await workspaceOf(existing.id);
-      await vi.waitFor(() => expect(requests).toContainEqual([existing.id, existingWorkspace]), { timeout: 15_000 });
+      await vi.waitFor(() => {
+        expect(requests).toContainEqual([existing.id, existingWorkspace]);
+        expect(requests).toContainEqual([background.id, backgroundWorkspace]);
+      }, { timeout: 15_000 });
 
-      const fresh = await other.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "pills: fresh", prompt: "hold:20000" });
-      const freshWorkspace = await workspaceOf(fresh.id);
-      await vi.waitFor(() => expect(requests).toContainEqual([fresh.id, freshWorkspace]), { timeout: 10_000 });
-      // The turn has not ended: no assistant reply, so no plugin row could have asked.
-      const live = (await listAllAgents(other.api, { includeBackground: true })).find((candidate) => candidate.id === fresh.id);
-      expect(["initializing", "running"]).toContain(live?.status);
-    } finally {
-      stop();
-    }
-  });
-
-  it("gives an agent in a background workspace its pill", async () => {
-    const { requests, control } = recorder();
-    const stop = watchAgentPills(connection.api, control);
-    try {
-      const background = await other.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "pills: background", prompt: "hold:20000", background: true });
-      const workspace = await workspaceOf(background.id);
-      await vi.waitFor(() => expect(requests).toContainEqual([background.id, workspace]), { timeout: 10_000 });
+      // No persistent subscription: verify on the same connection that no agent_update frame arrives for a newly created agent.
+      const updates: unknown[] = [];
+      const off = connection.daemon.subscribeRawMessages((message) => {
+        if (message.type === "agent_update") updates.push(message);
+      });
+      try {
+        const before = requests.length;
+        const later = await other.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "pills: later", prompt: "hold:200" });
+        // Round-trip barrier on `connection` so any queued daemon push would already have arrived.
+        await connection.api.agents.ref(later.id).refresh();
+        expect(updates).toEqual([]);
+        expect(requests).toHaveLength(before);
+      } finally {
+        off();
+      }
     } finally {
       stop();
     }

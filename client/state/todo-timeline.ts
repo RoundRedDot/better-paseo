@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "react-native";
 import { viewBox, type ViewBox } from "../timeline-order";
+import { classifyRowGap, hostStacksRows } from "../host-row-gap";
 
 /**
  * One checklist per update, not one per change.
@@ -205,31 +206,63 @@ function siblingCount(agentId: string, self: Entry): number {
 }
 
 /**
- * `EmptyGapTakeBack` for `self`, which already takes `takenAbove` above it:
- * that margin moved it up, so its own top is read back where it was. A sibling
- * in another column (a second pane) or with no size (a hidden pane) is not
+ * `EmptyGapTakeBack` for `self`, which already takes `taken` (as last
+ * drawn): the margin above moved it up, so its own top is read back where it
+ * was, and the margin below pulled its siblings up by as much. A sibling in
+ * another column (a second pane) or with no size (a hidden pane) is not
  * beside it.
+ *
+ * A host that stacks work items (Paseo 0.18, getpaseo/paseo#6602) hangs no gap
+ * under the empty siblings, and taking 16pt back for each pulled the rows under
+ * the checklist into it. Where the host stands is read off the siblings
+ * themselves (`siblingGap`): at the standard level every tool row is folded,
+ * so the rows that answer it elsewhere (`probeRowGap`) may never be drawn.
  */
-function measureEmptyGaps(agentId: string, self: Entry, takenAbove: number): EmptyGapTakeBack {
+function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack): EmptyGapTakeBack {
   const own = self.measure?.() ?? null;
   if (!own) return NO_TAKE_BACK;
-  const top = own.top + takenAbove;
-  let above = 0;
-  let below = 0;
+  const top = own.top + taken.above;
+  const above: ViewBox[] = [];
+  const below: ViewBox[] = [];
   for (const other of agents.get(agentId)?.mounted ?? []) {
     if (other === self || other.at !== self.at || other.key !== self.key) continue;
     const box = other.measure?.() ?? null;
     if (!box || Math.abs(box.left - own.left) > 1 || Math.abs(box.width - own.width) > 1) continue;
-    if (box.top < top) above++;
-    else below++;
+    (box.top < top ? above : below).push(box);
+  }
+  // Read again on every layout and kept to this checklist: a cell a virtual
+  // list has not placed yet must not decide the host for every row in the app.
+  const gap = siblingGap(own, taken, above, below);
+  const stacks = (gap === null ? null : classifyRowGap(gap)) ?? hostStacksRows();
+  if (stacks) {
+    self.emptyGaps = NO_TAKE_BACK;
+    return NO_TAKE_BACK;
   }
   // Unmounting a sibling does not remove its cached cell from a virtual list.
   // Giving its gap back resized this row, which could bring the sibling into
   // the window again and repeat forever through the host's resizeItem.
-  const takeBelow = Math.min(Math.max(below * HOST_ITEM_GAP, self.emptyGaps?.below ?? 0), own.height);
-  const takeAbove = Math.min(Math.max(above * HOST_ITEM_GAP, self.emptyGaps?.above ?? 0), own.height - takeBelow);
+  const takeBelow = Math.min(Math.max(below.length * HOST_ITEM_GAP, self.emptyGaps?.below ?? 0), own.height);
+  const takeAbove = Math.min(Math.max(above.length * HOST_ITEM_GAP, self.emptyGaps?.above ?? 0), own.height - takeBelow);
   self.emptyGaps = takeAbove === 0 && takeBelow === 0 ? NO_TAKE_BACK : { above: takeAbove, below: takeBelow };
   return self.emptyGaps;
+}
+
+/**
+ * The host's gap under an empty sibling, as drawn: between two siblings on
+ * one side, where neither takes anything back, or else between this item and
+ * its one sibling, with the margin this item took added back. Null with no
+ * sibling beside it.
+ */
+function siblingGap(own: ViewBox, taken: EmptyGapTakeBack, above: ViewBox[], below: ViewBox[]): number | null {
+  const byTop = (a: ViewBox, b: ViewBox) => a.top - b.top;
+  for (const side of [below, above]) {
+    if (side.length < 2) continue;
+    const [first, second] = [...side].sort(byTop);
+    return second!.top - (first!.top + first!.height);
+  }
+  if (below.length === 1) return below[0]!.top - (own.top + own.height - taken.below);
+  if (above.length === 1) return own.top + taken.above - (above[0]!.top + above[0]!.height);
+  return null;
 }
 
 /** The list of the update before `at`, or null when none is known. */
@@ -340,10 +373,10 @@ export function useTodoTimeline(
 
   // Before paint, so the blank space never shows for a frame.
   const [emptyGaps, setEmptyGaps] = useState(NO_TAKE_BACK);
-  const takenAbove = useRef(0);
-  takenAbove.current = emptyGaps.above;
+  const taken = useRef(NO_TAKE_BACK);
+  taken.current = emptyGaps;
   const measure = useCallback(() => {
-    const next = role === "hidden" ? NO_TAKE_BACK : measureEmptyGaps(agentId, entry, takenAbove.current);
+    const next = role === "hidden" ? NO_TAKE_BACK : measureEmptyGaps(agentId, entry, taken.current);
     setEmptyGaps((prev) => (prev.above === next.above && prev.below === next.below ? prev : next));
   }, [agentId, entry, role, siblings, at, key]);
   useLayoutEffect(measure, [measure]);

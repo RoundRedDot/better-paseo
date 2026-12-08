@@ -17,7 +17,7 @@ const MINUTE = 60_000;
 /** The block under the header, by what the card needs first. */
 export type DetailHero = "turn" | "permission" | "error" | "summary";
 
-export type DetailSection = "prompt" | "human" | "message" | "properties" | "subtasks" | "usage" | "activity";
+export type DetailSection = "prompt" | "human" | "message" | "properties" | "plan" | "subtasks" | "usage" | "activity";
 
 export function detailHero(card: TaskCard): DetailHero {
   if (card.lane === "needs_input" && card.permission) return "permission";
@@ -198,12 +198,12 @@ export function summaryTiles(card: TaskCard, now: number, language: TasksLanguag
   const ended = since(card.timing.lastTurnEndedAt, now);
   const mix = tokenMix(card);
   const cached = mix?.segments.find((segment) => segment.part === "cached");
-  const cost = card.usage?.totalCostUsd ?? null;
   const turn = card.timing.lastTurnMs !== null ? formatDuration(card.timing.lastTurnMs) : null;
   const endedWhen = turn !== null && ended !== null ? formatRelative(ended, language) : null;
   const cachedShare = cached ? `${Math.round(cached.share * 100)}%` : null;
   const tokenDetail = cachedShare ? words.cacheShare(cachedShare) : words.total;
-  const spend = cost !== null ? formatCost(cost) : null;
+  const cost = card.usage?.totalCostUsd;
+  const spend = cost == null ? null : formatCost(cost);
   const tokens = mix ? formatTokens(mix.total) : null;
   return [
     {
@@ -213,13 +213,13 @@ export function summaryTiles(card: TaskCard, now: number, language: TasksLanguag
       wide: turn !== null && endedWhen !== null ? readout.turnWide(words.ended(endedWhen)) : readout.turnMissingWide,
       tip: turn === null ? readout.turnMissingTip : endedWhen !== null ? readout.turnTip(turn, endedWhen) : readout.turnOpenTip(turn),
     },
-    {
-      key: "cost",
+    ...(spend === null ? [] : [{
+      key: "cost" as const,
       value: spend,
-      short: spend !== null ? readout.costShort : readout.costMissingShort,
-      wide: spend !== null ? readout.costWide : readout.costMissingWide,
-      tip: spend !== null ? readout.costTip(spend) : readout.costMissingTip,
-    },
+      short: readout.costShort,
+      wide: readout.costWide,
+      tip: readout.costTip(spend),
+    }]),
     {
       key: "tokens",
       value: tokens,

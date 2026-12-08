@@ -1,6 +1,5 @@
-import { useEffect } from "react";
-import type { ViewProps } from "react-native";
-import type { PluginTheme } from "@getpaseo/plugin";
+import React, { useEffect, type RefObject } from "react";
+import { View, type ViewProps } from "react-native";
 
 const STYLE_ELEMENT_ID = "better-paseo-resize-line";
 const RESIZING_ATTR = "data-bcresizing";
@@ -10,6 +9,15 @@ export const resizeHandleProps = { dataSet: { bcresize: "" } } as unknown as Vie
 export const resizeTrackProps = { dataSet: { bcresizetrack: "" } } as unknown as ViewProps;
 export const resizeIndicatorProps = { dataSet: { bcresizeindicator: "" } } as unknown as ViewProps;
 
+/** The shared one-pixel line inside a resize hit area. */
+export function ResizeLine({ indicator, inset = false }: { indicator: RefObject<View | null>; inset?: boolean }) {
+  return (
+    <View {...resizeTrackProps} pointerEvents="none" style={{ position: "absolute", top: inset ? 4 : 0, bottom: inset ? 12 : 0, left: 0, width: 1, overflow: "hidden" }}>
+      <View ref={indicator} {...resizeIndicatorProps} style={{ position: "absolute", top: "-50%", height: "200%", left: 0, right: 0 }} />
+    </View>
+  );
+}
+
 /**
  * Linear's split handle: a 1px line that stays hidden until the pointer rests
  * on the strip for 100ms, fades its last 20px at both ends, and carries an
@@ -18,8 +26,8 @@ export const resizeIndicatorProps = { dataSet: { bcresizeindicator: "" } } as un
  * the middle when the line first shows. While a drag runs the line stays up
  * even if the pointer leaves the strip.
  */
-function rules(theme: PluginTheme): string {
-  const ink = `color-mix(in srgb, ${theme.colors.foreground} 72%, transparent)`;
+function rules(foreground: string): string {
+  const ink = `color-mix(in srgb, ${foreground} 72%, transparent)`;
   const ends = "linear-gradient(#0000 0, #000 20px calc(100% - 20px), #0000 100%)";
   const peak = `linear-gradient(
     #00000073 0% 30%, #0009 36%, #000c 42% 47%, #000000e6 48.5%,
@@ -66,9 +74,9 @@ const hasDom = () => typeof document !== "undefined" && typeof document.getEleme
 
 let mounted = 0;
 
-/** Installs the split handle's rules for the current theme while a desktop board is up. Off web a no-op. */
-export function useResizeLine(theme: PluginTheme): void {
-  const css = hasDom() ? rules(theme) : "";
+/** Installs the split handle's rules for the current theme while a sidebar is up. Off web a no-op. */
+export function useResizeLine(foreground: string): void {
+  const css = hasDom() ? rules(foreground) : "";
 
   useEffect(() => {
     if (!css) return;

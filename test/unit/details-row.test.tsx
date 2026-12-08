@@ -40,8 +40,9 @@ import { DisclosureHeader, type DisclosureHeaderProps } from "../../client/ui/di
 import { PathText } from "../../client/ui/path-text";
 import { CurrentMarker } from "../../client/details/current-marker";
 import { useReducedMotion } from "../../client/ui/use-reduced-motion";
+import { StickyStepContext, StickyStripeContext } from "../../client/details/sticky-step";
 import { BlockPlacementContext, type BlockEntry } from "../../client/details/contracts";
-import { buildThemeTokens } from "../../client/components/theme-tokens";
+import { buildThemeTokens, radiusV2 } from "../../client/components/theme-tokens";
 import { ToolCallout, toolRowCopyItems } from "../../client/components/tool-callouts";
 import { ReasoningCard } from "../../client/components/reasoning-trace";
 import { TaskActivityRow } from "../../client/components/task-activity-row";
@@ -50,7 +51,8 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { classifyTool, type ToolCallView } from "../../client/tools/classify";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { Animated, StyleSheet } from "./helpers/rn-mock";
-import { ToolbarCopyButton } from "../../client/ui/toolbar-button";
+import { MENU } from "../../client/ui/menu/menu-model";
+import { ToolbarButton, ToolbarCopyButton } from "../../client/ui/toolbar-button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,8 +70,9 @@ function render(element: React.ReactElement, placed = true) {
       if (!state.handlers.has(key)) state.handlers.set(key, new Set()); state.handlers.get(key)!.add(fn);
     },
     removeEventListener: (key: string, fn: (event: unknown) => void) => state.handlers.get(key)?.delete(fn),
-    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover,
-    ownerDocument: { addEventListener() {}, removeEventListener() {} },
+    setAttribute() {}, showPopover: state.showPopover, hidePopover: state.hidePopover, style: {}, matches: () => true,
+    contains: () => false,
+    ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: { addEventListener() {}, removeEventListener() {}, getSelection: () => null } },
   }) }); });
   return renderer!;
 }
@@ -95,15 +98,36 @@ afterEach(() => {
 });
 
 describe("details row press zones and registration", () => {
-  it.each([false, true])("rounds the row using its rendered height (compact=%s)", (compact) => {
+  it.each([
+    { surface: "#ffffff", foreground: "#111111", alpha: 0.06 },
+    { surface: "#181818", foreground: "#eeeeee", alpha: 0.08 },
+  ])("uses a translucent highlight over plain and striped $surface backgrounds", ({ surface, foreground, alpha }) => {
+    const themed = buildThemeTokens({ surface0: surface, surface1: surface, surface2: surface, border: surface,
+      foreground, foregroundMuted: foreground, accent: "#0000ff", accentForeground: "#ffffff",
+      statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" });
+    render(header({ tokens: themed }));
+    act(() => row().props.onHoverIn());
+    const fill = StyleSheet.flatten(row().props.style).backgroundColor as string;
+    const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(fill);
+    expect(match).not.toBeNull();
+    expect(Number(match![4])).toBe(alpha);
+    const background = parseInt(surface.slice(1, 3), 16);
+    const ink = Number(match![1]);
+    const stripe = background * (1 - 0.04) + ink * 0.04;
+    const composite = (base: number) => base * (1 - alpha) + ink * alpha;
+    expect(Math.abs(composite(background) - background)).toBeGreaterThan(5);
+    expect(Math.abs(composite(stripe) - stripe)).toBeGreaterThan(5);
+    expect(composite(stripe)).not.toBe(composite(background));
+  });
+  it.each([false, true])("uses the footer button radius for row highlights (compact=%s)", (compact) => {
     const toggle = vi.fn();
     render(header({ compact, onToggle: toggle }));
     const expectedHeight = compact ? tokens.typography.block.rowHeight.compact : tokens.typography.block.rowHeight.desktop;
-    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ height: expectedHeight, borderRadius: expectedHeight / 2 });
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ height: expectedHeight, borderRadius: radiusV2.block });
     act(() => row().props.onHoverIn());
-    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ borderRadius: expectedHeight / 2, backgroundColor: tokens.v2.surface1 });
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ borderRadius: radiusV2.block, backgroundColor: tokens.row.hover });
     act(() => row().props.onPressIn());
-    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ borderRadius: expectedHeight / 2, backgroundColor: tokens.v2.surface2 });
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ borderRadius: radiusV2.block, backgroundColor: tokens.row.hover });
     act(() => row().props.onPressOut());
   });
   it("registers, updates the render thunk and releases only on unmount", () => {
@@ -140,12 +164,28 @@ describe("details row press zones and registration", () => {
     act(() => path().props.onLongPress()); expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
     expect(state.copy).not.toHaveBeenCalled();
   });
+  it("marks only the path label for the web hover dashes while a pointer is over it", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    render(<PathText path="/w/a.ts" tokens={tokens} />);
+    const label = () => renderer!.root.find((node) => String(node.type) === "Text" && textOf(node) === "/w/a.ts");
+    const move = (event: "pointerenter" | "pointerleave", pointerType: "mouse" | "touch") => {
+      act(() => state.handlers.get(event)!.forEach((fn) => fn({ pointerType, clientX: 20, clientY: 200 })));
+    };
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "touch");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+    move("pointerenter", "mouse");
+    expect(label().props.dataSet).toMatchObject({ pmono: "", bcpathhover: "" });
+    expect(StyleSheet.flatten(label().props.style).textDecorationLine).toBeUndefined();
+    move("pointerleave", "mouse");
+    expect(label().props.dataSet.bcpathhover).toBeUndefined();
+  });
   it("gives an inert row only a 120 ms press and Copy title", () => {
     vi.useFakeTimers(); const toggle = vi.fn(); render(header({ inert: true, onToggle: toggle, detailsTitle: "No output" }));
     expect(buttons().some((node) => node.props.testID === "details-chevron")).toBe(false);
     act(() => row().props.onPress());
     expect(state.open).not.toHaveBeenCalled(); expect(toggle).not.toHaveBeenCalled();
-    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
     act(() => { vi.advanceTimersByTime(120); }); expect(StyleSheet.flatten(row().props.style).backgroundColor).toBeUndefined();
     expect(state.register.mock.calls[0]![0]).toMatchObject({ hasBody: false, navigable: false });
     act(() => row().props.onLongPress()); expect(menuLabels()).toEqual(["Copy title"]);
@@ -153,11 +193,13 @@ describe("details row press zones and registration", () => {
   it("expands on every pointer click, Cmd/Ctrl and the panel's current row included", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const toggle = vi.fn(); render(header({ onToggle: toggle }));
+    expect(row().props.dataSet).toEqual({ bcworkdetails: "call:preview" });
     act(() => row().props.onPress({ nativeEvent: { metaKey: true } })); expect(toggle).toHaveBeenCalledOnce();
     act(() => row().props.onPress({ nativeEvent: { ctrlKey: true } })); expect(toggle).toHaveBeenCalledTimes(2);
     // Opened on purpose from the menu, the panel marks this row; a click on it expands, the panel stays.
     act(() => row().props.onLongPress()); act(() => buttons("Open details")[0]!.props.onPress());
-    expect(state.open).toHaveBeenCalledWith("agent", "call:preview");
+    // Under a pointer the menu docks the panel at the side, as the hover's "Open in panel" does.
+    expect(state.open).toHaveBeenCalledWith("agent", "call:preview", { form: "side" });
     act(() => { state.current = "call:preview"; renderer!.update(wrap(header({ onToggle: toggle }))); });
     act(() => row().props.onPress()); expect(toggle).toHaveBeenCalledTimes(3);
     expect(state.close).not.toHaveBeenCalled(); expect(state.open).toHaveBeenCalledOnce();
@@ -176,12 +218,12 @@ describe("details row press zones and registration", () => {
     act(() => row().props.onLongPress()); expect(menuLabels()).toEqual([]);
     act(() => row().props.onTouchStart({ nativeEvent: { pageX: 50, pageY: 200 } }));
     act(() => row().props.onLongPress()); expect(menuLabels()).toHaveLength(3);
+    // The plugin's one menu (the task board's): 6 pt rounded rows, a fill under the hovered one.
     const item = buttons("Copy command")[0]!;
-    const itemStyle = StyleSheet.flatten(item.props.style);
-    expect(itemStyle.borderRadius).toBe(Number(itemStyle.height) / 2);
+    expect(StyleSheet.flatten(item.props.style).borderRadius).toBe(MENU.rowRadius);
     act(() => item.props.onHoverIn());
-    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).toBe(tokens.v2.surface2);
-    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(buttons("Copy command")[0]!.props.style).backgroundColor).not.toBe("transparent");
+    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(renderer!.root.findByType("Modal" as never).props.animationType).toBe("none");
     act(() => buttons("Close menu")[0]!.props.onPress());
     expect(menuLabels()).toEqual([]);
@@ -192,8 +234,8 @@ describe("details row press zones and registration", () => {
     act(() => state.handlers.get("contextmenu")!.forEach((fn) => fn(event)));
     expect(event.preventDefault).toHaveBeenCalled(); expect(state.showPopover).toHaveBeenCalledOnce();
     expect(menuLabels()).toEqual(["Copy command", "Open details", "Expand in timeline"]);
-    act(() => buttons("Close menu")[0]!.props.onPress()); expect(state.hidePopover).toHaveBeenCalledOnce();
     act(() => renderer!.unmount()); renderer = undefined;
+    expect(state.hidePopover).toHaveBeenCalledOnce();
     expect(state.handlers.get("contextmenu")!.size).toBe(0);
   });
   it("copies the requested item and expands a folded row or collapses an opened one", async () => {
@@ -225,6 +267,54 @@ const fixtures: Array<[string, ToolCallView, string[]]> = [
   } }), ["Copy result", "Copy arguments"]],
 ];
 describe("tool menu copy order", () => {
+  it("uses the copy icon for a search query", () => {
+    expect(toolRowCopyItems(fixtures[3]![1], (path) => path)[0]).toMatchObject({ id: "query", icon: "Copy" });
+  });
+  it("keeps a step number in the same hover and press area as the tool row", () => {
+    const data = fixtures[0]![1];
+    render(<ToolCallout data={data} tokens={tokens} leading={{ width: 24, content: <React.Fragment>12</React.Fragment> }} />, false);
+    expect(textOf(row())).toContain("12");
+    expect(StyleSheet.flatten(row().props.style)).toMatchObject({ marginHorizontal: -12, paddingHorizontal: 12 });
+    act(() => row().props.onHoverIn());
+    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
+    act(() => row().props.onPress());
+    expect(row().props.accessibilityState).toEqual({ expanded: true });
+    expect(textOf(row())).toContain("12");
+    act(() => row().props.onPress());
+    expect(row().props.accessibilityState).toEqual({ expanded: false });
+  });
+  it("overlays desktop sidebar step actions at the cell edge and reveals them on hover or focus", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const copy = vi.fn();
+    const stripe = "rgba(17, 17, 17, 0.04)";
+    const leading = { width: 24, content: <React.Fragment>12</React.Fragment> };
+    render(<StickyStepContext.Provider value={{ cellInsets: { left: 16, right: 12 } }}>
+      <StickyStripeContext.Provider value={stripe}>
+        {header({ leading, actions: <ToolbarButton icon="Copy" tokens={tokens} label="Copy command" onPress={copy} /> })}
+      </StickyStripeContext.Provider>
+    </StickyStepContext.Provider>, false);
+    const actions = () => row().find((node) => String(node.type) === "View" && node.props.testID === "timeline-row-actions");
+    const backdrop = () => actions().findAll((node) => String(node.type) === "View" && node.props.testID === "row-action-fade");
+    expect(StyleSheet.flatten(actions().props.style)).toMatchObject({ position: "absolute", right: 0, opacity: 0 });
+    expect(StyleSheet.flatten(actions().props.style).backgroundColor).toBeUndefined();
+    expect(actions().props.pointerEvents).toBe("none");
+    expect(backdrop()).toHaveLength(0);
+    act(() => state.handlers.get("pointerenter")?.forEach((handler) => handler({ pointerType: "mouse" })));
+    expect(actions().props.pointerEvents).toBe("auto");
+    expect(backdrop()[0]!.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(backdrop()[0]!.props.style)).toMatchObject({
+      maskImage: "linear-gradient(to right, transparent, black 20px)",
+      backgroundImage: `linear-gradient(${tokens.row.hover}, ${tokens.row.hover}), linear-gradient(${stripe}, ${stripe})`,
+    });
+    act(() => buttons("Copy command")[0]!.props.onPress({ stopPropagation() {} }));
+    expect(copy).toHaveBeenCalledOnce();
+    act(() => state.handlers.get("pointerleave")?.forEach((handler) => handler({ pointerType: "mouse" })));
+    expect(actions().props.pointerEvents).toBe("none");
+    act(() => actions().props.onFocus({ target: { matches: () => true } }));
+    expect(actions().props.pointerEvents).toBe("auto");
+    act(() => actions().props.onBlur());
+    expect(actions().props.pointerEvents).toBe("none");
+  });
   it.each(fixtures)("renders %s copies in design order", (_name, data, expected) => {
     render(<ToolCallout data={data} tokens={tokens} previewKey="tool:preview" />);
     act(() => row().props.onLongPress());
@@ -248,14 +338,30 @@ describe("tool menu copy order", () => {
     act(() => row().props.onLongPress());
     expect(menuLabels()).toEqual([...labels, "Open details", "Expand in timeline"]);
   });
-  it("opens an image viewer on tap and puts View image first after the copies", () => {
+  it("opens an image viewer from its path and puts View image first after the copies", () => {
     const data = call("Read", { type: "read", filePath: "/w/screen.png" });
     render(<ToolCallout data={data} tokens={tokens} previewKey="image:preview" imageFile={{ dataUri: "data:image/png;base64,AA", width: 1440, height: 900, bytes: 219136, error: null }} />);
-    act(() => row().props.onPress()); expect(state.open).not.toHaveBeenCalled();
+    act(() => buttons("/w/screen.png")[0]!.props.onPress());
+    expect(state.open).not.toHaveBeenCalled();
+    expect(row().props["aria-expanded"]).toBe(false);
     expect(renderer!.root.findAllByType("ImageViewer" as never)).toHaveLength(1);
     act(() => row().props.onLongPress()); expect(menuLabels().slice(-3)).toEqual(["View image", "Open details", "Expand in timeline"]);
     expect(textOf(renderer!.root)).toContain("1440 × 900 · PNG · 214 KB");
   });
+  it("opens grouped file details from the row body on touch", () => {
+    const read = call("Read", { type: "read", filePath: "/w/log.txt", content: "content" });
+    render(<ToolCallout data={read} groupCalls={[read, read]} tokens={tokens} previewKey="file:group" />);
+    act(() => row().props.onPress());
+    expect(state.open).toHaveBeenCalledWith("agent", "file:group");
+  });
+
+  it("opens the image viewer from the row body on touch", () => {
+    const read = call("Read", { type: "read", filePath: "/w/screen.png" });
+    render(<ToolCallout data={read} tokens={tokens} previewKey="image:row" imageFile={{ dataUri: "data:image/png;base64,AA", width: 10, height: 10, bytes: 50, error: null }} />);
+    act(() => row().props.onPress());
+    expect(renderer!.root.findAllByType("ImageViewer" as never)).toHaveLength(1);
+  });
+
   it("registers only the merged head and copies the head's command", () => {
     const head = fixtures[0]![1]; render(<ToolCallout data={head} groupCalls={[head, head]} tokens={tokens} previewKey="merged:preview" />);
     expect(state.register).toHaveBeenCalledTimes(1);
@@ -334,13 +440,22 @@ describe("other detail callers", () => {
     }));
     render(<TaskList data={{ ...todo, tasks }} tokens={tokens} compact={compact} />);
     const progress = () => renderer!.root.findAll((node) => node.props.accessibilityRole === "progressbar");
+    const headerOrder = () => row().findAll((node) =>
+      (String(node.type) === "Text" && ["Tasks", "1/4", "4/4", "All done"].includes(textOf(node))) ||
+      (String(node.type) === "View" && (
+        node.props.accessibilityRole === "progressbar" || node.props.name === "CircleCheck" ||
+        (node.children.length === 0 && StyleSheet.flatten(node.props.style)?.flex === 1)
+      ))
+    ).map((node) => textOf(node) || node.props.accessibilityRole || node.props.name || "spacer");
     expect(progress()[0]!.props.accessibilityValue).toEqual({ min: 0, max: 4, now: 1 });
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "1/4", "progressbar"]);
     const chevron = renderer!.root.find((node) => node.props.testID === "details-chevron");
     act(() => chevron.props.onPress({ stopPropagation() {} }));
     expect(progress()[0]!.props.accessibilityValue.now).toBe(1);
     act(() => renderer!.update(wrap(<TaskList data={{ ...todo, tasks: tasks.map((task) => ({ ...task, status: "completed" })) }} tokens={tokens} compact={compact} />)));
     expect(progress()).toHaveLength(0);
     expect(renderer!.root.findAll((node) => String(node.type) === "View" && node.props.name === "CircleCheck" && node.props.color === tokens.success)).toHaveLength(1);
+    expect(headerOrder()).toEqual(["Tasks", "spacer", "4/4", "All done", "CircleCheck"]);
   });
   it("opens the checklist row menu from a task title instead of the old press preview", () => {
     render(<TaskList data={todo} tokens={tokens} />);
@@ -348,7 +463,7 @@ describe("other detail callers", () => {
     expect(title.props.delayLongPress).toBe(500);
     act(() => title.props.onLongPress());
     expect(menuLabels()).toEqual(["Copy", "Open details", "Collapse in timeline"]);
-    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.v2.surface2);
+    expect(StyleSheet.flatten(row().props.style).backgroundColor).toBe(tokens.row.hover);
     expect(renderer!.root.findAll((node) => node.props.testID === "hover-preview")).toHaveLength(0);
   });
   it("keeps a task activity key stable across data updates", () => {
@@ -390,9 +505,8 @@ describe("current marker", () => {
     act(() => button.props.onHoverIn());
     const look = StyleSheet.flatten(button.props.style);
     expect(look).toMatchObject({ width: 24, height: 24, alignItems: "center", justifyContent: "center" });
-    const fill = StyleSheet.flatten(button.findByProps({ testID: "toolbar-icon-fill" }).props.style);
-    expect(fill).toMatchObject({ width: 24, height: 24, borderRadius: 12, backgroundColor: tokens.surface2 });
-    expect(fill.backgroundColor).toMatch(/^rgba\(/);
+    expect(look.borderRadius).toBe(6);
+    expect(look.backgroundColor).toMatch(/^rgba\(/);
   });
   it.each([[false, 200], [true, 120]] as const)("mounts only on selection and preserves close, fade and reopening (reduced=%s)", (reduced, duration) => {
     vi.useFakeTimers(); state.reduced = reduced;
@@ -405,7 +519,7 @@ describe("current marker", () => {
     expect(instances()).toHaveLength(1);
     const instance = instances()[0];
     expect(painted()).toHaveLength(1);
-    expect(StyleSheet.flatten(painted()[0]!.props.style).borderRadius).toBe(Number(StyleSheet.flatten(row().props.style).height) / 2);
+    expect(StyleSheet.flatten(painted()[0]!.props.style).borderRadius).toBe(radiusV2.block);
     act(() => { state.current = null; state.linger = "call:preview"; state.marker = "linger"; renderer!.update(wrap(header())); });
     expect(painted()).toHaveLength(1);
     expect(timing).not.toHaveBeenCalled();

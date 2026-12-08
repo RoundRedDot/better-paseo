@@ -125,12 +125,12 @@ afterEach(async () => {
   motion.reduced = true;
 });
 
-function Note(props: { text: string; long?: boolean; total?: number }) {
+function Note(props: { text: string; long?: boolean; total?: number; animate?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <View testID="note">
       <FoldedText id="fold" language="en" tokens={taskTokens(THEME as never)} line={LINE} limit={LIMIT} expanded={expanded}
-        long={props.long} total={props.total} fadeColor="#ffffff" touch onToggle={() => setExpanded((open) => !open)}>
+        long={props.long} total={props.total} fadeColor="#ffffff" touch animate={props.animate} onToggle={() => setExpanded((open) => !open)}>
         <Text style={{ fontSize: 14, lineHeight: LINE }}>{props.text}</Text>
       </FoldedText>
     </View>
@@ -257,16 +257,37 @@ describe("folded text, measured as iOS measures text", () => {
     frames = await settle(300);
     expect(frames.get(host("fold-text"))!.height).toBe(full);
     expect(textOf(host("fold-more"))).toBe("Show less");
+    // Wide open, it clips nothing: a table menu's shadow past the text's left edge shows whole.
+    expect(host("fold-text").props.style?.overflow).toBeUndefined();
 
     // Shut it, then open it again before the first animation ends: it ends open.
     await press();
+    // Shutting clips again from its first frame.
+    expect(host("fold-text").props.style.overflow).toBe("scroll");
     await act(async () => anim.step(0.5));
     await frame(300);
     await press();
+    expect(host("fold-text").props.style.overflow).toBe("scroll");
     expect(anim.active()).toBe(1);
     await act(async () => anim.finish());
     frames = await settle(300);
     expect(frames.get(host("fold-text"))!.height).toBe(full);
+  });
+
+  it("opens and shuts at once when the caller turns the animation off", async () => {
+    motion.reduced = false;
+    await mount(<Note text={LONG} animate={false} />);
+    let frames = await settle(300);
+    const full = frames.get(host("fold-measure"))!.height;
+    expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
+    await press();
+    expect(anim.active()).toBe(0);
+    frames = await settle(300);
+    expect(frames.get(host("fold-text"))!.height).toBe(full);
+    await press();
+    expect(anim.active()).toBe(0);
+    frames = await settle(300);
+    expect(frames.get(host("fold-text"))!.height).toBe(LIMIT * LINE);
   });
 
   // Without the clamp too: a new height mid-animation used to stop the

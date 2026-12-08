@@ -34,10 +34,11 @@ const V1 = {
 };
 
 describe("preferences v2 defaults", () => {
-  it("keeps interactive reply handoff off until explicitly enabled", () => {
-    expect(DEFAULT_PREFERENCES.liveUiReplies).toBe(false);
-    expect(parsePreferences({}).liveUiReplies).toBe(false);
-    expect(parsePreferences({ liveUiReplies: "true" }).liveUiReplies).toBe(false);
+  it("hands interactive replies to the live renderer by default", () => {
+    expect(DEFAULT_PREFERENCES.liveUiReplies).toBe(true);
+    expect(parsePreferences({}).liveUiReplies).toBe(true);
+    expect(parsePreferences({ liveUiReplies: "true" }).liveUiReplies).toBe(true);
+    expect(parsePreferences({ liveUiReplies: false }).liveUiReplies).toBe(false);
     expect(storedPart(parsePreferences({ liveUiReplies: true })).liveUiReplies).toBe(true);
   });
   it.each(["zinc", "midnight", "claude", "ghostty", "pureBlack"] as const)("preserves the %s accent", (accent) => {
@@ -302,18 +303,18 @@ describe("daemon-backed store (S5 fix round 1)", () => {
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ codeFontSize: 16 }));
     expect(persist.mock.calls[0]![0]).not.toHaveProperty("debugPerf");
   });
-  it("stores details size independently, reloads it and resets it to 14", async () => {
+  it("stores details size independently, reloads it and resets it to 13", async () => {
     const { mod, local } = await freshModule();
     const persist = vi.fn();
     mod.setPreferencePersister(persist);
-    expect(mod.getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(mod.getEnhancerPreferences().detailsFontSize).toBe(13);
     mod.updateEnhancerPreferences({ detailsFontSize: 18 });
     mod.updateEnhancerPreferences({ codeFontSize: 22, blockFontSize: 20 });
     expect(mod.getEnhancerPreferences().detailsFontSize).toBe(18);
     expect(readStoredPreferences(local).detailsFontSize).toBe(18);
     expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({ detailsFontSize: 18 }));
     mod.resetEnhancerPreferences();
-    expect(mod.getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(mod.getEnhancerPreferences().detailsFontSize).toBe(13);
   });
   it("persists the file-opening mode, applies host changes and resets the default", async () => {
     const { mod, local } = await freshModule();
@@ -356,5 +357,29 @@ describe("prompt bubble default", () => {
     expect(DEFAULT_PREFERENCES.enhancedUserBubble).toBe(false);
     expect(parsePreferences({}).enhancedUserBubble).toBe(false);
     expect(parsePreferences({ enhancedUserBubble: true }).enhancedUserBubble).toBe(true);
+  });
+});
+
+describe("reply footer default", () => {
+  it("shows the plugin reply footer by default and keeps it on for invalid values", () => {
+    expect(DEFAULT_PREFERENCES.showReplyFooter).toBe(true);
+    expect(parsePreferences({}).showReplyFooter).toBe(true);
+    for (const showReplyFooter of [null, "false", 0, 1, {}]) {
+      expect(preferencesSchema.parse({ showReplyFooter }).showReplyFooter).toBe(true);
+    }
+    expect(parsePreferences({ showReplyFooter: false }).showReplyFooter).toBe(false);
+    expect(storedPart(parsePreferences({ showReplyFooter: false })).showReplyFooter).toBe(false);
+  });
+});
+
+describe("table text selection default", () => {
+  it("keeps phone table cell text selection off by default and preserves opt-in", () => {
+    expect(DEFAULT_PREFERENCES.tableTextSelection).toBe(false);
+    expect(parsePreferences({}).tableTextSelection).toBe(false);
+    for (const tableTextSelection of [null, "true", 0, 1, {}]) {
+      expect(preferencesSchema.parse({ tableTextSelection }).tableTextSelection).toBe(false);
+    }
+    expect(parsePreferences({ tableTextSelection: true }).tableTextSelection).toBe(true);
+    expect(storedPart(parsePreferences({ tableTextSelection: true })).tableTextSelection).toBe(true);
   });
 });

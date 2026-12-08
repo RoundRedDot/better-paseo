@@ -52,6 +52,7 @@ export interface TaskClassificationInput extends AgentStateBucketInput {
   lastError?: string | null;
   lastUserMessageAt?: string | null;
   hasActiveTurn?: boolean;
+  previouslySettled?: boolean;
 }
 
 /**
@@ -67,7 +68,7 @@ export interface TaskClassificationInput extends AgentStateBucketInput {
  */
 export function classifyAgent(input: TaskClassificationInput): TaskClassification {
   const bucket = deriveAgentStateBucket(input);
-  const restoring = input.status === "initializing" && !!input.lastUserMessageAt && !input.hasActiveTurn;
+  const restoring = input.status === "initializing" && (input.previouslySettled || !!input.lastUserMessageAt) && !input.hasActiveTurn;
   if (bucket === "done" && input.status === "initializing" && !restoring) return BY_BUCKET.running;
   if ((bucket === "done" || bucket === "attention") && input.lastError && (input.status === "idle" || input.status === "closed" || restoring)) {
     return BY_BUCKET.failed;

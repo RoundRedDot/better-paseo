@@ -53,6 +53,20 @@ export function agentMessageFromDetail(detail: unknown): AgentMessage | undefine
 }
 
 /**
+ * Codex receives a supervisor notification as a call named for its event
+ * (`agent_finished`, `heartbeat`, …) rather than `agent_message`; its text is
+ * the same notification, so it is read back the same way.
+ */
+export const AGENT_NOTICE_NAMES: ReadonlySet<string> = new Set([
+  "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed", "agent_canceled", "heartbeat",
+]);
+
+/** A notice-named call's notification, or undefined when its text is not one. */
+export function agentNoticeMessage(name: string | undefined, detail: unknown): AgentMessage | undefined {
+  return name && AGENT_NOTICE_NAMES.has(name) ? agentMessageFromDetail(detail) : undefined;
+}
+
+/**
  * A plain agent-to-agent message as the transformer sees it: the text and no
  * sender. Its row reads the sender back from the timeline
  * (`state/agent-message-senders.ts`) and draws the message without one until then.

@@ -120,3 +120,52 @@ describe("Grok plan host-slot layout", () => {
     } finally { await act(async () => renderer.unmount()); }
   });
 });
+
+describe("checklist empty siblings on a host whose spacing is not known yet", () => {
+  // Paseo 0.18 puts no gap between work items (`getGapBetweenStreamItems`). At
+  // the standard level every tool row is folded, so no pair of rows ever tells
+  // the plugin the host stacks them; the checklist must read it off its own
+  // empty siblings rather than take back gaps that are not there.
+  it.each([
+    ["web", 0, 2], ["ios", 0, 2], ["web", 0, 5], ["ios", 0, 5],
+    ["web", 16, 2], ["ios", 16, 2], ["web", 16, 5], ["ios", 16, 5],
+  ] as const)("on %s with gap=%i and %i items per update", async (platform, gap, copies) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    resetHostRowGap();
+    const agent = `unknown-${platform}-${gap}-${copies}`;
+    const items = [todo(agent, "old", at - 60_000, completed.slice(2)),
+      ...Array.from({ length: copies }, (_, index) => todo(agent, `change-${index}`, at)),
+      <View key="next" testID="next" style={{ height: 26 }} />];
+    const mounted = platform === "web" ? items : [...items].reverse();
+    let frames = new Map<ReactTestInstance, Frame>();
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(<View style={{ flexDirection: platform === "web" ? "column" : "column-reverse" }}>
+        {mounted.map((item) => <View key={item.key} testID={`host:${item.key}`} style={{ marginBottom: gap }}>{item}</View>)}
+      </View>, { createNodeMock(element) {
+        const ref = (element.props as { ref?: unknown }).ref;
+        const box = () => [...frames].find(([node]) => node.props.ref === ref)?.[1] ?? { left: 0, top: 0, width: 0, height: 0 };
+        return platform === "web" ? { getBoundingClientRect: box } : {
+          measureInWindow(callback: (x: number, y: number, width: number, height: number) => void) {
+            const b = box(); callback(b.left, b.top, b.width, b.height);
+          },
+        };
+      } });
+    });
+    try {
+      let signature = "";
+      for (let pass = 0; pass < 8; pass++) {
+        frames = measureHostTree(renderer.root, { width: 600 });
+        const next = JSON.stringify([...frames.values()]);
+        if (next === signature) break;
+        signature = next;
+        await act(async () => { for (const [node, box] of frames) node.props.onLayout?.({ nativeEvent: { layout: box } }); });
+        expect(pass).toBeLessThan(7);
+      }
+      const list = renderer.root.findByProps({ testID: "checklist" });
+      const listBox = frames.get(list)!;
+      const nextRow = renderer.root.findAllByType("View" as never).find((node) => node.props.testID === "next")!;
+      expect(frames.get(nextRow)!.top - listBox.top - listBox.height).toBe(gap);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+});

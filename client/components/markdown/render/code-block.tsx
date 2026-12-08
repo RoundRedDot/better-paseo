@@ -6,8 +6,9 @@ import { SyntaxHighlightBlock } from "../../syntax-highlight";
 import type { RenderContext } from "./context";
 import { FadeIn } from "../../../ui/fade-in";
 import { codeSurface } from "../../host-font-escape";
-import { codeLanguage, fenceClosed } from "./text";
+import { codeLanguage, fenceClosed, isTextFence } from "./text";
 import { MarkdownCodePreview } from "./code-preview";
+import { selectionColorProps } from "../../text-selection";
 
 function lineCount(code: string): number {
   let count = 1;
@@ -38,7 +39,7 @@ export function CodeBlock({
   const language = lang === "" ? "plaintext" : lang;
   const lines = lineCount(token.text);
 
-  if (context.renderText) return <View style={styles.codeBlock}><Text selectable {...(codeSurface as object)} style={styles.plain}>{context.renderText(token.text)}</Text></View>;
+  if (context.renderText) return <View style={styles.codeBlock}><Text selectable {...selectionColorProps()} {...(codeSurface as object)} style={styles.plain}>{context.renderText(token.text)}</Text></View>;
 
   if (collapseCode && variant === "compact" && !expanded) {
     return (
@@ -64,7 +65,7 @@ export function CodeBlock({
     <Frame style={styles.codeBlock}>
       {lang.toLowerCase() === "mermaid" && closed ? (
         <Markdown>{token.raw}</Markdown>
-      ) : ["", "md", "markdown", "text", "txt", "plaintext"].includes(lang.toLowerCase()) ? (
+      ) : isTextFence(lang) ? (
         <MarkdownCodePreview code={token.text} language={language} context={context} closed={closed}
           showLineNumbers={metrics.codeLineNumbersFrom > 0 && lines >= metrics.codeLineNumbersFrom} />
       ) : <SyntaxHighlightBlock

@@ -26,8 +26,9 @@ const FIND_RULES = `::highlight(${MATCHES}) {
   gap: 4px;
   padding: 4px 6px;
   border-radius: ${radiusV2.card}px;
-  border: 1px solid rgb(127 127 127 / 0.35);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  /* A half-point edge as the first ring of the shadow (ui/edge.ts), a little stronger than the 1 px line it replaces. */
+  border: 0;
+  box-shadow: 0 0 0 0.5px rgb(127 127 127 / 0.5), 0 6px 20px rgb(0 0 0 / 0.25);
   font: 13px var(--paseo-ui-font, system-ui, sans-serif);
 }
 #${BAR_ID}[hidden] {
@@ -70,6 +71,37 @@ function isVisible(element: Element): boolean {
 
 function visibleChats(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(CHAT)).filter(isVisible);
+}
+
+/**
+ * Whether the keyboard uses the Mac modifiers, judged as Paseo's own
+ * `isMacUserAgent()` does (`utils/mac-user-agent.ts`): the user agent, then the
+ * legacy platform string. iPadOS Safari reports a Mac user agent.
+ */
+function isMacKeyboard(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform = (navigator as Navigator & { platform?: string }).platform ?? "";
+  return (
+    /Macintosh|Mac OS|iPhone|iPad|iPod/i.test(navigator.userAgent ?? "") ||
+    /Mac|iPhone|iPad|iPod/i.test(platform)
+  );
+}
+
+/**
+ * Paseo's Find keystroke (`pane-find/find-shortcut.ts`): Command+F on macOS,
+ * Control+F everywhere else, with no other modifier. Control+F on a Mac moves
+ * the caret a character forward, so it is never taken there.
+ */
+function isFindShortcut(event: KeyboardEvent): boolean {
+  const primary = isMacKeyboard()
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+  return primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f";
+}
+
+/** A field the caret edits: an input, a textarea, or anything contenteditable. */
+function isEditable(element: Element): boolean {
+  return element.matches("input, textarea") || (element as HTMLElement).isContentEditable;
 }
 
 /**
@@ -163,9 +195,12 @@ function findMatches(chat: HTMLElement, query: string): Range[] {
  * it. The host list is windowed: history the chat has not loaded is not in
  * the page and is not searched.
  *
- * Ctrl/Cmd+F is taken only while the plugin replaces prompts or replies, and
- * only when the focused or last-clicked element belongs to one chat, or only one
- * chat is on screen; otherwise the key reaches the host untouched. A no-op off web and where the CSS Highlight API is missing.
+ * Paseo's Find keystroke (Command+F on macOS, Control+F elsewhere) is taken
+ * only while the plugin replaces prompts or replies, and only when the focused
+ * or last-clicked element belongs to one chat, or only one chat is on screen;
+ * otherwise the key reaches the host untouched. An editor that cannot be
+ * associated with one chat does not borrow the last-clicked chat. A no-op off
+ * web and where the CSS Highlight API is missing.
  */
 export function installChatFind(): () => void {
   if (typeof document === "undefined" || typeof CSS === "undefined" || !("highlights" in CSS)) {
@@ -283,18 +318,26 @@ export function installChatFind(): () => void {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey)) return;
-    if (event.altKey || event.shiftKey) return;
+    if (!isFindShortcut(event)) return;
     // With both message replacements off, Paseo draws every prompt and reply and its own
     // find, which also searches unloaded history, reaches them.
     const { assistantMarkdown, enhancedUserBubble } = getEnhancerPreferences();
     if (!assistantMarkdown && !enhancedUserBubble) return;
-    const onScreen = visibleChats(document);
-    const target = bar.contains(document.activeElement)
-      ? chat
-      : (chatFor(document.activeElement) ??
-        chatFor(lastTarget) ??
-        (onScreen.length === 1 ? (onScreen[0] ?? null) : null));
+    const active = document.activeElement;
+    let target: HTMLElement | null;
+    if (bar.contains(active)) {
+      // Pressed again from the bar's own field: re-select it.
+      target = chat;
+    } else {
+      target = chatFor(active);
+      // An editor that belongs to no chat has its own find in the host; do not
+      // borrow the last-clicked or the only chat for it.
+      if (!target && active && isEditable(active)) return;
+      if (!target) {
+        const onScreen = visibleChats(document);
+        target = chatFor(lastTarget) ?? (onScreen.length === 1 ? (onScreen[0] ?? null) : null);
+      }
+    }
     if (!target) return;
     event.preventDefault();
     event.stopImmediatePropagation();

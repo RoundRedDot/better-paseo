@@ -140,31 +140,46 @@ export function deviceTasksStore(): DeviceTasksStore {
 }
 
 /**
- * Keeps the device settings reported while nothing else reads the preferences: the sidebar's
- * Tasks row mounts it whatever it shows, so the web shortcut loads at startup.
+ * Keeps the device settings reported while nothing else reads the preferences.
  */
 export function useDeviceSettingsReport(): void {
   // Fixed for the runtime, so the hook order never changes.
   if (runtime().deviceSettings) useDeviceSettingsBridge();
 }
 
+/**
+ * Default sidebar entry count for a device without an explicit local override.
+ * Native compact layouts (phones) default to `"none"` so the hidden sidebar does
+ * not hold background agent/workspace subscriptions on slow mobile links (#94);
+ * users who still want counts on their phone can turn them on per device.
+ */
+export function defaultDeviceSidebarCount(shared: TasksSettings["sidebar"]["count"], compact = false, platform: string = Platform.OS): TasksSettings["sidebar"]["count"] {
+  return compact && platform !== "web" ? "none" : shared;
+}
+
 /** One device-wide record, shared by this client's boards and settings pages, never by its daemon. */
-export function useDeviceTasksPreferences(settings: TasksSettings | null) {
+export function useDeviceTasksPreferences(settings: TasksSettings | null, options?: { compact?: boolean; platform?: string }) {
   const { store, deviceSettings } = runtime();
   // Fixed for the runtime, so the hook order never changes.
   if (deviceSettings) useDeviceSettingsBridge();
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  useEffect(() => { if (settings) store.load(deviceBoardPreferences(settings.board)); }, [store, settings]);
+  const compact = options?.compact ?? false;
+  const platform = options?.platform ?? Platform.OS;
+  useEffect(() => {
+    if (settings) store.load(deviceBoardPreferences(settings.board));
+  }, [store, settings]);
   const values = useMemo(() => {
     if (!settings) return null;
     const local = state.values;
+    const sidebarCount = local?.sidebarCount ?? defaultDeviceSidebarCount(settings.sidebar.count, compact, platform);
     return {
       ...settings,
       board: {
         ...settings.board,
         ...(local ? { hideSubtasks: local.hideSubtasks, showArchived: local.showArchived, showEmptyGroups: local.showEmptyGroups, laneWidth: local.laneWidth } : {}),
       },
+      sidebar: { count: sidebarCount },
     };
-  }, [settings, state.values]);
+  }, [settings, state.values, compact, platform]);
   return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, update: store.update, restore: store.restore };
 }

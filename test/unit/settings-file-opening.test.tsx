@@ -6,8 +6,10 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client", async (original) => {
   const rpc = async () => ({ state: "idle", entries: [], error: null });
+  const paseo = {};
   return {
     ...await original<object>(),
+    usePaseo: () => paseo,
     useRpc: () => rpc,
     useSettings: () => ({ status: "loading", saving: false, saveError: null, save: async () => true, reset: async () => true }),
   };
@@ -38,14 +40,14 @@ afterEach(() => {
 });
 
 describe("file-viewer switch in settings", () => {
-  it.each(["en", "zh"] as const)("toggles the saved renderer in %s", (language) => {
+  it.each(["en", "zh"] as const)("toggles the saved renderer in %s", async (language) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     resetEnhancerPreferences();
     updateEnhancerPreferences({ language });
     setSettingsTab("display");
     const colors = { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc", foreground: "#111",
       foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff", statusSuccess: "#080", statusWarning: "#a60", statusDanger: "#d00" };
-    act(() => {
+    await act(async () => {
       renderer = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, {
         theme: { colors }, layout: { platform: "ios", compact: true }, host: { id: "host" },
       } as never));

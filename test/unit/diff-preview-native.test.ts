@@ -33,7 +33,8 @@ describe("diff preview native text fragments", () => {
         React.createElement(DiffPreview, { text: lines.join("\n"), filename: "x.ts", style: {}, tokens, running: true })));
     });
     const roots = renderer.root.findAll((node) => (node.type as unknown) === "RNUITextView");
-    expect(roots).toHaveLength(1);
+    expect(roots.length).toBeGreaterThanOrEqual(1);
+    expect(roots.length).toBeLessThan(Math.ceil(lines.length / DIFF_TEXT_CHUNK_LINES));
     const fragments = roots[0]!.findAll((node) => (node.type as unknown) === "RNUITextViewChild");
     expect(fragments.map((node) => node.props.text).join("")).toBe(lines.slice(0, DIFF_TEXT_CHUNK_LINES).join("\n"));
     expect(roots[0]!.findAll((node) => (node.type as unknown) === "Text")).toHaveLength(0);

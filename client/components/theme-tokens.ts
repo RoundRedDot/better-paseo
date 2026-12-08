@@ -19,6 +19,7 @@ import {
 import { currentPlatform } from "../ui/tokens/platform";
 import { themeKey } from "../ui/tokens/theme-key";
 import { ensureEmbeddedFonts } from "./embed-fonts";
+import { applyTextSelection } from "./text-selection";
 import { useHostAppearance, type HostAppearance } from "../ui/tokens/host-appearance-shim";
 
 export type PluginSurfaceColors = PluginTheme["colors"];
@@ -41,6 +42,8 @@ export const radiusV2 = {
   block: 6,
   chip: 4,
   pill: 999,
+  /** Menus and task panel popovers. */
+  menu: 10,
   /** A floating panel over the timeline (the hover preview): the host's xl. */
   overlay: 12,
   /** The user bubble, as the host draws its own: 2xl with an sm tail corner. */
@@ -79,6 +82,11 @@ export interface Elevation {
 }
 
 export interface ExtendedThemeTokens {
+  /**
+   * The host theme these tokens were built from, for the components that
+   * draw from the theme itself: the shared menu (`ui/menu/`).
+   */
+  hostTheme: PluginTheme;
   isDark: boolean;
   /**
    * The platform these tokens draw for: the running one, except in the
@@ -107,10 +115,29 @@ export interface ExtendedThemeTokens {
   accentForeground: string;
   accentBg: string;
   /**
-   * A dragged Markdown range, such as table cells. Soft translucent grey from
-   * the foreground, with more opacity on dark surfaces to keep it visible.
+   * Selected text: a drag, a double-tapped block, a table cell range, a line
+   * range in a preview. A translucent light blue (`textSelectionFill`), drawn
+   * behind the text, never over it.
    */
-  selectionFill: string;
+  textSelection: string;
+  /**
+   * A whole block picked at once: a double-tapped block, or the block a
+   * right-click menu acts on. The same blue as `textSelection`, half as strong,
+   * because it covers a whole reply rather than a few words.
+   */
+  blockSelection: string;
+  /**
+   * The same blue, opaque, for iOS native text: UIKit takes the tint and draws
+   * its own translucent highlight from it, and the handles in the full tint.
+   */
+  textSelectionTint: string;
+  /**
+   * A web link in prose: a fixed blue, lighter on a dark surface, so a link
+   * never reads as the accent (green in some themes) or as running state.
+   */
+  link: string;
+  /** Host accent adjusted for legibility as file-path text on the code surface. */
+  codePath: string;
   /**
    * Inline code where it cannot have a fill (iOS, Android): the colour picked
    * in the settings, an opaque dark grey by default. See `inlineCodeColor`.
@@ -147,6 +174,8 @@ export interface ExtendedThemeTokens {
    * colours; see `rowTone` in `disclosure-header.tsx`.
    */
   row: {
+    /** Translucent highlight over both plain and striped row backgrounds. */
+    hover: string;
     /** Command, path, verb: `foregroundMuted`. */
     target: string;
     /** A running row's target, halfway back to `foreground`. */
@@ -280,6 +309,26 @@ export function mix(from: string, to: string, t: number): string {
   return `#${channel(a.r, b.r)}${channel(a.g, b.g)}${channel(a.b, b.b)}`;
 }
 
+/** Prose link blue on a light and a dark surface. */
+const LINK_BLUE_LIGHT = "#2F5FB3";
+const LINK_BLUE_DARK = "#7AA7F5";
+
+/** Selected text's blue: #1C76F2, at 0.2 over white #D2E4FC. */
+const TEXT_SELECTION_BLUE = "#1C76F2";
+
+/**
+ * `textSelection` for a surface: a fixed light blue, a little stronger on a
+ * dark one so it still reads. The board resolves it without the chat's tokens.
+ */
+export function textSelectionFill(colors: Pick<PluginTheme["colors"], "surface0">): string {
+  return withAlpha(TEXT_SELECTION_BLUE, isDarkSurface(colors.surface0) ? 0.3 : 0.2);
+}
+
+/** `blockSelection` for a surface: about half of `textSelectionFill`. */
+export function blockSelectionFill(colors: Pick<PluginTheme["colors"], "surface0">): string {
+  return withAlpha(TEXT_SELECTION_BLUE, isDarkSurface(colors.surface0) ? 0.16 : 0.1);
+}
+
 function isDarkSurface(color: string): boolean {
   const rgba = parseColor(color);
   if (!rgba) return true;
@@ -331,6 +380,7 @@ export function buildThemeTokens(
   const edge = isDark ? 0.22 : 0.18;
 
   return {
+    hostTheme: (options.theme as PluginTheme | undefined) ?? ({ colors } as unknown as PluginTheme),
     isDark,
     platform,
     fontMono: typography.mono.family,
@@ -351,7 +401,11 @@ export function buildThemeTokens(
     accent,
     accentForeground: colors.accentForeground,
     accentBg: withAlpha(accent, isDark ? 0.14 : 0.1),
-    selectionFill: withAlpha(fg, isDark ? 0.08 : 0.06),
+    textSelection: textSelectionFill(colors),
+    blockSelection: blockSelectionFill(colors),
+    textSelectionTint: TEXT_SELECTION_BLUE,
+    link: isDark ? LINK_BLUE_DARK : LINK_BLUE_LIGHT,
+    codePath: mix(colors.accent, fg, 0.45),
     codeInline: inlineCodeColor(preferences.inlineCodeColor, fg, colors.surface0, isDark),
     // The host draws its own prompt bubble on its most raised surface; surface2
     // is the most raised one a plugin is given.
@@ -376,6 +430,7 @@ export function buildThemeTokens(
     borderSubtle,
 
     row: {
+      hover: withAlpha(fg, isDark ? 0.08 : 0.06),
       target: colors.foregroundMuted,
       targetActive: mix(colors.foregroundMuted, fg, 0.5),
       meta: mix(colors.foregroundMuted, colors.surface0, 0.1),
@@ -449,7 +504,9 @@ export function useThemeTokens(
     () => {
       // Inter is installed only once a reader picks it.
       ensureEmbeddedFonts(tokenPreferences, resolvedPlatform);
-      return buildThemeTokens(theme.colors, tokenPreferences, { platform, theme, appearance });
+      const tokens = buildThemeTokens(theme.colors, tokenPreferences, { platform, theme, appearance });
+      applyTextSelection(tokens.textSelection, resolvedPlatform === "web");
+      return tokens;
     },
     // `theme` is read through `key`; its identity is exactly what must not count.
     [key, tokenPreferences, platform, appearance],

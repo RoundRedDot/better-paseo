@@ -6,8 +6,11 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client", async (original) => {
   const rpc = async () => ({ state: "idle", entries: [], error: null });
+  // Every plugin surface renders under its installation's Paseo client.
+  const paseo = {};
   return {
     ...await original<object>(),
+    usePaseo: () => paseo,
     useRpc: () => rpc,
     useSettings: () => ({ status: "loading", saving: false, saveError: null, save: async () => true, reset: async () => true }),
   };
@@ -134,7 +137,7 @@ describe("translation settings placement", () => {
       } as never));
     });
     const button = (label: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
-    expect(button("Reset · Restore default translation settings").props.disabled).toBe(true);
+    expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "Reset · Restore default translation settings")).toHaveLength(0);
     await act(async () => button("Reset · Reset all settings").props.onPress());
     expect(getEnhancerPreferences().hoverPreview).toBe(hoverPreview);
     await act(async () => button("Confirm · Reset all settings").props.onPress());

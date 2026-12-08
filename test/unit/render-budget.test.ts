@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -34,6 +35,9 @@ const { buildThemeTokens } = await import("../../client/components/theme-tokens"
 const { ToolCallout } = await import("../../client/components/tool-callouts");
 const { ReasoningCard } = await import("../../client/components/reasoning-trace");
 const { classifyTool } = await import("../../client/tools/classify");
+const { transformToolCallAt } = await import("../../client/tools/transform");
+const { DEFAULT_PREFERENCES } = await import("../../client/preferences");
+const { DisclosureHeader } = await import("../../client/ui/disclosure-header");
 const { NoticeCallout } = await import("../../client/components/notice-callout");
 const { TaskList } = await import("../../client/components/task-list");
 
@@ -68,6 +72,40 @@ const failed = call(
 function tool(data: ReturnType<typeof classifyTool>, compact: boolean) {
   return React.createElement(ToolCallout, { data, tokens, compact, expanded: false, onExpandedChange: () => {} });
 }
+
+it.each([
+  ["web", "other"],
+  ["ios", "other"],
+  ["web", "direct"],
+  ["ios", "direct"],
+] as const)("renders the full Cursor plan title and path with icon labels on %s (%s name)", (platform, naming) => {
+  const title = "Create Plan: a plan whose title is longer than the summary limit";
+  const path = "Plan saved to file:///home/alice/.cursor/plans/example.plan.md";
+  expect(DEFAULT_PREFERENCES.rowLabelStyle).toBe("icon");
+  const result = transformToolCallAt({ item: {
+    type: "tool_call", name: naming === "other" ? "other" : `  ${title}  `, callId: "plan", status: "completed", error: null,
+    detail: { type: "plain_text", label: naming === "other" ? title : undefined, text: path },
+  }, phase: "complete" }, { ...DEFAULT_PREFERENCES, timelineLevel: "simple" })?.items[0];
+  if (result?.type !== "plugin") throw new Error("Expected a plan row");
+  const data = classifyTool(result.data as unknown as Parameters<typeof classifyTool>[0]);
+  const platformState = globalThis as { __rnMockOS?: string };
+  platformState.__rnMockOS = platform;
+  let renderer!: TestRenderer.ReactTestRenderer;
+  try {
+    act(() => { renderer = TestRenderer.create(tool(data, platform === "ios")); });
+    const leaves = renderer.root.findAll((node) => typeof node.type === "string")
+      .flatMap((node) => node.children.filter((child) => typeof child === "string"));
+    expect(leaves).toContain(title);
+    expect(leaves.some((leaf) => typeof leaf === "string" && leaf.includes("example.plan.md"))).toBe(true);
+    const header = renderer.root.findByType(DisclosureHeader);
+    expect(header.props.target).toBe(path);
+    expect(header.props.detailsTitle.text).toBe(title);
+    expect(header.props.inert).toBe(false);
+  } finally {
+    if (renderer) act(() => renderer.unmount());
+    delete platformState.__rnMockOS;
+  }
+});
 
 /** Budgets the S7 rows are held to: iOS (compact) and web (desktop). */
 const BUDGET = {

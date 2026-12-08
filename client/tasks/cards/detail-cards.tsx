@@ -1,17 +1,26 @@
+import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChromeState } from "./detail-chrome";
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
+import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { revealPathRpc } from "../../../shared/file-rpc";
-import { fileOpenError } from "../../i18n/file-open-error";
+import { copyOpenerFallback, fileOpenError } from "../../i18n/file-open-error";
+import { PathContext } from "../../ui/path-text";
+import { pathRootsFor } from "../../paths/format-path";
 import { openLink } from "../../components/open-link";
 import { MarkdownView } from "../../components/markdown/markdown-view";
+import { ScrollStickyContext, useScrollSticky, type StickyScroll } from "../../ui/scroll-sticky";
+import { DETAILS_BREAKPOINTS } from "../../details/layout-model";
 import { useSelectionActions } from "../../components/selection-actions";
+import { NoComposerContext } from "../../ui/chat-composer";
 import { SyncedLoader } from "../../ui/synced-loader";
+import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { SelectionTranslationScope } from "../../translation/ui";
 import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../../translation/inline";
+import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../../translation/group";
 import { variantMetrics } from "../../components/markdown/render/styles";
 import { mix, useThemeTokens } from "../../components/theme-tokens";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../../preferences";
@@ -26,9 +35,11 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
+import type { TodoSummary } from "../data/todo-summary";
+import { TodoRow } from "./todo-row";
 import type { FirstPrompt } from "../data/first-prompt";
 import type { LastHumanMessage } from "../data/last-human-message";
 import type { LastMessage } from "../data/last-message";
@@ -99,6 +110,7 @@ import { taskOperationIssue } from "../availability";
 import { TaskInlineQuestions } from "./question-dialog";
 import type { QuestionDialogState, QuestionDialogStore } from "../actions/question-dialog";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
+import { SHEET_DETAIL_CARD_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 
 /**
  * The details as one raised card, after Linear's issue panel
@@ -112,7 +124,7 @@ import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 export const DETAIL_CARD = {
   radius: 12,
   gap: 8,
-  padH: 12,
+  padH: 16,
   padV: 6,
   row: 32,
   listRow: 30,
@@ -125,11 +137,18 @@ export const DETAIL_CARD = {
   chip: 20,
   button: 34,
   round: 28,
+  touch: false,
 } as const;
 
-const TOUCH_CARD = { ...DETAIL_CARD, row: 44, listRow: 44, heading: 44, icon: 18, chip: 24, button: 36, round: 36 } as const;
+const TOUCH_CARD = { ...DETAIL_CARD, row: 44, listRow: 44, heading: 44, icon: 18, chip: 24, button: 36, round: 36, touch: true } as const;
+/**
+ * The phone sheet's card: touch sizes. The phone board puts the card 12 in
+ * from the sheet's side (`SHEET_DETAIL_CARD_INSET`) and it pads its text 12:
+ * at 8 and 8 it read as cramped against the screen and its own edge (2026-12-02).
+ */
+const SHEET_CARD = { ...TOUCH_CARD, padH: SHEET_SURFACE_PADDING + 4 } as const;
 
-type Metrics = typeof DETAIL_CARD | typeof TOUCH_CARD;
+type Metrics = typeof DETAIL_CARD | typeof TOUCH_CARD | typeof SHEET_CARD;
 
 /** Code lines (a permission's command, an error), 1.5 of their size as the host spaces its diff lines. */
 const CODE_LINE = Math.round(F.sm * 1.5);
@@ -181,6 +200,7 @@ export type DetailScrollOffsets = { info: number; messages: number };
 
 export interface TaskDetailCardsProps extends TimeSource {
   searchQuery?: string;
+  todo?: TodoSummary | null;
   card: TaskCard;
   theme: PluginTheme;
   language: TasksLanguage;
@@ -200,6 +220,8 @@ export interface TaskDetailCardsProps extends TimeSource {
   sheetToggle?: { full: boolean; label: string; onPress(): void };
   /** Park the native indicator in the sheet's existing horizontal padding. The phone sheet has that padding and no `sheetToggle`. */
   indicatorOutside?: boolean;
+  /** In the phone's bottom sheet: the card's text starts on the sheet's content line (`SHEET_EDGE`). */
+  sheetEdge?: boolean;
   /** The card to go back to after a parent or subtask jump. */
   back?: { title: string; onPress(): void } | null;
   notice?: DetailNotice | null;
@@ -278,7 +300,33 @@ function createMessageOrder() {
 }
 
 /** The details card: the header and the lead block, then the sections. */
-export function TaskDetailCards(given: TaskDetailCardsProps) {
+export function TaskDetailCards(props: TaskDetailCardsProps) {
+  const cwd = props.card.location.cwd;
+  const home = useHomeDirectory();
+  const mode = useEnhancerPreferences().pathDisplay;
+  const words = cardStrings(props.language).details;
+  // A file link opens in its default app (a folder in Finder) on the daemon's
+  // machine, as the chat's do, instead of copying its path.
+  const revealPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  // Kept the same across renders: a new one would draw the prose again.
+  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd });
+  reveal.current = { revealPath, toast, words, language: props.language, cwd };
+  const onRevealPath = useCallback((path: string, onMissing?: () => void) => {
+    const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
+    const fail = (error: string) => notice.error(text.openLinkError(error));
+    open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
+      .then((result) => {
+        if (result.errorKind === "missing" && onMissing) return onMissing();
+        if (result.error && !copyOpenerFallback(result, cwd, path, notice)) fail(fileOpenError(result, language));
+      })
+      .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
+  }, []);
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
+  return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
+}
+
+function TaskDetailContent(given: TaskDetailCardsProps) {
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   const opened = opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // A person's only message is the first prompt, which its own section shows.
@@ -286,7 +334,8 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   const props = humanMessage === opened.humanMessage ? opened : { ...opened, humanMessage };
   const { card } = props;
   const tokens = taskTokens(props.theme);
-  const m: Metrics = props.touch ? TOUCH_CARD : DETAIL_CARD;
+  const tabletSheet = props.touch && props.sheetToggle != null;
+  const m: Metrics = props.touch ? props.sheetEdge || tabletSheet ? SHEET_CARD : TOUCH_CARD : DETAIL_CARD;
   // Minutes are enough for "8 分钟前"; the running timer reads the clock itself.
   const now = useTime(props, (time) => Math.floor(time / MINUTE) * MINUTE);
   // The caller's source, for what ticks each second: `now` below is whole minutes.
@@ -308,6 +357,18 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     chrome.set({ tabsPinned: false, bodyScrolled: false, bodyUnderBar: false, headerUnderBar: false });
   }, [chrome, card.id, props.scrollHeader]);
   const tabScroll = useRef<ScrollView>(null);
+  // A table's corner control pins to the top of whichever scroller holds it (`ui/scroll-sticky.ts`).
+  const tabSticky = useScrollSticky();
+  const infoSticky = useScrollSticky();
+  const messagesSticky = useScrollSticky();
+  const headSticky = useScrollSticky();
+  const sectionsSticky = useScrollSticky();
+  const bodySticky = useScrollSticky();
+  const attachTabSticky = tabSticky.ref;
+  const tabScrollRef = useCallback((node: ScrollView | null) => {
+    tabScroll.current = node;
+    attachTabSticky(node);
+  }, [attachTabSticky]);
   // Native scroll bookkeeping does not need to redraw the card on every frame.
   const tabOffsets = useRef({ info: props.initialScrollOffsets?.info ?? 0, messages: props.initialScrollOffsets?.messages ?? 0, restoring: false });
   const initialRestore = useRef({ pending: !!props.initialScrollOffsets && props.initialScrollOffsets[tab] > 0, page: false, content: false });
@@ -319,9 +380,10 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     chrome.set({ tabsPinned: offset > 0 && offset >= chrome.get().tabTop });
     restore.pending = false;
   };
+  const home = useHomeDirectory();
   const query = props.searchQuery?.trim().toLowerCase() ?? "";
   const prompt = props.firstPrompt?.prompt;
-  const metadataHits = taskSearchHits(card, query, { title: true, project: true, workspace: true, branch: true, folder: true, path: true, modelPill: true, model: true, pullRequest: true, labels: card.labels.length, labelLimit: Infinity });
+  const metadataHits = taskSearchHits(card, query, { title: true, project: true, workspace: true, branch: true, folder: true, path: true, modelPill: true, model: true, pullRequest: true, labels: card.labels.length, labelLimit: Infinity }, undefined, "prompt", home);
   const matching: DetailSection[] = [];
   if (metadataHits.some((hit) => hit.field !== "title" && hit.field !== "label")) matching.push("properties");
   if (prompt?.state === "ready" && searchRanges(prompt.text, query).length) matching.push("prompt");
@@ -336,8 +398,9 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   const replyStreaming = turnRunning(card) && (props.lastMessage?.prompt.state !== "ready" || !props.humanMessage || comparison === false);
   const waitingAfterHuman = turnRunning(card) && comparison === true;
   const { order, closed } = detailSections(card, !!props.firstPrompt, !!props.lastMessage, !!props.humanMessage, replyFirst);
+  if (props.todo?.items.length) order.splice(1, 0, "plan");
   // Two columns: properties precede subtasks under the header; the other sections sit on the right.
-  const leftSections: DetailSection[] = props.columns ? order.filter((section) => section === "properties" || section === "subtasks") : [];
+  const leftSections: DetailSection[] = props.columns ? order.filter((section) => section === "properties" || section === "plan" || section === "subtasks") : [];
   const rightOrder = order.filter((section) => !leftSections.includes(section));
   // A scroller's content gives its scrollbar the right edge of its padding (`detail-scrollbar.ts`).
   const gutter = props.columns || props.scrollBody || props.tabs ? detailGutter("inset") : 0;
@@ -380,7 +443,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
   edgeListener.current = props.onScrollEdge;
   const questionInHeader = !!props.onPermission && requestInSection(card, props.permissionButtons ?? []) && (props.questionActionsInHeader === true || props.tabs === true && props.actions !== false);
   const touchQuestion = props.touch === true && questionInHeader && card.permission?.kind === "question" && props.permissionButtons?.some((button) => button.kind === "question") === true;
-  const pendingQuestions = touchQuestion ? null : <PendingQuestions card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
+  const pendingQuestions = touchQuestion ? null : <PendingQuestions padH={m.padH} card={card} tokens={tokens} language={props.language} theme={props.theme} compact={props.compact} submit={props.submitQuestions} source={props.questionDialog} context={props.questionContext} />;
   const tabs = props.tabs === true;
   const scrollHeader = props.scrollHeader === true;
   useEffect(() => {
@@ -399,12 +462,12 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     // hidden page took about a third of a touch card's render on an Android
     // foldable, at its opening and at every board update after it.
     const info: DetailSection[] = tabState.infoVisited
-      ? (["properties", "subtasks", "usage", "activity"] as const).filter((section) => order.includes(section))
+      ? (["properties", "plan", "subtasks", "usage", "activity"] as const).filter((section) => order.includes(section))
       : [];
     const TabPages = props.touch ? React.Fragment : View;
     const tabBar = (
       // Sticky headers replace their direct child's style and call its onLayout: both stay props of the anchor element.
-      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} onLayout={props.scrollHeader ? (event) => {
+      <DetailTabBar chrome={chrome} scrollHeader={scrollHeader} tokens={tokens} inset={m === SHEET_CARD ? m.padH : m.padH - 2} onLayout={props.scrollHeader ? (event) => {
         const { y, height } = event.nativeEvent.layout;
         chrome.set({ tabTop: y, tabHeight: height });
       } : undefined}>
@@ -422,22 +485,24 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
           ))}
       </DetailTabBar>
     );
-    const parked = outsideIndicator(props.sheetToggle != null || props.indicatorOutside === true);
+    // The phone sheet's card stands further in: its indicator takes that whole margin, clear of the card's edge.
+    const parked = outsideIndicator(props.sheetToggle != null || props.indicatorOutside === true, props.indicatorOutside ? SHEET_DETAIL_CARD_INSET : undefined);
     return (
-      <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
+      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
         {props.scrollHeader ? (
           <>
           <DetailStatusRow {...props} m={m} tokens={tokens} now={now} time={time} fixed />
           <SheetScrollRoom>
           <SheetScrollView
             key={card.id}
-            ref={tabScroll}
+            ref={tabScrollRef}
             style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }}
             contentContainerStyle={parked ? { paddingRight: parked.paddingRight } : undefined}
             stickyHeaderIndices={[1]}
             scrollEventThrottle={16}
             onLayout={(event) => noteViewport(event.nativeEvent.layout.height)}
             onContentSizeChange={(_width, height) => {
+              tabSticky.changed();
               noteHeaderEdge({ content: height });
               if (height > 0) initialRestore.current.content = true;
               restoreInitial();
@@ -464,6 +529,7 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
                 key={id}
                 id={id}
                 chrome={chrome}
+                sticky={tabSticky.value.source}
                 active={tab === id}
                 touch={props.touch === true}
                 onLayout={() => {
@@ -492,22 +558,26 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
             {tabBar}
             <TabPages {...(!props.touch ? { style: { flex: 1, minHeight: 0 } } : {})}>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "info" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "info" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-info`} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => publishBody("info", { content: height })} testID="detail-tab-info-scroll">
-                  {info.map((section, index) => sectionView(section, index > 0))}
+                <ScrollView key={`${card.id}-info`} ref={infoSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { infoSticky.changed(); publishBody("info", { content: height }); }} testID="detail-tab-info-scroll">
+                  <ScrollStickyContext.Provider value={infoSticky.value}>
+                    {info.map((section, index) => sectionView(section, index > 0))}
+                  </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "messages" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "messages" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-messages`} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => publishBody("messages", { content: height })} testID="detail-tab-messages-scroll">
-                  {messages.map((section, index) => sectionView(section, index > 0))}
-                  {pendingQuestions}
+                <ScrollView key={`${card.id}-messages`} ref={messagesSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { messagesSticky.changed(); publishBody("messages", { content: height }); }} testID="detail-tab-messages-scroll">
+                  <ScrollStickyContext.Provider value={messagesSticky.value}>
+                    {messages.map((section, index) => sectionView(section, index > 0))}
+                    {pendingQuestions}
+                  </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
             </TabPages>
           </>
         )}
         {props.actions !== false && !questionInHeader ? (
-          <SheetFoot card={{ background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
-            <View testID="detail-action-bar-frame" style={{ paddingBottom: props.touch && props.sheetToggle && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar smallTablet={!!(props.touch && props.sheetToggle && Platform.OS === "android")} /></View>
+          <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
+            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : m === SHEET_CARD ? undefined : m.padH} smallTablet={tabletSheet && Platform.OS === "android"} /></View>
           </SheetFoot>
         ) : null}
       </View>
@@ -518,16 +588,20 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
       <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), { flex: 1, minHeight: 0, flexDirection: "row" }]}>
         {/* Plain views share the width (a ScrollView's own flex is not honoured on iOS); each scroll fills its half. */}
         <View style={{ flex: 1.2, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-head`} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-column-head">
-            <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} gutter={gutter} />
-            {leftSections.map((section) => sectionView(section, true))}
+          <ScrollView key={`${card.id}-head`} ref={headSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={headSticky.changed} testID="detail-column-head">
+            <ScrollStickyContext.Provider value={headSticky.value}>
+              <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} gutter={gutter} />
+              {leftSections.map((section) => sectionView(section, true))}
+            </ScrollStickyContext.Provider>
           </ScrollView>
         </View>
         <View style={{ width: StyleSheet.hairlineWidth, marginVertical: 12, backgroundColor: tokens.card.border }} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-sections`} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-column-sections">
-            {rightOrder.map((section, index) => sectionView(section, index > 0))}
-            {pendingQuestions}
+          <ScrollView key={`${card.id}-sections`} ref={sectionsSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={sectionsSticky.changed} testID="detail-column-sections">
+            <ScrollStickyContext.Provider value={sectionsSticky.value}>
+              {rightOrder.map((section, index) => sectionView(section, index > 0))}
+              {pendingQuestions}
+            </ScrollStickyContext.Provider>
           </ScrollView>
         </View>
       </View>
@@ -537,9 +611,11 @@ export function TaskDetailCards(given: TaskDetailCardsProps) {
     <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), props.scrollBody ? { flexShrink: 1, minHeight: 0 } : null]}>
       <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} />
       {props.scrollBody ? (
-        <ScrollView key={card.id} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} testID="detail-body-scroll">
-          {sections}
-          {pendingQuestions}
+        <ScrollView key={card.id} ref={bodySticky.ref} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={bodySticky.changed} testID="detail-body-scroll">
+          <ScrollStickyContext.Provider value={bodySticky.value}>
+            {sections}
+            {pendingQuestions}
+          </ScrollStickyContext.Provider>
         </ScrollView>
       ) : (
         <View style={{ paddingBottom: 4 }}>{sections}{pendingQuestions}</View>
@@ -555,24 +631,31 @@ const bodyScrolledOf = (state: DetailChromeState) => state.bodyScrolled;
 const headerUnderBarOf = (state: DetailChromeState) => state.headerUnderBar;
 const bodyUnderBarOf = (state: DetailChromeState) => state.bodyUnderBar;
 const leastPageOf = (state: DetailChromeState) => Math.max(0, state.viewport - state.tabHeight);
+const tabHeightOf = (state: DetailChromeState) => state.tabHeight;
 
 /** The tab row: sticky tabs cast their shadow once they pin, fixed tabs once their page has scrolled under them. */
-function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; tokens: TaskTokens; style?: ViewStyle; onLayout?(event: LayoutChangeEvent): void; children: React.ReactNode }) {
+function DetailTabBar(props: { chrome: DetailChrome; scrollHeader: boolean; tokens: TaskTokens; inset: number; style?: ViewStyle; onLayout?(event: LayoutChangeEvent): void; children: React.ReactNode }) {
   const shadowed = useDetailChrome(props.chrome, props.scrollHeader ? tabsPinnedOf : bodyScrolledOf);
   const tabShadow = shadowed ? scrollEdgeShadow(props.tokens.isDark, "down") : undefined;
   return (
     // Sticky headers replace their direct child's style; keep the row one level inside.
     <View testID="detail-tab-anchor" style={props.style ?? (tabShadow && !props.scrollHeader ? { position: "relative", zIndex: 1 } : undefined)} onLayout={props.onLayout}>
-      <View accessibilityRole="tablist" testID="detail-tabs" style={{ flexDirection: "row", paddingHorizontal: 10, paddingTop: props.scrollHeader ? 8 : 0, paddingBottom: 8, gap: 6, backgroundColor: props.tokens.card.background, boxShadow: tabShadow }}>
-        {props.children}
+      <View testID="detail-tabs" style={{ flexDirection: "row", paddingHorizontal: props.inset, paddingTop: props.scrollHeader ? 8 : 0, paddingBottom: 8, backgroundColor: props.tokens.card.background, boxShadow: tabShadow }}>
+        {/* A segmented track: the picked tab is the one filled, the other is bare text inside the outline. */}
+        <View accessibilityRole="tablist" testID="detail-tab-track" style={{ flex: 1, minWidth: 0, flexDirection: "row", padding: 2, gap: 2, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: props.tokens.card.pillBorder }}>
+          {props.children}
+        </View>
       </View>
     </View>
   );
 }
 
 /** A sticky-tab page: at least the scroller's height under the tabs, so switching pages does not jump. */
-function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; active: boolean; touch: boolean; onLayout(): void; children: React.ReactNode }) {
+function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; sticky: StickyScroll | null; active: boolean; touch: boolean; onLayout(): void; children: React.ReactNode }) {
   const least = useDetailChrome(props.chrome, leastPageOf);
+  // Pinned tabs cover the scroller's top: a pinned table control sits under them.
+  const tabHeight = useDetailChrome(props.chrome, tabHeightOf);
+  const sticky = useMemo(() => ({ source: props.sticky, inset: tabHeight }), [props.sticky, tabHeight]);
   return (
     <View
       testID={`detail-tab-${props.id}-content`}
@@ -580,7 +663,7 @@ function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; a
       style={!props.touch && !props.active ? { height: 0, minHeight: 0, overflow: "hidden", ...({ visibility: "hidden" } as object) } : { display: props.active ? "flex" : "none", minHeight: least }}
       onLayout={props.onLayout}
     >
-      {props.children}
+      <ScrollStickyContext.Provider value={sticky}>{props.children}</ScrollStickyContext.Provider>
     </View>
   );
 }
@@ -592,14 +675,14 @@ export function EdgeActionBar(props: React.ComponentProps<typeof DetailActionBar
   return <DetailActionBar {...bar} contentUnder={under} />;
 }
 
-function PendingQuestions({ card, tokens, language, theme, compact, submit, source, context }: { card: TaskCard; tokens: TaskTokens; language: TasksLanguage; theme: PluginTheme; compact?: boolean; submit?: (state: QuestionDialogState) => Promise<void>; source?: QuestionDialogStore; context?: { context: QuestionContext; retry(): void } | null }) {
+function PendingQuestions({ padH, card, tokens, language, theme, compact, submit, source, context }: { padH: number; card: TaskCard; tokens: TaskTokens; language: TasksLanguage; theme: PluginTheme; compact?: boolean; submit?: (state: QuestionDialogState) => Promise<void>; source?: QuestionDialogStore; context?: { context: QuestionContext; retry(): void } | null }) {
   const questions = card.lane === "needs_input" ? card.permission?.questions : undefined;
   if (!questions?.length) return null;
   if (submit && source) return <View testID="detail-pending-questions" style={{ paddingTop: 12 }}>
-    <Text style={{ paddingHorizontal: 12, fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
+    <Text style={{ paddingHorizontal: padH, fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
     <TaskInlineQuestions card={card} source={source} submit={submit} theme={theme} language={language} compact={compact} context={context} />
   </View>;
-  return <View testID="detail-pending-questions" style={{ paddingHorizontal: 12, paddingVertical: 12, gap: 12 }}>
+  return <View testID="detail-pending-questions" style={{ paddingHorizontal: padH, paddingVertical: 12, gap: 12 }}>
     <Text style={{ fontSize: F.sm, fontWeight: "600", color: tokens.foreground }}>{language === "zh" ? "待回答问题" : "Questions awaiting an answer"}</Text>
     {questions.map((question, index) => <View key={index} testID="detail-pending-question" style={{ gap: 16, padding: 12, borderWidth: 1, borderColor: tokens.border, borderRadius: 8, backgroundColor: tokens.surface1 }}>
       <Text style={{ fontSize: F.base, color: tokens.foreground }}>{question.question}</Text>
@@ -631,10 +714,6 @@ function scrollEdgePatch(native: { contentOffset: { y: number }; layoutMeasureme
   };
 }
 
-/** The same soft edge on every detail scroller: down from the tabs, up from the action bar. */
-function scrollEdgeShadow(isDark: boolean, direction: "down" | "up"): string {
-  return `0px ${direction === "down" ? 5 : -5}px 8px -4px rgba(0, 0, 0, ${isDark ? 0.36 : 0.14})`;
-}
 
 /** `gutter`: the room a scroller's scrollbar takes from the right padding (0 outside one). */
 type Inner = TaskDetailCardsProps & { m: Metrics; tokens: TaskTokens; now: number; time: TimeSource; gutter?: number };
@@ -651,12 +730,13 @@ function DetailTab(props: { id: "info" | "messages"; selected: boolean; tokens: 
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
       style={({ pressed }) => {
-        const base = props.selected ? props.tokens.surface2 : props.tokens.card.background;
-        return { flex: 1, minWidth: 0, height: taskControlHeight(props.touch ? 30 : 32, scale), borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: props.selected ? props.tokens.surface2 : props.tokens.card.pillBorder, backgroundColor: hoverFill(base, props.tokens.foreground, hovered, pressed, props.selected ? base : "transparent"), flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "center" as const, gap: 4, paddingHorizontal: 6 };
+        // The picked tab's fill stands off the card on both themes (surface2 was the dark card itself).
+        const base = props.selected ? props.tokens.card.segmentOn : props.tokens.card.background;
+        return { flex: 1, minWidth: 0, height: taskControlHeight(props.touch ? 30 : 28, scale), borderRadius: 999, backgroundColor: hoverFill(base, props.tokens.foreground, hovered, pressed, props.selected ? base : "transparent"), flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "center" as const, gap: 4, paddingHorizontal: 6 };
       }}
     >
       <Icon name={props.id === "info" ? "Info" : "MessageSquare"} size={props.touch ? 12 : 14} color={color} />
-      <Text numberOfLines={1} style={{ fontSize: props.touch ? F.sm : F.base, fontWeight: "500", color, flexShrink: 1 }}>{props.label}</Text>
+      <Text numberOfLines={1} style={{ fontSize: props.touch ? F.sm : F.base, fontWeight: props.selected ? "600" : "500", color, flexShrink: 1 }}>{props.label}</Text>
     </Pressable>
   );
 }
@@ -845,7 +925,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
             {props.notice.text}
           </Text>
           {props.notice.action ? (
-            <HoverControl base={tokens.surface1} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(props.notice.action.label)} onPress={props.notice.action.onPress} hitSlop={6}>
+            <HoverControl base={tokens.surface1} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(props.notice.action.label)} onPress={props.notice.action.onPress} hitSlop={6} style={{ minHeight: 24, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, alignItems: "center", justifyContent: "center" }}>
               <Text style={{ fontSize: small, fontWeight: "500", color: tokens.accentText }}>{props.notice.action.label}</Text>
             </HoverControl>
           ) : null}
@@ -1209,6 +1289,17 @@ type SectionProps = Inner & { section: DetailSection; replyStreaming: boolean; w
 
 function Section(props: SectionProps) {
   const read = props.section === "prompt" ? props.firstPrompt : props.section === "human" ? props.humanMessage : props.section === "message" ? props.lastMessage : null;
+  if (props.section === "plan" && props.translationAgentId && props.todo?.items.length) {
+    const fields: TranslationField[] = [];
+    props.todo.items.forEach((item, index) => {
+      if (item.text.trim()) fields.push({ id: item.id ?? String(index), text: item.text, kind: "tool_output" });
+    });
+    if (fields.length) {
+      return <TranslationGroup agentId={props.translationAgentId} fields={fields}>
+        {(states) => <SectionContent {...props} translation={translationGroupState(states)} translationFields={states} />}
+      </TranslationGroup>;
+    }
+  }
   if (!props.translationAgentId || read?.prompt.state !== "ready") return <SectionContent {...props} />;
   return <InlineTranslation agentId={props.translationAgentId} kind={props.section === "message" ? "assistant_message" : "user_message"}
     text={read.prompt.text} streaming={props.section === "message" && props.replyStreaming}>
@@ -1216,12 +1307,12 @@ function Section(props: SectionProps) {
   </InlineTranslation>;
 }
 
-function SectionContent(props: SectionProps & { translation?: InlineTranslationState }) {
+function SectionContent(props: SectionProps & { translation?: InlineTranslationState; translationFields?: TranslationFields }) {
   const { card, m, tokens, section, gutter = 0 } = props;
   const words = cardStrings(props.language).details;
   const reducedMotion = useReducedMotion();
   const { copied, copy } = useCopy();
-  const title = { prompt: words.prompt, human: words.human, message: words.message, properties: words.properties, subtasks: words.subtasks, usage: words.usage, activity: words.activity }[section];
+  const title = { prompt: words.prompt, human: words.human, message: words.message, properties: words.properties, plan: props.language === "zh" ? "计划步骤" : "Plan steps", subtasks: words.subtasks, usage: words.usage, activity: words.activity }[section];
   // A narrow card abbreviates the subtasks heading; its rows keep their shared metadata.
   const [narrow, setNarrow] = useState(false);
   const onLayout =
@@ -1242,6 +1333,7 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
     human: messageTime,
     message: messageTime,
     properties: "",
+    plan: props.todo ? (props.todo.source === "plan" ? (props.language === "zh" ? `${props.todo.total} 项计划` : `${props.todo.total} plan ${props.todo.total === 1 ? "step" : "steps"}`) : (props.language === "zh" ? `${props.todo.completed}/${props.todo.total} 项任务` : `${props.todo.completed}/${props.todo.total} tasks`)) : "",
     subtasks: heading && heading.parts.length > 0 ? <SubtaskSummaryText parts={heading.parts} tokens={tokens} /> : "",
     usage: usageSummary(card, props.language),
     activity: created !== null ? words.createdAgo(formatRelative(created, props.language)) : "",
@@ -1249,9 +1341,9 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
   const messageSection = section === "prompt" || section === "human" || section === "message";
   const copyLabel = section === "prompt" ? words.copyPrompt : section === "human" ? words.copyHuman : words.copyMessage;
   const copyToast = section === "prompt" ? "Copy prompt" : section === "human" ? "Copy sent message" : "Copy message";
-  const testID = { prompt: "detail-prompt", human: "detail-human", message: "detail-message", properties: "detail-location", subtasks: "detail-subtasks", usage: "detail-usage", activity: "detail-activity" }[section];
+  const testID = { prompt: "detail-prompt", human: "detail-human", message: "detail-message", properties: "detail-location", plan: "detail-plan", subtasks: "detail-subtasks", usage: "detail-usage", activity: "detail-activity" }[section];
   // The last subtask row keeps 8 (touch 10) above the next hairline.
-  const bottom = section === "subtasks" && m === TOUCH_CARD ? 10 : 8;
+  const bottom = section === "subtasks" && m.touch ? 10 : 8;
   const toggle = () => { if (!reducedMotion) prepareSubtaskToggle(props.closed); props.onToggleSection(!props.closed); };
   // The translation and its status show in the section's body: translating a closed one opens it.
   const inline = props.translation;
@@ -1263,7 +1355,8 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
       <View style={{ paddingTop: 4, paddingBottom: bottom, paddingLeft: m.padH - 6, paddingRight: m.padH - 6 - gutter }}>
         {messageSection ? (
           <HoverControl base={tokens.card.background} foreground={tokens.foreground} {...ROW_ROLE} accessibilityLabel={props.closed ? words.expand(title) : words.collapse(title)} {...tipProps(props.closed ? words.expand(title) : words.collapse(title))} accessibilityState={{ expanded: !props.closed }} onPress={toggle} testID={`${testID}-heading`} style={{ flexDirection: "row", alignItems: "center", paddingLeft: 6, borderRadius: 6 }}>
-            <View style={{ width: 23, height: 24, paddingLeft: 5, alignItems: "flex-start", justifyContent: "center" }}>
+            {/* The icon starts where the section's text starts; 4 to the title. */}
+            <View testID={`${testID}-heading-icon`} style={{ width: 18, height: 24, alignItems: "flex-start", justifyContent: "center" }}>
               <Icon name={section === "message" ? "MessageSquareText" : section === "human" ? "Send" : "MessageCircle"} size={14} color={tokens.foregroundMuted} />
             </View>
             <Text testID={`${testID}-heading-title`} style={{ flexShrink: 1, fontSize: F.sm, fontWeight: "600", color: tokens.foreground }} numberOfLines={1}>{title}</Text>
@@ -1278,7 +1371,10 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
             </View>
           </HoverControl>
         ) : (
-          <SectionHeading m={m} tokens={tokens} title={title} summary={summary} summaryTip={messageTime ? formatFullStamp(new Date(at)) : undefined} trailing={heading?.check ? <Icon name="CircleCheck" size={14} color={tokens.success} /> : undefined} closed={props.closed} language={props.language} onPress={toggle} />
+          <SectionHeading m={m} tokens={tokens} title={title} summary={summary} summaryTip={messageTime ? formatFullStamp(new Date(at)) : undefined}
+            trailing={section === "plan" && translateButton ? translateButton : heading?.check ? <Icon name="CircleCheck" size={14} color={tokens.success} /> : undefined}
+            hasAction={section === "plan" && Boolean(translateButton)}
+            closed={props.closed} language={props.language} onPress={toggle} />
         )}
         <SubtaskPanel expanded={!props.closed} testID={`${testID}-panel`}>
           {props.translation ? <InlineTranslationNotice state={props.translation} theme={props.theme} /> : null}
@@ -1290,6 +1386,13 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
           <TimelineTextBody {...props} translation={props.translation} read={props.lastMessage} id="detail-message" none={words.messageNone} error={words.messageError} copyLabel={words.copyMessage} copyToast="Copy message" streaming={props.replyStreaming} flash />
           ) : section === "properties" ? (
             <Properties {...props} />
+          ) : section === "plan" && props.todo ? (
+            <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
+              {props.todo.items.map((item, index) => {
+                const text = props.translationFields ? translatedField(props.translationFields, item.id ?? String(index), item.text) : item.text;
+                return <TodoRow key={item.id ?? index} item={text === item.text ? item : { ...item, text }} last={index === props.todo!.items.length - 1} compact={props.compact === true} theme={props.theme} tokens={tokens} background={tokens.card.background} fullText />;
+              })}
+            </View>
           ) : section === "subtasks" ? (
             <Subtasks {...props} />
           ) : section === "usage" ? (
@@ -1322,16 +1425,17 @@ function SubtaskSummaryText(props: { parts: SubtaskSummaryPart[]; tokens: TaskTo
   );
 }
 
-function SectionHeading(props: { m: Metrics; tokens: TaskTokens; title: string; summary: React.ReactNode; summaryTip?: string; trailing?: React.ReactNode; closed: boolean; language: TasksLanguage; onPress(): void }) {
+function SectionHeading(props: { m: Metrics; tokens: TaskTokens; title: string; summary: React.ReactNode; summaryTip?: string; trailing?: React.ReactNode; hasAction?: boolean; closed: boolean; language: TasksLanguage; onPress(): void }) {
   const { m, tokens } = props;
   const scale = useTasksFontScale();
   const { hovered, hoverProps } = useHover();
   const words = cardStrings(props.language).details;
   const color = hovered ? tokens.foreground : tokens.foregroundMuted;
   const font = F.sm;
+  const roleProps = props.hasAction ? ROW_ROLE : { accessibilityRole: "button" as const };
   return (
     <Pressable
-      accessibilityRole="button"
+      {...roleProps}
       accessibilityLabel={props.closed ? words.expand(props.title) : words.collapse(props.title)}
       {...tipProps(props.closed ? words.expand(props.title) : words.collapse(props.title))}
       accessibilityState={{ expanded: !props.closed }}
@@ -1372,6 +1476,7 @@ function SectionChevron(props: { closed: boolean; color: string }) {
  * cutting off.
  */
 function Properties(props: Inner) {
+  const home = useHomeDirectory();
   const { card, m, tokens } = props;
   const words = props.strings.property;
   const cardText = cardStrings(props.language);
@@ -1444,7 +1549,7 @@ function Properties(props: Inner) {
       key="cwd"
       label={words.cwd}
       icon="Folder"
-      value={props.searchQuery ? location.cwd : tildePath(location.cwd)}
+      value={tildePath(location.cwd, home)}
       mono="path"
       lines={2}
       action={canOpenFolder ? { icon: "FolderOpen", label: details.openFolder, onPress: () => void openFolder() } : undefined}
@@ -1567,7 +1672,7 @@ function PropertyRow(props: {
   strong?: boolean;
   muted?: boolean;
   mono?: "branch" | "path";
-  /** A name ("ideashell-android") that may break after its hyphens, as a branch does. */
+  /** A name ("acmeshell-android") that may break after its hyphens, as a branch does. */
   hyphens?: boolean;
   lines: number;
   notes?: Note[];
@@ -1593,7 +1698,7 @@ function PropertyRow(props: {
   const { hovered, hoverProps } = useHover(rowRef);
   const { copy } = useCopy();
   const [columns, setColumns] = useState(36);
-  const touch = m === TOUCH_CARD;
+  const touch = m.touch;
   // The host's steps: base for the value (as the usage rows and subtasks), small for code and the note.
   const font = F.sm;
   const line = HOST_LINE.smRead;
@@ -1769,7 +1874,7 @@ function Subtasks(props: Inner) {
   // Finished rows step back while others still need a look; all finished, none does.
   const mixed = card.children.some((child) => !subtaskFinished(child));
   const time = props.time;
-  const touch = m === TOUCH_CARD;
+  const touch = m.touch;
   const row = (child: TaskChild) => (
         <SubtaskRow
           key={child.id}
@@ -1886,6 +1991,7 @@ function TimelineTextBody(props: Inner & {
   translation?: InlineTranslationState;
 }) {
   const { tokens, id } = props;
+  const codex = useCodexProvider(id === "detail-message" ? props.card.provider : undefined);
   const words = cardStrings(props.language).details;
   const [open, setOpen] = useState(props.tabs === true && props.id !== "detail-prompt");
   const query = props.id === "detail-prompt" ? props.searchQuery ?? "" : "";
@@ -1895,30 +2001,17 @@ function TimelineTextBody(props: Inner & {
   const prose = useThemeTokens(props.theme, preferences);
   useSelectionActions(prose, !!props.translationAgentId && preferences.selectionActions);
   const adjustment = useTasksFontAdjustment();
+  const window = useWindowDimensions();
   const first = props.read;
   const breathing = useBreathing(first?.prompt.state === "loading");
   const streaming = props.streaming === true;
   const changes = useTextChanges(props.card.id, props.flash === true && !streaming && first?.prompt.state === "ready" ? first.prompt.text : null);
   const flashOpacity = useFlash(changes, 0, 1);
-  // A file link opens in its default app (a folder in Finder) on the daemon's
-  // machine, as the chat's do, instead of copying its path.
-  const revealPath = useRpc(revealPathRpc);
-  const toast = useToast();
-  // Kept the same across renders: a new one would draw the prose again.
-  const reveal = useRef({ revealPath, toast, words, language: props.language, cwd: props.card.location.cwd });
-  reveal.current = { revealPath, toast, words, language: props.language, cwd: props.card.location.cwd };
-  const onRevealPath = useCallback((path: string) => {
-    const { revealPath: open, toast: notice, words: text, language, cwd } = reveal.current;
-    const fail = (error: string) => notice.error(text.openLinkError(error));
-    open({ cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp })
-      .then((result) => {
-        if (result.error) fail(fileOpenError(result, language));
-      })
-      .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
-  }, []);
+  const { reveal: onRevealPath } = React.useContext(PathContext);
   const renderText = useMemo(() => query ? (text: string) => highlightText(text, query, tokens.isDark) : undefined, [query, tokens.isDark]);
   if (!first) return null;
-  const font = Math.round(prose.typography.content.size * 0.9 * adjustment);
+  const tabletSidebar = props.touch === true && props.tabs === true && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
+  const font = Math.round(prose.typography.content.size * (tabletSidebar ? 1 : 0.9) * adjustment);
   const line = variantMetrics(preferences.markdownVariant, font, props.touch === true).bodyLineHeight;
   const small = F.sm;
   const prompt = first.prompt;
@@ -1943,7 +2036,7 @@ function TimelineTextBody(props: Inner & {
   const text = props.translation?.active && props.translation.view?.status === "done" ? props.translation.view.result.translation : prompt.text;
   const lines = errorLines(text);
   const long = lines.length > PROMPT_LINES || text.length > 600;
-  const markdown = <MarkdownView text={text} streaming={streaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
+  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
       <View style={props.translation?.active && props.translation.view && ["running", "settings-loading", "config-loading"].includes(props.translation.view.status) ? { opacity: 0.55 } : undefined}>
@@ -2043,7 +2136,7 @@ function Usage(props: Inner) {
       {detailHero(card) !== "turn" ? <ContextBar context={contextView(card)} tokens={tokens} theme={props.theme} touch={touch} language={props.language} font={font} /> : null}
       <TokenBar mix={tokenMix(card)} tokens={tokens} theme={props.theme} touch={touch} language={props.language} font={font} />
       <View>
-        {line("cost", "Coins", words.totalCost, cost !== null ? `$${cost.toFixed(2)}` : "—", true)}
+        {cost !== null ? line("cost", "Coins", words.totalCost, `$${cost.toFixed(2)}`, true) : null}
         {line("turn", "Hourglass", words.lastTurnTime, card.timing.lastTurnMs !== null ? formatDuration(card.timing.lastTurnMs) : "—", false)}
       </View>
     </View>
@@ -2227,6 +2320,7 @@ export function DetailActionBar(props: {
   sidebar?: boolean;
   smallTablet?: boolean;
   flushBottom?: boolean;
+  horizontalInset?: number;
   /** The page still runs under this bar, so it casts the same edge the tabs do. */
   contentUnder?: boolean;
   /** Only the task's controls (Stop, Open, Close), above a waiting request whose section holds its answers. */
@@ -2269,7 +2363,7 @@ export function DetailActionBar(props: {
     );
   }
   return (
-    <ActionRow testID="detail-action-bar" style={{ paddingHorizontal: 12, paddingTop: (props.smallTablet ? 6 : 10) + (Platform.OS === "web" ? 0 : 4), paddingBottom: Platform.OS === "web" || props.flushBottom ? 0 : 4, alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border, zIndex: props.contentUnder ? 1 : undefined, boxShadow: props.contentUnder ? scrollEdgeShadow(tokens.isDark, "up") : undefined, ...(props.onClose ? { flexWrap: "wrap", justifyContent: "flex-end" } : null) }}>
+    <ActionRow testID="detail-action-bar" style={{ paddingHorizontal: props.horizontalInset ?? 12, paddingTop: (props.smallTablet ? 6 : 10) + (Platform.OS === "web" ? 0 : 4), paddingBottom: Platform.OS === "web" || props.flushBottom ? 0 : 4, alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border, zIndex: props.contentUnder ? 1 : undefined, boxShadow: props.contentUnder ? scrollEdgeShadow(tokens.isDark, "up") : undefined, ...(props.onClose ? { flexWrap: "wrap", justifyContent: "flex-end" } : null) }}>
       {asking ? (
         <>
           {ordered.map((button) => (
@@ -2390,11 +2484,6 @@ export type DetailRead = { pending(agentId: string): boolean; press(card: TaskCa
 /** Mark read takes Stop's place, as on the card: a card in review is never stoppable. */
 function readable(card: TaskCard, stop: string | null, read: DetailRead | null | undefined): DetailRead | null {
   return !stop && card.readable === true ? read ?? null : null;
-}
-
-/** A done task, not archived: Archive is offered for it. */
-function archivable(card: TaskCard): boolean {
-  return card.lane === "done" && !card.archived;
 }
 
 /** A done task of our own, not a provider subagent: Mark unread is offered for it. */

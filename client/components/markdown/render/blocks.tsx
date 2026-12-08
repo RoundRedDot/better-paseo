@@ -4,6 +4,10 @@ import type { MarkedToken, Token, Tokens } from "../../../vendor/marked";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { MathToken } from "../lex";
 import type { InsightToken } from "../insight";
+import type { CodexToken } from "../codex";
+import { lexBlock } from "../lex";
+import { CodexBlock } from "./codex-block";
+import { CodexFileGroup } from "./codex-cards";
 import { CodeBlock } from "./code-block";
 import type { RenderContext } from "./context";
 import { codeSurface } from "../../host-font-escape";
@@ -28,6 +32,7 @@ import { reuseNode, type NodeReuse } from "./reuse";
 import { blockSelectionText } from "./block-selection";
 import { ToolbarCopyButton } from "../../../ui/toolbar-button";
 import { space } from "../../theme-tokens";
+import { MarkdownProseCard } from "./prose-card";
 
 export interface BlockOptions {
   /** The first block of the message: a heading there takes no top margin. */
@@ -38,6 +43,7 @@ export interface BlockOptions {
   inQuote?: boolean;
   /** The open tail's parts as drawn last, for the parts a chunk left alone. */
   reuse?: NodeReuse;
+  openingRuleMargin?: number;
 }
 
 function optionSource(options: BlockOptions): string {
@@ -60,22 +66,46 @@ export function renderBlocks(
   }
   const out: React.ReactNode[] = [];
   let first = options.first;
-  tokens.forEach((token, index) => {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     const key = `${keyPrefix}.${index}`;
-    const blockOptions = { ...options, first };
-    const node = reuseNode(
-      options.reuse,
-      key,
-      `${optionSource(blockOptions)}${token.type}:${token.raw}`,
-      () => token,
-      () => renderBlock(token, context, key, blockOptions),
-    );
+    const openingRuleMargin = out.length === 0 && token.type === "hr" ? options.openingRuleMargin : undefined;
+    const blockOptions = { ...options, first, openingRuleMargin };
+    let node: React.ReactNode;
+    if (!options.inQuote && !context.literalCodex && isOutputFile(token)) {
+      // Output files in a row, blank lines between them, share one frame.
+      const files = [token as unknown as CodexToken];
+      let end = index;
+      for (let next = index + 1; next < tokens.length; next++) {
+        const candidate = tokens[next]!;
+        if (candidate.type === "space") continue;
+        if (!isOutputFile(candidate)) break;
+        files.push(candidate as unknown as CodexToken);
+        end = next;
+      }
+      index = end;
+      node = reuseNode(options.reuse, key, `${optionSource(blockOptions)}files:${files.map((file) => file.raw).join("\n")}`,
+        () => files, () => <CodexFileGroup key={key} files={files} context={context} />);
+    } else {
+      node = reuseNode(
+        options.reuse,
+        key,
+        `${optionSource(blockOptions)}${openingRuleMargin ?? 0}:${token.type}:${token.raw}`,
+        () => token,
+        () => renderBlock(token, context, key, blockOptions),
+      );
+    }
     if (node !== null) {
       out.push(node);
       first = false;
     }
-  });
+  }
   return out;
+}
+
+function isOutputFile(token: Token): boolean {
+  const codex = token as unknown as CodexToken;
+  return token.type === "codex" && codex.kind === "citation" && codex.attrs.purpose === "output";
 }
 
 function renderBlock(
@@ -86,21 +116,43 @@ function renderBlock(
 ): React.ReactNode {
   const { styles, metrics } = context;
 
+  if (generic.type === "codex") {
+    if (options.inQuote) return <MarkdownProse key={key} context={context} style={styles.quoteText} text={generic.raw} />;
+    const codex = generic as unknown as CodexToken;
+    return <CodexBlock key={key} token={codex} context={context} open={options.open}
+      renderBody={(body) => renderBlocks(lexBlock(body, false, false), context, `${key}-body`, { first: true, open: false })}
+      renderTokens={(tokens, suffix) => renderBlocks(tokens, context, `${key}-${suffix}`, {
+        first: true, open: options.open && codex.closed === false, reuse: options.reuse,
+      })} />;
+  }
+
   if (generic.type === "insight") {
     const insight = generic as unknown as InsightToken;
     const insightContext = {
       ...context,
+      replyGutter: undefined,
       styles: { ...styles, listBlock: styles.insightList },
     };
+    if (context.replyGutter !== undefined) {
+      return <MarkdownProseCard key={key} title="Insight" source={insight.text.trim()} copyLabel="Copy section"
+        tokens={context.tokens} streaming={options.open && !insight.closed}>
+        {(translation) => <View style={{ gap: metrics.blockGap }}>{renderBlocks(
+          translation === undefined ? insight.tokens : lexBlock(translation, false, false),
+          insightContext, `${key}i`, { ...options, first: true, open: options.open && !insight.closed },
+        )}</View>}
+      </MarkdownProseCard>;
+    }
     return (
       <View key={key} style={styles.insight}>
         <View style={styles.insightHeader}>
-          <MarkdownProse context={context} style={styles.insightTitle} text="✦ Insight" />
-          <CopyButton text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
+          <MarkdownProse context={context} style={styles.insightTitle} text="Insight" />
+          <CopyButton timelineAction text={insight.text.trim()} tokens={context.tokens} label="Copy section" />
         </View>
-        {renderBlocks(insight.tokens, insightContext, `${key}i`, {
-          ...options, first: true, open: options.open && !insight.closed,
-        })}
+        <View style={styles.insightBody}>
+          {renderBlocks(insight.tokens, insightContext, `${key}i`, {
+            ...options, first: true, open: options.open && !insight.closed,
+          })}
+        </View>
       </View>
     );
   }
@@ -180,7 +232,7 @@ function renderBlock(
       return <CodeBlock key={key} token={token} context={context} open={options.open} />;
 
     case "hr":
-      return <View key={key} style={styles.rule} />;
+      return <View key={key} style={options.openingRuleMargin ? [styles.rule, { marginBottom: options.openingRuleMargin }] : styles.rule} />;
 
     case "table":
       return (
@@ -206,13 +258,13 @@ function renderBlock(
 function QuoteBlock({ token, context, prefix, options }: {
   token: Tokens.Blockquote; context: RenderContext; prefix: string; options: BlockOptions;
 }) {
-  const text = blockSelectionText(token.tokens);
+  const text = blockSelectionText(token.tokens, true);
   return <View style={[context.styles.quote, { flexDirection: "row", alignItems: "flex-start" }]}>
     <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
-      {renderBlocks(token.tokens, context, prefix, { ...options, first: false, inQuote: true })}
+      {renderBlocks(token.tokens, { ...context, literalCodex: true }, prefix, { ...options, first: false, inQuote: true })}
     </View>
     <View style={{ flexDirection: "row", flexShrink: 0 }}>
-      <ToolbarCopyButton text={text} label="Copy quote" tokens={context.tokens} align="end" />
+      <ToolbarCopyButton timelineAction text={text} label="Copy quote" tokens={context.tokens} align="end" />
     </View>
   </View>;
 }

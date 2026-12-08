@@ -13,7 +13,7 @@ Better Paseo 只能画 Paseo 插件 SDK 允许插件画的东西。下面列出�
 | 做不到 | 现在的做法 | 等待 |
 | --- | --- | --- |
 | 点文件时在 Paseo 的文件面板中打开。插件拿不到跳转到文件的导航；0.13 允许插件添加文件查看器，但仍不能打开文件。 | 开启“使用 Paseo 文件查看器”可对含本地文件的回复使用原生查看器。插件文件控件仍在桌面上打开或定位 daemon 上的文件，在触控设备上复制路径（见[打开文件](../README-zh.md#打开文件)）。 | [getpaseo/paseo#7318](https://github.com/getpaseo/paseo/pull/7318)，未合并 |
-| 显示粘贴在提问里的图片。Paseo 交给插件的条目里没有这些图片。 | 「增强提问气泡」默认关闭，提问和图片由 Paseo 绘制；打开后，带有插件画不了的附件的提问仍交给 Paseo。 | [#6736](https://github.com/getpaseo/paseo/pull/6736)，草稿，未合并 |
+| 显示随提问发送的图片和附件。Paseo 0.14.0 至 0.19.1（2026-12-04 核对）交给插件的条目里没有它们，插件也无从得知提问带过附件。 | 「增强提问气泡」默认关闭，提问连同图片和附件由 Paseo 绘制。打开后，这类提问只显示文字；会发送图片或文件时请关闭。这只是规避，不是修复。 | Issue [#11559](https://github.com/getpaseo/paseo/issues/11559)；[#11609](https://github.com/getpaseo/paseo/pull/11609)，截至 2026-12-04 未合并 |
 | 在插件的提问气泡上提供 Paseo 的回退菜单，在插件的回复信息栏上提供 Fork 操作。插件只能整行替换，借不到宿主的菜单。 | 需要回退时关闭「增强提问气泡」，需要 Fork 时关闭「回复使用插件 Markdown」。 | [#6677](https://github.com/getpaseo/paseo/pull/6677)（回退）、[#7462](https://github.com/getpaseo/paseo/pull/7462)（Fork），未合并 |
 | 让 Paseo 的 Ctrl/Cmd+F 定位到插件画的行。 | 插件自己的查找栏，搜索已加载的消息（见[查找文字](../README-zh.md#查找文字)）。 | 尚无上游提案 |
 | 让插件行与原生工具行间距一致。Paseo 在每个插件行下方留 16pt 间距。 | 「紧凑行距」和「紧凑回复间距」在安全的地方把大部分间距收回。 | [#6602](https://github.com/getpaseo/paseo/pull/6602)，未合并 |
@@ -33,7 +33,7 @@ Better Paseo 只能画 Paseo 插件 SDK 允许插件画的东西。下面列出�
 | --- | --- | --- |
 | 标签颜色和项目图标 | 插件服务端向 daemon 读取标签定义和项目图标（`tasks.labels`、`tasks.project-icons`）。看板先问插件 API，所以在提供了这两个 API 的 Paseo 上会自动改用官方调用。两边都没有结果时，标签按名称取一个颜色，项目显示生成的首字母图标。 | [#7482](https://github.com/getpaseo/paseo/pull/7482)，未合并（[讨论 #7481](https://github.com/getpaseo/paseo/discussions/7481)） |
 | 停止 | 调用 `paseo agent stop`；找不到 CLI 时隐藏。 | 尚无上游提案 |
-| 取消归档 | 调用 `paseo agent reload`；找不到 CLI 时隐藏。 | 尚无上游提案 |
+| 取消归档 | 调用 `paseo agent reload`；找不到 CLI 时隐藏。如果归档 workspace 时删除了 worktree，会先用 Paseo 的 `restoreWorkspace` 重建（未提交的改动无法找回）。 | 尚无上游提案 |
 | 标为已读 | 通过服务端自己的 daemon 连接清除这个 agent 的提醒；连不上时隐藏。 | [#7647](https://github.com/getpaseo/paseo/pull/7647)（CLI 命令），未合并 |
 | 服务商子 agent 的卡片 | 服务端向 daemon 读取会话里的子 agent 并跟随更新；没有这条连接时看板上不显示。 | 尚无上游提案 |
 
@@ -67,4 +67,4 @@ Better Paseo 只能画 Paseo 插件 SDK 允许插件画的东西。下面列出�
 ## 兼容性
 
 Better Paseo 需要 Paseo 0.14.0 或更新版本。任务看板使用该版本的后台 workspace 查询 API，在隐藏的子任务仍运行时保持父任务为运行中。
-性能测量基于 Paseo 0.13.0，尚未在 0.14.0 上重新测量（详见 [性能测试报告](performance-zh.md)）。
+当前的性能测量基于 Paseo 0.18.2（详见 [性能测试报告](performance-zh.md)）。

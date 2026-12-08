@@ -289,11 +289,10 @@ function ModuleResetRow({ module, strings, look, onRestore }: {
  * and the board options. Wide, board display options sit beside title
  * generation under the preview, so a switch and its effect share a screen.
  */
-export function TasksSettingsPanel({ look, theme, side, hostId }: { look: PageLook; theme: PluginTheme; side: boolean; hostId?: string }) {
+export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look: PageLook; theme: PluginTheme; side: boolean; hostId?: string; layout?: { compact?: boolean; platform?: string } }) {
   const { strings, language } = useStrings();
-  const form = useTasksForm();
+  const form = useTasksForm({ compact: layout?.compact ?? look.compact, platform: layout?.platform });
   const { settings, commit, titleLines, setTitleLines } = form;
-
   const switchSection = (
     <View style={styles.section}>
       <Group look={look}>
@@ -441,6 +440,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId }: { look: PageLo
     <Section title={strings.sidebarTitle} look={look}>
       <SettingRow
         title={strings.sidebarCount}
+        description={strings.sidebarCountHint}
         control={
           <Segmented<SidebarCount>
             label={strings.sidebarCount}

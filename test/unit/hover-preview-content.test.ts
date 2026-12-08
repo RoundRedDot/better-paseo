@@ -16,9 +16,10 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useRpc: () => () => Promise.resolve(null), usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
 }));
+import { PathContext, PathText } from "../../client/ui/path-text";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { ToolCallout, ToolPreviewContent } from "../../client/components/tool-callouts";
-import { ReasoningCard } from "../../client/components/reasoning-trace";
+import { ReasoningCard, ReasoningSections } from "../../client/components/reasoning-trace";
 import { DisclosureHeader, RowIcon } from "../../client/ui/disclosure-header";
 import { AlwaysWrapPreview, HoverPreviewHeader, PreviewPanelSample } from "../../client/ui/hover-preview";
 import { ToolbarButton } from "../../client/ui/toolbar-button";
@@ -74,6 +75,19 @@ function previewOf(element: React.ReactElement) {
   return text;
 }
 describe("full hover preview content", () => {
+  it("shortens the preview path while the toolbar copies the original", async () => {
+    const path = "/Users/alice/projects/Some Project/file.ts";
+    const data = classifyTool({ name: "Edit", status: "completed", detail: { type: "edit", filePath: path, oldString: "old", newString: "new" } });
+    let view!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { view = TestRenderer.create(React.createElement(PathContext.Provider,
+      { value: { roots: [], mode: "absolute", home: "/Users/alice" } },
+      React.createElement(ToolPreviewContent, { data, tokens, compact: false, resolvePath: (value) => value }))); });
+    expect(textOf(view.toJSON())).toContain("~/projects/Some Project/file.ts");
+    await press(view, "Copy path");
+    expect(clipboard.copyText).toHaveBeenCalledWith(path);
+    act(() => view.unmount());
+  });
+
   it.each(["md", "markdown", "MD"])("toggles a Write .%s preview with one button and copies the source in both modes", async (extension) => {
     const content = "# Title\n\n**bold**\n\n| A | B |\n| --- | --- |\n| one | two |";
     const data = classifyTool({ name: "Write", status: "completed", detail: {
@@ -414,6 +428,28 @@ describe("full hover preview content", () => {
     act(() => header.unmount());
   });
 
+  it.each([false, true])("folds a measured reasoning paragraph and remembers its toggle (streaming %s)", (streaming) => {
+    const storeKey = `reasoning-fold-${streaming}`;
+    const element = React.createElement(ReasoningSections, {
+      text: "A long plain reasoning paragraph. ".repeat(35), tokens, storeKey, streaming,
+    });
+    let row!: ReturnType<typeof TestRenderer.create>;
+    const mount = () => {
+      act(() => { row = TestRenderer.create(element); });
+      const measure = row.root.findByProps({ testID: `${storeKey}:p:0-measure` });
+      act(() => measure.props.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+    };
+    const button = () => row.root.findByProps({ testID: `${storeKey}:p:0-more` });
+    mount();
+    expect(button().props.accessibilityState.expanded).toBe(streaming);
+    expect(row.root.findAllByProps({ testID: `${storeKey}:p:0-fade` }).length > 0).toBe(!streaming);
+    act(() => button().props.onPress());
+    act(() => row.unmount());
+    mount();
+    expect(button().props.accessibilityState.expanded).toBe(!streaming);
+    act(() => row.unmount());
+  });
+
   it("shows a streaming thought's dot and its latest text in the hover and maximized preview", () => {
     const card = (body: string, streaming: boolean) => React.createElement(ReasoningCard, {
       segmentation: { kind: "prose", body }, streaming, durationMs: null, expanded: false, onToggle() {},
@@ -528,6 +564,12 @@ describe("preview line numbers and shading", () => {
         act(() => gutter().props.onResponderGrant({ nativeEvent: { locationY: line + 1, pageY: 100 } }));
         act(() => { vi.advanceTimersByTime(400); });
         act(() => gutter().props.onResponderMove({ nativeEvent: { pageY: 100 + line } }));
+        const band = body.root.findByProps({ testID: "preview-gutter-selection" });
+        expect(Object.assign({}, ...[band.props.style].flat(Infinity))).toMatchObject({
+          top: line, height: 2 * line, backgroundColor: tokens.textSelection,
+        });
+        const lines = body.root.findByProps({ testID: "preview-line-selection" });
+        expect(Object.assign({}, ...[lines.props.style].flat(Infinity)).backgroundColor).toBe(tokens.textSelection);
         expect(body.root.findAllByProps({ testID: "preview-line-selection-menu" })).toHaveLength(0);
         act(() => gutter().props.onResponderRelease());
         await press(body, "Copy selected lines");
@@ -582,6 +624,7 @@ describe("preview line numbers and shading", () => {
     act(() => { row = TestRenderer.create(React.createElement(ToolCallout, { data, tokens, expanded: true, onExpandedChange: () => {} })); });
     const block = row.root.findByType(SyntaxHighlightBlock);
     expect(block.props).toMatchObject({ code: " keep\n-old\n+new", language: "diff", showLineNumbers: false });
+    expect(block.findByType(PathText).props.hoverPreview).toBe(false);
     expect(textOf(row.toJSON())).not.toContain("[Edit: diff applied]");
     act(() => row.unmount());
   });

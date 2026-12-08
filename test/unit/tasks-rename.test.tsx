@@ -1,7 +1,7 @@
 import React from "react";
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Dimensions } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 
 const rpc = vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,7 +30,7 @@ import { CardContextMenu } from "../../client/tasks/cards/card-menu";
 import { TasksTypography } from "../../client/tasks/typography";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { CascadeMenu, MenuBoundsContext } from "../../client/tasks/board/menu";
+import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
 import { REVEAL_TICK_MS } from "../../client/tasks/cards/title-reveal";
 import { unavailableTask } from "../../shared/task-availability";
 
@@ -99,8 +99,12 @@ describe("task title editor", () => {
     expect(input().props.style.flex).toBe(1);
     expect(input().props.scrollEnabled).toBe(true);
     expect(scroll.findAll((node) => node === actions)).toHaveLength(0);
-    expect(save().props.style.flex).toBe(1);
-    expect(save().props.style.borderRadius).toBe(22);
+    // The sheet's footer pills: Save shares the row, filled with the accent; Cancel is a surface2 pill without a border.
+    expect(save().props.style).toMatchObject({ flexGrow: 1, borderRadius: 22 });
+    const cancel = actions.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "Cancel");
+    expect(StyleSheet.flatten(cancel.props.style)).toMatchObject({ borderRadius: 22 });
+    expect(StyleSheet.flatten(cancel.props.style).borderWidth).toBeUndefined();
+    expect(StyleSheet.flatten(actions.props.style)).toMatchObject({ paddingHorizontal: 16, borderTopWidth: 1 });
   });
 
   it("disables an already open editor when the workspace becomes unavailable", async () => {
@@ -380,6 +384,64 @@ describe("task title editor", () => {
 
 describe("task card rename entry", () => {
   const card = sampleCards(Date.parse("2026-10-20T09:00:00Z"))[0]!;
+  it.each([
+    ["u", "read"], ["n", "unread"], ["a", "archive"], ["t", "autoTitle"], ["o", "openParent"], ["b", "revealParent"],
+  ] as const)("runs the %s row (%s) without drawing the menu", async (key, name) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const run = vi.fn();
+    const subject = { ...card, lane: "done" as const, archived: undefined, subagent: undefined };
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut={key} card={subject} strings={cardStrings("en")} actions={{ children: 0, [name]: run }} theme={theme} onClose={onClose} />);
+    });
+    expect(run).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => tree.unmount());
+  });
+  it("stops with S, as the menu's single Stop row does", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const stop = vi.fn();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="s" card={card} strings={cardStrings("en")} actions={{ children: 0, stop }} theme={theme} onClose={onClose} />);
+    });
+    expect(stop).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(async () => tree.unmount());
+  });
+  it("closes at once on a key no row of this card takes", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    const read = vi.fn();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="a" card={card} strings={cardStrings("en")} actions={{ children: 0, read }} theme={theme} onClose={onClose} />);
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => tree.unmount());
+  });
+  it("opens the title editor with R and keeps it open", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut="r" card={card} strings={cardStrings("en")} actions={{ children: 0 }} theme={theme} onClose={onClose} />);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(TaskRenameDialog)).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+  it.each([["f", "filterAgent"], ["s", "stopWithChildren"]] as const)("opens the menu on %s's submenu", async (key, row) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    onClose.mockClear();
+    await act(async () => {
+      tree = TestRenderer.create(<CardContextMenu point={{ x: 20, y: 30 }} shortcut={key} card={card} strings={cardStrings("en")} actions={{ children: 2, stop: vi.fn(), filters: { state: { agent: false, workspace: false, project: false }, select: vi.fn() } }} theme={theme} onClose={onClose} />);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === cardStrings("en")[row]).length).toBeGreaterThan(0);
+    await act(async () => tree.unmount());
+  });
   it("dismisses the web menu on lane scroll, preserves internal scrolling, and unbinds for the editor", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const listeners = new Set<(event: { target: unknown }) => void>();

@@ -6,8 +6,11 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client", async (original) => {
   const rpc = async () => ({ state: "idle", entries: [], error: null });
+  // Every plugin surface renders under its installation's Paseo client.
+  const paseo = {};
   return {
     ...await original<object>(),
+    usePaseo: () => paseo,
     useRpc: () => rpc,
     useSettings: () => ({ status: "loading", saving: false, saveError: null, save: async () => true, reset: async () => true }),
   };
@@ -38,6 +41,22 @@ afterEach(() => {
 });
 
 describe("independent details size in settings", () => {
+  it("trims an unchanged tool handoff value in the input on blur", async () => {
+    resetEnhancerPreferences();
+    updateEnhancerPreferences({ language: "en", passThroughTools: "video" });
+    setSettingsTab("display");
+    const colors = { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc", foreground: "#111",
+      foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff", statusSuccess: "#080", statusWarning: "#a60", statusDanger: "#d00" };
+    await act(async () => { renderer = TestRenderer.create(React.createElement(BetterPaseoSettingsPage, {
+      theme: { colors }, layout: { platform: "web", compact: false }, host: { id: "host" },
+    } as never)); });
+    const field = () => renderer!.root.findAll((node) => typeof node.type === "string" &&
+      node.props.accessibilityLabel === SETTINGS_STRINGS.en.passThroughToolsTitle)[0]!;
+    act(() => field().props.onChangeText("  video  "));
+    act(() => field().props.onBlur());
+    expect(field().props.value).toBe("video");
+    expect(getEnhancerPreferences().passThroughTools).toBe("video");
+  });
   it("shows and saves the Paseo theme colours in a wrapping mobile control", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     resetEnhancerPreferences();
@@ -114,9 +133,9 @@ describe("independent details size in settings", () => {
     const t = SETTINGS_STRINGS[language];
     const control = (label: string) => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === label)[0]!;
     const press = (label: string) => act(() => control(label).props.onPress());
-    expect(control(t.detailsSizeValue(14))).toBeDefined();
+    expect(control(t.detailsSizeValue(13))).toBeDefined();
     press(t.detailsSizeLarger);
-    expect(getEnhancerPreferences().detailsFontSize).toBe(15);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
     act(() => updateEnhancerPreferences({ detailsFontSize: 18 }));
     expect(control(t.detailsSizeValue(18))).toBeDefined();
     press(t.codeSizeLarger);
@@ -124,10 +143,10 @@ describe("independent details size in settings", () => {
     expect(getEnhancerPreferences().detailsFontSize).toBe(18);
     act(() => updateEnhancerPreferences({ detailsFontSize: 26 }));
     expect(control(t.detailsSizeLarger).props.disabled).toBe(true);
-    act(() => updateEnhancerPreferences({ detailsFontSize: 12 }));
+    act(() => updateEnhancerPreferences({ detailsFontSize: 9 }));
     expect(control(t.detailsSizeSmaller).props.disabled).toBe(true);
     press(t.detailsSizeReset);
-    expect(getEnhancerPreferences().detailsFontSize).toBe(14);
+    expect(getEnhancerPreferences().detailsFontSize).toBe(13);
     expect(control(t.detailsSizeReset).props.disabled).toBe(false);
   });
 });

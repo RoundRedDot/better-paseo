@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { mix } from "../../components/theme-tokens";
-import { themeKey } from "../../ui/tokens/theme-key";
-import { HOST_FONT } from "../type-ramp";
-import { matchesSearch, searchWords } from "./search";
+import { mix, radiusV2 } from "../../components/theme-tokens";
+import { edgeTone } from "../edge";
+import { themeKey } from "../tokens/theme-key";
+import { HOST_FONT } from "../../tasks/type-ramp";
+import { STATUS_DARK, STATUS_LIGHT } from "../../tasks/cards/tokens";
+import { matchesSearch, searchWords } from "../../tasks/board/search";
 
 /**
  * The board's menus, after Linear's (measured at 2x on its light theme):
- * a panel with a 12 pt corner, a hairline border and a soft wide shadow;
+ * a panel with a 10 pt corner, a hairline border and a soft wide shadow;
  * rows 32 high inset 10 from the panel's edges, a 6 pt rounded hover fill;
  * groups split by a full-width hairline with 6 above and below; a row is a
  * 16 icon, 8, a 14 label, then a muted hint and a small chevron for a
@@ -17,23 +19,26 @@ import { matchesSearch, searchWords } from "./search";
  * component is `menu.tsx`.
  */
 export const MENU = {
-  radius: 12,
-  padV: 10,
-  inset: 10,
-  rowHeight: 32,
+  radius: radiusV2.menu,
+  padV: 4,
+  inset: 4,
+  rowHeight: 30,
   rowRadius: 6,
+  /** A menu fitted to its content is never narrower than this, before the text scale. */
+  minWidth: 180,
   icon: 16,
-  gap: 8,
-  /** The host's base step; TaskText scales it with the interface size. */
-  fontSize: HOST_FONT.base,
+  gap: 10,
+  /** A row's label: 13 on an 18 line, as Linear's menus. TaskText scales both with the interface size. */
+  fontSize: 13,
+  lineHeight: 18,
   /** A row with a second line (`detail`): the label over a 12 muted line. */
   detailRowHeight: 44,
   /** A group title row. */
-  titleHeight: 28,
+  titleHeight: 26,
   /** A searchable menu's field above its rows, a hairline under it. */
   searchHeight: 36,
   /** Space above and below a group's hairline. */
-  separatorGap: 6,
+  separatorGap: 4,
   /** How far a submenu overlaps its parent's edge. */
   overlap: 4,
   /** Hover this long on a row before its submenu opens (or another closes). */
@@ -67,6 +72,13 @@ export interface MenuItem {
   accessibilityLabel?: string;
   /** A menu-local key, displayed at the right and active while its panel is open. */
   shortcut?: string;
+  /**
+   * Drawn at the row's right end, where the check mark sits: a switch. Unlike
+   * `trailing`, which follows the label.
+   */
+  accessory?: ReactNode;
+  /** The row's role for assistive tech: a radio choice or a switch; a menu item by default. */
+  accessibilityRole?: "menuitem" | "radio" | "switch" | "button";
   /** A check mark at the right: the current choice. `false` keeps its room, so a column of hints stays aligned. */
   checked?: boolean;
   submenu?: MenuSection[];
@@ -90,8 +102,20 @@ export interface MenuSection {
 export interface MenuChrome {
   background: string;
   border: string;
+  /**
+   * The panel's own edge: half a point, so it is drawn a little stronger than
+   * a 1 pt line (on dark Paseo's border nearly matches the panel and a half
+   * line of it vanishes), as the board's action button outlines are.
+   */
+  edge: string;
   /** A row's hover and keyboard fill. */
   hover: string;
+  /** A row held down. */
+  pressed: string;
+  /** A destructive row's hover fill, in the danger colour. */
+  dangerHover: string;
+  /** Shortcuts and a submenu's chevron: quieter than the icons. */
+  subtle: string;
   shadow: string;
 }
 
@@ -116,13 +140,20 @@ export function menuChrome(theme: PluginTheme): MenuChrome {
     if (chromes.size >= 8) chromes.delete(chromes.keys().next().value as string);
     const colors = theme.colors;
     const dark = isDark(colors.surface0);
+    // Fills read a little stronger on a dark panel, where 5% barely shows.
     chrome = {
       background: colors.surface0,
       border: colors.border,
-      hover: mix(colors.surface0, colors.foreground, 0.05),
+      edge: edgeTone(colors.border, colors.foreground, dark),
+      hover: mix(colors.surface0, colors.foreground, dark ? 0.07 : 0.05),
+      pressed: mix(colors.surface0, colors.foreground, dark ? 0.1 : 0.08),
+      // The danger colour a destructive row draws in (the card's Stop), with its fallback.
+      dangerHover: mix(colors.surface0, colors.statusDanger || (dark ? STATUS_DARK : STATUS_LIGHT).danger, dark ? 0.12 : 0.08),
+      subtle: mix(colors.surface0, colors.foreground, dark ? 0.45 : 0.4),
+      // A near shadow that seats the panel and a far, soft one that lifts it.
       shadow: dark
-        ? "0px 4px 24px rgba(0, 0, 0, 0.45), 0px 1px 3px rgba(0, 0, 0, 0.3)"
-        : "0px 4px 24px rgba(0, 0, 0, 0.08), 0px 1px 3px rgba(0, 0, 0, 0.04)",
+        ? "0px 2px 4px rgba(0, 0, 0, 0.3), 0px 12px 32px rgba(0, 0, 0, 0.5)"
+        : "0px 2px 4px rgba(17, 17, 26, 0.04), 0px 10px 28px rgba(17, 17, 26, 0.1)",
     };
     chromes.set(key, chrome);
   }

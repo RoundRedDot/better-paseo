@@ -32,6 +32,7 @@ import { StyleSheet } from "react-native";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { usePreviewEntrance } from "../../client/ui/use-preview-entrance";
 import { DESKTOP_OVERLAY, DROPDOWN_REVEAL } from "../../client/ui/tokens/motion";
+import { MOTION } from "../../client/tasks/board/board-style";
 import { ToolbarDetailsFrame } from "../../client/ui/toolbar-button";
 import { RowMenu } from "../../client/details/row-menu";
 import { SidePanel } from "../../client/details/shell/side-panel";
@@ -134,54 +135,47 @@ describe("desktop overlay entry", () => {
     expect(previewStyle().transform).toEqual([{ translateY: { inputRange: [0, 1], outputRange: [4, 0] } }]);
   });
 
-  it("opens a row menu with the shared dropdown motion and lets its action close it during entry", () => {
+  it("opens a row menu as the plugin's one menu and lets its action close it", () => {
     const close = vi.fn();
     const open = vi.fn();
     act(() => { tree = TestRenderer.create(<RowMenu anchor={{ x: 10, y: 20, width: 30, height: 24 }} title="Tool"
       hasBody copyItems={[]} tokens={tokens} onOpen={open} onToggle={vi.fn()} onClose={close} />); });
-    const style = host("details-row-menu").props.style;
-    expect(style.opacity.__value).toBe(0.9);
-    expect(style.transform).toEqual([
-      { translateY: { inputRange: [0.9, 1], outputRange: [-3, 0] } },
-      { scale: { inputRange: [0.9, 1], outputRange: [0.98, 1] } },
-    ]);
-    expect(timings[0]).toMatchObject({ duration: 100, easing: DROPDOWN_REVEAL.ease, useNativeDriver: false });
+    expect(tree.root.findAll((node) => node.props.testID === "details-row-menu").length).toBeGreaterThan(0);
     const item = tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Open details");
     act(() => item.props.onPress());
     expect(close).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledOnce();
   });
 
-  it("keeps a side panel's first frame near opaque and closes without waiting", () => {
+  it("slides a side panel across its width with the task panel timing", () => {
     const exited = vi.fn();
     const panel = (leaving: boolean) => <SidePanel tokens={tokens} stage={{ width: 1400, height: 900 }} insets={{ top: 0, bottom: 0 }}
       reduced={false} entrance="slide" leaving={leaving} onExited={exited} wide={false} resizable={false} onOutside={vi.fn()}><div /></SidePanel>;
     act(() => { tree = TestRenderer.create(panel(false)); });
     const style = StyleSheet.flatten(host("details-side").props.style);
-    expect(style.opacity.__value).toBe(0.9);
-    expect(style.transform[0].translateX.__value).toBe(2);
-    expect(timings).toHaveLength(2);
-    expect(timings.every((entry) => entry.duration === 100 && entry.easing === DESKTOP_OVERLAY.ease)).toBe(true);
+    expect(style.opacity.__value).toBe(1);
+    expect(style.transform[0].translateX).toEqual({ inputRange: [0, 1], outputRange: [504, 0] });
+    expect(timings).toHaveLength(1);
+    expect(timings[0]).toMatchObject({ toValue: 1, duration: 240, useNativeDriver: false });
+    expect(timings[0]!.easing!(0.5)).toBeCloseTo(MOTION.ease(0.5));
     act(() => tree.update(panel(true)));
-    expect(exited).toHaveBeenCalledOnce();
+    expect(timings.at(-1)).toMatchObject({ toValue: 0, duration: 180, useNativeDriver: false });
+    expect(timings.at(-1)!.easing!(0.5)).toBeCloseTo(MOTION.ease(0.5));
+    expect(exited).not.toHaveBeenCalled();
   });
 
-  it("replays a copy dropdown's entrance on every opening and closes immediately on selection", () => {
+  it("opens the copy menu as the plugin's one menu on every opening and closes on selection", () => {
     const copy = vi.fn();
     act(() => { tree = TestRenderer.create(<CopyOverflowMenu tokens={tokens} items={[{ label: "Copy output", icon: "Copy", text: "output", copy }]} />); });
     const trigger = () => tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "More");
+    const menus = () => tree.root.findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string" && node.props.testID.startsWith("details-copy-menu"));
     for (let opening = 1; opening <= 2; opening++) {
       act(() => trigger().props.onPress());
-      const style = StyleSheet.flatten(host("details-copy-dropdown").props.style);
-      expect(style.opacity.__value).toBe(0.9);
-      expect(style.transform[0].translateY.outputRange).toEqual([-3, 0]);
-      expect(style.transform[1].scale.outputRange).toEqual([0.98, 1]);
-      expect(timings).toHaveLength(opening);
-      expect(timings.at(-1)).toMatchObject({ duration: 100, easing: DROPDOWN_REVEAL.ease });
+      expect(menus().length).toBeGreaterThan(0);
       const item = tree.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Copy output");
       act(() => item.props.onPress());
       expect(copy).toHaveBeenCalledTimes(opening);
-      expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-copy-dropdown")).toHaveLength(0);
+      expect(menus()).toHaveLength(0);
     }
   });
 

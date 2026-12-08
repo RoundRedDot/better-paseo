@@ -3,6 +3,7 @@
  * cubic-bezier(0.2, 0, 0, 1); the scrim fades linearly. Under reduced motion
  * every change is a 120 ms fade and nothing moves, except under the finger.
  */
+import { useState } from "react";
 import { Animated, Platform } from "react-native";
 import { cubicBezier } from "../../tasks/board/board-style";
 import { DESKTOP_OVERLAY } from "../../ui/tokens/motion";
@@ -64,9 +65,16 @@ function run(value: Animated.Value, to: number, ms: number, done: (() => void) |
   return animation;
 }
 
-/** The panel's elevation (design 5.6): #000 at 12% (light) or 50% (dark), y 8, blur 32. */
-export function panelShadow(isDark: boolean, up = false): string {
-  return `0px ${up ? -8 : 8}px 32px rgba(0, 0, 0, ${isDark ? 0.5 : 0.12})`;
-}
-
 export const isWeb = () => Platform.OS === "web";
+
+/**
+ * An Animated.Value attached to the native driver from creation on iOS and
+ * Android. Without it, calling `setValue` before the first native
+ * `Animated.timing` runs Fabric's JS `setNativeProps` fallback, which
+ * schedules a 48 ms `scheduleUpdate` commit that snaps an in-progress native
+ * animation back to its stale JS start value.
+ */
+export function useNativeAnimatedValue(initial: number): Animated.Value {
+  const [value] = useState(() => new Animated.Value(initial, { useNativeDriver: Platform.OS !== "web" }));
+  return value;
+}

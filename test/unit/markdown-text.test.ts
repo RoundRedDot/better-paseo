@@ -14,11 +14,18 @@ describe("isPathLike", () => {
       "client/components/markdown/blocks.ts",
       "client/components/markdown/blocks.ts:42",
       "./scripts/check.mjs",
+      "./scripts/check",
+      "../shared/config",
       "~/notes/todo.md",
+      "~/.config/app/config",
       "/Users/me/project",
       "package.json",
+      ".gitignore",
+      "config/.env",
       "index.ts:12:3",
       "node_modules/",
+      ".worktrees/review-row-gaps",
+      ".github/workflows",
     ]) {
       expect(isPathLike(path), path).toBe(true);
     }
@@ -29,7 +36,7 @@ describe("isPathLike", () => {
       "output/pdf/第4课冀中的地道战与园地四_词语整理_A4.pdf",
       "笔记/第4课.pdf",
       "笔记/第4课.pdf:12",
-      "笔记/草稿",
+      "笔记/草稿/",
       "笔记/草稿:12:3",
       "第4课.pdf",
     ]) {
@@ -37,13 +44,28 @@ describe("isPathLike", () => {
     }
   });
 
-  it("rejects code, commands, URLs and member access", () => {
+  it("rejects model ids, repos, branches, domains, code, commands and URLs", () => {
     for (const text of [
+      "google/gemini-4-neon",
+      "codex/gpt-5.4",
+      "openai/gpt-5.4",
+      "origin/main",
+      "docs/guides",
+      "笔记/草稿",
+      "acme/demo-repo",
+      "@acme/plugin",
+      "application/json",
+      "read/write",
+      "example.com/index.ts",
+      "example.com/guides/",
+      "example.com",
       "npm test",
       "item.data",
       "console.log",
       "React.memo",
       "1.2.3",
+      "...",
+      "../",
       "https://a.b/c",
       "a/b",
       "//",

@@ -1,69 +1,73 @@
 import React from "react";
-import { Pressable, Text, View, StyleSheet } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { View } from "react-native";
 import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { useEnhancerPreferences, type TimelineLevel } from "./preferences";
-import { useHover } from "./ui/use-hover";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { updateEnhancerPreferences, useEnhancerPreferences, type TimelineLevel } from "./preferences";
+import { SwitchTrack } from "./ui/switch-track";
+import { useSwitchSpace } from "./ui/use-switch-space";
+import { MenuItemRow, MenuSeparator } from "./ui/menu/cascade-menu";
+import { MENU, menuChrome, type MenuItem } from "./ui/menu/menu-model";
+import { TaskText as Text, TasksTypography, HOST_FONT as F, taskControlHeight, useTasksFontScale } from "./tasks/typography";
 import { TIMELINE_LEVEL_ICONS, TIMELINE_LEVELS, timelineLevelStrings } from "./timeline-level-control";
 
+/** The space the host's popover puts around its content. */
+const HOST_POPOVER_INSET = 12;
+/** A finger's row on phones. */
+const TOUCH_ROW = 44;
+
+/**
+ * The timeline level pill's menu. The host draws the popover; its rows are
+ * the plugin's one menu row (`ui/menu/cascade-menu.tsx`), as a task card's
+ * or a timeline row's menu draws them.
+ */
 export function TimelineLevelMenu(props: PluginButtonContentProps & { select(level: TimelineLevel): void; openSettings(): void }) {
+  return <TasksTypography theme={props.theme}><LevelMenu {...props} /></TasksTypography>;
+}
+
+function LevelMenu(props: PluginButtonContentProps & { select(level: TimelineLevel): void; openSettings(): void }) {
   const preferences = useEnhancerPreferences();
   const text = timelineLevelStrings(preferences);
-  const colors = props.theme.colors;
-  const rowHeight = props.layout.compact ? 44 : 28;
-  const levels = TIMELINE_LEVELS.map((level) => <LevelRow key={level} level={level} title={text.levels[level]} description={text.descriptions[level]} selected={preferences.timelineLevel === level}
-    colors={colors} height={rowHeight} onPress={() => { props.close(); props.select(level); }} />);
+  const theme = props.theme as PluginTheme;
+  const compact = props.layout.compact;
+  const minHeight = compact ? TOUCH_ROW : undefined;
+  const border = menuChrome(theme).border;
+  const toggleChat = () => updateEnhancerPreferences({ chatEnabled: !preferences.chatEnabled });
+  const spaceKeys = useSwitchSpace(toggleChat);
   const openSettings = () => { props.close(); props.openSettings(); };
-  // On compact the host's sheet header already shows the title and has no slot for a trailing button,
-  // so settings moves below the levels as a row of its own.
-  if (props.layout.compact) {
-    return (
-      <View testID="timeline-level-menu">
-        {levels}
-        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 4 }} />
-        <MenuRow icon="Settings" title={text.settings} accessibilityRole="button" colors={colors} height={rowHeight} onPress={openSettings} />
-      </View>
-    );
-  }
-  // The host adds 12pt around popover content; desktop menus use a 4pt inset.
+  const levels = TIMELINE_LEVELS.map((level) => {
+    const item: MenuItem = { key: level, label: text.levels[level], detail: text.descriptions[level], icon: TIMELINE_LEVEL_ICONS[level],
+      checked: preferences.timelineLevel === level, accessibilityRole: "radio", accessibilityLabel: `${text.levels[level]}, ${text.descriptions[level]}`, minHeight,
+      onSelect: () => { props.close(); props.select(level); } };
+    return <MenuItemRow key={level} item={item} theme={theme} />;
+  });
+  // No mark of its own: an empty one keeps its label on the levels' line.
+  const chat: MenuItem = { key: "chat", label: text.chat, accessibilityRole: "switch", minHeight, onSelect: toggleChat,
+    leading: <View style={{ width: MENU.icon }} />,
+    accessory: <View style={{ width: 30, height: 18, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ transform: [{ scale: 0.75 }] }}><SwitchTrack value={preferences.chatEnabled} colors={theme.colors} /></View>
+    </View> };
+  const chatRow = <MenuItemRow item={chat} theme={theme}
+    pressable={{ ...spaceKeys, "aria-checked": preferences.chatEnabled, accessibilityState: { checked: preferences.chatEnabled } }} />;
+  const settings = <MenuItemRow item={{ key: "settings", label: text.settings, icon: "Settings", accessibilityRole: "button", minHeight, onSelect: openSettings }} theme={theme} />;
+  // Wide, the title heads the levels as a menu group's title; the compact sheet's header already shows it.
+  const title = compact ? null : <MenuGroupTitle title={text.title} theme={theme} />;
+  const levelRows = preferences.chatEnabled ? <>{title}{levels}<View testID="chat-switch-divider"><MenuSeparator color={border} /></View></> : null;
   return (
-    <View testID="timeline-level-menu" style={{ margin: -8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", height: rowHeight, paddingHorizontal: 8 }}>
-        <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, lineHeight: 18, fontWeight: "normal" }}>{text.title}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={text.settings} onPress={openSettings}
-          style={{ width: rowHeight, height: rowHeight, alignItems: "center", justifyContent: "center" }}>
-          <Icon name="Settings" size={16} color={colors.foregroundMuted} />
-        </Pressable>
-      </View>
-      <View style={{ height: 0.5, backgroundColor: colors.border, marginVertical: 4 }} />
-      {levels}
+    // Wide, the host's popover pads its content; the rows keep the plugin menu's own inset instead.
+    <View testID="timeline-level-menu" style={compact ? undefined : { margin: -HOST_POPOVER_INSET, paddingVertical: MENU.padV }}>
+      {levelRows}
+      {chatRow}
+      {settings}
     </View>
   );
 }
 
-type Colors = PluginButtonContentProps["theme"]["colors"];
-
-function LevelRow(props: { level: TimelineLevel; title: string; description: string; selected: boolean; colors: Colors; height: number; onPress(): void }) {
+/** A menu group's title row, as CascadeMenu draws a section's title. */
+function MenuGroupTitle(props: { title: string; theme: PluginTheme }) {
+  const scale = useTasksFontScale();
   return (
-    <MenuRow icon={TIMELINE_LEVEL_ICONS[props.level]} title={props.title} description={props.description} accessibilityRole="radio" checked={props.selected}
-      colors={props.colors} height={props.height} onPress={props.onPress} />
-  );
-}
-
-function MenuRow(props: { icon: string; title: string; description?: string; accessibilityRole: "radio" | "button"; checked?: boolean; colors: Colors; height: number; onPress(): void }) {
-  const { hovered, hoverProps } = useHover();
-  return (
-    <Pressable accessibilityRole={props.accessibilityRole} accessibilityState={props.checked === undefined ? undefined : { checked: props.checked }}
-      accessibilityLabel={props.description ? `${props.title}, ${props.description}` : props.title} onPress={props.onPress} {...hoverProps} style={({ pressed }) => ({ minHeight: props.height, paddingVertical: props.description ? 8 : 0, borderRadius: 6, paddingHorizontal: 8,
-        flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: pressed || hovered ? props.colors.surface2 : "transparent" })}>
-      <View style={props.description ? { alignSelf: "flex-start", marginTop: 1 } : undefined}>
-        <Icon name={props.icon} size={16} color={props.colors.foregroundMuted} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: props.description ? 13 : 14, lineHeight: props.description ? 17 : 18, color: props.colors.foreground }}>{props.title}</Text>
-        {props.description ? <Text style={{ fontSize: 11, lineHeight: 15, color: props.colors.foregroundMuted }}>{props.description}</Text> : null}
-      </View>
-      {props.checked ? <View style={props.description ? { alignSelf: "flex-start", marginTop: 1 } : undefined}><Icon name="Check" size={16} color={props.colors.foreground} /></View> : null}
-    </Pressable>
+    <View style={{ height: taskControlHeight(MENU.titleHeight, scale), flexDirection: "row", alignItems: "center", paddingHorizontal: MENU.inset + 8 }}>
+      <Text numberOfLines={1} style={{ fontSize: F.sm, fontWeight: "500", color: props.theme.colors.foregroundMuted }}>{props.title}</Text>
+    </View>
   );
 }

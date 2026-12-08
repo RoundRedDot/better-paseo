@@ -1,3 +1,4 @@
+import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFooterStyle } from "./ui/tokens/sheet";
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -34,7 +35,7 @@ export function PromptEditorModal({
       placeholder={placeholder} placeholderTextColor={tokens.foregroundSubtle}
       onChangeText={setDraft} scrollEnabled={mobile}
       onContentSizeChange={mobile ? undefined : (event) => setHeight(event.nativeEvent.contentSize.height)}
-      style={[settingsTextStyle(tokens), styles.input, {
+      style={[settingsTextStyle(tokens), styles.input, mobile && styles.nativeInput, {
         color: tokens.foreground, fontFamily: tokens.fontUi,
         backgroundColor: tokens.v2.surface0, borderColor: tokens.v2.border,
         height: mobile ? undefined : Math.max(240, height),
@@ -51,7 +52,7 @@ export function PromptEditorModal({
               {input}
             </ScrollView>
           ) : input}
-          <View style={[styles.actions, mobile && styles.nativeActions, { borderTopColor: tokens.v2.border }]}>
+          <View style={mobile ? sheetFooterStyle(tokens.surface2) : styles.actions}>
             {[
               { label: reset, onPress: () => setDraft(defaultValue) },
               { label: cancel, onPress: onClose },
@@ -60,13 +61,10 @@ export function PromptEditorModal({
               <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label}
                 accessibilityState={{ disabled: action.primary && disabled }}
                 disabled={action.primary && disabled} onPress={action.onPress}
-                style={[styles.button, mobile && styles.nativeButton, {
-                  flexGrow: !mobile || action.primary ? 1 : 0,
-                  borderColor: tokens.v2.border,
-                  borderWidth: mobile && !action.primary ? 1 : 0,
-                  backgroundColor: action.primary ? tokens.accent : mobile ? undefined : tokens.v2.surface2,
-                  opacity: action.primary && disabled ? 0.5 : 1,
-                }]}
+                style={[mobile
+                  ? sheetButtonStyle({ primary: action.primary, grow: !!action.primary, accent: tokens.accent, surface2: tokens.v2.surface2 })
+                  : [styles.button, { flexGrow: 1, backgroundColor: action.primary ? tokens.accent : tokens.v2.surface2 }],
+                  { opacity: action.primary && disabled ? 0.5 : 1 }]}
               >
                 <Text style={[settingsTextStyle(tokens, -1), styles.buttonLabel, {
                   color: action.primary ? tokens.accentForeground : tokens.foreground,
@@ -84,15 +82,15 @@ export function PromptEditorModal({
 const styles = StyleSheet.create({
   fill: { flex: 1, minHeight: 0 },
   nativeContent: { flex: 1, minHeight: 0, paddingHorizontal: 0, paddingTop: 0, paddingBottom: space.lg, gap: 0 },
-  nativeInputWrap: { flexGrow: 1, padding: space.lg },
+  // The field is a surface: its edge on the sheet's surface inset, its text on the content line.
+  nativeInputWrap: { flexGrow: 1, paddingVertical: space.lg, paddingHorizontal: SHEET_SURFACE_INSET },
+  nativeInput: { paddingHorizontal: SHEET_SURFACE_PADDING },
   desktopBody: { gap: space.lg },
   input: {
     width: "100%", minHeight: 240, borderWidth: 1, borderRadius: radiusV2.card,
     paddingHorizontal: space.md, paddingVertical: space.sm, includeFontPadding: false, textAlignVertical: "top",
   },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  nativeActions: { paddingTop: space.md, paddingHorizontal: space.lg, borderTopWidth: 1 },
   button: { minHeight: 32, paddingHorizontal: space.md, justifyContent: "center", alignItems: "center", borderRadius: radiusV2.block },
-  nativeButton: { minHeight: 44, borderRadius: radiusV2.pill },
   buttonLabel: { fontWeight: "500" },
 });

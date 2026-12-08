@@ -259,4 +259,44 @@ describe("parent origins", () => {
     expect(fake.calls.filter((call) => call.method === "agents.list" && (call.input as { subscribe?: object }).subscribe)).toHaveLength(2);
     expect(fake.openSubscriptions()).toBe(1);
   });
+
+  it("releases its subscription on stop, cancels pending rereads, and restarts cleanly when ensured again", async () => {
+    const fake = createFakePaseo({ agents: [makeAgent({ id: "parent", status: "running", updatedAt: at(0) }), child("c1", "parent")] });
+    const watch = createParentOriginWatch(createParentOrigins(path), [60_000]);
+    const paseo = fake.paseo as unknown as PaseoApi;
+    await watch.ensure(paseo);
+    expect(fake.openSubscriptions()).toBe(1);
+    const pendingArchive = watch.archived(paseo, "parent", at(10));
+    await Promise.resolve();
+    await Promise.resolve();
+    watch.stop();
+    await pendingArchive;
+    expect(fake.openSubscriptions()).toBe(0);
+    await watch.ensure(paseo);
+    expect(fake.openSubscriptions()).toBe(1);
+    watch.stop();
+    expect(fake.openSubscriptions()).toBe(0);
+  });
+
+  it("releases the subscription if initial pagination fails inside start()", async () => {
+    const fake = createFakePaseo({ agents: Array.from({ length: 205 }, (_, i) => makeAgent({ id: `a${i}`, status: "running", updatedAt: at(i) })) });
+    const origList = fake.paseo.agents.list.bind(fake.paseo.agents);
+    let call = 0;
+    fake.paseo.agents.list = (async (input: unknown) => {
+      call += 1;
+      if (call === 2) throw new Error("page 2 failed");
+      return origList(input as never);
+    }) as typeof fake.paseo.agents.list;
+    const watch = createParentOriginWatch(createParentOrigins(path), REREADS);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await watch.ensure(fake.paseo as unknown as PaseoApi);
+      expect(fake.openSubscriptions()).toBe(0);
+      await watch.ensure(fake.paseo as unknown as PaseoApi);
+      expect(fake.openSubscriptions()).toBe(1);
+    } finally {
+      watch.stop();
+      warn.mockRestore();
+    }
+  });
 });

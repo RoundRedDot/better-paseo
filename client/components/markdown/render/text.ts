@@ -45,13 +45,13 @@ export function softBreaks(text: string): string {
 // Extensions that name a file rather than a property access: `item.data` and
 // `console.log` must stay plain inline code.
 const FILE_EXTENSIONS: Record<string, true> = {
-  ts: true, tsx: true, mts: true, cts: true, js: true, jsx: true, mjs: true, cjs: true,
+  astro: true, ts: true, tsx: true, mts: true, cts: true, js: true, jsx: true, mjs: true, cjs: true,
   json: true, jsonc: true, json5: true, md: true, mdx: true, txt: true, yaml: true, yml: true,
-  toml: true, ini: true, cfg: true, conf: true, env: true, lock: true, xml: true, plist: true,
+  toml: true, ini: true, cfg: true, conf: true, env: true, lock: true, lua: true, xml: true, plist: true,
   html: true, htm: true, css: true, scss: true, sass: true, less: true, vue: true, svelte: true,
   py: true, pyi: true, rb: true, rs: true, go: true, java: true, kt: true, kts: true, swift: true,
-  c: true, h: true, cc: true, cpp: true, hpp: true, m: true, mm: true, cs: true, php: true,
-  sh: true, bash: true, zsh: true, fish: true, ps1: true, sql: true, proto: true, graphql: true,
+  c: true, h: true, cc: true, cpp: true, cxx: true, hpp: true, m: true, mm: true, cs: true, php: true,
+  sh: true, bash: true, zsh: true, fish: true, ps1: true, sql: true, proto: true, gql: true, graphql: true,
   gradle: true, dockerfile: true, png: true, jpg: true, jpeg: true, gif: true, svg: true, webp: true,
   pdf: true, csv: true, tsv: true, wasm: true, patch: true, diff: true,
 };
@@ -62,30 +62,55 @@ const PATH_CHARS_RE = /^[\p{L}\p{Nd}_.@+~\-/]+$/u;
 // A real segment has a run of two or more letters or digits; `a/b` does not.
 const PATH_WORD_RE = /[\p{L}\p{Nd}_]{2,}/u;
 const LOCATION_RE = /(?::\d+){1,2}$/;
+const DOMAIN_SEGMENT_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+function isPlausibleFileName(name: string): boolean {
+  // Dotfiles (`.env`, `.gitignore`) are files; `.` and `..` alone are not.
+  if (name.startsWith(".") && name.length > 1 && PATH_WORD_RE.test(name)) return true;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return false;
+  return FILE_EXTENSIONS[name.slice(dot + 1).toLowerCase()] === true;
+}
 
 /**
  * Whether inline code reads as a file path, so it can be drawn as `PathText`
- * (plan §3.1 item 5, BC-13). A path either has a directory separator and no
- * spaces (`src/a.ts`, `./x`, `~/notes/`), or is a bare file name with a known
- * extension (`package.json`, `index.ts:12`). URLs, commands and member
- * accesses are not paths.
+ * (plan §3.1 item 5, BC-13). Aligns with Paseo's inline-code heuristic so
+ * model names (`google/gemini-4-neon`), branches (`origin/main`), repos and
+ * scoped packages stay plain code: a path needs an explicit root/hidden
+ * prefix (`/`, `~/`, `./`, `../`, `.dir/`), a trailing directory slash
+ * (`node_modules/`), a `:line[:col]` suffix, or a file name (dotfile or known
+ * extension, never under a domain-like first segment).
  */
 export function isPathLike(text: string): boolean {
   if (text.length < 3 || text.length > 300) return false;
   if (text.includes("://")) return false;
   const bare = text.replace(LOCATION_RE, "");
+  const hasLocation = bare.length !== text.length;
   if (!PATH_CHARS_RE.test(bare)) return false;
   if (bare.includes("/")) {
     // `/` alone, `//`, `a/b/c` of single letters read as notation, not paths.
-    if (bare.includes("//")) return false;
-    return PATH_WORD_RE.test(bare);
+    if (bare.includes("//") || !PATH_WORD_RE.test(bare)) return false;
+    if (bare.startsWith("/") || bare.startsWith("~/") || bare.startsWith("./") || bare.startsWith("../")) {
+      return true;
+    }
+    const segments = bare.split("/").filter(Boolean);
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    if (!first || !last) return false;
+    if (DOMAIN_SEGMENT_RE.test(first)) return false;
+    if (bare.endsWith("/") || hasLocation) return true;
+    // Hidden directory prefix (`.worktrees/foo`, `.github/workflows`).
+    if (first.startsWith(".") && first.length > 1 && PATH_WORD_RE.test(first)) return true;
+    return isPlausibleFileName(last);
   }
-  const dot = bare.lastIndexOf(".");
-  if (dot <= 0) return false;
-  return FILE_EXTENSIONS[bare.slice(dot + 1).toLowerCase()] === true;
+  return isPlausibleFileName(bare);
 }
 
 /** The fence's info string up to its first space: `ts title="x"` is `ts`. */
+export function isTextFence(language: string): boolean {
+  return /^(?:md|markdown|text|txt|plaintext)?$/i.test(language);
+}
+
 export function codeLanguage(lang: string | undefined): string {
   const first = (lang ?? "").trim().split(/\s+/)[0] ?? "";
   return first;

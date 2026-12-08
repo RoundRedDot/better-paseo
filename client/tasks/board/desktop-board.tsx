@@ -8,14 +8,13 @@ import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
 import { LANE_ORDER, LANE_STATUS, isHistoryLane, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
-import { useHover } from "../../ui/use-hover";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
 import { BoardEmptyState } from "./empty-state";
 import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
-import { followPointer, resizeHandleProps, resizeIndicatorProps, resizeTrackProps, setResizing, useResizeLine } from "./resize-line";
+import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
-import { CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
 import { CollapsedArrivalMarker, createCollapsedArrivals, useCollapsedArrivals, type CollapsedArrivals } from "./collapsed-arrivals";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards } from "./new-cards";
 import { useFlash } from "./breathing";
@@ -24,14 +23,16 @@ import { TabletToolbar } from "./tablet-toolbar";
 import { buildFilterOptions } from "./filter-options";
 import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
-import { menuChrome } from "./menu-model";
+import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
+import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneChurn } from "./lane-motion-plan";
 import { LaneSwap, useLaneSlide, useLaneWidth } from "./lane-resize";
 import {
   NO_SELECTION,
+  SHEET,
   SIDEBAR,
   TABLET_SIDEBAR,
   tabletSidebarWidth,
@@ -52,8 +53,13 @@ import { activeFilterCount, rememberCollapsed, rememberedCollapsed } from "./par
 import { FilterSheetBody } from "./filter-sheet";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
-import { focusedTaskCardId, focusTaskBoard } from "../../web";
+import { MENU_SHORTCUT, focusedTaskCardId, focusTaskBoard, type MenuShortcutEvent } from "../../web";
+import { KEY_OWNER_DATA } from "../../ui/key-owner";
 import { tasksSettingsOpener } from "./enabled";
+import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
+import { TabletSidebarEdge } from "../../ui/tablet-sidebar-edge";
+import { androidContentBottomPad, useSafeInsets } from "../../details/shell/safe-area";
+import { TABLET_SHEET } from "../../ui/tokens/sheet";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -67,6 +73,8 @@ const Separator = () => <View style={{ height: 12 }} />;
  * On web the lane's scrollbar takes its own gutter at the right edge, as
  * Linear's does, so the cards keep only 4 to it.
  */
+/** The sidebar column's side insets: its resize handle at the left, room for the scroll bar at the right. */
+const COLUMN_PAD = { web: { left: 12, right: 16 }, native: { left: 14, right: 14 - SIDEBAR.gap } } as const;
 const LANE_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 } : { paddingHorizontal: 8 };
 const SKELETON_PAD = Platform.OS === "web" ? { paddingLeft: 8, paddingRight: 4 + LANE_SCROLLBAR_WIDTH } : { paddingHorizontal: 8 };
 
@@ -94,6 +102,8 @@ function claimKeys(rootRef: RefObject<View | null>, clearFocus: () => void, acti
   return {
     tabIndex: -1,
     role: "group",
+    // Its keys are the board's while focus is in it: a details panel open in another pane yields them (`KEY_OWNER`).
+    dataSet: { [KEY_OWNER_DATA]: "tasks-board" },
     "aria-activedescendant": activeId,
     // Tab or a pointer can hand focus to a card, a child action or another surface.
     // That DOM focus replaces the board's virtual focus, rather than drawing both.
@@ -126,6 +136,13 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
   );
 }
 
+/**
+ * The card menu's letter keys (`cardMenuSections`), which run on the focused
+ * or selected card with no menu open. Enter stays the board's Open; H/J/K/L
+ * move, so no card row takes them.
+ */
+const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "n", "a"]);
+
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
   screen: PluginScreenProps;
@@ -150,7 +167,7 @@ export function DesktopBoard(props: {
   const hostId = screen.host.id;
   const { lanes, tasks, strings, laneOrder } = board;
   useLaneScrollbar(theme);
-  useResizeLine(theme);
+  useResizeLine(theme.colors.foreground);
 
   const [collapsedState, setCollapsedState] = useState<LaneId[]>(() => rememberedCollapsed(hostId));
   // A folded archived lane stays remembered while the lane is off, but takes no room.
@@ -219,6 +236,7 @@ export function DesktopBoard(props: {
   // the remembered open state stays the wide board's. Selecting a card
   // also shows a closed sidebar for the moment, as a floating panel.
   const touch = Platform.OS !== "web";
+  const sidebarMin = touch ? TABLET_SIDEBAR.min : SIDEBAR.min;
   const [preference, setPreferenceState] = useState<SidebarPreference>(readSidebarPreference);
   const setPreference = useCallback((update: (current: SidebarPreference) => SidebarPreference) => {
     setPreferenceState((current) => {
@@ -247,19 +265,28 @@ export function DesktopBoard(props: {
   const inline = open && !floating;
   // Too narrow to float beside the lanes: the details rise from the bottom instead, and the lanes make room under them.
   const inSheet = floating && mode === "sheet";
+  const [boardInsets, boardInsetProbe] = useSafeInsets("view");
+  const safeBottom = Platform.OS === "ios" ? boardInsets?.bottom ?? 0 : androidContentBottomPad(0);
+  const sheetBottom = touch ? TABLET_SHEET.bottomGap + safeBottom : 0;
+  const sheetArea = Math.max(0, boardHeight - sheetBottom);
+  const lastSheetFit = useRef<number>(SHEET.half);
+  if (inSheet) {
+    lastSheetFit.current = touch && boardHeight <= SHEET.shortArea && selection.id !== null ? SHEET.shortDetailFit : SHEET.half;
+  }
+  const sheetFit = lastSheetFit.current;
   const tabletFloating = touch && floating && !inSheet;
   useEffect(() => {
     if (!tabletFloating) setFloatingDragWidth(null);
   }, [tabletFloating]);
   // The lanes make room once the sheet has slid in and keep it until it has slid out: their render waits for the sheet to stand still.
   const [sheetShown, setSheetShown] = useState(false);
-  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(boardHeight, detent) : 0;
+  const sheetRoom = mode === "sheet" && sheetShown ? sheetHeight(sheetArea, detent, sheetFit) + sheetBottom : 0;
   // The lanes read it from here: a new room once the sheet is in, out or at another height drew every lane again (50-95 ms on an Android foldable).
   const [laneRoom] = useState(createLaneRoom);
   useLayoutEffect(() => laneRoom.set(sheetRoom), [laneRoom, sheetRoom]);
   const panelWidth = tabletFloating
     ? tabletSidebarWidth(boardWidth, floatingDragWidth ?? preference.floatingWidth)
-    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline");
+    : sidebarWidth(boardWidth, dragWidth ?? preference.width, narrow || floating ? "floating" : "inline", sidebarMin);
   const lanesWidth = Math.max(0, boardWidth - (inline ? panelWidth + SIDEBAR.gap : 0));
   const laneSizing = touch ? "stable" : "fit";
   const laneWidth = boardLaneLayout(boardWidth, laneOrder, collapsed, board.laneWidth, lanesWidth, laneSizing).laneWidth;
@@ -330,8 +357,8 @@ export function DesktopBoard(props: {
   // not the sidebar's (`boardLaneLayout`).
   const dragViewRef = useRef<(width: number) => string>(() => "");
   dragViewRef.current = (width: number) => {
-    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating") - SIDEBAR.gap);
-    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline") - SIDEBAR.gap);
+    if (floating) return lanesInView(laneOrder, collapsed, layout.laneWidth, rowScrollX.current, lanesWidth - sidebarWidth(boardWidth, width, "floating", sidebarMin) - SIDEBAR.gap);
+    const viewport = Math.max(0, boardWidth - sidebarWidth(boardWidth, width, "inline", sidebarMin) - SIDEBAR.gap);
     const lanes = boardLaneLayout(boardWidth, archivedSwitch.drawn, collapsedState, board.laneWidth, viewport, laneSizing);
     return `${lanes.scroll}${lanesInView(laneOrder, collapsed, lanes.laneWidth, rowScrollX.current, viewport)}`;
   };
@@ -351,8 +378,8 @@ export function DesktopBoard(props: {
     floatingView.current = view;
     setFloatingDragWidth(width);
   }, []);
-  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline"), []);
-  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating"), []);
+  const fitInline = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "inline", sidebarMin), [sidebarMin]);
+  const fitFloating = useCallback((width: number) => sidebarWidth(latest.current.boardWidth, width, "floating", sidebarMin), [sidebarMin]);
   // The view the board last drew for the dragged width.
   const dragView = useRef<string | null>(null);
   // `drawn`: the column already took the width on the page. The board then
@@ -501,7 +528,11 @@ export function DesktopBoard(props: {
       const now = latest.current;
       const domCardId = focusedTaskCardId(root);
       const keyFocus = domCardId ? findCard(now.board.lanes, domCardId) : now.focus;
-      if (!event.isComposing && !now.menu && ((event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu")) {
+      // ".", Shift+F10 and ContextMenu open the card's menu; a letter of the
+      // menu (U, N, A, R, ...) runs that row on the card in hand without it.
+      const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
+      const shortcut = !event.shiftKey && CARD_MENU_KEYS.has(event.key.toLowerCase()) ? event.key.toLowerCase() : undefined;
+      if (!event.isComposing && !now.menu && (menuKey || shortcut)) {
         const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? now.board.cardById(now.selection.id) : null;
         if (!card) return;
         const node = document.getElementById(`task-card-${card.id}`);
@@ -510,7 +541,9 @@ export function DesktopBoard(props: {
         if (event.repeat) return;
         const rect = node.getBoundingClientRect();
         // Reuse the card's right-click path and its current action availability.
-        node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 16, clientY: rect.top + 16 }));
+        const open = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 16, clientY: rect.top + 16 }) as MenuShortcutEvent;
+        if (shortcut) open[MENU_SHORTCUT] = shortcut;
+        node.dispatchEvent(open);
         return;
       }
       // Enter and Space on toolbar/sidebar/inner-card controls belong to those controls.
@@ -545,11 +578,22 @@ export function DesktopBoard(props: {
           "]": now.toggleSidebar,
           ",": tasksSettingsOpener(),
           e: now.emptyLanesSwitch.disabled ? null : now.emptyLanesSwitch.onToggle,
-          s: () => now.live.setParams((params) => ({ ...params, hideSubtasks: !(params.hideSubtasks ?? now.live.defaults.hideSubtasks) })),
-          a: () => now.live.setShowArchived(!now.live.showArchived),
           g: () => now.live.setShowEmptyGroups(!now.live.showEmptyGroups),
         };
         const action = actions[key];
+        if (action) {
+          event.preventDefault();
+          if (!event.repeat) action();
+          return;
+        }
+      }
+      // Shift+S and Shift+A: the toolbar's subtasks and archived-lane switches (S and A are the card's Stop and Archive).
+      if (event.shiftKey && !event.isComposing && !now.menu) {
+        const shifted: Record<string, () => void> = {
+          s: () => now.live.setParams((params) => ({ ...params, hideSubtasks: !(params.hideSubtasks ?? now.live.defaults.hideSubtasks) })),
+          a: () => now.live.setShowArchived(!now.live.showArchived),
+        };
+        const action = shifted[key];
         if (action) {
           event.preventDefault();
           if (!event.repeat) action();
@@ -762,6 +806,7 @@ export function DesktopBoard(props: {
           setBoardHeight(Math.floor(event.nativeEvent.layout.height));
         }}
       >
+        {Platform.OS === "ios" && mode === "sheet" ? boardInsetProbe : null}
         <View style={{ flex: 1, minWidth: 0, minHeight: 0 }} {...(touch ? null : blankPress)}>
           <LaneMotionProvider value={motion}>
             {boardWidth > 0 ? (
@@ -822,7 +867,9 @@ export function DesktopBoard(props: {
         {mode === "sheet" ? (
           <BoardSheet
             ref={sheetRef}
-            area={boardHeight}
+            area={sheetArea}
+            bottomInset={sheetBottom}
+            fit={sheetFit}
             open={inSheet}
             detent={detent}
             onDetent={setDetent}
@@ -860,6 +907,7 @@ export function DesktopBoard(props: {
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
         />
       ) : null}
+      {touch ? <BoardNoticeBanner notice={live.notice} theme={theme} onDismiss={live.dismissNotice} testID="tablet-board-notice" bottom={16 + sheetRoom} /> : null}
       <BoardTips root={rootRef} theme={theme} color={colors.foreground} />
     </View>
   );
@@ -1025,7 +1073,6 @@ function SidebarColumn(props: {
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
-  const { hovered, hoverProps } = useHover();
   const [dragging, setDragging] = useState(false);
   const [mounted, setMounted] = useState(props.open);
   const liveWidth = useRef(new Animated.Value(props.width)).current;
@@ -1061,7 +1108,7 @@ function SidebarColumn(props: {
   const pan = useMemo(() => {
     let touchX = 0;
     let startWidth = 0;
-    const widthAt = (event: GestureResponderEvent) => live.current.fit(clampWidth(startWidth + touchX - event.nativeEvent.pageX));
+    const widthAt = (event: GestureResponderEvent) => live.current.fit(startWidth + touchX - event.nativeEvent.pageX);
     return PanResponder.create({
       onStartShouldSetPanResponderCapture: (event) => {
         touchX = event.nativeEvent.pageX;
@@ -1114,7 +1161,7 @@ function SidebarColumn(props: {
     const paint = slot?.style && panel?.style ? (to: number) => {
       const fitted = live.current.fit(to);
       slot.style.width = `${fitted + SIDEBAR.gap}px`;
-      panel.style.width = `${fitted}px`;
+      panel.style.width = `${fitted + SIDEBAR.gap}px`;
     } : null;
     let width = width0;
     const [handle] = dom();
@@ -1122,12 +1169,12 @@ function SidebarColumn(props: {
     const restore = { cursor: body.cursor, userSelect: body.userSelect };
     body.cursor = "col-resize";
     body.userSelect = "none";
-    setResizing(handle, true);
     setDragging(true);
     let frame = 0;
     let pointerY = event.nativeEvent.clientY;
     const move = (moved: PointerEvent) => {
       width = clampWidth(width0 + (x0 - moved.pageX));
+      if (moved.pageX !== x0) setResizing(handle, true);
       pointerY = moved.clientY;
       if (!frame) {
         frame = requestAnimationFrame(() => {
@@ -1156,22 +1203,10 @@ function SidebarColumn(props: {
       ref={handleRef}
       {...resizeHandleProps}
       {...({ onPointerDown: start, onPointerMove: (event: { nativeEvent: { clientY: number } }) => { if (!dragging) follow(event.nativeEvent.clientY); } } as object)}
-      style={{ position: "absolute", left: 0, top: 4, bottom: 12, width: 8, zIndex: 5, ...({ cursor: "col-resize", touchAction: "none" } as object) }}
+      style={{ position: "absolute", left: 0, top: 4, bottom: 12, width: 6, zIndex: 5, ...({ cursor: "col-resize", touchAction: "none" } as object) }}
       testID="sidebar-resize"
     >
-      <View pointerEvents="none" style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <View testID="sidebar-resize-grabber" style={{
-          width: 3,
-          height: 40,
-          borderRadius: 2,
-          backgroundColor: props.theme.colors.foregroundMuted,
-          opacity: hovered || dragging ? 0.5 : 0,
-          ...({ transitionProperty: "opacity", transitionDuration: reduced ? "0ms" : "150ms", transitionTimingFunction: "ease-out" } as object),
-        }} />
-      </View>
-      <View {...resizeTrackProps} pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 3.5, width: 1, overflow: "hidden" }}>
-        <View ref={indicatorRef} {...resizeIndicatorProps} style={{ position: "absolute", top: "-50%", height: "200%", left: 0, right: 0 }} />
-      </View>
+      <ResizeLine indicator={indicatorRef} />
     </View>
   ) : (
     <View
@@ -1181,17 +1216,17 @@ function SidebarColumn(props: {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={props.label}
-      accessibilityValue={{ min: SIDEBAR.min, max: props.fit(SIDEBAR.max), now: props.width }}
+      accessibilityValue={{ min: props.fit(0), max: props.fit(SIDEBAR.max), now: props.width }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(event) => {
         const action = event.nativeEvent.actionName;
         if (action !== "increment" && action !== "decrement") return;
-        props.onResize(props.fit(clampWidth(props.width + (action === "increment" ? 20 : -20))));
+        props.onResize(props.fit(props.width + (action === "increment" ? 20 : -20)));
       }}
       testID="sidebar-resize"
       style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
     >
-      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+      <View pointerEvents="none" testID="sidebar-resize-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
     </View>
   );
   if (!props.open && (!mounted || reduced)) return null;
@@ -1199,24 +1234,24 @@ function SidebarColumn(props: {
   const slotWidth = Platform.OS === "web"
     ? reduced ? props.width + SIDEBAR.gap : progress.interpolate({ inputRange: [0, 1], outputRange: [0, props.width + SIDEBAR.gap] })
     : !props.open ? 0 : dragging ? Animated.add(liveWidth, SIDEBAR.gap) : props.width + SIDEBAR.gap;
+  const pad = Platform.OS === "web" ? COLUMN_PAD.web : COLUMN_PAD.native;
   const panel = (
     <Animated.View
       ref={panelRef}
       testID={props.floating ? "sidebar-floating" : "sidebar-inline"}
-      {...(Platform.OS === "web" ? { onPointerEnter: hoverProps.onHoverIn, onPointerLeave: hoverProps.onHoverOut } : {})}
       style={{
         position: "absolute",
         top: 0,
         bottom: 0,
-        right: SIDEBAR.gap,
-        width,
-        // Include the outer margin in the right inset to match the toolbar's 16 pt.
-        ...(Platform.OS === "web" ? { paddingLeft: 10, paddingRight: 16 - SIDEBAR.gap } : { paddingLeft: 14, paddingRight: 14 - SIDEBAR.gap }),
+        right: Platform.OS === "web" ? 0 : SIDEBAR.gap,
+        width: Platform.OS === "web" ? props.width + SIDEBAR.gap : width,
+        // Cover the board's right edge without moving or widening the cards.
+        paddingLeft: pad.left,
+        paddingRight: pad.right,
         paddingTop: 4,
         paddingBottom: 12,
         minHeight: 0,
-        backgroundColor: props.theme.colors.surface0,
-        boxShadow: `-8px 0px 16px -8px rgba(0, 0, 0, ${taskTokens(props.theme).isDark ? 0.5 : 0.2})`,
+        ...(Platform.OS === "web" ? sidebarSurface(props.theme.colors.surface0, taskTokens(props.theme).isDark) : { backgroundColor: props.theme.colors.surface0 }),
         zIndex: 1,
         ...(Platform.OS === "web" ? {
           opacity: 1,
@@ -1224,8 +1259,11 @@ function SidebarColumn(props: {
         } : null),
       }}
     >
+      {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+        isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
-      {props.children}
+      {/* A file the details open covers the column edge to edge; the handle stays above it. */}
+      <SidebarFileBleed insets={pad}>{props.children}</SidebarFileBleed>
     </Animated.View>
   );
   return (
@@ -1344,10 +1382,12 @@ function FloatingSidebar(props: {
           borderWidth: props.flushRight ? 0 : HAIRLINE,
           borderColor: chrome.border,
           backgroundColor: props.flushRight ? props.theme.colors.surface0 : boardPalette(props.theme).panel,
-          boxShadow: `-8px 0px 16px -8px rgba(0, 0, 0, ${taskTokens(props.theme).isDark ? 0.5 : 0.2})`,
+          ...(!props.flushRight ? { boxShadow: sidebarShadow(taskTokens(props.theme).isDark) } : null),
           zIndex: 20,
         } as object}
       >
+        {props.flushRight ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
+          isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
         {props.resize ? (
           <View
             ref={handleRef}
@@ -1367,7 +1407,7 @@ function FloatingSidebar(props: {
             testID="floating-sidebar-resize"
             style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 12, alignItems: "center", justifyContent: "center", zIndex: 5 }}
           >
-            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 4, height: 40, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.5 }} />
+            <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
         ) : null}
         {props.children}
@@ -1653,8 +1693,11 @@ function DesktopLaneView(props: DesktopLaneProps) {
   );
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { focusIndex, currentId, callbacks } = props;
-  const { highlighted, stop, read, fields } = board;
-  const extraData = useMemo(() => ({ focusIndex, highlighted, stop, read, fields, currentId }), [focusIndex, highlighted, stop, read, fields, currentId]);
+  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const extraData = useMemo(
+    () => ({ focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId }),
+    [focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: TaskCard; index: number }) => (
       <CardCell

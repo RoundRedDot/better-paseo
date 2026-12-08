@@ -23,10 +23,19 @@ export function writeDevicePreference(key: string, value: string): void {
 
 export { PREVIEW_REVEAL } from "./ui/tokens/motion";
 
+/** The used CSS width, with the fractions React Native Web's onLayout rounds away. */
+export function webLayoutWidth(node: unknown): number {
+  return Number.parseFloat(getComputedStyle(node as HTMLElement).width);
+}
+
 /** Composite board navigation takes DOM focus off the previously clicked card. */
 export function focusTaskBoard(node: unknown): void {
   if (Platform.OS !== "web") return;
   (node as HTMLElement | null)?.focus?.({ preventScroll: true });
+}
+
+export function keyboardFocusVisible(target: unknown): boolean {
+  return Platform.OS !== "web" || (target as Element).matches(":focus-visible");
 }
 
 /** Only the card body counts; a nested button keeps its own Enter/Space action. */
@@ -108,13 +117,21 @@ export function bindRowHover(node: unknown, enter: () => void, leave: () => void
 }
 
 /** A right click on the element, at its window point; the browser's own menu stays shut. */
-export function bindContextMenu(node: unknown, open: (point: { x: number; y: number }, target: EventTarget | null) => void): () => void {
+/**
+ * A keyboard shortcut riding a synthetic `contextmenu` event: the board sends
+ * a focused card's menu key this way, and the card runs that row without
+ * drawing the menu (`CardContextMenu`'s `shortcut`).
+ */
+export const MENU_SHORTCUT = "bcMenuShortcut";
+export type MenuShortcutEvent = MouseEvent & { [MENU_SHORTCUT]?: string };
+
+export function bindContextMenu(node: unknown, open: (point: { x: number; y: number }, target: EventTarget | null, shortcut?: string) => void): () => void {
   if (Platform.OS !== "web") return () => {};
   const element = node as HTMLElement | null;
   if (typeof element?.addEventListener !== "function") return () => {};
   const handle = (event: MouseEvent) => {
     event.preventDefault();
-    open({ x: event.clientX, y: event.clientY }, event.target);
+    open({ x: event.clientX, y: event.clientY }, event.target, (event as MenuShortcutEvent)[MENU_SHORTCUT]);
   };
   element.addEventListener("contextmenu", handle);
   return () => element.removeEventListener("contextmenu", handle);
@@ -596,6 +613,9 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   // newest reply. The reader is still reading, so the panel neither closes
   // nor follows its row away from the pointer.
   let settled: number | null = null;
+  // Where a panel above its row last opened, and whether the pointer is in it.
+  let heldTop: number | null = null;
+  let pointerInside = false;
   // When a key that scrolls the page last went down outside the panel. A
   // scroll right after it is the reader's; a wheel or a press outside closes
   // the panel on its own.
@@ -650,13 +670,26 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
       return;
     }
     const rect = row.getBoundingClientRect();
+    // A panel above its row hangs from the row, so a change in its height
+    // (a translation, the raw toggle) would move its toolbar off the pointer
+    // and the pointer out of the panel, which closes it. While the pointer is
+    // in it, its top stays and its height runs down to the row at most.
+    if (!below && pointerInside && heldTop !== null) {
+      panel.style.maxHeight = `${Math.max(0, Math.min(PREVIEW_LIMIT.maxHeight, rect.top - 6 - heldTop))}px`;
+      panel.style.top = `${heldTop}px`;
+      return;
+    }
     const room = view.innerHeight - rect.bottom - 14;
     const above = rect.top - 14;
     below = room >= Math.min(PREVIEW_LIMIT.maxHeight, panel.scrollHeight) || room >= above;
     panel.style.maxHeight = `${Math.max(0, Math.min(PREVIEW_LIMIT.maxHeight, below ? room : above))}px`;
-    panel.style.top = `${below ? rect.bottom + 6 : Math.max(8, rect.top - panel.getBoundingClientRect().height - 6)}px`;
+    const top = below ? rect.bottom + 6 : Math.max(8, rect.top - panel.getBoundingClientRect().height - 6);
+    heldTop = below ? null : top;
+    panel.style.top = `${top}px`;
   };
   panel.showPopover();
+  // Reopened for a remounted row, the panel can come up under a resting pointer.
+  pointerInside = typeof panel.matches === "function" && panel.matches(":hover");
   position();
   const body = panel.querySelector<HTMLElement>('[data-testid="hover-preview-body"]');
   const measure = () => {
@@ -746,6 +779,11 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
       close();
     } else if (SCROLL_KEYS.has(event.key) && !panel.contains(event.target as Node) && !editable(event.target)) scrollKeyAt = Date.now();
   };
+  const onPanelEnter = () => { pointerInside = true; };
+  const onPanelLeave = () => {
+    pointerInside = false;
+    measure();
+  };
   const onResize = () => { if (floating()) measure(); else close(); };
   const onBlur = () => { if (!floating()) close(); };
   view.addEventListener("scroll", onScroll, true);
@@ -754,7 +792,11 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   view.addEventListener("blur", onBlur);
   panel.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   panel.ownerDocument.addEventListener("keydown", onKey, true);
+  panel.addEventListener("mouseenter", onPanelEnter);
+  panel.addEventListener("mouseleave", onPanelLeave);
   return () => {
+    panel.removeEventListener("mouseenter", onPanelEnter);
+    panel.removeEventListener("mouseleave", onPanelLeave);
     view.removeEventListener("scroll", onScroll, true);
     view.removeEventListener("wheel", onWheel, true);
     view.removeEventListener("resize", onResize);
@@ -876,30 +918,75 @@ export function linesFit(body: HTMLElement): boolean {
  * chat list, the table's own scroller) or touches outside it. Interactive
  * details can opt to keep their own scrolling region open. Bound only while
  * it is open. Web only.
+ *
+ * With `keepOnScroll` scrolling never closes it (a selection that rides the
+ * page): only a press elsewhere does. A mouse press on a scrollbar is a scroll,
+ * and a touch counts once it lifts as a tap, since a touch that moves, lingers
+ * or is taken by the browser is a scroll or a hold.
  */
 export function bindTouchDismiss(node: unknown, close: () => void, options: {
   allowInsideScroll?: boolean;
   /** A press outside that should not close it. */
   keep?: (event: PointerEvent) => boolean;
+  keepOnScroll?: boolean;
 } = {}): () => void {
   if (Platform.OS !== "web") return () => {};
   const element = node as HTMLElement | null;
   if (!element) return () => {};
   const doc = element.ownerDocument;
   const view = doc.defaultView!;
-  const outside = (event: PointerEvent) => {
-    if (!element.contains(event.target as Node) && !options.keep?.(event)) close();
-  };
+  const outside = (event: PointerEvent) => !element.contains(event.target as Node) && !options.keep?.(event);
+  if (options.keepOnScroll) {
+    let touch: { id: number; x: number; y: number; time: number } | null = null;
+    const down = (event: PointerEvent) => {
+      touch = null;
+      if (!outside(event)) return;
+      if (event.pointerType !== "mouse") touch = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+      else if (!onScrollbar(event)) close();
+    };
+    const up = (event: PointerEvent) => {
+      const start = touch;
+      touch = null;
+      if (start && start.id === event.pointerId && event.timeStamp - start.time < TAP_MAX_MS
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= TAP_SLOP) close();
+    };
+    const cancel = () => { touch = null; };
+    doc.addEventListener("pointerdown", down, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", cancel, true);
+    return () => {
+      doc.removeEventListener("pointerdown", down, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", cancel, true);
+    };
+  }
+  const press = (event: PointerEvent) => { if (outside(event)) close(); };
   const scroll = (event: Event) => {
     if (options.allowInsideScroll && element.contains(event.target as Node)) return;
     close();
   };
   view.addEventListener("scroll", scroll, true);
-  doc.addEventListener("pointerdown", outside, true);
+  doc.addEventListener("pointerdown", press, true);
   return () => {
     view.removeEventListener("scroll", scroll, true);
-    doc.removeEventListener("pointerdown", outside, true);
+    doc.removeEventListener("pointerdown", press, true);
   };
+}
+
+/** A touch that lifts within this long and this near where it began is a tap; a hold starts at 350 ms. */
+const TAP_MAX_MS = 300;
+const TAP_SLOP = 8;
+
+/**
+ * A press on the pressed element's own scrollbar: past its content box, where
+ * a classic scrollbar sits. An overlay scrollbar takes no room and reads as
+ * content.
+ */
+function onScrollbar(event: PointerEvent): boolean {
+  const target = event.target as HTMLElement | null;
+  if (!target || typeof target.clientWidth !== "number" || typeof event.offsetX !== "number") return false;
+  return (target.scrollHeight > target.clientHeight && target.clientWidth > 0 && event.offsetX >= target.clientWidth)
+    || (target.scrollWidth > target.clientWidth && target.clientHeight > 0 && event.offsetY >= target.clientHeight);
 }
 
 /** Keeps a long press on the element from raising iOS Safari's callout. Web only. */

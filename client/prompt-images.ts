@@ -34,6 +34,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 export function extractPromptImages(item: unknown): PromptImages {
   const uris: string[] = [];
   let announced = false;
+  let unrenderable = false;
 
   const visit = (value: unknown, depth: number, underAttachment: boolean) => {
     if (depth > 4 || value === null || value === undefined) return;
@@ -50,6 +51,10 @@ export function extractPromptImages(item: unknown): PromptImages {
 
     const record = asRecord(value);
     if (!record) return;
+
+    // A host may flag attachments (for example client-local images or non-image
+    // files) without forwarding renderable URIs; always defer such prompts.
+    if (record.hasAttachments === true) unrenderable = true;
 
     // A base64 payload plus its mime type is an image even though neither
     // field is a URI on its own.
@@ -79,5 +84,5 @@ export function extractPromptImages(item: unknown): PromptImages {
   visit(item, 0, false);
 
   const unique = [...new Set(uris)];
-  return { uris: unique, hasUnrenderable: announced && unique.length === 0 };
+  return { uris: unique, hasUnrenderable: unrenderable || (announced && unique.length === 0) };
 }

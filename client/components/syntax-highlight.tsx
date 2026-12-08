@@ -12,13 +12,13 @@ import { selectionCodeSurface, selectionSurface } from "./selection-actions";
 import { useHighlightedLines } from "../highlight";
 import { perfCount } from "../debug/perf";
 import { CopyButton } from "../ui/copy-button";
-import { ToolbarButton } from "../ui/toolbar-button";
 import { useHover } from "../ui/use-hover";
-import { iconHoverSize } from "../ui/icon-hover-size";
+import { timelineActionFill, timelineActionRadius, timelineActionSize } from "../ui/timeline-actions";
 import { SelectableSpan } from "../ui/prose-text";
 import { useZoomedTokens } from "../ui/text-zoom";
 import type { HighlightLine, HighlightToken } from "../../shared/highlight-rpc";
 import { textChunks, TEXT_CHUNK_CHARS } from "../ui/text-chunks";
+import { selectionColorProps } from "./text-selection";
 
 interface SyntaxHighlightProps {
   code: string;
@@ -54,8 +54,10 @@ interface SyntaxHighlightProps {
    * radius or margin of its own, and the header and lines start at its edge.
    */
   bare?: boolean;
-  /** Opens this Markdown code block in the preview window. */
-  onOpenPreview?: () => void;
+  /** A surrounding card supplies the header and its actions. */
+  embedded?: boolean;
+  /** Wrap mode controlled by a surrounding card's toolbar. */
+  wrap?: boolean;
 }
 
 /** A block longer than this mounts its first rows only, then appends on request. */
@@ -68,7 +70,7 @@ export const LARGE_BLOCK_LINES = 400;
  */
 const APPEND_BATCH = 400;
 /** Code header height (S7 design spec §3.6): 32 on touch platforms, 30 on desktop. */
-const HEADER_HEIGHT = Platform.OS === "web" ? 30 : 32;
+export const CODE_HEADER_HEIGHT = Platform.OS === "web" ? 30 : 32;
 
 const scheduleFrame: (callback: () => void) => () => void =
   typeof requestAnimationFrame === "function"
@@ -233,7 +235,7 @@ const codeBlockMargin = (compact: boolean) => compact ? space.xs : space.sm;
 export function codeBlockFirstLineCenter(code: string, language: string, compact: boolean, monoLineHeight: number): number {
   const lines = code.trimEnd().split("\n");
   const header = codeLanguageLabel(language === "diff" || looksLikeUnifiedDiff(lines) ? "diff" : language) !== "";
-  return codeBlockMargin(compact) + (header ? HEADER_HEIGHT / 2 : space.sm + monoLineHeight / 2);
+  return codeBlockMargin(compact) + (header ? CODE_HEADER_HEIGHT / 2 : space.sm + monoLineHeight / 2);
 }
 
 /**
@@ -241,7 +243,7 @@ export function codeBlockFirstLineCenter(code: string, language: string, compact
  * patch with the file it patches often enough that the label cannot be trusted,
  * and the markers only make sense once the block is read as a diff.
  */
-function looksLikeUnifiedDiff(lines: string[]): boolean {
+export function looksLikeUnifiedDiff(lines: string[]): boolean {
   const limit = Math.min(lines.length, DIFF_SCAN_LINES);
   for (let idx = 0; idx < limit; idx += 1) {
     const line = lines[idx] ?? "";
@@ -514,7 +516,8 @@ export function SyntaxHighlightBlock({
   scrollX = false,
   initialLines,
   bare = false,
-  onOpenPreview,
+  embedded = false,
+  wrap = true,
 }: SyntaxHighlightProps) {
   const tokens = useZoomedTokens(given);
   const lines = useMemo(() => code.trimEnd().split("\n"), [code]);
@@ -558,13 +561,11 @@ export function SyntaxHighlightBlock({
 
   const mono = tokens.typography.mono;
   const languageLabel = codeLanguageLabel(isDiff ? "diff" : language, filename);
-  const hasHeader = Boolean(filename || filenameNode !== undefined || languageLabel);
-  // Blocks start wrapped; the reader can opt into sideways scrolling for
-  // this block only. Plain text has no header to hold the toggle, so it wraps.
-  const scroll = scrollX && !wrapped && hasHeader;
-  // Plain text names nothing, so it has no header to carry Copy. A framed
-  // block still offers it, pinned to the first line's end; a bare one sits in
-  // a tool body whose row already copies.
+  const hasHeader = !embedded && Boolean(filename || filenameNode !== undefined || languageLabel);
+  // Labelled blocks can switch from wrapping to sideways scrolling.
+  const scroll = scrollX && (embedded ? !wrap : !wrapped && hasHeader);
+  // A framed block without an action bar pins Copy beside its first line.
+  // A bare block is inside a tool body whose row already copies.
   const floatingCopy = !hasHeader && !bare && highlight;
   const styles = useMemo(
     () =>
@@ -583,7 +584,7 @@ export function SyntaxHighlightBlock({
               marginVertical: codeBlockMargin(compact),
             },
         header: {
-          height: HEADER_HEIGHT,
+          height: CODE_HEADER_HEIGHT,
           flexDirection: "row",
           alignItems: "center",
           gap: space.sm,
@@ -617,7 +618,7 @@ export function SyntaxHighlightBlock({
         // A fixed slot: Wrap and Copy fill it once the fence closes, and the
         // filename never re-truncates when they appear.
         actions: {
-          width: ACTION_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0),
+          width: ACTION_SLOT,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -637,7 +638,7 @@ export function SyntaxHighlightBlock({
           paddingHorizontal: bare ? 0 : space.md,
           // Reserved whether or not Copy is drawn yet, so the lines do not
           // reflow when the fence closes.
-          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT + (onOpenPreview ? COPY_BOX + space.xs : 0) : bare ? 0 : space.md,
+          paddingRight: !hasHeader && !bare ? FLOATING_COPY_SLOT : bare ? 0 : space.md,
           paddingTop: hasHeader ? 2 : bare ? 0 : space.sm,
           paddingBottom: bare ? 0 : space.sm,
         },
@@ -673,7 +674,7 @@ export function SyntaxHighlightBlock({
           color: tokens.foreground,
         },
       }),
-    [tokens, compact, hasHeader, bare, Boolean(onOpenPreview)],
+    [tokens, compact, hasHeader, bare],
   );
 
   const largestLineNumber = useMemo(() => {
@@ -709,7 +710,7 @@ export function SyntaxHighlightBlock({
           )}
           {Platform.OS !== "web" && line.length > TEXT_CHUNK_CHARS ? (
             <View style={{ flex: 1 }}><LongNativeLine text={line} tokens={tokens} style={scroll ? styles.lineNoWrap : styles.lineContent} /></View>
-          ) : <Text selectable style={scroll ? styles.lineNoWrap : styles.lineContent}>
+          ) : <Text selectable {...selectionColorProps()} style={scroll ? styles.lineNoWrap : styles.lineContent}>
             {isDiff
               ? renderDiffLine(line, parsedDiff![idx]!, tokens, filename, bodyLine, shikiLine)
               : shikiLine
@@ -783,7 +784,7 @@ export function SyntaxHighlightBlock({
               </Text>
             </Pressable>
           ) : (
-            <Text selectable numberOfLines={1} style={styles.filename}>
+            <Text selectable {...selectionColorProps()} numberOfLines={1} style={styles.filename}>
               {filename ?? ""}
             </Text>
           )}
@@ -799,8 +800,7 @@ export function SyntaxHighlightBlock({
                     tokens={tokens}
                   />
                 ) : null}
-                {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-                <CopyButton text={code} tokens={tokens} label="Copy code" />
+                <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
               </>
             ) : null}
           </View>
@@ -818,8 +818,7 @@ export function SyntaxHighlightBlock({
       </View>
       {floatingCopy ? (
         <View style={styles.floatingCopy}>
-          {onOpenPreview ? <ToolbarButton icon="Maximize2" label="Open Markdown in a window" onPress={onOpenPreview} tokens={tokens} /> : null}
-          <CopyButton text={code} tokens={tokens} label="Copy code" />
+          <CopyButton timelineAction text={code} tokens={tokens} label="Copy code" />
         </View>
       ) : null}
       <FoldFooter
@@ -904,7 +903,6 @@ function ToggleIconButton({
 }) {
   const { hovered, hoverProps } = useHover();
   const iconSize = TYPE.button.size + 1;
-  const fill = iconHoverSize(iconSize);
   return (
     <Pressable
       accessibilityRole="button"
@@ -919,11 +917,11 @@ function ToggleIconButton({
       {({ pressed }) => (
         <View pointerEvents="none" testID={hovered || pressed ? "block-icon-hover" : undefined}
           style={hovered || pressed ? {
-            width: fill, height: fill, borderRadius: fill / 2,
+            width: timelineActionSize, height: timelineActionSize, borderRadius: timelineActionRadius,
             alignItems: "center", justifyContent: "center",
-            backgroundColor: tokens.v2.surface2,
+            backgroundColor: timelineActionFill(tokens, pressed),
           } : toggleStyles.icon}>
-          <Icon name={icon} size={iconSize} color={tokens.foregroundMuted} />
+          <Icon name={icon} size={iconSize} color={hovered || pressed ? tokens.foreground : tokens.foregroundMuted} />
         </View>
       )}
     </Pressable>
@@ -932,9 +930,9 @@ function ToggleIconButton({
 
 const toggleStyles = StyleSheet.create({
   button: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: timelineActionSize,
+    height: timelineActionSize,
+    borderRadius: timelineActionRadius,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1090,7 +1088,7 @@ function LongNativeLine({ text, tokens, style, textProps, tail = false }: {
   const rows = useBatchedRows(parts.length, 1, parts, tail);
   return <>
     {parts.slice(tail ? parts.length - rows.shown : 0, tail ? parts.length : rows.shown).map((part, index) => (
-      <Text key={tail ? parts.length - rows.shown + index : index} selectable {...textProps} style={style}>{part}</Text>
+      <Text key={tail ? parts.length - rows.shown + index : index} selectable {...selectionColorProps()} {...textProps} style={style}>{part}</Text>
     ))}
     <FoldFooter total={parts.length} shown={rows.shown} expanding={rows.expanding} expanded={rows.expanded}
       onShowAll={rows.showAll} onShowLess={rows.showLess} tokens={tokens} bare unit="parts" earlier={tail} />
@@ -1143,9 +1141,9 @@ function CodeRowsBody({ from, to, lines, row }: CodeRowsProps) {
 const CodeRows = memo(CodeRowsBody);
 
 /** The gutter fits the largest line number at the code size, plus its gap. */
-export function lineNumberWidth(largest: number, size: number): number {
+export function lineNumberWidth(largest: number, size: number, minDigits = 2): number {
   const digits = String(Math.max(1, largest)).length;
-  return Math.max(2, digits) * Math.ceil(size * 0.62) + space.sm;
+  return Math.max(minDigits, digits) * Math.ceil(size * 0.62) + space.sm;
 }
 
 /** Largest line number in a diff; null rows count as zero. */
@@ -1659,7 +1657,7 @@ const OutputChunk = memo(OutputChunkBody);
 
 const NativeOutputChunk = memo(function NativeOutputChunk({ text, tokens, style, textProps }: TerminalOutputProps) {
   const lines = text.split("\n");
-  return <Text selectable {...textProps} style={style}>
+  return <Text selectable {...selectionColorProps()} {...textProps} style={style}>
     {lines.map((line, index) => renderTerminalLine(line, index, tokens, index < lines.length - 1 ? "\n" : ""))}
   </Text>;
 });
@@ -1710,7 +1708,7 @@ export function TerminalOutput({ text, tokens, style, textProps }: TerminalOutpu
           earlier
         />
       )}
-      {Platform.OS === "web" ? <Text selectable {...textProps} style={style}>
+      {Platform.OS === "web" ? <Text selectable {...selectionColorProps()} {...textProps} style={style}>
         {chunks}
       </Text> : nativeChunks.filter((chunk) => chunk.offset === 0 && chunk.from + chunk.lines.length > from).map((chunk) => (
         lines[chunk.from]!.length > TEXT_CHUNK_CHARS

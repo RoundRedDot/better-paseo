@@ -222,7 +222,8 @@ describe("live tool groups", () => {
     let renderer!: ReturnType<typeof TestRenderer.create>;
     await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
       tool("first", 4000), tool("second", 4000), tool("next", 4000, "running", "src/b.ts")), { createNodeMock }); });
-    expect(margins(renderer)).toEqual([-12, undefined, undefined]);
+    // Its own 12, and the 16 the host hangs under the member it draws.
+    expect(margins(renderer)).toEqual([-12 - 16, undefined, undefined]);
     await act(async () => renderer.unmount());
   });
 

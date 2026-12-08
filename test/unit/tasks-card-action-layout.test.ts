@@ -1,3 +1,4 @@
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => undefined }));
 /**
  * A phone card's action bar, laid out by Yoga as Fabric lays it out on a
  * phone (`helpers/yoga-host-layout`), with each label's measured width fed
@@ -315,6 +316,19 @@ describe("phone archive split under native layout", () => {
       await act(async () => { renderer = TestRenderer.create(phoneCard(card, language, { onArchive() {}, onOpen() {}, onUnread() {} })); });
       const frames = await settleHostLayout(row, { width, textScale });
       expect(overflows(frames, textScale)).toEqual([]);
+    },
+  );
+});
+
+describe("phone review card under native layout", () => {
+  it.each(WIDTHS.flatMap((width) => TEXT_SCALES.flatMap((scale) => (["zh", "en"] as const).flatMap((language) => ([false, true] as const).map((tree) => [width, scale, language, tree] as const)))))(
+    "fits Mark read, Archive and Open at %ipt, scale %f, %s, subtasks %s", async (width, textScale, language, tree) => {
+      const base = { ...sample("sample-unread"), readable: true };
+      const card = tree ? { ...base, children: sample("sample-running").children } : base;
+      await act(async () => { renderer = TestRenderer.create(phoneCard(card, language, { onRead() {}, onArchive() {}, onOpen() {} })); });
+      const frames = await settleHostLayout(row, { width, textScale });
+      expect(overflows(frames, textScale)).toEqual([]);
+      expect(actionButtons(row()).length).toBeGreaterThanOrEqual(3);
     },
   );
 });
@@ -1364,6 +1378,35 @@ describe("phone card action bar under native (Yoga) layout", () => {
           expect(textFrame.width * lines).toBeGreaterThanOrEqual(estimateTextWidth(text.children.join(""), fontSize) * textScale - 0.5);
           expect(textFrame.left + textFrame.width).toBeLessThanOrEqual(frame.left + frame.width + 0.5);
           expect(textFrame.top + textFrame.height).toBeLessThanOrEqual(frame.top + frame.height + 0.5);
+        }
+      }
+    },
+  );
+
+  it.each((["ios", "android"] as const).flatMap((os) => [300, 340, 500].flatMap((width) => [1, 1.35, 1.8].flatMap((scale) => (["zh", "en"] as const).map((language) => [os, width, scale, language] as const)))))(
+    "fits a review task's Mark read, Archive, Open and Close in the sheet bar on %s at %ipt, text scale %f, %s",
+    async (os, width, textScale, language) => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+      const card = { ...sample("sample-unread"), status: "failed" as const, readable: true };
+      const control = { pending: () => false, press() {} };
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TasksTypographyScale, { factor: textScale, children: React.createElement(DetailActionBar, {
+          card, theme: THEME as never, language, strings: BOARD_STRINGS[language].sidebar,
+          sidebar: true, smallTablet: true, onOpen() {}, onClose() {}, markRead: control, archive: control,
+        }) }));
+      });
+      const bar = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-action-bar");
+      const frames = await settleHostLayout(bar, { width, textScale });
+      const box = frames.get(bar())!;
+      const items = bar().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
+      expect(items.map((node) => node.props.testID)).toEqual(expect.arrayContaining(["detail-bar-read", "detail-bar-archive", "detail-bar-open", "detail-bar-close"]));
+      for (const item of items) {
+        const frame = frames.get(item)!;
+        expect(frame.left).toBeGreaterThanOrEqual(box.left - 0.5);
+        expect(frame.left + frame.width).toBeLessThanOrEqual(box.left + box.width + 0.5);
+        for (const text of labelsOf(item)) {
+          const textFrame = frames.get(text)!;
+          expect(textFrame.left + textFrame.width).toBeLessThanOrEqual(frame.left + frame.width + 0.5);
         }
       }
     },

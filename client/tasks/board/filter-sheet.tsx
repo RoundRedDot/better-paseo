@@ -1,6 +1,10 @@
+import { SHEET_EDGE, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
+import { radiusV2 } from "../../components/theme-tokens";
+import { useHomeDirectory } from "../../state/home-directory";
+import { shortenHome } from "../../paths/format-path";
 import { TextUpdateDot } from "../../ui/text-update-dot";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Platform, Pressable, View, type LayoutChangeEvent, type ScrollView as NativeScrollView } from "react-native";
+import { Animated, LayoutAnimation, Platform, Pressable, View, type LayoutChangeEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { LANE_WIDTHS, type LaneWidth } from "../../../shared/tasks-settings";
@@ -61,6 +65,8 @@ export function FilterSheetBody(props: {
 }) {
   const { board, theme, options } = props;
   useLaneScrollbar(theme);
+  // Phones line the sections up with the host sheet's title; row highlights bleed ROW_BLEED past it.
+  const inset = props.phone ? SHEET_EDGE : 16;
   const sortFirst = props.focus === "sort";
   const colors = theme.colors;
   const strings = board.strings;
@@ -85,7 +91,8 @@ export function FilterSheetBody(props: {
   // The scroller's height.
   const [viewport, setViewport] = useState(0);
   const groups = searchWorkspaceGroups(shown.workspaceGroups, query);
-  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath], searchWords(projectQuery)));
+  const home = useHomeDirectory();
+  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
   // While searching, the workspaces fill the scroller at least, so their field
   // can stay at its top above the keyboard however few rows match.
   const holdTop = searching || query.trim() !== "";
@@ -112,7 +119,7 @@ export function FilterSheetBody(props: {
         onLayout={(event: LayoutChangeEvent) => setViewport(event.nativeEvent.layout.height)}
         testID="filter-sheet-scroll"
       >
-        <View onLayout={(event: LayoutChangeEvent) => (projectsY.current = event.nativeEvent.layout.height)} style={{ paddingHorizontal: 16, paddingTop: sortFirst ? 0 : 4 }}>
+        <View onLayout={(event: LayoutChangeEvent) => (projectsY.current = event.nativeEvent.layout.height)} style={{ paddingHorizontal: inset, paddingTop: sortFirst ? 0 : 4 }}>
           {sortFirst ? <View style={{ paddingBottom: 8 }}>{sort}</View> : null}
           {props.hideSubtasksToggle ? null : (
             <ToggleRow
@@ -196,16 +203,16 @@ export function FilterSheetBody(props: {
             </ChipWrap>
           </CollapsibleGroup>
         </View>
-        <View testID="filter-sheet-project-header" style={{ paddingHorizontal: 16, backgroundColor: props.phone ? colors.surface0 : colors.surface1 }}>
+        <View testID="filter-sheet-project-header" style={{ paddingHorizontal: inset, backgroundColor: props.phone ? colors.surface0 : colors.surface1 }}>
           <CollapsibleTitle text={strings.project} icon="FolderKanban" theme={theme} open={projectsOpen} onPress={() => { setProjectSearching(false); setProjectsOpen((value) => !value); }} testID="filter-sheet-projects-toggle" />
           {projectsOpen && shown.projects.length === 0 ? <Muted text={strings.noOptions} theme={theme} /> : null}
           {projectsOpen && shown.projects.length > 0 ? <SheetSearch value={projectQuery} onChange={setProjectQuery} placeholder={strings.sheetSearch} clear={strings.menuSearch.clear} theme={theme} onFocus={() => { setProjectSearching(true); setTimeout(() => scrollRef.current?.scrollTo({ y: projectsY.current, animated: true }), 0); }} onBlur={() => setProjectSearching(false)} /> : null}
         </View>
-        <View testID="filter-sheet-projects" style={{ paddingHorizontal: 16, paddingBottom: projectsOpen ? 8 : 0, ...(projectsOpen && (projectSearching || projectQuery.trim() !== "") && viewport > 0 ? { minHeight: viewport } : null) }}>
+        <View testID="filter-sheet-projects" style={{ paddingHorizontal: inset, paddingBottom: projectsOpen ? 8 : 0, ...(projectsOpen && (projectSearching || projectQuery.trim() !== "") && viewport > 0 ? { minHeight: viewport } : null) }}>
           {projectsOpen && shown.projects.length > 0 && projects.length === 0 ? <Muted text={strings.menuSearch.empty} theme={theme} /> : null}
           {projectsOpen ? <ChipWrap>{projects.map((project) => <Chip key={project.id} option={project} theme={theme} leading={<ProjectIcon location={project.group} size={16} hostId={board.hostId} />} onPress={() => setParams((p) => toggleProject(p, project))} />)}</ChipWrap> : null}
         </View>
-        <View testID="filter-sheet-workspace-header" onLayout={(event: LayoutChangeEvent) => (workspacesY.current = event.nativeEvent.layout.y)} style={{ paddingHorizontal: 16, backgroundColor: props.phone ? colors.surface0 : colors.surface1 }}>
+        <View testID="filter-sheet-workspace-header" onLayout={(event: LayoutChangeEvent) => (workspacesY.current = event.nativeEvent.layout.y)} style={{ paddingHorizontal: inset, backgroundColor: props.phone ? colors.surface0 : colors.surface1 }}>
           <CollapsibleTitle text={strings.workspace} icon="FolderGit2" theme={theme} open={workspacesOpen} onPress={() => { setSearching(false); setWorkspacesOpen((value) => !value); }} testID="filter-sheet-workspaces-toggle" />
           {workspacesOpen && shown.workspaceGroups.length === 0 ? <Muted text={strings.noOptions} theme={theme} /> : null}
           {workspacesOpen && shown.workspaceGroups.length > 0 ? (
@@ -224,7 +231,7 @@ export function FilterSheetBody(props: {
             />
           ) : null}
         </View>
-        <View testID="filter-sheet-workspaces" style={{ paddingHorizontal: 16, paddingBottom: workspacesOpen ? 8 : 0, ...(workspacesOpen && holdTop && viewport > 0 ? { minHeight: viewport } : null) }}>
+        <View testID="filter-sheet-workspaces" style={{ paddingHorizontal: inset, paddingBottom: workspacesOpen ? 8 : 0, ...(workspacesOpen && holdTop && viewport > 0 ? { minHeight: viewport } : null) }}>
           {workspacesOpen && shown.workspaceGroups.length > 0 && groups.length === 0 ? <Muted text={strings.menuSearch.empty} theme={theme} /> : null}
           {workspacesOpen ? groups.map((group, index) => (
             <View key={group.projectId || "missing"}>
@@ -247,34 +254,34 @@ export function FilterSheetBody(props: {
         </View>
         {/* End the workspace sticky header before the following groups. */}
         <View />
-        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+        <View style={{ paddingHorizontal: inset, paddingBottom: 8 }}>
           {!props.phone && !props.tablet && !props.laneWidth ? range : null}
           {sortFirst || props.tablet ? null : sort}
         </View>
       </ScrollView>
-      <View testID="filter-sheet-footer" style={{ paddingTop: 12, paddingHorizontal: 16, flexDirection: "row", gap: 10, borderTopWidth: HAIRLINE, borderTopColor: colors.border }}>
-        <HoverControl base={colors.surface0} foreground={colors.foreground}
+      <View testID="filter-sheet-footer" style={[sheetFooterStyle(colors.surface2), { paddingHorizontal: inset }]}>
+        <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
           accessibilityRole="button"
           onPress={() => setParams(clearedParams)}
           testID="filter-sheet-reset"
-          style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: HAIRLINE, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}
+          style={{ ...sheetButtonStyle({ grow: false, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
         >
           <Text style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.reset}</Text>
         </HoverControl>
         <HoverControl base={colors.accent} foreground={colors.foreground} rest={colors.accent}
           accessibilityRole="button"
           onPress={props.onDone}
-          style={{ flex: 1, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" }}
+          style={{ ...sheetButtonStyle({ primary: true, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
         >
           <Text style={{ fontSize: F.base, fontWeight: "600", color: colors.accentForeground, fontVariant: ["tabular-nums"] }}>{strings.show(board.total)}</Text>
         </HoverControl>
         {openSettings ? (
-          <HoverControl base={colors.surface0} foreground={colors.foreground}
+          <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
             accessibilityRole="button"
             accessibilityLabel={props.updateAvailable ? `${strings.openSettings}, ${updateLabel}` : strings.openSettings}
             onPress={() => { props.onDone(); openSettings(); }}
             testID="filter-sheet-settings"
-            style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: HAIRLINE, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}
+            style={{ ...sheetButtonStyle({ grow: false, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
           >
             <View>
               <Text testID="filter-sheet-settings-label" style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.settings}</Text>
@@ -327,6 +334,11 @@ function SheetSearch(props: { value: string; onChange(text: string): void; place
   );
 }
 
+/** How far a row's hover and press fill reaches past the content edge, padded back so the text stays put. */
+const ROW_BLEED = 8;
+/** Full-width rows light up as the shared rounded rectangle (`radiusV2.block`), not an edge-to-edge band. */
+const ROW_HIGHLIGHT = { marginHorizontal: -ROW_BLEED, paddingHorizontal: ROW_BLEED, borderRadius: radiusV2.block } as const;
+
 function SectionTitle({ text, icon, theme }: { text: string; icon: string; theme: PluginTheme }) {
   return (
     <View style={{ paddingTop: 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -343,9 +355,14 @@ function SectionTitle({ text, icon, theme }: { text: string; icon: string; theme
  */
 function CollapsibleGroup({ title, icon, theme, testID, first, initiallyOpen = false, children }: { title: string; icon: string; theme: PluginTheme; testID: string; first?: boolean; initiallyOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(initiallyOpen);
+  const reduced = useReducedMotion();
+  const toggle = () => {
+    if (!reduced) prepareFold(!open);
+    setOpen(!open);
+  };
   return (
     <>
-      <CollapsibleTitle text={title} icon={icon} theme={theme} open={open} onPress={() => setOpen((value) => !value)} testID={`${testID}-toggle`} first={first} />
+      <CollapsibleTitle text={title} icon={icon} theme={theme} open={open} onPress={toggle} testID={`${testID}-toggle`} first={first} />
       <CollapsibleContent open={open} testID={`${testID}-content`}>
         {children}
       </CollapsibleContent>
@@ -353,7 +370,53 @@ function CollapsibleGroup({ title, icon, theme, testID, first, initiallyOpen = f
   );
 }
 
-function CollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
+const FOLD_OPEN_MS = 180;
+const FOLD_CLOSE_MS = 140;
+
+/**
+ * Native folds run as a Fabric layout transaction configured in the press,
+ * before the state update: the sheet's rows below slide on the UI thread and
+ * JS writes no height per frame (a JS-driven height relaid the whole sheet
+ * every frame and stalled whenever the board behind it was busy).
+ */
+function prepareFold(opening: boolean): void {
+  if (Platform.OS === "web") return;
+  LayoutAnimation.configureNext({ duration: opening ? FOLD_OPEN_MS : FOLD_CLOSE_MS, update: { type: "easeOut" } });
+}
+
+function CollapsibleContent(props: { open: boolean; children: ReactNode; testID: string }) {
+  return Platform.OS === "web" ? <WebCollapsibleContent {...props} /> : <NativeCollapsibleContent {...props} />;
+}
+
+/** The content stays mounted; the layout transaction resizes the clip and a native-driver fade covers the content. */
+function NativeCollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
+  const reduced = useReducedMotion();
+  const opacity = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) {
+      opacity.setValue(open ? 1 : 0);
+      return;
+    }
+    const animation = Animated.timing(opacity, { toValue: open ? 1 : 0, duration: open ? FOLD_OPEN_MS : FOLD_CLOSE_MS, easing: easing.out, useNativeDriver: true, isInteraction: false });
+    animation.start();
+    return () => animation.stop();
+  }, [open, opacity, reduced]);
+  return (
+    <Animated.View
+      testID={testID}
+      collapsable={false}
+      pointerEvents={open ? "auto" : "none"}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      style={{ overflow: "hidden", marginHorizontal: -ROW_BLEED, height: open ? undefined : 0, opacity }}
+    >
+      {/* The clip widens by the bleed so a row's highlight inside it is not cut. */}
+      <View style={{ paddingHorizontal: ROW_BLEED }}>{children}</View>
+    </Animated.View>
+  );
+}
+
+function WebCollapsibleContent({ open, children, testID }: { open: boolean; children: ReactNode; testID: string }) {
   const reduced = useReducedMotion();
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
   const [height, setHeight] = useState<number | null>(null);
@@ -362,7 +425,7 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
       progress.setValue(open ? 1 : 0);
       return;
     }
-    const animation = Animated.timing(progress, { toValue: open ? 1 : 0, duration: open ? 180 : 140, easing: easing.out, useNativeDriver: false, isInteraction: false });
+    const animation = Animated.timing(progress, { toValue: open ? 1 : 0, duration: open ? FOLD_OPEN_MS : FOLD_CLOSE_MS, easing: easing.out, useNativeDriver: false, isInteraction: false });
     animation.start();
     return () => animation.stop();
   }, [open, progress, reduced]);
@@ -373,9 +436,9 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
       accessibilityElementsHidden={!open}
       aria-hidden={!open || undefined}
       importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      style={{ overflow: "hidden", height: height === null ? (open ? undefined : 0) : progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }}
+      style={{ overflow: "hidden", marginHorizontal: -ROW_BLEED, height: height === null ? (open ? undefined : 0) : progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }}
     >
-      <View onLayout={(event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height)} style={height === null ? undefined : { position: "absolute", top: 0, left: 0, right: 0 }}>
+      <View onLayout={(event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height)} style={height === null ? { paddingHorizontal: ROW_BLEED } : { position: "absolute", top: 0, left: 0, right: 0, paddingHorizontal: ROW_BLEED }}>
         {children}
       </View>
     </Animated.View>
@@ -384,7 +447,7 @@ function CollapsibleContent({ open, children, testID }: { open: boolean; childre
 
 function CollapsibleTitle(props: { text: string; icon: string; theme: PluginTheme; open: boolean; onPress(): void; testID: string; first?: boolean }) {
   return (
-    <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} accessibilityRole="button" accessibilityLabel={props.text} accessibilityState={{ expanded: props.open }} onPress={props.onPress} testID={props.testID} style={{ paddingTop: props.first ? 0 : 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} accessibilityRole="button" accessibilityLabel={props.text} accessibilityState={{ expanded: props.open }} onPress={props.onPress} testID={props.testID} style={{ ...ROW_HIGHLIGHT, marginTop: props.first ? 0 : 8, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={props.icon} size={16} color={props.theme.colors.foregroundMuted} />
       <Text style={{ flex: 1, fontSize: F.sm, fontWeight: "500", color: props.theme.colors.foregroundMuted }}>{props.text}</Text>
       <Icon name={props.open ? "ChevronUp" : "ChevronDown"} size={16} color={props.theme.colors.foregroundMuted} />
@@ -447,7 +510,7 @@ function ToggleRow(props: { icon: string; label: string; hint?: string; on: bool
       onPress={props.onPress}
       {...spaceKeys}
       testID={props.testID}
-      style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}
+      style={{ ...ROW_HIGHLIGHT, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}
     >
       <Icon name={props.icon} size={18} color={colors.foregroundMuted} />
       <View style={{ flex: 1, paddingVertical: 6 }}>
@@ -528,7 +591,7 @@ function SortRow(props: { icon: string; label: string; hint?: string; checked?: 
       accessibilityRole="menuitem"
       accessibilityState={{ checked: props.checked }}
       onPress={props.onPress}
-      style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
+      style={{ ...ROW_HIGHLIGHT, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
     >
       <Icon name={props.icon} size={18} color={colors.foregroundMuted} />
       <Text style={{ flex: 1, fontSize: F.base, color: colors.foreground }}>{props.label}</Text>

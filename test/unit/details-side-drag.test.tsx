@@ -45,10 +45,12 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   };
   const edgeListeners = new Map<string, Listener>();
   const panelStyle: Record<string, string> = {};
+  const setAttribute = vi.fn();
+  const removeAttribute = vi.fn();
   const createNodeMock = (element: React.ReactElement) => {
     const id = (element.props as { testID?: string }).testID;
     if (id === "details-side") return { style: Object.assign(panelStyle, { setProperty() {}, removeProperty() {} }) };
-    if (id === "details-side-edge") return { ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {} };
+    if (id === "details-side-edge") return { ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {}, setAttribute, removeAttribute };
     return null;
   };
   let renders = 0;
@@ -67,25 +69,22 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   expect(start).toBe(576);
   const edge = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-edge");
   const panelStyleAtRest = () => StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side").props.style);
-  const border = panelStyleAtRest().borderLeftColor;
-  expect(panelStyleAtRest().borderLeftWidth).toBe(1);
+  expect(panelStyleAtRest().borderLeftWidth ?? 0).toBe(0);
   expect(StyleSheet.flatten(edge.props.style).cursor).toBe("col-resize");
   expect(StyleSheet.flatten(edge.props.style).width).toBe(12);
+  expect(edge.findAll((node) => node.props.dataSet?.bcresizetrack === "").length).toBeGreaterThan(0);
   expect(renderer!.root.findAll((node) => node.props.testID === "details-side-grabber")).toHaveLength(0);
-  act(() => edge.props.onPointerEnter());
-  expect(panelStyleAtRest().borderLeftColor).toBe(tokens.foregroundMuted);
-  expect(panelStyleAtRest().borderLeftWidth).toBe(1);
-  act(() => edge.props.onPointerLeave());
-  expect(panelStyleAtRest().borderLeftColor).toBe(border);
   const before = renders;
   const event = (clientX: number) => ({ button: 0, clientX, preventDefault() {} });
   act(() => edgeListeners.get("pointerdown")!(event(1000)));
+  expect(setAttribute).not.toHaveBeenCalled();
   // Three moves in one frame: one write, the last.
   act(() => {
     docListeners.get("pointermove")!(event(990));
     docListeners.get("pointermove")!(event(980));
     docListeners.get("pointermove")!(event(950));
   });
+  expect(setAttribute).toHaveBeenCalledWith("data-bcresizing", "");
   expect(frames).toHaveLength(1);
   expect(panelStyle.width).toBeUndefined();
   act(() => frames.shift()!());
@@ -99,6 +98,7 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   // A move still waiting for its frame lands with the release, then the panel renders at that width.
   act(() => docListeners.get("pointermove")!(event(880)));
   act(() => docListeners.get("pointerup")!(event(880)));
+  expect(removeAttribute).toHaveBeenCalledWith("data-bcresizing");
   expect(panelStyle.width).toBe(`${start + 120}px`);
   expect(drawnWidth()).toBe(start + 120);
   expect(drawnWidth()).toBeGreaterThan(600);
@@ -116,9 +116,9 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   expect(drawnWidth()).toBe(360);
 });
 
-it("shows a native iPad grabber and commits a bounded width only on release", () => {
-  (globalThis as { __rnMockOS?: string; __rnMockIsPad?: boolean }).__rnMockOS = "ios";
-  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
+it.each(["ios", "android"])("moves only the %s tablet guide during a drag and commits the bounded width on release", (os) => {
+  (globalThis as { __rnMockOS?: string; __rnMockIsPad?: boolean }).__rnMockOS = os;
+  (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = os === "ios";
   const onResizeStart = vi.fn();
   const panel = <SidePanel tokens={tokens} stage={{ width: 1200, height: 800 }} insets={{ top: 0, bottom: 0 }}
     reduced entrance="none" leaving={false} onExited={() => {}} wide={false} resizable onResizeStart={onResizeStart} onOutside={() => {}}><div /></SidePanel>;
@@ -129,26 +129,45 @@ it("shows a native iPad grabber and commits a bounded width only on release", ()
     return typeof value === "number" ? value : (value as { __value: number }).__value;
   };
   const event = (pageX: number) => ({ nativeEvent: { pageX } });
+  const guide = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-side-resize-guide");
+  const offset = () => (StyleSheet.flatten(guide()[0]!.props.style).transform as Array<{ translateX: { __value: number } }>)[0]!.translateX.__value;
   expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber")).toHaveLength(1);
+  expect(guide()).toHaveLength(0);
   expect(width()).toBe(432);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
+  expect(guide()).toHaveLength(1);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 1, backgroundColor: tokens.accent });
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-active-rule-top").props.style))
+    .toMatchObject({ height: 44, experimental_backgroundImage: expect.stringContaining(tokens.accent) });
   act(() => edge().props.onPanResponderMove(event(600)));
-  expect(width()).toBe(632);
+  expect(width()).toBe(432);
+  expect(offset()).toBe(-200);
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => edge().props.onPanResponderTerminate());
   expect(width()).toBe(432);
+  expect(guide()).toHaveLength(0);
+  expect(StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side-grabber").props.style))
+    .toMatchObject({ opacity: 0.45, backgroundColor: tokens.foregroundMuted });
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
   act(() => edge().props.onPanResponderMove(event(0)));
-  expect(width()).toBe(720);
+  expect(width()).toBe(432);
+  expect(offset()).toBe(-288);
   act(() => edge().props.onPanResponderRelease(event(0)));
   expect(width()).toBe(720);
+  expect(guide()).toHaveLength(0);
   expect(onResizeStart).toHaveBeenCalledOnce();
   act(() => renderer!.update(<React.Fragment key="again">{panel}</React.Fragment>));
   expect(width()).toBe(720);
   act(() => { edge().props.onStartShouldSetPanResponderCapture(event(800)); edge().props.onPanResponderGrant(); });
+  act(() => edge().props.onPanResponderMove(event(1600)));
+  expect(width()).toBe(720);
+  expect(offset()).toBe(480);
   act(() => edge().props.onPanResponderRelease(event(1600)));
-  expect(width()).toBe(360);
+  expect(width()).toBe(240);
+  act(() => renderer!.update(<React.Fragment key="minimum">{panel}</React.Fragment>));
+  expect(width()).toBe(240);
 });
 
 it("keeps landscape phone sizing while allowing an iPad in a short window to resize", () => {
@@ -156,6 +175,13 @@ it("keeps landscape phone sizing while allowing an iPad in a short window to res
   expect(sideWidth({ width: 1200, height: 400 }, false)).toBe(400);
   (globalThis as { __rnMockIsPad?: boolean }).__rnMockIsPad = true;
   expect(sideWidth({ width: 1200, height: 400 }, false)).toBe(432);
+});
+
+it("widens beyond the empty gutter and restores the original width", () => {
+  const stage = { width: 1200, height: 900, sideSpace: 420 };
+  expect(sideWidth(stage, false)).toBe(420);
+  expect(sideWidth(stage, true)).toBe(720);
+  expect(sideWidth(stage, false)).toBe(420);
 });
 
 it("starts dragging from the visible expanded width and leaves expanded mode", () => {
@@ -170,7 +196,7 @@ it("starts dragging from the visible expanded width and leaves expanded mode", (
   const createNodeMock = (element: React.ReactElement) => {
     const id = (element.props as { testID?: string }).testID;
     if (id === "details-side") return { style: Object.assign(panelStyle, { setProperty() {}, removeProperty() {} }) };
-    if (id === "details-side-edge") return { ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {} };
+    if (id === "details-side-edge") return { ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {}, setAttribute() {}, removeAttribute() {} };
     return null;
   };
   const onResizeStart = vi.fn();
@@ -183,9 +209,9 @@ it("starts dragging from the visible expanded width and leaves expanded mode", (
   expect(onResizeStart).not.toHaveBeenCalled();
   act(() => docListeners.get("pointermove")!(event(1050)));
   expect(onResizeStart).toHaveBeenCalledOnce();
-  expect(panelStyle.width).toBe("650px");
+  expect(panelStyle.width).toBe("910px");
   act(() => renderer!.update(panel(false)));
   act(() => docListeners.get("pointerup")!(event(1050)));
   const width = StyleSheet.flatten(renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "details-side").props.style).width;
-  expect(width).toBe(650);
+  expect(width).toBe(910);
 });

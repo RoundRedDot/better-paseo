@@ -20,6 +20,7 @@ function tag(raw: string, name: string): string | undefined {
 
 /** `Background command "Run tests" completed (exit code 0)`, `Agent "Fix it" failed: API error`. */
 const SUMMARY = /^((?:Background )?(?:shell )?(?:command|agent|task|monitor))\s+"([\s\S]+?)"\s+([\s\S]*)$/i;
+const MONITOR_EVENT = /^Monitor event:\s+"([\s\S]+?)"$/i;
 
 /** A notification that adds nothing to the row of the call it reports on. */
 export function isTaskEcho(detail: Record<string, unknown>, metadata: Record<string, unknown> | undefined): boolean {
@@ -58,7 +59,8 @@ export function readTaskNotification({ status, detail, metadata }: ActivityInput
   if (note) sections.push({ label: "Note", text: note, format: "markdown" });
   if (outputFile) sections.push({ label: "Output", text: outputFile, format: "path" });
   return {
-    verb, target: subject, meta: exit !== undefined ? [`exit ${exit}`] : [],
+    verb, target: subject, targetProse: parsed?.[2] ?? MONITOR_EVENT.exec(summary)?.[1],
+    meta: exit !== undefined ? [`exit ${exit}`] : [],
     icon: failed ? "CircleX" : stopped ? "CircleSlash" : "CircleCheck",
     failed: failed || (exit !== undefined && exit !== "0"), success: !failed && !stopped && (exit ?? "0") === "0",
     // The host's error is the whole summary, which the row already reads.

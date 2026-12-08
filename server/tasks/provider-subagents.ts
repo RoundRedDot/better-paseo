@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type { PaseoApi } from "../paseo-types";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
+import { createCodexSubagentFacts, type SubagentFactsSource } from "./codex-subagent-facts";
 
 /** A provider subagent as the daemon sends it (`ProviderSubagentDescriptorPayload`). */
 export interface SubagentDescriptor {
@@ -17,12 +18,26 @@ export interface SubagentDescriptor {
   subtitle?: string | null;
 }
 
+interface SeedAgent {
+  id: string;
+  archivedAt?: string | null;
+  internal?: boolean;
+  background?: boolean;
+  labels?: Record<string, string>;
+  capabilities?: { supportsStreaming?: boolean } | null;
+}
+
+type SeedFilter = { includeBackground: true; labels: Record<string, string> };
+
 /** The part of the daemon's own client the seed uses. */
 export interface SeedDaemon {
-  fetchAgents(options: { page: { limit: number; cursor?: string } }): Promise<{
-    entries: Array<{ agent: { id: string; archivedAt?: string | null; capabilities?: { supportsStreaming?: boolean } | null } }>;
+  supportsBackgroundWorkspaces?(): boolean;
+  fetchAgents(options: { page: { limit: number; cursor?: string }; filter?: SeedFilter }): Promise<{
+    entries: Array<{ agent: SeedAgent }>;
     pageInfo?: { nextCursor?: string | null } | null;
   }>;
+  /** Metadata for a live or stored agent, without opening its session. */
+  fetchAgent(agentId: string): Promise<{ agent: Omit<SeedAgent, "id"> } | null>;
   listProviderSubagents(parentAgentId: string): Promise<{ subagents: SubagentDescriptor[] }>;
   close(): Promise<void>;
 }
@@ -34,7 +49,7 @@ export interface HostDaemon extends SeedDaemon {
   inspectWorkspaceRecovery?(workspaceId: string): Promise<{ kind: "recoverable"; action: "unarchive" | "restore" } | { kind: "unavailable"; message: string }>;
   restoreWorkspace?(workspaceId: string): Promise<void>;
   /** The agent as the daemon lists it, live or from storage; null for an unknown one. */
-  fetchAgent(agentId: string): Promise<{ agent: { cwd: string; status: string } } | null>;
+  fetchAgent(agentId: string): Promise<{ agent: Omit<SeedAgent, "id"> & { cwd: string; status: string } } | null>;
   /** Resolves when the daemon cleared every agent's; it never answers a request naming an unknown agent. */
   clearAgentAttention(agentId: string | string[]): Promise<void>;
   /**
@@ -57,9 +72,17 @@ export interface HostDaemon extends SeedDaemon {
 /** Finished subagents remain visible for seven days. */
 const FINISHED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const SEED_PAGE = 200;
-const SEED_CONCURRENCY = 8;
-/** Without the live feed the list is read again, on a board's request, at most this often. */
+const LIST_CONCURRENCY = 2;
+const LIST_BATCH_SIZE = 16;
+/** Stop dispatching a slow batch, and let the requests already sent settle. */
+const LIST_BATCH_BUDGET_MS = 10_000;
+const REFRESH_INTERVAL_MS = 4_000;
 const RESEED_WITHOUT_FEED_MS = 30_000;
+const MAX_RESEED_WITHOUT_FEED_MS = 5 * 60_000;
+const MAX_REPLAY_HINTS = 200;
+const DISPATCH_ROLE_LABEL = "paseo-bots.session-role";
+const DISPATCH_WORKER = "dispatched-worker";
+const BACKGROUND_DISPATCH_FILTER: SeedFilter = { includeBackground: true, labels: { [DISPATCH_ROLE_LABEL]: DISPATCH_WORKER } };
 /** An agent loaded from storage replays its subagents meanwhile; its list is read this long after. */
 const LOADED_READ_DELAY_MS = 4_000;
 
@@ -82,11 +105,16 @@ function toWire(descriptor: SubagentDescriptor & { status: ProviderSubagent["sta
   };
 }
 
+/** How long a board's first request waits for facts lines still being read. */
+const FIRST_READ_FACTS_MS = 1_500;
+
 /**
  * Provider subagents by parent. The newer `updatedAt` wins so an older
- * seed cannot overwrite a live update.
+ * seed cannot overwrite a live update. `facts` fills in a facts line the host
+ * did not send, on the way out only: the host's own line, status and times
+ * are never touched, and a line the host sends later replaces it.
  */
-export function createSubagentRegistry(now = () => Date.now()) {
+export function createSubagentRegistry(now = () => Date.now(), facts?: SubagentFactsSource) {
   const byParent = new Map<string, Map<string, ProviderSubagent>>();
   /** Newest `updatedAt` seen per subagent, kept after it leaves, so an older copy cannot return. */
   const seen = new Map<string, number>();
@@ -106,6 +134,7 @@ export function createSubagentRegistry(now = () => Date.now()) {
     if (!parent) byParent.set(descriptor.parentAgentId, parent = new Map());
     parent.set(descriptor.id, next);
     revision += 1;
+    facts?.observe(next);
   }
 
   function remove(parentAgentId: string, id: string): void {
@@ -113,6 +142,7 @@ export function createSubagentRegistry(now = () => Date.now()) {
     if (!parent?.delete(id)) return;
     if (parent.size === 0) byParent.delete(parentAgentId);
     revision += 1;
+    facts?.forget(parentAgentId, id);
   }
 
   /** A seed's whole list for one parent: what it lacks went before the seed began. */
@@ -126,6 +156,24 @@ export function createSubagentRegistry(now = () => Date.now()) {
 
   function dropParent(parentAgentId: string): void {
     if (byParent.delete(parentAgentId)) revision += 1;
+    facts?.forget(parentAgentId);
+  }
+
+  function clear(): void {
+    if (byParent.size > 0) revision += 1;
+    for (const parentAgentId of [...byParent.keys()]) facts?.forget(parentAgentId);
+    byParent.clear();
+    seen.clear();
+  }
+
+  facts?.onChange(() => {
+    revision += 1;
+  });
+
+  function withFacts(subagent: ProviderSubagent): ProviderSubagent {
+    if (!facts || subagent.subtitle?.trim()) return subagent;
+    const subtitle = facts.subtitle(subagent);
+    return subtitle ? { ...subagent, subtitle } : subagent;
   }
 
   function read(since?: string): { version: string; subagents: ProviderSubagent[] | null } {
@@ -135,10 +183,10 @@ export function createSubagentRegistry(now = () => Date.now()) {
     }
     const version = `${epoch}:${revision}`;
     if (since === version) return { version, subagents: null };
-    return { version, subagents: [...byParent.values()].flatMap((parent) => [...parent.values()]) };
+    return { version, subagents: [...byParent.values()].flatMap((parent) => [...parent.values()].map(withFacts)) };
   }
 
-  return { upsert, remove, replaceParent, dropParent, read };
+  return { upsert, remove, replaceParent, dropParent, clear, read, facts };
 }
 
 export type SubagentRegistry = ReturnType<typeof createSubagentRegistry>;
@@ -213,45 +261,58 @@ function socketTarget(listen: string): { url: string; socketPath?: string } | nu
   return null;
 }
 
-async function eachLimited<T>(items: T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) await run(items[next++]!);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-}
-
 /**
- * Reads every loaded agent's provider subagents once. Only loaded agents:
- * the daemon's list request loads an unloaded agent from storage, which
- * resumes it and moves its `updatedAt`. A stored agent's record carries the
- * default capabilities, so a streaming one is live.
+ * Candidates for a list request. Stored agents normally report the default
+ * capabilities. The streaming flag is a filter, so list work must still be bounded.
  */
-export async function seedSubagents(registry: SubagentRegistry, daemon: SeedDaemon, now = () => Date.now()): Promise<void> {
-  const startedAt = now();
-  const parents: string[] = [];
-  let cursor: string | null | undefined;
-  do {
-    const page = await daemon.fetchAgents({ page: { limit: SEED_PAGE, ...(cursor ? { cursor } : {}) } });
-    for (const { agent } of page.entries) {
-      if (!agent.archivedAt && agent.capabilities?.supportsStreaming === true) parents.push(agent.id);
-    }
-    cursor = page.pageInfo?.nextCursor;
-  } while (cursor);
-  await listParents(registry, daemon, parents, startedAt);
+async function fetchSeedParents(daemon: SeedDaemon): Promise<Map<string, SeedScope>> {
+  const parents = new Map<string, SeedScope>();
+  async function discover(scope: SeedScope, filter?: SeedFilter) {
+    let cursor: string | null | undefined;
+    do {
+      const page = await daemon.fetchAgents({ ...(filter ? { filter } : {}), page: { limit: SEED_PAGE, ...(cursor ? { cursor } : {}) } });
+      for (const { agent } of page.entries) {
+        if (!parents.has(agent.id) && canListParent(agent, scope)) parents.set(agent.id, scope);
+      }
+      cursor = page.pageInfo?.nextCursor;
+    } while (cursor);
+  }
+  await discover("foreground");
+  // The default directory excludes both background agents and background workspaces.
+  if (daemon.supportsBackgroundWorkspaces?.()) await discover("dispatch", BACKGROUND_DISPATCH_FILTER);
+  return parents;
 }
 
-/** Each parent's whole list, read off the daemon into the registry. */
-export async function listParents(registry: SubagentRegistry, daemon: SeedDaemon, parents: string[], startedAt: number): Promise<void> {
-  await eachLimited(parents, SEED_CONCURRENCY, async (parentAgentId) => {
-    try {
-      const { subagents } = await daemon.listProviderSubagents(parentAgentId);
-      registry.replaceParent(parentAgentId, subagents, startedAt);
-    } catch {
-      // Archived or internal meanwhile: nothing to show for it.
-    }
-  });
+function canListParent(agent: Omit<SeedAgent, "id"> | undefined, scope?: SeedScope): boolean {
+  if (agent?.capabilities?.supportsStreaming !== true || agent.archivedAt || agent.internal) return false;
+  if (!agent.background && scope !== "dispatch") return true;
+  return agent.labels?.[DISPATCH_ROLE_LABEL] === DISPATCH_WORKER && !agent.labels["paseo.parent-agent-id"];
 }
+
+async function listParents(parents: Set<string>, read: (id: string) => Promise<boolean>, now: () => number, deadline: number) {
+  const queue = parents.values();
+  const completed: string[] = [];
+  const failed: string[] = [];
+  const worker = async () => {
+    while (now() < deadline) {
+      const { value: id, done } = queue.next();
+      if (done) return;
+      try {
+        if (await read(id)) completed.push(id);
+      } catch {
+        // The SDK throws both transport and daemon errors. Keep the parent pending
+        // and recheck its eligibility on the next attempt.
+        failed.push(id);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LIST_CONCURRENCY, parents.size) }, worker));
+  return { completed, failed };
+}
+
+type SeedScope = "foreground" | "dispatch";
+type SeedScan = { pending: Map<string, SeedScope> | null };
+type ReplayHint = { readyAt: number };
 
 interface UpdateEnvelope {
   type?: string;
@@ -268,116 +329,232 @@ export function applySubagentUpdate(registry: SubagentRegistry, message: unknown
 }
 
 /**
- * The registry, filled once the server has a `PaseoApi`: a plugin server
- * gets one only in a handler or a hook, so the first of them starts the
- * daemon's update feed, then a seed. Each resubscription seeds again, since
- * the feed does not replay what it missed. Without the feed a board's
- * request seeds again, at most every 30 seconds.
+ * Hooks can start the passive feed and record replays. Only a board read
+ * drives list requests, including after reconnects and while the feed is down.
  */
 export function createSubagentWatch(
-  registry = createSubagentRegistry(),
+  registry = createSubagentRegistry(undefined, createCodexSubagentFacts()),
   connect: () => Promise<SeedDaemon | null> = connectHostDaemon,
   now = () => Date.now(),
 ) {
-  let started = false;
+  let generation = 0;
+  let starting: Promise<void> | null = null;
+  let stopFeed: (() => void) | null = null;
+  let activeDaemon: SeedDaemon | null = null;
   let feed = false;
-  let seeding: Promise<void> | null = null;
-  let seedAgain = false;
-  let lastSeedAt = Number.NEGATIVE_INFINITY;
-  const loadedQueue = new Set<string>();
-  let loadedTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /** The agents loaded since the last read, in one connection. */
-  async function readLoaded(): Promise<void> {
-    loadedTimer = null;
-    const parents = [...loadedQueue];
-    loadedQueue.clear();
-    if (parents.length === 0) return;
-    const daemon = await connect();
-    if (!daemon) return;
+  let refreshing: Promise<void> | null = null;
+  let seedScan: SeedScan | null = { pending: null };
+  let nextRefreshAt = Number.NEGATIVE_INFINITY;
+  let retryDelay = RESEED_WITHOUT_FEED_MS;
+  let hasListedParent = false;
+  const loadedQueue = new Map<string, ReplayHint>();
+  async function refresh(loaded: Map<string, ReplayHint>, expected: number): Promise<boolean> {
+    const startedAt = now();
+    const scan = seedScan ?? (feed ? null : (seedScan = { pending: null }));
+    let daemon: SeedDaemon | null = null;
     try {
-      await listParents(registry, daemon, parents, now());
-    } finally {
-      await daemon.close().catch(() => {});
-    }
-  }
-
-  function seed(): Promise<void> {
-    if (seeding) {
-      seedAgain = true;
-      return seeding;
-    }
-    lastSeedAt = now();
-    seeding = (async () => {
-      do {
-        seedAgain = false;
-        const daemon = await connect();
-        if (!daemon) return;
-        try {
-          await seedSubagents(registry, daemon, now);
-        } catch {
-          // The next resubscription or request tries again.
-        } finally {
-          await daemon.close().catch(() => {});
+      daemon = await connect();
+      if (!daemon || expected !== generation) return false;
+      activeDaemon = daemon;
+      const client = daemon;
+      const fresh = scan?.pending === null ? await fetchSeedParents(client) : null;
+      if (expected !== generation) return false;
+      if (scan && scan !== seedScan) return true;
+      if (scan && fresh) scan.pending = fresh;
+      const pending = scan?.pending;
+      const parents = new Set<string>();
+      for (const [id, hint] of loaded) {
+        if (loadedQueue.get(id) !== hint) continue;
+        if (fresh && !fresh.has(id)) {
+          loadedQueue.delete(id);
+          continue;
         }
-      } while (seedAgain);
-    })().finally(() => {
-      seeding = null;
-    });
-    return seeding;
+        parents.add(id);
+        if (parents.size === LIST_BATCH_SIZE) break;
+      }
+      for (const id of pending?.keys() ?? []) {
+        if (parents.size === LIST_BATCH_SIZE) break;
+        if (!loadedQueue.has(id)) parents.add(id);
+      }
+
+      const deadline = now() + LIST_BATCH_BUDGET_MS;
+      const { completed, failed } = await listParents(parents, async (id) => {
+        const hint = loaded.get(id);
+        const current = () => expected === generation && loadedQueue.get(id) === hint && (hint !== undefined || (seedScan === scan && pending?.has(id) === true));
+        if (!current()) return false;
+        // A saved discovery page can be older than the next sidebar poll.
+        if (!fresh?.has(id)) {
+          const agent = await client.fetchAgent(id);
+          if (!current()) return false;
+          if (!canListParent(agent?.agent, pending?.get(id))) return true;
+        }
+        if (now() >= deadline) return false;
+        const { subagents } = await client.listProviderSubagents(id);
+        if (!current()) return false;
+        registry.replaceParent(id, subagents, startedAt);
+        hasListedParent = true;
+        return true;
+      }, now, deadline);
+      if (expected !== generation) return false;
+      for (const id of completed) {
+        if (loadedQueue.get(id) === loaded.get(id)) loadedQueue.delete(id);
+        pending?.delete(id);
+      }
+      for (const id of failed) {
+        // Let the rest of the scan advance before retrying a failed parent.
+        const scope = pending?.get(id);
+        if (scope && pending) {
+          pending.delete(id);
+          pending.set(id, scope);
+        }
+        const hint = loaded.get(id);
+        if (hint && loadedQueue.get(id) === hint) {
+          loadedQueue.delete(id);
+          loadedQueue.set(id, hint);
+        }
+      }
+      if (scan && seedScan === scan && pending?.size === 0) seedScan = null;
+      return now() < deadline && (failed.length === 0 || completed.length > 0);
+    } catch {
+      return false;
+    } finally {
+      if (activeDaemon === daemon) activeDaemon = null;
+      await daemon?.close().catch(() => {});
+    }
   }
 
-  async function start(paseo: PaseoApi): Promise<void> {
+  async function start(paseo: PaseoApi, expected: number): Promise<void> {
     let ready = false;
     try {
       const subscription = paseo.observeEvents(["agent.provider_subagents.update"]);
-      subscription.subscribe({
+      if (expected !== generation) {
+        await subscription.release().catch(() => {});
+        return;
+      }
+      const unobserve = subscription.subscribe({
         // A snapshot after the first is a resubscription: what the feed missed meanwhile is read again.
         snapshot: () => {
-          if (ready) void seed();
+          if (!ready || expected !== generation) return;
+          feed = true;
+          retryDelay = RESEED_WITHOUT_FEED_MS;
+          nextRefreshAt = Math.min(nextRefreshAt, now() + RESEED_WITHOUT_FEED_MS);
+          seedScan = { pending: null };
         },
-        update: (message) => applySubagentUpdate(registry, message),
+        update: (message) => {
+          if (expected === generation) applySubagentUpdate(registry, message);
+        },
         error: () => {
-          feed = false;
+          if (expected === generation) feed = false;
         },
       });
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        unobserve();
+        void subscription.release().catch(() => {});
+      };
+      stopFeed = release;
       await subscription.ready;
+      if (expected !== generation) {
+        release();
+        if (stopFeed === release) stopFeed = null;
+        return;
+      }
       ready = true;
       feed = true;
     } catch {
-      feed = false;
+      // The SDK releases the subscription if its initial ready promise rejects.
+      if (expected === generation) {
+        stopFeed = null;
+        feed = false;
+      }
     }
-    await seed();
   }
-
   return {
     registry,
-    /** Starts the feed and the first seed with the first `PaseoApi` the server is handed. */
+    /** Starts the update feed with the first `PaseoApi` the server is handed. */
     ensure(paseo: PaseoApi | undefined): Promise<void> {
-      if (started || !paseo) return seeding ?? Promise.resolve();
-      started = true;
-      return start(paseo);
+      if (!starting && paseo) {
+        const expected = generation;
+        registry.facts?.attach(paseo);
+        starting = start(paseo, expected);
+      }
+      return starting ?? Promise.resolve();
     },
     /**
      * An agent's session opened from storage: the daemon replays its
      * subagents from the transcript without telling the update feed, so its
-     * list is read once the replay is done. Agents opened together share one
-     * connection.
+     * list is eligible on the next board read after the replay delay.
      */
     loaded(paseo: PaseoApi | undefined, agentId: string): void {
       void this.ensure(paseo);
-      loadedQueue.add(agentId);
-      if (loadedTimer === null) loadedTimer = setTimeout(() => void readLoaded().catch(() => {}), LOADED_READ_DELAY_MS);
+      loadedQueue.delete(agentId);
+      loadedQueue.set(agentId, { readyAt: now() + LOADED_READ_DELAY_MS });
+      if (loadedQueue.size > MAX_REPLAY_HINTS) {
+        loadedQueue.delete(loadedQueue.keys().next().value!);
+        seedScan = { pending: null };
+      }
     },
     /** The registry for a board; the first request waits for the first seed. */
     async read(paseo: PaseoApi | undefined, since?: string) {
-      const first = !started;
-      const pending = this.ensure(paseo);
-      if (first) await pending;
-      else if (!feed && now() - lastSeedAt >= RESEED_WITHOUT_FEED_MS) await seed();
+      const expected = generation;
+      await this.ensure(paseo);
+      if (!starting || expected !== generation) return registry.read(since);
+      const at = now();
+      if (!refreshing && at >= nextRefreshAt) {
+        const loaded = new Map([...loadedQueue].filter(([, hint]) => hint.readyAt <= at));
+        const scanDue = seedScan?.pending
+          ? [...seedScan.pending.keys()].some((id) => !loadedQueue.has(id))
+          : seedScan !== null || !feed;
+        if (scanDue || loaded.size > 0) {
+          const first = !hasListedParent;
+          const run = refresh(loaded, expected).then((ok) => {
+            if (expected !== generation) return;
+            const finishedAt = now();
+            if (!ok) {
+              nextRefreshAt = finishedAt + retryDelay;
+              retryDelay = Math.min(retryDelay * 2, MAX_RESEED_WITHOUT_FEED_MS);
+              return;
+            }
+            retryDelay = RESEED_WITHOUT_FEED_MS;
+            nextRefreshAt = finishedAt + (feed || seedScan ? REFRESH_INTERVAL_MS : RESEED_WITHOUT_FEED_MS);
+          }).finally(() => {
+            if (refreshing === run) refreshing = null;
+          });
+          refreshing = run;
+          await run;
+          if (expected !== generation) return registry.read(since);
+          // Metadata discovery alone does not consume the first list's facts wait.
+          if (first && hasListedParent) await registry.facts?.settle(FIRST_READ_FACTS_MS);
+        }
+      }
       return registry.read(since);
     },
-    dropParent: registry.dropParent,
+    /** Releases the event feed, closes any active seed connection, and clears cached state until started again. */
+    stop(): void {
+      generation += 1;
+      stopFeed?.();
+      stopFeed = null;
+      const daemon = activeDaemon;
+      activeDaemon = null;
+      if (daemon) void daemon.close().catch(() => {});
+      starting = null;
+      feed = false;
+      refreshing = null;
+      seedScan = { pending: null };
+      nextRefreshAt = Number.NEGATIVE_INFINITY;
+      retryDelay = RESEED_WITHOUT_FEED_MS;
+      hasListedParent = false;
+      loadedQueue.clear();
+      registry.clear?.();
+    },
+    dropParent(parentAgentId: string): void {
+      loadedQueue.delete(parentAgentId);
+      const pending = seedScan?.pending;
+      if (pending?.delete(parentAgentId) && pending.size === 0) seedScan = null;
+      registry.dropParent(parentAgentId);
+    },
   };
 }
 

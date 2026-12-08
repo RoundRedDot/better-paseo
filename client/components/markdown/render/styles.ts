@@ -7,7 +7,8 @@ import { StyleSheet } from "react-native";
 import type { TextStyle, ViewStyle } from "react-native";
 import { mix, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "../../theme-tokens";
 import { hairline } from "../../../ui/tokens/platform";
-import { even, proseScale } from "../../../ui/tokens/typography";
+import { even, proseScale, TYPE } from "../../../ui/tokens/typography";
+import { CODE_HEADER_HEIGHT } from "../../syntax-highlight";
 import { selectableSurface, unselectable } from "../../selection";
 
 /**
@@ -206,6 +207,7 @@ export interface MarkdownStyles {
   root: ViewStyle;
   insight: ViewStyle;
   insightHeader: ViewStyle;
+  insightBody: ViewStyle;
   insightTitle: TextStyle;
   insightList: ViewStyle;
   headingBlock: ViewStyle;
@@ -269,18 +271,21 @@ export interface MarkdownStyles {
 const stylesCache = new Map<string, MarkdownStyles>();
 const STYLES_CACHE_LIMIT = 64;
 
+export type MarkdownTextTone = "default" | "warning";
+
 export function buildStyles(
   tokens: ExtendedThemeTokens,
   variant: MarkdownVariant,
   metrics: VariantMetrics,
   quiet = false,
+  tone: MarkdownTextTone = "default",
 ): MarkdownStyles {
   const rule = hairline(tokens.platform);
   const key = JSON.stringify([
     tokens.platform, tokens.fontUi, tokens.fontMono, tokens.foreground, tokens.foregroundMuted,
-    tokens.accent, tokens.codeInline, tokens.isDark,
-    tokens.v2.surface1, tokens.v2.surface2, tokens.v2.border, tokens.v2.borderSubtle,
-    variant, metrics, quiet, rule,
+    tokens.warning, tokens.warningBg, tokens.accent, tokens.codeInline, tokens.isDark,
+    tokens.v2.surface1, tokens.v2.surface2, tokens.v2.surfaceCode, tokens.v2.border, tokens.v2.borderSubtle,
+    variant, metrics, quiet, tone, rule,
   ]);
   const cached = stylesCache.get(key);
   if (cached) {
@@ -291,7 +296,7 @@ export function buildStyles(
   const bodyFont = metrics.mono ? tokens.fontMono : tokens.fontUi;
   const [size1, size2, size3, size4] = metrics.headingSizes;
   const [lead1, lead2, lead3, lead4] = metrics.headingLineHeights;
-  const text = quiet ? tokens.foregroundMuted : tokens.foreground;
+  const text = tone === "warning" ? tokens.warning : quiet ? tokens.foregroundMuted : tokens.foreground;
   // The terminal variant's headings are body size, so the accent on h1 and
   // the hash run carry the hierarchy that size cannot.
   const topColor = variant === "terminal" ? tokens.accent : text;
@@ -319,7 +324,7 @@ export function buildStyles(
           // dark grey by default.
           fontFamily: tokens.fontMono,
           fontSize: metrics.codeSize,
-          color: quiet ? text : tokens.codeInline,
+          color: quiet || tone === "warning" ? text : tokens.codeInline,
         };
   // A step under the body and in grey, SF Mono reads thinner than the prose
   // around it until semibold; medium was still too light on a phone.
@@ -333,29 +338,39 @@ export function buildStyles(
       ...selectableSurface,
       width: "100%",
       gap: metrics.blockGap,
+      ...(tone === "warning" ? {
+        backgroundColor: tokens.warningBg,
+        borderRadius: radiusV2.block,
+        padding: space.md,
+      } : {}),
     },
     insight: {
       minWidth: 0,
-      borderWidth: 1,
-      borderColor: tokens.v2.border,
       borderRadius: radiusV2.block,
-      backgroundColor: tokens.v2.surface1,
-      padding: space.md,
-      gap: space.sm,
+      backgroundColor: tokens.v2.surfaceCode,
+      overflow: "hidden",
     },
     insightHeader: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: space.sm,
+      height: CODE_HEADER_HEIGHT,
+      paddingLeft: space.md,
+      paddingRight: space.xs,
+    },
+    insightBody: {
+      paddingHorizontal: space.md,
+      paddingTop: 2,
+      paddingBottom: space.sm,
+      gap: metrics.blockGap,
     },
     insightTitle: {
       flexShrink: 1,
-      fontFamily: bodyFont,
-      fontSize: metrics.bodySize,
-      lineHeight: metrics.bodyLineHeight,
-      fontWeight: "600",
-      color: quiet ? tokens.foregroundMuted : tokens.foreground,
+      fontFamily: tokens.fontUi,
+      fontSize: TYPE.caption.size,
+      lineHeight: TYPE.caption.lineHeight,
+      color: tokens.foregroundMuted,
     },
     insightList: {
       gap: Math.max(space.sm, metrics.itemGap),
@@ -557,9 +572,12 @@ export function buildStyles(
     // Inside bold (a heading, `strong`) the span keeps the run's weight; the
     // medium above would make it lighter than the words around it.
     codeSpanBold: codeBase,
+    // No underline: the colour, the weight (and, for a web address, the
+    // site's favicon) mark a link; a pointer gets a dashed underline on hover
+    // (`link-hover.ts`).
     link: {
-      color: tokens.accent,
-      textDecorationLine: "underline",
+      color: tokens.link,
+      fontWeight: "600",
     },
     listItemBody: {
       flex: 1,

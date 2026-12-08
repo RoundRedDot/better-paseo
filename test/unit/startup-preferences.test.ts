@@ -103,16 +103,30 @@ describe("preferences read while the plugin loads", () => {
     host.settings = { status: "loading" };
   });
 
+  it("hands closed browser prompts to the next transformer during streaming and history", async () => {
+    const { contribute } = await load();
+    const plugin = fakeClient(() => new Promise(() => {}));
+    const cleanup = contribute(plugin.client as never);
+    const transform = plugin.active("omp-enhanced-assistant")[0]!.transform;
+    const item = (text: string, phase: string) => ({ item: { type: "assistant_message", text }, phase });
+    expect(transform(item("```browser-prompt\nopen", "streaming"))).toBeDefined();
+    expect(transform(item("```browser-prompt\nopen\n```", "streaming"))).toBeUndefined();
+    expect(transform(item("```browser-prompt\nopen\n```", "complete"))).toBeUndefined();
+    expect(transform(item("````markdown\n```browser-prompt\nopen\n```\n````", "complete"))).toBeDefined();
+    cleanup();
+  });
+
   it("reprojects interactive replies when handoff changes", async () => {
     const { contribute, preferences } = await load();
-    let answer!: (value: unknown) => void;
-    const plugin = fakeClient(() => new Promise((resolve) => { answer = resolve; }));
+    // Handoff is on by default; this record turns it off, then the test turns it back on.
+    const plugin = fakeClient(() => Promise.resolve({ status: "ready", revision: "r0", values: { liveUiReplies: false } }));
     const cleanup = contribute(plugin.client as never);
+    await flush();
     const ui = { item: { type: "assistant_message", text: "```ui\nCard()" }, phase: "streaming" };
     const other = { item: { type: "assistant_message", text: "```ui.json\n{}\n```" }, phase: "complete" };
     const first = plugin.active("omp-enhanced-assistant")[0]!;
     expect(first.transform(ui)).toBeDefined();
-    answer({ status: "ready", revision: "r1", values: { liveUiReplies: true } });
+    preferences.updateEnhancerPreferences({ liveUiReplies: true });
     await flush();
     const second = plugin.active("omp-enhanced-assistant")[0]!;
     expect(first.removed).toBe(true);
@@ -130,12 +144,13 @@ describe("preferences read while the plugin loads", () => {
     preferences.updateEnhancerPreferences({ liveUiReplies: false });
     expect(plugin.registrations).toHaveLength(count);
     preferences.updateEnhancerPreferences({ assistantMarkdown: true });
-    expect(plugin.registrations).toHaveLength(count + 1);
+    // The assistant reply and the standard-level tool fold both follow this switch.
+    expect(plugin.registrations).toHaveLength(count + 2);
     expect(plugin.active("omp-enhanced-assistant")[0]!.transform(reply)).toBeDefined();
     preferences.updateEnhancerPreferences({ assistantMarkdown: false });
     const beforeBoth = plugin.registrations.length;
     preferences.updateEnhancerPreferences({ assistantMarkdown: true, liveUiReplies: true });
-    expect(plugin.registrations).toHaveLength(beforeBoth + 1);
+    expect(plugin.registrations).toHaveLength(beforeBoth + 2);
     expect(plugin.active("omp-enhanced-assistant")[0]!.transform(ui)).toBeUndefined();
     cleanup();
     const cleaned = plugin.registrations.length;
@@ -167,9 +182,38 @@ describe("preferences read while the plugin loads", () => {
     // The prompt bubble stays opt-in: the record did not turn it on.
     expect(preferences.DEFAULT_PREFERENCES.enhancedUserBubble).toBe(false);
     expect(plugin.active("omp-enhanced-user-message")[0]!.transform(prompt)).toBeUndefined();
+    // Even when enabled, prompts flagged with hasAttachments defer to the host.
+    preferences.updateEnhancerPreferences({ enhancedUserBubble: true });
+    const userTransform = plugin.active("omp-enhanced-user-message")[0]!.transform;
+    expect(userTransform(prompt)).toBeDefined();
+    expect(userTransform({ item: { type: "user_message", text: "See image", hasAttachments: true }, phase: "complete" })).toBeUndefined();
 
     cleanup();
     expect(plugin.registrations.every((entry) => entry.removed)).toBe(true);
+  });
+
+  it("reprojects existing tool calls when the configured handoff changes", async () => {
+    const { contribute, preferences } = await load();
+    const plugin = fakeClient(() => new Promise(() => {}));
+    const cleanup = contribute(plugin.client as never);
+    const id = "omp-enhanced-tool-call";
+    const video = { item: {
+      type: "tool_call", name: "mcp__paseo_video__show_video", callId: "video", status: "completed",
+      detail: { type: "unknown", input: {}, output: null }, error: null,
+    }, phase: "complete" };
+    const laterPlugin = vi.fn(() => ({ items: [{ type: "plugin", kind: "video-player" }] }));
+    const project = () => plugin.active(id)[0]!.transform(video) ?? laterPlugin();
+
+    expect(project()).toEqual({ items: [] });
+    expect(laterPlugin).not.toHaveBeenCalled();
+    const first = plugin.active(id)[0]!;
+    preferences.updateEnhancerPreferences({ passThroughTools: "paseo_video" });
+    expect(first.removed).toBe(true);
+    expect(project()).toEqual({ items: [{ type: "plugin", kind: "video-player" }] });
+    preferences.updateEnhancerPreferences({ passThroughTools: "" });
+    expect(project()).toEqual({ items: [] });
+    expect(laterPlugin).toHaveBeenCalledTimes(1);
+    cleanup();
   });
 
   it("reprojects history when the timeline level changes", async () => {
@@ -366,7 +410,7 @@ describe("preferences read while the plugin loads", () => {
     const { contribute, slot, React, renderer } = await load();
     const store = await import("../../client/translation/settings-store");
     const reload = vi.fn(() => Promise.resolve());
-    const first = { status: "ready", revision: "t1", values: { enabled: true, customModel: true, provider: "codex", model: "gpt-5", targetLanguage: "en" }, save: vi.fn(), reset: vi.fn(), reload };
+    const first = { status: "ready", revision: "t1", values: { enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "gpt-5", targetLanguage: "en" }, save: vi.fn(), reset: vi.fn(), reload };
     // The daemon's record; the plugin's own reads answer when the test lets them.
     let daemon: { status: string; revision: string; values: unknown } = first;
     const answers: (() => void)[] = [];
@@ -393,9 +437,9 @@ describe("preferences read while the plugin loads", () => {
 
     // A selection translated under t1 sits in the session cache.
     const { createSelectionTranslation } = await import("../../client/translation/selection");
-    const call = vi.fn(async () => ({ state: "done", translation: "Hello", targetLanguageCode: "en", provider: "codex", model: "gpt-5", thinkingMode: "custom", thinkingOptionId: null }));
+    const call = vi.fn(async () => ({ state: "done", translation: "Hello", targetLanguageCode: "en", origin: "https://api.example.test", model: "gpt-5" }));
     const select = () => createSelectionTranslation({ agentId: "agent-1", kind: "assistant_message", text: "你好", streaming: false,
-      translator: { call: call as never, watch: () => () => {} }, configStore: undefined, interfaceLanguage: () => "en" });
+      translator: { call: call as never }, interfaceLanguage: () => "en" });
     const earlier = select();
     earlier.start();
     await flush();
