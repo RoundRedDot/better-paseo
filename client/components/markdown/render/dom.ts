@@ -1,6 +1,19 @@
 import { Lexer, type Token, type Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
 import { decodeEntities } from "./text";
+import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
+
+const DOM_LEXER_OPTIONS = {
+  gfm: true,
+  extensions: {
+    renderers: {},
+    childTokens: {},
+    block: [mentionBlockTokenizer as never],
+    inline: [mentionInlineTokenizer as never],
+    startBlock: [],
+    startInline: [mentionInlineStart],
+  },
+};
 
 /** The translation bar lives outside React in a shadow root. Build only Markdown nodes there. */
 export function renderMarkdownDom(body: HTMLElement, source: string): void {
@@ -35,7 +48,7 @@ export function renderMarkdownDom(body: HTMLElement, source: string): void {
   }
 
   function render(parent: HTMLElement, tokens: readonly Token[]): void {
-    for (const token of tokens) {
+    for (const token of normalizeMentionInlineBreaks(tokens) ?? []) {
       switch (token.type) {
         case "paragraph":
           render(element(parent, "p"), (token as Tokens.Paragraph).tokens);
@@ -70,6 +83,12 @@ export function renderMarkdownDom(body: HTMLElement, source: string): void {
         case "codespan":
           appendText(element(parent, "code"), token.text);
           break;
+        case "mention": {
+          const span = element(parent, "span");
+          span.className = "mention";
+          appendText(span, mentionLabel(token as unknown as MentionToken));
+          break;
+        }
         case "link": {
           const destination = token as Tokens.Link;
           render(link(parent, destination.autolink ? destination.href : decodeEntities(destination.href)), destination.tokens);
@@ -99,5 +118,5 @@ export function renderMarkdownDom(body: HTMLElement, source: string): void {
     }
   }
 
-  render(body, Lexer.lex(source, { gfm: true }));
+  render(body, Lexer.lex(source, DOM_LEXER_OPTIONS));
 }

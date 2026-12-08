@@ -13,6 +13,7 @@ import { MARKER_GAP, MOBILE_BULLET_GAP } from "./styles";
 import { BlockSelectionContext } from "./block-selection";
 import { renderInline } from "./inline";
 import { escapeProse, hasCodexInline, nativeBlockSource, nativeProseSource, PROSE_CODE_PATH_PREFIX, type NativeProseSource } from "./native-prose-source";
+import { hasMentionInline } from "../mention";
 import { resolveLocalLink } from "./local-path";
 import { useFilePreview } from "../../../details/file-preview";
 import { linkFaviconSize } from "./inline";
@@ -39,7 +40,7 @@ interface Props extends TextProps {
 /** A paragraph, heading or list body; code fences and tables keep their existing renderers. */
 export function MarkdownProse({ context, tokens, text, prefix, bold, style, ...rest }: Props) {
   const selection = useContext(BlockSelectionContext);
-  if (Platform.OS !== "ios" || context.plainProse || (tokens && hasCodexInline(tokens))) {
+  if (Platform.OS !== "ios" || context.plainProse || (tokens && (hasCodexInline(tokens) || hasMentionInline(tokens)))) {
     const body = text === undefined ? renderInline(tokens, context, "p", bold) : context.renderText ? context.renderText(text) : text;
     // A selected block (iOS while streaming, Android) gives up native selection
     // as the native prose does, so a double tap leaves one highlight, not two.

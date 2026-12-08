@@ -10,6 +10,7 @@ import { Lexer, type MarkedOptions, type Token, type TokenizerThis } from "../..
 import { perfCount, perfOn } from "../../debug/perf";
 import { insightStart, insightTokenizer } from "./insight";
 import { codexBlockStart, codexBlockTokenizer, codexInlineStart, codexInlineTokenizer } from "./codex";
+import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer } from "./mention";
 
 /**
  * `$$ … $$` on its own lines: TeX shown as source (plan D6, no KaTeX). An
@@ -78,10 +79,10 @@ export const LEXER_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {},
     childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer, codexBlockTokenizer as never],
-    inline: [bareUrlTokenizer as never, codexInlineTokenizer as never],
+    block: [mathTokenizer as never, insightTokenizer, codexBlockTokenizer as never, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [mathStart, insightStart, codexBlockStart],
-    startInline: [codexInlineStart],
+    startInline: [codexInlineStart, mentionInlineStart],
   },
 };
 
@@ -89,10 +90,10 @@ const LITERAL_OPTIONS: MarkedOptions = {
   ...LEXER_OPTIONS,
   extensions: {
     renderers: {}, childTokens: {},
-    block: [mathTokenizer as never, insightTokenizer],
-    inline: [bareUrlTokenizer as never],
+    block: [mathTokenizer as never, insightTokenizer, mentionBlockTokenizer as never],
+    inline: [bareUrlTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [mathStart, insightStart],
-    startInline: [],
+    startInline: [mentionInlineStart],
   },
 };
 
