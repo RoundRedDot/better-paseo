@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } f
 import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { useRpc } from "@getpaseo/plugin/client";
-import { turnUsageRpc, type RecordedTurn } from "../../shared/turn-usage-rpc";
+import { turnUsageRpc, type RecordedTurn, type SessionTurnModel } from "../../shared/turn-usage-rpc";
 import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
@@ -45,13 +45,25 @@ interface TurnIndex {
 const RECORD_EARLY_MS = 5_000;
 const RECORD_LATE_MS = 10 * 60_000;
 
+export interface RecordedTurnData {
+  turns: readonly RecordedTurn[];
+  sessionModels?: readonly SessionTurnModel[];
+}
+
+interface AssignedRecord {
+  usage?: Usage;
+  model?: string;
+  thinkingOptionId?: string | null;
+  gap: number;
+}
+
 /**
  * Gives each record to the loaded turn that ended nearest to it, among all of
  * them, so a turn without a record never takes its neighbour's. A turn ID, when
  * the footer has one, must also match.
  */
 function assignRecorded(turns: readonly RecordedTurn[], footers: readonly CompletedTurnFooter[]) {
-  const assigned = new Map<CompletedTurnFooter, { usage?: Usage; gap: number }>();
+  const assigned = new Map<CompletedTurnFooter, AssignedRecord>();
   for (const turn of turns) {
     let best: CompletedTurnFooter | undefined;
     let bestGap = Infinity;
@@ -61,11 +73,71 @@ function assignRecorded(turns: readonly RecordedTurn[], footers: readonly Comple
       if (Math.abs(gap) < bestGap) { best = footer; bestGap = Math.abs(gap); }
     }
     const previous = best && assigned.get(best);
-    if (best && (!previous || bestGap < previous.gap)) assigned.set(best, { usage: turn.usage, gap: bestGap });
+    if (best && (!previous || bestGap < previous.gap)) {
+      assigned.set(best, {
+        usage: turn.usage,
+        model: turn.model,
+        thinkingOptionId: turn.thinkingOptionId,
+        gap: bestGap,
+      });
+    }
   }
   return assigned;
 }
 
+/** Maximum distance between a provider session-file entry timestamp and the timeline entry timestamp. */
+const SESSION_MODEL_TOLERANCE_MS = 10_000;
+
+/**
+ * Matches provider session-file model/thinking records to completed footers:
+ * first by provider `messageId` (exact), then by nearest timestamp — assigning
+ * each record at most once to its closest eligible footer so a neighbour's
+ * record never leaks onto an unrecorded turn.
+ */
+function assignSessionModels(
+  records: readonly SessionTurnModel[],
+  footers: readonly CompletedTurnFooter[],
+): Map<CompletedTurnFooter, { model: string; thinkingOptionId?: string | null }> {
+  const assigned = new Map<CompletedTurnFooter, { model: string; thinkingOptionId?: string | null }>();
+  if (!records.length || !footers.length) return assigned;
+  const usedRecords = new Set<SessionTurnModel>();
+  const byMessageId = new Map<string, SessionTurnModel>();
+  for (const record of records) {
+    if (record.messageId) byMessageId.set(record.messageId, record);
+  }
+  for (const footer of footers) {
+    if (!footer.messageId) continue;
+    const exact = byMessageId.get(footer.messageId);
+    if (exact) {
+      assigned.set(footer, { model: exact.model, thinkingOptionId: exact.thinkingOptionId });
+      usedRecords.add(exact);
+    }
+  }
+  const matched = new Map<CompletedTurnFooter, { record: SessionTurnModel; gap: number }>();
+  for (const record of records) {
+    if (usedRecords.has(record)) continue;
+    let best: CompletedTurnFooter | undefined;
+    let bestGap = Infinity;
+    for (const footer of footers) {
+      if (assigned.has(footer)) continue;
+      if (footer.messageId && record.messageId && footer.messageId !== record.messageId) continue;
+      const windowStart = footer.startedAt !== null ? footer.startedAt - RECORD_EARLY_MS : footer.at - SESSION_MODEL_TOLERANCE_MS;
+      const windowEnd = footer.completedAt + SESSION_MODEL_TOLERANCE_MS;
+      if (record.at < windowStart || record.at > windowEnd) continue;
+      const gap = Math.min(Math.abs(record.at - footer.at), Math.abs(record.at - footer.completedAt));
+      if (gap <= SESSION_MODEL_TOLERANCE_MS && gap < bestGap) {
+        best = footer;
+        bestGap = gap;
+      }
+    }
+    const previous = best && matched.get(best);
+    if (best && (!previous || bestGap < previous.gap)) matched.set(best, { record, gap: bestGap });
+  }
+  for (const [footer, { record }] of matched) {
+    assigned.set(footer, { model: record.model, thinkingOptionId: record.thinkingOptionId });
+  }
+  return assigned;
+}
 /**
  * The loaded window is one running turn cut off at the top. A turn boundary
  * inside the window means the running turn starts here.
@@ -97,12 +169,16 @@ function turnMarks(turns: readonly RecordedTurn[], from: number): TurnMarks | un
  * server's record, which survives reloads. The record also times turns no
  * prompt started and splits history reloaded without turn IDs.
  */
-export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (since: number) => Promise<RecordedTurn[]>,
-  pageReader: AgentTimelinePageReader = createAgentTimelinePageReader()) {
+export function createTurnFooterStore(
+  source: () => Timeline,
+  loadRecorded?: (since: number) => Promise<RecordedTurn[] | RecordedTurnData>,
+  pageReader: AgentTimelinePageReader = createAgentTimelinePageReader(),
+) {
   const targets = new Set<Target>();
   const listeners = new Set<() => void>();
   const usageByTurn = new Map<string, Usage>();
   let recorded: readonly RecordedTurn[] = [];
+  let sessionModels: readonly SessionTurnModel[] = [];
   let recordedStale = true;
   let recordedSince = Infinity;
   let observers = 0;
@@ -212,10 +288,14 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
       return completed;
     };
     let completed = build();
-    // Ask only for the loaded turns' span, and again when older pages or new turns lack usage.
-    const unseen = (footer: CompletedTurnFooter) => footer.turnId ? !usageByTurn.has(footer.turnId) : !footer.usage;
+    // Ask only for the loaded turns' span, and again when older pages or new turns lack usage or model metadata.
+    const unseenUsage = (footer: CompletedTurnFooter) => footer.turnId ? !usageByTurn.has(footer.turnId) : !footer.usage;
     let since = Infinity;
-    for (const footer of completed) if (unseen(footer)) since = Math.min(since, footer.completedAt - RECORD_EARLY_MS);
+    for (const footer of completed) {
+      if (unseenUsage(footer) || footer.model === undefined || footer.thinkingOptionId === undefined) {
+        since = Math.min(since, Math.min(footer.at, footer.completedAt) - RECORD_EARLY_MS);
+      }
+    }
     // History without turn IDs, or a turn without a prompt, needs the record's turn boundaries.
     const firstAt = items.length ? Date.parse(items[0]!.timestamp) : NaN;
     const prompts = new Set<number>();
@@ -227,22 +307,40 @@ export function createTurnFooterStore(source: () => Timeline, loadRecorded?: (si
     if (loadRecorded && since !== Infinity && (recordedStale || since < recordedSince)) {
       recordedStale = false;
       recordedSince = since;
-      try { recorded = await loadRecorded(since); }
-      catch { recordedStale = true; }
+      try {
+        const loaded = await loadRecorded(since);
+        if (Array.isArray(loaded)) {
+          recorded = loaded;
+          sessionModels = [];
+        } else {
+          recorded = loaded.turns;
+          sessionModels = loaded.sessionModels ?? [];
+        }
+      } catch {
+        recordedStale = true;
+      }
       if (ticket !== generation || !retained()) return;
     }
     const marks = Number.isFinite(firstAt) ? turnMarks(recorded, firstAt - RECORD_EARLY_MS) : undefined;
     if (marks) completed = build(marks);
     const fallback = since === Infinity ? null : assignRecorded(recorded, completed);
+    const recoveredModels = sessionModels.length ? assignSessionModels(sessionModels, completed) : null;
     const next: Footers = new Map();
     for (const footer of completed) {
-      const record = unseen(footer) ? fallback?.get(footer)?.usage : undefined;
-      if (footer.turnId) footer.usage = usageByTurn.get(footer.turnId) ?? record;
-      else footer.usage ??= record;
+      const assigned = fallback?.get(footer);
+      const recordUsage = unseenUsage(footer) ? assigned?.usage : undefined;
+      if (footer.turnId) footer.usage = usageByTurn.get(footer.turnId) ?? recordUsage;
+      else footer.usage ??= recordUsage;
+      const recovered = recoveredModels?.get(footer);
+      if (assigned?.model !== undefined) footer.model = assigned.model;
+      else if (recovered?.model !== undefined) footer.model = recovered.model;
+      if (assigned?.thinkingOptionId !== undefined) footer.thinkingOptionId = assigned.thinkingOptionId;
+      else if (recovered?.thinkingOptionId !== undefined) footer.thinkingOptionId = recovered.thinkingOptionId;
       const previous = get(footer.at, footer.text);
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
         previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
-        previous.usage === footer.usage ? previous : footer;
+        previous.usage === footer.usage && previous.model === footer.model &&
+        previous.thinkingOptionId === footer.thinkingOptionId ? previous : footer;
       let at = next.get(footer.at);
       if (!at) next.set(footer.at, at = new Map());
       at.set(footer.text, value);
@@ -503,7 +601,10 @@ function useFooterStore(paseo: PaseoApi, agentId: string) {
     if (!agents) stores.set(paseo, agents = new Map());
     let store = agents.get(agentId);
     if (!store) agents.set(agentId, store = createTurnFooterStore(() => paseo.agents.ref(agentId).timeline,
-      async (since) => (await turnUsageRef.current({ agentId, since })).turns,
+      async (since) => {
+        const result = await turnUsageRef.current({ agentId, since });
+        return result ? { turns: result.turns ?? [], sessionModels: result.sessionModels } : { turns: [] };
+      },
       getAgentTimelinePageReader(paseo, agentId)));
     return store;
   }, [paseo, agentId]);

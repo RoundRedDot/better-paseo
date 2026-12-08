@@ -23,7 +23,24 @@ describe("footer model metadata", () => {
   });
   it("resolves the model's default only when thinking has not been explicitly selected", () => {
     expect(footerModel(catalog, "gpt-6.1-sol", null).thinkingLabel).toBe("Medium");
+    expect(footerModel(catalog, "gpt-6.1-sol", null, { defaultThinking: false }).thinkingLabel).toBeNull();
     expect(footerModel(catalog, "gpt-6.1-sol", "unknown").thinkingLabel).toBeNull();
+  });
+  it("matches catalog entries by metadata.modelId when provider prefix is omitted", () => {
+    const ompCatalog: PaseoProviderModelsResult = {
+      provider: "omp",
+      fetchedAt: "2026-10-15T00:00:00Z", requestId: "omp",
+      models: [{
+        provider: "omp",
+        id: "google/gemini-4-neon",
+        label: "Gemini 4 Neon",
+        defaultThinkingOptionId: "low",
+        metadata: { provider: "google", modelId: "gemini-4-neon" },
+        thinkingOptions: [{ id: "low", label: "Low", isDefault: true }, { id: "high", label: "High" }],
+      }],
+    };
+    expect(footerModel(ompCatalog, "gemini-4-neon", "high")).toEqual({ modelName: "Gemini 4 Neon", thinkingLabel: "High" });
+    expect(footerModel(ompCatalog, "gemini-4-neon", null, { defaultThinking: false })).toEqual({ modelName: "Gemini 4 Neon", thinkingLabel: null });
   });
   it("omits labels absent from the catalog rather than inventing names", () => {
     expect(footerModel(catalog, "missing", "high")).toEqual({ modelName: null, thinkingLabel: null });
