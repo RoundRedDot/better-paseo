@@ -2364,6 +2364,16 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     // Archive and Open go through the host's own daemon, so they stay.
     expect(remote).toEqual(expect.arrayContaining(["open", "archive"]));
   });
+  it("names the card's host when its Archive is pressed, so a card drawn late is judged by the task it was drawn for", async () => {
+    const onArchive = vi.fn();
+    const done = { ...sample("sample-done"), host: STUDIO };
+    const tree = await render(cardElement(done, { onOpen: vi.fn(), onArchive }));
+    hostByTestId(tree.root, "task-card-archive").props.onPress();
+    expect(onArchive).toHaveBeenLastCalledWith("sample-done", undefined, STUDIO);
+    await act(async () => tree.update(cardElement({ ...done, host: OWN }, { onOpen: vi.fn(), onArchive })));
+    hostByTestId(tree.root, "task-card-archive").props.onPress();
+    expect(onArchive).toHaveBeenLastCalledWith("sample-done", undefined, OWN);
+  });
 });
 
 describe("TaskCardView compact tiers", () => {
@@ -3822,6 +3832,11 @@ describe("TaskDetailCards", () => {
     expect(flat(hostByTestId(tree.root, "detail-archive").props.style)).toMatchObject({ backgroundColor: taskTokens(LIGHT).card.background, borderColor: taskTokens(LIGHT).card.archiveBorder });
     await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
     expect(archive.press).toHaveBeenCalledWith(done.id);
+    // On the all-hosts board the press names the card's host.
+    const studio: TaskHost = { id: "studio", label: "Studio", local: false, online: true };
+    await act(async () => tree.update(details({ ...done, host: studio }, { onOpen: vi.fn(), archive })));
+    await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
+    expect(archive.press).toHaveBeenLastCalledWith(done.id, studio);
 
     archive.pending.mockReturnValue(true);
     await act(async () => tree.update(details(done, { onOpen: vi.fn(), archive: { ...archive } })));

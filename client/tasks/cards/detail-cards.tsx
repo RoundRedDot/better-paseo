@@ -35,7 +35,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -252,9 +252,9 @@ export interface TaskDetailCardsProps extends TimeSource {
   /** A running task's whole session's tokens, from the provider's session files; absent leaves them out of the running turn. */
   sessionTokens?: SessionTokens | null;
   /** Unarchive for an archived parent, and for an archived card itself; absent where this host cannot. */
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Archive for a done task; absent where the board has none (the settings preview). */
-  archive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  archive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Mark read for a card in review, as on its card; absent where this host cannot. */
   markRead?: DetailRead | null;
   /** Mark unread for a done card, to the left of Archive. */
@@ -844,7 +844,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       font={m.font}
       tokens={tokens}
       grow={!openButton && !parentOpens}
-      onPress={() => unarchive.press(card.id)}
+      onPress={() => pressOnHost(card.id, card, unarchive.press)}
       testID="detail-unarchive"
       disabled={!!taskOperationIssue(card, "unarchive")}
     />
@@ -875,7 +875,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       font={m.font}
       tokens={tokens}
       grow={!openButton && !parentOpens}
-      onPress={() => archive.press(card.id)}
+      onPress={() => pressOnHost(card.id, card, archive.press)}
       testID="detail-archive"
       disabled={!!taskOperationIssue(card, "archive")}
     />
@@ -1625,7 +1625,7 @@ function Properties(props: Inner) {
               busy={unarchiving}
               tokens={tokens}
               compact={false}
-              onPress={() => unarchive.press(parent.id)}
+              onPress={() => pressOnHost(parent.id, card, unarchive.press)}
               testID="detail-parent-unarchive"
             />
           ) : undefined
@@ -2318,8 +2318,8 @@ export function DetailActionBar(props: {
   stop?: { phase: StopPhase; onPress(): void } | null;
   permissionButtons?: PermissionButton[];
   onPermission?(button: PermissionButton): void;
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
-  archive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  archive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
   markRead?: DetailRead | null;
   markUnread?: DetailRead | null;
   sidebar?: boolean;
@@ -2440,7 +2440,7 @@ export function DetailActionBar(props: {
               label={cardText.details.archive}
               busy={archive.pending(card.id)}
               grow={!ownOpen && !parentOpens}
-              onPress={() => archive.press(card.id)}
+              onPress={() => pressOnHost(card.id, card, archive.press)}
               testID="detail-bar-archive"
               disabled={!!taskOperationIssue(card, "archive")}
             />
@@ -2455,7 +2455,7 @@ export function DetailActionBar(props: {
               icon="ArchiveRestore"
               label={cardText.details.unarchive}
               busy={unarchive.pending(card.id)}
-              onPress={() => unarchive.press(card.id)}
+              onPress={() => pressOnHost(card.id, card, unarchive.press)}
               testID="detail-bar-unarchive"
               disabled={!!taskOperationIssue(card, "unarchive")}
             />

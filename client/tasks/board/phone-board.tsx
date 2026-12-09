@@ -30,6 +30,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
+import { useSelectedCard } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
 import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
@@ -338,7 +339,8 @@ export function PhoneBoard(props: {
     [board, theme, callbacks],
   );
   const selection = sheet?.kind === "details" ? sheet.selection : NO_SELECTION;
-  const detailsCard = selection.id ? board.cardById(selection.id) : undefined;
+  // A card of a host whose connection Paseo replaced keeps the sheet open while the host reads its lanes again.
+  const detailsCard = useSelectedCard(board, selection.id);
   const backId = selection.back[selection.back.length - 1]?.id;
   const backCard = backId ? board.cardById(backId) : undefined;
   // The details' neighbours in their lane, for the sheet's stepper: the body itself draws again only for its card.

@@ -98,11 +98,11 @@ export type TasksRefreshResult = "done" | "failed" | "superseded";
 
 export interface TasksHandle extends TasksSnapshot {
   /**
-   * The all-hosts board: another host's store still reads its lanes (a host
-   * just added, or a connection Paseo replaced). A card missing from it now
-   * may be back once it has: not a sign the card is gone.
+   * The all-hosts board: the other hosts whose store still reads its lanes (a
+   * host just added, or a connection Paseo replaced), by id. A card of one of
+   * them missing now may be back once it has: not a sign the card is gone.
    */
-  settling?: boolean;
+  settlingHosts?: ReadonlySet<string>;
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

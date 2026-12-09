@@ -67,11 +67,18 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
  */
 const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
 
-function borrow(serverId: string, online: boolean): PaseoApi | undefined {
+/**
+ * `seen`: the hosts this board has had online since it mounted. An offline
+ * host's last API stands in only for one of them: a board mounted anew does
+ * not know what became of a host meanwhile (taken off the configuration and
+ * added back under its id, say), so it shows nothing of it until it is back.
+ */
+function borrow(serverId: string, online: boolean, seen: Set<string>): PaseoApi | undefined {
   const get = hostsApi.getPaseoClient;
   if (online && get) {
     try {
       const raw = get(serverId);
+      seen.add(serverId);
       const was = borrowed.get(serverId);
       if (was?.raw === raw) return was.api;
       const api = remoteApi(raw);
@@ -82,7 +89,7 @@ function borrow(serverId: string, online: boolean): PaseoApi | undefined {
       // Not connected after all: the last API, if any.
     }
   }
-  return borrowed.get(serverId)?.api;
+  return seen.has(serverId) ? borrowed.get(serverId)?.api : undefined;
 }
 
 /**
@@ -202,10 +209,11 @@ export function useAllHostsBoard(
   // connection holds, and a new one after it replaced the connection, which
   // the host list alone does not always show.
   const next: Remote[] = [];
+  const seen = useRef(new Set<string>()).current;
   if (on && canShowAllHosts()) {
     for (const host of others) {
       const online = host.status === "online";
-      const api = borrow(host.serverId, online);
+      const api = borrow(host.serverId, online, seen);
       if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, cardsApi(host.serverId, api, online)), api });
     }
   }
@@ -224,7 +232,7 @@ export function useAllHostsBoard(
   const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
   // A host whose connection Paseo replaced has a new store, which reads its
   // cards afresh; until every lane has, the merged handle says the board is
-  // settling (`settling`), and a selected card of that host stays selected.
+  // settling (`settlingHosts`), and a selected card of that host stays selected.
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },

@@ -25,6 +25,7 @@ import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
+import { useSelectedCard } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -330,8 +331,10 @@ export function DesktopBoard(props: {
     if (shown === "card" && selection.id === null) setShown(null);
   }, [shown, selection.id]);
   // A card that left the data (deleted, archived away) leaves the sidebar to the overview.
-  // Not while another host's store still reads its lanes: its card may be on its way back.
-  const selectedGone = selection.id !== null && tasks.ready && !tasks.settling && !board.cardById(selection.id);
+  // Read from the live board: the lanes' deferred copy may not have the card yet, or still have it.
+  // Not while its own host's store still reads its lanes (`useSelectedCard`): it may be on its way back.
+  const selectedCard = useSelectedCard(live, selection.id);
+  const selectedGone = selection.id !== null && live.tasks.ready && selectedCard === undefined;
   useEffect(() => {
     if (selectedGone) dispatch({ type: "clear" });
   }, [selectedGone]);

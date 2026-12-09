@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, opensInPaseo, openOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -89,10 +89,10 @@ export interface CardCallbacks {
   onRead?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
-  /** Unarchive an archived task, if the daemon's CLI is reachable (as for Stop). */
-  onUnarchive?(agentId: string): void;
-  /** Archive a done task, as Paseo's own Archive does. */
-  onArchive?(agentId: string, scope?: "self" | "tree"): void;
+  /** Unarchive an archived task, if the daemon's CLI is reachable (as for Stop). `via`: the card's host, on the all-hosts board. */
+  onUnarchive?(agentId: string, via?: TaskHost): void;
+  /** Archive a done task, as Paseo's own Archive does. `via`: the card's host, on the all-hosts board. */
+  onArchive?(agentId: string, scope?: "self" | "tree", via?: TaskHost): void;
   onPermission?(card: TaskCard, button: PermissionButton): void;
   /** Request the details sheet or sidebar. */
   onDetails?(card: TaskCard): void;
@@ -1336,7 +1336,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       hint={hint("action-unarchive", () => strings.details.unarchive)}
       tokens={tokens}
       compact={onPhone}
-      onPress={() => props.onUnarchive?.(card.id)}
+      onPress={() => pressOnHost(card.id, card, props.onUnarchive)}
       testID="task-card-unarchive"
     />
   );
@@ -1360,7 +1360,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       compact={onPhone} hug={hug} line={buttonHeight} menuOpen={archiveMenuOpen} count={archiveChildren.length} theme={theme}
       menuLeft={canOpen} hint={hint("action-archive", () => strings.details.archive)}
       onToggleMenu={() => setArchiveMenuOpen((open) => !open)} onCloseMenu={() => setArchiveMenuOpen(false)}
-      onPick={(scope) => { setArchiveMenuOpen(false); props.onArchive?.(card.id, scope); }}
+      onPick={(scope) => { setArchiveMenuOpen(false); archiveOnHost(card, props.onArchive, scope); }}
       closeMenuLabel={toolbarLabel("Close menu", language)} />
   ) : (
     <CardButton
@@ -1373,7 +1373,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       tokens={tokens}
       compact={onPhone}
       hug={hug}
-      onPress={() => props.onArchive?.(card.id)}
+      onPress={() => archiveOnHost(card, props.onArchive)}
       testID="task-card-archive"
     />
   );
@@ -1849,8 +1849,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
-            unarchive: canUnarchive && !unarchivePending ? () => props.onUnarchive?.(card.id) : undefined,
-            archive: canArchive && !archivePending ? () => props.onArchive?.(card.id) : undefined,
+            unarchive: canUnarchive && !unarchivePending ? () => pressOnHost(card.id, card, props.onUnarchive) : undefined,
+            archive: canArchive && !archivePending ? () => archiveOnHost(card, props.onArchive) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}
           onClose={() => setMenuAt(null)}

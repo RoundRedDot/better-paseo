@@ -322,9 +322,22 @@ export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agen
 
 /** Open `agentId` through `open` on the host of `card` (itself, or the card it was opened from) on the all-hosts board. */
 export function openOnHost(agentId: string, card: Pick<TaskCard, "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
-  if (!open) return;
-  if (card.host) open(agentId, card.host);
-  else open(agentId);
+  pressOnHost(agentId, card, open);
+}
+
+/** Press `run` for `agentId` (unarchive, archive from the details), naming the host of `card` on the all-hosts board: the board judges the press by that host. */
+export function pressOnHost(agentId: string, card: Pick<TaskCard, "host">, run: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  if (!run) return;
+  if (card.host) run(agentId, card.host);
+  else run(agentId);
+}
+
+/** Archive `card` through `archive`, naming its host on the all-hosts board: the press stays with the task it was drawn for. */
+export function archiveOnHost(card: Pick<TaskCard, "id" | "host">, archive: ((agentId: string, scope?: "self" | "tree", via?: TaskHost) => void) | undefined, scope?: "self" | "tree"): void {
+  if (!archive) return;
+  if (card.host) archive(card.id, scope, card.host);
+  else if (scope) archive(card.id, scope);
+  else archive(card.id);
 }
 
 /**

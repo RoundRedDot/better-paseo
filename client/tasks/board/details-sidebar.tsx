@@ -33,9 +33,10 @@ import { toggleItem } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
+import { useSelectedCard } from "./selected-card";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { archivable, openParent, parentOpensInPaseo, remoteCard } from "../model";
+import { archivable, archiveOnHost, openParent, pressOnHost, parentOpensInPaseo, remoteCard } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 import { cardApi } from "../data/route-owner";
 
@@ -117,7 +118,8 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const [layout, setLayout] = useState({ short: false, wide: false });
   const [menu, setMenu] = useState<{ id: string; point: { x: number; y: number } } | null>(null);
   const openMenu = useCallback((id: string, point: { x: number; y: number }) => setMenu({ id, point }), []);
-  const card = selection.id ? board.cardById(selection.id) : undefined;
+  // A card of a host whose connection Paseo replaced stays while the host reads its lanes again.
+  const card = useSelectedCard(board, selection.id);
   useParentTitle(board, card);
   const shown = card && selection.id ? findCard(board.lanes, selection.id) !== null : false;
   const backId = selection.back[selection.back.length - 1]?.id;
@@ -316,8 +318,8 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     childrenOnly: !card.stoppable,
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
-    archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,
+    unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
+    archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id) ? () => archiveOnHost(card, callbacks.onArchive) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;
 }

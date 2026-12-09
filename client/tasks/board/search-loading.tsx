@@ -47,8 +47,10 @@ const emptySubscribe = () => () => {};
 
 export function useSearchCoverage() {
   const context = useContext(SearchCoverageContext);
-  const counts = useSyncExternalStore(context?.status.subscribe ?? emptySubscribe, context?.status.read ?? emptyRead, emptyRead);
-  return { context, counts: context?.query.trim() ? counts : EMPTY };
+  // Any host's first-prompt read wakes the counts: listened to only while there is a search to count.
+  const status = context?.query.trim() ? context.status : null;
+  const counts = useSyncExternalStore(status?.subscribe ?? emptySubscribe, status?.read ?? emptyRead, emptyRead);
+  return { context, counts: status ? counts : EMPTY };
 }
 
 /** A short read never flashes. Clearing the query cancels the minimum lifetime too. */

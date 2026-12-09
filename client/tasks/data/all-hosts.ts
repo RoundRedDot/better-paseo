@@ -12,6 +12,19 @@ export interface HostPart {
   tasks: TasksHandle;
 }
 
+const NONE_SETTLING: ReadonlySet<string> = new Set();
+
+/**
+ * The other hosts whose store still reads its lanes: online, without an
+ * error, and not ready or without the done lane's first page (it comes after
+ * `ready`; the archived lane may never load, its lane off, so it does not
+ * count).
+ */
+function settlingHosts(parts: readonly HostPart[]): ReadonlySet<string> {
+  const ids = parts.slice(1).filter((part) => part.host.online && !part.tasks.error && (!part.tasks.ready || part.tasks.lanes.done.initialLoading === true)).map((part) => part.host.id);
+  return ids.length === 0 ? NONE_SETTLING : new Set(ids);
+}
+
 const tagged = new WeakMap<TaskCard, { host: TaskHost; card: TaskCard }>();
 
 /**
@@ -193,8 +206,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
-    // The done lane's first page comes after `ready`; the archived lane may never load (its lane off), so it does not count.
-    settling: parts.slice(1).some((part) => part.host.online && !part.tasks.error && (!part.tasks.ready || part.tasks.lanes.done.initialLoading === true)),
+    settlingHosts: settlingHosts(parts),
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
     historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),

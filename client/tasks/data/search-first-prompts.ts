@@ -15,9 +15,19 @@ function promptsFor(api: PaseoApi, card: TaskCard) {
   return card.subagent ? subagentFirstPrompts : firstPromptStoreFor(cardApi(api, card));
 }
 
-/** The host a card's prompt is read from, for the read queue: a card that changed host is read again. */
-function hostKey(card: TaskCard): string | null {
-  return remoteCard(card) ? card.host!.id : null;
+/**
+ * The store a card's prompt is read into, for the read queue: a card that
+ * changed host is read again, and so is one whose host came back on the same
+ * connection (its cards read through a new API, so a new store).
+ */
+const storeIds = new WeakMap<object, number>();
+let lastStoreId = 0;
+
+function storeKey(api: PaseoApi, card: TaskCard): number {
+  const store = promptsFor(api, card);
+  let id = storeIds.get(store);
+  if (id === undefined) storeIds.set(store, (id = ++lastStoreId));
+  return id;
 }
 
 export interface SearchCoverage {
@@ -40,9 +50,10 @@ function timelineParent(card: TaskCard): string | undefined {
   return card.subagent ? card.parent?.id : undefined;
 }
 
-function canContinueSearchRead(card: TaskCard, cardById: (id: string) => TaskCard | undefined): boolean {
+/** Whether a read started for `card` still reads what the board shows: the same task, on the same host, into the same store. */
+function canContinueSearchRead(api: PaseoApi, card: TaskCard, cardById: (id: string) => TaskCard | undefined): boolean {
   const current = cardById(card.id);
-  return current !== undefined && sameHost(card, current) && timelineParent(card) === timelineParent(current) && searchTimelineEligible(current, cardById);
+  return current !== undefined && sameHost(card, current) && promptsFor(api, card) === promptsFor(api, current) && timelineParent(card) === timelineParent(current) && searchTimelineEligible(current, cardById);
 }
 
 /**
@@ -85,12 +96,19 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   const wake = useRef<(() => void) | null>(null);
   // Card identities also change on token updates. Only eligibility or a new prompt
   // should restart the queue (a previously empty timeline may now have a message).
-  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, hostKey(card), searchTimelineEligible(card, (id) => byId.get(id)), timelineParent(card), card.timing.lastUserMessageAt])), [cards, byId]);
+  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, storeKey(api, card), searchTimelineEligible(card, (id) => byId.get(id)), timelineParent(card), card.timing.lastUserMessageAt])), [api, cards, byId]);
   useEffect(() => {
     if (!active) return;
+    // A store no card reads into any more (its host gone, or back on a new API) lets go of this search's claims.
+    const reading = new Set(cards.map((card) => promptsFor(api, card)));
+    for (const prompts of [...used.current]) {
+      if (reading.has(prompts)) continue;
+      prompts.release(owner);
+      used.current.delete(prompts);
+    }
     // Each retained callback needs its own binding in the Hermes bundle.
     cards.forEach((card) => {
-      promptsOf(card).claim(card.id, owner, () => latestActive.current && canContinueSearchRead(card, cardById));
+      promptsOf(card).claim(card.id, owner, () => latestActive.current && canContinueSearchRead(api, card, cardById));
     });
   }, [active, cards, revision, api, owner]);
   useEffect(() => {
@@ -103,7 +121,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     const startRead = (id: string, card: TaskCard) => {
       const prompts = promptsOf(card);
       if (prompts.read(id).state === "ready") return;
-      const canRead = () => live && latestActive.current && canContinueSearchRead(card, cardById);
+      const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, cardById);
       if (!canRead()) { seen.delete(id); return; }
       const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner);
       requests.current.add(request);
@@ -132,7 +150,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       }
       for (const card of next) {
         if (!eligible(card)) continue;
-        const key = JSON.stringify([hostKey(card), timelineParent(card), card.timing.lastUserMessageAt]);
+        const key = JSON.stringify([storeKey(api, card), timelineParent(card), card.timing.lastUserMessageAt]);
         if (seen.get(card.id) === key) continue;
         seen.set(card.id, key);
         queue.set(card.id, card);
@@ -171,7 +189,7 @@ export type SearchPrompt = FirstPrompt & { field?: "conversation" };
 /** Shared by a card's retry and the board-wide failed batch. Recheck before every page. */
 export function retrySearchPrompt(api: PaseoApi, card: TaskCard, cardById: (id: string) => TaskCard | undefined, owner?: object, active = () => true): Promise<void> {
   const ownerId = card.subagent ? card.parent?.id : card.id;
-  const canRead = () => active() && canContinueSearchRead(card, cardById);
+  const canRead = () => active() && canContinueSearchRead(api, card, cardById);
   if (!ownerId || !canRead()) return Promise.resolve();
   return card.subagent
     ? requestSubagentFirstPrompt(card.id, ownerId, canRead, owner)

@@ -63,6 +63,29 @@ describe("first-message search", () => {
     expect(mounted.current.messages.get("shared")).toBe("Dragonfruit here");
   });
 
+  it("reads a card again when its host comes back on the same connection, through the API its cards now read", async () => {
+    // Away, the host's reads never answer; back, its cards carry a new host object (the same id) and a new API.
+    const away = { id: "studio", label: "Studio", local: false, online: true };
+    const back = { ...away };
+    const awayRead = vi.fn(() => new Promise<never>(() => {}));
+    const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    const awayApi = { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never;
+    setHostApi(away, awayApi);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    // One card, its timing held: only its host object changes.
+    const card = makeCard("studio-1");
+    const mounted = mount(vi.fn(async () => page("Dragonfruit here")), [{ ...card, host: away }]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(awayRead).toHaveBeenCalled();
+    expect(firstPromptStoreFor(awayApi).read("studio-1").state).toBe("loading");
+    mounted.update([{ ...card, host: back }]);
+    // No card reads into the old store now: the search lets go of what it held there.
+    expect(firstPromptStoreFor(awayApi).read("studio-1").state).toBe("idle");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(backRead).toHaveBeenCalled();
+    expect(mounted.current.messages.get("studio-1")).toBe("Dragonfruit from Studio");
+  });
+
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

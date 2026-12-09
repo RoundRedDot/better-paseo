@@ -722,7 +722,7 @@ describe("useAllHostsBoard across reconnects", () => {
       return null;
     }
     function Watch() {
-      useLayoutEffect(() => { seen.push([current.tasks.byId.has("studio-1"), current.tasks.settling === true]); });
+      useLayoutEffect(() => { seen.push([current.tasks.byId.has("studio-1"), current.tasks.settlingHosts?.has("studio") === true]); });
       return null;
     }
     const tree = () => React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Watch));
@@ -731,7 +731,7 @@ describe("useAllHostsBoard across reconnects", () => {
     await settle();
     try {
       expect(current.tasks.byId.has("studio-1")).toBe(true);
-      expect(current.tasks.settling).toBe(false);
+      expect(current.tasks.settlingHosts?.size ?? 0).toBe(0);
       seen.length = 0;
       // Paseo replaced the connection: a new API, and a new store that has read nothing yet.
       client = second.paseo;
@@ -740,7 +740,7 @@ describe("useAllHostsBoard across reconnects", () => {
       expect(seen.some(([shown]) => !shown)).toBe(true);
       // Whenever the card was missing, the board said so: a selection waits instead of clearing.
       expect(seen.filter(([shown]) => !shown).every(([, settling]) => settling)).toBe(true);
-      expect(current.tasks.settling).toBe(false);
+      expect(current.tasks.settlingHosts?.size ?? 0).toBe(0);
       expect(cardApi(current.paseo, current.tasks.byId.get("studio-1"))).toBe(remoteApi(second.paseo));
     } finally {
       await act(() => renderer.unmount());
@@ -776,6 +776,40 @@ describe("useAllHostsBoard across reconnects", () => {
       expect(current.merged).toBe(false);
       studio = { serverId: "studio", label: "Studio", status: "offline" };
       await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      expect(current.tasks.byId.has("studio-1")).toBe(false);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("shows nothing of an offline host on a board mounted anew, whatever became of it while no board was mounted", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status }],
+      getPaseoClient: (serverId) => {
+        if (status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+        return remote.paseo;
+      },
+    });
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(current.tasks.byId.has("studio-1")).toBe(true);
+      await act(() => renderer.unmount());
+      // With no board mounted, the host was taken off and added back, offline: no board saw it go.
+      status = "offline";
+      await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
       await settle();
       expect(current.tasks.byId.has("studio-1")).toBe(false);
     } finally {
