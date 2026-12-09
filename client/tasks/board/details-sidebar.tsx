@@ -35,7 +35,7 @@ import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { archivable, parentOpensInPaseo } from "../model";
+import { archivable, parentOpensInPaseo, remoteCard } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 
 type GroupKind = (typeof FILTER_GROUP_ORDER)[number];
@@ -89,7 +89,9 @@ export function sameDetailsBoard(last: BoardController, next: BoardController): 
 
 /** The action bar's part of a card's details: what it can do now. */
 function detailActions(board: BoardController, card: TaskCard) {
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  const local = !remoteCard(card);
+  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   return {
     card,
     language: board.language,
@@ -100,10 +102,10 @@ function detailActions(board: BoardController, card: TaskCard) {
     submitQuestions: board.submitQuestions,
     questionDialog: board.questionDialog,
     onPermission: (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button),
-    unarchive: board.unarchive.available ? board.unarchive : null,
+    unarchive: local && board.unarchive.available ? board.unarchive : null,
     archive: board.archive,
-    markRead: board.read.available ? board.read : null,
-    markUnread: board.unread ?? null,
+    markRead: local && board.read.available ? board.read : null,
+    markUnread: local ? board.unread ?? null : null,
   };
 }
 
@@ -277,7 +279,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
         props.onReveal(agentId);
       }}
       onSubtaskMenu={props.onMenu}
-      titleUpdates={board.callbacks.titleUpdates}
+      titleUpdates={remoteCard(card) ? undefined : board.callbacks.titleUpdates}
       todo={todo}
       firstPrompt={firstPrompt}
       sessionTokens={sessionTokens}
@@ -300,7 +302,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
   const callbacks = board.callbacks;
   const title = useTitleUpdateState(callbacks.titleUpdates, card.id);
   const children = activeStopChildren(card).length;
-  const canStop = (card.stoppable || children > 0) && !!callbacks.onStop;
+  const canStop = (card.stoppable || children > 0) && !!callbacks.onStop && !remoteCard(card);
   return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
     autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
     autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
@@ -339,7 +341,8 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
   const lastMessage = useLastMessage(board.paseo, agent?.id ?? "", agent ? lastMessageVersion(agent) : "", shown, live);
   const replyEpoch = lastMessage.prompt.state === "ready" ? lastMessage.prompt.position?.epoch : undefined;
   const humanMessage = useLastHumanMessage(board.paseo, agent?.id ?? "", agent ? `${lastHumanMessageVersion(agent)}|${replyEpoch ?? ""}` : "", shown);
-  const sessionTokens = useSessionTokens(agent?.id ?? "", agent !== undefined && turnRunning(agent) && agent.closed !== true);
+  // The ledger is this plugin's server's: another host's running task has none here.
+  const sessionTokens = useSessionTokens(agent?.id ?? "", agent !== undefined && !remoteCard(agent) && turnRunning(agent) && agent.closed !== true);
   const subagentReads = useSubagentTimeline(
     {
       id: subagent?.id ?? "",

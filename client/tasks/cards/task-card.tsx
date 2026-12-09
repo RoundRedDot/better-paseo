@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -593,7 +593,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // Another host's task: Stop, the marks, Unarchive and titles go through this plugin's server, which only knows its own host.
-  const props = given.card.host && !given.card.host.local
+  const props = remoteCard(given.card)
     ? { ...opened, onStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
@@ -872,7 +872,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // the ring's row is raised above them while it shows.
   const ratio = contextRatio(card.context);
   const ringInPill = layout.modelPill && layout.context && ratio !== null && card.context !== null;
-  const ringFor = (line: number, hasHistory = false) =>
+  const ringFor = (line: number, hasHistory = false, inPill = false) =>
     layout.context && ratio !== null && card.context ? (
       <ContextMeter
         tokens={tokens}
@@ -880,6 +880,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         compact={compact}
         line={line}
         nudge={hasHistory ? 0 : ringNudge(m, line, scale)}
+        opensRight={inPill}
         context={card.context}
         ratio={ratio}
         cost={card.usage?.totalCostUsd ?? null}
@@ -1115,7 +1116,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             </Text>
           </>
         ) : null}
-        {ringInPill ? ringFor(m.pillLine, true) : null}
+        {ringInPill ? ringFor(m.pillLine, true, true) : null}
       </Pill>,
     );
   } else if (thinking) {
@@ -2173,6 +2174,8 @@ function ContextMeter(props: {
   compact: boolean;
   line: number;
   nudge: number;
+  /** In the agent pill, near the card's left: the details open rightwards, over the card, not past its left edge. */
+  opensRight?: boolean;
   context: NonNullable<TaskCard["context"]>;
   ratio: number;
   cost: number | null;
@@ -2207,7 +2210,7 @@ function ContextMeter(props: {
           pointerEvents="none"
           style={{
             position: "absolute",
-            right: -8,
+            ...(props.opensRight ? { left: -8 } : { right: -8 }),
             top: Math.round(props.line * scale) + 6,
             minWidth: 180,
             paddingHorizontal: 8,

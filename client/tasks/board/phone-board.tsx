@@ -24,7 +24,7 @@ import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskContr
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
-import { LANE_STATUS, isHistoryLane, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_STATUS, isHistoryLane, remoteCard, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -677,7 +677,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next);
   };
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  const local = !remoteCard(card);
+  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
@@ -727,17 +729,17 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           permissionButtons={board.buttonsFor(card)}
           onPermission={onPermission}
           onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
-          titleUpdates={board.callbacks.titleUpdates}
+          titleUpdates={local ? board.callbacks.titleUpdates : undefined}
           todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
           lastMessage={lastMessage}
           questionContext={questionContext}
           sessionTokens={sessionTokens}
-          unarchive={board.unarchive.available ? board.unarchive : null}
+          unarchive={local && board.unarchive.available ? board.unarchive : null}
           archive={board.archive}
-          markRead={board.read.available ? board.read : null}
-          markUnread={board.unread ?? null}
+          markRead={local && board.read.available ? board.read : null}
+          markUnread={local ? board.unread ?? null : null}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
@@ -750,7 +752,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge">) {
   const { card, board, theme } = props;
-  const stopAvailable = !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
+  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  const local = !remoteCard(card);
+  const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   return <EdgeActionBar
@@ -766,10 +770,10 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         stop={stop}
         permissionButtons={board.buttonsFor(card)}
         onPermission={onPermission}
-        unarchive={board.unarchive.available ? board.unarchive : null}
+        unarchive={local && board.unarchive.available ? board.unarchive : null}
         archive={board.archive}
-        markRead={board.read.available ? board.read : null}
-        markUnread={board.unread ?? null}
+        markRead={local && board.read.available ? board.read : null}
+        markUnread={local ? board.unread ?? null : null}
       />;
 }
 

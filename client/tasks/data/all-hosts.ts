@@ -28,7 +28,11 @@ export function tagHost(card: TaskCard, host: TaskHost): TaskCard {
   return next;
 }
 
-/** Which part runs the agent: the part whose board has it, else the one whose card names it as a parent. */
+/**
+ * Which part runs the agent: the first part whose board has it (the board's
+ * own host comes first, and `mergeHosts` shows that part's card for an id two
+ * hosts share), else the first whose card names it as a parent.
+ */
 export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart | undefined {
   for (const part of parts) if (part.tasks.byId.has(agentId)) return part;
   for (const part of parts) {
@@ -37,7 +41,7 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
   return undefined;
 }
 
-function mergeLanes(parts: readonly HostPart[]): Record<LaneId, LaneModel> {
+function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostPart>): Record<LaneId, LaneModel> {
   const lanes = {} as Record<LaneId, LaneModel>;
   const [own] = parts;
   for (const id of LANE_ORDER) {
@@ -46,7 +50,8 @@ function mergeLanes(parts: readonly HostPart[]): Record<LaneId, LaneModel> {
     let loading = false;
     for (const part of parts) {
       const lane = part.tasks.lanes[id];
-      for (const card of lane.cards) cards.push(tagHost(card, part.host));
+      // An id two hosts share (a restored backup) is drawn once, from the part `ownerOf` routes it to.
+      for (const card of lane.cards) if (shown.get(card.id) === part) cards.push(tagHost(card, part.host));
       hasMore ||= lane.hasMore;
       loading ||= lane.loading === true;
     }
@@ -64,17 +69,67 @@ function mergeResults(results: TasksRefreshResult[]): TasksRefreshResult {
   return "done";
 }
 
+/** The merged handle's calls. They read the newest parts, so they keep their identity while the snapshots change. */
+export type HostCalls = Pick<
+  TasksHandle,
+  | "clearHistoryError"
+  | "loadMoreSearch"
+  | "beginHistorySearch"
+  | "endHistorySearch"
+  | "refresh"
+  | "loadMoreDone"
+  | "resolveParent"
+  | "refreshParent"
+  | "refreshReads"
+  | "refreshUnreads"
+  | "requestProjectIcon"
+>;
+
+/**
+ * Each call sent to the host it concerns, reading the newest parts from
+ * `current`. Made once per set of hosts: the history search's holders and its
+ * error reset run in effects keyed on these calls (`useSearchHistory`), so a
+ * new function per snapshot would end and begin the search on every update.
+ */
+export function hostCalls(current: () => readonly HostPart[]): HostCalls {
+  const own = () => current()[0]!;
+  const each = (call: (tasks: TasksHandle) => void) => { for (const part of current()) call(part.tasks); };
+  const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
+  return {
+    clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
+    loadMoreSearch: (alive) => each((tasks) => tasks.loadMoreSearch?.(alive)),
+    beginHistorySearch: (holder) => each((tasks) => tasks.beginHistorySearch?.(holder)),
+    endHistorySearch: (holder) => each((tasks) => tasks.endHistorySearch?.(holder)),
+    // An offline host is not asked: its store keeps its last cards and has nothing to read.
+    refresh: () => Promise.all(current().filter((part) => part.host.online).map((part) => part.tasks.refresh())).then(mergeResults),
+    loadMoreDone: () => each((tasks) => tasks.loadMoreDone()),
+    resolveParent: (agentId) => owner(agentId).resolveParent(agentId),
+    refreshParent: (agentId) => owner(agentId).refreshParent(agentId),
+    // Marks live on this plugin's server, which only the board's own host has.
+    refreshReads: () => own().tasks.refreshReads(),
+    refreshUnreads: () => own().tasks.refreshUnreads(),
+    requestProjectIcon: (projectId) => {
+      const parts = current();
+      const holders = parts.filter((part) => part.tasks.workspaces.some((workspace) => workspace.projectId === projectId));
+      for (const part of holders.length > 0 ? holders : [parts[0]!]) part.tasks.requestProjectIcon(projectId);
+    },
+  };
+}
+
 /**
  * One handle over every host's: lanes merged in each lane's own order, the
  * filter options pooled, and each call sent to the host it concerns. `parts`
- * starts with the board's own host.
+ * starts with the board's own host. `calls` are the board's stable ones
+ * (`hostCalls`); without them, calls over these parts.
  */
-export function mergeHosts(parts: readonly HostPart[]): TasksHandle {
+export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCalls(() => parts)): TasksHandle {
   const [own] = parts;
   if (!own) throw new Error("mergeHosts needs the board's own host");
-  const lanes = mergeLanes(parts);
+  const shown = new Map<string, HostPart>();
+  for (const part of parts) for (const id of part.tasks.byId.keys()) if (!shown.has(id)) shown.set(id, part);
+  const lanes = mergeLanes(parts, shown);
   const byId = new Map<string, TaskCard>();
-  for (const part of parts) for (const card of part.tasks.byId.values()) byId.set(card.id, tagHost(card, part.host));
+  for (const [id, part] of shown) byId.set(id, tagHost(part.tasks.byId.get(id)!, part.host));
   const counts: BoardCounts = {
     needsInput: lanes.needs_input.cards.length,
     running: lanes.running.cards.length,
@@ -82,42 +137,29 @@ export function mergeHosts(parts: readonly HostPart[]): TasksHandle {
     done: lanes.done.cards.length,
     archived: lanes.archived.cards.length,
   };
-  const workspaces: WorkspaceOption[] = parts.flatMap((part) => part.tasks.workspaces);
+  // Hosts that share a project path share its ids: one option, which filters to both hosts' cards.
+  const workspaces = new Map<string, WorkspaceOption>();
   const providers = new Map<string, string>();
   const labels = new Map<string, TaskLabel>();
   for (const part of parts) {
+    for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, workspace);
     for (const provider of part.tasks.providers) if (!providers.has(provider.id)) providers.set(provider.id, provider.label);
     for (const label of part.tasks.labels) if (!labels.has(label.name)) labels.set(label.name, label);
   }
-  const remoteError = parts.slice(1).find((part) => part.tasks.error)?.host;
-  const error = own.tasks.error ?? (remoteError ? `${remoteError.label}: ${parts.find((part) => part.host === remoteError)!.tasks.error}` : null);
-  const each = (call: (tasks: TasksHandle) => void) => { for (const part of parts) call(part.tasks); };
-  const owner = (agentId: string) => (ownerOf(parts, agentId) ?? own).tasks;
+  // An offline host's pill says so already; its failed reads are not the board's error.
+  const remoteError = parts.slice(1).find((part) => part.host.online && part.tasks.error);
+  const error = own.tasks.error ?? (remoteError ? `${remoteError.host.label}: ${remoteError.tasks.error}` : null);
   return {
     lanes,
     counts,
     byId,
-    workspaces,
+    workspaces: [...workspaces.values()],
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: own.tasks.ready,
     error,
     historyBlocked: parts.some((part) => part.tasks.historyBlocked === true),
     historyError: parts.map((part) => part.tasks.historyError).find((value) => value) ?? null,
-    clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
-    loadMoreSearch: (current) => each((tasks) => tasks.loadMoreSearch?.(current)),
-    beginHistorySearch: (holder) => each((tasks) => tasks.beginHistorySearch?.(holder)),
-    endHistorySearch: (holder) => each((tasks) => tasks.endHistorySearch?.(holder)),
-    refresh: () => Promise.all(parts.map((part) => part.tasks.refresh())).then(mergeResults),
-    loadMoreDone: () => each((tasks) => tasks.loadMoreDone()),
-    resolveParent: (agentId) => owner(agentId).resolveParent(agentId),
-    refreshParent: (agentId) => owner(agentId).refreshParent(agentId),
-    // Marks live on this plugin's server, which only the board's own host has.
-    refreshReads: () => own.tasks.refreshReads(),
-    refreshUnreads: () => own.tasks.refreshUnreads(),
-    requestProjectIcon: (projectId) => {
-      const holders = parts.filter((part) => part.tasks.workspaces.some((workspace) => workspace.projectId === projectId));
-      for (const part of holders.length > 0 ? holders : [own]) part.tasks.requestProjectIcon(projectId);
-    },
+    ...calls,
   };
 }

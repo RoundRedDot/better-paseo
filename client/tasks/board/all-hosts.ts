@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { TaskHost } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
-import { mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
+import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
 
 /**
  * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
@@ -55,28 +55,89 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
   return use ? use() : NO_HOSTS;
 }
 
+// --- Borrowed APIs ------------------------------------------------------------
+
 /**
- * Each host's borrowed API, kept while its connection holds: a host that went
- * offline keeps its last API, so its store keeps its last cards. A reconnect
- * hands out a new API, and with it a new store.
+ * A borrowed API throws as soon as it is called on a host that went offline,
+ * a connection Paseo replaced, or a released borrow ("Paseo host is
+ * disconnected"). The board's own API never does, and nothing that reads an
+ * agent (a card's todo, its details, a permission answer) expects it: thrown
+ * in an effect, it would take the whole board down. So every call on another
+ * host's API goes through this guard: a subscription that cannot start does
+ * nothing (and says so through its `onError`, when it takes one), a snapshot
+ * read returns null, and any other call rejects, as a failed request does.
  */
-const borrowed = new Map<string, PaseoApi>();
+const SYNC_RESULTS: Record<string, () => unknown> = {
+  subscribe: () => () => {},
+  current: () => null,
+};
+
+const guards = new WeakMap<object, object>();
+
+/** The guard on its own, for tests. */
+export function guardBorrowedApi<T>(value: T): T {
+  return guard(value);
+}
+
+function guard<T>(value: T): T {
+  if (typeof value !== "object" || value === null) return value;
+  // What a request resolves to (a list and its subscription) is guarded too: closing that subscription calls the API.
+  if (typeof (value as { then?: unknown }).then === "function") return (value as unknown as Promise<unknown>).then(guard) as T;
+  const hit = guards.get(value);
+  if (hit) return hit as T;
+  const wrapped = new Proxy(value, {
+    get(target, key) {
+      const member: unknown = Reflect.get(target, key, target);
+      // A frozen value must come back as itself (a proxy's invariant).
+      const own = Reflect.getOwnPropertyDescriptor(target, key);
+      if (own && !own.configurable && "value" in own && !own.writable) return member;
+      if (typeof member !== "function") return guard(member);
+      return (...args: unknown[]) => {
+        try {
+          return guard(Reflect.apply(member, target, args));
+        } catch (error) {
+          const name = typeof key === "string" ? key : "";
+          const sync = SYNC_RESULTS[name];
+          if (sync) {
+            const options = args[1] as { onError?: (error: unknown) => void } | undefined;
+            if (name === "subscribe") options?.onError?.(error);
+            return sync();
+          }
+          const failed = Promise.reject(error);
+          // Rejects for a caller that waits on it; one that does not (closing a subscription) gets no unhandled-rejection warning.
+          failed.catch(() => {});
+          return failed;
+        }
+      };
+    },
+  });
+  guards.set(value, wrapped);
+  return wrapped as T;
+}
+
+/**
+ * Each host's borrowed API, guarded, kept while its connection holds: a host
+ * that went offline keeps its last API, so its store keeps its last cards. A
+ * reconnect hands out a new API, and with it a new store.
+ */
+const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
 
 function borrow(serverId: string, online: boolean): PaseoApi | undefined {
   const get = hostsApi.getPaseoClient;
   if (online && get) {
     try {
-      const api = get(serverId);
-      if (borrowed.get(serverId) !== api) {
-        markRemoteTasksApi(api);
-        borrowed.set(serverId, api);
-      }
+      const raw = get(serverId);
+      const was = borrowed.get(serverId);
+      if (was?.raw === raw) return was.api;
+      const api = guard(raw);
+      markRemoteTasksApi(api);
+      borrowed.set(serverId, { raw, api });
       return api;
     } catch {
       // Not connected after all: the last API, if any.
     }
   }
-  return borrowed.get(serverId);
+  return borrowed.get(serverId)?.api;
 }
 
 /** One object per host state, so a card tagged with it keeps its identity (`tagHost`). */
@@ -105,7 +166,11 @@ export interface AllHostsBoard {
   merged: boolean;
   /** The other configured hosts, for the host menu: whether each is connected. */
   hosts: readonly ConfiguredHost[];
+  /** The host that runs an agent the board knows of (its card, or a card naming it as parent); undefined on the own host or off. */
+  hostOf(agentId: string): TaskHost | undefined;
 }
+
+const NO_REMOTES: readonly Remote[] = [];
 
 /**
  * The board's own tasks, joined with every other host's when `on`. Off, or
@@ -121,18 +186,26 @@ export function useAllHostsBoard(
 ): AllHostsBoard {
   const configured = useConfiguredHosts();
   const others = useMemo(() => configured.filter((host) => host.serverId !== own.id), [configured, own.id]);
-  const othersKey = JSON.stringify(others.map((host) => [host.serverId, host.label, host.status === "online"]));
-  const remotes = useMemo<Remote[]>(() => {
-    if (!on || !canShowAllHosts()) return [];
-    const out: Remote[] = [];
+  // Borrowed on every render: Paseo hands back the same API while the
+  // connection holds, and a new one after it replaced the connection, which
+  // the host list alone does not always show.
+  const next: Remote[] = [];
+  if (on && canShowAllHosts()) {
     for (const host of others) {
       const online = host.status === "online";
       const api = borrow(host.serverId, online);
-      if (api) out.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online), api });
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online), api });
     }
-    return out;
-  }, [on, othersKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const apis = useMemo(() => remotes.map((remote) => remote.api), [remotes]);
+  }
+  const last = useRef<readonly Remote[]>(NO_REMOTES);
+  const same = next.length === last.current.length && next.every((remote, index) => remote.api === last.current[index]!.api && remote.host === last.current[index]!.host);
+  if (!same) last.current = next.length === 0 ? NO_REMOTES : next;
+  const remotes = last.current;
+  // The stores follow the APIs only: a renamed or offline host keeps its store.
+  const apisKey = remotes.map((remote) => remote.api);
+  const lastApis = useRef<readonly PaseoApi[]>([]);
+  if (apisKey.length !== lastApis.current.length || apisKey.some((api, index) => api !== lastApis.current[index])) lastApis.current = apisKey;
+  const apis = lastApis.current;
   const remoteTasks = useHostsTasks(apis, options, beforeRelease);
   const ownHost = hostObject(own.id, own.label, true, true);
   const parts = useMemo<HostPart[] | null>(
@@ -142,19 +215,27 @@ export function useAllHostsBoard(
     ]),
     [ownHost, tasks, remotes, remoteTasks],
   );
-  // Agent handles follow the newest parts: an action on a card reaches the host the card came from.
-  const route = useMemo(() => ({ parts: null as HostPart[] | null }), []);
-  route.parts = parts;
+  // Routing and the merged handle's calls read the newest parts, so they keep
+  // their identity across snapshots and host renames: only the set of hosts
+  // changes them.
+  const route = useRef<{ parts: HostPart[] | null; remotes: readonly Remote[] }>({ parts: null, remotes: NO_REMOTES });
+  route.current = { parts, remotes };
+  const merging = parts !== null;
   const routed = useMemo(() => {
-    if (remotes.length === 0) return paseo;
+    if (!merging) return paseo;
     return routeAgentsApi(paseo, (agentId) => {
-      const current = route.parts;
-      if (!current) return undefined;
-      const owner = ownerOf(current, agentId);
+      const current = route.current.parts;
+      const owner = current ? ownerOf(current, agentId) : undefined;
       if (!owner || owner.host.local) return undefined;
-      return remotes.find((remote) => remote.host.id === owner.host.id)?.api;
+      return route.current.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
     });
-  }, [paseo, remotes, route]);
-  const merged = useMemo(() => (parts ? mergeHosts(parts) : tasks), [parts, tasks]);
-  return { tasks: merged, paseo: routed, merged: parts !== null, hosts: others };
+  }, [paseo, merging]);
+  const calls = useMemo(() => (merging ? hostCalls(() => route.current.parts ?? []) : null), [merging, apis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const merged = useMemo(() => (parts && calls ? mergeHosts(parts, calls) : tasks), [parts, calls, tasks]);
+  const hostOf = useMemo(() => (agentId: string): TaskHost | undefined => {
+    const current = route.current.parts;
+    const host = current ? ownerOf(current, agentId)?.host : undefined;
+    return host && !host.local ? host : undefined;
+  }, []);
+  return { tasks: merged, paseo: routed, merged: merging, hosts: others, hostOf };
 }

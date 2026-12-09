@@ -26,6 +26,8 @@ import { resolveTasksLanguage } from "../i18n";
 import { fallbackLabelColor } from "../label-colors";
 import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
+import { setRouteOwner } from "./route-owner";
+export { ownerApi } from "./route-owner";
 import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
@@ -786,6 +788,8 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         stoppable: false,
         autoReadTimeline: parent.autoReadTimeline,
         subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null },
+        // On the all-hosts board, its parent's host pill.
+        ...(parent.host ? { host: parent.host } : null),
       };
     });
   subagentCardCache.set(parent, out);
@@ -1173,6 +1177,7 @@ function baseApi(api: PaseoApi): PaseoApi {
   return routeBase.get(api) ?? api;
 }
 
+
 /**
  * The board's API with `agents.ref` sent to the host that owns the agent, so
  * an action on another host's card (archive, permission, a read of its
@@ -1201,6 +1206,7 @@ export function routeAgentsApi(local: PaseoApi, hostOf: (agentId: string) => Pas
     },
   });
   routeBase.set(routed, baseApi(local));
+  setRouteOwner(routed, hostOf);
   return routed;
 }
 /** Stores with a warm hold, so turning the board off can drop them all. */

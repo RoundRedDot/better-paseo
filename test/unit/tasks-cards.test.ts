@@ -2355,12 +2355,12 @@ describe("TaskCardView host pill (all-hosts board)", () => {
   });
 
   it("leaves renames, titles, marks and unarchive out of another host's menu", () => {
-    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, unarchive() {}, read() {}, unread() {} };
+    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, unarchive() {}, read() {}, unread() {}, stop() {} };
     const keys = (card: TaskCard) => cardMenuSections(card, cardStrings("en"), all).flatMap((section) => section.items.map((item) => item.key));
     const card = sampleCards(NOW)[0]!;
-    expect(keys({ ...card, host: OWN })).toEqual(expect.arrayContaining(["rename", "auto-title", "archive", "unarchive", "read"]));
+    expect(keys({ ...card, host: OWN })).toEqual(expect.arrayContaining(["rename", "auto-title", "archive", "unarchive", "read", "stop"]));
     const remote = keys({ ...card, host: STUDIO });
-    for (const key of ["rename", "auto-title", "unarchive", "read", "unread"]) expect(remote).not.toContain(key);
+    for (const key of ["rename", "auto-title", "unarchive", "read", "unread", "stop"]) expect(remote).not.toContain(key);
     // Archive and Open go through the host's own daemon, so they stay.
     expect(remote).toEqual(expect.arrayContaining(["open", "archive"]));
   });

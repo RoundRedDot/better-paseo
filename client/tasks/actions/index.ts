@@ -9,6 +9,7 @@ import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { activeStopChildren, stopTargets } from "./stop-targets";
 import { archiveScope, type ArchiveScope } from "./archive-scope";
+import { ownerApi } from "../data/route-owner";
 
 /** One permission button the card draws. `open` jumps to the tab instead of answering. */
 export interface PermissionButton {
@@ -882,14 +883,18 @@ export function useArchiveControl(options: {
   const press = useCallback((agentId: string, scope?: ArchiveScope) => {
     if (pendingRef.current.has(agentId)) return;
     const zh = latest.current.language === "zh";
+    // The daemon that runs the task, taken now: on the all-hosts board the
+    // list of its children and every archive go to that host, even if the
+    // board changes while the confirmation is open.
+    const paseo = ownerApi(latest.current.paseo, agentId);
     const run = () => {
       if (pendingRef.current.has(agentId)) return;
       setPending(agentId, true);
       const timeoutMessage = zh ? "归档请求没有响应。" : "The archive request did not answer.";
       const progress = { detached: 0, archived: 0 };
       const request = scope
-        ? archiveScope(latest.current.paseo, agentId, scope, progress)
-        : withTimeout(Promise.resolve().then(() => latest.current.paseo.agents.ref(agentId).archive()), ARCHIVE_TIMEOUT_MS, timeoutMessage);
+        ? archiveScope(paseo, agentId, scope, progress)
+        : withTimeout(Promise.resolve().then(() => paseo.agents.ref(agentId).archive()), ARCHIVE_TIMEOUT_MS, timeoutMessage);
       void request
         .catch((error: unknown) => {
           if (!mountedRef.current) return;

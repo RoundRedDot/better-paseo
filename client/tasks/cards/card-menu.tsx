@@ -9,7 +9,7 @@ import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, useTasksF
 import { getEnhancerPreferences } from "../../preferences";
 import { copiedToast, toolbarLabel } from "../../i18n/toolbar-strings";
 import { COPY_FAILED_MESSAGE } from "../../ui/copy-controller";
-import type { TaskCard } from "../model";
+import { remoteCard, type TaskCard } from "../model";
 import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { cardStrings } from "./strings";
 import { TaskRenameDialog } from "./rename-dialog";
@@ -63,7 +63,7 @@ export interface CardMenuActions {
 export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof cardStrings>, given: CardMenuActions): MenuSection[] {
   // Another host's task on the all-hosts board: renames, titles, marks and
   // unarchive go through this plugin's server, which only knows its own host.
-  const actions = card.host && !card.host.local ? { ...given, rename: undefined, autoTitle: undefined, read: undefined, unread: undefined, unarchive: undefined } : given;
+  const actions = remoteCard(card) ? { ...given, rename: undefined, autoTitle: undefined, read: undefined, unread: undefined, unarchive: undefined, stop: undefined } : given;
   const location = card.location;
   const copies: [key: string, label: string, toast: string, icon: string, shortcut: string, text: string | null][] = [
     // A provider subagent's id is its tool call's, not a session's.

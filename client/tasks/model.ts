@@ -302,6 +302,15 @@ export interface TaskHost {
 }
 
 /**
+ * Another host's card on the all-hosts board. Stop, the read marks, renames,
+ * titles and unarchive go through this plugin's server, which only knows its
+ * own host: such a card offers none of them.
+ */
+export function remoteCard(card: { host?: TaskHost }): boolean {
+  return card.host !== undefined && !card.host.local;
+}
+
+/**
  * Its tab opens in Paseo. An archived task does not: a plugin's `openAgent`
  * cannot pin the tab (Paseo 0.12), so the workspace drops it as soon as it
  * opens and shows another of its tabs instead. Unarchive first.

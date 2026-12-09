@@ -14,7 +14,7 @@ import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCa
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, opensInPaseo, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -325,7 +325,7 @@ export function useBoard(
     const merged = allHosts.tasks;
     // This plugin's server checks its own host's agents only; another host's daemon answers for its own.
     const check: typeof ownAvailability.check = (agentId, operation) =>
-      merged.byId.get(agentId)?.host?.local === false ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
+      remoteCard(merged.byId.get(agentId) ?? {}) ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
     return { tasks: merged, check };
   }, [allHosts.merged, allHosts.tasks, ownAvailability]);
   const tasks = availability.tasks;
@@ -395,7 +395,7 @@ export function useBoard(
     if (turnsRunning.current) {
       for (const id of running) {
         // Titles come from this plugin's server, which only knows its own host's agents.
-        if (!turnsRunning.current.has(id) && automaticTitles && tasks.byId.get(id)?.host?.local !== false) titleUpdates.attach(id);
+        if (!turnsRunning.current.has(id) && automaticTitles && !remoteCard(tasks.byId.get(id) ?? {})) titleUpdates.attach(id);
       }
       // Filtered subscriptions can remove a card before its next snapshot arrives.
       for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
@@ -412,7 +412,9 @@ export function useBoard(
   const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
   const firstPrompts = useSearchFirstPrompts(boardApi, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
-  const conversations = useSearchConversations(paseo, unfiltered, fullConversationSearch ? filters.query : "", !searchCancelled);
+  // The full-text search runs on this plugin's server, which reads its own host's conversations only.
+  const conversationLanes = useMemo(() => (allHosts.merged ? ownHostLanes(unfiltered) : unfiltered), [allHosts.merged, unfiltered]);
+  const conversations = useSearchConversations(paseo, conversationLanes, fullConversationSearch ? filters.query : "", !searchCancelled);
   const search = fullConversationSearch ? conversations : firstPrompts;
   const filtered = useMemo(() => filterLanes(unfiltered, filters, search.messages, home), [unfiltered, filters, search.messages, home]);
   // The order is taken when the sort or the cards change, never on a clock
@@ -463,8 +465,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -558,7 +560,8 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
-    const host = card?.host ?? (card?.parent ? byIdRef.current.get(card.parent.id)?.host : undefined);
+    // A parent off the board is found through the card that names it (`hostOf`).
+    const host = card?.host ?? latest.current.hostOf(agentId);
     if (host && !host.local) {
       // Paseo opens it on its own host; the unread marks are this plugin's server's, which does not know it.
       navigation.openAgent({ agentId, serverId: host.id });
@@ -600,13 +603,14 @@ export function useBoard(
         handlers.current?.reveal(agentId);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
-      onStop: stopAvailable ? (card, stopOptions) => latest.current.stop.press(card, stopOptions) : undefined,
+      // Stop, the marks and unarchive go through this plugin's server: never for another host's card.
+      onStop: stopAvailable ? (card, stopOptions) => { if (!remoteCard(card)) latest.current.stop.press(card, stopOptions); } : undefined,
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
-      onRead: readAvailable ? (card) => write(card.id, "read", () => latest.current.read.press(card)) : undefined,
+      onRead: readAvailable ? (card) => { if (!remoteCard(card)) write(card.id, "read", () => latest.current.read.press(card)); } : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
-      onUnread: (card) => latest.current.unread.press(card),
-      onUnarchive: unarchiveAvailable ? (agentId) => write(agentId, "unarchive", () => latest.current.unarchive.press(agentId)) : undefined,
+      onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
+      onUnarchive: unarchiveAvailable ? (agentId) => { if (!latest.current.hostOf(agentId)) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId)); } : undefined,
       onArchive: (agentId, scope) => write(agentId, "archive", () => latest.current.archive.press(agentId, scope)),
       onPermission: (card, button) => {
         if (button.kind === "question") {
@@ -636,12 +640,16 @@ export function useBoard(
   const guardedRead = useMemo(() => ({
     ...read,
     pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(`read:${agentId}`),
-    press: (card: TaskCard) => write(card.id, "read", () => read.press(card)),
+    press: (card: TaskCard) => { if (!remoteCard(card)) write(card.id, "read", () => read.press(card)); },
   }), [read, write, checkingWrites]);
+  const guardedUnread = useMemo(() => ({
+    ...unread,
+    press: (card: TaskCard) => { if (!remoteCard(card)) unread.press(card); },
+  }), [unread]);
   const guardedUnarchive = useMemo(() => ({
     ...unarchive,
     pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(`unarchive:${agentId}`),
-    press: (agentId: string) => write(agentId, "unarchive", () => unarchive.press(agentId)),
+    press: (agentId: string) => { if (!latest.current.hostOf(agentId)) write(agentId, "unarchive", () => unarchive.press(agentId)); },
   }), [unarchive, write, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
@@ -690,7 +698,7 @@ export function useBoard(
     visible,
     stop,
     read: guardedRead,
-    unread,
+    unread: guardedUnread,
     unarchive: guardedUnarchive,
     archive: guardedArchive,
     callbacks,
@@ -791,4 +799,15 @@ export function keepSameLanes(last: Record<LaneId, LaneModel>, next: Record<Lane
     if (!same) changed = true;
   }
   return changed ? out : last;
+}
+
+/** The lanes with the board's own host's cards only (`remoteCard`), for what this plugin's server reads. */
+function ownHostLanes(lanes: Record<LaneId, LaneModel>): Record<LaneId, LaneModel> {
+  const out = {} as Record<LaneId, LaneModel>;
+  for (const id of LANE_ORDER) {
+    const lane = lanes[id];
+    const cards = lane.cards.filter((card) => !remoteCard(card));
+    out[id] = cards.length === lane.cards.length ? lane : { ...lane, cards };
+  }
+  return out;
 }

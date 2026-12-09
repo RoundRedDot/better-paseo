@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { laneCompare, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
+import { guardBorrowedApi, setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 import { mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
@@ -169,6 +169,71 @@ describe("mergeHosts", () => {
   });
 });
 
+describe("mergeHosts, shared ids and offline hosts", () => {
+  it("draws an id two hosts share once, from the host every call for it goes to", () => {
+    const card = sampleCards(NOW).find((candidate) => candidate.lane === "running")!;
+    const ownTasks = handle([card]);
+    const remoteTasks = handle([{ ...card, title: "Studio copy" }]);
+    const parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
+    const merged = mergeHosts(parts);
+    expect(merged.lanes.running.cards.filter((shown) => shown.id === card.id)).toHaveLength(1);
+    expect(merged.byId.get(card.id)!.host).toBe(OWN);
+    expect(merged.byId.get(card.id)!.title).toBe(card.title);
+    expect(ownerOf(parts, card.id)!.host).toBe(OWN);
+    expect(merged.counts.running).toBe(1);
+    merged.resolveParent(card.id);
+    expect(ownTasks.resolveParent).toHaveBeenCalledWith(card.id);
+    expect(remoteTasks.resolveParent).not.toHaveBeenCalled();
+  });
+
+  it("offers one workspace option for a workspace id two hosts share", () => {
+    const shared = { id: "w1", projectId: "p1" } as never;
+    const merged = mergeHosts([{ host: OWN, tasks: handle([], { workspaces: [shared] }) }, { host: STUDIO, tasks: handle([], { workspaces: [{ id: "w1", projectId: "p1" } as never] }) }]);
+    expect(merged.workspaces).toEqual([shared]);
+  });
+
+  it("neither reports nor refreshes an offline host, whose cards stay", async () => {
+    const { own, remote } = twoHosts();
+    const offline = { ...STUDIO, online: false };
+    const remoteTasks = handle(remote, { error: "Paseo host is disconnected: studio", refresh: vi.fn(async () => "failed" as const) });
+    const merged = mergeHosts([{ host: OWN, tasks: handle(own) }, { host: offline, tasks: remoteTasks }]);
+    expect(merged.error).toBeNull();
+    expect(merged.byId.get(remote[0]!.id)!.host).toBe(offline);
+    await expect(merged.refresh()).resolves.toBe("done");
+    expect(remoteTasks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("guardBorrowedApi", () => {
+  it("turns a disconnected host's synchronous throws into a no-op subscription, a null snapshot and a rejection", async () => {
+    const gone = () => { throw new Error("Paseo host is disconnected: studio"); };
+    const onError = vi.fn();
+    const handleOf = { timeline: { subscribe: gone }, backgroundWork: { subscribe: gone }, current: gone, archive: gone, id: "studio-1" };
+    const raw = { agents: { ref: () => handleOf } } as unknown as PaseoApi;
+    const api = guardBorrowedApi(raw);
+    const ref = api.agents.ref("studio-1");
+    expect(ref.id).toBe("studio-1");
+    const stop = (ref.timeline as unknown as { subscribe(listener: () => void): () => void }).subscribe(() => {});
+    expect(typeof stop).toBe("function");
+    expect(() => stop()).not.toThrow();
+    ref.backgroundWork.subscribe(() => {}, { onError });
+    expect(onError).toHaveBeenCalledOnce();
+    expect(ref.current()).toBeNull();
+    await expect(ref.archive()).rejects.toThrow("disconnected");
+    // The same object each time, so a store keyed on it stays one store.
+    expect(guardBorrowedApi(raw)).toBe(api);
+    expect(api.agents.ref("studio-1")).toBe(ref);
+  });
+
+  it("guards what a request resolves to, such as a list's subscription", async () => {
+    const subscription = { close: () => { throw new Error("Paseo client is released: studio"); } };
+    const raw = { agents: { list: async () => ({ entries: [], subscription }) } } as unknown as PaseoApi;
+    const listed = await guardBorrowedApi(raw).agents.list({ subscribe: {} } as never) as unknown as { subscription: { close(): unknown } };
+    const closed = listed.subscription.close();
+    await expect(closed).rejects.toThrow("released");
+  });
+});
+
 describe("routeAgentsApi", () => {
   it("sends an agent's handle to the host that runs it, and everything else to the board's own API", () => {
     const ownRef = vi.fn((id: string) => ({ host: "own", id }));
@@ -183,6 +248,10 @@ describe("routeAgentsApi", () => {
     expect(routed.workspaces).toBe(own.workspaces);
     expect(ownRef).toHaveBeenCalledOnce();
     expect(remoteRef).toHaveBeenCalledTimes(2);
+    // Work beyond the agent's handle (listing its children to archive them) takes the owner's whole API.
+    expect(ownerApi(routed, "studio-1")).toBe(remote);
+    expect(ownerApi(routed, "local-1")).toBe(routed);
+    expect(ownerApi(own, "studio-1")).toBe(own);
   });
 });
 
@@ -202,7 +271,7 @@ describe("useAllHostsBoard", () => {
     setHostsApiForTests({
       useHosts: () => hosts,
       getPaseoClient: (serverId) => {
-        if (serverId !== "studio") throw new Error(`not connected: ${serverId}`);
+        if (serverId !== "studio" || hosts[1]!.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
         return remote.paseo;
       },
     });
@@ -272,6 +341,15 @@ describe("useAllHostsBoard", () => {
       expect(remoteRef).toHaveBeenCalledWith("studio-1");
       expect(ownRef).toHaveBeenCalledWith("own-1");
       expect(ownRef).not.toHaveBeenCalledWith("studio-1");
+      // Archiving a remote task with its children lists them on its own host.
+      expect(ownerApi(mounted.current.paseo, "studio-1")).not.toBe(mounted.current.paseo);
+      const remoteList = vi.spyOn(mounted.remote.paseo.agents, "list");
+      const ownList = vi.spyOn(mounted.own.paseo.agents, "list");
+      await ownerApi(mounted.current.paseo, "studio-1").agents.list({});
+      expect(remoteList).toHaveBeenCalledOnce();
+      expect(ownList).not.toHaveBeenCalled();
+      expect(mounted.current.hostOf("studio-1")?.id).toBe("studio");
+      expect(mounted.current.hostOf("own-1")).toBeUndefined();
       // Off again: the own board, untouched.
       await mounted.set(false);
       await mounted.settle();
@@ -281,6 +359,74 @@ describe("useAllHostsBoard", () => {
       await mounted.unmount();
       setHostsApiForTests(null);
       setLastTurnLoader(null);
+    }
+  });
+});
+
+describe("useAllHostsBoard over time", () => {
+  const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const agent = (id: string, ageMs = 1_000) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(ageMs), updatedAt: recent(ageMs), activeTurn: { turnId: "t", startedAt: recent(ageMs) } } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+  const settle = async () => {
+    for (let round = 0; round < 4; round += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+    }
+  };
+
+  it("keeps the merged calls and the routed API across snapshots and renames, and a host's cards while it is offline", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let studio = { serverId: "studio", label: "Studio", status: "online" };
+    const getPaseoClient = vi.fn((serverId: string) => {
+      if (serverId !== "studio" || studio.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+      return remote.paseo;
+    });
+    setHostsApiForTests({ useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, studio], getPaseoClient });
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      const first = current;
+      expect(first.merged).toBe(true);
+      // A new snapshot from the other host: new lanes, the same calls and API.
+      await act(async () => { remote.upsertAgent(agent("studio-2", 500)); });
+      await settle();
+      expect(current.tasks).not.toBe(first.tasks);
+      expect(current.tasks.byId.has("studio-2")).toBe(true);
+      for (const key of ["beginHistorySearch", "endHistorySearch", "clearHistoryError", "loadMoreSearch", "refresh", "resolveParent"] as const) {
+        expect(current.tasks[key]).toBe(first.tasks[key]);
+      }
+      expect(current.paseo).toBe(first.paseo);
+      // Renamed: the pill changes, the routed API does not.
+      studio = { ...studio, label: "Studio M4" };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      expect(current.tasks.byId.get("studio-1")!.host!.label).toBe("Studio M4");
+      expect(current.paseo).toBe(first.paseo);
+      expect(current.tasks.beginHistorySearch).toBe(first.tasks.beginHistorySearch);
+      // Offline: its cards stay, marked offline, and nothing on the board throws.
+      const ref = vi.spyOn(remote.paseo.agents, "ref").mockImplementation(() => ({ timeline: { subscribe: () => { throw new Error("Paseo host is disconnected: studio"); } } }) as never);
+      studio = { ...studio, status: "offline" };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      const card = current.tasks.byId.get("studio-1")!;
+      expect(card.host).toMatchObject({ id: "studio", online: false });
+      expect(current.tasks.error).toBeNull();
+      const timeline = current.paseo.agents.ref("studio-1").timeline as unknown as { subscribe(listener: () => void): () => void };
+      expect(() => timeline.subscribe(() => {})).not.toThrow();
+      ref.mockRestore();
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
     }
   });
 });
