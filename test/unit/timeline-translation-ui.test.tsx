@@ -1701,6 +1701,54 @@ describe("notice translation", () => {
     composer: undefined,
   });
 
+  it.each([
+    ["ios", "translated job"],
+    ["android", "translated job"],
+    ["ios", "warning"],
+    ["android", "warning"],
+  ] as const)("keeps multiline notice controls on the first line on %s (%s)", async (platform, kind) => {
+    const job = kind === "translated job";
+    const warning = "The background operation needs more time to finish processing the requested changes.";
+    const source = job ? "Background job bg_1 (printf example) has completed." : warning;
+    const message = job ? "后台任务 bg_1 (printf example) 已完成。正在等待其他操作处理完毕，请稍候。" : warning;
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.hover = false;
+    if (job) mocks.rpc.mockResolvedValue(doneState(message));
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(
+        LiveNoticeRenderer, noticeProps(source, job ? "info" : "warning", platform) as never,
+      ));
+    });
+
+    const root = renderer!.root;
+    const translate = root.find((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate");
+    if (job) {
+      await act(async () => translate.props.onPress({ stopPropagation() {} }));
+      await vi.waitFor(() => expect(translate.props.accessibilityLabel).toBe("Show original"));
+    }
+    const row = root.find((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined);
+    const status = row.find((node) => String(node.type) === "Icon" && node.props.name === (job ? "Info" : "TriangleAlert"));
+    const texts = row.findAll((node) => String(node.type) === "Text");
+    const [summary, time] = texts;
+    expect(summary!.props.children).toBe(message);
+    const arrow = () => row.find((node) => String(node.type) === "Icon" && node.props.name === (row.props["aria-expanded"] ? "ChevronDown" : "ChevronRight"));
+    const measure = () => measureHostTree(root, { width: 320, textScale: 1.3, wrapText: true });
+    const closed = measure();
+    const closedArrow = job ? closed.get(arrow()) : undefined;
+
+    await act(async () => row.props.onPress());
+    const open = measure();
+    expect(row.props["aria-expanded"]).toBe(true);
+    expect(open.get(summary!)!.height).toBeGreaterThan(2 * closed.get(summary!)!.height);
+    for (const control of [status, time!, translate]) {
+      expect(open.get(control)!.top).toBe(closed.get(control)!.top);
+    }
+    if (job) expect(open.get(arrow())!.top).toBe(closedArrow!.top);
+    await act(async () => row.props.onPress());
+    expect(row.props["aria-expanded"]).toBe(false);
+    expect(measure().get(row)).toEqual(closed.get(row));
+  });
+
   it("translates a warning notice inline, toggles back to original, and hides when disabled", async () => {
     const source = "snapcompact disabled: no installed font covers the whole transcript; trying the next preferred compaction method.";
     mocks.rpc.mockResolvedValue(doneState("snapcompact 已禁用：没有已安装字体覆盖完整记录；正在尝试下一个首选压缩方法。"));

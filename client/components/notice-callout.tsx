@@ -135,6 +135,8 @@ function NoticeCalloutContent({
   const levelLabel = job ? toolbarLabel(look.label, language) : look.label;
   const asData = Boolean(command) || message.includes("\n") || message.length > INLINE_LIMIT || TECHNICAL.test(message);
   const [open, setOpen] = useState(false);
+  const showJobSummary = job && command && !translated;
+  const wrapMessage = open && !showJobSummary && (!asData || Boolean(command));
   const rootRef = useRef<View | null>(null);
   const rowRef = useRef<View | null>(null);
   const button = useContainerButton(true, rowRef);
@@ -210,6 +212,16 @@ function NoticeCalloutContent({
           alignItems: "center",
           justifyContent: "center",
         },
+        firstRow: {
+          alignSelf: "flex-start",
+          height,
+        },
+        trailing: {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: DISCLOSURE_HEADER.gap,
+          flexShrink: 0,
+        },
         message: {
           flex: 1,
           minWidth: 0,
@@ -217,7 +229,7 @@ function NoticeCalloutContent({
           fontSize: block.label.size,
           lineHeight: block.label.lineHeight,
           color: tokens.foreground,
-          paddingVertical: open ? space.xs : 0,
+          paddingVertical: wrapMessage ? (height - block.label.lineHeight) / 2 : open ? space.xs : 0,
         },
         jobLabel: {
           fontFamily: tokens.fontUi,
@@ -280,7 +292,7 @@ function NoticeCalloutContent({
           color: tokens.foreground,
         },
       }),
-    [tokens, height, open, gutter, timelineCard, keepRoom],
+    [tokens, height, open, wrapMessage, gutter, timelineCard, keepRoom],
   );
 
   const rootDataProps = scopeData ? surfaceProps(selectionSurface, { dataSet: scopeData } as never) : selectionSurface;
@@ -318,10 +330,10 @@ function NoticeCalloutContent({
           pressed && { backgroundColor: tokens.v2.surface2 },
         ]}
       >
-        <View style={styles.slot}>
+        <View style={[styles.slot, wrapMessage && styles.firstRow]}>
           <Icon name={look.icon} size={DISCLOSURE_HEADER.icon} color={look.mark} />
         </View>
-        {job && command && !translated ? (
+        {showJobSummary ? (
           <>
             <Text numberOfLines={1} style={[styles.jobLabel, loading && { opacity: 0.55 }]}>{jobLabel}</Text>
             <Text numberOfLines={1} style={[styles.jobId, loading && { opacity: 0.55 }]}>{job.id}</Text>
@@ -330,14 +342,18 @@ function NoticeCalloutContent({
         ) : (
           <Text
             selectable={open} {...selectionColorProps()}
-            numberOfLines={open && (!asData || command) ? undefined : 1}
+            numberOfLines={wrapMessage ? undefined : 1}
             style={[styles.message, { fontWeight: look.weight }, loading && { opacity: 0.55 }]}
           >
             {translated ?? localized}
           </Text>
         )}
-        {at ? <Text style={styles.time}>{formatStamp(at)}</Text> : null}
-        {command ? <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={tokens.foregroundMuted} /> : null}
+        {at || command ? (
+          <View style={[styles.trailing, wrapMessage && styles.firstRow]}>
+            {at ? <Text style={styles.time}>{formatStamp(at)}</Text> : null}
+            {command ? <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={tokens.foregroundMuted} /> : null}
+          </View>
+        ) : null}
       </Pressable>
       {asData && open ? (
         <FadeIn style={styles.dataBlock}>
