@@ -11,7 +11,7 @@ import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSetting
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
-import { cardApi, ownerApi } from "../data/route-owner";
+import { cardApi } from "../data/route-owner";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
@@ -42,7 +42,7 @@ import { useTaskAvailability } from "../availability";
 import { useSearchHistory } from "./search-history";
 import { taskIssueText } from "../cards/availability-tag";
 import type { TaskOperation } from "../../../shared/task-availability";
-import { questionDialogStore, type QuestionDialogStore, type QuestionDialogState } from "../actions/question-dialog";
+import { questionDialogStore, questionRequestKey, type QuestionDialogStore, type QuestionDialogState } from "../actions/question-dialog";
 import { submitQuestion } from "../actions/submit-question";
 
 /** What both layouts share: settings, data after the filters, the clock, and the card callbacks. */
@@ -588,11 +588,10 @@ export function useBoard(
   const questionDialog = useMemo(() => questionDialogStore(boardApi).fork(), [boardApi]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
-    const language = latest.current.language;
-    // The answer goes to the daemon that runs the agent, as the card on screen names it.
-    const card = latest.current.tasks.byId.get(state.agentId);
-    const paseo = card ? cardApi(current.paseo, card) : ownerApi(current.paseo, state.agentId);
-    await submitQuestion(paseo, state, language, (id) => acting.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
+    // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
+    const card = current.availability.tasks.byId.get(state.agentId);
+    const paseo = cardApi(current.paseo, card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host });
+    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.paseo === current.paseo ? acting.current.availability.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;

@@ -28,6 +28,10 @@ export function setHostApi(host: TaskHost, api: PaseoApi): void {
   hostApis.set(host, api);
 }
 
+export function hostApi(host: TaskHost): PaseoApi | undefined {
+  return hostApis.get(host);
+}
+
 /**
  * The API of the daemon that runs a card's agent, from the card itself: the
  * host it carries names its daemon, so a card drawn in this render reads and

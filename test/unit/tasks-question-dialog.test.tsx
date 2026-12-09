@@ -37,7 +37,9 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
       { Content: (props: { children?: React.ReactNode }) => { modalRenders.count++; return React.createElement("ModalContent", props, props.children); } }) };
 });
 import { TaskInlineQuestions, TaskQuestionDialog } from "../../client/tasks/cards/question-dialog";
-import { createQuestionDialogStore, questionDialogStore } from "../../client/tasks/actions/question-dialog";
+import { createQuestionDialogStore, questionDialogStore, questionRequestKey } from "../../client/tasks/actions/question-dialog";
+import { submitQuestion } from "../../client/tasks/actions/submit-question";
+import { setHostApi } from "../../client/tasks/data/route-owner";
 import { parseTaskQuestions, questionAnswers, questionDraftSupported, questionFormSupported, EMPTY_QUESTION_DRAFT } from "../../client/tasks/question-form";
 import { permissionButtons, respondToPermission } from "../../client/tasks/actions";
 import { previewSampleCards } from "../../client/tasks/sample-cards";
@@ -472,6 +474,41 @@ describe("agent note above the question", () => {
     } finally {
       await act(async () => resetTranslationSettingsStoreForTests());
     }
+  });
+
+  it("keeps reading another host's note from that host once its card has left the board", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const local = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);
+    const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }, { error: null, entries: rows }]);
+    setHostApi(studio, remote.paseo as never);
+    const store = createQuestionDialogStore();
+    const current = { ...asked(), host: studio };
+    let shownCard: TaskCard | undefined = current;
+    const element = () => <TaskQuestionDialog store={store} paseo={local.paseo as never} cardById={() => shownCard} submit={vi.fn(async () => {})} theme={theme} language="zh" />;
+    await act(async () => { store.open(current); tree = TestRenderer.create(element()); });
+    await act(async () => { await vi.waitFor(() => expect(remote.refetch).toHaveBeenCalled()); });
+    // Archived elsewhere: the card leaves the board while the dialog stays open.
+    shownCard = undefined;
+    await act(async () => { tree!.update(element()); });
+    await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve(); });
+    expect(local.refetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an answer opened for another host's question once a same-id card of this host shows instead", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteCard = { ...asked(), host: studio };
+    const store = createQuestionDialogStore();
+    store.open(remoteCard);
+    const state = store.get()!;
+    expect(state.host).toBe(studio);
+    // The board's own copy of that agent (a restored backup): the same id, request and questions.
+    const ownCopy = { ...asked(), host: { id: "own", label: "This Mac", local: true, online: true } };
+    expect(questionRequestKey(ownCopy)).not.toBe(state.key);
+    const respond = vi.fn(async () => {});
+    const paseo = { agents: { ref: () => ({ respondToPermission: respond }) } };
+    const answered = { ...state, draft: { selections: { 0: [0] }, texts: {} } };
+    await expect(submitQuestion(paseo as never, answered, "en", () => ownCopy, async () => undefined)).rejects.toThrow("changed");
+    expect(respond).not.toHaveBeenCalled();
   });
 
   it("offers no translation for another host's question: this plugin's server does not know its agent", async () => {

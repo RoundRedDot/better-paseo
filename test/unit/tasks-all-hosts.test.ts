@@ -104,6 +104,22 @@ describe("mergeHosts", () => {
     expect(mergeHosts([{ host: OWN, tasks: ownSlow }, { host: STUDIO, tasks: handle(remote) }]).lanes.done).toMatchObject({ initialLoading: true, loading: true });
   });
 
+  it("shows the hosts online while the board's own host is offline with nothing read", () => {
+    const { own, remote } = twoHosts();
+    const away = { ...OWN, online: false };
+    const empty = handle([], { ready: false, error: "Paseo host is disconnected: own" });
+    for (const id of LANE_ORDER) empty.lanes[id] = { ...empty.lanes[id], initialLoading: true, loading: true };
+    const merged = mergeHosts([{ host: away, tasks: empty }, { host: STUDIO, tasks: handle(remote) }]);
+    expect(merged.ready).toBe(true);
+    expect(merged.lanes.running).toMatchObject({ initialLoading: false });
+    expect(merged.lanes.running.cards.length).toBeGreaterThan(0);
+    expect(merged.error).toBeNull();
+    // Nothing online is ready yet: still waiting.
+    expect(mergeHosts([{ host: away, tasks: empty }, { host: STUDIO, tasks: handle(remote, { ready: false }) }]).ready).toBe(false);
+    // Online but not ready: the board waits for its own host, as before.
+    expect(mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }) }, { host: STUDIO, tasks: handle(remote) }]).ready).toBe(false);
+  });
+
   it("names the host of another host's error, and prefers the board's own", () => {
     const { own, remote } = twoHosts();
     const failing = handle(remote, { error: "connection lost" });
@@ -663,6 +679,104 @@ describe("useAllHostsBoard and the cards it draws", () => {
       ownRefresh.mockClear();
       await act(async () => { await current.tasks.refresh(); });
       expect(ownRefresh).not.toHaveBeenCalled();
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+});
+
+describe("useAllHostsBoard across reconnects", () => {
+  const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+  const settle = async () => {
+    for (let round = 0; round < 4; round += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+    }
+  };
+
+  it("keeps a host's cards while the store of its replaced connection reads its first snapshot", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const first = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const second = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let client = first.paseo;
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => client,
+    });
+    const seen: boolean[] = [];
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return null;
+    }
+    function Watch() {
+      useLayoutEffect(() => { seen.push(current.tasks.byId.has("studio-1")); });
+      return null;
+    }
+    const tree = () => React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Watch));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree()); });
+    await settle();
+    try {
+      expect(current.tasks.byId.has("studio-1")).toBe(true);
+      seen.length = 0;
+      // Paseo replaced the connection: a new API, and a new store that has read nothing yet.
+      client = second.paseo;
+      await act(async () => { renderer.update(tree()); });
+      await settle();
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every(Boolean)).toBe(true);
+      // Its actions go through the new connection.
+      expect(cardApi(current.paseo, current.tasks.byId.get("studio-1"))).toBe(remoteApi(second.paseo));
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("starts nothing anew for a host offline only in a render React never committed", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status }],
+      getPaseoClient: (serverId) => {
+        if (status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+        return remote.paseo;
+      },
+    });
+    let committed!: AllHostsBoard;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    function Probe(props: { suspend: boolean }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      useLayoutEffect(() => { committed = board; });
+      return props.suspend ? React.createElement(Suspends) : null;
+    }
+    const tree = (suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { suspend }));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(false), { unstable_isConcurrent: true } as never); });
+    await settle();
+    try {
+      const before = cardApi(committed.paseo, committed.tasks.byId.get("studio-1"));
+      expect(before).toBe(remoteApi(remote.paseo));
+      // The host drops for one render that suspends and never commits, then is back.
+      status = "offline";
+      await act(async () => { React.startTransition(() => renderer.update(tree(true))); });
+      status = "online";
+      await act(async () => { renderer.update(tree(false)); });
+      await settle();
+      expect(cardApi(committed.paseo, committed.tasks.byId.get("studio-1"))).toBe(before);
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);

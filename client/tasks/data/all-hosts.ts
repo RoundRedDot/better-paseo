@@ -41,9 +41,24 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
   return undefined;
 }
 
+/**
+ * Whether the board is ready: when its own host is, or, while that host is
+ * offline with nothing read yet, when a host online is (its cards are all the
+ * board can show).
+ */
+function boardReady(parts: readonly HostPart[]): boolean {
+  const [own] = parts;
+  if (!own) return false;
+  if (own.tasks.ready || own.host.online) return own.tasks.ready;
+  return parts.some((part) => part.host.online && part.tasks.ready);
+}
+
 function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostPart>): Record<LaneId, LaneModel> {
   const lanes = {} as Record<LaneId, LaneModel>;
   const [own] = parts;
+  // The own host's skeletons, unless it is offline and has nothing: then the board waits on the hosts online.
+  const ownLeads = own !== undefined && (own.host.online || own.tasks.ready);
+  const ready = boardReady(parts);
   for (const id of LANE_ORDER) {
     const cards: TaskCard[] = [];
     let hasMore = false;
@@ -59,7 +74,7 @@ function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostP
     }
     cards.sort(laneCompare(id));
     // Skeletons wait for the board's own host only: another host that is slow to answer adds its cards later.
-    const initialLoading = own?.tasks.lanes[id].initialLoading === true;
+    const initialLoading = ownLeads ? own.tasks.lanes[id].initialLoading === true : !ready;
     lanes[id] = { id, cards, hasMore, initialLoading, loading: initialLoading || loading };
   }
   return lanes;
@@ -169,7 +184,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   }
   // An offline host's pill says so already; its failed reads are not the board's error.
   const remoteError = parts.slice(1).find((part) => part.host.online && part.tasks.error);
-  const error = own.tasks.error ?? (remoteError ? `${remoteError.host.label}: ${remoteError.tasks.error}` : null);
+  const error = (own.host.online ? own.tasks.error : null) ?? (remoteError ? `${remoteError.host.label}: ${remoteError.tasks.error}` : null);
   return {
     lanes,
     counts,
@@ -177,7 +192,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     workspaces: [...workspaces.values()],
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    ready: own.tasks.ready,
+    ready: boardReady(parts),
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
     historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),

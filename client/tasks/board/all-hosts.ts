@@ -5,7 +5,7 @@ import type { TaskHost } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
-import { setHostApi } from "../data/route-owner";
+import { hostApi, setHostApi } from "../data/route-owner";
 
 /**
  * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
@@ -91,23 +91,44 @@ function borrow(serverId: string, online: boolean): PaseoApi | undefined {
  * facade: what one subscribed while the host was away got an idle
  * subscription, and a store keyed on the new facade subscribes again.
  */
-const cardApis = new Map<string, { board: PaseoApi; online: boolean; api: PaseoApi }>();
+interface CardApi {
+  board: PaseoApi;
+  /** What the screen shows: whether the host was online, and the API its cards read through. Written at commit (`commitCardApis`). */
+  online: boolean;
+  api: PaseoApi;
+  /** The new facade a render made for the host's return, kept until a commit shows it, so every render until then hands out the same. */
+  next?: PaseoApi;
+}
+
+const cardApis = new Map<string, CardApi>();
 
 function cardsApi(serverId: string, board: PaseoApi, online: boolean): PaseoApi {
   const was = cardApis.get(serverId);
-  const raw = borrowed.get(serverId)?.raw;
-  if (was?.board === board) {
-    if (!online || was.online || !raw) {
-      was.online = online;
-      return was.api;
-    }
-    const api = freshRemoteApi(raw);
-    markRemoteTasksApi(api);
-    cardApis.set(serverId, { board, online, api });
-    return api;
+  if (was?.board !== board) {
+    // A new connection: its board API is new, and so is every store on it.
+    const entry: CardApi = { board, online, api: board };
+    cardApis.set(serverId, entry);
+    return board;
   }
-  cardApis.set(serverId, { board, online, api: board });
-  return board;
+  const raw = borrowed.get(serverId)?.raw;
+  if (!online || was.online || !raw) return was.api;
+  if (!was.next) {
+    was.next = freshRemoteApi(raw);
+    markRemoteTasksApi(was.next);
+  }
+  return was.next;
+}
+
+/** The hosts as the screen now shows them: a render React drops changes nothing. */
+function commitCardApis(remotes: readonly Remote[]): void {
+  remotes.forEach((remote) => {
+    const entry = cardApis.get(remote.host.id);
+    const api = hostApi(remote.host);
+    if (!entry || entry.board !== remote.api || !api) return;
+    entry.online = remote.host.online;
+    entry.api = api;
+    if (entry.next === api) entry.next = undefined;
+  });
 }
 
 /**
@@ -135,6 +156,12 @@ function hostObject(id: string, label: string, local: boolean, online: boolean, 
 interface Remote {
   host: TaskHost;
   api: PaseoApi;
+}
+
+/** A store still reading its first snapshot, shown with the cards `last` showed for its host; its calls are its own. */
+function standIn(fresh: TasksHandle, last: TasksHandle | undefined): TasksHandle {
+  if (fresh.ready || !last) return fresh;
+  return { ...fresh, lanes: last.lanes, byId: last.byId, workspaces: last.workspaces, providers: last.providers, labels: last.labels, ready: true };
 }
 
 interface RouteState {
@@ -194,13 +221,22 @@ export function useAllHostsBoard(
   // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
   const ownStatus = configured.find((host) => host.serverId === own.id)?.status;
   const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
+  // A host whose connection Paseo replaced has a new store, which reads its
+  // first snapshot: until it has, the last cards the screen showed for that
+  // host stand in (they act through the new connection), so a selected card
+  // does not vanish for a moment.
+  const shownTasks = useRef(new Map<string, TasksHandle>());
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },
-      ...remotes.map((remote, index) => ({ host: remote.host, tasks: remoteTasks[index]! })),
+      ...remotes.map((remote, index) => ({ host: remote.host, tasks: standIn(remoteTasks[index]!, shownTasks.current.get(remote.host.id)) })),
     ]),
     [ownHost, tasks, remotes, remoteTasks],
   );
+  useInsertionEffect(() => {
+    commitCardApis(remotes);
+    for (const part of parts?.slice(1) ?? []) if (part.tasks.ready) shownTasks.current.set(part.host.id, part.tasks);
+  }, [remotes, parts]);
   // Routing and the merged handle's calls read the parts the screen shows: a
   // state per routed API, written once a render commits (a render React
   // drops never moves an action), and left as it was once that API is

@@ -1,13 +1,21 @@
 import type { PaseoApi } from "@getpaseo/client";
-import type { TaskCard, TaskPermission } from "../model";
+import { remoteCard, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { EMPTY_QUESTION_DRAFT, type QuestionDraft } from "../question-form";
 
+/**
+ * One question of one agent. Another host's agent names its host too: on the
+ * all-hosts board an agent id is only unique per daemon, and an answer must
+ * not reach a same-id agent on another host.
+ */
 export function questionRequestKey(card: TaskCard): string {
-  return JSON.stringify([card.id, card.permission?.requestId, card.permission?.questions]);
+  const request = [card.id, card.permission?.requestId, card.permission?.questions];
+  return JSON.stringify(remoteCard(card) ? [...request, card.host!.id] : request);
 }
 
 export interface QuestionDialogState {
   agentId: string;
+  /** The host running the agent, when it is another host (the all-hosts board): the answer goes there. */
+  host?: TaskHost;
   key: string;
   permission: TaskPermission;
   draft: QuestionDraft;
@@ -50,7 +58,7 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
       if (!card.permission || state?.pending) return;
       const key = questionRequestKey(card);
       if (state?.key === key || submitted.has(key)) return;
-      publish({ agentId: card.id, key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
+      publish({ agentId: card.id, ...hostOf(card), key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
         pending: shared.pending.has(key), submitted: submitted.has(key), error: null });
     },
     close() { if (!state?.pending) publish(null); },
@@ -81,7 +89,7 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
           const next = cards?.slice(originalIndex + 1).find((card) => available.includes(card)) ?? available.at(-1);
           if (next?.permission) {
             const key = questionRequestKey(next);
-            publish({ agentId: next.id, key, permission: next.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT, pending: false, submitted: false, error: null });
+            publish({ agentId: next.id, ...hostOf(next), key, permission: next.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT, pending: false, submitted: false, error: null });
           } else publish(null);
         }
       } catch (error) {
@@ -90,6 +98,10 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
       }
     },
   };
+}
+
+function hostOf(card: TaskCard): { host?: TaskHost } {
+  return remoteCard(card) ? { host: card.host } : {};
 }
 
 const stores = new WeakMap<PaseoApi, ReturnType<typeof createQuestionDialogStore>>();

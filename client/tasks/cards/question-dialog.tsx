@@ -83,7 +83,9 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   // Translations run on this plugin's server, which knows its own host's agents only.
   const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;
   // The dialog reads the note itself, from the daemon that runs the agent; the details pass theirs in.
-  const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, card ?? { id: state.agentId }), state.agentId, state.permission);
+  // The host it was opened for, even once its card has left the board or a same-id card of another host took its place.
+  const owner = card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host };
+  const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, owner), state.agentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);

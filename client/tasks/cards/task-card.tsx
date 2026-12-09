@@ -1520,7 +1520,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         <Text numberOfLines={3} style={text(m.blockSize, m.blockLine, failureColor)}>{formatCardError(card.error!, card.provider, language, errorNow)}</Text>
         {failureAction ? <Text testID="task-card-error-action" style={[text(m.blockSize, m.blockLine, muted), { marginTop: 4 }]}>{failureAction}</Text> : null}
       </View>
-      {!card.stoppedManually && !card.subagent ? (
+      {/* Dismissals are this plugin's server's, which knows its own host's agents only. */}
+      {!card.stoppedManually && !card.subagent && !remoteCard(card) ? (
         // The cross sits with the error text. The phone keeps a 44 target through hit slop.
         <ErrorDismissButton label={strings.dismissTaskError} size={taskControlHeight(compact ? 36 : 24, scale)} hitSlop={compact ? 4 : 8} iconSize={m.icon} color={failureColor} background={background} tokens={tokens} onPress={(event) => {
           event.stopPropagation();
@@ -1694,7 +1695,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         // nothing here; Enter on a focused card counts 0 and only chooses it.
         const clicks = (event?.nativeEvent as { detail?: number } | undefined)?.detail ?? 0;
         if (WEB && clicks >= 2) return;
-        if (WEB && clicks === 1 && props.onOpen) armDoubleClick(card.id, props.onOpen);
+        // The host is taken now: by the second click the card may have left the board.
+        const open = props.onOpen;
+        if (WEB && clicks === 1 && open) armDoubleClick(card.id, (agentId) => openOnHost(agentId, card, open));
         props.onSelect?.(card);
       }
     : props.onOpen

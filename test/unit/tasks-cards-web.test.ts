@@ -253,6 +253,14 @@ describe("TaskCardView on web", () => {
     expect(button().props.style.boxShadow).not.toContain(tokens.card.buttonShadowHover);
     await act(async () => renderer.unmount());
   });
+  it("offers no error dismissal on another host's card: dismissals are this plugin's server's", async () => {
+    const card = { ...sampleCards(NOW).find((item) => item.id === "sample-failed")!, error: "API error: limit reached", host: { id: "studio", label: "Studio", local: false, online: true } };
+    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card, current: true })));
+    expect(renderer.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "关闭错误提示")).toHaveLength(0);
+    expect(renderer.root.findAll((node) => node.props.children === "API error: limit reached").length).toBeGreaterThan(0);
+    await act(async () => renderer.unmount());
+  });
+
   it("uses the card surface for error-dismiss hover", async () => {
     const tokens = taskTokens(THEME);
     const card = { ...sampleCards(NOW).find((item) => item.id === "sample-failed")!, error: "API error: limit reached" };
@@ -1125,6 +1133,15 @@ describe("TaskCardView details", () => {
     surface("sample-child-1").props.onPress({ nativeEvent: { detail: 0 } });
     click(null, 2);
     expect(onOpen).not.toHaveBeenCalled();
+
+    // Another host's card opens on its host, even once a live update took it off the board between the clicks.
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = { ...sampleCards(NOW).find((item) => item.id === "sample-running")!, id: "studio-running", host: studio };
+    await act(async () => renderer.update(React.createElement(TaskCardView, props(remote.id, { card: remote, onOpen, onSelect }))));
+    click("studio-running", 1);
+    await act(async () => renderer.update(React.createElement(React.Fragment)));
+    click(null, 2);
+    expect(onOpen.mock.calls).toEqual([["studio-running", studio]]);
     await act(async () => renderer.unmount());
     vi.unstubAllGlobals();
   });
