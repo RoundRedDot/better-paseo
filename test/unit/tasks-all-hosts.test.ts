@@ -5,7 +5,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { setHostsApiForTests, standIn, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { remoteApi } from "../../client/tasks/data/remote-api";
 import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
@@ -704,7 +704,7 @@ describe("useAllHostsBoard across reconnects", () => {
     }
   };
 
-  it("keeps a host's cards while the store of its replaced connection reads its first snapshot", async () => {
+  it("says the board is settling while the store of a replaced connection reads its lanes", async () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const first = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     const second = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
@@ -713,7 +713,8 @@ describe("useAllHostsBoard across reconnects", () => {
       useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
       getPaseoClient: () => client,
     });
-    const seen: boolean[] = [];
+    // Each committed screen: whether the card shows, and whether the board says it may still come.
+    const seen: [boolean, boolean][] = [];
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
@@ -721,7 +722,7 @@ describe("useAllHostsBoard across reconnects", () => {
       return null;
     }
     function Watch() {
-      useLayoutEffect(() => { seen.push(current.tasks.byId.has("studio-1")); });
+      useLayoutEffect(() => { seen.push([current.tasks.byId.has("studio-1"), current.tasks.settling === true]); });
       return null;
     }
     const tree = () => React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Watch));
@@ -730,14 +731,16 @@ describe("useAllHostsBoard across reconnects", () => {
     await settle();
     try {
       expect(current.tasks.byId.has("studio-1")).toBe(true);
+      expect(current.tasks.settling).toBe(false);
       seen.length = 0;
       // Paseo replaced the connection: a new API, and a new store that has read nothing yet.
       client = second.paseo;
       await act(async () => { renderer.update(tree()); });
       await settle();
-      expect(seen.length).toBeGreaterThan(0);
-      expect(seen.every(Boolean)).toBe(true);
-      // Its actions go through the new connection.
+      expect(seen.some(([shown]) => !shown)).toBe(true);
+      // Whenever the card was missing, the board said so: a selection waits instead of clearing.
+      expect(seen.filter(([shown]) => !shown).every(([, settling]) => settling)).toBe(true);
+      expect(current.tasks.settling).toBe(false);
       expect(cardApi(current.paseo, current.tasks.byId.get("studio-1"))).toBe(remoteApi(second.paseo));
     } finally {
       await act(() => renderer.unmount());
@@ -745,60 +748,36 @@ describe("useAllHostsBoard across reconnects", () => {
     }
   });
 
-  it("lets cards stand in for a store that has read nothing, with its own calls and no paging of the old store's", () => {
-    const { remote } = twoHosts();
-    const last = handle(remote);
-    last.lanes.done = { ...last.lanes.done, hasMore: true, loading: true };
-    const fresh = handle([], { ready: false });
-    const shown = standIn(fresh, last);
-    expect(shown.ready).toBe(true);
-    expect(shown.byId).toBe(last.byId);
-    expect(shown.lanes.done).toMatchObject({ hasMore: false, loading: false, initialLoading: false });
-    expect(shown.lanes.done.cards).toBe(last.lanes.done.cards);
-    expect(shown.refresh).toBe(fresh.refresh);
-    expect(shown.loadMoreDone).toBe(fresh.loadMoreDone);
-    expect(standIn(handle(remote), last).byId).not.toBe(last.byId);
-  });
-
-  it("forgets the cards of a host taken off the board", async () => {
+  it("forgets a host taken off the configuration, so one added back offline under its id shows nothing of it", async () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
-    const first = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
-    const second = createFakePaseo({ agents: [agent("studio-2")], workspaces: [space()] });
-    let client = first.paseo;
-    let listed = true;
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let studio: { serverId: string; label: string; status: string } | null = { serverId: "studio", label: "Studio", status: "online" };
     setHostsApiForTests({
-      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, ...(listed ? [{ serverId: "studio", label: "Studio", status: "online" }] : [])],
-      getPaseoClient: () => client,
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, ...(studio ? [studio] : [])],
+      getPaseoClient: (serverId) => {
+        if (studio?.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+        return remote.paseo;
+      },
     });
-    const seen: boolean[] = [];
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
       current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
       return null;
     }
-    function Watch() {
-      useLayoutEffect(() => { seen.push(current.tasks.byId.has("studio-1")); });
-      return null;
-    }
-    const tree = () => React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Watch));
     let renderer!: TestRenderer.ReactTestRenderer;
-    await act(async () => { renderer = TestRenderer.create(tree()); });
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
     await settle();
     try {
       expect(current.tasks.byId.has("studio-1")).toBe(true);
-      // Taken off the board, then added back on a new connection: what it showed before is not drawn again.
-      listed = false;
-      await act(async () => { renderer.update(tree()); });
+      studio = null;
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      expect(current.merged).toBe(false);
+      studio = { serverId: "studio", label: "Studio", status: "offline" };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
       await settle();
       expect(current.tasks.byId.has("studio-1")).toBe(false);
-      seen.length = 0;
-      listed = true;
-      client = second.paseo;
-      await act(async () => { renderer.update(tree()); });
-      await settle();
-      expect(seen.some(Boolean)).toBe(false);
-      expect(current.tasks.byId.has("studio-2")).toBe(true);
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);

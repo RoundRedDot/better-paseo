@@ -97,6 +97,12 @@ export interface TasksSnapshot {
 export type TasksRefreshResult = "done" | "failed" | "superseded";
 
 export interface TasksHandle extends TasksSnapshot {
+  /**
+   * The all-hosts board: another host's store still reads its lanes (a host
+   * just added, or a connection Paseo replaced). A card missing from it now
+   * may be back once it has: not a sign the card is gone.
+   */
+  settling?: boolean;
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

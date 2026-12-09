@@ -158,20 +158,11 @@ interface Remote {
   api: PaseoApi;
 }
 
-/** The cards a host last showed, without its store's methods (those would keep a replaced store alive). */
-type ShownCards = Pick<TasksHandle, "lanes" | "byId" | "workspaces" | "providers" | "labels">;
-
-/**
- * A store still reading its first snapshot, shown with the cards `last`
- * showed for its host, as the board's own host carries its cards across a
- * reconnect (`useCarriedTasks`). Its calls are its own, and it pages nothing
- * until it is ready: the old lanes' paging is the replaced store's.
- */
-export function standIn(fresh: TasksHandle, last: ShownCards | undefined): TasksHandle {
-  if (fresh.ready || !last) return fresh;
-  const lanes = {} as TasksHandle["lanes"];
-  for (const id of Object.keys(last.lanes) as (keyof TasksHandle["lanes"])[]) lanes[id] = { ...last.lanes[id], hasMore: false, loading: false, initialLoading: false };
-  return { ...fresh, lanes, byId: last.byId, workspaces: last.workspaces, providers: last.providers, labels: last.labels, ready: true };
+/** A host taken off the configuration: its borrowed API and its cards' facades go, so one added back under its id starts anew. */
+function forgetRemovedHosts(configured: readonly ConfiguredHost[]): void {
+  const ids = new Set(configured.map((host) => host.serverId));
+  for (const id of [...borrowed.keys()]) if (!ids.has(id)) borrowed.delete(id);
+  for (const id of [...cardApis.keys()]) if (!ids.has(id)) cardApis.delete(id);
 }
 
 interface RouteState {
@@ -232,27 +223,21 @@ export function useAllHostsBoard(
   const ownStatus = configured.find((host) => host.serverId === own.id)?.status;
   const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
   // A host whose connection Paseo replaced has a new store, which reads its
-  // first snapshot: until it has, the last cards the screen showed for that
-  // host stand in (they act through the new connection), so a selected card
-  // does not vanish for a moment.
-  const shownTasks = useRef(new Map<string, ShownCards>());
+  // cards afresh; until every lane has, the merged handle says the board is
+  // settling (`settling`), and a selected card of that host stays selected.
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },
-      ...remotes.map((remote, index) => ({ host: remote.host, tasks: standIn(remoteTasks[index]!, shownTasks.current.get(remote.host.id)) })),
+      ...remotes.map((remote, index) => ({ host: remote.host, tasks: remoteTasks[index]! })),
     ]),
     [ownHost, tasks, remotes, remoteTasks],
   );
   useInsertionEffect(() => {
     commitCardApis(remotes);
-    const shown = new Map<string, ShownCards>();
-    for (const part of parts?.slice(1) ?? []) {
-      const { lanes, byId, workspaces, providers, labels } = part.tasks;
-      // A host no longer on the board is forgotten: added back later, it starts from its own reads.
-      if (part.tasks.ready) shown.set(part.host.id, { lanes, byId, workspaces, providers, labels });
-    }
-    shownTasks.current = shown;
-  }, [remotes, parts]);
+  }, [remotes]);
+  useInsertionEffect(() => {
+    if (canShowAllHosts()) forgetRemovedHosts(configured);
+  }, [configured]);
   // Routing and the merged handle's calls read the parts the screen shows: a
   // state per routed API, written once a render commits (a render React
   // drops never moves an action), and left as it was once that API is

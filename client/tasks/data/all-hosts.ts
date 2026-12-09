@@ -193,6 +193,8 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
+    // The done lane's first page comes after `ready`; the archived lane may never load (its lane off), so it does not count.
+    settling: parts.slice(1).some((part) => part.host.online && !part.tasks.error && (!part.tasks.ready || part.tasks.lanes.done.initialLoading === true)),
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
     historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),

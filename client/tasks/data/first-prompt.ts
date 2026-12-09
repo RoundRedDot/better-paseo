@@ -41,6 +41,24 @@ interface Store {
   version(): number;
 }
 
+/** Every store's changes, for a reader of cards whose prompts live in several stores (one per host on the all-hosts board). */
+const anyListeners = new Set<() => void>();
+let anyRevision = 0;
+
+function changedAny(): void {
+  anyRevision += 1;
+  for (const listener of [...anyListeners]) listener();
+}
+
+export function subscribeFirstPrompts(listener: () => void): () => void {
+  anyListeners.add(listener);
+  return () => { anyListeners.delete(listener); };
+}
+
+export function firstPromptsVersion(): number {
+  return anyRevision;
+}
+
 export function createFirstPromptStore(api: Api): Store {
   const prompts = new Map<string, FirstPrompt>();
   const empty = new Map<string, FirstPrompt>();
@@ -57,6 +75,7 @@ export function createFirstPromptStore(api: Api): Store {
     else if (value.state !== "loading") empty.delete(agentId);
     revision += 1;
     for (const listener of [...listeners]) listener();
+    changedAny();
   };
   const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt) => {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
@@ -129,7 +148,7 @@ export function createFirstPromptStore(api: Api): Store {
         epochs.delete(id);
         changed = true;
       }
-      if (changed) { revision++; for (const listener of [...listeners]) listener(); }
+      if (changed) { revision++; for (const listener of [...listeners]) listener(); changedAny(); }
     },
     version: () => revision,
     subscribe(listener) {

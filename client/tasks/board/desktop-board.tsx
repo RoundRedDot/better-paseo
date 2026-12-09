@@ -330,7 +330,8 @@ export function DesktopBoard(props: {
     if (shown === "card" && selection.id === null) setShown(null);
   }, [shown, selection.id]);
   // A card that left the data (deleted, archived away) leaves the sidebar to the overview.
-  const selectedGone = selection.id !== null && tasks.ready && !board.cardById(selection.id);
+  // Not while another host's store still reads its lanes: its card may be on its way back.
+  const selectedGone = selection.id !== null && tasks.ready && !tasks.settling && !board.cardById(selection.id);
   useEffect(() => {
     if (selectedGone) dispatch({ type: "clear" });
   }, [selectedGone]);

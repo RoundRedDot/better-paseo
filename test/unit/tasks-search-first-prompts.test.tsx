@@ -10,6 +10,7 @@ import { setSubagentTimelineLoader } from "../../client/tasks/data/subagent-time
 import { filterLanes } from "../../client/tasks/data";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
+import { setHostApi } from "../../client/tasks/data/route-owner";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,6 +45,24 @@ function mount(refetch: (id: string) => Promise<unknown>, initialCards: TaskCard
 }
 
 describe("first-message search", () => {
+  it("reads a same-id card again when it now runs on another host, and never shows the other host's prompt for it", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    const localRead = vi.fn(async () => page("Dragonfruit here"));
+    const remoteCard = { ...makeCard("shared"), host: studio };
+    const mounted = mount(localRead, [remoteCard]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(mounted.current.messages.get("shared")).toBe("Dragonfruit from Studio");
+    expect(localRead).not.toHaveBeenCalled();
+    // This host's card with that id now shows in its place (the board draws one card per id).
+    mounted.update([makeCard("shared")]);
+    expect(mounted.current.messages.get("shared")).not.toBe("Dragonfruit from Studio");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(localRead).toHaveBeenCalled();
+    expect(mounted.current.messages.get("shared")).toBe("Dragonfruit here");
+  });
+
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

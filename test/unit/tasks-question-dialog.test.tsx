@@ -494,6 +494,18 @@ describe("agent note above the question", () => {
     expect(local.refetch).not.toHaveBeenCalled();
   });
 
+  it("opens another host's question task on that host", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);
+    setHostApi(studio, remote.paseo as never);
+    const store = createQuestionDialogStore();
+    const opened = { ...asked(), host: studio };
+    const onOpen = vi.fn();
+    await act(async () => { store.open(opened); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={remote.paseo as never} cardById={() => opened} submit={vi.fn(async () => {})} theme={theme} language="zh" onOpen={onOpen} />); });
+    await act(async () => host("task-question-open").props.onPress());
+    expect(onOpen).toHaveBeenCalledWith(opened.id, studio);
+  });
+
   it("takes no title, translation or Open from a same-id card of another host", async () => {
     translateRpc.mockReset();
     try {

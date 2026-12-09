@@ -599,7 +599,8 @@ export function useBoard(
     // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
     const card = current.availability.tasks.byId.get(state.agentId);
     const paseo = cardApi(current.paseo, card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host });
-    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.paseo === current.paseo ? acting.current.availability.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
+    // Checked against the board on screen when the check answers: the question's key names its agent, request and host, so another host's reconnect does not void it.
+    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.availability.tasks.byId.get(id), (id) => current.availability.check(id, "permission"));
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
