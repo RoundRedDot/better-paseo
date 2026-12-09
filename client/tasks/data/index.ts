@@ -28,7 +28,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -117,8 +117,11 @@ export interface TasksHandle extends TasksSnapshot {
   refresh(): Promise<TasksRefreshResult>;
   /** Fetch the done lane's next page (50), which the archived lane shares. */
   loadMoreDone(): void;
-  /** Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`. */
-  resolveParent(agentId: string): void;
+  /**
+   * Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`.
+   * `via`: on the all-hosts board, the host of the card naming it, which runs it; a store reads its own daemon.
+   */
+  resolveParent(agentId: string, via?: TaskHost): void;
   /** Read the parent again, as after an unarchive: whether it is archived, or null when it is gone. */
   refreshParent(agentId: string): Promise<boolean | null>;
   /** Read the server's read marks again, as after a Mark read. */

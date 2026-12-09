@@ -68,17 +68,18 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
 const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
 
 /**
- * `seen`: the hosts this board has had online since it mounted. An offline
- * host's last API stands in only for one of them: a board mounted anew does
- * not know what became of a host meanwhile (taken off the configuration and
- * added back under its id, say), so it shows nothing of it until it is back.
+ * `seen`: the hosts this board has shown online since it mounted (recorded
+ * once a render commits). An offline host's last API stands in only for one
+ * of them: a board mounted anew does not know what became of a host
+ * meanwhile (taken off the configuration and added back under its id, say),
+ * and a render React dropped showed nothing, so the board shows nothing of
+ * it until it is back.
  */
-function borrow(serverId: string, online: boolean, seen: Set<string>): PaseoApi | undefined {
+function borrow(serverId: string, online: boolean, seen: ReadonlySet<string>): PaseoApi | undefined {
   const get = hostsApi.getPaseoClient;
   if (online && get) {
     try {
       const raw = get(serverId);
-      seen.add(serverId);
       const was = borrowed.get(serverId);
       if (was?.raw === raw) return was.api;
       const api = remoteApi(raw);
@@ -242,10 +243,16 @@ export function useAllHostsBoard(
   );
   useInsertionEffect(() => {
     commitCardApis(remotes);
-  }, [remotes]);
+    remotes.forEach((remote) => {
+      if (remote.host.online) seen.add(remote.host.id);
+    });
+  }, [remotes, seen]);
   useInsertionEffect(() => {
-    if (canShowAllHosts()) forgetRemovedHosts(configured);
-  }, [configured]);
+    if (!canShowAllHosts()) return;
+    forgetRemovedHosts(configured);
+    const ids = new Set(configured.map((host) => host.serverId));
+    for (const id of [...seen]) if (!ids.has(id)) seen.delete(id);
+  }, [configured, seen]);
   // Routing and the merged handle's calls read the parts the screen shows: a
   // state per routed API, written once a render commits (a render React
   // drops never moves an action), and left as it was once that API is

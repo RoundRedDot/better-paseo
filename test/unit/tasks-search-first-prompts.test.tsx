@@ -86,6 +86,23 @@ describe("first-message search", () => {
     expect(mounted.current.messages.get("studio-1")).toBe("Dragonfruit from Studio");
   });
 
+  it("gives a store's read slots back once no card reads into it, so a host back on a new API is read at once", async () => {
+    const away = { id: "studio", label: "Studio", local: false, online: true };
+    const back = { ...away };
+    const awayRead = vi.fn(() => new Promise<never>(() => {}));
+    const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(away, { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    // Four reads fill every slot, and never answer.
+    const cards = ["s-1", "s-2", "s-3", "s-4"].map((id) => makeCard(id));
+    const mounted = mount(vi.fn(async () => page("Dragonfruit here")), cards.map((card) => ({ ...card, host: away })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(awayRead).toHaveBeenCalledTimes(4);
+    mounted.update(cards.map((card) => ({ ...card, host: back })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(backRead).toHaveBeenCalledTimes(4);
+  });
+
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

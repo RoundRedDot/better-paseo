@@ -11,11 +11,11 @@ import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSetting
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
-import { cardApi, ownerApi } from "../data/route-owner";
+import { cardApi } from "../data/route-owner";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, sameHost, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, opensInPaseo, openOnHost, remoteCard, sameHost, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -322,13 +322,12 @@ export function useBoard(
   const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, device.allHosts, lingerBoard);
   const boardApi = allHosts.paseo;
   const availability = useMemo(() => {
-    if (!allHosts.merged) return ownAvailability;
     const merged = allHosts.tasks;
     // This plugin's server checks its own host's agents only; another host's daemon answers for its own.
-    // The card pressed names its host (`pressed`): another host's same-id card on the board now does not move the check.
-    const check = (agentId: string, operation: TaskOperation, pressed?: { host?: TaskHost }) =>
-      remoteCard(pressed ?? merged.byId.get(agentId) ?? {}) ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
-    return { tasks: merged, check };
+    // The card pressed names its host (`via`, none for the board's own): another host's same-id card on the board now does not move the check.
+    const check = (agentId: string, operation: TaskOperation, via?: TaskHost) =>
+      remoteCard({ host: via }) ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
+    return { tasks: allHosts.merged ? merged : ownAvailability.tasks, check };
   }, [allHosts.merged, allHosts.tasks, ownAvailability]);
   const tasks = availability.tasks;
   const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled);
@@ -382,7 +381,10 @@ export function useBoard(
   const unread = useUnreadControl({ onUnread: afterMarks, toast });
   const reconcileRead = read.reconcile;
   // Unarchive runs through the same CLI as Stop.
-  const verifyUnarchive = useCallback((agentId: string) => latest.current.tasks.refreshParent(agentId), []);
+  // Unarchive is this plugin's server's, on the board's own host: read back there, whichever host's same-id card the board shows by then.
+  const ownTasks = useRef(ownAvailability.tasks);
+  ownTasks.current = ownAvailability.tasks;
+  const verifyUnarchive = useCallback((agentId: string) => ownTasks.current.refreshParent(agentId), []);
   const unarchive = useUnarchiveControl({ available: stop.available, verify: verifyUnarchive, toast });
   const archive = useArchiveControl({ paseo: boardApi, toast });
   const titleUpdates = useTitleUpdateControl(paseo);
@@ -498,12 +500,16 @@ export function useBoard(
     checkingWritesRef.current = next;
     setCheckingWrites(next);
   }, []);
-  const write = useCallback((agentId: string, operation: TaskOperation, action: () => void, pressed?: { host?: TaskHost }) => {
+  // `via`: the host of the card pressed, none for the board's own. A card the
+  // board on screen no longer has on that host is not acted on, and asks
+  // nothing of this plugin's server (`pressStillOnBoard`).
+  const write = useCallback((agentId: string, operation: TaskOperation, action: () => void, via: TaskHost | undefined) => {
     const key = `${operation}:${agentId}`;
     if (checkingWritesRef.current.has(key)) return;
     const current = acting.current;
+    if (!pressStillOnBoard(current.availability.tasks.byId, agentId, via)) return;
     setCheckingWrite(key, true);
-    void current.availability.check(agentId, operation, pressed).then((issue) => {
+    void current.availability.check(agentId, operation, via).then((issue) => {
       if (!mountedRef.current || acting.current.paseo !== current.paseo) return;
       if (issue) {
         latest.current.toast.error(taskIssueText(issue, latest.current.language));
@@ -589,19 +595,15 @@ export function useBoard(
   // Drafts and answered questions are kept per client, not per routing: turning All hosts on or off keeps them, and the open dialog.
   const questionScope = cardApi(boardApi, undefined);
   const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
-  // Unarchive goes through this plugin's server: the board's own tasks only. A
-  // press that names its card's host (`via`) is judged by it; else by the
-  // task's host on the board.
-  const localPress = useCallback((agentId: string, via?: TaskHost) => (via ? via.local : !latest.current.hostOf(agentId)), []);
   // The daemon of the card pressed, taken when it was pressed, from the board on screen (`pressedTaskApi`).
-  const pressedOwner = useCallback((agentId: string, pressed?: { host?: TaskHost }) => pressedTaskApi(acting.current.paseo, acting.current.availability.tasks.byId, agentId, pressed), []);
+  const pressedOwner = useCallback((agentId: string, via: TaskHost | undefined) => pressedTaskApi(acting.current.paseo, acting.current.availability.tasks.byId, agentId, via), []);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
     // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
     const card = current.availability.tasks.byId.get(state.agentId);
     const paseo = cardApi(current.paseo, card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host });
     // Checked against the board on screen when the check answers: the question's key names its agent, request and host, so another host's reconnect does not void it.
-    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.availability.tasks.byId.get(id), (id) => current.availability.check(id, "permission", { host: state.host }));
+    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.availability.tasks.byId.get(id), (id) => current.availability.check(id, "permission", state.host));
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
@@ -631,13 +633,14 @@ export function useBoard(
       onStop: stopAvailable ? (card, stopOptions) => { if (!remoteCard(card)) latest.current.stop.press(card, stopOptions); } : undefined,
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
-      onRead: readAvailable ? (card) => { if (!remoteCard(card)) write(card.id, "read", () => latest.current.read.press(card)); } : undefined,
+      onRead: readAvailable ? (card) => { if (!remoteCard(card)) write(card.id, "read", () => latest.current.read.press(card), card.host); } : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
-      onUnarchive: unarchiveAvailable ? (agentId, via) => { if (localPress(agentId, via)) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), pressedAs(via)); } : undefined,
+      // Unarchive goes through this plugin's server: the board's own tasks only.
+      onUnarchive: unarchiveAvailable ? (agentId, via) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via); } : undefined,
       onArchive: (agentId, scope, via) => {
-        const owner = pressedOwner(agentId, pressedAs(via));
-        if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner), pressedAs(via));
+        const owner = pressedOwner(agentId, via);
+        if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner), via);
       },
       onPermission: (card, button) => {
         if (button.kind === "question") {
@@ -647,7 +650,7 @@ export function useBoard(
           return;
         }
         if (button.kind === "open") {
-          open(card.id);
+          openOnHost(card.id, card, open);
           return;
         }
         const requestId = card.permission?.requestId;
@@ -658,7 +661,7 @@ export function useBoard(
           void respondToPermission(paseo, card.id, button, requestId).catch((error: unknown) =>
             latest.current.toast.error(latest.current.strings.answerFailed(errorText(error))),
           );
-        }, card);
+        }, card.host);
       },
       onDetails: (card) => handlers.current?.details(card),
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
@@ -670,7 +673,7 @@ export function useBoard(
   const guardedRead = useMemo(() => ({
     ...read,
     pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(`read:${agentId}`),
-    press: (card: TaskCard) => { if (!remoteCard(card)) write(card.id, "read", () => read.press(card)); },
+    press: (card: TaskCard) => { if (!remoteCard(card)) write(card.id, "read", () => read.press(card), card.host); },
   }), [read, write, checkingWrites]);
   const guardedUnread = useMemo(() => ({
     ...unread,
@@ -679,14 +682,14 @@ export function useBoard(
   const guardedUnarchive = useMemo(() => ({
     ...unarchive,
     pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(`unarchive:${agentId}`),
-    press: (agentId: string, via?: TaskHost) => { if (localPress(agentId, via)) write(agentId, "unarchive", () => unarchive.press(agentId), pressedAs(via)); },
+    press: (agentId: string, via?: TaskHost) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => unarchive.press(agentId), via); },
   }), [unarchive, write, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
     pending: (agentId: string) => archive.pending(agentId) || checkingWrites.has(`archive:${agentId}`),
     press: (agentId: string, via?: TaskHost) => {
-      const owner = pressedOwner(agentId, pressedAs(via));
-      if (owner) write(agentId, "archive", () => archive.press(agentId, undefined, owner), pressedAs(via));
+      const owner = pressedOwner(agentId, via);
+      if (owner) write(agentId, "archive", () => archive.press(agentId, undefined, owner), via);
     },
   }), [archive, write, checkingWrites]);
 
@@ -751,25 +754,31 @@ export function useBoard(
 }
 
 /**
- * The daemon to act on for a card pressed, taken when it was pressed: a check
- * runs before the action, and by then another host's same-id card may show
- * instead. A card drawn a render late (the desktop lanes are deferred) may be
- * gone from the board on screen (`byId`), or its id may name another host's
- * task there by now: another host's card is acted on only while the board
- * still has it on that host (else null, and nothing is done); the board's own
- * card always on the board's own daemon. A press that names no host (a board
- * with one host) takes the board's card, or the routing's answer.
+ * Whether the board on screen (`byId`) still has the task a card pressed was
+ * drawn for. Every press comes from a card, and names the card's host (`via`):
+ * none is the board's own host, for a card a board with one host drew (it may
+ * still show, a render late, once All hosts is on). A card drawn a render
+ * late (the desktop lanes are deferred) may be gone from the board, or its id
+ * may name another host's task there by now: another host's card is acted on
+ * only while the board still has it on that host. The board's own host
+ * answers for its own tasks itself (this plugin's server and its daemon).
  */
-export function pressedTaskApi(paseo: PaseoApi, byId: ReadonlyMap<string, TaskCard>, agentId: string, pressed?: { host?: TaskHost }): PaseoApi | null {
+export function pressStillOnBoard(byId: ReadonlyMap<string, TaskCard>, agentId: string, via: TaskHost | undefined): boolean {
+  if (!via || via.local) return true;
   const card = byId.get(agentId);
-  if (!pressed) return card ? cardApi(paseo, card) : ownerApi(paseo, agentId);
-  if (card && sameHost(card, pressed)) return cardApi(paseo, card);
-  return remoteCard(pressed) ? null : cardApi(paseo, undefined);
+  return card !== undefined && sameHost(card, { host: via });
 }
 
-/** A press that names the host of its card (`via`), as that card: the board judges it by its host. */
-function pressedAs(via: TaskHost | undefined): { host?: TaskHost } | undefined {
-  return via ? { host: via } : undefined;
+/**
+ * The daemon to act on for a card pressed (`via`: the card's host, none for
+ * the board's own), taken when it was pressed: a check runs before the
+ * action, and by then another host's same-id card may show instead. Null when
+ * the board on screen no longer has the task (`pressStillOnBoard`): nothing
+ * is done.
+ */
+export function pressedTaskApi(paseo: PaseoApi, byId: ReadonlyMap<string, TaskCard>, agentId: string, via: TaskHost | undefined): PaseoApi | null {
+  if (!pressStillOnBoard(byId, agentId, via)) return null;
+  return remoteCard({ host: via }) ? cardApi(paseo, byId.get(agentId)) : cardApi(paseo, undefined);
 }
 
 /** Per lane, how many of its cards the filters leave out. */

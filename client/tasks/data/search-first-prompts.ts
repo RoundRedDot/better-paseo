@@ -91,7 +91,8 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   const cardById = (id: string) => latestCards.current.get(id);
   const latestActive = useRef(active);
   latestActive.current = active && enabled;
-  const requests = useRef(new Set<Promise<void>>());
+  // The reads under way, each with the store it reads into: at most four take a slot.
+  const requests = useRef(new Map<Promise<void>, object>());
   const enqueue = useRef<((cards: readonly TaskCard[]) => void) | null>(null);
   const wake = useRef<(() => void) | null>(null);
   // Card identities also change on token updates. Only eligibility or a new prompt
@@ -100,12 +101,20 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   useEffect(() => {
     if (!active) return;
     // A store no card reads into any more (its host gone, or back on a new API) lets go of this search's claims.
-    const reading = new Set(cards.map((card) => promptsFor(api, card)));
+    // Its reads under way give up their slots now: a late answer is the store's own, and the store dropped it.
+    const reading = new Set<object>(cards.map((card) => promptsFor(api, card)));
+    let freed = false;
     for (const prompts of [...used.current]) {
       if (reading.has(prompts)) continue;
       prompts.release(owner);
       used.current.delete(prompts);
+      for (const [request, store] of [...requests.current]) {
+        if (store !== prompts) continue;
+        requests.current.delete(request);
+        freed = true;
+      }
     }
+    if (freed) wake.current?.();
     // Each retained callback needs its own binding in the Hermes bundle.
     cards.forEach((card) => {
       promptsOf(card).claim(card.id, owner, () => latestActive.current && canContinueSearchRead(api, card, cardById));
@@ -124,7 +133,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, cardById);
       if (!canRead()) { seen.delete(id); return; }
       const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner);
-      requests.current.add(request);
+      requests.current.set(request, prompts);
       void request.finally(() => {
         requests.current.delete(request);
         if (live && prompts.read(id).state === "idle") {

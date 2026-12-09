@@ -16,12 +16,14 @@ const NONE_SETTLING: ReadonlySet<string> = new Set();
 
 /**
  * The other hosts whose store still reads its lanes: online, without an
- * error, and not ready or without the done lane's first page (it comes after
- * `ready`; the archived lane may never load, its lane off, so it does not
- * count).
+ * error, and not ready, or without the done lane's first page (it comes
+ * after `ready`), or, with the archived lane shown, still scanning the
+ * history for it (its `initialLoading`; off, the lane never loads, and it
+ * does not count).
  */
 function settlingHosts(parts: readonly HostPart[]): ReadonlySet<string> {
-  const ids = parts.slice(1).filter((part) => part.host.online && !part.tasks.error && (!part.tasks.ready || part.tasks.lanes.done.initialLoading === true)).map((part) => part.host.id);
+  const loading = (tasks: TasksHandle) => !tasks.ready || tasks.lanes.done.initialLoading === true || tasks.lanes.archived.initialLoading === true;
+  const ids = parts.slice(1).filter((part) => part.host.online && !part.tasks.error && loading(part.tasks)).map((part) => part.host.id);
   return ids.length === 0 ? NONE_SETTLING : new Set(ids);
 }
 
@@ -152,7 +154,12 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     // An offline host is not asked: its store keeps its last cards and has nothing to read.
     refresh: () => Promise.all(current().filter((part) => part.host.online).map((part) => part.tasks.refresh())).then(mergeResults),
     loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
-    resolveParent: (agentId) => owner(agentId).resolveParent(agentId),
+    // A card names the host of its parent (`via`): that host's store reads it, or none while the host is off the board.
+    resolveParent: (agentId, via) => {
+      if (!via) return owner(agentId).resolveParent(agentId);
+      const part = via.local ? own() : current().find((each) => !each.host.local && each.host.id === via.id);
+      part?.tasks.resolveParent(agentId);
+    },
     refreshParent: (agentId) => owner(agentId).refreshParent(agentId),
     // Marks live on this plugin's server, which only the board's own host has.
     refreshReads: () => own().tasks.refreshReads(),

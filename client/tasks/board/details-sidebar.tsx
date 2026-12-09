@@ -373,9 +373,14 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
 export function useParentTitle(board: BoardController, card: TaskCard | undefined): void {
   const parent = card?.parent;
   const parentId = parent && (parent.title === null || (parent.missing && parent.archived === null)) ? parent.id : null;
+  // The parent runs on its card's host: asked there, and not at all once the board shows that host no more.
+  const host = card?.host;
+  const asks = !remoteCard({ host }) || board.allHosts.merged;
   useEffect(() => {
-    if (parentId) board.tasks.resolveParent(parentId);
-  }, [board.tasks, parentId]);
+    if (!parentId || !asks) return;
+    if (host) board.tasks.resolveParent(parentId, host);
+    else board.tasks.resolveParent(parentId);
+  }, [board.tasks, parentId, host, asks]);
 }
 
 /** A bottom sheet this wide (a tablet's, not a phone's or a foldable's) lays the details out in two columns of about 340 and 300. */

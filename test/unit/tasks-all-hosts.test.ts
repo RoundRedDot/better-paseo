@@ -179,6 +179,32 @@ describe("mergeHosts", () => {
     expect(remoteTasks.loadMoreDone).toHaveBeenCalledOnce();
   });
 
+  it("reads a parent on the host its card names, and nowhere while that host is off the board", () => {
+    const { own, remote } = twoHosts();
+    const ownTasks = handle(own);
+    const remoteTasks = handle(remote);
+    const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
+    const merged = mergeHosts([{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }]);
+    // The card left the board (its host reconnecting): its parent is still asked of its host, not the board's own.
+    merged.resolveParent("studio-gone", STUDIO);
+    expect(remoteTasks.resolveParent).toHaveBeenCalledWith("studio-gone");
+    expect(ownTasks.resolveParent).not.toHaveBeenCalled();
+    merged.resolveParent("own-gone", OWN);
+    expect(ownTasks.resolveParent).toHaveBeenCalledWith("own-gone");
+    merged.resolveParent("mini-gone", MINI);
+    expect(ownTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
+    expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
+  });
+
+  it("says a host settles while its archived lane, shown, still scans the history", () => {
+    const { own, remote } = twoHosts();
+    const scanning = handle(remote);
+    scanning.lanes.archived = { ...scanning.lanes.archived, initialLoading: true, loading: true };
+    const merged = mergeHosts([{ host: OWN, tasks: handle(own) }, { host: STUDIO, tasks: scanning }]);
+    expect([...merged.settlingHosts ?? []]).toEqual(["studio"]);
+    expect([...mergeHosts([{ host: OWN, tasks: handle(own) }, { host: STUDIO, tasks: handle(remote) }]).settlingHosts ?? []]).toEqual([]);
+  });
+
   it("finds the owner by the board first, then by a card naming the agent as its parent", () => {
     const { own, remote } = twoHosts();
     const parts: HostPart[] = [

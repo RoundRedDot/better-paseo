@@ -34,8 +34,10 @@ import { DesktopBoard } from "../../client/tasks/board/desktop-board";
 import { PhoneBoard } from "../../client/tasks/board/phone-board";
 import { EMPTY_PARAMS, resetBoardSessions } from "../../client/tasks/board/params";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
-import { pressedTaskApi, type BoardController, type BoardLayoutHandlers } from "../../client/tasks/board/use-board";
+import { pressStillOnBoard, pressedTaskApi, type BoardController, type BoardLayoutHandlers } from "../../client/tasks/board/use-board";
 import { setHostApi } from "../../client/tasks/data/route-owner";
+import { useSelectedCard, type SelectionSource } from "../../client/tasks/board/selected-card";
+import { useParentTitle } from "../../client/tasks/board/details-sidebar";
 import type { PaseoApi } from "@getpaseo/client";
 import { useTasks, type TasksHandle } from "../../client/tasks/data";
 import { LANE_ORDER, type LaneId, type TaskCard, type TaskHost } from "../../client/tasks/model";
@@ -167,18 +169,99 @@ describe("the daemon a press acts on", () => {
   const card = (host?: TaskHost) => ({ id: "task-1", host } as TaskCard);
 
   it("acts on another host's card only while the board on screen still has it on that host", () => {
-    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", { host: STUDIO })).toBe(studioApi);
+    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", STUDIO)).toBe(studioApi);
     // Gone from the board, or its id names another host's task now: nothing is done.
-    expect(pressedTaskApi(base, new Map(), "task-1", { host: STUDIO })).toBeNull();
-    expect(pressedTaskApi(base, new Map([["task-1", card(MINI)]]), "task-1", { host: STUDIO })).toBeNull();
-    expect(pressedTaskApi(base, new Map([["task-1", card(OWN)]]), "task-1", { host: STUDIO })).toBeNull();
+    expect(pressedTaskApi(base, new Map(), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, new Map([["task-1", card(MINI)]]), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, new Map([["task-1", card(OWN)]]), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, new Map([["task-1", card()]]), "task-1", STUDIO)).toBeNull();
   });
 
   it("keeps the board's own card on the board's own daemon, whatever shows under its id now", () => {
-    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", { host: OWN })).toBe(base);
-    expect(pressedTaskApi(base, new Map(), "task-1", { host: OWN })).toBe(base);
-    // A one-host board names no host: its card, or the board's API.
-    expect(pressedTaskApi(base, new Map([["task-1", card()]]), "task-1")).toBe(base);
-    expect(pressedTaskApi(base, new Map(), "task-1")).toBe(base);
+    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", OWN)).toBe(base);
+    expect(pressedTaskApi(base, new Map(), "task-1", OWN)).toBe(base);
+    // A card a one-host board drew names no host: the board's own, even once another host's same-id card shows.
+    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", undefined)).toBe(base);
+    expect(pressedTaskApi(base, new Map([["task-1", card()]]), "task-1", undefined)).toBe(base);
+    expect(pressedTaskApi(base, new Map(), "task-1", undefined)).toBe(base);
+  });
+
+  it("lets a press through only while the board still has the task on the host it was drawn for", () => {
+    expect(pressStillOnBoard(new Map([["task-1", card(STUDIO)]]), "task-1", STUDIO)).toBe(true);
+    expect(pressStillOnBoard(new Map([["task-1", card(MINI)]]), "task-1", STUDIO)).toBe(false);
+    expect(pressStillOnBoard(new Map(), "task-1", STUDIO)).toBe(false);
+    // The board's own host answers for its own tasks itself.
+    expect(pressStillOnBoard(new Map([["task-1", card(STUDIO)]]), "task-1", undefined)).toBe(true);
+    expect(pressStillOnBoard(new Map(), "task-1", OWN)).toBe(true);
+  });
+});
+
+describe("the selected card", () => {
+  const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
+  const base = { id: "task-1", title: "committed", host: STUDIO } as TaskCard;
+  const source = (card: TaskCard | undefined, settling: string[] = []): SelectionSource => ({
+    cardById: (id) => (card?.id === id ? card : undefined),
+    tasks: { settlingHosts: new Set(settling) },
+  });
+
+  it("holds the card the screen showed, never one a render React dropped drew", async () => {
+    let shown: TaskCard | undefined;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    function Probe(props: { board: SelectionSource; suspend: boolean }) {
+      shown = useSelectedCard(props.board, "task-1");
+      return props.suspend ? React.createElement(Suspends) : null;
+    }
+    const tree = (board: SelectionSource, suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { board, suspend }));
+    await act(async () => { renderer = TestRenderer.create(tree(source(base), false), { unstable_isConcurrent: true } as never); });
+    expect(shown?.title).toBe("committed");
+    // A render that reads a newer copy, then suspends: React keeps the screen as it was.
+    await act(async () => { React.startTransition(() => renderer!.update(tree(source({ ...base, title: "dropped" }), true))); });
+    // The card leaves while its host reads its lanes again: the screen keeps what it showed.
+    await act(async () => { renderer!.update(tree(source(undefined, ["studio"]), false)); });
+    expect(shown?.title).toBe("committed");
+  });
+
+  it("does not take another host's same-id card for the task it shows, and ends once its host settled without it", async () => {
+    let shown: TaskCard | undefined;
+    function Probe(props: { board: SelectionSource }) {
+      shown = useSelectedCard(props.board, "task-1");
+      return null;
+    }
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { board: source(base) })); });
+    expect(shown).toBe(base);
+    // Its host reconnects; another host's copy under the id comes first.
+    await act(async () => { renderer!.update(React.createElement(Probe, { board: source({ ...base, host: MINI, title: "other" }, ["studio"]) })); });
+    expect(shown).toBe(base);
+    await act(async () => { renderer!.update(React.createElement(Probe, { board: source({ ...base, host: MINI, title: "other" }) })); });
+    expect(shown).toBeUndefined();
+    // Over: the same id coming back later is a new selection's, not a held one.
+    await act(async () => { renderer!.update(React.createElement(Probe, { board: source(undefined, ["studio"]) })); });
+    expect(shown).toBeUndefined();
+  });
+});
+
+describe("a parent's title in the details", () => {
+  const parent = { id: "parent-1", title: null } as unknown as NonNullable<TaskCard["parent"]>;
+  const child = (host?: TaskHost) => ({ id: "child-1", host, parent } as TaskCard);
+  const boardWith = (merged: boolean) => ({ tasks: { resolveParent: vi.fn() }, allHosts: { merged } }) as unknown as BoardController;
+
+  it("asks the host the card runs on, and nothing of the board's own for another host's card once that host is off the board", async () => {
+    function Probe(props: { board: BoardController; card: TaskCard }) {
+      useParentTitle(props.board, props.card);
+      return null;
+    }
+    const merged = boardWith(true);
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { board: merged, card: child(STUDIO) })); });
+    expect(merged.tasks.resolveParent).toHaveBeenCalledWith("parent-1", STUDIO);
+    act(() => renderer!.unmount());
+    const single = boardWith(false);
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { board: single, card: child(STUDIO) })); });
+    expect(single.tasks.resolveParent).not.toHaveBeenCalled();
+    act(() => renderer!.unmount());
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { board: single, card: child() })); });
+    expect(single.tasks.resolveParent).toHaveBeenCalledWith("parent-1");
   });
 });
