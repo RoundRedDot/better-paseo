@@ -139,8 +139,8 @@ const PLAN_OUTCOME_TITLE: Record<NonNullable<ToolCallView["planOutcome"]>, strin
   canceled: "Canceled plan",
 };
 
-/** `exit 1`, `failed`: the meta entries a failure colours (S7: only these and the icon turn danger). */
-const FAILURE_META = /^(exit [1-9]\d*|failed|error|timed out)$/;
+/** Text metadata that gets the failure color alongside an exit mark. */
+const FAILURE_META = /^(failed|error|timed out)$/;
 
 /**
  * `+12 −3`: the diff counts, as success and danger spans of the meta Text,
@@ -306,13 +306,20 @@ function ToolCalloutContent({
       color={agentTone ?? (failed ? tokens.danger : summary.iconTone === "success" ? tokens.success : undefined)} />
   );
 
-  const visibleMeta = leading ? summaryMeta.filter((entry) => entry !== "exit 0") : summaryMeta;
-  const meta = (provider ? [] : visibleMeta).map((entry) => {
+  const meta: React.ReactNode[] = [];
+  let hasFailureMark = false;
+  for (const entry of provider ? [] : summaryMeta) {
     const exitCode = parseExitMeta(entry);
-    const shown = exitCode === undefined ? diffCountSpans(entry) : exitMark(exitCode);
-    if (agentStateColor) return <Text style={{ color: agentStateColor }}>{entry}</Text>;
-    return failed && FAILURE_META.test(entry) ? <Text style={{ color: tokens.danger }}>{shown}</Text> : shown;
-  });
+    if (exitCode === 0) continue;
+    if (exitCode !== undefined && failed) {
+      meta.push(<Text style={{ color: tokens.danger }}>{exitMark(exitCode)}</Text>);
+      hasFailureMark = true;
+      continue;
+    }
+    const color = agentStateColor ?? (failed && FAILURE_META.test(entry) ? tokens.danger : undefined);
+    meta.push(color ? <Text style={{ color }}>{entry}</Text> : diffCountSpans(entry));
+  }
+  if (failed && !hasFailureMark) meta.push(<Text style={{ color: tokens.danger }}>✗</Text>);
   const metaLead = summary.metaPath ? (
     <MetaPath path={summary.metaPath} tokens={tokens} compact={compact} />
   ) : webQuery ? (
