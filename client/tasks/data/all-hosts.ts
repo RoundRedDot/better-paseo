@@ -103,9 +103,12 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   return {
     clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
     loadMoreSearch: (alive) => { for (const part of online()) part.tasks.loadMoreSearch?.(alive); },
+    // Every store holds the search, an offline one too: it reads nothing until
+    // its host is back, and then pages under the search it began with, which
+    // ends with the rest (`loadMoreSearch` asks the online ones only).
     beginHistorySearch: (holder) => {
       const ends = searches.get(holder) ?? [];
-      for (const part of online()) {
+      for (const part of current()) {
         const end = part.tasks.endHistorySearch;
         if (!part.tasks.beginHistorySearch || !end || ends.includes(end)) continue;
         part.tasks.beginHistorySearch(holder);

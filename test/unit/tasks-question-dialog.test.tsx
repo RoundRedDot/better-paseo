@@ -474,6 +474,23 @@ describe("agent note above the question", () => {
     }
   });
 
+  it("offers no translation for another host's question: this plugin's server does not know its agent", async () => {
+    translateRpc.mockReset();
+    try {
+      const { paseo } = timeline([{ error: null, entries: rows }]);
+      const store = createQuestionDialogStore();
+      const current = { ...asked(), host: { id: "studio", label: "Studio", local: false, online: true } };
+      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-remote"); });
+      await vi.waitFor(() => expect(shown()).toContain("需要处理两项"));
+      expect(tree!.root.findAll((node) => node.props.testID === "task-question-translate")).toHaveLength(0);
+      for (const node of tree!.root.findAllByType(InlineTranslation)) expect(node.props.agentId).toBeUndefined();
+      expect(translateRpc).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => resetTranslationSettingsStoreForTests());
+    }
+  });
+
   it("translates the question, its header and every option, then restores them, while answers keep the original labels", async () => {
     translateRpc.mockReset().mockImplementation(async (input: { text: string; sourceKind: string; agentId: string }) => ({ state: "done", translation: `T(${input.text})`, targetLanguageCode: "zh-CN", origin: "https://api.example.test", model: "model" }));
     try {

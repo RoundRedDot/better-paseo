@@ -905,6 +905,35 @@ describe("Tasks archive control", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
+  it("archives through the board on screen, not one a render has yet to commit", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const onScreen = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    const pendingBoard = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    let control: ArchiveControl | null = null;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    function Probe(props: { paseo: typeof onScreen; suspend: boolean }) {
+      control = useArchiveControl({ paseo: props.paseo });
+      return props.suspend ? React.createElement(Suspends) : null;
+    }
+    const tree = (paseo: typeof onScreen, suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { paseo, suspend }));
+    await act(async () => {
+      renderer = TestRenderer.create(tree(onScreen, false), { unstable_isConcurrent: true } as never);
+    });
+    // The board switches API in a transition that suspends: React keeps the screen as it was and never commits the new render.
+    await act(async () => {
+      React.startTransition(() => renderer!.update(tree(pendingBoard, true)));
+    });
+    await act(async () => {
+      control!.press("done-1");
+      for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    });
+    expect(onScreen.agents.ref).toHaveBeenCalledWith("done-1");
+    expect(pendingBoard.agents.ref).not.toHaveBeenCalled();
+  });
+
   it("detaches children before archiving only the parent on the existing host", async () => {
     const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
     const detach = vi.fn().mockResolvedValue(undefined);

@@ -356,9 +356,11 @@ export function PhoneBoard(props: {
   }), []);
   const openFromDetails = useMemo(() => {
     const onOpen = board.callbacks.onOpen;
-    return onOpen ? (agentId: string) => {
+    return onOpen ? (agentId: string, via?: TaskHost) => {
       setSheet(null);
-      onOpen(agentId);
+      // The host it runs on, when the details name one (a parent off the board, on the all-hosts board).
+      if (via) onOpen(agentId, via);
+      else onOpen(agentId);
     } : undefined;
   }, [board.callbacks.onOpen]);
   const warning = taskTokens(theme).status.warning;

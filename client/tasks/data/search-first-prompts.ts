@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import { type FirstPrompt, firstPromptStoreFor } from "./first-prompt";
 import { requestSubagentFirstPrompt, subagentFirstPrompts } from "./subagent-timeline";
-import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, remoteCard, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 export interface SearchCoverage {
   /** Tasks whose read is still running. */
@@ -14,6 +14,8 @@ export interface SearchCoverage {
 export function searchTimelineEligible(card: TaskCard | undefined, cardById: (id: string) => TaskCard | undefined): boolean {
   if (!card?.autoReadTimeline || card.closed) return false;
   if (!card.subagent) return true;
+  // A provider subagent's timeline is read by this plugin's server, which knows its own host's agents only.
+  if (remoteCard(card)) return false;
   const parent = card.parent && cardById(card.parent.id);
   return parent?.autoReadTimeline === true && !parent.closed;
 }

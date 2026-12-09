@@ -4,7 +4,8 @@ import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-na
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
-import type { TaskCard } from "../model";
+import { remoteCard, type TaskCard } from "../model";
+import { cardApi } from "../data/route-owner";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
 import { cardStrings } from "./strings";
@@ -79,9 +80,10 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
   const card = props.cardById(state.agentId);
-  const translationAgentId = card ? card.subagent ? card.parent?.id : card.id : undefined;
-  // The dialog reads the note itself; the details pass theirs in.
-  const ownContext = useQuestionContext(props.inline ? undefined : props.paseo, state.agentId, state.permission);
+  // Translations run on this plugin's server, which knows its own host's agents only.
+  const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;
+  // The dialog reads the note itself, from the daemon that runs the agent; the details pass theirs in.
+  const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, card ?? { id: state.agentId }), state.agentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);

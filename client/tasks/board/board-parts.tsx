@@ -27,6 +27,7 @@ import { useFlash } from "./breathing";
 import { useNewCardOutline } from "./new-cards";
 import { withAlpha } from "../../components/theme-tokens";
 import { CARD_RADIUS } from "../../ui/tokens/card";
+import { cardApi } from "../data/route-owner";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -442,7 +443,7 @@ export function CardCell(props: CardCellProps) {
       register={props.register}
       copy={props.copy ?? false}
       callbacks={props.callbacks ?? board.callbacks}
-      paseo={board.paseo}
+      paseo={cardApi(board.paseo, card)}
       hostId={board.hostId}
       visible={board.visible}
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}

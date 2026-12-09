@@ -3733,6 +3733,17 @@ describe("TaskDetailCards", () => {
     }
   });
 
+  it("opens another host's off-board parent on that host", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const child = { ...sample("sample-child-1"), host: studio, parent: { id: "old", title: "多设备连接", missing: true, archived: false } };
+    const onOpen = vi.fn();
+    const tree = await render(details(child, { onJump: vi.fn(), onOpen }));
+    await act(async () => hostByTestId(tree.root, "detail-parent").props.onPress());
+    expect(onOpen).toHaveBeenCalledWith("old", studio);
+    await act(async () => tree.unmount());
+    renderer = null;
+  });
+
   it("offers Unarchive for an archived parent where the host can, else says it cannot open", async () => {
     const orphan = { ...sample("sample-child-1"), parent: { id: "gone", title: "多设备连接", missing: true, archived: true } };
     const plain = await render(details(orphan, { onJump: vi.fn() }));

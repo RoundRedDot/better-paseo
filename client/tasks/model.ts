@@ -312,9 +312,14 @@ export function remoteCard(card: { host?: TaskHost }): boolean {
 
 /** Open a card's parent through `open`, with the host of the card it is opened from on the all-hosts board: the parent runs there. */
 export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
-  if (!open || !card.parent) return;
-  if (card.host) open(card.parent.id, card.host);
-  else open(card.parent.id);
+  if (card.parent) openOnHost(card.parent.id, card, open);
+}
+
+/** Open `agentId` through `open` on the host of `card` (itself, or the card it was opened from) on the all-hosts board. */
+export function openOnHost(agentId: string, card: Pick<TaskCard, "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  if (!open) return;
+  if (card.host) open(agentId, card.host);
+  else open(agentId);
 }
 
 /**

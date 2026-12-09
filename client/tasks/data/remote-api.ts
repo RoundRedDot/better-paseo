@@ -202,6 +202,17 @@ function guardedNamespace(namespace: object, agents: boolean): object {
 export function remoteApi(raw: PaseoApi): PaseoApi {
   const hit = facades.get(raw);
   if (hit) return hit;
+  const facade = freshRemoteApi(raw);
+  facades.set(raw, facade);
+  return facade;
+}
+
+/**
+ * A new facade over the same API, for a host that came back on the same
+ * connection: a store keyed on it is a new store, so what a card subscribed
+ * while the host was away (and got an idle subscription) subscribes again.
+ */
+export function freshRemoteApi(raw: PaseoApi): PaseoApi {
   const namespaces = new Map<PropertyKey, object>();
   const facade = new Proxy(raw, {
     get(target, key) {
@@ -217,6 +228,5 @@ export function remoteApi(raw: PaseoApi): PaseoApi {
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
-  facades.set(raw, facade);
   return facade;
 }

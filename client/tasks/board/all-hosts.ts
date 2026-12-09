@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useInsertionEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { TaskHost } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
-import { remoteApi } from "../data/remote-api";
+import { freshRemoteApi, remoteApi } from "../data/remote-api";
+import { setHostApi } from "../data/route-owner";
 
 /**
  * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
@@ -84,15 +85,49 @@ function borrow(serverId: string, online: boolean): PaseoApi | undefined {
   return borrowed.get(serverId)?.api;
 }
 
-/** One object per host state, so a card tagged with it keeps its identity (`tagHost`). */
-const hostObjects = new Map<string, TaskHost>();
+/**
+ * The API a host's cards read through. A host that drops and comes back on the
+ * same connection keeps its board API (and its store), but its cards get a new
+ * facade: what one subscribed while the host was away got an idle
+ * subscription, and a store keyed on the new facade subscribes again.
+ */
+const cardApis = new Map<string, { board: PaseoApi; online: boolean; api: PaseoApi }>();
 
-function hostObject(id: string, label: string, local: boolean, online: boolean): TaskHost {
+function cardsApi(serverId: string, board: PaseoApi, online: boolean): PaseoApi {
+  const was = cardApis.get(serverId);
+  const raw = borrowed.get(serverId)?.raw;
+  if (was?.board === board) {
+    if (!online || was.online || !raw) {
+      was.online = online;
+      return was.api;
+    }
+    const api = freshRemoteApi(raw);
+    markRemoteTasksApi(api);
+    cardApis.set(serverId, { board, online, api });
+    return api;
+  }
+  cardApis.set(serverId, { board, online, api: board });
+  return board;
+}
+
+/**
+ * One object per host state, so a card tagged with it keeps its identity
+ * (`tagHost`). Another host's object names the API its cards read through
+ * (`cardApi`), so a card carries its daemon with it.
+ */
+const hostObjects = new WeakMap<object, Map<string, TaskHost>>();
+const OWN_HOST = {};
+
+function hostObject(id: string, label: string, local: boolean, online: boolean, api?: PaseoApi): TaskHost {
+  const scope = api ?? OWN_HOST;
+  let known = hostObjects.get(scope);
+  if (!known) hostObjects.set(scope, (known = new Map()));
   const key = JSON.stringify([id, label, local, online]);
-  let host = hostObjects.get(key);
+  let host = known.get(key);
   if (!host) {
     host = { id, label, local, online };
-    hostObjects.set(key, host);
+    known.set(key, host);
+    if (api) setHostApi(host, api);
   }
   return host;
 }
@@ -143,7 +178,7 @@ export function useAllHostsBoard(
     for (const host of others) {
       const online = host.status === "online";
       const api = borrow(host.serverId, online);
-      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online), api });
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, cardsApi(host.serverId, api, online)), api });
     }
   }
   const last = useRef<readonly Remote[]>(NO_REMOTES);
@@ -156,7 +191,9 @@ export function useAllHostsBoard(
   if (apisKey.length !== lastApis.current.length || apisKey.some((api, index) => api !== lastApis.current[index])) lastApis.current = apisKey;
   const apis = lastApis.current;
   const remoteTasks = useHostsTasks(apis, options, beforeRelease);
-  const ownHost = hostObject(own.id, own.label, true, true);
+  // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
+  const ownStatus = configured.find((host) => host.serverId === own.id)?.status;
+  const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },
@@ -168,6 +205,9 @@ export function useAllHostsBoard(
   // state per routed API, written once a render commits (a render React
   // drops never moves an action), and left as it was once that API is
   // replaced, so a read already under way keeps its daemon to the end.
+  // Written in insertion effects, which run before any layout effect of the
+  // commit: a card's own layout effect, which runs before its board's, already
+  // finds the cards it was drawn with.
   const merging = parts !== null;
   const routing = useMemo(() => {
     if (!merging) return null;
@@ -179,14 +219,14 @@ export function useAllHostsBoard(
     });
     return { state, api, calls: hostCalls(() => state.parts) };
   }, [paseo, merging, apis]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     if (!routing || !parts) return;
     routing.state.parts = parts;
     routing.state.remotes = remotes;
   }, [routing, parts, remotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
   const committed = useRef<RouteState | null>(null);
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     committed.current = routing?.state ?? null;
   }, [routing]);
   const hostOf = useMemo(() => (agentId: string): TaskHost | undefined => {

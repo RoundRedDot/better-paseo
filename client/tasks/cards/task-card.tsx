@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, opensInPaseo, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, opensInPaseo, openOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -1404,7 +1404,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           hint={hint("action-open", () => strings.openTab)}
           tokens={tokens}
           compact={false}
-          onPress={() => props.onOpen?.(card.id)}
+          onPress={() => openOnHost(card.id, card, props.onOpen)}
           testID="task-card-open-tab"
         />
       ) : null}
@@ -1643,7 +1643,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               now={props.now}
               clock={props.clock}
               onPress={() => props.onReveal(child.id, card.id)}
-              onOpen={props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
+              onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
             />
           ))}
         </View>
@@ -1679,7 +1679,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             hint={hint("action-open", () => strings.openTab)}
             tokens={tokens}
             compact
-            onPress={() => props.onOpen?.(card.id)}
+            onPress={() => openOnHost(card.id, card, props.onOpen)}
             testID="task-card-open-tab"
           />
         ) : null}

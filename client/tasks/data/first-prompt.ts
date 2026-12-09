@@ -62,10 +62,14 @@ export function createFirstPromptStore(api: Api): Store {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
     try {
       let cursor: NonNullable<Parameters<PaseoAgentTimelineHandle["refetch"]>[0]>["cursor"];
+      // One handle for every page: a cursor is one daemon's, and a routed API
+      // could send a later page to another host once the card has left it.
+      let timeline: Pick<PaseoAgentTimelineHandle, "refetch"> | undefined;
       for (;;) {
         if (epochs.get(agentId) !== epoch) return;
         if (canRead && !canRead()) return save(interrupted);
-        const page = await api.agents.ref(agentId).timeline.refetch({
+        timeline ??= api.agents.ref(agentId).timeline;
+        const page = await timeline.refetch({
           direction: "after", projection: "projected", limit: HEAD_LIMIT, ...(cursor ? { cursor } : {}),
         });
         if (epochs.get(agentId) !== epoch) return;

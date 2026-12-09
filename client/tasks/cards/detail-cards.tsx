@@ -35,7 +35,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openParent as openParentOf, parentOpensInPaseo, remoteCard, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -830,7 +830,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       font={m.font}
       tokens={tokens}
       grow
-      onPress={() => props.onOpen?.(card.id)}
+      onPress={() => openOnHost(card.id, card, props.onOpen)}
       testID="detail-open"
     />
   ) : null;
@@ -1593,7 +1593,7 @@ function Properties(props: Inner) {
     const title = parent.title ?? cardText.parentUnknown;
     let jump: (() => void) | undefined;
     if (!parent.missing) jump = props.onJump ? () => props.onJump?.(parent.id) : undefined;
-    else if (offBoard) jump = props.onOpen ? () => props.onOpen?.(parent.id) : undefined;
+    else if (offBoard) jump = props.onOpen ? () => openOnHost(parent.id, card, props.onOpen) : undefined;
     const unarchive = archived ? props.unarchive : null;
     const unarchiving = unarchive?.pending(parent.id) === true;
     let notes: Note[] = [];
@@ -1899,8 +1899,8 @@ function Subtasks(props: Inner) {
           openTip={child.kind === "provider" ? cardText.openParentTab : props.strings.openTab}
           onPress={subtaskPress(props, child)}
           onContextMenu={props.onSubtaskMenu ? (point) => props.onSubtaskMenu?.(child.id, point) : undefined}
-          onLongPress={touch && props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
-          onOpen={props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
+          onLongPress={touch && props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
+          onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
         />
   );
   return (
@@ -1923,7 +1923,7 @@ function Subtasks(props: Inner) {
 
 /** A Paseo child jumps to its card; a provider subagent has none, so it opens the parent's tab. */
 function subtaskPress(props: Inner, child: TaskChild): (() => void) | undefined {
-  if (child.kind === "provider") return props.onOpen ? () => props.onOpen?.(props.card.id) : undefined;
+  if (child.kind === "provider") return props.onOpen ? () => openOnHost(props.card.id, props.card, props.onOpen) : undefined;
   return props.onJump ? () => props.onJump?.(child.id) : undefined;
 }
 
@@ -2349,7 +2349,7 @@ export function DetailActionBar(props: {
   const parentOpens = !!onOpen && parentOpensInPaseo(card);
   const ownOpen = !!onOpen && !card.subagent;
   if (!ownOpen && !parentOpens && !stop && !read && !unread && !asking && !unarchive && !archive && !props.onClose) return null;
-  const open = () => onOpen?.(card.id);
+  const open = () => openOnHost(card.id, card, onOpen);
   const cardText = cardStrings(props.language);
   const openText = cardText.openTab;
   // Deny first, allow last: the main button sits under the thumb.

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect, useMemo } from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
@@ -7,6 +7,7 @@ import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { remoteApi } from "../../client/tasks/data/remote-api";
+import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 import { hostCalls, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
@@ -295,24 +296,34 @@ describe("hostCalls", () => {
     expect(remoteEnd).toHaveBeenCalledWith(holder);
   });
 
-  it("leaves an offline host out of the search's paging, its holders and its errors", () => {
+  it("leaves an offline host out of the search's paging and its errors, and holds the search on it for when it is back", () => {
     const { own, remote } = twoHosts();
     const offline = { ...STUDIO, online: false };
+    const remoteEnd = vi.fn();
     const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
-    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn(), historyError: "Paseo host is disconnected: studio", historyBlocked: true });
+    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: remoteEnd, loadMoreSearch: vi.fn(), historyError: "Paseo host is disconnected: studio", historyBlocked: true });
     remoteTasks.lanes.done = { ...remoteTasks.lanes.done, hasMore: true };
-    const parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: offline, tasks: remoteTasks }];
-    const merged = mergeHosts(parts);
+    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: offline, tasks: remoteTasks }];
+    const calls = hostCalls(() => parts);
+    const merged = mergeHosts(parts, calls);
     expect(merged.historyError).toBeNull();
     expect(merged.historyBlocked).toBe(false);
     expect(merged.lanes.done.hasMore).toBe(false);
-    merged.beginHistorySearch!({});
+    const holder = {};
+    merged.beginHistorySearch!(holder);
     merged.loadMoreSearch!(() => true);
     merged.loadMoreDone();
-    expect(remoteTasks.beginHistorySearch).not.toHaveBeenCalled();
+    // Holding a search reads nothing: the offline store keeps it, so pages it reads once back belong to it.
+    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
     expect(remoteTasks.loadMoreSearch).not.toHaveBeenCalled();
     expect(remoteTasks.loadMoreDone).not.toHaveBeenCalled();
     expect(ownTasks.loadMoreSearch).toHaveBeenCalledOnce();
+    // Back on the same API (same store, same calls): it pages, and the search's end releases those pages.
+    parts = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
+    calls.loadMoreSearch!(() => true);
+    expect(remoteTasks.loadMoreSearch).toHaveBeenCalledOnce();
+    calls.endHistorySearch!(holder);
+    expect(remoteEnd).toHaveBeenCalledWith(holder);
   });
 });
 
@@ -510,6 +521,148 @@ describe("useAllHostsBoard over time", () => {
       const subscription = handle.timeline.subscribe(() => {});
       await expect(subscription.ready).rejects.toThrow("disconnected");
       expect(remoteRef).toHaveBeenCalledWith("studio-1");
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+});
+
+describe("useAllHostsBoard and the cards it draws", () => {
+  const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const agent = (id: string, ageMs = 1_000) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(ageMs), updatedAt: recent(ageMs), activeTurn: { turnId: "t", startedAt: recent(ageMs) } } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+  const settle = async () => {
+    for (let round = 0; round < 4; round += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+    }
+  };
+
+  it("reads a card new to a mounted board from its host in the card's own layout effect", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => remote.paseo,
+    });
+    const ownRef = vi.spyOn(own.paseo.agents, "ref");
+    const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
+    // What each card's layout effect reached: through the board's routed API, and through the card's own.
+    const reads: string[] = [];
+    function Card(props: { board: AllHostsBoard; card: TaskCard }) {
+      const { board, card } = props;
+      useLayoutEffect(() => {
+        ownRef.mockClear();
+        remoteRef.mockClear();
+        board.paseo.agents.ref(card.id);
+        const routed = remoteRef.mock.calls.length > 0 ? "studio" : ownRef.mock.calls.length > 0 ? "own" : "none";
+        ownRef.mockClear();
+        remoteRef.mockClear();
+        cardApi(board.paseo, card).agents.ref(card.id);
+        const direct = remoteRef.mock.calls.length > 0 ? "studio" : ownRef.mock.calls.length > 0 ? "own" : "none";
+        reads.push(`${card.id}:${routed}/${direct}`);
+      }, [board.paseo, card]);
+      return null;
+    }
+    function Board() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return React.createElement(React.Fragment, null, [...board.tasks.byId.values()].map((card) => React.createElement(Card, { key: card.id, board, card })));
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Board)); });
+    await settle();
+    try {
+      expect(reads).toContain("studio-1:studio/studio");
+      reads.length = 0;
+      // The other host starts a task: its card mounts, and its layout effect runs before the board's.
+      await act(async () => { remote.upsertAgent(agent("studio-2", 500)); });
+      await settle();
+      expect(reads.filter((read) => read.startsWith("studio-2:"))).toEqual(["studio-2:studio/studio"]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("gives a host's cards a new API when it comes back on the same connection, so what they subscribed while it was away subscribes again", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let studio = { serverId: "studio", label: "Studio", status: "online" };
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, studio],
+      getPaseoClient: (serverId) => {
+        if (serverId !== "studio" || studio.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
+        return remote.paseo;
+      },
+    });
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      const online = cardApi(current.paseo, current.tasks.byId.get("studio-1"));
+      expect(online).toBe(remoteApi(remote.paseo));
+      studio = { ...studio, status: "offline" };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      const away = cardApi(current.paseo, current.tasks.byId.get("studio-1"));
+      // Away: the cards keep their API, and the board keeps its store.
+      expect(away).toBe(online);
+      const board = current.paseo;
+      studio = { ...studio, status: "online" };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      const back = cardApi(current.paseo, current.tasks.byId.get("studio-1"));
+      expect(back).not.toBe(away);
+      expect(current.paseo).toBe(board);
+      // Still that host's daemon.
+      const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
+      back.agents.ref("studio-1");
+      expect(remoteRef).toHaveBeenCalledWith("studio-1");
+      // A card of the board's own host reads the board's own API, not the router.
+      expect(cardApi(current.paseo, current.tasks.byId.get("own-1"))).toBe(own.paseo);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("marks the board's own host offline when Paseo does, and refreshes the hosts still online", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let ownStatus = "online";
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: ownStatus }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => remote.paseo,
+    });
+    const ownRefresh = vi.fn(async () => "done" as const);
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      const withRefresh = useMemo(() => ({ ...tasks, refresh: ownRefresh }), [tasks]);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, withRefresh, OPTIONS, true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(current.tasks.byId.get("own-1")!.host).toMatchObject({ local: true, online: true });
+      ownStatus = "offline";
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      expect(current.tasks.byId.get("own-1")!.host).toMatchObject({ local: true, online: false });
+      ownRefresh.mockClear();
+      await act(async () => { await current.tasks.refresh(); });
+      expect(ownRefresh).not.toHaveBeenCalled();
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);

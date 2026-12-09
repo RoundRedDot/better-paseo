@@ -1,5 +1,5 @@
 import { useHomeDirectory } from "../../state/home-directory";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "react-native";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
@@ -11,6 +11,7 @@ import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSetting
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
+import { cardApi, ownerApi } from "../data/route-owner";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
@@ -467,6 +468,14 @@ export function useBoard(
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
   const latest = useRef({ props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
   latest.current = { props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  // Where an action goes, from the board on screen: a render React has not
+  // committed (or drops) may already route elsewhere, as when "All hosts"
+  // turns off, while the screen still shows another host's cards. Written
+  // before any layout effect of the commit runs.
+  const acting = useRef({ paseo: boardApi, availability });
+  useInsertionEffect(() => {
+    acting.current = { paseo: boardApi, availability };
+  }, [boardApi, availability]);
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -491,10 +500,10 @@ export function useBoard(
   const write = useCallback((agentId: string, operation: TaskOperation, action: () => void) => {
     const key = `${operation}:${agentId}`;
     if (checkingWritesRef.current.has(key)) return;
-    const current = latest.current;
+    const current = acting.current;
     setCheckingWrite(key, true);
     void current.availability.check(agentId, operation).then((issue) => {
-      if (!mountedRef.current || latest.current.paseo !== current.paseo) return;
+      if (!mountedRef.current || acting.current.paseo !== current.paseo) return;
       if (issue) {
         latest.current.toast.error(taskIssueText(issue, latest.current.language));
         return;
@@ -552,7 +561,9 @@ export function useBoard(
   const open = useCallback((id: string, via?: TaskHost) => {
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
     const agentId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
-    const card = byIdRef.current.get(agentId);
+    const found = byIdRef.current.get(agentId);
+    // Another host's card under the same id is not the task `via` names.
+    const card = found && via && (found.host?.id ?? via.id) !== via.id ? undefined : found;
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -569,15 +580,19 @@ export function useBoard(
     }
     navigation.openAgent({ agentId });
     // Opened is seen: a task marked unread does not stay in review.
-    openedTask(latest.current.paseo, agentId);
+    openedTask(acting.current.paseo, agentId);
   }, []);
   const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
   const questionDialog = useMemo(() => questionDialogStore(boardApi).fork(), [boardApi]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
-    const current = latest.current;
-    await submitQuestion(current.paseo, state, current.language, (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
+    const current = acting.current;
+    const language = latest.current.language;
+    // The answer goes to the daemon that runs the agent, as the card on screen names it.
+    const card = latest.current.tasks.byId.get(state.agentId);
+    const paseo = card ? cardApi(current.paseo, card) : ownerApi(current.paseo, state.agentId);
+    await submitQuestion(paseo, state, language, (id) => acting.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
@@ -624,8 +639,10 @@ export function useBoard(
         }
         const requestId = card.permission?.requestId;
         if (!requestId) return;
+        // The daemon of the card pressed, taken now: the board may route elsewhere by the time the check answers.
+        const paseo = cardApi(acting.current.paseo, card);
         write(card.id, "permission", () => {
-          void respondToPermission(latest.current.paseo, card.id, button, requestId).catch((error: unknown) =>
+          void respondToPermission(paseo, card.id, button, requestId).catch((error: unknown) =>
             latest.current.toast.error(latest.current.strings.answerFailed(errorText(error))),
           );
         });
