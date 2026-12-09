@@ -24,7 +24,7 @@ import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskContr
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
-import { LANE_STATUS, isHistoryLane, remoteCard, turnRunning, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_STATUS, isHistoryLane, remoteCard, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -635,7 +635,8 @@ interface DetailsSheetBodyProps {
   initialScroll?: DetailScrollOffsets;
   backTitle?: string;
   navigate(action: DetailNavigation): void;
-  onOpen?(agentId: string): void;
+  /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
+  onOpen?(agentId: string, via?: TaskHost): void;
   onCloseSheet(): void;
   edge: ReturnType<typeof createDetailChrome>;
   inlineFooter: boolean;
@@ -703,7 +704,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={card.id}
-          translationAgentId={card.subagent ? card.parent?.id : card.id}
+          // Translation reads the agent on this plugin's server's daemon: not another host's.
+          translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
           searchQuery={board.params.query}
           card={card}
           theme={theme}

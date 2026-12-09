@@ -1206,7 +1206,7 @@ export function routeAgentsApi(local: PaseoApi, hostOf: (agentId: string) => Pas
     },
   });
   routeBase.set(routed, baseApi(local));
-  setRouteOwner(routed, hostOf);
+  setRouteOwner(routed, hostOf, baseApi(local));
   return routed;
 }
 /** Stores with a warm hold, so turning the board off can drop them all. */

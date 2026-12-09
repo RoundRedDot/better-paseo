@@ -5,10 +5,11 @@ import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { guardBorrowedApi, setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { remoteApi } from "../../client/tasks/data/remote-api";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
-import { mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
+import { hostCalls, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
@@ -204,33 +205,114 @@ describe("mergeHosts, shared ids and offline hosts", () => {
   });
 });
 
-describe("guardBorrowedApi", () => {
-  it("turns a disconnected host's synchronous throws into a no-op subscription, a null snapshot and a rejection", async () => {
-    const gone = () => { throw new Error("Paseo host is disconnected: studio"); };
-    const onError = vi.fn();
-    const handleOf = { timeline: { subscribe: gone }, backgroundWork: { subscribe: gone }, current: gone, archive: gone, id: "studio-1" };
-    const raw = { agents: { ref: () => handleOf } } as unknown as PaseoApi;
-    const api = guardBorrowedApi(raw);
-    const ref = api.agents.ref("studio-1");
+describe("remoteApi", () => {
+  const offline = new Error("Paseo host is disconnected: studio");
+  const gone = () => { throw offline; };
+
+  it("hands out a handle with nothing to say when the host is gone before the handle is made", async () => {
+    const raw = { agents: { ref: gone } } as unknown as PaseoApi;
+    const ref = remoteApi(raw).agents.ref("studio-1");
     expect(ref.id).toBe("studio-1");
-    const stop = (ref.timeline as unknown as { subscribe(listener: () => void): () => void }).subscribe(() => {});
-    expect(typeof stop).toBe("function");
-    expect(() => stop()).not.toThrow();
-    ref.backgroundWork.subscribe(() => {}, { onError });
-    expect(onError).toHaveBeenCalledOnce();
     expect(ref.current()).toBeNull();
-    await expect(ref.archive()).rejects.toThrow("disconnected");
-    // The same object each time, so a store keyed on it stays one store.
-    expect(guardBorrowedApi(raw)).toBe(api);
-    expect(api.agents.ref("studio-1")).toBe(ref);
+    expect(ref.status).toBeNull();
+    expect(ref.archivedAt).toBeNull();
+    // A timeline subscription keeps its type: an unsubscribe with a `ready` that rejects.
+    const subscription = ref.timeline.subscribe(() => {});
+    expect(typeof subscription).toBe("function");
+    expect(() => subscription()).not.toThrow();
+    await expect(subscription.ready).rejects.toBe(offline);
+    const onError = vi.fn();
+    expect(typeof ref.backgroundWork.subscribe(() => {}, { onError })).toBe("function");
+    expect(onError).toHaveBeenCalledWith(offline);
+    await expect(ref.archive()).rejects.toBe(offline);
+    await expect(ref.timeline.refetch()).rejects.toBe(offline);
+    expect(typeof ref.subscribe(() => {})).toBe("function");
   });
 
-  it("guards what a request resolves to, such as a list's subscription", async () => {
-    const subscription = { close: () => { throw new Error("Paseo client is released: studio"); } };
-    const raw = { agents: { list: async () => ({ entries: [], subscription }) } } as unknown as PaseoApi;
-    const listed = await guardBorrowedApi(raw).agents.list({ subscribe: {} } as never) as unknown as { subscription: { close(): unknown } };
-    const closed = listed.subscription.close();
-    await expect(closed).rejects.toThrow("released");
+  it("answers the same way when a live handle's host drops, and reads its snapshot through", async () => {
+    let down = false;
+    const call = <T>(value: T) => () => { if (down) throw offline; return value; };
+    const live = {
+      id: "studio-1",
+      status: "running",
+      timeline: { append: call(Promise.resolve({ seq: 1, epoch: "e" })), refetch: call(Promise.resolve({})), subscribe: call(Object.assign(() => {}, { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} })) },
+      backgroundWork: { stop: call(Promise.resolve()), list: call(Promise.resolve([])), subscribe: call(() => {}) },
+      current: call({ id: "studio-1" }),
+      archive: call(Promise.resolve({ archivedAt: "now" })),
+      subscribe: call(() => {}),
+    };
+    const raw = { agents: { ref: () => live } } as unknown as PaseoApi;
+    const ref = remoteApi(raw).agents.ref("studio-1");
+    expect(ref.status).toBe("running");
+    expect(ref.current()).toEqual({ id: "studio-1" });
+    await expect(ref.timeline.subscribe(() => {}).ready).resolves.toBeUndefined();
+    down = true;
+    expect(ref.current()).toBeNull();
+    await expect(ref.timeline.subscribe(() => {}).ready).rejects.toBe(offline);
+    await expect(ref.archive()).rejects.toBe(offline);
+    expect(typeof ref.subscribe(() => {})).toBe("function");
+  });
+
+  it("passes what a request returns on untouched, and turns a request's synchronous throw into a rejection", async () => {
+    const snapshot = { entries: [], pageInfo: { hasMore: false }, subscription: { close() {} } };
+    const raw = {
+      agents: { list: async () => snapshot },
+      projects: { list: gone, subscribe: gone },
+      providers: { snapshot: gone, subscribe: gone },
+      workspaces: { list: async () => snapshot },
+    } as unknown as PaseoApi;
+    const api = remoteApi(raw);
+    // The store compares a list's snapshot with the one its subscription replays: the same object.
+    expect(await api.agents.list({})).toBe(snapshot);
+    expect(await api.workspaces.list({})).toBe(snapshot);
+    await expect(api.projects.list()).rejects.toBe(offline);
+    await expect(api.providers.snapshot()).rejects.toBe(offline);
+    expect(typeof api.projects.subscribe(() => {})).toBe("function");
+    expect(typeof api.providers.subscribe(() => {})).toBe("function");
+    // One facade per API, with stable members, so a store keyed on it stays one store.
+    expect(remoteApi(raw)).toBe(api);
+    expect(api.agents).toBe(api.agents);
+    expect(api.agents.list).toBe(api.agents.list);
+  });
+});
+
+describe("hostCalls", () => {
+  it("ends a search on the stores it began on, even after the board dropped them", () => {
+    const { own, remote } = twoHosts();
+    const ownEnd = vi.fn();
+    const remoteEnd = vi.fn();
+    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: ownEnd });
+    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: remoteEnd });
+    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
+    const calls = hostCalls(() => parts);
+    const holder = {};
+    calls.beginHistorySearch!(holder);
+    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
+    // All hosts off before the search's effect cleans up: it still releases both.
+    parts = [];
+    calls.endHistorySearch!(holder);
+    expect(ownEnd).toHaveBeenCalledWith(holder);
+    expect(remoteEnd).toHaveBeenCalledWith(holder);
+  });
+
+  it("leaves an offline host out of the search's paging, its holders and its errors", () => {
+    const { own, remote } = twoHosts();
+    const offline = { ...STUDIO, online: false };
+    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
+    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn(), historyError: "Paseo host is disconnected: studio", historyBlocked: true });
+    remoteTasks.lanes.done = { ...remoteTasks.lanes.done, hasMore: true };
+    const parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: offline, tasks: remoteTasks }];
+    const merged = mergeHosts(parts);
+    expect(merged.historyError).toBeNull();
+    expect(merged.historyBlocked).toBe(false);
+    expect(merged.lanes.done.hasMore).toBe(false);
+    merged.beginHistorySearch!({});
+    merged.loadMoreSearch!(() => true);
+    merged.loadMoreDone();
+    expect(remoteTasks.beginHistorySearch).not.toHaveBeenCalled();
+    expect(remoteTasks.loadMoreSearch).not.toHaveBeenCalled();
+    expect(remoteTasks.loadMoreDone).not.toHaveBeenCalled();
+    expect(ownTasks.loadMoreSearch).toHaveBeenCalledOnce();
   });
 });
 
@@ -250,7 +332,8 @@ describe("routeAgentsApi", () => {
     expect(remoteRef).toHaveBeenCalledTimes(2);
     // Work beyond the agent's handle (listing its children to archive them) takes the owner's whole API.
     expect(ownerApi(routed, "studio-1")).toBe(remote);
-    expect(ownerApi(routed, "local-1")).toBe(routed);
+    // The board's own API itself, not the router: a board that changes later cannot move the work.
+    expect(ownerApi(routed, "local-1")).toBe(own);
     expect(ownerApi(own, "studio-1")).toBe(own);
   });
 });
@@ -342,12 +425,8 @@ describe("useAllHostsBoard", () => {
       expect(ownRef).toHaveBeenCalledWith("own-1");
       expect(ownRef).not.toHaveBeenCalledWith("studio-1");
       // Archiving a remote task with its children lists them on its own host.
-      expect(ownerApi(mounted.current.paseo, "studio-1")).not.toBe(mounted.current.paseo);
-      const remoteList = vi.spyOn(mounted.remote.paseo.agents, "list");
-      const ownList = vi.spyOn(mounted.own.paseo.agents, "list");
-      await ownerApi(mounted.current.paseo, "studio-1").agents.list({});
-      expect(remoteList).toHaveBeenCalledOnce();
-      expect(ownList).not.toHaveBeenCalled();
+      expect(ownerApi(mounted.current.paseo, "studio-1")).toBe(remoteApi(mounted.remote.paseo));
+      expect(ownerApi(mounted.current.paseo, "own-1")).toBe(mounted.own.paseo);
       expect(mounted.current.hostOf("studio-1")?.id).toBe("studio");
       expect(mounted.current.hostOf("own-1")).toBeUndefined();
       // Off again: the own board, untouched.
@@ -381,6 +460,12 @@ describe("useAllHostsBoard over time", () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     let studio = { serverId: "studio", label: "Studio", status: "online" };
+    // As Paseo's borrowed client does: every call throws once the host is offline (the SDK's `ref` reads the server id).
+    const ref = remote.paseo.agents.ref.bind(remote.paseo.agents);
+    const remoteRef = vi.spyOn(remote.paseo.agents, "ref").mockImplementation((agent) => {
+      if (studio.status !== "online") throw new Error("Paseo host is disconnected: studio");
+      return ref(agent);
+    });
     const getPaseoClient = vi.fn((serverId: string) => {
       if (serverId !== "studio" || studio.status !== "online") throw new Error(`Paseo host is disconnected: ${serverId}`);
       return remote.paseo;
@@ -414,16 +499,65 @@ describe("useAllHostsBoard over time", () => {
       expect(current.paseo).toBe(first.paseo);
       expect(current.tasks.beginHistorySearch).toBe(first.tasks.beginHistorySearch);
       // Offline: its cards stay, marked offline, and nothing on the board throws.
-      const ref = vi.spyOn(remote.paseo.agents, "ref").mockImplementation(() => ({ timeline: { subscribe: () => { throw new Error("Paseo host is disconnected: studio"); } } }) as never);
       studio = { ...studio, status: "offline" };
       await act(async () => { renderer.update(React.createElement(Probe)); });
       await settle();
       const card = current.tasks.byId.get("studio-1")!;
       expect(card.host).toMatchObject({ id: "studio", online: false });
       expect(current.tasks.error).toBeNull();
-      const timeline = current.paseo.agents.ref("studio-1").timeline as unknown as { subscribe(listener: () => void): () => void };
-      expect(() => timeline.subscribe(() => {})).not.toThrow();
-      ref.mockRestore();
+      const handle = current.paseo.agents.ref("studio-1");
+      expect(handle.current()).toBeNull();
+      const subscription = handle.timeline.subscribe(() => {});
+      await expect(subscription.ready).rejects.toThrow("disconnected");
+      expect(remoteRef).toHaveBeenCalledWith("studio-1");
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+});
+
+describe("useAllHostsBoard routing after a change", () => {
+  const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+
+  it("keeps a replaced routed API on the daemon it chose, so a read under way does not move to another host", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const remoteRef = vi.spyOn(remote.paseo.agents, "ref");
+    const ownRef = vi.spyOn(own.paseo.agents, "ref");
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => remote.paseo,
+    });
+    let current!: AllHostsBoard;
+    function Probe(props: { on: boolean }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { on: true })); });
+    for (let round = 0; round < 4; round += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+    }
+    try {
+      expect(current.merged).toBe(true);
+      // A first page read through the board's API, then All hosts turned off before the next page.
+      const routed = current.paseo;
+      await act(async () => { renderer.update(React.createElement(Probe, { on: false })); });
+      expect(current.paseo).toBe(own.paseo);
+      expect(current.hostOf("studio-1")).toBeUndefined();
+      remoteRef.mockClear();
+      ownRef.mockClear();
+      routed.agents.ref("studio-1");
+      expect(remoteRef).toHaveBeenCalledWith("studio-1");
+      expect(ownRef).not.toHaveBeenCalled();
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);

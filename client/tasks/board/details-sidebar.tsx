@@ -35,7 +35,7 @@ import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { archivable, parentOpensInPaseo, remoteCard } from "../model";
+import { archivable, openParent, parentOpensInPaseo, remoteCard } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 
 type GroupKind = (typeof FILTER_GROUP_ORDER)[number];
@@ -261,7 +261,8 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
     <PreferenceSyncSlot />
     <TaskDetailCards
       key={props.tabs ? card.id : undefined}
-      translationAgentId={card.subagent ? card.parent?.id : card.id}
+      // Translation reads the agent on this plugin's server's daemon: not another host's.
+      translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
       {...detailActions(board, card)}
       searchQuery={board.params.query}
       theme={props.theme}
@@ -307,7 +308,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
     autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
     open: callbacks.onOpen && !card.subagent ? () => callbacks.onOpen?.(card.id) : undefined,
-    openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => callbacks.onOpen?.(card.parent!.id) : undefined,
+    openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
     revealParent: card.parent ? () => callbacks.onReveal(card.parent!.id) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,

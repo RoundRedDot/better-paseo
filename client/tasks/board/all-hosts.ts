@@ -1,9 +1,10 @@
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { TaskHost } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
+import { remoteApi } from "../data/remote-api";
 
 /**
  * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
@@ -58,67 +59,10 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
 // --- Borrowed APIs ------------------------------------------------------------
 
 /**
- * A borrowed API throws as soon as it is called on a host that went offline,
- * a connection Paseo replaced, or a released borrow ("Paseo host is
- * disconnected"). The board's own API never does, and nothing that reads an
- * agent (a card's todo, its details, a permission answer) expects it: thrown
- * in an effect, it would take the whole board down. So every call on another
- * host's API goes through this guard: a subscription that cannot start does
- * nothing (and says so through its `onError`, when it takes one), a snapshot
- * read returns null, and any other call rejects, as a failed request does.
- */
-const SYNC_RESULTS: Record<string, () => unknown> = {
-  subscribe: () => () => {},
-  current: () => null,
-};
-
-const guards = new WeakMap<object, object>();
-
-/** The guard on its own, for tests. */
-export function guardBorrowedApi<T>(value: T): T {
-  return guard(value);
-}
-
-function guard<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
-  // What a request resolves to (a list and its subscription) is guarded too: closing that subscription calls the API.
-  if (typeof (value as { then?: unknown }).then === "function") return (value as unknown as Promise<unknown>).then(guard) as T;
-  const hit = guards.get(value);
-  if (hit) return hit as T;
-  const wrapped = new Proxy(value, {
-    get(target, key) {
-      const member: unknown = Reflect.get(target, key, target);
-      // A frozen value must come back as itself (a proxy's invariant).
-      const own = Reflect.getOwnPropertyDescriptor(target, key);
-      if (own && !own.configurable && "value" in own && !own.writable) return member;
-      if (typeof member !== "function") return guard(member);
-      return (...args: unknown[]) => {
-        try {
-          return guard(Reflect.apply(member, target, args));
-        } catch (error) {
-          const name = typeof key === "string" ? key : "";
-          const sync = SYNC_RESULTS[name];
-          if (sync) {
-            const options = args[1] as { onError?: (error: unknown) => void } | undefined;
-            if (name === "subscribe") options?.onError?.(error);
-            return sync();
-          }
-          const failed = Promise.reject(error);
-          // Rejects for a caller that waits on it; one that does not (closing a subscription) gets no unhandled-rejection warning.
-          failed.catch(() => {});
-          return failed;
-        }
-      };
-    },
-  });
-  guards.set(value, wrapped);
-  return wrapped as T;
-}
-
-/**
- * Each host's borrowed API, guarded, kept while its connection holds: a host
- * that went offline keeps its last API, so its store keeps its last cards. A
- * reconnect hands out a new API, and with it a new store.
+ * Each host's borrowed API behind the remote facade (`remoteApi`), kept while
+ * its connection holds: a host that went offline keeps its last API, so its
+ * store keeps its last cards. A replaced connection hands out a new API, and
+ * with it a new store.
  */
 const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
 
@@ -129,7 +73,7 @@ function borrow(serverId: string, online: boolean): PaseoApi | undefined {
       const raw = get(serverId);
       const was = borrowed.get(serverId);
       if (was?.raw === raw) return was.api;
-      const api = guard(raw);
+      const api = remoteApi(raw);
       markRemoteTasksApi(api);
       borrowed.set(serverId, { raw, api });
       return api;
@@ -156,6 +100,11 @@ function hostObject(id: string, label: string, local: boolean, online: boolean):
 interface Remote {
   host: TaskHost;
   api: PaseoApi;
+}
+
+interface RouteState {
+  parts: HostPart[];
+  remotes: readonly Remote[];
 }
 
 export interface AllHostsBoard {
@@ -215,27 +164,35 @@ export function useAllHostsBoard(
     ]),
     [ownHost, tasks, remotes, remoteTasks],
   );
-  // Routing and the merged handle's calls read the newest parts, so they keep
-  // their identity across snapshots and host renames: only the set of hosts
-  // changes them.
-  const route = useRef<{ parts: HostPart[] | null; remotes: readonly Remote[] }>({ parts: null, remotes: NO_REMOTES });
-  route.current = { parts, remotes };
+  // Routing and the merged handle's calls read the parts the screen shows: a
+  // state per routed API, written once a render commits (a render React
+  // drops never moves an action), and left as it was once that API is
+  // replaced, so a read already under way keeps its daemon to the end.
   const merging = parts !== null;
-  const routed = useMemo(() => {
-    if (!merging) return paseo;
-    return routeAgentsApi(paseo, (agentId) => {
-      const current = route.current.parts;
-      const owner = current ? ownerOf(current, agentId) : undefined;
+  const routing = useMemo(() => {
+    if (!merging) return null;
+    const state: RouteState = { parts: parts!, remotes };
+    const api = routeAgentsApi(paseo, (agentId) => {
+      const owner = ownerOf(state.parts, agentId);
       if (!owner || owner.host.local) return undefined;
-      return route.current.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
+      return state.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
     });
-  }, [paseo, merging]);
-  const calls = useMemo(() => (merging ? hostCalls(() => route.current.parts ?? []) : null), [merging, apis]); // eslint-disable-line react-hooks/exhaustive-deps
-  const merged = useMemo(() => (parts && calls ? mergeHosts(parts, calls) : tasks), [parts, calls, tasks]);
+    return { state, api, calls: hostCalls(() => state.parts) };
+  }, [paseo, merging, apis]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!routing || !parts) return;
+    routing.state.parts = parts;
+    routing.state.remotes = remotes;
+  }, [routing, parts, remotes]);
+  const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
+  const committed = useRef<RouteState | null>(null);
+  useLayoutEffect(() => {
+    committed.current = routing?.state ?? null;
+  }, [routing]);
   const hostOf = useMemo(() => (agentId: string): TaskHost | undefined => {
-    const current = route.current.parts;
-    const host = current ? ownerOf(current, agentId)?.host : undefined;
+    const state = committed.current;
+    const host = state ? ownerOf(state.parts, agentId)?.host : undefined;
     return host && !host.local ? host : undefined;
   }, []);
-  return { tasks: merged, paseo: routed, merged: merging, hosts: others, hostOf };
+  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, hostOf };
 }

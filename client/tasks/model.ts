@@ -310,6 +310,13 @@ export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
 }
 
+/** Open a card's parent through `open`, with the host of the card it is opened from on the all-hosts board: the parent runs there. */
+export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  if (!open || !card.parent) return;
+  if (card.host) open(card.parent.id, card.host);
+  else open(card.parent.id);
+}
+
 /**
  * Its tab opens in Paseo. An archived task does not: a plugin's `openAgent`
  * cannot pin the tab (Paseo 0.12), so the workspace drops it as soon as it

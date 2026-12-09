@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, opensInPaseo, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, opensInPaseo, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -71,7 +71,8 @@ export interface CardCallbacks {
   titleUpdates?: TitleUpdateControl;
   onSearchPromptRetry?(card: TaskCard): void;
   /** Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab. */
-  onOpen?(agentId: string): void;
+  /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
+  onOpen?(agentId: string, via?: TaskHost): void;
   /**
    * Scroll the board to a card and highlight it (child → parent link).
    * `parentId`: a provider subagent's parent, whose tab opens instead while
@@ -1384,7 +1385,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       hint={hint("action-open-parent", () => strings.openParent)}
       tokens={tokens}
       compact={onPhone}
-      onPress={() => props.onOpen?.(card.parent!.id)}
+      onPress={() => openParent(card, props.onOpen)}
       testID="task-card-open-parent"
     />
   );
@@ -1831,7 +1832,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
             autoTitlePending: updatingTitle,
             open: props.onOpen && ownTab ? () => props.onOpen?.(card.id) : undefined,
-            openParent: parentOpens ? () => props.onOpen?.(card.parent!.id) : undefined,
+            openParent: parentOpens ? () => openParent(card, props.onOpen) : undefined,
             revealParent: card.parent ? () => props.onReveal(card.parent!.id) : undefined,
             // Stop asks in a dialog first: there is no button to arm.
             stop: canStop && props.stopPhase !== "stopping"

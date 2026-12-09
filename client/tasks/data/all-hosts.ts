@@ -52,6 +52,8 @@ function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostP
       const lane = part.tasks.lanes[id];
       // An id two hosts share (a restored backup) is drawn once, from the part `ownerOf` routes it to.
       for (const card of lane.cards) if (shown.get(card.id) === part) cards.push(tagHost(card, part.host));
+      // An offline host's cards stay as last read, but it has no more to load: it must not keep a search paging.
+      if (!part.host.online) continue;
       hasMore ||= lane.hasMore;
       loading ||= lane.loading === true;
     }
@@ -93,16 +95,32 @@ export type HostCalls = Pick<
  */
 export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   const own = () => current()[0]!;
+  const online = () => current().filter((part) => part.host.online);
   const each = (call: (tasks: TasksHandle) => void) => { for (const part of current()) call(part.tasks); };
   const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
+  // Each search holder ends on the stores it began on, whatever the board holds by then.
+  const searches = new Map<object, ((holder: object) => void)[]>();
   return {
     clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
-    loadMoreSearch: (alive) => each((tasks) => tasks.loadMoreSearch?.(alive)),
-    beginHistorySearch: (holder) => each((tasks) => tasks.beginHistorySearch?.(holder)),
-    endHistorySearch: (holder) => each((tasks) => tasks.endHistorySearch?.(holder)),
+    loadMoreSearch: (alive) => { for (const part of online()) part.tasks.loadMoreSearch?.(alive); },
+    beginHistorySearch: (holder) => {
+      const ends = searches.get(holder) ?? [];
+      for (const part of online()) {
+        const end = part.tasks.endHistorySearch;
+        if (!part.tasks.beginHistorySearch || !end || ends.includes(end)) continue;
+        part.tasks.beginHistorySearch(holder);
+        ends.push(end);
+      }
+      searches.set(holder, ends);
+    },
+    endHistorySearch: (holder) => {
+      const ends = searches.get(holder);
+      searches.delete(holder);
+      for (const end of ends ?? []) end(holder);
+    },
     // An offline host is not asked: its store keeps its last cards and has nothing to read.
     refresh: () => Promise.all(current().filter((part) => part.host.online).map((part) => part.tasks.refresh())).then(mergeResults),
-    loadMoreDone: () => each((tasks) => tasks.loadMoreDone()),
+    loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
     resolveParent: (agentId) => owner(agentId).resolveParent(agentId),
     refreshParent: (agentId) => owner(agentId).refreshParent(agentId),
     // Marks live on this plugin's server, which only the board's own host has.
@@ -158,8 +176,9 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: own.tasks.ready,
     error,
-    historyBlocked: parts.some((part) => part.tasks.historyBlocked === true),
-    historyError: parts.map((part) => part.tasks.historyError).find((value) => value) ?? null,
+    // An offline host neither blocks nor fails the history search: its pages are not read.
+    historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),
+    historyError: parts.filter((part) => part.host.online).map((part) => part.tasks.historyError).find((value) => value) ?? null,
     ...calls,
   };
 }

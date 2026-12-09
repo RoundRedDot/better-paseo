@@ -14,7 +14,7 @@ import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCa
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -549,7 +549,7 @@ export function useBoard(
   // Stable, reading the refs, so a lane's memo does not draw it again for it.
   const cardById = useCallback((id: string) => historicalParentsRef.current.get(id) ?? byIdRef.current.get(id) ?? subagentCardsRef.current.get(id), []);
   const toastMessage = useCallback((message: string) => latest.current.toast.show(message), []);
-  const open = useCallback((id: string) => {
+  const open = useCallback((id: string, via?: TaskHost) => {
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
     const agentId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
     const card = byIdRef.current.get(agentId);
@@ -560,8 +560,8 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
-    // A parent off the board is found through the card that names it (`hostOf`).
-    const host = card?.host ?? latest.current.hostOf(agentId);
+    // A parent off the board runs on the host of the card it was opened from (`via`), else of a card naming it (`hostOf`).
+    const host = via ?? card?.host ?? latest.current.hostOf(agentId);
     if (host && !host.local) {
       // Paseo opens it on its own host; the unread marks are this plugin's server's, which does not know it.
       navigation.openAgent({ agentId, serverId: host.id });
@@ -597,7 +597,7 @@ export function useBoard(
         if (parentId && !findCard(latest.current.lanes, agentId)) {
           const card = cardById(agentId);
           if (card) handlers.current?.details(card, true, parentId);
-          else open(parentId);
+          else open(parentId, cardById(agentId)?.host);
           return;
         }
         handlers.current?.reveal(agentId);
