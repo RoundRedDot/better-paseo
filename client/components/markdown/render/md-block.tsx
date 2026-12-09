@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef } from "react";
+import React, { Component, memo, useEffect, useRef } from "react";
 import { Platform, View } from "react-native";
 import { perfCount, perfOn } from "../../../debug/perf";
 import type { Token } from "../../../vendor/marked";
@@ -85,4 +85,35 @@ function sameBlock(prev: MdBlockProps, next: MdBlockProps): boolean {
   );
 }
 
-export const MdBlock = memo(MdBlockBody, sameBlock);
+let nativeProseMissing = false;
+
+/** True once a block has failed to mount the host's native Markdown view on this app. */
+export function hostLacksNativeProse(): boolean {
+  return nativeProseMissing;
+}
+
+/**
+ * An iOS app that has not registered the host's `EnrichedMarkdownText` view
+ * config throws "View config getter callback for component `EnrichedMarkdownText`
+ * must be a function" on mount; the block is drawn again as plain prose.
+ */
+type Boundary = React.Component<MdBlockProps, { error?: unknown }>;
+// A constructor, not a class: Hermes compiles no class syntax. Component's
+// prototype is what makes React run it as an error boundary.
+function NativeProseFallback(this: Boundary) {
+  this.state = {};
+}
+NativeProseFallback.prototype = Object.create(Component.prototype);
+NativeProseFallback.getDerivedStateFromError = (error: unknown) => ({ error });
+NativeProseFallback.prototype.render = function render(this: Boundary) {
+  const { error } = this.state;
+  if (error === undefined) return <MdBlockBody {...this.props} />;
+  if (!/EnrichedMarkdown/.test(String((error as Error | undefined)?.message ?? error))) throw error;
+  nativeProseMissing = true;
+  return <MdBlockBody {...this.props} context={{ ...this.props.context, plainProse: true }} />;
+};
+
+export const MdBlock = memo(
+  Platform.OS === "ios" ? (NativeProseFallback as unknown as React.ComponentType<MdBlockProps>) : MdBlockBody,
+  sameBlock,
+);

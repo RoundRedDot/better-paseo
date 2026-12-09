@@ -11,7 +11,7 @@ import { repairTail } from "./repair";
 import type { RenderContext } from "./render/context";
 import { useLinkServices } from "../use-link-card";
 import { anchorsReplyTranslation } from "./render/first-line";
-import { MdBlock } from "./render/md-block";
+import { hostLacksNativeProse, MdBlock } from "./render/md-block";
 import { buildStyles, variantMetrics, type MarkdownTextTone, type MarkdownVariant } from "./render/styles";
 import { TextZoomContext, useZoomedTokens } from "../../ui/text-zoom";
 import { markdownTapProps, tableTapProps } from "./render/selection-taps";
@@ -167,7 +167,7 @@ export function MarkdownView({
   const styles = useMemo(() => buildStyles(tokens, variant, metrics, quiet, tone), [tokens, variant, metrics, quiet, tone]);
   // iOS only: elsewhere prose is the same `Text` either way, and the context
   // must stay put when the reply settles so finished blocks are not redrawn.
-  const plainProse = Platform.OS === "ios" && (streaming || renderText !== undefined);
+  const plainProse = Platform.OS === "ios" && (streaming || renderText !== undefined || hostLacksNativeProse());
   // Read once per reply and handed to its links: a link holds no hooks of its own.
   const links = useLinkServices(tokens);
   const context = useMemo<RenderContext>(
