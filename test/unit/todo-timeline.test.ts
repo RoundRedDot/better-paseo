@@ -294,8 +294,10 @@ describe("live todo timeline", () => {
       ) });
     });
     expect(rows(renderer)).toHaveLength(2);
+    // A row with something under it takes back 12 of its own gap first, as a
+    // call does; its siblings' gaps then get the rest of its height.
     expect(rootStyles(renderer)).toEqual([
-      [0, 0],
+      [0, -12],
       [0, -28],
       [0, 0],
       [0, 0],

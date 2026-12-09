@@ -144,7 +144,7 @@ vi.mock("../../client/timeline-tail", () => ({ textItemTailKey: (kind: string, a
 vi.mock("../../client/timeline-order", () => ({
   useHasEntryAfter: () => false,
   useNextEntryIsRow: () => false,
- 
+  useChecklistBelow: () => ({ anythingBelow: false, rowBelow: false, boundaryBelow: false }),
   useTimelineEntry() {},
   useTimelineToolGroup: () => ({ position: "solo", inGroup: false }),
   viewBox: () => null,

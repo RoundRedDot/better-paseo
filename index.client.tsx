@@ -1,4 +1,6 @@
+import type { PluginTimelineTransformResult } from "@getpaseo/plugin";
 import type { PluginClientContext, PluginTimelineTransformerContribution } from "@getpaseo/plugin/client";
+import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import { z } from "zod";
 import { contributeSettingsScreen } from "./client/settings-screen";
 import { PluginUpdateIndicator } from "./client/plugin-update-indicator";
@@ -14,7 +16,7 @@ import { installTimelineLevelControl } from "./client/timeline-level-control";
 import { loadMark } from "./client/debug/load-marks";
 import { scheduleLoadTraceDump } from "./client/debug/load-trace";
 import { transformCompaction, transformToolCallAt } from "./client/tools/transform";
-import { hostDropsItem } from "./client/tools/host-dropped";
+import { hostDropsItem, isSplitTodoCopy } from "./client/tools/host-dropped";
 import { standardFoldActive } from "./client/tools/standard-fold";
 import { transformNotification } from "./client/notice-transform";
 import { agentMessageSchema } from "./client/tools/agent-message";
@@ -54,9 +56,20 @@ export default function contribute(client: PluginClientContext) {
   // leaves the whole timeline to Paseo; the Tasks board does not depend on it.
   const followChat = (install: () => () => void) =>
     followPreference("chatEnabled", () => (getEnhancerPreferences().chatEnabled ? install() : () => {}));
+  // Each transformer reports the item it is handed, so the copies Paseo makes
+  // of one todo update leave no empty items behind (`isSplitTodoCopy`).
   const addChatTransformer = <ItemType extends PluginTimelineTransformerContribution["query"]["itemType"]>(
     contribution: PluginTimelineTransformerContribution<ItemType>,
-  ) => followChat(() => client.addTimelineTransformer(contribution));
+  ) => {
+    const transform = contribution.transform as (input: { item: AgentTimelineItem; phase: "streaming" | "complete" }) => PluginTimelineTransformResult | undefined;
+    return followChat(() => client.addTimelineTransformer({
+      ...contribution,
+      transform(input: { item: AgentTimelineItem; phase: "streaming" | "complete" }) {
+        if (isSplitTodoCopy(input.item)) return { items: [] };
+        return transform(input);
+      },
+    } as PluginTimelineTransformerContribution<ItemType>));
+  };
 
   // The embedded Inter faces are read from the daemon and installed on first
   // use by a reader who picks them (`ensureEmbeddedFonts`); unloading

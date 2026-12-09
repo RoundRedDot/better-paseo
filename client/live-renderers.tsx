@@ -55,7 +55,7 @@ import { AssistantFooter } from "./components/turn-footer";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
-import { useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
+import { useChecklistBelow, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
 import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
@@ -433,10 +433,14 @@ function LiveReasoningRendererBody({
   );
 }
 
-/** Negative margins taking back the gaps of a checklist's empty siblings. */
-function emptyGapStyle({ above, below }: EmptyGapTakeBack): ViewStyle | undefined {
-  if (above === 0 && below === 0) return undefined;
-  return { ...(above > 0 ? { marginTop: -above } : null), ...(below > 0 ? { marginBottom: -below } : null) };
+/**
+ * Negative margins taking back the gaps of a checklist's empty siblings, and
+ * under it `own`, the checklist's own take-back as a row (`compensatesRow`).
+ */
+function emptyGapStyle({ above, below }: EmptyGapTakeBack, own: number): ViewStyle | undefined {
+  const bottom = below + own;
+  if (above === 0 && bottom === 0) return undefined;
+  return { ...(above > 0 ? { marginTop: -above } : null), ...(bottom > 0 ? { marginBottom: -bottom } : null) };
 }
 
 /** A host todo list as the checklist draws it. */
@@ -469,17 +473,24 @@ function LiveTodoRendererBody({
   sequence,
 }: PluginTimelineItemProps<LiveTodoPayload> & { sequence?: number }) {
   const probe = probeCard("todo", String(timestamp.getTime()), item.data.phase === "streaming");
-  useTimelineEntry(agentId, timestamp.getTime(), "tool");
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences, layout.platform);
   useSelectionActions(tokens, preferences.selectionActions);
   const data = item.data;
   const items = data.items as unknown as TodoTask[];
+  const rootRef = useRef<View>(null);
+  const hostStacks = useHostStacksRows();
+  // Folded or open, a checklist is a row among the calls: it gives up its
+  // gap as they do, and keeps it above a Codex rule.
+  const { anythingBelow, rowBelow, boundaryBelow } = useChecklistBelow(
+    agentId, timestamp.getTime(), rootRef, hostStacks && preferences.compactRowSpacing,
+  );
+  const compensated = !boundaryBelow && compensatesRow(preferences.compactRowSpacing, anythingBelow, rowBelow, hostStacks);
   // Paseo hands over one item per change of an update, each with the whole
   // list: only one of them draws, and only the newest update draws open.
-  const rootRef = useRef<View>(null);
-  const { role, previous, emptyGaps, measureEmptyGaps } = useTodoTimeline(agentId, timestamp.getTime(), items, rootRef, sequence);
-  const hostStacks = useHostStacksRows();
+  const { role, previous, emptyGaps, measureEmptyGaps } = useTodoTimeline(
+    agentId, timestamp.getTime(), items, rootRef, sequence, compensated ? ROW_GAP_COMPENSATION : 0,
+  );
   const activities = useMemo(
     () => (role === "summary" ? deriveTodoActivities(previous, items) : []),
     [role, previous, items],
@@ -521,7 +532,7 @@ function LiveTodoRendererBody({
         probe.viewProps.onLayout?.(event);
         measureEmptyGaps();
       }}
-      style={hostStacks ? undefined : emptyGapStyle(emptyGaps)}
+      style={hostStacks ? (compensated ? rowGapStyles.compensated : undefined) : emptyGapStyle(emptyGaps, compensated ? ROW_GAP_COMPENSATION : 0)}
     >
       {probe.node}
       <PreferenceSyncSlot />
