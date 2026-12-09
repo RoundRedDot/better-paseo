@@ -158,10 +158,20 @@ interface Remote {
   api: PaseoApi;
 }
 
-/** A store still reading its first snapshot, shown with the cards `last` showed for its host; its calls are its own. */
-function standIn(fresh: TasksHandle, last: TasksHandle | undefined): TasksHandle {
+/** The cards a host last showed, without its store's methods (those would keep a replaced store alive). */
+type ShownCards = Pick<TasksHandle, "lanes" | "byId" | "workspaces" | "providers" | "labels">;
+
+/**
+ * A store still reading its first snapshot, shown with the cards `last`
+ * showed for its host, as the board's own host carries its cards across a
+ * reconnect (`useCarriedTasks`). Its calls are its own, and it pages nothing
+ * until it is ready: the old lanes' paging is the replaced store's.
+ */
+export function standIn(fresh: TasksHandle, last: ShownCards | undefined): TasksHandle {
   if (fresh.ready || !last) return fresh;
-  return { ...fresh, lanes: last.lanes, byId: last.byId, workspaces: last.workspaces, providers: last.providers, labels: last.labels, ready: true };
+  const lanes = {} as TasksHandle["lanes"];
+  for (const id of Object.keys(last.lanes) as (keyof TasksHandle["lanes"])[]) lanes[id] = { ...last.lanes[id], hasMore: false, loading: false, initialLoading: false };
+  return { ...fresh, lanes, byId: last.byId, workspaces: last.workspaces, providers: last.providers, labels: last.labels, ready: true };
 }
 
 interface RouteState {
@@ -225,7 +235,7 @@ export function useAllHostsBoard(
   // first snapshot: until it has, the last cards the screen showed for that
   // host stand in (they act through the new connection), so a selected card
   // does not vanish for a moment.
-  const shownTasks = useRef(new Map<string, TasksHandle>());
+  const shownTasks = useRef(new Map<string, ShownCards>());
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },
@@ -235,7 +245,13 @@ export function useAllHostsBoard(
   );
   useInsertionEffect(() => {
     commitCardApis(remotes);
-    for (const part of parts?.slice(1) ?? []) if (part.tasks.ready) shownTasks.current.set(part.host.id, part.tasks);
+    const shown = new Map<string, ShownCards>();
+    for (const part of parts?.slice(1) ?? []) {
+      const { lanes, byId, workspaces, providers, labels } = part.tasks;
+      // A host no longer on the board is forgotten: added back later, it starts from its own reads.
+      if (part.tasks.ready) shown.set(part.host.id, { lanes, byId, workspaces, providers, labels });
+    }
+    shownTasks.current = shown;
   }, [remotes, parts]);
   // Routing and the merged handle's calls read the parts the screen shows: a
   // state per routed API, written once a render commits (a render React

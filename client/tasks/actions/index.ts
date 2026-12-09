@@ -842,7 +842,8 @@ export function useUnarchiveControl(options: {
 export interface ArchiveControl {
   /** The request is out; the button spins and takes no second press. */
   pending(agentId: string): boolean;
-  press(agentId: string, scope?: ArchiveScope): void;
+  /** `owner`: the daemon that runs the task, taken when it was pressed (the all-hosts board); else the control's API decides now. */
+  press(agentId: string, scope?: ArchiveScope, owner?: PaseoApi): void;
 }
 
 /** The daemon archives at once; past this the request has failed. */
@@ -884,13 +885,13 @@ export function useArchiveControl(options: {
     setPendingIds(next);
   }, []);
 
-  const press = useCallback((agentId: string, scope?: ArchiveScope) => {
+  const press = useCallback((agentId: string, scope?: ArchiveScope, owner?: PaseoApi) => {
     if (pendingRef.current.has(agentId)) return;
     const zh = latest.current.language === "zh";
     // The daemon that runs the task, taken now: on the all-hosts board the
     // list of its children and every archive go to that host, even if the
     // board changes while the confirmation is open.
-    const paseo = ownerApi(latest.current.paseo, agentId);
+    const paseo = owner ?? ownerApi(latest.current.paseo, agentId);
     const run = () => {
       if (pendingRef.current.has(agentId)) return;
       setPending(agentId, true);

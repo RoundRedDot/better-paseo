@@ -905,6 +905,18 @@ describe("Tasks archive control", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
+  it("archives on the daemon taken when the task was pressed", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const { control, ref } = await mountArchive(archive);
+    const owner = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    await act(async () => {
+      control().press("done-1", undefined, owner);
+      for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    });
+    expect(owner.agents.ref).toHaveBeenCalledWith("done-1");
+    expect(ref).not.toHaveBeenCalled();
+  });
+
   it("archives through the board on screen, not one a render has yet to commit", async () => {
     const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
     const onScreen = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];

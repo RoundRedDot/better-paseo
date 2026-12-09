@@ -4,7 +4,7 @@ import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-na
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
-import { remoteCard, type TaskCard } from "../model";
+import { remoteCard, sameHost, type TaskCard } from "../model";
 import { cardApi } from "../data/route-owner";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
@@ -79,12 +79,14 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
 
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
-  const card = props.cardById(state.agentId);
+  // A same-id card of another host is not this question's: no title, translation or Open from it.
+  const found = props.cardById(state.agentId);
+  const card = found && sameHost(found, state) ? found : undefined;
   // Translations run on this plugin's server, which knows its own host's agents only.
   const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;
   // The dialog reads the note itself, from the daemon that runs the agent; the details pass theirs in.
   // The host it was opened for, even once its card has left the board or a same-id card of another host took its place.
-  const owner = card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host };
+  const owner = card ?? { id: state.agentId, host: state.host };
   const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, owner), state.agentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);

@@ -494,6 +494,30 @@ describe("agent note above the question", () => {
     expect(local.refetch).not.toHaveBeenCalled();
   });
 
+  it("takes no title, translation or Open from a same-id card of another host", async () => {
+    translateRpc.mockReset();
+    try {
+      const studio = { id: "studio", label: "Studio", local: false, online: true };
+      const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);
+      setHostApi(studio, remote.paseo as never);
+      const local = timeline([{ error: null, entries: rows }]);
+      const store = createQuestionDialogStore();
+      const opened = { ...asked(), host: studio };
+      const ownCopy = { ...asked(), title: "This host's copy", host: { id: "own", label: "This Mac", local: true, online: true } };
+      const onOpen = vi.fn();
+      await act(async () => { store.open(opened); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={local.paseo as never} cardById={() => ownCopy} submit={vi.fn(async () => {})} theme={theme} language="zh" onOpen={onOpen} />); });
+      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-same-id"); });
+      expect(shown()).not.toContain("This host's copy");
+      expect(tree!.root.findAll((node) => node.props.testID === "task-question-open")).toHaveLength(0);
+      expect(tree!.root.findAll((node) => node.props.testID === "task-question-translate")).toHaveLength(0);
+      for (const node of tree!.root.findAllByType(InlineTranslation)) expect(node.props.agentId).toBeUndefined();
+      expect(local.refetch).not.toHaveBeenCalled();
+      expect(host("task-question-submit").props.disabled).toBe(true);
+    } finally {
+      await act(async () => resetTranslationSettingsStoreForTests());
+    }
+  });
+
   it("refuses an answer opened for another host's question once a same-id card of this host shows instead", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const remoteCard = { ...asked(), host: studio };

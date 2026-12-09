@@ -310,6 +310,11 @@ export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
 }
 
+/** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
+export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {
+  return (remoteCard(a) ? a.host!.id : null) === (remoteCard(b) ? b.host!.id : null);
+}
+
 /** Open a card's parent through `open`, with the host of the card it is opened from on the all-hosts board: the parent runs there. */
 export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
   if (card.parent) openOnHost(card.parent.id, card, open);

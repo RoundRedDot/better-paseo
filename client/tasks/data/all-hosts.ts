@@ -43,14 +43,14 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
 
 /**
  * Whether the board is ready: when its own host is, or, while that host is
- * offline with nothing read yet, when a host online is (its cards are all the
- * board can show).
+ * offline with nothing read yet, when another host has cards to show (one
+ * that went offline since shows its last, marked offline).
  */
 function boardReady(parts: readonly HostPart[]): boolean {
   const [own] = parts;
   if (!own) return false;
   if (own.tasks.ready || own.host.online) return own.tasks.ready;
-  return parts.some((part) => part.host.online && part.tasks.ready);
+  return parts.some((part) => part.tasks.ready);
 }
 
 function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostPart>): Record<LaneId, LaneModel> {

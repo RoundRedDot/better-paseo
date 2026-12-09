@@ -11,11 +11,11 @@ import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSetting
 import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
-import { cardApi } from "../data/route-owner";
+import { cardApi, ownerApi } from "../data/route-owner";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, opensInPaseo, remoteCard, sameHost, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -585,7 +585,15 @@ export function useBoard(
   const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
-  const questionDialog = useMemo(() => questionDialogStore(boardApi).fork(), [boardApi]);
+  // Drafts and answered questions are kept per client, not per routing: turning All hosts on or off keeps them, and the open dialog.
+  const questionScope = cardApi(boardApi, undefined);
+  const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
+  // The daemon of the card on screen when it was pressed: a check runs before the action, and by then another host's same-id card may show instead.
+  const pressedOwner = useCallback((agentId: string) => {
+    const current = acting.current;
+    const card = current.availability.tasks.byId.get(agentId);
+    return card ? cardApi(current.paseo, card) : ownerApi(current.paseo, agentId);
+  }, []);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
     // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
@@ -625,11 +633,15 @@ export function useBoard(
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
       onUnarchive: unarchiveAvailable ? (agentId) => { if (!latest.current.hostOf(agentId)) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId)); } : undefined,
-      onArchive: (agentId, scope) => write(agentId, "archive", () => latest.current.archive.press(agentId, scope)),
+      onArchive: (agentId, scope) => {
+        const owner = pressedOwner(agentId);
+        write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner));
+      },
       onPermission: (card, button) => {
         if (button.kind === "question") {
+          // Its newest snapshot, unless a same-id card of another host shows by now: the question pressed is this host's.
           const current = cardById(card.id);
-          if (current) questionDialog.open(current);
+          questionDialog.open(current && sameHost(current, card) ? current : card);
           return;
         }
         if (button.kind === "open") {
@@ -670,7 +682,10 @@ export function useBoard(
   const guardedArchive = useMemo(() => ({
     ...archive,
     pending: (agentId: string) => archive.pending(agentId) || checkingWrites.has(`archive:${agentId}`),
-    press: (agentId: string) => write(agentId, "archive", () => archive.press(agentId)),
+    press: (agentId: string) => {
+      const owner = pressedOwner(agentId);
+      write(agentId, "archive", () => archive.press(agentId, undefined, owner));
+    },
   }), [archive, write, checkingWrites]);
 
   const board = {

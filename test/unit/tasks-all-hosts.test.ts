@@ -5,7 +5,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { setHostsApiForTests, standIn, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { remoteApi } from "../../client/tasks/data/remote-api";
 import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
@@ -114,8 +114,12 @@ describe("mergeHosts", () => {
     expect(merged.lanes.running).toMatchObject({ initialLoading: false });
     expect(merged.lanes.running.cards.length).toBeGreaterThan(0);
     expect(merged.error).toBeNull();
-    // Nothing online is ready yet: still waiting.
+    // Nothing anywhere is ready yet: still waiting.
     expect(mergeHosts([{ host: away, tasks: empty }, { host: STUDIO, tasks: handle(remote, { ready: false }) }]).ready).toBe(false);
+    // The other host went offline too: its last cards still show, marked offline, not skeletons.
+    const both = mergeHosts([{ host: away, tasks: empty }, { host: { ...STUDIO, online: false }, tasks: handle(remote) }]);
+    expect(both.ready).toBe(true);
+    expect(both.lanes.running.initialLoading).toBe(false);
     // Online but not ready: the board waits for its own host, as before.
     expect(mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }) }, { host: STUDIO, tasks: handle(remote) }]).ready).toBe(false);
   });
@@ -735,6 +739,66 @@ describe("useAllHostsBoard across reconnects", () => {
       expect(seen.every(Boolean)).toBe(true);
       // Its actions go through the new connection.
       expect(cardApi(current.paseo, current.tasks.byId.get("studio-1"))).toBe(remoteApi(second.paseo));
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("lets cards stand in for a store that has read nothing, with its own calls and no paging of the old store's", () => {
+    const { remote } = twoHosts();
+    const last = handle(remote);
+    last.lanes.done = { ...last.lanes.done, hasMore: true, loading: true };
+    const fresh = handle([], { ready: false });
+    const shown = standIn(fresh, last);
+    expect(shown.ready).toBe(true);
+    expect(shown.byId).toBe(last.byId);
+    expect(shown.lanes.done).toMatchObject({ hasMore: false, loading: false, initialLoading: false });
+    expect(shown.lanes.done.cards).toBe(last.lanes.done.cards);
+    expect(shown.refresh).toBe(fresh.refresh);
+    expect(shown.loadMoreDone).toBe(fresh.loadMoreDone);
+    expect(standIn(handle(remote), last).byId).not.toBe(last.byId);
+  });
+
+  it("forgets the cards of a host taken off the board", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const first = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const second = createFakePaseo({ agents: [agent("studio-2")], workspaces: [space()] });
+    let client = first.paseo;
+    let listed = true;
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, ...(listed ? [{ serverId: "studio", label: "Studio", status: "online" }] : [])],
+      getPaseoClient: () => client,
+    });
+    const seen: boolean[] = [];
+    let current!: AllHostsBoard;
+    function Probe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      return null;
+    }
+    function Watch() {
+      useLayoutEffect(() => { seen.push(current.tasks.byId.has("studio-1")); });
+      return null;
+    }
+    const tree = () => React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Watch));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree()); });
+    await settle();
+    try {
+      expect(current.tasks.byId.has("studio-1")).toBe(true);
+      // Taken off the board, then added back on a new connection: what it showed before is not drawn again.
+      listed = false;
+      await act(async () => { renderer.update(tree()); });
+      await settle();
+      expect(current.tasks.byId.has("studio-1")).toBe(false);
+      seen.length = 0;
+      listed = true;
+      client = second.paseo;
+      await act(async () => { renderer.update(tree()); });
+      await settle();
+      expect(seen.some(Boolean)).toBe(false);
+      expect(current.tasks.byId.has("studio-2")).toBe(true);
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);
