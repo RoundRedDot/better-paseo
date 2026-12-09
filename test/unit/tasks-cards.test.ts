@@ -2813,6 +2813,72 @@ describe("TaskCardView actions", () => {
     expect(onOpen).toHaveBeenCalledWith(base.id);
   });
 
+  describe("provider failure dismissal surfaces", () => {
+    const failed = (): TaskCard => ({
+      ...sample("sample-failed"), id: "provider-failed", children: [], stoppable: false, readable: false,
+      parent: { id: "parent", title: "Parent", archived: false, missing: false },
+      subagent: { subtitle: null },
+      // Acknowledgment is plugin-owned even when ordinary daemon writes cannot run.
+      availability: unavailableTask({ code: "directory_missing", detail: "/gone" }),
+    });
+    const surfaces = ["desktop", "phone", "details", "bar"] as const;
+    it.each(surfaces)("offers only eligible provider failure dismissal on %s, with failed status preserved in Done", async (surface) => {
+      const press = vi.fn();
+      let pending = false;
+      const dismissSubagentFailure = { press, pending: () => pending };
+      const element = (card: TaskCard, language: "en" | "zh" = "en") => {
+        const control = { pending: () => false, press: vi.fn() };
+        const common = { card, language, theme: LIGHT, strings: BOARD_STRINGS[language].sidebar,
+          dismissSubagentFailure, markRead: control, markUnread: control, archive: { pending: () => false, press: vi.fn() } };
+        return surface === "desktop" || surface === "phone"
+          ? cardElement(card, { language, compact: surface === "phone", onDismissSubagentFailure: press,
+            dismissSubagentFailurePending: pending, onRead: control.press, onUnread: control.press, onStop: vi.fn(), onArchive: vi.fn() })
+          : surface === "details" ? React.createElement(TaskDetailCards, common) : React.createElement(DetailActionBar, common);
+      };
+      const id = surface === "details" ? "detail-dismiss-failure" : surface === "bar" ? "detail-bar-dismiss-failure" : "task-card-dismiss-failure";
+      const card = failed();
+      const tree = await render(element(card));
+      expect(hostByTestId(tree.root, id).props.accessibilityLabel).toBe("Dismiss failure");
+      await act(async () => hostByTestId(tree.root, id).props.onPress());
+      expect(press).toHaveBeenCalledWith(card);
+      await act(async () => tree.update(element(card, "zh")));
+      expect(hostByTestId(tree.root, id).props.accessibilityLabel).toBe("忽略此失败");
+      pending = true;
+      await act(async () => tree.update(element(card)));
+      expect(tree.root.findAll((node) => node.props.testID === id)).toHaveLength(0);
+      pending = false;
+      for (const ineligible of [
+        { ...card, status: "running" as const, lane: "running" as const },
+        { ...card, parent: null },
+        { ...card, subagent: undefined },
+        { ...card, subagent: { subtitle: null, failureDismissed: true }, lane: "done" as const },
+      ]) {
+        await act(async () => tree.update(element(ineligible)));
+        expect(tree.root.findAll((node) => node.props.testID === id)).toHaveLength(0);
+      }
+      // The final variant moved lanes, not outcomes. No daemon read/stop/archive or keep-unread action leaks in.
+      if (surface !== "bar") expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "status-failed")).toHaveLength(1);
+      const labels = tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.accessibilityLabel);
+      for (const label of ["Mark as read", "Keep unread", "Stop", "Archive"]) expect(labels).not.toContain(label);
+    });
+    it("offers a distinct menu item without daemon-write gating, only for an unacknowledged failure", () => {
+      const press = vi.fn();
+      const items = (card: TaskCard, language: "en" | "zh" = "en") => cardMenuSections(card, cardStrings(language), {
+        copy() {}, children: 0, dismissSubagentFailure: press,
+      }).flatMap((section) => section.items);
+      const card = failed();
+      const action = items(card).find((item) => item.key === "dismiss-subagent-failure")!;
+      expect(action.label).toBe("Dismiss failure");
+      action.onSelect?.();
+      expect(press).toHaveBeenCalledTimes(1);
+      expect(items(card, "zh").find((item) => item.key === action.key)?.label).toBe("忽略此失败");
+      for (const ineligible of [
+        { ...card, subagent: undefined }, { ...card, parent: null }, { ...card, status: "done" as const },
+        { ...card, subagent: { subtitle: null, failureDismissed: true } },
+      ]) expect(items(ineligible).some((item) => item.key === action.key)).toBe(false);
+    });
+  });
+
   it("draws a provider subagent's card read-only: its facts line, no Stop, a press chooses it for the details", async () => {
     const base = sample("sample-running");
     const card: TaskCard = {

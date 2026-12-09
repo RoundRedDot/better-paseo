@@ -36,7 +36,7 @@ import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
 import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
-import type { PermissionButton, StopPhase } from "../actions";
+import { canDismissSubagentFailure, type DismissSubagentFailureControl, type PermissionButton, type StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
 import { TodoRow } from "./todo-row";
@@ -258,6 +258,7 @@ export interface TaskDetailCardsProps extends TimeSource {
   markRead?: DetailRead | null;
   /** Mark unread for a done card, to the left of Archive. */
   markUnread?: DetailRead | null;
+  dismissSubagentFailure?: DismissSubagentFailureControl | null;
   /** The sections scroll under the fixed header (the sidebar); else the card grows with them (the sheet). */
   scrollBody?: boolean;
   /**
@@ -810,11 +811,12 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   const archive = archivable(card) ? props.archive ?? null : null;
   const unread = unreadable(card) ? props.markUnread ?? null : null;
   const read = readable(card, stop, props.markRead);
+  const dismissFailure = dismissibleFailure(card, props.dismissSubagentFailure);
   // A provider subagent has no tab of its own (its Open would open the
   // parent's), so, as on its card, "Open parent" is its only open button.
   const parentOpens = !!props.onOpen && parentOpensInPaseo(card);
   const ownOpen = !!props.onOpen && !card.subagent;
-  const showActions = props.actions !== false && (ownOpen || parentOpens || !!stop || !!read || !!unread || !!unarchive || !!archive);
+  const showActions = props.actions !== false && (ownOpen || parentOpens || !!stop || !!read || !!dismissFailure || !!unread || !!unarchive || !!archive);
   // Open tab takes the row's room: first on desktop, last on touch, where the
   // phone's bar and the cards end with it too. Its label is the card's.
   const openButton = ownOpen ? (
@@ -1032,6 +1034,17 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
               onPress={() => read.press(card)}
               testID="detail-read"
               disabled={!!taskOperationIssue(card, "read")}
+            />
+          ) : null}
+          {dismissFailure ? (
+            <OutlineButton
+              icon="Check"
+              label={cardText.dismissSubagentFailure}
+              height={m.button}
+              font={m.font}
+              tokens={tokens}
+              onPress={() => dismissFailure.press(card)}
+              testID="detail-dismiss-failure"
             />
           ) : null}
           {unreadButton}
@@ -2317,6 +2330,7 @@ export function DetailActionBar(props: {
   archive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
   markRead?: DetailRead | null;
   markUnread?: DetailRead | null;
+  dismissSubagentFailure?: DismissSubagentFailureControl | null;
   sidebar?: boolean;
   smallTablet?: boolean;
   flushBottom?: boolean;
@@ -2335,6 +2349,7 @@ export function DetailActionBar(props: {
   const tokens = taskTokens(props.theme);
   const stop = stopLabel(props as TaskDetailCardsProps);
   const read = readable(card, stop, props.markRead);
+  const dismissFailure = dismissibleFailure(card, props.dismissSubagentFailure);
   const buttons = card.lane === "needs_input" && props.onPermission ? (props.permissionButtons ?? []) : [];
   const respond = buttons.filter((button) => button.kind === "respond");
   const answer = buttons.find((button) => button.kind !== "respond");
@@ -2343,7 +2358,7 @@ export function DetailActionBar(props: {
   // a provider subagent's "Open parent" alone (its own tab is the parent's).
   const parentOpens = !!onOpen && parentOpensInPaseo(card);
   const ownOpen = !!onOpen && !card.subagent;
-  if (!ownOpen && !parentOpens && !stop && !read && !unread && !asking && !unarchive && !archive && !props.onClose) return null;
+  if (!ownOpen && !parentOpens && !stop && !read && !dismissFailure && !unread && !asking && !unarchive && !archive && !props.onClose) return null;
   const open = () => onOpen?.(card.id);
   const cardText = cardStrings(props.language);
   const openText = cardText.openTab;
@@ -2415,6 +2430,16 @@ export function DetailActionBar(props: {
               disabled={!!taskOperationIssue(card, "read")}
             />
           ) : null}
+          {dismissFailure ? (
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
+              tokens={tokens}
+              icon="Check"
+              label={cardText.dismissSubagentFailure}
+              grow={!ownOpen && !parentOpens}
+              onPress={() => dismissFailure.press(card)}
+              testID="detail-bar-dismiss-failure"
+            />
+          ) : null}
           {unread ? (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
               tokens={tokens}
@@ -2480,6 +2505,10 @@ function SheetOpenClose(props: { tokens: TaskTokens; sidebar?: boolean; smallTab
 }
 
 export type DetailRead = { pending(agentId: string): boolean; press(card: TaskCard): void };
+
+function dismissibleFailure(card: TaskCard, control: DismissSubagentFailureControl | null | undefined): DismissSubagentFailureControl | null {
+  return control && canDismissSubagentFailure(card) && !control.pending(card.id) ? control : null;
+}
 
 /** Mark read takes Stop's place, as on the card: a card in review is never stoppable. */
 function readable(card: TaskCard, stop: string | null, read: DetailRead | null | undefined): DetailRead | null {

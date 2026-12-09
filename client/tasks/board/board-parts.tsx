@@ -460,6 +460,7 @@ export function CardCell(props: CardCellProps) {
       stopPhase={board.stop.phase(card.id)}
       readPending={board.read.pending(card.id)}
       unreadPending={board.unread?.pending(card.id) ?? false}
+      dismissSubagentFailurePending={board.dismissSubagentFailure?.pending(card.id) ?? false}
       unarchivePending={board.unarchive.pending(card.id)}
       archivePending={board.archive.pending(card.id)}
       highlighted={board.highlighted === card.id}
@@ -498,6 +499,7 @@ interface CardCellViewProps {
   stopPhase: ReturnType<BoardController["stop"]["phase"]>;
   readPending: boolean;
   unreadPending: boolean;
+  dismissSubagentFailurePending: boolean;
   unarchivePending: boolean;
   archivePending: boolean;
   highlighted: boolean;
@@ -556,6 +558,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             stopPhase={props.stopPhase}
             readPending={props.readPending}
             unreadPending={props.unreadPending}
+            dismissSubagentFailurePending={props.dismissSubagentFailurePending}
             unarchivePending={props.unarchivePending}
             archivePending={props.archivePending}
             focused={props.focused}

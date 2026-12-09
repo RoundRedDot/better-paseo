@@ -273,6 +273,7 @@ export function PhoneBoard(props: {
       onCancelStop: base.onCancelStop,
       onRead: base.onRead ? guard(base.onRead) : undefined,
       onUnread: base.onUnread ? guard(base.onUnread) : undefined,
+      onDismissSubagentFailure: base.onDismissSubagentFailure ? guard(base.onDismissSubagentFailure) : undefined,
       onUnarchive: base.onUnarchive ? guard(base.onUnarchive) : undefined,
       onArchive: base.onArchive ? guard(base.onArchive) : undefined,
       onFilter: base.onFilter,
@@ -738,6 +739,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           archive={board.archive}
           markRead={board.read.available ? board.read : null}
           markUnread={board.unread ?? null}
+          dismissSubagentFailure={board.dismissSubagentFailure ?? null}
           onScrollEdge={noteEdge}
         />
         </TranslationSettingsParentCloseContext.Provider>
@@ -770,6 +772,7 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         archive={board.archive}
         markRead={board.read.available ? board.read : null}
         markUnread={board.unread ?? null}
+        dismissSubagentFailure={board.dismissSubagentFailure ?? null}
       />;
 }
 
@@ -1011,10 +1014,10 @@ const PhoneLane = memo(function PhoneLane(props: {
   }, [restoring, loadingCards, count, initialOffset, board.hostId, lane.id]);
   // No clock in here: a tick reaches the timer texts, not the list and its rows.
   const { callbacks } = props;
-  const { highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
+  const { highlighted, stop, read, unread, dismissSubagentFailure, unarchive, archive, expandedTodo, expandedSubtasks, fields } = board;
   const extraData = useMemo(
-    () => ({ highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks }),
-    [highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks],
+    () => ({ highlighted, stop, read, unread, dismissSubagentFailure, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks }),
+    [highlighted, stop, read, unread, dismissSubagentFailure, unarchive, archive, expandedTodo, expandedSubtasks, fields, callbacks],
   );
   const renderItem = useCallback(
     ({ item }: { item: TaskCard }) => <CardCell board={board} card={item} theme={theme} compact callbacks={callbacks} fresh={isFresh(item.id)} />,

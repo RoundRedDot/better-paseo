@@ -200,6 +200,8 @@ export interface TaskChild {
    * row opens the parent. Absent: a Paseo agent with its own card.
    */
   kind?: "agent" | "provider";
+  /** This provider failure was acknowledged; its outcome stays failed, in Done. */
+  failureDismissed?: boolean;
   /** A provider row's facts line, written by the provider: subagent type, model, effort, tokens. */
   subtitle?: string | null;
   /** A provider row's subagent type ("Explore"), the name its facts line opens with. */
@@ -279,10 +281,11 @@ export interface TaskCard {
   archived?: "agent" | "workspace";
   /**
    * A provider subagent's card (`withSubagentCards`), drawn from its parent's
-   * row: read-only, with no tab, record or actions of its own, so it opens
-   * its parent's tab. `subtitle` is the provider's facts line, opening with its `type`.
+   * row: no tab or agent record of its own, so it opens its parent's tab.
+   * Its failure reminder can be dismissed without changing the provider outcome.
+   * `subtitle` is the provider's facts line, opening with its `type`.
    */
-  subagent?: { subtitle: string | null; type?: string | null };
+  subagent?: { subtitle: string | null; type?: string | null; failureDismissed?: boolean };
 }
 
 /**

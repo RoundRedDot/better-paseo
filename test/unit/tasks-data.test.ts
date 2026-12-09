@@ -5794,6 +5794,88 @@ describe("Tasks data store", () => {
       expect(withSubagents(failed, [subagent("a")]).error).toBe("API error");
     });
 
+    it("dismisses only the reviewed subagent failure, retaining its failed status in Done", () => {
+      const dismissed = subagent("a", { failureDismissed: true });
+      const parent = withSubagents(doneCard(), [dismissed]);
+      expect(parent).toMatchObject({ lane: "done", status: "done", error: null });
+      expect(parent.children[0]).toMatchObject({ id: "a", lane: "done", status: "failed", failureDismissed: true });
+      const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "done" ? [parent] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+      expect(withSubagentCards(lanes).review.cards).toEqual([]);
+      expect(withSubagentCards(lanes).done.cards.find(({ id }) => id === "a")).toMatchObject({ status: "failed", subagent: { failureDismissed: true } });
+      const ownFailure = { ...doneCard(), lane: "review" as const, status: "failed" as const, error: "API error" };
+      expect(withSubagents(ownFailure, [dismissed])).toMatchObject({ lane: "review", error: "API error" });
+      expect(withSubagents(doneCard(), [dismissed, subagent("b")])).toMatchObject({ lane: "review", error: "1 subagent failed" });
+      expect(withActiveSubtasks(withSubagents(doneCard(), [dismissed, subagent("running", { status: "running" })]))).toMatchObject({ lane: "running", waitingOnSubtasks: true });
+    });
+
+    it("removes dismissed failures from sidebar counts and shows a new failure again", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      let child = subagent("a");
+      let version = 1;
+      setSubagentLoader(async (since) => ({ version: String(version), subagents: since === String(version) ? null : [child] }));
+      const fake = createFakePaseo({ agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT })] });
+      let current!: ReturnType<typeof useTaskCounts>;
+      function Counts() { current = useTaskCounts(fake.paseo, true); return null; }
+      let renderer!: Renderer;
+      try {
+        await act(async () => { renderer = TestRenderer.create(React.createElement(Counts)); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(current.review).toBe(2);
+        child = { ...child, failureDismissed: true };
+        version++;
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(current.review).toBe(0);
+        child = { ...child, failureDismissed: false, updatedAt: "2026-10-22T09:20:00.000Z" };
+        version++;
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(current.review).toBe(2);
+      } finally {
+        act(() => renderer?.unmount());
+        setSubagentLoader(null);
+        vi.useRealTimers();
+      }
+    });
+
+    it("refreshes a dismissed failure immediately even when an older subagent read is in flight", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      let child = subagent("a");
+      let version = "1";
+      let finishOldRead: (() => void) | undefined;
+      let hold = false;
+      setSubagentLoader(async (since) => {
+        const result = { version, subagents: since === version ? null : [child] };
+        if (hold) {
+          hold = false;
+          await new Promise<void>((resolve) => { finishOldRead = resolve; });
+        }
+        return result;
+      });
+      const fake = createFakePaseo({ agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT })], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "all");
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(mounted.current.byId.get("parent")?.lane).toBe("review");
+        hold = true;
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(finishOldRead).toBeTypeOf("function");
+        child = { ...child, failureDismissed: true };
+        version = "2";
+        await act(async () => {
+          mounted.current.refreshSubagents();
+          await vi.advanceTimersByTimeAsync(0);
+          finishOldRead!();
+        });
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(mounted.current.byId.get("parent")?.lane).toBe("done");
+        expect(withSubagentCards(mounted.current.lanes).review.cards).toEqual([]);
+      } finally {
+        finishOldRead?.();
+        mounted.unmount();
+        setSubagentLoader(null);
+        vi.useRealTimers();
+      }
+    });
+
     it("retains completed and canceled provider subagents after a later prompt", () => {
       const parent = { ...doneCard(), timing: { ...doneCard().timing, lastUserMessageAt: "2026-10-22T09:30:00.000Z" } };
       const card = withSubagents(parent, [subagent("done", { status: "completed" }), subagent("canceled", { status: "canceled" })]);

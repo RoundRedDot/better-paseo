@@ -104,6 +104,7 @@ function detailActions(board: BoardController, card: TaskCard) {
     archive: board.archive,
     markRead: board.read.available ? board.read : null,
     markUnread: board.unread ?? null,
+    dismissSubagentFailure: board.dismissSubagentFailure ?? null,
   };
 }
 
@@ -311,6 +312,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
+    dismissSubagentFailure: callbacks.onDismissSubagentFailure && !board.dismissSubagentFailure?.pending(card.id) ? () => callbacks.onDismissSubagentFailure?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
     unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => callbacks.onUnarchive?.(card.id) : undefined,
     archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id) ? () => callbacks.onArchive?.(card.id) : undefined,

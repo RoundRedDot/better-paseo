@@ -870,8 +870,11 @@ kept per device. Its options are listed under [Tasks board settings](#tasks-boar
 - Sub-agents a provider runs itself (Claude Code's Agent tool) get read-only cards with dashed
   borders: in running while they work and in to review after they fail, with the parent's project
   and labels. They have no Stop, Mark as read or Archive; Open opens the parent's tab, where Paseo
-  lists them. A failure since the parent's latest prompt also moves a finished parent to to
-  review.
+  lists them. **Dismiss failure** on a failed sub-agent's card or details (including their menus)
+  records a plugin-owned acknowledgment of that exact failure and moves it to Done while keeping
+  its failed status. It does not stop or change the provider's lifecycle, or clear the parent's
+  daemon attention. A later failure can need review again. An unacknowledged failure since the
+  parent's latest prompt also moves a finished parent to to review.
 - Cards slide between lanes rather than jump, also when a filter changes; lanes ease as they
   collapse, expand or change width, and a lane's count rolls to its new value. Reduced Motion
   turns these off.

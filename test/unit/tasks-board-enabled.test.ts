@@ -1,4 +1,5 @@
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
@@ -94,6 +95,7 @@ const theme = {
 const hostProps = { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
 
 let fake: ReturnType<typeof createFakePaseo>;
+let queryClient: QueryClient;
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 
 function sidebar() {
@@ -101,7 +103,7 @@ function sidebar() {
 }
 
 function screen() {
-  return React.createElement(TasksBoardScreen, { ...hostProps, params: {} });
+  return React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, { ...hostProps, params: {} }));
 }
 
 async function mount(element: React.ReactElement) {
@@ -120,6 +122,7 @@ function textOf(node: ReactTestInstance | string): string {
 }
 
 beforeEach(() => {
+  queryClient = new QueryClient();
   const workspace = makeWorkspace({ id: "wks_1" });
   const agent = makeAgent({ id: "a1", status: "running", workspaceId: "wks_1" });
   fake = createFakePaseo({ workspaces: [workspace], agents: [agent], placements: { a1: makePlacement(agent) } });
@@ -129,6 +132,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
+  queryClient.clear();
   renderer = undefined;
   resetTasksEnabled();
   resetTasksLanguage();

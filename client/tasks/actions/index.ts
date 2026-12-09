@@ -1,9 +1,10 @@
 import type { PaseoApi } from "@getpaseo/client";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
-import { tasksCapabilitiesRpc, tasksReadRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
+import { tasksCapabilitiesRpc, tasksDismissSubagentFailureRpc, tasksReadRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
 import type { TaskCard, TaskPermission, TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
@@ -760,6 +761,72 @@ export function useUnreadControl(options: {
 
   const pending = useCallback((agentId: string) => pendingIds.has(agentId), [pendingIds]);
 
+  return useMemo(() => ({ pending, press }), [pending, press]);
+}
+
+/** Only a provider failure can be acknowledged; this never controls its lifecycle. */
+export function canDismissSubagentFailure(card: TaskCard): boolean {
+  return !!card.subagent && card.status === "failed" && card.subagent.failureDismissed !== true && !!card.parent?.id;
+}
+
+export interface DismissSubagentFailureControl {
+  pending(cardId: string): boolean;
+  press(card: TaskCard): void;
+}
+
+/** Plugin-owned acknowledgment, separate from the daemon's attention/read path. */
+export function useDismissSubagentFailureControl(options: {
+  cardById(id: string): TaskCard | undefined;
+  onDismiss(): void;
+  toast?: Pick<ReturnType<typeof useToast>, "error">;
+}): DismissSubagentFailureControl {
+  const rpc = useRpc(tasksDismissSubagentFailureRpc);
+  const hostToast = useToast();
+  const language = useTasksLanguage();
+  const latest = useRef({ ...options, rpc, toast: options.toast ?? hostToast, language });
+  latest.current = { ...options, rpc, toast: options.toast ?? hostToast, language };
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Mutation state alone cannot guard two presses in the same frame, or different cards in flight.
+  const pendingRef = useRef(new Set<string>());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const { mutate } = useMutation({
+    retry: false,
+    mutationFn: async (card: TaskCard) => {
+      const zh = latest.current.language === "zh";
+      const result = await withTimeout(Promise.resolve().then(() => latest.current.rpc({
+        parentAgentId: card.parent!.id,
+        subagentId: card.id,
+        createdAt: card.timing.createdAt,
+        updatedAt: card.timing.updatedAt,
+      })), READ_RPC_TIMEOUT_MS, zh ? "请求没有响应。" : "The request did not answer.");
+      if (!result.ok) throw new Error(result.error ?? (zh ? "未知错误。" : "Unknown error."));
+    },
+    onSuccess: () => { if (mounted.current) latest.current.onDismiss(); },
+    onError: (error: unknown) => {
+      if (!mounted.current) return;
+      const detail = shortError(error);
+      latest.current.toast.error(latest.current.language === "zh" ? `无法忽略此失败：${detail}` : `Could not dismiss failure: ${detail}`);
+    },
+    onSettled: (_data, _error, card) => {
+      pendingRef.current.delete(card.id);
+      if (mounted.current) setPendingIds(new Set(pendingRef.current));
+    },
+  });
+  const press = useCallback((shown: TaskCard) => {
+    // A menu can outlive its snapshot. Never acknowledge a newer failure the user did not see.
+    const card = latest.current.cardById(shown.id);
+    if (!card || !canDismissSubagentFailure(card) || pendingRef.current.has(card.id) ||
+      card.parent?.id !== shown.parent?.id || card.timing.createdAt !== shown.timing.createdAt ||
+      card.timing.updatedAt !== shown.timing.updatedAt) return;
+    pendingRef.current.add(card.id);
+    setPendingIds(new Set(pendingRef.current));
+    mutate(card);
+  }, [mutate]);
+  const pending = useCallback((id: string) => pendingIds.has(id), [pendingIds]);
   return useMemo(() => ({ pending, press }), [pending, press]);
 }
 

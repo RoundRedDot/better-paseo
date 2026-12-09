@@ -89,6 +89,7 @@ beforeEach(async () => {
   delete process.env.PASEO_CLI;
   process.env.PATH = "";
   tempRoot = await mkdtemp(join(tmpdir(), "tasks-server-"));
+  vi.stubEnv("PASEO_HOME", tempRoot);
   // The plugin process's entry, with no daemon install around it unless a test lays one out.
   process.argv[1] = join(tempRoot, "plugin-process.js");
   execCommand.mockReset();
@@ -100,7 +101,77 @@ afterEach(async () => {
   if (originalPath === undefined) delete process.env.PATH;
   else process.env.PATH = originalPath;
   process.argv[1] = originalEntry!;
+  vi.unstubAllEnvs();
   await rm(tempRoot, { recursive: true, force: true });
+});
+
+describe("Tasks provider failure dismissal RPC", () => {
+  async function setup() {
+    const { registerTasksServer } = await import("../../server/tasks/register");
+    const { createSubagentRegistry } = await import("../../server/tasks/provider-subagents");
+    const registry = createSubagentRegistry();
+    const child = { id: "child", parentAgentId: "parent", provider: "codex", title: "Explain", description: null, status: "failed" as const, createdAt: new Date(Date.now() - 60_000).toISOString(), updatedAt: new Date().toISOString(), subtitle: null };
+    registry.upsert(child);
+    const input = { parentAgentId: child.parentAgentId, subagentId: child.id, createdAt: child.createdAt, updatedAt: child.updatedAt };
+    const handlers = new Map<string, Handler>();
+    let enabled = true;
+    const server = {
+      registerSettings() { return { read: async () => ({ status: "ready", revision: "1", values: { enabled } }) }; },
+      on() { return () => {}; },
+      before() { return () => {}; },
+      handle(contract: { name: string }, handler: Handler) { handlers.set(contract.name, handler); },
+    } as unknown as PluginServerContext;
+    const watch = { registry, read: vi.fn(async () => registry.read()), ensure: vi.fn(async () => {}), loaded: vi.fn(), dropParent: registry.dropParent, stop: vi.fn() };
+    const host = { available: () => false, connect: vi.fn(async () => null) };
+    const stop = registerTasksServer(server, undefined, watch, host);
+    return { handlers, child, input, registry, watch, host, stop, disable: () => { enabled = false; } };
+  }
+
+  it("changes the list version and persists across registration without calling daemon lifecycle operations", async () => {
+    const test = await setup();
+    type List = { version: string; subagents: import("../../shared/tasks-rpc").ProviderSubagent[] | null };
+    try {
+      const before = await invoke<List>(test.handlers, "tasks.subagents", {});
+      expect(await invoke(test.handlers, "tasks.dismiss-subagent-failure", test.input)).toEqual({ ok: true, error: null });
+      const after = await invoke<List>(test.handlers, "tasks.subagents", { since: before.version });
+      expect(after.version).not.toBe(before.version);
+      expect(after.subagents).toEqual([{ ...test.child, failureDismissed: true }]);
+      expect(await invoke(test.handlers, "tasks.subagents", { since: after.version })).toEqual({ version: after.version, subagents: null });
+      expect(test.registry.read().subagents).toEqual([test.child]);
+      expect(test.host.connect).not.toHaveBeenCalled();
+      expect(execCommand).not.toHaveBeenCalled();
+      const reload = await setup();
+      // Replace the fresh fixture with the exact failure the previous instance acknowledged.
+      reload.registry.clear();
+      reload.registry.upsert(test.child);
+      try { expect((await invoke<List>(reload.handlers, "tasks.subagents", {})).subagents).toEqual(after.subagents); }
+      finally { reload.stop(); }
+    } finally { test.stop(); }
+  });
+
+  it("rejects a stale click, an archived parent's child, and disabled or disposed Tasks", async () => {
+    const test = await setup();
+    const dismiss = () => invoke(test.handlers, "tasks.dismiss-subagent-failure", test.input);
+    test.registry.upsert({ ...test.child, updatedAt: new Date(Date.now() + 1_000).toISOString() });
+    expect(await dismiss()).toMatchObject({ ok: false });
+    test.registry.dropParent(test.child.parentAgentId);
+    expect(await dismiss()).toMatchObject({ ok: false });
+    test.disable();
+    expect(await dismiss()).toEqual({ ok: false, error: "Tasks is disabled." });
+    test.stop();
+    expect(await dismiss()).toEqual({ ok: false, error: "Tasks is disabled." });
+    expect(test.host.connect).not.toHaveBeenCalled();
+  });
+
+  it("reports persistence failure without acknowledging the card", async () => {
+    const test = await setup();
+    try {
+      await invoke(test.handlers, "tasks.subagents", {});
+      await mkdir(join(tempRoot, "plugin-data", "better-paseo", "tasks-subagent-dismissals.json"), { recursive: true });
+      expect(await invoke(test.handlers, "tasks.dismiss-subagent-failure", test.input)).toMatchObject({ ok: false, error: expect.stringContaining("Could not save") });
+      expect(await invoke(test.handlers, "tasks.subagents", {})).toMatchObject({ subagents: [test.child] });
+    } finally { test.stop(); }
+  });
 });
 
 describe("Tasks server stop RPC", () => {
@@ -862,7 +933,7 @@ describe("Tasks server parent origins", () => {
     emitSettings({ status: "ready", revision: "2", values: { enabled: true } });
     await hooks.get("agent.turn_started")!({ agent: { id: "a1" } }, { paseo });
     await befores.get("agent.session_open")!({ request: { agentId: "a1", purpose: "interactive", reason: "resume" } }, { paseo });
-    await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1", subagents: [] });
+    await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1:dismissals:0", subagents: [] });
     await expect(handlers.get("tasks.parent-origins")!({}, { paseo })).resolves.toEqual({ version: "p1", origins: [] });
     expect(subagents.ensure).toHaveBeenCalledWith(paseo);
     expect(subagents.loaded).toHaveBeenCalledWith(paseo, "a1");
@@ -981,9 +1052,9 @@ describe("Tasks server parent origins", () => {
       const paseo = {} as PaseoApi;
       await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "disabled", subagents: [] });
       mode = "on";
-      await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1", subagents: [] });
+      await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1:dismissals:0", subagents: [] });
       mode = "throw";
-      await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1", subagents: [] });
+      await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "s1:dismissals:0", subagents: [] });
       mode = "off";
       await expect(handlers.get("tasks.subagents")!({}, { paseo })).resolves.toEqual({ version: "disabled", subagents: [] });
       stop();

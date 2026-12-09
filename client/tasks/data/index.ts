@@ -115,6 +115,7 @@ export interface TasksHandle extends TasksSnapshot {
   refreshParent(agentId: string): Promise<boolean | null>;
   /** Read the server's read marks again, as after a Mark read. */
   refreshReads(): void;
+  refreshSubagents(): void;
   /** Read the server's unread marks again, as after a Mark unread. */
   refreshUnreads(): void;
   /** Fetch the icon for a visible card's project. */
@@ -663,7 +664,8 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard): TaskChild 
     subtitle: subagent.subtitle,
     subagentType: subagentType(subagent.title, subagent.subtitle),
     provider: parent.provider,
-    lane: running ? "running" : subagent.status === "failed" ? "review" : "done",
+    lane: running ? "running" : subagent.status === "failed" && !subagent.failureDismissed ? "review" : "done",
+    failureDismissed: subagent.failureDismissed,
     timing: {
       createdAt: subagent.createdAt,
       updatedAt: subagent.updatedAt,
@@ -685,7 +687,7 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard): TaskChild 
 export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined): TaskCard {
   const shown = shownSubagents(subagents);
   if (shown.length === 0) return card;
-  const failed = shown.filter((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(card.timing.lastUserMessageAt)).length;
+  const failed = shown.filter((subagent) => subagent.status === "failed" && !subagent.failureDismissed && epoch(subagent.updatedAt) > epoch(card.timing.lastUserMessageAt)).length;
   const finished = card.lane === "review" || card.lane === "done";
   return {
     ...card,
@@ -785,7 +787,7 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         openTab: false,
         stoppable: false,
         autoReadTimeline: parent.autoReadTimeline,
-        subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null },
+        subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null, failureDismissed: child.failureDismissed },
       };
     });
   subagentCardCache.set(parent, out);
@@ -1153,6 +1155,7 @@ interface TaskStore {
   resolveParent(id: string): void;
   refreshParent(id: string): Promise<boolean | null>;
   refreshReads(): void;
+  refreshSubagents(): void;
   refreshUnreads(): void;
   openedAgent(id: string): void;
   requestProjectIcon(projectId: string): void;
@@ -1252,6 +1255,7 @@ function createStore(api: PaseoApi): TaskStore {
   let subagentVersion: string | undefined;
   let subagentTimer: ReturnType<typeof setTimeout> | null = null;
   let subagentReading = false;
+  let subagentRefreshPending = false;
   /** The server's read marks (`tasks.reads`), as epoch ms by agent. */
   const readMarks = new Map<string, number>();
   /** The server's unread marks (`tasks.unreads`), as epoch ms by agent. */
@@ -2971,6 +2975,7 @@ function createStore(api: PaseoApi): TaskStore {
     const loader = subagentLoader;
     if (!loader || subagentReading) return;
     subagentReading = true;
+    subagentRefreshPending = false;
     try {
       await readReads(run);
       await readUnreads(run);
@@ -2986,7 +2991,7 @@ function createStore(api: PaseoApi): TaskStore {
       // An older server without `tasks.subagents`, or a failed read: no rows until the next one.
     } finally {
       subagentReading = false;
-      if (run === generation) scheduleSubagents(SUBAGENT_POLL_MS);
+      if (run === generation) scheduleSubagents(subagentRefreshPending ? 0 : SUBAGENT_POLL_MS);
     }
   }
 
@@ -3016,14 +3021,14 @@ function createStore(api: PaseoApi): TaskStore {
   function failsBySubagent(id: string, lastUserMessageAt: string | null): boolean {
     const readAt = readMarks.get(id);
     const seen = readAt !== undefined && readAt >= epoch(lastUserMessageAt) ? readAt : Number.NEGATIVE_INFINITY;
-    return shownSubagents(subagentsByParent.get(id)).some((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(lastUserMessageAt) && epoch(subagent.updatedAt) > seen);
+    return shownSubagents(subagentsByParent.get(id)).some((subagent) => subagent.status === "failed" && !subagent.failureDismissed && epoch(subagent.updatedAt) > epoch(lastUserMessageAt) && epoch(subagent.updatedAt) > seen);
   }
 
   /** The latest failure the board knows the time of: the last turn's error, or a provider subagent's. */
   function latestFailure(id: string): number {
     let at = turnErrors.get(id)?.endedAt ?? Number.NEGATIVE_INFINITY;
     for (const subagent of subagentsByParent.get(id) ?? []) {
-      if (subagent.status === "failed") at = Math.max(at, epoch(subagent.updatedAt));
+      if (subagent.status === "failed" && !subagent.failureDismissed) at = Math.max(at, epoch(subagent.updatedAt));
     }
     return at;
   }
@@ -3144,7 +3149,7 @@ function createStore(api: PaseoApi): TaskStore {
     let failureBudget = FAILED_SUBAGENT_PARENTS_FETCHED;
     for (const [id, subagents] of subagentsByParent) {
       const running = hasRunningProviderSubagent(id);
-      if (!running && !subagents.some(({ status }) => status === "failed")) continue;
+      if (!running && !subagents.some(({ status, failureDismissed }) => status === "failed" && !failureDismissed)) continue;
       const entry = entries.get(id);
       if (entry) {
         if (holdsSubagentParent(entry.agent)) members.add(id);
@@ -4300,6 +4305,7 @@ function createStore(api: PaseoApi): TaskStore {
       resolveParent,
       refreshParent,
       refreshReads,
+      refreshSubagents,
       refreshUnreads,
       requestProjectIcon,
     };
@@ -4488,6 +4494,12 @@ function createStore(api: PaseoApi): TaskStore {
   function resolveParent(id: string) {
     if (resolvedParents.has(id)) return;
     refreshParent(id).catch(subscriptionError);
+  }
+
+  /** A dismissal may land while an older read is in flight; follow it with a fresh read. */
+  function refreshSubagents(): void {
+    subagentRefreshPending = true;
+    scheduleSubagents(0);
   }
 
   function refreshReads(): void {
@@ -4847,6 +4859,7 @@ function createStore(api: PaseoApi): TaskStore {
     resolveParent,
     refreshParent,
     refreshReads,
+    refreshSubagents,
     refreshUnreads,
     openedAgent,
     requestProjectIcon,

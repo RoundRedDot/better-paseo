@@ -1,4 +1,6 @@
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { sampleCards } from "../../client/tasks/sample-cards";
 import TestRenderer, { act, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
@@ -10,6 +12,8 @@ import {
   STOP_VERIFY_MS,
   READ_VERIFY_MS,
   useReadControl,
+  useDismissSubagentFailureControl,
+  type DismissSubagentFailureControl,
   stopDialogText,
   useStopControl,
   useUnarchiveControl,
@@ -29,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   stopped: vi.fn(),
   unarchive: vi.fn(),
   read: vi.fn(),
+  dismissSubagentFailure: vi.fn(),
   toastError: vi.fn(),
   language: vi.fn((): "en" | "zh" => "en"),
   platform: { OS: "web" as string },
@@ -43,6 +48,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => mocks.paseo,
   useRpc(contract: { name: string }) {
     if (contract.name === "tasks.unarchive") return mocks.unarchive;
+    if (contract.name === "tasks.dismiss-subagent-failure") return mocks.dismissSubagentFailure;
     if (contract.name === "tasks.read") return mocks.read;
     return contract.name === "tasks.capabilities" ? mocks.capabilities : contract.name === "tasks.stopped" ? mocks.stopped : mocks.stop;
   },
@@ -69,6 +75,98 @@ function action(overrides: Partial<TaskPermissionAction> = {}): TaskPermissionAc
 }
 
 beforeEach(() => { mocks.paseo = {}; });
+
+describe("provider subagent failure dismissal", () => {
+  let renderer: ReactTestRenderer | undefined;
+  let queryClient: QueryClient;
+  let control: DismissSubagentFailureControl;
+  let currentCard: TaskCard | undefined;
+  const onDismiss = vi.fn();
+  const failedCard = (): TaskCard => ({
+    ...sampleCards(0).find((card) => card.id === "sample-failed")!,
+    id: "provider-child", stoppable: false, readable: false, children: [],
+    parent: { id: "parent", title: "Parent", missing: false, archived: false },
+    subagent: { subtitle: null },
+    timing: { ...sampleCards(0)[0]!.timing, createdAt: "2026-12-01T01:02:03.000Z", updatedAt: "2026-12-01T04:05:06.000Z" },
+  });
+  function Harness() {
+    control = useDismissSubagentFailureControl({ cardById: (id) => currentCard?.id === id ? currentCard : undefined, onDismiss });
+    return null;
+  }
+  beforeEach(() => {
+    queryClient = new QueryClient();
+    currentCard = failedCard();
+    mocks.dismissSubagentFailure.mockReset().mockResolvedValue({ ok: true, error: null });
+    mocks.read.mockClear();
+    mocks.toastError.mockClear();
+    mocks.language.mockReturnValue("en");
+    onDismiss.mockReset();
+  });
+  afterEach(async () => {
+    await act(async () => renderer?.unmount());
+    renderer = undefined;
+    queryClient.clear();
+    vi.useRealTimers();
+  });
+  async function mount() {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Harness))); });
+  }
+  it("sends the exact failure identity, deduplicates pending presses, and refreshes only subagents", async () => {
+    let resolve!: (value: { ok: boolean; error: null }) => void;
+    mocks.dismissSubagentFailure.mockReturnValue(new Promise((done) => { resolve = done; }));
+    await mount();
+    await act(async () => {
+      control.press(currentCard!);
+      control.press(currentCard!);
+    });
+    expect(control.pending("provider-child")).toBe(true);
+    expect(mocks.dismissSubagentFailure).toHaveBeenCalledTimes(1);
+    expect(mocks.dismissSubagentFailure).toHaveBeenCalledWith({
+      parentAgentId: "parent", subagentId: "provider-child",
+      createdAt: "2026-12-01T01:02:03.000Z", updatedAt: "2026-12-01T04:05:06.000Z",
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    await act(async () => resolve({ ok: true, error: null }));
+    expect(control.pending("provider-child")).toBe(false);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(mocks.read).not.toHaveBeenCalled();
+  });
+  it.each(["rpc", "rejected", "timeout"])("releases pending and reports a %s error without refreshing", async (failure) => {
+    if (failure === "rpc") mocks.dismissSubagentFailure.mockResolvedValueOnce({ ok: false, error: "stale failure" });
+    if (failure === "rejected") mocks.dismissSubagentFailure.mockRejectedValueOnce(new Error("offline"));
+    if (failure === "timeout") {
+      vi.useFakeTimers();
+      mocks.dismissSubagentFailure.mockReturnValueOnce(new Promise(() => {}));
+    }
+    mocks.language.mockReturnValue("zh");
+    await mount();
+    await act(async () => { control.press(currentCard!); });
+    if (failure === "timeout") await act(async () => { await vi.advanceTimersByTimeAsync(15_001); });
+    expect(control.pending("provider-child")).toBe(false);
+    expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining("忽略此失败"));
+    expect(onDismiss).not.toHaveBeenCalled();
+    await act(async () => { control.press(currentCard!); });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+  it("ignores ineligible, disappeared and stale cards without acknowledging a newer failure", async () => {
+    await mount();
+    const shown = currentCard!;
+    for (const card of [
+      { ...shown, subagent: undefined },
+      { ...shown, status: "running" as const },
+      { ...shown, parent: null },
+      { ...shown, subagent: { subtitle: null, failureDismissed: true } },
+      { ...shown, timing: { ...shown.timing, updatedAt: "2026-12-02T00:00:00Z" } },
+      { ...shown, timing: { ...shown.timing, createdAt: "2026-12-02T00:00:00Z" } },
+      { ...shown, parent: { ...shown.parent!, id: "another-parent" } },
+      undefined,
+    ]) {
+      currentCard = card;
+      await act(async () => control.press(shown));
+    }
+    expect(mocks.dismissSubagentFailure).not.toHaveBeenCalled();
+  });
+});
 
 describe("Tasks permission actions", () => {
   type Question = NonNullable<TaskPermission["questions"]>[number];

@@ -1,4 +1,5 @@
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
@@ -82,6 +83,7 @@ const COUNTS_ONLY = 3;
 const BOARD_OPEN = 5;
 
 let fake: ReturnType<typeof createFakePaseo>;
+let queryClient: QueryClient;
 let sidebarRenderer: ReturnType<typeof TestRenderer.create> | undefined;
 let boardRenderer: ReturnType<typeof TestRenderer.create> | undefined;
 
@@ -141,7 +143,7 @@ async function hover() {
 
 async function openBoard() {
   await act(async () => {
-    boardRenderer = TestRenderer.create(React.createElement(TasksBoardScreen, { ...hostProps, params: {} }));
+    boardRenderer = TestRenderer.create(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, { ...hostProps, params: {} })));
   });
   await settle();
 }
@@ -158,6 +160,7 @@ function boardCalls(from = 0) {
 }
 
 beforeEach(() => {
+  queryClient = new QueryClient();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   setOS("web");
   const agent = makeAgent({ id: "a1", status: "running", workspaceId: "wks_1" });
@@ -176,6 +179,7 @@ afterEach(async () => {
     boardRenderer?.unmount();
     sidebarRenderer?.unmount();
   });
+  queryClient.clear();
   boardRenderer = undefined;
   sidebarRenderer = undefined;
   resetBoardPrefetch();
@@ -240,7 +244,7 @@ describe("Tasks board prefetch", () => {
     await hover();
     const warmed = fake.calls.length;
     await act(async () => {
-      boardRenderer = TestRenderer.create(React.createElement(TasksBoardScreen, { ...hostProps, params: {} }));
+      boardRenderer = TestRenderer.create(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TasksBoardScreen, { ...hostProps, params: {} })));
     });
     // Before any answer could arrive: the board is ready on the warm data.
     expect(boardText()).toContain("2 tasks");

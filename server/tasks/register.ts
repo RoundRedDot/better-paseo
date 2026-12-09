@@ -18,7 +18,8 @@ import { createTaskAvailability, taskDirectoryIssue, taskIssueError, taskUpdateI
 import { conversationSearchRpc } from "../../shared/conversation-search";
 import { searchConversationPage } from "./conversation-search";
 import { createErrorDismissals } from "./error-dismissals";
-import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
+import { createSubagentDismissals } from "./subagent-dismissals";
+import { tasksDismissErrorRpc, tasksDismissSubagentFailureRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
 import { onHookEvent, onSessionOpen } from "../hooks";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -390,6 +391,7 @@ export function registerTasksServer(
   tokens: SessionTokenReader = createSessionTokenReader(),
   parentOrigins: ParentOriginWatch = createParentOriginWatch(),
   unreads = createStopMarks(unreadMarksPath()),
+  subagentDismissals = createSubagentDismissals(),
 ): () => void {
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
@@ -505,7 +507,17 @@ export function registerTasksServer(
   });
   server.handle(tasksSubagentsRpc, async ({ since }, context) => {
     if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", subagents: since === "disabled" ? null : [] };
-    return subagents.read(context?.paseo, since);
+    return subagentDismissals.project(await subagents.read(context?.paseo), since);
+  });
+  server.handle(tasksDismissSubagentFailureRpc, async (input) => {
+    if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { ok: false, error: "Tasks is disabled." };
+    try {
+      return await subagentDismissals.dismiss(input, () => stillEnabledNow()
+        ? subagents.registry.read().subagents?.find((child) => child.parentAgentId === input.parentAgentId && child.id === input.subagentId)
+        : undefined);
+    } catch {
+      return { ok: false, error: "Could not save the subagent failure dismissal. Please try again." };
+    }
   });
   server.handle(tasksSubagentTimelineRpc, (input) => readSubagentTimeline(host, input));
   server.handle(tasksChunkRpc, ({ id }) => ({ code: TASKS_CHUNK?.id === id ? TASKS_CHUNK.code : null }));
