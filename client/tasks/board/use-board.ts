@@ -42,6 +42,7 @@ import { taskIssueText } from "../cards/availability-tag";
 import type { TaskOperation } from "../../../shared/task-availability";
 import { questionDialogStore, type QuestionDialogStore, type QuestionDialogState } from "../actions/question-dialog";
 import { submitQuestion } from "../actions/submit-question";
+import { replyDialogStore, sendTaskMessage, type ReplyDialogStore, type TaskSendOptions } from "../actions/send-message";
 
 /** What both layouts share: settings, data after the filters, the clock, and the card callbacks. */
 export interface BoardController {
@@ -117,6 +118,8 @@ export interface BoardController {
   callbacks: CardCallbacks;
   questionDialog: QuestionDialogStore;
   submitQuestions(state: QuestionDialogState): Promise<void>;
+  replyDialog: ReplyDialogStore;
+  sendMessage(card: TaskCard, text: string, options?: TaskSendOptions): Promise<void>;
   buttonsFor(card: TaskCard): PermissionButton[];
   /** Fetch a rendered card's project icon; undefined when the field is off. */
   requestIcon: ((projectId: string) => void) | undefined;
@@ -547,6 +550,10 @@ export function useBoard(
     const current = latest.current;
     await submitQuestion(current.paseo, state, current.language, (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
   }, []);
+  const replyDialog = useMemo(() => replyDialogStore(paseo), [paseo]);
+  const sendMessage = useCallback(async (card: TaskCard, text: string, options?: TaskSendOptions) => {
+    await sendTaskMessage(latest.current.paseo, card.id, text, options);
+  }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
@@ -561,6 +568,7 @@ export function useBoard(
         void retrySearchPrompt(latest.current.paseo, card, cardById);
       },
       onOpen: hasNavigation ? open : undefined,
+      onReply: (card) => replyDialog.open(card.id),
       onReveal: (agentId, parentId) => {
         if (parentId && !findCard(latest.current.lanes, agentId)) {
           const card = cardById(agentId);
@@ -601,7 +609,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, questionDialog],
+    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, questionDialog, replyDialog],
   );
 
   const guardedRead = useMemo(() => ({
@@ -666,6 +674,8 @@ export function useBoard(
     callbacks,
     questionDialog,
     submitQuestions,
+    replyDialog,
+    sendMessage,
     buttonsFor,
     requestIcon: fields.projectIcon ? requestProjectIcon : undefined,
     highlighted,

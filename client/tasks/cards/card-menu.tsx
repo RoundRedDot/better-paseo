@@ -23,6 +23,8 @@ export const CARD_MENU_WIDTH = 280;
 
 export interface CardMenuActions {
   open?(): void;
+  /** Open the quick reply modal for this task. */
+  reply?(): void;
   rename?(): void;
   autoTitle?(): void;
   autoTitlePending?: boolean;
@@ -89,6 +91,7 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
       key: "open",
       items: [
         ...(actions.open ? [{ key: "open", label: strings.openTab, icon: "ArrowUpRight", shortcut: "Enter", onSelect: actions.open }] : []),
+        ...(!card.subagent && actions.reply ? [{ key: "reply", label: strings.reply.action, icon: "MessageSquare", shortcut: "M", onSelect: actions.reply }] : []),
         ...(!card.subagent && actions.rename ? [{ key: "rename", label: strings.renameTitle, icon: "Pencil", shortcut: "R", keepOpen: true, onSelect: actions.rename }] : []),
         ...(!card.subagent && actions.autoTitle ? [{ key: "auto-title", label: actions.autoTitlePending ? strings.autoTitlePending : strings.autoTitle, icon: "Sparkles", shortcut: "T", leading: actions.autoTitleLeading, disabled: actions.autoTitlePending, onSelect: actions.autoTitle }] : []),
         ...(actions.openParent ? [{ key: "open-parent", label: strings.openParent, icon: "CornerLeftUp", shortcut: "O", onSelect: actions.openParent }] : []),
