@@ -724,7 +724,7 @@ function archivedOrderAt(card: TaskCard): string {
 }
 
 /** A lane's default order: waiting and running oldest first, the rest newest first. Archived is by archive time. */
-function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
+export function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
   if (lane === "needs_input") return (left, right) => timestamp(left.timing.attentionAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.attentionAt, Number.POSITIVE_INFINITY);
   if (lane === "running") return (left, right) => timestamp(left.timing.turnStartedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.turnStartedAt, Number.POSITIVE_INFINITY);
   if (lane === "review") return (left, right) => timestamp(right.timing.attentionAt ?? right.timing.updatedAt, Number.NEGATIVE_INFINITY) - timestamp(left.timing.attentionAt ?? left.timing.updatedAt, Number.NEGATIVE_INFINITY);
@@ -1159,10 +1159,57 @@ interface TaskStore {
 }
 
 const stores = new WeakMap<PaseoApi, TaskStore>();
+/** Daemons of other hosts (`getPaseoClient`), read for the all-hosts board without this plugin's server. */
+const remoteApis = new WeakSet<PaseoApi>();
+/** An API that routes agent handles by host (`routeAgentsApi`), to the board's own API whose store it shares. */
+const routeBase = new WeakMap<PaseoApi, PaseoApi>();
+
+/** Mark another host's API before its first store: the store then skips this plugin's server reads. */
+export function markRemoteTasksApi(api: PaseoApi): void {
+  remoteApis.add(api);
+}
+
+function baseApi(api: PaseoApi): PaseoApi {
+  return routeBase.get(api) ?? api;
+}
+
+/**
+ * The board's API with `agents.ref` sent to the host that owns the agent, so
+ * an action on another host's card (archive, permission, a read of its
+ * timeline) reaches that daemon. Everything else is the board's own API, and
+ * it shares the board's store.
+ */
+export function routeAgentsApi(local: PaseoApi, hostOf: (agentId: string) => PaseoApi | undefined): PaseoApi {
+  const agents = new Proxy(local.agents, {
+    get(target, key) {
+      if (key === "ref") {
+        return (agent: Parameters<PaseoApi["agents"]["ref"]>[0]) => {
+          const id = typeof agent === "string" ? agent : (agent as { id?: unknown } | null)?.id;
+          const owner = typeof id === "string" ? hostOf(id) : undefined;
+          return owner ? owner.agents.ref(id as string) : target.ref(agent);
+        };
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const routed = new Proxy(local, {
+    get(target, key) {
+      if (key === "agents") return agents;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  routeBase.set(routed, baseApi(local));
+  return routed;
+}
 /** Stores with a warm hold, so turning the board off can drop them all. */
 const heldStores = new Set<TaskStore>();
 
 function createStore(api: PaseoApi): TaskStore {
+  // Another host's daemon, borrowed for the all-hosts board: this plugin's server
+  // knows nothing of its agents, so none of the server reads apply to it.
+  const local = !remoteApis.has(api);
   const listeners = new Set<() => void>();
   const entries = new Map<string, AgentEntry>();
   const sourceMembers = new Map<string, Set<string>>();
@@ -2812,7 +2859,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a tick so one snapshot's agents go together.
    */
   function requestLastTurnFor(agent: PaseoAgent) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!(local ? lastTurnLoader : null) || boardConsumers === 0) return;
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
@@ -2851,7 +2898,7 @@ function createStore(api: PaseoApi): TaskStore {
    * `turns.last` waits for a record still being written.
    */
   function askAfterTurnEnd(agentId: string) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!(local ? lastTurnLoader : null) || boardConsumers === 0) return;
     const run = generation;
     setTimeout(() => {
       if (run !== generation || !entries.has(agentId)) return;
@@ -2861,7 +2908,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function flushLastTurns(run: number) {
-    const loader = lastTurnLoader;
+    const loader = (local ? lastTurnLoader : null);
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
@@ -2954,7 +3001,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
-    if (!subagentLoader || consumers === 0) return;
+    if (!(local ? subagentLoader : null) || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -2968,7 +3015,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function readSubagents(run: number) {
-    const loader = subagentLoader;
+    const loader = (local ? subagentLoader : null);
     if (!loader || subagentReading) return;
     subagentReading = true;
     try {
@@ -3030,7 +3077,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's inferred origins; a changed one relinks its card to the parent it names. */
   async function readOrigins(run: number) {
-    const loader = parentOriginsLoader;
+    const loader = (local ? parentOriginsLoader : null);
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
@@ -3060,7 +3107,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
-    const loader = readMarksLoader;
+    const loader = (local ? readMarksLoader : null);
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3092,7 +3139,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's unread marks; a changed one moves a done card back to review. */
   async function readUnreads(run: number) {
-    const loader = unreadMarksLoader;
+    const loader = (local ? unreadMarksLoader : null);
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3603,7 +3650,7 @@ function createStore(api: PaseoApi): TaskStore {
    * shows on the next board. Without either, labels keep stand-in colors.
    */
   async function readLabelDefinitions(run: Run) {
-    const loader = labelDefinitionsLoader;
+    const loader = (local ? labelDefinitionsLoader : null);
     if (!loader) return;
     try {
       const labels = await loader();
@@ -4505,7 +4552,7 @@ function createStore(api: PaseoApi): TaskStore {
    * or older server puts the mark back.
    */
   function openedAgent(id: string): void {
-    const clearer = unreadClearer;
+    const clearer = (local ? unreadClearer : null);
     if (!clearer) return;
     if (unreadMarks.delete(id)) {
       batchUpdates(() => {
@@ -4564,7 +4611,7 @@ function createStore(api: PaseoApi): TaskStore {
           const settle = (icons: Map<string, ProjectIconData | null>) => {
             for (const [id, waiting] of batch) for (const done of waiting) done(icons.get(id) ?? null);
           };
-          const loader = projectIconsLoader;
+          const loader = (local ? projectIconsLoader : null);
           if (!loader) return settle(new Map());
           // A server that cannot read the icons leaves the generated ones: an icon is not worth a board error.
           loader([...batch.keys()]).then(
@@ -4579,7 +4626,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   function requestProjectIcon(projectId: string) {
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
-    if (typeof iconApi.icon !== "function" && !projectIconsLoader) return;
+    if (typeof iconApi.icon !== "function" && !(local ? projectIconsLoader : null)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;
     const cached = projectIcons.get(projectId);
     if (cached?.revision === revision) return;
@@ -4854,7 +4901,8 @@ function createStore(api: PaseoApi): TaskStore {
   return store;
 }
 
-function getStore(api: PaseoApi): TaskStore {
+function getStore(given: PaseoApi): TaskStore {
+  const api = baseApi(given);
   let store = stores.get(api);
   if (!store) {
     store = createStore(api);
@@ -4891,6 +4939,43 @@ export function useTasks(paseo: PaseoApi, options: TasksOptions, beforeRelease?:
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+const NO_HANDLES: readonly TasksHandle[] = [];
+
+/**
+ * The same board for each of the other hosts' daemons (`markRemoteTasksApi`
+ * first), one store each, as `useTasks` reads the board's own. The handles
+ * come in `apis` order and keep their array while none changed.
+ */
+export function useHostsTasks(apis: readonly PaseoApi[], options: TasksOptions, beforeRelease?: (paseo: PaseoApi) => void): readonly TasksHandle[] {
+  const stores = useMemo(() => apis.map(getStore), [apis]);
+  const archived = options.includeDone && options.includeArchived === true;
+  const windowOwner = useMemo(() => ({}), [stores]);
+  useLayoutEffect(() => {
+    for (const store of stores) store.setHistoryWindow(windowOwner, options.includeDone ? options.doneWindow : undefined);
+    return () => { for (const store of stores) store.setHistoryWindow(windowOwner, undefined); };
+  }, [stores, windowOwner, options.doneWindow, options.includeDone]);
+  useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
+  const subscribe = useMemo(() => (listener: () => void) => {
+    const releases = stores.map((store) => store.subscribe(listener, { board: true, done: options.includeDone, historyScan: "board" }));
+    return () => {
+      apis.forEach((api, index) => {
+        beforeRelease?.(api);
+        releases[index]!();
+      });
+    };
+  }, [stores, apis, options.includeDone, beforeRelease]);
+  const getSnapshot = useMemo(() => {
+    let last: readonly TasksHandle[] = NO_HANDLES;
+    return () => {
+      const next = stores.map((store) => store.getSnapshot(options));
+      if (next.length === last.length && next.every((handle, index) => handle === last[index])) return last;
+      last = next;
+      return next;
+    };
+  }, [stores, options.doneWindow, options.includeDone, options.includeArchived]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 /**
  * Turn the archived lane on or off from the switch itself, ahead of the
  * setting it saves: the store's change and the switch's then draw in one
@@ -4917,13 +5002,13 @@ export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number |
  * for this host the server is still told.
  */
 export function openedTask(paseo: PaseoApi, agentId: string): void {
-  const store = stores.get(paseo);
+  const store = stores.get(baseApi(paseo));
   if (store) store.openedAgent(agentId);
   else void unreadClearer?.([agentId]).catch(() => {});
 }
 
 export function hasTasksHold(paseo: PaseoApi, reason: TasksHoldReason): boolean {
-  return stores.get(paseo)?.hasHold(reason) ?? false;
+  return stores.get(baseApi(paseo))?.hasHold(reason) ?? false;
 }
 
 /** Drop every warm hold now (the board was turned off). Open boards keep their own subscriptions. */

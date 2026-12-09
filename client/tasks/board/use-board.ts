@@ -22,6 +22,7 @@ import { carriedSettings, useCarriedTasks } from "./carry";
 import { lingerBoard } from "./prefetch";
 import { cardFilterState, clearedParams, filterToCard } from "./filter-options";
 import { encodeSort, nameCompare, sortLaneCards } from "./sort";
+import { canShowAllHosts, useAllHostsBoard, type ConfiguredHost } from "./all-hosts";
 import {
   boardClearCount,
   decodeBoardParams,
@@ -76,6 +77,8 @@ export interface BoardController {
   defaults: BoardDefaults;
   filters: BoardFilters;
   tasks: TasksHandle;
+  /** "All hosts": every connected host's tasks on this board. `available` once Paseo lends the board other hosts. */
+  allHosts: { available: boolean; on: boolean; merged: boolean; hosts: readonly ConfiguredHost[]; set(on: boolean): void };
   /** The host's client, for what the details read on demand (a task's first prompt). */
   paseo: PaseoApi;
   /** The lanes after the filter bar and search. */
@@ -313,7 +316,18 @@ export function useBoard(
   // Closed, the board's data stays warm a while, so a quick reopen sends nothing.
   // After a reconnect the last cards stand in until the store is ready.
   const visible = useBoardVisible(rootRef, compact);
-  const availability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
+  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
+  // With "All hosts" on, every other connected host's tasks join the board's own (`all-hosts.ts`).
+  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, device.allHosts, lingerBoard);
+  const boardApi = allHosts.paseo;
+  const availability = useMemo(() => {
+    if (!allHosts.merged) return ownAvailability;
+    const merged = allHosts.tasks;
+    // This plugin's server checks its own host's agents only; another host's daemon answers for its own.
+    const check: typeof ownAvailability.check = (agentId, operation) =>
+      merged.byId.get(agentId)?.host?.local === false ? Promise.resolve(undefined) : ownAvailability.check(agentId, operation);
+    return { tasks: merged, check };
+  }, [allHosts.merged, allHosts.tasks, ownAvailability]);
   const tasks = availability.tasks;
   const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled);
   useEffect(() => {
@@ -368,7 +382,7 @@ export function useBoard(
   // Unarchive runs through the same CLI as Stop.
   const verifyUnarchive = useCallback((agentId: string) => latest.current.tasks.refreshParent(agentId), []);
   const unarchive = useUnarchiveControl({ available: stop.available, verify: verifyUnarchive, toast });
-  const archive = useArchiveControl({ paseo, toast });
+  const archive = useArchiveControl({ paseo: boardApi, toast });
   const titleUpdates = useTitleUpdateControl(paseo);
   // Follow automatic titles while their source tasks are running.
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
@@ -380,7 +394,8 @@ export function useBoard(
     for (const [id, card] of tasks.byId) if (turnRunning(card)) running.add(id);
     if (turnsRunning.current) {
       for (const id of running) {
-        if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
+        // Titles come from this plugin's server, which only knows its own host's agents.
+        if (!turnsRunning.current.has(id) && automaticTitles && tasks.byId.get(id)?.host?.local !== false) titleUpdates.attach(id);
       }
       // Filtered subscriptions can remove a card before its next snapshot arrives.
       for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
@@ -396,7 +411,7 @@ export function useBoard(
   // Every card the board can draw: the store's, with a card for each provider subagent.
   const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
-  const firstPrompts = useSearchFirstPrompts(paseo, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
+  const firstPrompts = useSearchFirstPrompts(boardApi, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
   const conversations = useSearchConversations(paseo, unfiltered, fullConversationSearch ? filters.query : "", !searchCancelled);
   const search = fullConversationSearch ? conversations : firstPrompts;
   const filtered = useMemo(() => filterLanes(unfiltered, filters, search.messages, home), [unfiltered, filters, search.messages, home]);
@@ -448,8 +463,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -499,6 +514,14 @@ export function useBoard(
       latest.current.toast.error(latest.current.strings.archivedLane.saveFailed);
     });
   }, [updateDevice]);
+  const setAllHosts = useCallback((on: boolean) => {
+    void updateDevice({ allHosts: on }).catch(() => latest.current.toast.error(latest.current.strings.allHosts.saveFailed));
+  }, [updateDevice]);
+  const allHostsAvailable = canShowAllHosts() && allHosts.hosts.length > 0;
+  const allHostsControl = useMemo(
+    () => ({ available: allHostsAvailable, on: device.allHosts, merged: allHosts.merged, hosts: allHosts.hosts, set: setAllHosts }),
+    [allHostsAvailable, device.allHosts, allHosts.merged, allHosts.hosts, setAllHosts],
+  );
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
   }, [updateDevice]);
@@ -535,6 +558,12 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
+    const host = card?.host ?? (card?.parent ? byIdRef.current.get(card.parent.id)?.host : undefined);
+    if (host && !host.local) {
+      // Paseo opens it on its own host; the unread marks are this plugin's server's, which does not know it.
+      navigation.openAgent({ agentId, serverId: host.id });
+      return;
+    }
     navigation.openAgent({ agentId });
     // Opened is seen: a task marked unread does not stay in review.
     openedTask(latest.current.paseo, agentId);
@@ -542,7 +571,7 @@ export function useBoard(
   const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
-  const questionDialog = useMemo(() => questionDialogStore(paseo).fork(), [paseo]);
+  const questionDialog = useMemo(() => questionDialogStore(boardApi).fork(), [boardApi]);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = latest.current;
     await submitQuestion(current.paseo, state, current.language, (id) => latest.current.paseo === current.paseo ? latest.current.tasks.byId.get(id) : undefined, (id) => current.availability.check(id, "permission"));
@@ -637,7 +666,8 @@ export function useBoard(
     defaults,
     filters,
     tasks,
-    paseo,
+    paseo: boardApi,
+    allHosts: allHostsControl,
     lanes,
     searchStatus: search.status,
     searchHistoryLoading,

@@ -146,6 +146,12 @@ const en = {
     /** A toast when an archived task is asked to open: Paseo would show another tab. */
     cannotOpen: "Unarchive this task to open it in Paseo",
   },
+  /** "All hosts": every connected host's tasks on one board, each card with its host. */
+  allHosts: {
+    row: "All hosts",
+    hint: (on: boolean): string => (on ? "Shows the tasks of every connected host" : "Shows only this host's tasks"),
+    saveFailed: "The all hosts setting was not saved",
+  },
   emptyGroups: {
     /** The round switch's name, in the filter bar and the phone and narrow board headers. */
     row: "Show all",
@@ -334,6 +340,11 @@ const zh: typeof en = {
     row: "显示已归档泳道",
     saveFailed: "已归档泳道的设置没有保存成功",
     cannotOpen: "已归档的任务需要先取消归档，才能在 Paseo 中打开",
+  },
+  allHosts: {
+    row: "全部主机",
+    hint: (on) => (on ? "显示所有已连接主机的任务" : "只显示当前主机的任务"),
+    saveFailed: "全部主机设置没有保存成功",
   },
   emptyGroups: {
     row: "显示全部",

@@ -283,6 +283,22 @@ export interface TaskCard {
    * its parent's tab. `subtitle` is the provider's facts line, opening with its `type`.
    */
   subagent?: { subtitle: string | null; type?: string | null };
+  /**
+   * On the all-hosts board, the host that runs it (`data/all-hosts.ts`).
+   * Absent on a one-host board, where every card is the board's own host's.
+   */
+  host?: TaskHost;
+}
+
+/** The host a card runs on, for the all-hosts board's host pill and routing. */
+export interface TaskHost {
+  /** Paseo's server id for the host. */
+  id: string;
+  label: string;
+  /** The board's own host: its plugin server keeps the marks, stops and titles. */
+  local: boolean;
+  /** False while the host is not connected: its cards stay as last read. */
+  online: boolean;
 }
 
 /**

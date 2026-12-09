@@ -73,6 +73,7 @@ const en = {
   filterProject: "Only this project",
   archived: "Archived",
   workspaceArchived: "Workspace archived",
+  hostOffline: "Offline",
   parentHistory: "History",
   parentHistoryHint: (archive: string | null, archived: boolean | null) => `${archive ? `Parent: ${archive}` : archived === false ? "Parent is not currently archived" : "Parent archive status unknown"}\nThe former relationship is inferred from archive timing and may be incorrect`,
   parentUnknown: "Parent task",
@@ -108,6 +109,7 @@ const en = {
   /** Hover hints on a desktop card: what each mark on it means. */
   hint: {
     pair: (name: string, value: string) => `${name}: ${value}`,
+    host: "Host",
     project: "Project",
     workspace: "Workspace",
     status: "Status",
@@ -339,6 +341,7 @@ const zh: CardStrings = {
   filterProject: "只看此项目",
   archived: "已归档",
   workspaceArchived: "工作区已归档",
+  hostOffline: "离线",
   parentHistory: "历史关联",
   parentHistoryHint: (archive, archived) => `${archive ? `父任务：${archive}` : archived === false ? "父任务当前未归档" : "父任务归档状态未知"}\n历史关联根据归档时间推测，可能有误`,
   parentUnknown: "父任务",
@@ -369,6 +372,7 @@ const zh: CardStrings = {
   },
   hint: {
     pair: (name, value) => `${name}：${value}`,
+    host: "主机",
     project: "项目",
     workspace: "工作区",
     status: "状态",

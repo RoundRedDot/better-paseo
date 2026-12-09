@@ -154,6 +154,17 @@ export function FilterSheetBody(props: {
               testID="filter-sheet-empty-groups"
             />
           ) : null}
+          {board.allHosts?.available ? (
+            <ToggleRow
+              icon="MonitorSmartphone"
+              label={strings.allHosts.row}
+              hint={strings.allHosts.hint(board.allHosts?.on === true)}
+              on={board.allHosts?.on === true}
+              theme={theme}
+              onPress={() => board.allHosts?.set(board.allHosts?.on !== true)}
+              testID="filter-sheet-all-hosts"
+            />
+          ) : null}
           {props.phone || props.tablet ? range : null}
           {props.laneWidth ? (
             <>

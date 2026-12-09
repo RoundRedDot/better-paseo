@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -24,7 +24,7 @@ import { CardHints, hintProps, tipProps, type CardHintTexts } from "./card-hints
 import { useTime, type TaskClock, type TimeSource } from "./clock";
 import { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } from "./context-ring";
 import { CONTEXT_RING_BITMAPS } from "./context-ring-bitmaps";
-import { agentPillColors, BrandMark, branchPillColors, neutralPillColors, type AgentPillColors } from "./brand-mark";
+import { agentPillColors, BrandMark, branchPillColors, contrastRatio, neutralPillColors, type AgentPillColors } from "./brand-mark";
 import { THINKING_ICON } from "./mode-icons";
 import { subagentFacts } from "../subagent-type";
 import { identityColor, ProjectIcon, projectViewKey } from "./project-icon";
@@ -589,9 +589,13 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   // A provider subagent's card is read-only: no Stop, Mark read or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
-  const props = given.card.subagent
+  const opened = given.card.subagent
     ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
+  // Another host's task: Stop, the marks, Unarchive and titles go through this plugin's server, which only knows its own host.
+  const props = given.card.host && !given.card.host.local
+    ? { ...opened, onStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined }
+    : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
   const fontScale = useWindowDimensions().fontScale;
@@ -857,14 +861,17 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   if (layout.project && location.projectName) metaParts.push(location.projectName);
   if (layout.workspace && location.workspaceName) metaParts.push(location.workspaceName);
   const metaText = query ? searchBreadcrumb(layout.project ? location.projectName ?? "" : "", layout.workspace ? location.workspaceName ?? "" : "", query, metaWidth ? Math.floor(metaWidth / (m.metaSize * scale * 0.65)) : 35) : metaParts.join(SEPARATOR);
-  const hasMeta = metaText !== "" || card.parent !== null;
+  // On the all-hosts board the host pill keeps the meta row even without a location.
+  const hasMeta = metaText !== "" || card.parent !== null || card.host !== undefined;
   const corner = cornerLayout(m, scale, borderWidth);
   const hit = issue ? warningHit(m, hasMeta ? m.metaLine : m.titleLine, scale) : null;
 
-  // The context ring at the top right: on the meta row, or on the title row
-  // when the meta row has nothing to say. Its details card opens downwards
-  // over the rows below, so the ring's row is raised above them while it shows.
+  // The context ring at the end of the agent pill; without that pill, at the
+  // top right: on the meta row, or on the title row when the meta row has
+  // nothing to say. Its details card opens downwards over the rows below, so
+  // the ring's row is raised above them while it shows.
   const ratio = contextRatio(card.context);
+  const ringInPill = layout.modelPill && layout.context && ratio !== null && card.context !== null;
   const ringFor = (line: number, hasHistory = false) =>
     layout.context && ratio !== null && card.context ? (
       <ContextMeter
@@ -896,7 +903,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const historySize = CONTEXT_RING_BITMAPS.card.size;
   // Beside a context ring the text fades out before it instead of ending in
   // an ellipsis: clipped, with the fade only once the text no longer fits.
-  const metaRing = hasMeta ? ringFor(m.metaLine, historyTip !== null) : null;
+  const metaRing = hasMeta && !ringInPill ? ringFor(m.metaLine, historyTip !== null) : null;
   const clip = metaRing !== null;
   const fit = (key: keyof typeof metaFit) =>
     clip
@@ -978,6 +985,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           </View>
         ) : null}
       </View>
+      {card.host ? <HostPill host={card.host} tokens={tokens} compact={compact} strings={strings} hint={hintProps(hint("host", () => pair(strings.hint.host, card.host!.online ? card.host!.label : `${card.host!.label} \u00b7 ${strings.hostOffline}`)))} /> : null}
       {metaRing}
       {historyTip !== null ? (
         <View
@@ -1041,7 +1049,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       >
         {mark(shownTitle)}
       </Text>}
-      {hasMeta ? null : ringFor(m.titleLine)}
+      {hasMeta || ringInPill ? null : ringFor(m.titleLine)}
       <View pointerEvents="box-none" style={{ position: "absolute", right: -6, top: 0 }}>
         <TitleUndo agentId={card.id} control={props.titleUpdates} tokens={tokens} language={language} touch={compact || TOUCH} fadeColor={background} />
       </View>
@@ -1107,6 +1115,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             </Text>
           </>
         ) : null}
+        {ringInPill ? ringFor(m.pillLine, true) : null}
       </Pill>,
     );
   } else if (thinking) {
@@ -1286,7 +1295,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const pillRow =
     pills.length > 0 ? (
       <View
-        style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4, rowGap: 6, marginTop: m.rowGap }}
+        style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4, rowGap: 6, marginTop: m.rowGap, zIndex: ringInPill ? ringZ : undefined }}
         testID="task-card-pills"
       >
         {pills}
@@ -1886,6 +1895,56 @@ interface PillProps {
   copy?: { text: string; toast: string };
   /** The card's own long press, kept on a pill that takes the touch. */
   onLongPress?(event: GestureResponderEvent): void;
+}
+
+/**
+ * The host pill on the all-hosts board, at the meta row's right end: the
+ * host's name in its identity colour, a stronger tint than an agent pill's so
+ * the host reads first. An offline host's is outlined and muted, and says so.
+ */
+export function hostPillColors(tokens: TaskTokens, hostId: string): AgentPillColors {
+  const hue = identityColor(`host:${hostId}`);
+  const background = mix(tokens.card.background, hue, tokens.isDark ? 0.26 : 0.16);
+  let toward = tokens.isDark ? 0.55 : 0.4;
+  let text = mix(hue, tokens.foreground, toward);
+  while (contrastRatio(text, background) < 4.5 && toward < 1) {
+    toward = Math.min(1, toward + 0.05);
+    text = mix(hue, tokens.foreground, toward);
+  }
+  return { background, text, icon: tokens.isDark ? mix(hue, tokens.foreground, 0.35) : hue };
+}
+
+/** Widest a host pill gets before its name truncates. */
+const HOST_PILL_MAX = { desktop: 150, phone: 200 } as const;
+
+function HostPill(props: { host: TaskHost; tokens: TaskTokens; compact: boolean; strings: ReturnType<typeof cardStrings>; hint: object }) {
+  const { host, tokens, compact } = props;
+  const scale = useTasksFontScale();
+  const m = compact ? PHONE : DESKTOP;
+  const colors = host.online ? hostPillColors(tokens, host.id) : null;
+  const color = colors?.text ?? tokens.foregroundMuted;
+  return (
+    <View
+      style={[
+        colors ? pillStyle(tokens, compact, null, colors, scale) : pillStyle(tokens, compact, null, undefined, scale),
+        colors ? null : { backgroundColor: "transparent" },
+        { flexShrink: 0, marginLeft: GAP, maxWidth: (compact ? HOST_PILL_MAX.phone : HOST_PILL_MAX.desktop) * scale },
+      ]}
+      accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
+      testID="task-card-host"
+      {...props.hint}
+    >
+      <Icon name={host.online ? "Monitor" : "MonitorOff"} size={m.pillIcon} color={colors?.icon ?? color} />
+      <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: m.pillText, lineHeight: m.pillLine, color, fontWeight: host.online ? "500" : "400", flexShrink: 1, minWidth: 0 }}>
+        {host.label}
+      </Text>
+      {host.online ? null : (
+        <Text numberOfLines={1} style={{ fontSize: m.pillText, lineHeight: m.pillLine, color, flexShrink: 0 }} testID="task-card-host-offline">
+          {props.strings.hostOffline}
+        </Text>
+      )}
+    </View>
+  );
 }
 
 /**
