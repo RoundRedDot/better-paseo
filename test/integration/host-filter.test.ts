@@ -113,9 +113,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     expect(await background(pillB)).not.toBe(await background(pillA));
 
     // Pick the second host only: the board's own task leaves.
-    const option = (label: string) => page.getByRole("menuitem").filter({ hasText: label });
+    // Each host is a pick on or off: a screen reader reads the state off this role.
+    const option = (label: string) => page.getByRole("menuitemcheckbox").filter({ hasText: label });
     await hostButton.click();
+    expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("false");
     await option(labels[entryB.serverId]!).click();
+    expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("true");
     await page.keyboard.press("Escape");
     await cardA.waitFor({ state: "detached", timeout: 30_000 });
     expect(await cardB.count()).toBe(1);

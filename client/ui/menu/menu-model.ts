@@ -78,7 +78,8 @@ export interface MenuItem {
    */
   accessory?: ReactNode;
   /** The row's role for assistive tech: a radio choice or a switch; a menu item by default. */
-  accessibilityRole?: "menuitem" | "radio" | "switch" | "button";
+  /** `menuitemcheckbox`: one of several picks, each on or off (`checked`); a plain menu item where the platform has no such role. */
+  accessibilityRole?: "menuitem" | "menuitemcheckbox" | "radio" | "switch" | "button";
   /** A check mark at the right: the current choice. `false` keeps its room, so a column of hints stays aligned. */
   checked?: boolean;
   submenu?: MenuSection[];

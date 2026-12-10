@@ -105,14 +105,18 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
     const lane = store.tasks.lanes.done;
     return `${Number(store.online)}${Number(store.tasks.ready)}${Number(Boolean(store.tasks.historyError))}${Number(store.tasks.historyBlocked === true)}${Number(lane.hasMore)}${Number(lane.loading === true)}`;
   }).join(",");
-  useEffect(() => {
-    // A host that went offline since its last page was asked: that page is the lost connection's.
+  // A host that went offline since its last page was asked: that page is the lost connection's.
+  // At commit, before a page that fails after the screen shows the host offline could write its error.
+  const onlineKey = stores.map((store) => Number(store.online)).join("");
+  useLayoutEffect(() => {
     for (const store of storesRef.current) {
       const session = sessions.get(keyOf(store));
       if (!session) continue;
       if (session.online && !store.online) session.epoch += 1;
       session.online = store.online;
     }
+  }, [onlineKey, membership, sessions]);
+  useEffect(() => {
     if (!searching || cancelled || !visible) return;
     const alive = () => mounted.current && current.current === run;
     for (const store of storesRef.current) {

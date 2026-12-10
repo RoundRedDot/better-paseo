@@ -261,7 +261,7 @@ describe("CascadeMenu", () => {
     });
   }
   const row = (label: string) =>
-    renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith(label))[0]!;
+    renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith(label))[0]!;
   const submenu = () => renderer!.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "menu-submenu");
   const sections = (): MenuSection[] => [
     {
@@ -856,7 +856,7 @@ describe("CascadeMenu", () => {
     }
     const input = () => renderer!.root.find((node) => (node.type as unknown) === "TextInput");
     const type = (text: string) => act(() => input().props.onChangeText(text));
-    const rows = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem").map(textOf);
+    const rows = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem")).map(textOf);
     const clearButton = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "menu-search-clear");
 
     it("keeps the rows that match what is typed, says when none do, and its X empties it", () => {

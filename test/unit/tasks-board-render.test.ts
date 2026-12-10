@@ -365,7 +365,7 @@ function pressable(label: string): ReactTestInstance {
 }
 
 function menuOption(label: string): ReactTestInstance {
-  return renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith(label));
+  return renderer!.root.find((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith(label));
 }
 
 function toggleSidebarControl() {
@@ -1580,7 +1580,7 @@ describe("F1: Web switch Space activation", () => {
     act(() => { renderer = TestRenderer.create(screen(false)); });
     layOut(1600);
     act(() => hostsById("tablet-view")[0]!.props.onPress());
-    const switches = renderer!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "menuitem" && node.props.accessibilityState?.checked !== undefined);
+    const switches = renderer!.root.findAll((node) => typeof node.type === "string" && String(node.props.accessibilityRole).startsWith("menuitem") && node.props.accessibilityState?.checked !== undefined);
     expect(switches.length).toBeGreaterThan(1);
     for (const toggle of switches) for (const prop of ["onKeyDown", "onKeyUp", "onBlur"]) expect(toggle.props).not.toHaveProperty(prop);
   });
@@ -1978,7 +1978,7 @@ describe("Tasks board, desktop", () => {
     // A lane width the user switched to: every expanded lane eases there.
     const button = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityLabel).startsWith("Lanes · "))[0]!;
     act(() => button().props.onPress());
-    const wide = renderer!.root.find((node) => node.props.testID === "lane-width-menu").findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem")[2]!;
+    const wide = renderer!.root.find((node) => node.props.testID === "lane-width-menu").findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"))[2]!;
     await act(async () => wide.props.onPress());
     expect(clip("running")).toEqual({ easing: share });
     expect(clip("done")).toEqual({ easing: share });
@@ -5093,7 +5093,7 @@ describe("Tasks board, sorting", () => {
     expect(chip.findAll((node) => node.props.name === "Bot")).not.toHaveLength(0);
     act(() => chip.props.onPress());
     const menu = renderer!.root.find((node) => node.props.testID === "chip-group-menu");
-    const rows = menu.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+    const rows = menu.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
     expect(rows.map(textOf)).toEqual(["Claude", "Codex", "Clear filters"]);
     act(() => rows[0]!.props.onPress());
     expect(lastBoardParams("host-1").providers).toEqual(["codex"]);
@@ -5123,11 +5123,11 @@ describe("Tasks board, sorting", () => {
     act(() => pill.props.onPress());
     const menu = renderer!.root.find((node) => node.props.testID === "sort-menu");
     const item = (label: string, within: ReactTestInstance = menu) =>
-      within.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith(label))[0]!;
+      within.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith(label))[0]!;
     // A field row opens its submenu on a click; the submenu holds the two directions.
     act(() => item("Title").props.onPress());
     const submenu = menu.find((node) => node.props.testID === "menu-submenu");
-    expect(submenu.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem").map(textOf)).toEqual(["A→Z", "Z→A"]);
+    expect(submenu.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem")).map(textOf)).toEqual(["A→Z", "Z→A"]);
     act(() => item("Z→A", submenu).props.onPress());
     expect(renderer!.root.findAll((node) => node.props.testID === "sort-menu")).toHaveLength(0);
     // Z to A: "Port the status ring" before "Measure the sidebar ring".
@@ -5144,7 +5144,7 @@ describe("Tasks board, sorting", () => {
     act(() => pressable("More").props.onPress());
     const sheet = () => renderer!.root.find((node) => (node.type as unknown) === "Modal");
     const rows = (testID: string) =>
-      sheet().find((node) => node.props.testID === testID).findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+      sheet().find((node) => node.props.testID === testID).findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
     const fields = rows("sort-fields");
     expect(fields.map(textOf)).toEqual(["Default order", "Workspace", "Project", "BranchZ→A", "Folder", "Title", "Created", "Updated", "Context", "Duration"]);
     act(() => fields.find((row) => textOf(row) === "Updated")!.props.onPress());
@@ -5330,7 +5330,7 @@ describe("Tasks board, lane widths", () => {
     expect(lanesScroll().props).toMatchObject({ scrollEnabled: false, contentContainerStyle: { width: 1300 } });
     act(() => button().props.onPress());
     const menu = renderer!.root.find((node) => node.props.testID === "lane-width-menu");
-    const items = menu.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+    const items = menu.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
     expect(items.map(textOf)).toEqual(["Narrow", "Default", "Wide"]);
     expect(textOf(menu)).not.toContain("Lane width");
     await act(async () => items[2]!.props.onPress());
@@ -5353,7 +5353,7 @@ describe("Tasks board, lane widths", () => {
     act(() => button().props.onPress());
     const narrow = renderer!.root
       .find((node) => node.props.testID === "lane-width-menu")
-      .findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem")[0]!;
+      .findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"))[0]!;
     failDeviceWrite();
     await act(async () => narrow.props.onPress());
     expect(textOf(button())).toBe("");
@@ -6395,7 +6395,7 @@ describe("Tasks board, tablet filters", () => {
     act(() => view.props.onPress());
     expect(hostsById("tablet-view-menu")).toHaveLength(1);
     // The empty-groups switch belongs to the filter panel, not View.
-    const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem").map(textOf);
+    const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem")).map(textOf);
     expect(items.some((text) => text.startsWith(BOARD_STRINGS[language].emptyGroups.row))).toBe(false);
     act(() => hostsById("tablet-toolbar-backdrop")[0]!.props.onPress());
     expect(hostsById("tablet-view-menu")).toHaveLength(0);
@@ -6417,7 +6417,7 @@ describe("Tasks board, tablet filters", () => {
     // View owns layout and the board's visibility switches; empty groups stay with the filters.
     act(() => hostsById("tablet-view")[0]!.props.onPress());
     const strings = BOARD_STRINGS.en;
-    const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem").map(textOf);
+    const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem")).map(textOf);
     expect(items.some((text) => text.startsWith(strings.showSubtasks))).toBe(true);
     expect(items.some((text) => text.startsWith(strings.emptyGroups.row))).toBe(false);
     expect(items.some((text) => text.startsWith(strings.archivedLane.row))).toBe(true);
@@ -6474,7 +6474,7 @@ describe("Tasks board, tablet filters", () => {
       expect(fill(button())).toBe(open ? 3.5 : 1.5);
       act(() => hostsById("tablet-view")[0]!.props.onPress());
       const strings = renderer!.root.findByType(TabletToolbar).props.board.strings;
-      const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+      const items = hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
       expect(items.some((item) => textOf(item).startsWith(open ? strings.sidebar.hide : strings.sidebar.show))).toBe(false);
       act(() => hostsById("tablet-toolbar-backdrop")[0]!.props.onPress());
       await act(async () => button().props.onPress());
@@ -6535,7 +6535,7 @@ describe("Tasks board, tablet filters", () => {
       expect(textOf(hostsById("filter-sheet-scroll")[0]!)).not.toContain("Pi");
       expect(hostsById("tablet-filter-popover")).toHaveLength(1);
       act(() => hostsById("tablet-view")[0]!.props.onPress());
-      const rows = () => hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+      const rows = () => hostsById("tablet-view-menu")[0]!.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
       expect(rows().slice(-3).map(textOf)).toEqual(["Show subtasks", "Collapse empty lanes", "Show the archived lane"]);
       expect(rows().map(textOf)).not.toContain("Show all");
       expect(menuOption("Show subtasks").props.accessibilityState.checked).toBe(true);
@@ -6718,7 +6718,7 @@ describe("Tasks board, tablet filters", () => {
       // Not among the filter bar's switches: at the foot of the menus whose groups it trims, and in the top row.
       expect(hostsById("filter-bar-end")[0]!.findAll((node) => node.props.testID === "empty-groups-toggle")).toHaveLength(0);
       act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.dataSet?.bctip === `Filter by ${menu}`).props.onPress());
-      const rowsOf = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+      const rowsOf = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
       const toggle = () => rowsOf().find((node) => textOf(node).startsWith("Show all"))!;
       const icon = () => toggle().findAll((node) => (node.type as unknown) === "Icon")[0]!.props.name;
       const groups = () => renderer!.root.findByProps({ testID: "sidebar-groups" });
@@ -6800,7 +6800,7 @@ describe("Tasks board, tablet filters", () => {
       expect(menuOption("Show empty groups").props.accessibilityState.checked).toBeUndefined();
       act(() => hostsById("desktop-toolbar-more")[0]!.props.onPress());
       act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.dataSet?.bctip === "Filter by project").props.onPress());
-      const row = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith("Show all"));
+      const row = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith("Show all"));
       expect(row[0]!.props.accessibilityState).toMatchObject({ checked: false });
     }
   });
@@ -6853,7 +6853,7 @@ describe("Tasks board, tablet filters", () => {
     expect(end).toEqual(["subtasks-toggle", "toolbar-filters", "tablet-view", "sidebar-switch"]);
     expect(hostsById("toolbar-archived")).toHaveLength(0);
     act(() => hostsById("tablet-view")[0]!.props.onPress());
-    const item = () => hostsById("tablet-view-menu")[0]!.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith("Show the archived lane"));
+    const item = () => hostsById("tablet-view-menu")[0]!.find((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith("Show the archived lane"));
     expect(hostsById("lane-archived")).toHaveLength(0);
     await act(async () => item().props.onPress());
     layOut(width);
@@ -6949,7 +6949,7 @@ describe("Tasks filter brand marks", () => {
     const agentPill = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityState?.expanded === false && textOf(node) === "Agent")[0]!;
     act(() => agentPill.props.onPress());
     // The menu's rows; the cards draw their own marks elsewhere.
-    const rows = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem");
+    const rows = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
     const marks = rows.flatMap((row) => row.findAllByType(BrandMark));
     expect(marks.map((mark) => [mark.props.provider, mark.props.size])).toEqual([
       ["claude", 16],
@@ -9296,8 +9296,12 @@ describe("the host filter on the desktop bar", () => {
     expect(labels.indexOf(BOARD_STRINGS.en.host)).toBe(labels.indexOf(BOARD_STRINGS.en.agent) - 1);
     act(() => hostButton()[0]!.props.onPress());
     expect(textOf(menuOption("Local"))).toBe("Local");
+    // One pick of several, each on or off: the web reads its state off this role.
+    expect(menuOption("Host studio").props.accessibilityRole).toBe("menuitemcheckbox");
+    expect(menuOption("Host studio").props["aria-checked"]).toBe(false);
     act(() => menuOption("Host studio").props.onPress());
     expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
+    expect(menuOption("Host studio").props["aria-checked"]).toBe(true);
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
   });
 

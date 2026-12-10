@@ -232,8 +232,8 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
-    // Whether every shown host online has read its lists: only then is an empty board empty.
-    settled: visible.every((part) => !part.host.online || part.tasks.ready),
+    // Whether every shown host online has read its lists, its done and archived history included: only then is an empty board empty.
+    settled: visible.every((part) => !part.host.online || (part.tasks.ready && LANE_ORDER.every((id) => part.tasks.lanes[id].initialLoading !== true))),
     // One task per id on the board: an id two hosts share is the task drawn for it (`byId`), and the other host's copy is not on the board.
     cardOn: (agentId, host) => {
       const card = byId.get(agentId);

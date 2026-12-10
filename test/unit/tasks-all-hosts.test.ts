@@ -552,6 +552,27 @@ describe("the history search on the all-hosts board", () => {
     act(() => renderer.unmount());
   });
 
+  it("voids a page asked before its host went offline as the screen shows it offline, before a failure could land", async () => {
+    const log: string[] = [];
+    const studio = searchable("studio", log, twoHosts().remote);
+    const parts = (online: boolean): HostPart[] => [{ host: OWN, tasks: handle([]), hidden: true }, { host: { ...STUDIO, online }, tasks: studio }];
+    const seen: boolean[] = [];
+    // Its layout effect runs in the commit, after the search's: what a page failing right then would find.
+    function Witness(props: { online: boolean }) {
+      React.useLayoutEffect(() => {
+        const calls = vi.mocked(studio.loadMoreSearch!).mock.calls;
+        if (!props.online && calls.length) seen.push(calls[0]![0]());
+      }, [props.online]);
+      return null;
+    }
+    const tree = (online: boolean) => React.createElement(React.Fragment, null, React.createElement(Probe, { parts: parts(online), query: "needle" }), React.createElement(Witness, { online }));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(true)); });
+    await act(async () => { renderer.update(tree(false)); });
+    expect(seen).toEqual([false]);
+    act(() => renderer.unmount());
+  });
+
   it("clears the history error of the search's hosts only, and says the board is settled once each host online has read", () => {
     const { own, remote } = twoHosts();
     const ownTasks = handle(own, { clearHistoryError: vi.fn() });
@@ -565,6 +586,12 @@ describe("the history search on the all-hosts board", () => {
     expect(reading.ready).toBe(true);
     expect(reading.settled).toBe(false);
     expect(mergeHosts([{ host: OWN, tasks: handle([]) }, { host: { ...STUDIO, online: false }, tasks: handle([], { ready: false }) }]).settled).toBe(true);
+    // Studio has read its lists but not its first done page.
+    const history = handle([]);
+    history.lanes.done = { ...history.lanes.done, initialLoading: true, loading: true };
+    const paging = mergeHosts([{ host: OWN, tasks: handle([]) }, { host: STUDIO, tasks: history }]);
+    expect(paging.lanes.done.initialLoading).toBe(false);
+    expect(paging.settled).toBe(false);
   });
 
   it.each([

@@ -96,6 +96,7 @@ function optionItem(option: FilterOption, toggle: (id: string) => void, mark: { 
     ...mark,
     hint: String(option.count),
     checked: option.on,
+    accessibilityRole: "menuitemcheckbox",
     keepOpen: true,
     onSelect: () => toggle(option.id),
   };
@@ -166,6 +167,7 @@ export function hostMenuSections(hosts: readonly HostOption[], strings: BoardStr
         icon: host.glyph,
         hint: host.online ? undefined : strings.hostOffline,
         checked: host.on,
+        accessibilityRole: "menuitemcheckbox",
         keepOpen: true,
         onSelect: () => toggle(host.id),
       })),

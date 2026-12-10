@@ -119,9 +119,10 @@ export interface TasksHandle extends TasksSnapshot {
    */
   readyOn?(host: string | null): boolean;
   /**
-   * The all-hosts board: whether every shown host online has read its lists,
-   * not only the one the board shows first (`ready`). A store of one host has
-   * none: its `ready` says.
+   * The all-hosts board: whether every shown host online has read its lists
+   * and first history pages, not only the one the board shows first (`ready`,
+   * the lanes' `initialLoading`). A store of one host has none: its `ready`
+   * and lanes say.
    */
   settled?: boolean;
   /**
