@@ -123,10 +123,10 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     expect(emerald).toContain(await ink(labels[entryB.serverId]!));
     expect(emerald).not.toContain(await ink(labels[serverId]!));
     await shot("host-menu");
-    // Each row as an agent's: its count of the host's cards on the board, and the menu ends with Show all.
+    // Each row as an agent's: its count of the host's cards on the board. The menu has no Show all row.
     expect((await option(labels[entryB.serverId]!).innerText()).replace(/\s+/g, " ").trim()).toBe(`${labels[entryB.serverId]} 1`);
     expect((await option(labels[serverId]!).innerText()).replace(/\s+/g, " ").trim()).toBe(`${labels[serverId]} 1`);
-    expect(await page.getByText(/^Show all$/).count()).toBe(1);
+    expect(await page.getByText(/^Show all$/).count()).toBe(0);
     await option(labels[entryB.serverId]!).click();
     expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("true");
     await page.keyboard.press("Escape");

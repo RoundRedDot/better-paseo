@@ -109,7 +109,7 @@ describe("the host filter", () => {
     }
   });
 
-  it("counts each host's cards and lists the hosts as the agent menu lists agents, Show all included", () => {
+  it("counts each host's cards and lists every host, a host with no card too, whatever Show all says", () => {
     const strings = BOARD_STRINGS.en;
     const hosts: HostOption[] = [
       { id: "own", label: "This Mac", count: 0, on: false, online: true, local: true, glyph: "Laptop", color: "emerald" },
@@ -120,14 +120,13 @@ describe("the host filter", () => {
     const tasks = { lanes: lanesFor(own, plain, studio), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
     const options = buildFilterOptions(tasks, EMPTY_PARAMS, hosts);
     expect(options.hosts!.map((host) => [host.id, host.count])).toEqual([["own", 2], ["studio", 1], ["laptop", 0]]);
-    // Show all off: a host with no card leaves the list, as an agent does.
-    expect(shownFilterOptions(options, false).hosts!.map((host) => host.id)).toEqual(["own", "studio"]);
+    // The host menu has no Show all row: with the switch off, a host with no card still stays listed.
+    expect(shownFilterOptions(options, false).hosts!.map((host) => host.id)).toEqual(["own", "studio", "laptop"]);
     expect(shownFilterOptions(options, true).hosts!.map((host) => host.id)).toEqual(["own", "studio", "laptop"]);
-    // A pick leaves the other hosts unread: their 0 is not known to be empty, and each stays to be picked.
     const picked = buildFilterOptions(tasks, { ...EMPTY_PARAMS, hosts: ["studio"] }, hosts.map((host) => ({ ...host, on: host.id === "studio" })));
     expect(shownFilterOptions(picked, false).hosts!.map((host) => host.id)).toEqual(["own", "studio", "laptop"]);
     // Each row as an agent's: its count as the hint, checked while picked; an offline host says so in its label.
-    const rows = hostMenuSections(shownFilterOptions(picked, true).hosts!, { colors: LIGHT } as never, strings, () => {})[0]!.items;
+    const rows = hostMenuSections(shownFilterOptions(picked, false).hosts!, { colors: LIGHT } as never, strings, () => {})[0]!.items;
     expect(rows.map((row) => [row.label, row.hint, row.checked, row.accessibilityRole, row.keepOpen])).toEqual([
       ["This Mac", "2", false, "menuitemcheckbox", true],
       [`Studio \u00b7 ${strings.hostOffline}`, "1", true, "menuitemcheckbox", true],

@@ -647,7 +647,7 @@ function DesktopFilterBarView(props: {
           {hostFilter ? (
             <MenuButton icon={FILTER_ICONS.host} label={words.host} compact={compact} tip={tip(words.host, strings.tips.host)} open={menu === "host"} onPress={() => toggle("host")} theme={theme} testID="filter-bar-host">
               <CascadeMenu
-                sections={withEmptyGroups(hostMenuSections(shown.hosts ?? [], theme, strings, (id) => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, id) }))))}
+                sections={hostMenuSections(shown.hosts ?? [], theme, strings, (id) => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, id) })))}
                 theme={theme}
                 width={menuWidth(240, scale, window.width - MENU_EDGE * 2)}
                 top={toolbarButtonSize(scale) + 6}

@@ -9297,6 +9297,9 @@ describe("the host filter on the desktop bar", () => {
     act(() => hostButton()[0]!.props.onPress());
     // Each host as an agent: its count of cards on the board beside its name.
     expect(textOf(menuOption("Local"))).toBe("Local6");
+    // The host menu has no Show all row: every configured host is always listed.
+    const rows = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem"));
+    expect(rows.map((row) => textOf(row))).not.toContain(BOARD_STRINGS.en.emptyGroups.row);
     // One pick of several, each on or off: the web reads its state off this role.
     expect(menuOption("Host studio").props.accessibilityRole).toBe("menuitemcheckbox");
     expect(menuOption("Host studio").props["aria-checked"]).toBe(false);

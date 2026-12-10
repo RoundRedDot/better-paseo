@@ -412,14 +412,14 @@ describe("filter sheet hosts", () => {
       hosts: { options: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false)], merged: true },
       setParams: (update: (current: BoardParams) => BoardParams) => { params = update(params); },
     } as unknown as BoardController;
-    // The sheet lists the hosts the filter options count, as the agents: with Show all off, a host with no card leaves.
+    // The sheet lists every configured host, a host with no card too, with Show all off.
     render(controller, { agents: [], labels: [], workspaceGroups: [], hosts: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false, true, 0)] });
     expect(groups()).toHaveLength(1);
     const ids = renderer!.root.findAll((node) => typeof node.type === "string" && /^filter-sheet-(hosts|agents)-toggle$/.test(node.props.testID ?? "")).map((node) => node.props.testID);
     expect(ids).toEqual(["filter-sheet-hosts-toggle", "filter-sheet-agents-toggle"]);
     act(() => groups()[0]!.props.onPress());
     const chips = content().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "checkbox");
-    expect(chips.map((chip) => chip.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")).join(""))).toEqual(["This Mac", `Studio · ${BOARD_STRINGS.en.hostOffline}`]);
+    expect(chips.map((chip) => chip.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")).join(""))).toEqual(["This Mac", `Studio · ${BOARD_STRINGS.en.hostOffline}`, "Laptop"]);
     act(() => chips[1]!.props.onPress());
     expect(params.hosts).toEqual(["studio"]);
   });

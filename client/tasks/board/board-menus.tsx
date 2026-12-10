@@ -169,8 +169,9 @@ function hostLeading(host: { glyph: string; color: string }, theme: PluginTheme)
 
 /**
  * The host menu: each configured host, the board's own first, drawn as the
- * agent menu draws an agent, with its count of cards on the board. A host
- * that is not connected says so; its cards stay as last read.
+ * agent menu draws an agent, with its count of cards on the board, and
+ * listed with no card too (the menu has no Show all row). A host that is
+ * not connected says so; its cards stay as last read.
  */
 export function hostMenuSections(hosts: readonly HostOption[], theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
   if (hosts.length === 0) return emptySection(strings.noOptions);

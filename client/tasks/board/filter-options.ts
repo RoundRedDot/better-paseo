@@ -191,7 +191,7 @@ export interface ShownFilterOptions {
   projects: ProjectOption[];
   agents: FilterOption[];
   labels: FilterOption[];
-  /** The configured hosts to list, as the other options: off, those with a card on the board or picked. */
+  /** Every configured host, with a card on the board or not: Show all leaves the hosts alone. */
   hosts?: HostOption[];
 }
 
@@ -213,8 +213,8 @@ export function shownFilterOptions(options: FilterOptions, showEmpty: boolean): 
     projects: projects.filter(busy),
     agents: options.agents.filter(busy),
     labels: options.labels.filter(busy),
-    // While a pick narrows the hosts, the others are not read: none of them is known to be empty, and each stays to be picked.
-    hosts: options.hosts?.some((host) => host.on) ? options.hosts : options.hosts?.filter(busy),
+    // The host menu has no Show all row: every configured host stays listed, with its count.
+    hosts: options.hosts,
   };
 }
 
