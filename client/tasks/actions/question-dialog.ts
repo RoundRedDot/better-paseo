@@ -16,7 +16,12 @@ export interface QuestionDialogState {
   agentId: string;
   /** The host running the agent, when it is another host (the all-hosts board): the answer goes there. */
   host?: TaskHost;
-  /** The directory the agent runs in, taken when opened: the note's relative paths resolve against it after its card leaves. */
+  /**
+   * Another host's agent's directory, taken when opened: its note's relative
+   * paths resolve against it (for copying) after its card leaves. The board's
+   * own host's dialog keeps none, as before: an HTML link there opens on this
+   * machine, and a resolved one may find a same-named file beside it.
+   */
   cwd?: string;
   key: string;
   permission: TaskPermission;
@@ -60,7 +65,7 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
       if (!card.permission || state?.pending) return;
       const key = questionRequestKey(card);
       if (state?.key === key || submitted.has(key)) return;
-      publish({ agentId: card.id, ...hostOf(card), ...(card.location?.cwd ? { cwd: card.location.cwd } : null), key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
+      publish({ agentId: card.id, ...placeOf(card), key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
         pending: shared.pending.has(key), submitted: submitted.has(key), error: null });
     },
     close() { if (!state?.pending) publish(null); },
@@ -91,7 +96,7 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
           const next = cards?.slice(originalIndex + 1).find((card) => available.includes(card)) ?? available.at(-1);
           if (next?.permission) {
             const key = questionRequestKey(next);
-            publish({ agentId: next.id, ...hostOf(next), key, permission: next.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT, pending: false, submitted: false, error: null });
+            publish({ agentId: next.id, ...placeOf(next), key, permission: next.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT, pending: false, submitted: false, error: null });
           } else publish(null);
         }
       } catch (error) {
@@ -102,8 +107,10 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
   };
 }
 
-function hostOf(card: TaskCard): { host?: TaskHost } {
-  return remoteCard(card) ? { host: card.host } : {};
+/** Where a question's agent runs, for the dialog: another host's, with its directory; nothing for the board's own. */
+function placeOf(card: TaskCard): { host?: TaskHost; cwd?: string } {
+  if (!remoteCard(card)) return {};
+  return card.location?.cwd ? { host: card.host, cwd: card.location.cwd } : { host: card.host };
 }
 
 const stores = new WeakMap<PaseoApi, ReturnType<typeof createQuestionDialogStore>>();

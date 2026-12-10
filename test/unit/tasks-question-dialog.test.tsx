@@ -357,6 +357,23 @@ describe("inline task questions", () => {
     expect(store.get()).toBeNull();
     unsubscribe();
   });
+  it("keeps the directory of another host's question, opened or reached after an answer, and none for the board's own", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const first = { ...card(), id: "a", host: studio, location: { ...card().location, cwd: "/srv/a" } };
+    const second = { ...card(), id: "b", host: studio, location: { ...card().location, cwd: "/srv/b" } };
+    const own = { ...card(), id: "c" };
+    const store = createQuestionDialogStore();
+    await act(async () => { store.open(first); });
+    expect(store.get()).toMatchObject({ agentId: "a", cwd: "/srv/a" });
+    // Answering moves on to the next question: it keeps that task's own directory.
+    await act(async () => { await store.submit(async () => {}, [first, second]); });
+    expect(store.get()).toMatchObject({ agentId: "b", cwd: "/srv/b" });
+    store.close();
+    const ownStore = createQuestionDialogStore();
+    await act(async () => { ownStore.open(own); });
+    expect(ownStore.get()?.cwd).toBeUndefined();
+  });
+
   it("blocks a second surface while an answer is being submitted", async () => {
     const current = card();
     const store = createQuestionDialogStore();

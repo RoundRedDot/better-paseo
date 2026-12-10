@@ -43,7 +43,7 @@ type NoteProps = {
   provider?: string;
   /** The question is another host's task's: its paths and custom providers are that machine's, not this one's. */
   foreign?: boolean;
-  /** The directory the agent runs in: the note's relative paths resolve against it. */
+  /** Another host's agent's directory (`QuestionDialogState.cwd`): the note's relative paths resolve against it, for copying. */
   cwd?: string;
 };
 
@@ -82,9 +82,10 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const codex = useCodexProvider(props.provider, !props.foreign);
   const outerPaths = useContext(PathContext);
   const paths = useMemo(() => {
+    if (!props.foreign) return outerPaths;
     // The details give their own directory; the standalone dialog gives the one taken when it opened.
     const located = props.cwd && outerPaths.cwd === undefined ? { ...outerPaths, cwd: props.cwd } : outerPaths;
-    return props.foreign ? { ...located, reveal: undefined, foreign: true } : located;
+    return { ...located, reveal: undefined, foreign: true };
   }, [props.foreign, props.cwd, outerPaths]);
   const prose = useThemeTokens(props.theme, preferences);
   useSelectionActions(prose, !!props.translationAgentId && preferences.selectionActions);
