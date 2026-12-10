@@ -120,7 +120,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     // The host pill: the board card's tip, in the dialog's own layer, once.
     const pill = page.getByTestId("task-question-host");
     expect((await pill.innerText()).trim()).toBe(label);
+    // Like the board card's pills, it lifts under the pointer.
+    const shadow = () => pill.evaluate((node) => getComputedStyle(node).boxShadow);
+    expect(await shadow()).toBe("none");
     await pill.hover();
+    await page.waitForTimeout(200);
+    expect(await shadow()).not.toBe("none");
     const tip = page.getByTestId("board-tip");
     await tip.first().waitFor({ timeout: 5_000 }).catch(async (error: unknown) => { await shot("no-tip"); throw error; });
     expect(await tip.count()).toBe(1);

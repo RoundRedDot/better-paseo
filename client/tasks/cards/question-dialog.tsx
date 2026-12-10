@@ -1,6 +1,6 @@
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
@@ -21,6 +21,11 @@ import { QuestionSelectionMark } from "../../components/question-selection-mark"
 import { HoverControl } from "../hover-control";
 import { BoardTips, tipProps } from "./card-hints";
 import { branchHint, hintLines, hostHint } from "./pill-hints";
+import { liftStyle, scaleStyle, surfaceLift } from "./surface-lift";
+import { webTransition } from "./action-style";
+import { useHover } from "../../ui/use-hover";
+import { useCopy } from "../../ui/use-copy";
+import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { selectionColorProps } from "../../components/text-selection";
@@ -84,8 +89,43 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
 /** How far the Open button's 28 pt circle reaches past its 16 pt arrow: it overlaps the card's padding by this much. */
 const OPEN_INSET = 6;
 
+/**
+ * A pill on the dialog's card, as the board card's copy pills (`task-card.tsx`
+ * `CopyPill`) behave: it lifts under the pointer, presses in, and a press copies
+ * what it shows. A filled pill lifts by its shadow; an outlined one also steps
+ * its line up.
+ */
+function DialogPill(props: { tokens: TaskTokens; language: TasksLanguage; copy: { text: string; toast: string }; tip?: string; outline?: string; accessibilityLabel: string; testID: string; style: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const { hovered, hoverProps } = useHover();
+  const { copy } = useCopy();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={toolbarLabel(props.copy.toast, props.language)}
+      onPress={() => void copy(props.copy.text, { label: props.copy.toast, feedback: "toast" })}
+      {...hoverProps}
+      {...tipProps(props.tip)}
+      testID={props.testID}
+      style={({ pressed }) => {
+        const lift = surfaceLift(hovered, pressed);
+        return [
+          { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, maxWidth: "100%" },
+          props.outline ? { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 } : null,
+          props.style,
+          liftStyle(props.tokens, lift, props.outline ? { border: props.outline } : { hued: true }),
+          scaleStyle(lift.scale),
+          webTransition,
+        ];
+      }}
+    >
+      {props.children}
+    </Pressable>
+  );
+}
+
 /** The board card's host pill (`task-card.tsx` `HostPill`) in the dialog's pill style: Paseo's colour, icon and name, outlined while offline. */
-function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; strings: ReturnType<typeof cardStrings> }) {
+function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; strings: ReturnType<typeof cardStrings>; language: TasksLanguage }) {
   const { host, tokens, meta } = props;
   const scale = useTasksFontScale();
   const badge = host.badge ?? DEFAULT_HOST_BADGE;
@@ -96,20 +136,23 @@ function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { f
   // An icon alone sits in a circle as tall as the text pills beside it.
   const side = Math.round(meta.lineHeight * scale) + 10;
   return (
-    <View
+    <DialogPill
+      tokens={tokens}
+      language={props.language}
+      copy={{ text: host.label, toast: "Copy host name" }}
+      tip={hostHint(host, props.strings)}
+      outline={colors ? undefined : tokens.card.pillBorder}
       testID="task-question-host"
-      {...tipProps(hostHint(host, props.strings))}
       accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
       style={[
-        { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, maxWidth: "100%" },
-        colors ? { backgroundColor: colors.background } : { backgroundColor: "transparent", borderWidth: 1, borderColor: tokens.card.pillBorder, paddingHorizontal: 8, paddingVertical: 4 },
+        { backgroundColor: colors ? colors.background : "transparent" },
         named || !host.online ? null : { width: side, height: side, paddingHorizontal: 0, paddingVertical: 0, justifyContent: "center" },
       ]}
     >
       <Icon name={badge.glyph} size={14} color={colors?.icon ?? color} />
       {named ? <Text numberOfLines={1} ellipsizeMode="middle" style={[meta, { color, flexShrink: 1, minWidth: 0 }]}>{host.label}</Text> : null}
       {host.online ? null : <Text numberOfLines={1} style={[meta, { color, flexShrink: 0 }]}>{props.strings.hostOffline}</Text>}
-    </View>
+    </DialogPill>
   );
 }
 
@@ -169,9 +212,9 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                 {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => openOnHost(card.id, card, props.onOpen)} style={{ width: 28, height: 28, marginVertical: -OPEN_INSET, marginRight: -OPEN_INSET, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View testID="task-question-model" {...tipProps(modelHint)} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>
-                {card.location.branch ? <View testID="task-question-branch" {...tipProps(branchHint(card.location, strings))} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></View> : null}
-                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} /> : null}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><DialogPill tokens={tokens} language={props.language} copy={card.modelLabel ? { text: card.modelLabel, toast: "Copy model name" } : { text: card.providerLabel, toast: "Copy agent" }} tip={modelHint} testID="task-question-model" accessibilityLabel={[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" ")} style={{ backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></DialogPill>
+                {card.location.branch ? <DialogPill tokens={tokens} language={props.language} copy={{ text: card.location.branch, toast: "Copy branch name" }} tip={branchHint(card.location, strings)} testID="task-question-branch" accessibilityLabel={card.location.branch} style={{ backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></DialogPill> : null}
+                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} language={props.language} /> : null}
               </View>
             </View> : null}
             {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} /> : null

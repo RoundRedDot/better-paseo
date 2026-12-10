@@ -5,6 +5,7 @@ import "./helpers/quiet-renderer";
 
 vi.hoisted(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 const translateRpc = vi.hoisted(() => vi.fn());
+const clipboard = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}), show: vi.fn() }));
 const providerHost = vi.hoisted(() => ({}));
 const modalRenders = vi.hoisted(() => ({ count: 0 }));
 const keyboard = vi.hoisted(() => ({ hide: undefined as (() => void) | undefined, show: undefined as (() => void) | undefined, blur: vi.fn(), scrollToEnd: vi.fn() }));
@@ -31,7 +32,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     React.useImperativeHandle(ref, () => ({ scrollToEnd: keyboard.scrollToEnd }));
     return React.createElement(rn.ScrollView, props);
   });
-  return { TextInput: Input, ScrollView: Scroll, useToast: () => ({ show: vi.fn(), error: vi.fn() }), copyText: vi.fn(async () => {}),
+  return { TextInput: Input, ScrollView: Scroll, useToast: () => ({ show: clipboard.show, error: vi.fn() }), copyText: clipboard.copyText,
     Icon: (props: object) => React.createElement("Icon", props),
     Modal: Object.assign((props: { children?: React.ReactNode }) => React.createElement("HostModal", props, props.children),
       { Content: (props: { children?: React.ReactNode }) => { modalRenders.count++; return React.createElement("ModalContent", props, props.children); } }) };
@@ -330,6 +331,32 @@ describe("task question dialog", () => {
       (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
       await mount(hosted(studio({ color: "sky", glyph: "Laptop", display: "name" }, false)));
       expect((host("task-question-host").props.dataSet as { bctip?: string }).bctip).toBe("主机：Studio · 离线");
+    });
+    it("lifts each pill under the pointer and copies what it shows on a press, as the board card's pills do", async () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      const current = { ...hosted(studio({ color: "sky", glyph: "Laptop", display: "name" })), providerLabel: "Claude", modelLabel: "Opus" };
+      current.location = { ...current.location, branch: "feat/pill" };
+      await mount(current);
+      const tokens = taskTokens(theme as never);
+      for (const [id, text] of [["task-question-host", "Studio"], ["task-question-model", "Opus"], ["task-question-branch", "feat/pill"]] as const) {
+        expect(flat(host(id)).boxShadow ?? "").not.toContain(tokens.card.buttonShadowHover);
+        await act(async () => host(id).props.onHoverIn());
+        expect(flat(host(id)).boxShadow).toContain(tokens.card.buttonShadowHover);
+        await act(async () => host(id).props.onHoverOut());
+        expect(flat(host(id)).boxShadow ?? "").not.toContain(tokens.card.buttonShadowHover);
+        clipboard.copyText.mockClear();
+        await act(async () => host(id).props.onPress());
+        expect(clipboard.copyText).toHaveBeenLastCalledWith(text);
+      }
+    });
+    it("steps an offline host pill's outline up under the pointer", async () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      await mount(hosted(studio({ color: "sky", glyph: "Laptop", display: "name" }, false)));
+      const tokens = taskTokens(theme as never);
+      expect(flat(host("task-question-host")).borderColor).toBe(tokens.card.pillBorder);
+      await act(async () => host("task-question-host").props.onHoverIn());
+      expect(flat(host("task-question-host")).borderColor).toBe(tokens.borderStrong);
+      expect(flat(host("task-question-host")).backgroundColor).toBe("transparent");
     });
     it("shows no host pill for a card without a host", async () => {
       await mount();
