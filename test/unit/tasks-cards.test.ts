@@ -159,6 +159,7 @@ import { mix, withAlpha } from "../../client/components/theme-tokens";
 import { identityColor, projectIconRadius, projectInitial, projectViewKey } from "../../client/tasks/cards/project-icon";
 import { unavailableTask } from "../../shared/task-availability";
 import { LANE_ORDER, taskKey } from "../../client/tasks/model";
+import { SidebarFilePanel } from "../../client/details/file-preview";
 
 const LIGHT = {
   colors: {
@@ -4525,6 +4526,30 @@ describe("TaskDetailCards", () => {
 
     await act(async () => tree.update(details(sample("sample-failed"), { firstPrompt, lastMessage: { prompt: { state: "none" }, load } }, "zh")));
     expect(texts(hostByTestId(tree.root, "detail-message"))).toEqual(["最后回复消息", "任务暂无回复"]);
+  });
+
+  it.each([false, true])("reads, opens and reveals nothing of another host's files on this machine (sidebar file panel %s)", async (panel) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    pointer.hover = true;
+    folder.reveal.mockClear();
+    try {
+      const studio = { id: "studio", label: "Studio", local: false, online: true };
+      const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
+      const remote = { ...sample("sample-failed"), host: studio };
+      const reply = "![result](/repo/result.png)\n\nSee [the spec](/repo/docs/spec.md), [the page](/repo/index.html) and `/repo/src/app.ts`.";
+      const element = details(remote, { lastMessage: read(reply) }, "en");
+      const tree = await render(panel ? React.createElement(SidebarFilePanel, { taskId: remote.id }, element) : element);
+      await act(async () => { await Promise.resolve(); });
+      const links = tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link" && typeof node.props.onPress === "function");
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) await act(async () => link.props.onPress({ nativeEvent: {} }));
+      // Another host's paths: this plugin's server would read the same paths on its own machine.
+      expect(folder.reveal).not.toHaveBeenCalled();
+      expect(tree.root.findAll((node) => node.props.testID === "sidebar-file-panel")).toHaveLength(0);
+      expect(JSON.stringify(tree.toJSON())).not.toContain("bcfilehome");
+    } finally {
+      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
+    }
   });
 
   it("opens a file link in the first prompt, sent message and reply on the daemon instead of copying its path", async () => {

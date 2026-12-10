@@ -365,13 +365,12 @@ export function PhoneBoard(props: {
   // The details' neighbours in their lane, for the sheet's stepper: the body itself draws again only for its card.
   const detailsList = detailsCard ? board.lanes[detailsCard.lane]?.cards ?? [] : [];
   const detailsIndex = detailsCard ? detailsList.findIndex((item) => item.id === detailsCard.id) : -1;
-  // The stepper's neighbours are in the shown card's lane: each on its own host.
-  const detailsListRef = useRef(detailsList);
-  detailsListRef.current = detailsList;
-  const showDetails = useCallback((id: string) => {
-    const next = detailsListRef.current.find((item) => item.id === id);
-    setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id, host: next ? hostKeyOf(next) : null }), scrollBack: [] });
+  // The stepper's neighbours are in the shown card's lane, each on its own host: a step shows the task its button was drawn for.
+  const showDetails = useCallback((id: string, host: string | null) => {
+    setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id, host }), scrollBack: [] });
   }, []);
+  const previousCard = detailsList[detailsIndex - 1];
+  const nextCard = detailsList[detailsIndex + 1];
   const closeDetailsSheet = useCallback(() => setSheet(null), []);
   const navigateDetails = useCallback((action: DetailNavigation) => setSheet((current) => {
     if (current?.kind !== "details") return current;
@@ -630,8 +629,10 @@ export function PhoneBoard(props: {
           theme={theme}
           index={detailsIndex}
           count={detailsList.length}
-          previousId={detailsList[detailsIndex - 1]?.id ?? null}
-          nextId={detailsList[detailsIndex + 1]?.id ?? null}
+          previousId={previousCard?.id ?? null}
+          previousHost={previousCard ? hostKeyOf(previousCard) : null}
+          nextId={nextCard?.id ?? null}
+          nextHost={nextCard ? hostKeyOf(nextCard) : null}
           onShow={showDetails}
           selection={selection}
           initialScroll={sheet?.kind === "details" ? sheet.initialScroll : undefined}
@@ -658,8 +659,11 @@ interface DetailsSheetBodyProps {
   index: number;
   count: number;
   previousId: string | null;
+  /** The previous card's host (`hostKeyOf`), taken with its id when the stepper is drawn. */
+  previousHost: string | null;
   nextId: string | null;
-  onShow(id: string): void;
+  nextHost: string | null;
+  onShow(id: string, host: string | null): void;
   selection: SidebarSelection;
   initialScroll?: DetailScrollOffsets;
   backTitle?: string;
@@ -705,7 +709,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
   const step = (delta: number) => {
     const next = delta < 0 ? props.previousId : props.nextId;
-    if (next) props.onShow(next);
+    if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost);
   };
   // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
   const local = !remoteCard(card);

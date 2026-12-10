@@ -288,6 +288,8 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     pending.current = null;
   }, [timelineAgentId]);
   if (!sidebar && (!placement || !blockDetails)) return null;
+  // Another machine's file: this plugin's server would read the same path on its own.
+  if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;

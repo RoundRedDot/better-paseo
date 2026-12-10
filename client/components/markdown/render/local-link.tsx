@@ -39,13 +39,15 @@ export function LocalLink({
   const capabilities = useInputCapabilities();
   const { copy } = useCopy();
   const absolutePath = resolveLocalLink(path, pathContext.cwd);
-  const reveal = context.onRevealPath ?? pathContext.reveal;
+  // Another machine's path: nothing opens, previews or reveals it here; the link copies it.
+  const foreign = pathContext.foreign === true;
+  const reveal = foreign ? undefined : context.onRevealPath ?? pathContext.reveal;
   const preview = useFilePreview(context);
   const touchFirst = capabilities.touch && !capabilities.hover;
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
-  const browser = web && capabilities.hover && isHtmlPath(absolutePath);
+  const browser = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -75,7 +77,7 @@ export function LocalLink({
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,
         bcdash: dashKey(context.tokens.link),
-        ...(context.links && fileLinkCardData(absolutePath, pathContext.home, context.links.pane)),
+        ...(context.links && !foreign && fileLinkCardData(absolutePath, pathContext.home, context.links.pane)),
       } } : null)}
       style={spacing ? [context.styles.link, spacing] : context.styles.link}
     >
