@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, revealOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -70,15 +70,18 @@ import { highlightText, SearchHitSummary, useSearchClip } from "./search-highlig
 export interface CardCallbacks {
   titleUpdates?: TitleUpdateControl;
   onSearchPromptRetry?(card: TaskCard): void;
-  /** Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab. */
-  /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
+  /**
+   * Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab.
+   * `via`: the host of the card it was pressed on (the agent, or its parent, runs there); none for the board's own.
+   */
   onOpen?(agentId: string, via?: TaskHost): void;
   /**
    * Scroll the board to a card and highlight it (child → parent link).
    * `parentId`: a provider subagent's parent, whose tab opens instead while
-   * the subagent has no card on the board.
+   * the subagent has no card on the board. `via`: the host of the card it
+   * was pressed on (its parent link, a subtask row); none for the board's own.
    */
-  onReveal(agentId: string, parentId?: string): void;
+  onReveal(agentId: string, parentId?: string, via?: TaskHost): void;
   /**
    * Stop, if the card is stoppable and Stop is available. `dialog`: a context
    * menu's Stop, which asks in a dialog instead of arming the button.
@@ -961,7 +964,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.revealParent}
-              onPress={() => props.onReveal(card.parent!.id)}
+              onPress={() => revealOnHost(card.parent!.id, card, props.onReveal)}
               {...parentHover.hoverProps}
               style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: PARENT_SHRINK, minWidth: 0, overflow: "hidden" }}
               testID="task-card-meta-parent"
@@ -1643,7 +1646,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               language={language}
               now={props.now}
               clock={props.clock}
-              onPress={() => props.onReveal(child.id, card.id)}
+              onPress={() => revealOnHost(child.id, card, props.onReveal, card.id)}
               onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
             />
           ))}
@@ -1701,7 +1704,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         props.onSelect?.(card);
       }
     : props.onOpen
-      ? () => props.onOpen?.(card.id)
+      ? () => openOnHost(card.id, card, props.onOpen)
       : undefined;
 
   const hiddenHitsRow = hasHiddenHits && !minimalSummary ? <SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal={false} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !searchPromptUnavailable && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} /> : null;
@@ -1834,9 +1837,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           actions={{
             autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
             autoTitlePending: updatingTitle,
-            open: props.onOpen && ownTab ? () => props.onOpen?.(card.id) : undefined,
+            open: props.onOpen && ownTab ? () => openOnHost(card.id, card, props.onOpen) : undefined,
             openParent: parentOpens ? () => openParent(card, props.onOpen) : undefined,
-            revealParent: card.parent ? () => props.onReveal(card.parent!.id) : undefined,
+            revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, props.onReveal) : undefined,
             // Stop asks in a dialog first: there is no button to arm.
             stop: canStop && props.stopPhase !== "stopping"
               ? (withChildren) => {

@@ -547,6 +547,21 @@ describe("agent note above the question", () => {
     expect(respond).not.toHaveBeenCalled();
   });
 
+  it("answers through the API of the question's card on screen once the check answers", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const store = createQuestionDialogStore();
+    store.open({ ...asked(), host: studio });
+    const answered = { ...store.get()!, draft: { selections: { 0: [0] }, texts: {} } };
+    const before = vi.fn(async () => {});
+    const after = vi.fn(async () => {});
+    const api = (respond: () => Promise<void>) => ({ agents: { ref: () => ({ respondToPermission: respond }) } }) as never;
+    // The host reconnected while the check ran: its card now reads through a new API.
+    const back = { ...asked(), host: { ...studio } };
+    await submitQuestion(api(before), answered, "en", () => back, async () => undefined, () => api(after));
+    expect(before).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no translation for another host's question: this plugin's server does not know its agent", async () => {
     translateRpc.mockReset();
     try {

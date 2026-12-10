@@ -5,7 +5,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, isHistoryLane, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
@@ -25,7 +25,7 @@ import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
-import { useSelectedCard } from "./selected-card";
+import { selectedCard } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -330,11 +330,9 @@ export function DesktopBoard(props: {
   useEffect(() => {
     if (shown === "card" && selection.id === null) setShown(null);
   }, [shown, selection.id]);
-  // A card that left the data (deleted, archived away) leaves the sidebar to the overview.
+  // A card that left the data (deleted, archived away, or its host reconnecting) leaves the sidebar to the overview.
   // Read from the live board: the lanes' deferred copy may not have the card yet, or still have it.
-  // Not while its own host's store still reads its lanes (`useSelectedCard`): it may be on its way back.
-  const selectedCard = useSelectedCard(live, selection.id);
-  const selectedGone = selection.id !== null && live.tasks.ready && selectedCard === undefined;
+  const selectedGone = selection.id !== null && live.tasks.ready && selectedCard(live, selection) === undefined;
   useEffect(() => {
     if (selectedGone) dispatch({ type: "clear" });
   }, [selectedGone]);
@@ -438,12 +436,15 @@ export function DesktopBoard(props: {
     [setCollapsed, uncover, laneSizing],
   );
 
+  // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
   const reveal = useCallback(
-    (agentId: string) => {
+    (agentId: string, via?: TaskHost) => {
       const { board: current } = latest.current;
-      const location = findCard(current.lanes, agentId);
+      const host = hostKeyOf({ host: via });
+      const location = findCard(current.lanes, agentId, host);
       if (!location) {
-        if (current.tasks.byId.has(agentId)) current.toastMessage(current.strings.hiddenByFilters);
+        if (current.cardOn(agentId, host)) current.toastMessage(current.strings.hiddenByFilters);
+        else if (via) current.tasks.resolveParent(agentId, via);
         else current.tasks.resolveParent(agentId);
         return;
       }
@@ -468,7 +469,7 @@ export function DesktopBoard(props: {
   const showCard = useCallback(
     (card: TaskCard, preview = false, parent?: string) => {
       if (!preview) setFocus(null);
-      dispatch({ type: "click", id: card.id, parent });
+      dispatch({ type: "click", id: card.id, host: hostKeyOf(card), parent });
       const now = latest.current;
       if (!now.open) setShown("card");
       if (!now.narrow && now.preferred) return;
@@ -537,7 +538,7 @@ export function DesktopBoard(props: {
       const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
       const shortcut = !event.shiftKey && CARD_MENU_KEYS.has(event.key.toLowerCase()) ? event.key.toLowerCase() : undefined;
       if (!event.isComposing && !now.menu && (menuKey || shortcut)) {
-        const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? now.board.cardById(now.selection.id) : null;
+        const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? selectedCard(now.board, now.selection) ?? null : null;
         if (!card) return;
         const node = document.getElementById(`task-card-${card.id}`);
         if (!node || !root?.contains(node)) return;
@@ -607,7 +608,7 @@ export function DesktopBoard(props: {
       if (event.key === " " && !event.shiftKey && !event.isComposing && !now.menu) {
         const card = keyFocus
           ? now.board.lanes[keyFocus.lane].cards[keyFocus.index]
-          : now.selection.id ? now.board.cardById(now.selection.id) : null;
+          : now.selection.id ? selectedCard(now.board, now.selection) ?? null : null;
         if (!card) return;
         event.preventDefault();
         if (!event.repeat) {
@@ -627,7 +628,7 @@ export function DesktopBoard(props: {
       setFocus(result.focus);
       if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
         const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) dispatch({ type: "click", id: card.id });
+        if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card) });
       }
       if (result.effect === "search") {
         if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
@@ -635,7 +636,7 @@ export function DesktopBoard(props: {
       }
       if (result.effect === "open" && result.focus) {
         const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) now.board.callbacks.onOpen?.(card.id);
+        if (card) openOnHost(card.id, card, now.board.callbacks.onOpen);
       }
       if (result.effect === "cancel") {
         for (const id of LANE_ORDER) {

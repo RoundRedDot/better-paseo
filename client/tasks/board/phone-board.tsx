@@ -24,13 +24,13 @@ import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskContr
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
-import { LANE_STATUS, isHistoryLane, remoteCard, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_STATUS, hostKeyOf, isHistoryLane, remoteCard, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
-import { useSelectedCard } from "./selected-card";
+import { selectedCard } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
 import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
@@ -280,7 +280,7 @@ export function PhoneBoard(props: {
       filterState: base.filterState,
       onPermission: guard(base.onPermission),
       // A tap shows the details sheet; the card's arrow still opens the tab.
-      onSelect: guard((card: TaskCard) => setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id: card.id }), scrollBack: [] })),
+      onSelect: guard((card: TaskCard) => setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id: card.id, host: hostKeyOf(card) }), scrollBack: [] })),
       onLongPress: () => {
         if (swallowsTap(swipedAt.current, Date.now())) return false;
         // A long press: the finger is still down.
@@ -296,10 +296,13 @@ export function PhoneBoard(props: {
   const listRef = useRef<NativeFlatList<TaskCard> | null>(null);
   const scrollToTop = useRef<(() => void) | null>(null);
   props.handlers.current = {
-    reveal(agentId) {
-      const location = findCard(board.lanes, agentId);
+    // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
+    reveal(agentId, via) {
+      const host = hostKeyOf({ host: via });
+      const location = findCard(board.lanes, agentId, host);
       if (!location) {
-        if (tasks.byId.has(agentId)) board.toastMessage(strings.hiddenByFilters);
+        if (board.cardOn(agentId, host)) board.toastMessage(strings.hiddenByFilters);
+        else if (via) tasks.resolveParent(agentId, via);
         else tasks.resolveParent(agentId);
         return;
       }
@@ -318,7 +321,7 @@ export function PhoneBoard(props: {
       );
     },
     details(card, _preview, parent) {
-      setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id: card.id, parent }), scrollBack: [] });
+      setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id: card.id, host: hostKeyOf(card), parent }), scrollBack: [] });
     },
   };
 
@@ -339,14 +342,26 @@ export function PhoneBoard(props: {
     [board, theme, callbacks],
   );
   const selection = sheet?.kind === "details" ? sheet.selection : NO_SELECTION;
-  // A card of a host whose connection Paseo replaced keeps the sheet open while the host reads its lanes again.
-  const detailsCard = useSelectedCard(board, selection.id);
-  const backId = selection.back[selection.back.length - 1]?.id;
-  const backCard = backId ? board.cardById(backId) : undefined;
+  // The task chosen, on its host: another host's same-id card is not it.
+  const detailsCard = selectedCard(board, selection);
+  const back = selection.back[selection.back.length - 1];
+  const backId = back?.id;
+  const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
+  // A card that left the board (archived away, or its host reconnecting) closes the sheet: it opens again only when chosen again.
+  const detailsGone = sheet?.kind === "details" && selection.id !== null && tasks.ready && detailsCard === undefined;
+  useEffect(() => {
+    if (detailsGone) setSheet((current) => (current?.kind === "details" ? null : current));
+  }, [detailsGone]);
   // The details' neighbours in their lane, for the sheet's stepper: the body itself draws again only for its card.
   const detailsList = detailsCard ? board.lanes[detailsCard.lane]?.cards ?? [] : [];
   const detailsIndex = detailsCard ? detailsList.findIndex((item) => item.id === detailsCard.id) : -1;
-  const showDetails = useCallback((id: string) => setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id }), scrollBack: [] }), []);
+  // The stepper's neighbours are in the shown card's lane: each on its own host.
+  const detailsListRef = useRef(detailsList);
+  detailsListRef.current = detailsList;
+  const showDetails = useCallback((id: string) => {
+    const next = detailsListRef.current.find((item) => item.id === id);
+    setSheet({ kind: "details", selection: selectionReducer(NO_SELECTION, { type: "click", id, host: next ? hostKeyOf(next) : null }), scrollBack: [] });
+  }, []);
   const closeDetailsSheet = useCallback(() => setSheet(null), []);
   const navigateDetails = useCallback((action: DetailNavigation) => setSheet((current) => {
     if (current?.kind !== "details") return current;

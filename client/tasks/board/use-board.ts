@@ -12,10 +12,11 @@ import { permissionButtons, respondToPermission, useArchiveControl, useReadContr
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
 import { cardApi } from "../data/route-owner";
+import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, opensInPaseo, openOnHost, remoteCard, sameHost, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -93,6 +94,12 @@ export interface BoardController {
   setFullConversationSearch(on: boolean): void;
   /** A card by id, a provider subagent's included (`tasks.byId` has only the agents'), filtered out or not. */
   cardById(id: string): TaskCard | undefined;
+  /**
+   * The card of a task on one host (`hostKeyOf`: null for the board's own):
+   * what a selection, a menu or a press names. An id is unique per daemon
+   * only, and `cardById` shows one host's card for an id two hosts share.
+   */
+  cardOn(id: string, host: string | null): TaskCard | undefined;
   /** Per lane, the cards the filters leave out, so the lane can say why its count is below the sidebar's. */
   hidden: Record<LaneId, number>;
   /** While subtasks are hidden: the waiting, running and review cards that leaves out, for the subtasks switch's badge. */
@@ -148,7 +155,8 @@ export const NOTICE_MS = 4000;
 
 /** The layout's own answers to a parent link and a details request. */
 export interface BoardLayoutHandlers {
-  reveal(agentId: string): void;
+  /** `via`: the host of the card that asked; none for the board's own. */
+  reveal(agentId: string, via?: TaskHost): void;
   /** `parent`: the card whose subtask row asked for these details, to go back to. */
   details(card: TaskCard, preview?: boolean, parent?: string): void;
 }
@@ -469,8 +477,8 @@ export function useBoard(
   }, []);
 
   // Callbacks read the latest values through a ref, so the memoized cards see stable functions.
-  const latest = useRef({ props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
-  latest.current = { props, paseo: boardApi, hostOf: allHosts.hostOf, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
+  const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
+  latest.current = { props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   // Where an action goes, from the board on screen: a render React has not
   // committed (or drops) may already route elsewhere, as when "All hosts"
   // turns off, while the screen still shows another host's cards. Written
@@ -507,10 +515,11 @@ export function useBoard(
     const key = `${operation}:${agentId}`;
     if (checkingWritesRef.current.has(key)) return;
     const current = acting.current;
-    if (!pressStillOnBoard(current.availability.tasks.byId, agentId, via)) return;
+    if (!pressStillOnBoard(current.availability.tasks, agentId, via)) return;
     setCheckingWrite(key, true);
     void current.availability.check(agentId, operation, via).then((issue) => {
-      if (!mountedRef.current || acting.current.paseo !== current.paseo) return;
+      // Judged again on the board on screen now: the task pressed, on its host, still there (another host's routing changing meanwhile does not matter).
+      if (!mountedRef.current || !pressStillOnBoard(acting.current.availability.tasks, agentId, via)) return;
       if (issue) {
         latest.current.toast.error(taskIssueText(issue, latest.current.language));
         return;
@@ -564,13 +573,20 @@ export function useBoard(
   historicalParentsRef.current = historicalParents;
   // Stable, reading the refs, so a lane's memo does not draw it again for it.
   const cardById = useCallback((id: string) => historicalParentsRef.current.get(id) ?? byIdRef.current.get(id) ?? subagentCardsRef.current.get(id), []);
+  const cardOn = useCallback((id: string, host: string | null) => {
+    const on = (card: TaskCard | undefined) => (card && hostKeyOf(card) === host ? card : undefined);
+    return on(historicalParentsRef.current.get(id)) ?? on(byIdRef.current.get(id)) ?? cardOnHost(latest.current.tasks, id, host) ?? on(subagentCardsRef.current.get(id));
+  }, []);
   const toastMessage = useCallback((message: string) => latest.current.toast.show(message), []);
+  // Every open comes from a card, and names its host (`via`): none is the
+  // board's own host, for a card a board with one host drew too. A parent off
+  // the board runs on the host of the card it was opened from.
   const open = useCallback((id: string, via?: TaskHost) => {
+    const host = hostKeyOf({ host: via });
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
-    const agentId = subagentCardsRef.current.get(id)?.parent?.id ?? id;
-    const found = byIdRef.current.get(agentId);
-    // Another host's card under the same id is not the task `via` names.
-    const card = found && via && (found.host?.id ?? via.id) !== via.id ? undefined : found;
+    const subagent = subagentCardsRef.current.get(id);
+    const agentId = (subagent && hostKeyOf(subagent) === host ? subagent.parent?.id : undefined) ?? id;
+    const card = cardOn(agentId, host);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -578,11 +594,9 @@ export function useBoard(
     }
     const navigation = latest.current.props.navigation;
     if (!navigation) return;
-    // A parent off the board runs on the host of the card it was opened from (`via`), else of a card naming it (`hostOf`).
-    const host = via ?? card?.host ?? latest.current.hostOf(agentId);
-    if (host && !host.local) {
+    if (via && !via.local) {
       // Paseo opens it on its own host; the unread marks are this plugin's server's, which does not know it.
-      navigation.openAgent({ agentId, serverId: host.id });
+      navigation.openAgent({ agentId, serverId: via.id });
       return;
     }
     navigation.openAgent({ agentId });
@@ -596,14 +610,15 @@ export function useBoard(
   const questionScope = cardApi(boardApi, undefined);
   const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
   // The daemon of the card pressed, taken when it was pressed, from the board on screen (`pressedTaskApi`).
-  const pressedOwner = useCallback((agentId: string, via: TaskHost | undefined) => pressedTaskApi(acting.current.paseo, acting.current.availability.tasks.byId, agentId, via), []);
+  const pressedOwner = useCallback((agentId: string, via: TaskHost | undefined) => pressedTaskApi(acting.current.paseo, acting.current.availability.tasks, agentId, via), []);
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
+    const host = hostKeyOf(state);
     // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
-    const card = current.availability.tasks.byId.get(state.agentId);
+    const card = cardOnHost(current.availability.tasks, state.agentId, host);
     const paseo = cardApi(current.paseo, card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host });
-    // Checked against the board on screen when the check answers: the question's key names its agent, request and host, so another host's reconnect does not void it.
-    await submitQuestion(paseo, state, latest.current.language, (id) => acting.current.availability.tasks.byId.get(id), (id) => current.availability.check(id, "permission", state.host));
+    // Checked against the board on screen when the check answers, on the question's host, and answered through that card's API then.
+    await submitQuestion(paseo, state, latest.current.language, (id) => cardOnHost(acting.current.availability.tasks, id, host), (id) => current.availability.check(id, "permission", state.host), (updated) => cardApi(acting.current.paseo, updated));
   }, []);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
@@ -619,14 +634,16 @@ export function useBoard(
         void retrySearchPrompt(latest.current.paseo, card, cardById);
       },
       onOpen: hasNavigation ? open : undefined,
-      onReveal: (agentId, parentId) => {
-        if (parentId && !findCard(latest.current.lanes, agentId)) {
-          const card = cardById(agentId);
+      // `via`: the host of the card pressed (its subtask row, or its parent link); none for the board's own.
+      onReveal: (agentId, parentId, via) => {
+        const host = hostKeyOf({ host: via });
+        if (parentId && !findCard(latest.current.lanes, agentId, host)) {
+          const card = cardOn(agentId, host);
           if (card) handlers.current?.details(card, true, parentId);
-          else open(parentId, cardById(agentId)?.host);
+          else open(parentId, via);
           return;
         }
-        handlers.current?.reveal(agentId);
+        handlers.current?.reveal(agentId, via);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
       // Stop, the marks and unarchive go through this plugin's server: never for another host's card.
@@ -645,8 +662,7 @@ export function useBoard(
       onPermission: (card, button) => {
         if (button.kind === "question") {
           // Its newest snapshot, unless a same-id card of another host shows by now: the question pressed is this host's.
-          const current = cardById(card.id);
-          questionDialog.open(current && sameHost(current, card) ? current : card);
+          questionDialog.open(cardOn(card.id, hostKeyOf(card)) ?? card);
           return;
         }
         if (button.kind === "open") {
@@ -655,10 +671,12 @@ export function useBoard(
         }
         const requestId = card.permission?.requestId;
         if (!requestId) return;
-        // The daemon of the card pressed, taken now: the board may route elsewhere by the time the check answers.
-        const paseo = cardApi(acting.current.paseo, card);
         write(card.id, "permission", () => {
-          void respondToPermission(paseo, card.id, button, requestId).catch((error: unknown) =>
+          // Answered through the card on screen once the check answers: the same task on its host, still asking this request (a reconnect may have given its host a new API).
+          const now = acting.current;
+          const current = cardOnHost(now.availability.tasks, card.id, hostKeyOf(card));
+          if (current?.permission?.requestId !== requestId) return;
+          void respondToPermission(cardApi(now.paseo, current), card.id, button, requestId).catch((error: unknown) =>
             latest.current.toast.error(latest.current.strings.answerFailed(errorText(error))),
           );
         }, card.host);
@@ -720,6 +738,7 @@ export function useBoard(
     fullConversationSearch,
     setFullConversationSearch,
     cardById,
+    cardOn,
     hidden,
     hiddenSubtasks,
     laneOrder,
@@ -763,10 +782,9 @@ export function useBoard(
  * only while the board still has it on that host. The board's own host
  * answers for its own tasks itself (this plugin's server and its daemon).
  */
-export function pressStillOnBoard(byId: ReadonlyMap<string, TaskCard>, agentId: string, via: TaskHost | undefined): boolean {
+export function pressStillOnBoard(tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId: string, via: TaskHost | undefined): boolean {
   if (!via || via.local) return true;
-  const card = byId.get(agentId);
-  return card !== undefined && sameHost(card, { host: via });
+  return cardOnHost(tasks, agentId, via.id) !== undefined;
 }
 
 /**
@@ -776,9 +794,10 @@ export function pressStillOnBoard(byId: ReadonlyMap<string, TaskCard>, agentId: 
  * the board on screen no longer has the task (`pressStillOnBoard`): nothing
  * is done.
  */
-export function pressedTaskApi(paseo: PaseoApi, byId: ReadonlyMap<string, TaskCard>, agentId: string, via: TaskHost | undefined): PaseoApi | null {
-  if (!pressStillOnBoard(byId, agentId, via)) return null;
-  return remoteCard({ host: via }) ? cardApi(paseo, byId.get(agentId)) : cardApi(paseo, undefined);
+export function pressedTaskApi(paseo: PaseoApi, tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId: string, via: TaskHost | undefined): PaseoApi | null {
+  if (!via || via.local) return cardApi(paseo, undefined);
+  const card = cardOnHost(tasks, agentId, via.id);
+  return card ? cardApi(paseo, card) : null;
 }
 
 /** Per lane, how many of its cards the filters leave out. */
@@ -807,10 +826,10 @@ function keepSameCounts(last: Record<LaneId, number> | null, next: Record<LaneId
   return last && LANE_ORDER.every((id) => last[id] === next[id]) ? last : next;
 }
 
-/** Where a card sits in the filtered lanes, or null when the filters hide it. */
-export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string): { lane: LaneId; index: number } | null {
+/** Where a task's card sits in the filtered lanes, or null when the filters hide it; with `host` (`hostKeyOf`), only that host's card counts. */
+export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string, host?: string | null): { lane: LaneId; index: number } | null {
   for (const id of LANE_ORDER) {
-    const index = lanes[id].cards.findIndex((card) => card.id === agentId);
+    const index = lanes[id].cards.findIndex((card) => card.id === agentId && (host === undefined || hostKeyOf(card) === host));
     if (index >= 0) return { lane: id, index };
   }
   return null;

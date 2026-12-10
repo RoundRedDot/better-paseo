@@ -135,6 +135,19 @@ describe("sidebar selection", () => {
     expect(run({ type: "click", id: "a" }, { type: "clear" })).toBe(NO_SELECTION);
   });
 
+  it("tells two hosts' tasks under one id apart", () => {
+    const studio = run({ type: "click", id: "a", host: "studio" });
+    expect(studio).toEqual({ id: "a", host: "studio", tab: "messages", back: [] });
+    // The same id on another host is another task: a click shows it, not keeps the first.
+    expect(selectionReducer(studio, { type: "click", id: "a", host: "mini" })).toEqual({ id: "a", host: "mini", tab: "messages", back: [] });
+    expect(selectionReducer(studio, { type: "click", id: "a" })).toEqual({ id: "a", tab: "messages", back: [] });
+    // A jump stays on the host, and going back returns to the card's host.
+    const jumped = selectionReducer(studio, { type: "jump", id: "b" });
+    expect(jumped).toEqual({ id: "b", host: "studio", tab: "messages", back: [{ id: "a", host: "studio", tab: "messages" }] });
+    expect(selectionReducer(selectionReducer(run({ type: "click", id: "a" }), { type: "jump", id: "b" }), { type: "click", id: "c", host: "mini" })).toEqual({ id: "c", host: "mini", tab: "messages", back: [] });
+    expect(selectionReducer(jumped, { type: "back" })).toEqual({ id: "a", host: "studio", tab: "messages", back: [] });
+  });
+
   it("jumps to a parent or subtask and goes back through the earlier cards", () => {
     const jumped = run({ type: "click", id: "a" }, { type: "jump", id: "b" }, { type: "jump", id: "c" });
     expect(jumped).toEqual({ id: "c", tab: "messages", back: [{ id: "a", tab: "messages" }, { id: "b", tab: "messages" }] });

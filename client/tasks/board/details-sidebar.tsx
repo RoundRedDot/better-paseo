@@ -33,10 +33,10 @@ import { toggleItem } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { SelectionAction, SidebarSelection } from "./sidebar-model";
 import { findCard, type BoardController } from "./use-board";
-import { useSelectedCard } from "./selected-card";
+import { selectedCard } from "./selected-card";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { archivable, archiveOnHost, openParent, pressOnHost, parentOpensInPaseo, remoteCard } from "../model";
+import { archivable, archiveOnHost, openOnHost, openParent, parentOpensInPaseo, pressOnHost, remoteCard, revealOnHost, type TaskHost } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 import { cardApi } from "../data/route-owner";
 
@@ -50,8 +50,8 @@ export interface DetailsSidebarProps {
   dispatch(action: SelectionAction): void;
   /** A stat was pressed: show that lane. */
   onLane(lane: LaneId): void;
-  /** A parent or subtask in the details: scroll the board to it. */
-  onReveal(agentId: string): void;
+  /** A parent or subtask in the details: scroll the board to it. `via`: the host of the card shown; none for the board's own. */
+  onReveal(agentId: string, via?: TaskHost): void;
   /** Touch sizes (a tablet). */
   touch: boolean;
   /** False leaves out the status counts (a bottom sheet showing a card, where room is short). Default true. */
@@ -116,14 +116,17 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const tokens = taskTokens(theme);
   // Pixel-by-pixel resizes only change the browser's layout, not this subtree.
   const [layout, setLayout] = useState({ short: false, wide: false });
-  const [menu, setMenu] = useState<{ id: string; point: { x: number; y: number } } | null>(null);
-  const openMenu = useCallback((id: string, point: { x: number; y: number }) => setMenu({ id, point }), []);
-  // A card of a host whose connection Paseo replaced stays while the host reads its lanes again.
-  const card = useSelectedCard(board, selection.id);
+  // A menu is for a task on the host of the card shown (it, or one of its subtasks): another host's same-id card is not it.
+  const [menu, setMenu] = useState<{ id: string; host: string | null; point: { x: number; y: number } } | null>(null);
+  const shownHost = selection.host ?? null;
+  const openMenu = useCallback((id: string, point: { x: number; y: number }) => setMenu({ id, host: shownHost, point }), [shownHost]);
+  const card = selectedCard(board, selection);
   useParentTitle(board, card);
-  const shown = card && selection.id ? findCard(board.lanes, selection.id) !== null : false;
-  const backId = selection.back[selection.back.length - 1]?.id;
-  const backCard = backId ? board.cardById(backId) : undefined;
+  const shown = card && selection.id ? findCard(board.lanes, selection.id, shownHost) !== null : false;
+  const back = selection.back[selection.back.length - 1];
+  const backId = back?.id;
+  const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
+  const menuCard = menu ? board.cardOn(menu.id, menu.host) : undefined;
 
   const showStats = props.stats !== false;
   // The counts' summary and the groups read the same options: built once here, and only while one of them is shown.
@@ -141,7 +144,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const tabletSheet = props.touch && props.scrollAll === true;
   const content = (
     <>
-      {menu && board.cardById(menu.id) ? <SidebarCardMenu board={board} card={board.cardById(menu.id)!} theme={theme} point={menu.point} onClose={() => setMenu(null)} /> : null}
+      {menu && menuCard ? <SidebarCardMenu board={board} card={menuCard} theme={theme} point={menu.point} onClose={() => setMenu(null)} /> : null}
       {showStats ? <StatsCard board={board} options={options!} theme={theme} tokens={tokens} onLane={props.onLane} touch={props.touch} tabletSheet={tabletSheet} /> : null}
       {card ? (
         <SidebarDetails
@@ -228,7 +231,7 @@ interface SidebarDetailsProps {
   backCard: TaskCard | undefined;
   theme: PluginTheme;
   dispatch(action: SelectionAction): void;
-  onReveal(agentId: string): void;
+  onReveal(agentId: string, via?: TaskHost): void;
   onMenu(id: string, point: { x: number; y: number }): void;
   touch: boolean;
   sheetToggle?: { full: boolean; label: string; onPress(): void };
@@ -280,7 +283,9 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       notice={notice}
       onJump={(agentId) => {
         dispatch({ type: "jump", id: agentId });
-        props.onReveal(agentId);
+        // The parent or subtask runs on the host of the card shown.
+        if (card.host) props.onReveal(agentId, card.host);
+        else props.onReveal(agentId);
       }}
       onSubtaskMenu={props.onMenu}
       titleUpdates={remoteCard(card) ? undefined : board.callbacks.titleUpdates}
@@ -310,9 +315,9 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
   return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
     autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
     autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
-    open: callbacks.onOpen && !card.subagent ? () => callbacks.onOpen?.(card.id) : undefined,
+    open: callbacks.onOpen && !card.subagent ? () => openOnHost(card.id, card, callbacks.onOpen) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
-    revealParent: card.parent ? () => callbacks.onReveal(card.parent!.id) : undefined,
+    revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, callbacks.onReveal) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,

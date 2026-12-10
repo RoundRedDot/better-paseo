@@ -98,11 +98,11 @@ export type TasksRefreshResult = "done" | "failed" | "superseded";
 
 export interface TasksHandle extends TasksSnapshot {
   /**
-   * The all-hosts board: the other hosts whose store still reads its lanes (a
-   * host just added, or a connection Paseo replaced), by id. A card of one of
-   * them missing now may be back once it has: not a sign the card is gone.
+   * The all-hosts board: the card of `agentId` on one host (`hostKeyOf`: null
+   * for the board's own), whichever host's card `byId` shows for the id.
+   * A store of one host has none: its `byId` is its own host's.
    */
-  settlingHosts?: ReadonlySet<string>;
+  cardOn?(agentId: string, host: string | null): TaskCard | undefined;
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

@@ -310,6 +310,15 @@ export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
 }
 
+/**
+ * The host part of a task's identity on the all-hosts board: another host's
+ * id, or null for the board's own (and for any card of a board with one
+ * host). An agent id is unique per daemon only: a task is its id on its host.
+ */
+export function hostKeyOf(card: { host?: TaskHost }): string | null {
+  return remoteCard(card) ? card.host!.id : null;
+}
+
 /** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
 export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {
   return (remoteCard(a) ? a.host!.id : null) === (remoteCard(b) ? b.host!.id : null);
@@ -330,6 +339,13 @@ export function pressOnHost(agentId: string, card: Pick<TaskCard, "host">, run: 
   if (!run) return;
   if (card.host) run(agentId, card.host);
   else run(agentId);
+}
+
+/** Reveal `agentId` (a parent, a subtask) through `reveal`, naming the host of `card`, the card it was pressed on, on the all-hosts board. */
+export function revealOnHost(agentId: string, card: Pick<TaskCard, "host">, reveal: (agentId: string, parentId?: string, via?: TaskHost) => void, parentId?: string): void {
+  if (card.host) reveal(agentId, parentId, card.host);
+  else if (parentId !== undefined) reveal(agentId, parentId);
+  else reveal(agentId);
 }
 
 /** Archive `card` through `archive`, naming its host on the all-hosts board: the press stays with the task it was drawn for. */

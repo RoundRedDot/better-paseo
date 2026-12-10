@@ -12,19 +12,10 @@ export interface HostPart {
   tasks: TasksHandle;
 }
 
-const NONE_SETTLING: ReadonlySet<string> = new Set();
-
-/**
- * The other hosts whose store still reads its lanes: online, without an
- * error, and not ready, or without the done lane's first page (it comes
- * after `ready`), or, with the archived lane shown, still scanning the
- * history for it (its `initialLoading`; off, the lane never loads, and it
- * does not count).
- */
-function settlingHosts(parts: readonly HostPart[]): ReadonlySet<string> {
-  const loading = (tasks: TasksHandle) => !tasks.ready || tasks.lanes.done.initialLoading === true || tasks.lanes.archived.initialLoading === true;
-  const ids = parts.slice(1).filter((part) => part.host.online && !part.tasks.error && loading(part.tasks)).map((part) => part.host.id);
-  return ids.length === 0 ? NONE_SETTLING : new Set(ids);
+/** A task's card on one host (`hostKeyOf`), on any board: the merged one asks each host's store, a one-host board has its own host's only. */
+export function cardOnHost(tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId: string, host: string | null): TaskCard | undefined {
+  if (tasks.cardOn) return tasks.cardOn(agentId, host);
+  return host === null ? tasks.byId.get(agentId) : undefined;
 }
 
 const tagged = new WeakMap<TaskCard, { host: TaskHost; card: TaskCard }>();
@@ -213,7 +204,11 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
-    settlingHosts: settlingHosts(parts),
+    cardOn: (agentId, host) => {
+      const part = host === null ? own : parts.find((each) => !each.host.local && each.host.id === host);
+      const card = part?.tasks.byId.get(agentId);
+      return card && part ? tagHost(card, part.host) : undefined;
+    },
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
     historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),

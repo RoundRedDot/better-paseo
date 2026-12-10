@@ -36,7 +36,7 @@ import { EMPTY_PARAMS, resetBoardSessions } from "../../client/tasks/board/param
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { pressStillOnBoard, pressedTaskApi, type BoardController, type BoardLayoutHandlers } from "../../client/tasks/board/use-board";
 import { setHostApi } from "../../client/tasks/data/route-owner";
-import { useSelectedCard, type SelectionSource } from "../../client/tasks/board/selected-card";
+import { selectedCard, type SelectionSource } from "../../client/tasks/board/selected-card";
 import { useParentTitle } from "../../client/tasks/board/details-sidebar";
 import type { PaseoApi } from "@getpaseo/client";
 import { useTasks, type TasksHandle } from "../../client/tasks/data";
@@ -58,27 +58,28 @@ afterEach(() => {
 });
 
 const STUDIO: TaskHost = { id: "studio", label: "Studio", local: false, online: true };
+const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
 const OWN: TaskHost = { id: "own", label: "This Mac", local: true, online: true };
 
 /**
- * What the board shows of the selected card's host: "shown" has the card;
- * "settling" has lost it while its own host reads its lanes again; "gone" has
- * lost it with every host settled; "other" has lost it while another host
- * settles.
+ * What the board shows under the selected card's id: "shown" has the card;
+ * "reconnecting" has lost it while its host reads its lanes again; "gone" has
+ * lost it; "other" shows another host's task under the id instead.
  */
-type Phase = "shown" | "settling" | "gone" | "other";
+type Phase = "shown" | "reconnecting" | "gone" | "other";
 
 function boardFor(tasks: TasksHandle, card: TaskCard, phase: Phase): BoardController {
-  const settlingHost = phase === "settling" ? card.host!.id : phase === "other" ? (card.host!.local ? STUDIO.id : "mini") : null;
+  const onBoard = phase === "shown" ? card : phase === "other" ? { ...card, host: MINI, title: "other" } : undefined;
+  const hostKey = (each: TaskCard) => (each.host && !each.host.local ? each.host.id : null);
   const shown: TasksHandle = {
     ...tasks,
     ready: true,
-    byId: phase === "shown" ? new Map([[card.id, card]]) : new Map(),
-    settlingHosts: new Set(settlingHost ? [settlingHost] : []),
-    // What the board said before it named the hosts that settle: one flag for all of them.
-    ...({ settling: settlingHost !== null } as object),
+    byId: onBoard ? new Map([[card.id, onBoard]]) : new Map(),
+    cardOn: (id, host) => (onBoard?.id === id && hostKey(onBoard) === host ? onBoard : undefined),
+    // What a board once said while a host read its lanes again, and held the selection for.
+    ...({ settlingHosts: new Set(phase === "reconnecting" && card.host && !card.host.local ? [card.host.id] : []) } as object),
   };
-  const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { ...tasks.lanes[id], cards: phase === "shown" && id === card.lane ? [card] : [] }])) as BoardController["lanes"];
+  const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { ...tasks.lanes[id], cards: onBoard && id === onBoard.lane ? [onBoard] : [] }])) as BoardController["lanes"];
   const board: Partial<BoardController> = {
     hostId: "own", language: "en", strings: BOARD_STRINGS.en,
     settings: DEFAULT_TASKS_SETTINGS, laneWidth: DEFAULT_TASKS_SETTINGS.board.laneWidth,
@@ -87,6 +88,7 @@ function boardFor(tasks: TasksHandle, card: TaskCard, phase: Phase): BoardContro
     tasks: shown, lanes, hidden: Object.fromEntries(LANE_ORDER.map((id) => [id, 0])) as Record<LaneId, number>,
     callbacks: { onReveal: noop }, visible: false, highlighted: null,
     cardById: (id: string) => shown.byId.get(id),
+    cardOn: (id: string, host: string | null) => shown.cardOn!(id, host),
     buttonsFor: () => [],
     stop: { phase: () => "idle" } as never,
     toastMessage: noop,
@@ -133,29 +135,44 @@ async function mount(compact: boolean, host: TaskHost) {
 
 const sheetOpen = () => renderer!.root.findAll((node) => (node.type as unknown) === "OpenSheet" && node.props.title === BOARD_STRINGS.en.details).length > 0;
 
-describe("a selected card while hosts settle", () => {
-  it("keeps the desktop selection while the card's own host reads its lanes again, and only then", async () => {
+describe("a selected card that leaves the board", () => {
+  it("ends the desktop selection, a host reconnecting included", async () => {
     const board = await mount(false, STUDIO);
     expect(sidebar.selection?.id).toBe("task-1");
-    await board.phase("settling");
-    expect(sidebar.selection?.id).toBe("task-1");
-    await board.phase("gone");
+    await board.phase("reconnecting");
+    expect(sidebar.selection?.id).toBeNull();
+    // Back on the board: the selection stays ended until the card is chosen again.
+    await board.phase("shown");
     expect(sidebar.selection?.id).toBeNull();
   });
 
-  it("clears the desktop selection of a card gone from a host that settled, while another host still reads", async () => {
-    const board = await mount(false, OWN);
-    expect(sidebar.selection?.id).toBe("task-1");
+  it("ends the desktop selection when another host's task shows under its id", async () => {
+    const board = await mount(false, STUDIO);
     await board.phase("other");
     expect(sidebar.selection?.id).toBeNull();
   });
 
-  it("keeps the phone details sheet open while the card's own host reads its lanes again", async () => {
+  it("closes the phone details sheet, and does not open it again by itself", async () => {
     const board = await mount(true, STUDIO);
     expect(sheetOpen()).toBe(true);
-    await board.phase("settling");
-    expect(sheetOpen()).toBe(true);
     await board.phase("gone");
+    expect(sheetOpen()).toBe(false);
+    await board.phase("shown");
+    expect(sheetOpen()).toBe(false);
+  });
+
+  it("closes the phone details sheet when another host's task shows under its id, and for the board's own card too", async () => {
+    const studio = await mount(true, STUDIO);
+    await studio.phase("other");
+    expect(sheetOpen()).toBe(false);
+    await studio.phase("shown");
+    expect(sheetOpen()).toBe(false);
+    act(() => renderer!.unmount());
+    const own = await mount(true, OWN);
+    expect(sheetOpen()).toBe(true);
+    await own.phase("reconnecting");
+    await own.phase("gone");
+    await own.phase("shown");
     expect(sheetOpen()).toBe(false);
   });
 });
@@ -163,83 +180,60 @@ describe("a selected card while hosts settle", () => {
 describe("the daemon a press acts on", () => {
   const base = { name: "base" } as unknown as PaseoApi;
   const studioApi = { name: "studio" } as unknown as PaseoApi;
-  const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
   setHostApi(STUDIO, studioApi);
   setHostApi(MINI, { name: "mini" } as unknown as PaseoApi);
   const card = (host?: TaskHost) => ({ id: "task-1", host } as TaskCard);
+  // A merged board: `byId` shows one host's card for the id; `cardOn` finds each host's own.
+  const board = (...cards: TaskCard[]) => ({
+    byId: new Map(cards.slice(0, 1).map((each) => [each.id, each])),
+    cardOn: (id: string, host: string | null) => cards.find((each) => each.id === id && (each.host && !each.host.local ? each.host.id : null) === host),
+  });
 
   it("acts on another host's card only while the board on screen still has it on that host", () => {
-    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", STUDIO)).toBe(studioApi);
-    // Gone from the board, or its id names another host's task now: nothing is done.
-    expect(pressedTaskApi(base, new Map(), "task-1", STUDIO)).toBeNull();
-    expect(pressedTaskApi(base, new Map([["task-1", card(MINI)]]), "task-1", STUDIO)).toBeNull();
-    expect(pressedTaskApi(base, new Map([["task-1", card(OWN)]]), "task-1", STUDIO)).toBeNull();
-    expect(pressedTaskApi(base, new Map([["task-1", card()]]), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, board(card(STUDIO)), "task-1", STUDIO)).toBe(studioApi);
+    // Gone from the board, or only another host's task under the id: nothing is done.
+    expect(pressedTaskApi(base, board(), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, board(card(MINI)), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, board(card(OWN)), "task-1", STUDIO)).toBeNull();
+    expect(pressedTaskApi(base, board(card()), "task-1", STUDIO)).toBeNull();
+    // Still there, behind another host's copy that the merged `byId` shows first.
+    expect(pressedTaskApi(base, board(card(OWN), card(STUDIO)), "task-1", STUDIO)).toBe(studioApi);
   });
 
   it("keeps the board's own card on the board's own daemon, whatever shows under its id now", () => {
-    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", OWN)).toBe(base);
-    expect(pressedTaskApi(base, new Map(), "task-1", OWN)).toBe(base);
+    expect(pressedTaskApi(base, board(card(STUDIO)), "task-1", OWN)).toBe(base);
+    expect(pressedTaskApi(base, board(), "task-1", OWN)).toBe(base);
     // A card a one-host board drew names no host: the board's own, even once another host's same-id card shows.
-    expect(pressedTaskApi(base, new Map([["task-1", card(STUDIO)]]), "task-1", undefined)).toBe(base);
-    expect(pressedTaskApi(base, new Map([["task-1", card()]]), "task-1", undefined)).toBe(base);
-    expect(pressedTaskApi(base, new Map(), "task-1", undefined)).toBe(base);
+    expect(pressedTaskApi(base, board(card(STUDIO)), "task-1", undefined)).toBe(base);
+    expect(pressedTaskApi(base, board(card()), "task-1", undefined)).toBe(base);
+    expect(pressedTaskApi(base, board(), "task-1", undefined)).toBe(base);
   });
 
   it("lets a press through only while the board still has the task on the host it was drawn for", () => {
-    expect(pressStillOnBoard(new Map([["task-1", card(STUDIO)]]), "task-1", STUDIO)).toBe(true);
-    expect(pressStillOnBoard(new Map([["task-1", card(MINI)]]), "task-1", STUDIO)).toBe(false);
-    expect(pressStillOnBoard(new Map(), "task-1", STUDIO)).toBe(false);
+    expect(pressStillOnBoard(board(card(STUDIO)), "task-1", STUDIO)).toBe(true);
+    expect(pressStillOnBoard(board(card(MINI)), "task-1", STUDIO)).toBe(false);
+    expect(pressStillOnBoard(board(), "task-1", STUDIO)).toBe(false);
+    expect(pressStillOnBoard(board(card(MINI), card(STUDIO)), "task-1", STUDIO)).toBe(true);
     // The board's own host answers for its own tasks itself.
-    expect(pressStillOnBoard(new Map([["task-1", card(STUDIO)]]), "task-1", undefined)).toBe(true);
-    expect(pressStillOnBoard(new Map(), "task-1", OWN)).toBe(true);
+    expect(pressStillOnBoard(board(card(STUDIO)), "task-1", undefined)).toBe(true);
+    expect(pressStillOnBoard(board(), "task-1", OWN)).toBe(true);
   });
 });
 
 describe("the selected card", () => {
-  const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
-  const base = { id: "task-1", title: "committed", host: STUDIO } as TaskCard;
-  const source = (card: TaskCard | undefined, settling: string[] = []): SelectionSource => ({
-    cardById: (id) => (card?.id === id ? card : undefined),
-    tasks: { settlingHosts: new Set(settling) },
+  const studio = { id: "task-1", title: "studio", host: STUDIO } as TaskCard;
+  const mini = { id: "task-1", title: "mini", host: MINI } as TaskCard;
+  const own = { id: "task-1", title: "own", host: OWN } as TaskCard;
+  const source = (...cards: TaskCard[]): SelectionSource => ({
+    cardOn: (id, host) => cards.find((each) => each.id === id && (each.host && !each.host.local ? each.host.id : null) === host),
   });
 
-  it("holds the card the screen showed, never one a render React dropped drew", async () => {
-    let shown: TaskCard | undefined;
-    const never = new Promise<never>(() => {});
-    function Suspends(): null {
-      throw never;
-    }
-    function Probe(props: { board: SelectionSource; suspend: boolean }) {
-      shown = useSelectedCard(props.board, "task-1");
-      return props.suspend ? React.createElement(Suspends) : null;
-    }
-    const tree = (board: SelectionSource, suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { board, suspend }));
-    await act(async () => { renderer = TestRenderer.create(tree(source(base), false), { unstable_isConcurrent: true } as never); });
-    expect(shown?.title).toBe("committed");
-    // A render that reads a newer copy, then suspends: React keeps the screen as it was.
-    await act(async () => { React.startTransition(() => renderer!.update(tree(source({ ...base, title: "dropped" }), true))); });
-    // The card leaves while its host reads its lanes again: the screen keeps what it showed.
-    await act(async () => { renderer!.update(tree(source(undefined, ["studio"]), false)); });
-    expect(shown?.title).toBe("committed");
-  });
-
-  it("does not take another host's same-id card for the task it shows, and ends once its host settled without it", async () => {
-    let shown: TaskCard | undefined;
-    function Probe(props: { board: SelectionSource }) {
-      shown = useSelectedCard(props.board, "task-1");
-      return null;
-    }
-    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { board: source(base) })); });
-    expect(shown).toBe(base);
-    // Its host reconnects; another host's copy under the id comes first.
-    await act(async () => { renderer!.update(React.createElement(Probe, { board: source({ ...base, host: MINI, title: "other" }, ["studio"]) })); });
-    expect(shown).toBe(base);
-    await act(async () => { renderer!.update(React.createElement(Probe, { board: source({ ...base, host: MINI, title: "other" }) })); });
-    expect(shown).toBeUndefined();
-    // Over: the same id coming back later is a new selection's, not a held one.
-    await act(async () => { renderer!.update(React.createElement(Probe, { board: source(undefined, ["studio"]) })); });
-    expect(shown).toBeUndefined();
+  it("is the task on the selection's host, never another host's under the same id", () => {
+    expect(selectedCard(source(mini, studio), { id: "task-1", host: "studio" })).toBe(studio);
+    expect(selectedCard(source(mini), { id: "task-1", host: "studio" })).toBeUndefined();
+    expect(selectedCard(source(mini, own), { id: "task-1" })).toBe(own);
+    expect(selectedCard(source(mini), { id: "task-1" })).toBeUndefined();
+    expect(selectedCard(source(studio), { id: null })).toBeUndefined();
   });
 });
 

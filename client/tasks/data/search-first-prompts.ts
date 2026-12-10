@@ -76,6 +76,8 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       for (const prompts of used.current) prompts.release(owner);
       subagentFirstPrompts.release(owner);
       used.current = new Set();
+      // Their reads give up their slots too: the next search (or the new API's) starts with all four.
+      requests.current = new Map();
     };
   }, [active, api, owner]);
   const subscribe = useMemo(() => (listener: () => void) => (active ? subscribeFirstPrompts(listener) : () => {}), [active]);

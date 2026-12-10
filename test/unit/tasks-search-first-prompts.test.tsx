@@ -103,6 +103,40 @@ describe("first-message search", () => {
     expect(backRead).toHaveBeenCalledTimes(4);
   });
 
+  it("gives the read slots back when the search is cleared, so searching again reads at once", async () => {
+    // The first four reads never answer; later ones do.
+    let calls = 0;
+    const read = vi.fn(() => (++calls <= 4 ? new Promise<never>(() => {}) : Promise.resolve(page("Dragonfruit here"))));
+    const cards = ["l-1", "l-2", "l-3", "l-4"].map((id) => makeCard(id));
+    const mounted = mount(read, cards);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(4);
+    mounted.update(cards, "");
+    mounted.update(cards, "dragonfruit");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(mounted.current.messages.get("l-1")).toBe("Dragonfruit here");
+  });
+
+  it("gives the read slots back when the board's API is replaced", async () => {
+    let calls = 0;
+    const read = vi.fn(() => (++calls <= 4 ? new Promise<never>(() => {}) : Promise.resolve(page("Dragonfruit here"))));
+    const cards = ["r-1", "r-2", "r-3", "r-4"].map((id) => makeCard(id));
+    const first = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
+    const second = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
+    let api: object = first;
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api as never, lanesFor(cards), "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(4);
+    api = second;
+    act(() => renderer!.update(<Probe />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(current.messages.get("r-1")).toBe("Dragonfruit here");
+  });
+
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

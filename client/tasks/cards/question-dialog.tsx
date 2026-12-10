@@ -4,7 +4,7 @@ import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-na
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
-import { openOnHost, remoteCard, sameHost, type TaskCard, type TaskHost } from "../model";
+import { hostKeyOf, openOnHost, remoteCard, sameHost, type TaskCard, type TaskHost } from "../model";
 import { cardApi } from "../data/route-owner";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
@@ -28,6 +28,8 @@ import { InlineTranslateButton, InlineTranslationNotice } from "../../translatio
 export function TaskQuestionDialog(props: {
   store: QuestionDialogStore;
   cardById(id: string): TaskCard | undefined;
+  /** The question's task on its host (`hostKeyOf`), on the all-hosts board, where `cardById` shows one host's card for an id two hosts share. */
+  cardOn?(id: string, host: string | null): TaskCard | undefined;
   submit(state: QuestionDialogState): Promise<void>;
   theme: PluginTheme;
   language: TasksLanguage;
@@ -80,7 +82,7 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
   // A same-id card of another host is not this question's: no title, translation or Open from it.
-  const found = props.cardById(state.agentId);
+  const found = props.cardOn ? props.cardOn(state.agentId, hostKeyOf(state)) : props.cardById(state.agentId);
   const card = found && sameHost(found, state) ? found : undefined;
   // Translations run on this plugin's server, which knows its own host's agents only.
   const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;

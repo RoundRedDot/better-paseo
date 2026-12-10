@@ -68,14 +68,14 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
 const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
 
 /**
- * `seen`: the hosts this board has shown online since it mounted (recorded
- * once a render commits). An offline host's last API stands in only for one
- * of them: a board mounted anew does not know what became of a host
- * meanwhile (taken off the configuration and added back under its id, say),
- * and a render React dropped showed nothing, so the board shows nothing of
- * it until it is back.
+ * `seen`: each host this board has shown online since it mounted, with the
+ * API the screen showed it through (recorded once a render commits). An
+ * offline host keeps that API, and only that one: a board mounted anew does
+ * not know what became of a host meanwhile (taken off the configuration and
+ * added back under its id, say), and an API a render React dropped was never
+ * shown, so the board shows nothing of the host until it is back.
  */
-function borrow(serverId: string, online: boolean, seen: ReadonlySet<string>): PaseoApi | undefined {
+function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, PaseoApi>): PaseoApi | undefined {
   const get = hostsApi.getPaseoClient;
   if (online && get) {
     try {
@@ -90,7 +90,7 @@ function borrow(serverId: string, online: boolean, seen: ReadonlySet<string>): P
       // Not connected after all: the last API, if any.
     }
   }
-  return seen.has(serverId) ? borrowed.get(serverId)?.api : undefined;
+  return seen.get(serverId);
 }
 
 /**
@@ -186,8 +186,6 @@ export interface AllHostsBoard {
   merged: boolean;
   /** The other configured hosts, for the host menu: whether each is connected. */
   hosts: readonly ConfiguredHost[];
-  /** The host that runs an agent the board knows of (its card, or a card naming it as parent); undefined on the own host or off. */
-  hostOf(agentId: string): TaskHost | undefined;
 }
 
 const NO_REMOTES: readonly Remote[] = [];
@@ -210,7 +208,7 @@ export function useAllHostsBoard(
   // connection holds, and a new one after it replaced the connection, which
   // the host list alone does not always show.
   const next: Remote[] = [];
-  const seen = useRef(new Set<string>()).current;
+  const seen = useRef(new Map<string, PaseoApi>()).current;
   if (on && canShowAllHosts()) {
     for (const host of others) {
       const online = host.status === "online";
@@ -232,8 +230,8 @@ export function useAllHostsBoard(
   const ownStatus = configured.find((host) => host.serverId === own.id)?.status;
   const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
   // A host whose connection Paseo replaced has a new store, which reads its
-  // cards afresh; until every lane has, the merged handle says the board is
-  // settling (`settlingHosts`), and a selected card of that host stays selected.
+  // cards afresh: until it has, they are off the board, and a selected one
+  // closes (`selectedCard`).
   const parts = useMemo<HostPart[] | null>(
     () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
       { host: ownHost, tasks },
@@ -244,14 +242,14 @@ export function useAllHostsBoard(
   useInsertionEffect(() => {
     commitCardApis(remotes);
     remotes.forEach((remote) => {
-      if (remote.host.online) seen.add(remote.host.id);
+      if (remote.host.online) seen.set(remote.host.id, remote.api);
     });
   }, [remotes, seen]);
   useInsertionEffect(() => {
     if (!canShowAllHosts()) return;
     forgetRemovedHosts(configured);
     const ids = new Set(configured.map((host) => host.serverId));
-    for (const id of [...seen]) if (!ids.has(id)) seen.delete(id);
+    for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
   }, [configured, seen]);
   // Routing and the merged handle's calls read the parts the screen shows: a
   // state per routed API, written once a render commits (a render React
@@ -277,14 +275,5 @@ export function useAllHostsBoard(
     routing.state.remotes = remotes;
   }, [routing, parts, remotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
-  const committed = useRef<RouteState | null>(null);
-  useInsertionEffect(() => {
-    committed.current = routing?.state ?? null;
-  }, [routing]);
-  const hostOf = useMemo(() => (agentId: string): TaskHost | undefined => {
-    const state = committed.current;
-    const host = state ? ownerOf(state.parts, agentId)?.host : undefined;
-    return host && !host.local ? host : undefined;
-  }, []);
-  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, hostOf };
+  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others };
 }

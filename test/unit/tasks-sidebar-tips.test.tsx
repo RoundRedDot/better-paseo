@@ -175,7 +175,7 @@ describe("sidebar action tips", () => {
     const setParams = vi.fn();
     const board = {
       language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, lanes,
-      tasks: { ready: true }, cardById: () => card, setParams, callbacks: {},
+      tasks: { ready: true }, cardById: () => card, cardOn: () => card, setParams, callbacks: {},
       stop: { phase: () => "idle" }, read: { available: false }, unarchive: { available: false }, archive: { pending: () => false }, buttonsFor: () => [],
     } as unknown as BoardController;
     const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: card.id, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats={false} />);
@@ -271,7 +271,7 @@ describe("sidebar action tips", () => {
     const onReveal = vi.fn();
     const board = {
       language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, lanes,
-      tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id),
+      tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id), cardOn: (id: string) => cards.find((card) => card.id === id),
       callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { available: false }, archive: { pending: () => false },
       buttonsFor: () => [],
     } as unknown as BoardController;
