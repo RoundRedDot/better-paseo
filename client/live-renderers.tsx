@@ -72,6 +72,7 @@ import { SelectionTranslationScope } from "./translation/ui";
 import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
 import { replyTranslationKey, useReplyTranslationPending } from "./translation/reply-pending";
 import { useWholeReplyTranslation } from "./translation/reply-whole";
+import { selectionViewText } from "./translation/selection";
 import {
   assistantPropsEqual,
   noticePropsEqual,
@@ -632,7 +633,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const whole = useWholeReplyTranslation(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
   const translating = inlineTranslationLoading(state);
-  const loading = replyPending || translating;
+  const dimmed = replyPending || (translating && !inlineReplyTranslation(state));
   // A writing card keeps the same document measure when its control moves into the header.
   const gutter = supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
   const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
@@ -677,12 +678,16 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
       {menuTarget === "block" ? <View pointerEvents="none" testID="reply-block-menu-highlight"
         style={{ position: "absolute", left: -BLOCK_MENU_HIGHLIGHT_OUTSET, right: (fullWidthHighlight ? 0 : gutter) - BLOCK_MENU_HIGHLIGHT_OUTSET, top: gap + leadingRuleOffset - BLOCK_MENU_HIGHLIGHT_OUTSET, bottom: -BLOCK_MENU_HIGHLIGHT_OUTSET,
           borderRadius: radiusV2.block, backgroundColor: tokens.blockSelection }} /> : null}
-      <View style={loading ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter, actionInProse ? translateSlot : undefined)}</View>
+      <View style={dimmed ? { opacity: 0.55 } : undefined}>{children(openingRuleMargin, gutter, actionInProse ? translateSlot : undefined)}</View>
       {menu ? <ReplyBlockMenu point={menu.point} selection={menu.data.selection} markdown={text} codexDirectives={codexDirectives}
         quoteImages={quoteImages} translation={enabled ? state : null} element={rootRef.current as unknown as Element | null} tokens={tokens} onClose={closeMenu} /> : null}
       {actionInProse ? null : translateSlot}
     </View>
   </View>;
+}
+
+function inlineReplyTranslation(state?: InlineTranslationState): string | null {
+  return state?.active && state.view ? selectionViewText(state.view) || null : null;
 }
 
 /** Interior blocks have no message footer, tail registration or timing reads. */
@@ -702,8 +707,11 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const hostSlotKey = useRef(`assistant:${agentId}:${timestamp.getTime()}:${item.data.blockIndex ?? "block"}`).current;
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
   const wholeShown = whole?.active && whole.view?.status === "done";
-  const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : item.data.text;
-  const imagePaths = useMemo(() => item.data.imagePaths ?? replyImagePaths(shown, codex), [item.data.imagePaths, shown, codex]);
+  const translated = inlineReplyTranslation(inline);
+  const shown = translated ?? item.data.text;
+  const translationStreaming = translated !== null && inline.view?.status === "running";
+  const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
+  const imagePaths = useMemo(() => splitImagePaths ?? replyImagePaths(shown, codex), [splitImagePaths, shown, codex]);
   if (wholeShown) return null;
   const codexDirectives = codex;
   return <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}
@@ -713,7 +721,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
     <SelectionTranslationScope agentId={agentId} kind="assistant_message" streaming={item.data.phase === "streaming"}>
       <InlineReplyBlock state={inline} replyKey={replyTranslationKey(agentId, timestamp.getTime())} theme={theme} tokens={tokens} compact={layout.compact} text={shown} originalText={item.data.text} codexDirectives={codexDirectives} firstBlock={item.data.blockIndex === 0} listContinuation={item.data.listContinuation}>{(openingRuleMargin, replyGutter, replyProseAction) => <MarkdownView replyProseAction={replyProseAction} codexDirectives={codexDirectives} text={shown} tokens={tokens} variant={preferences.markdownVariant} replyGutter={replyGutter}
         compact={layout.compact} firstBlock={item.data.blockIndex === 0} openingRuleMargin={openingRuleMargin} onRevealPath={onRevealPath}
-        listContinuation={item.data.listContinuation} imagePaths={imagePaths}
+        listContinuation={item.data.listContinuation} imagePaths={imagePaths} streaming={translationStreaming}
         probeId={`assistant:${timestamp.getTime()}:${item.data.blockIndex}`} />}</InlineReplyBlock>
     </SelectionTranslationScope>
     <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
@@ -737,7 +745,8 @@ function LiveAssistantMessageRenderer({
   const streaming = item.data.phase === "streaming";
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
   const wholeTranslated = whole?.active && whole.view?.status === "done" ? whole.view.result.translation : null;
-  const translated = wholeTranslated ?? (inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null);
+  const translated = wholeTranslated ?? inlineReplyTranslation(inline);
+  const translationStreaming = wholeTranslated === null && translated !== null && inline?.view?.status === "running";
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
   const codexDirectives = codex;
@@ -778,8 +787,8 @@ function LiveAssistantMessageRenderer({
   // scrolled back, and rendered twice per chunk. The hook gets a constant then.
   const pacedText = useRevealedText(reveal ? item.data.text : "", reveal && streaming ? "streaming" : "complete");
   const revealed = reveal ? pacedText : item.data.text;
-  const imageSource = wholeTranslated ?? revealed;
-  const splitImagePaths = wholeTranslated === null ? item.data.imagePaths : undefined;
+  const imageSource = translated ?? revealed;
+  const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
   const imagePaths = useMemo(() => splitImagePaths ?? replyImagePaths(imageSource, codexDirectives), [splitImagePaths, imageSource, codexDirectives]);
 
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
@@ -835,7 +844,7 @@ function LiveAssistantMessageRenderer({
             variant={preferences.markdownVariant}
             tone={warningReply ? "warning" : "default"}
             compact={layout.compact}
-            streaming={streaming}
+            streaming={streaming || translationStreaming}
             onRevealPath={handleRevealPath}
             imagePaths={imagePaths}
             probeId={`assistant:${timestamp.getTime()}`}

@@ -7,7 +7,7 @@ import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin }
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
-it.skipIf(!paseoBin() || !webHostAvailable())("copies and streams a file detail selection from its right-click menu", async () => {
+it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and a whole reply block from their right-click menus", async () => {
   const web = await serveWebHost();
   const daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
   let plugin: string | undefined;
@@ -25,7 +25,8 @@ it.skipIf(!paseoBin() || !webHostAvailable())("copies and streams a file detail 
     const event = (content: string, finish: string | null = null) =>
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] })}\n\n`;
     response.writeHead(200, { "Content-Type": "text/event-stream" });
-    response.write(event("示例"));
+    const wholeBlock = requestText.includes("Fixture");
+    response.write(event(wholeBlock ? "整块" : "示例"));
     finishTranslation = () => response.end(event("译文", "stop") + "data: [DONE]\n\n");
   });
   try {
@@ -98,6 +99,18 @@ it.skipIf(!paseoBin() || !webHostAvailable())("copies and streams a file detail 
     await page.getByText("示例译文", { exact: true }).waitFor({ timeout: 10_000 });
     expect(requestText).toContain("first example\nsecond example");
     expect(requestText).not.toContain("third example");
+
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.getByText("Fixture", { exact: true }).click({ button: "right" });
+    await menu.getByText("Translate", { exact: true }).click();
+    const reply = page.locator("[data-bcblock]").filter({ hasText: "整块" }).first();
+    await reply.getByText("整块", { exact: true }).waitFor({ timeout: 10_000 });
+    expect(requestText).toContain("Fixture");
+    finishTranslation!();
+    await reply.getByText("整块译文", { exact: true }).click({ button: "right", timeout: 10_000 });
+    await menu.getByText("Show original", { exact: true }).click();
+    await page.getByText("Fixture", { exact: true }).waitFor({ timeout: 10_000 });
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
     endpoint.close();

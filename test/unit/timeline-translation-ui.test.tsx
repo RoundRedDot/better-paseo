@@ -1135,6 +1135,44 @@ describe("timeline translation", () => {
     expect(mocks.rpc).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["standalone", {}],
+    ["interior", { blockIndex: 0 }],
+    ["last", { blockIndex: 1, messageText: "Neighbor block\n\nOriginal block" }],
+  ] as const)("streams the %s block in place and restores the original after a failed stream", async (_label, shape) => {
+    vi.useFakeTimers();
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
+      .mockResolvedValueOnce({ state: "error", error: "disconnected" })
+      .mockResolvedValueOnce(doneState("完整译文"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      React.createElement(LiveAssistantRenderer, assistantProps({ text: "Neighbor block", phase: "complete", blockIndex: 1 }) as never),
+      React.createElement(LiveAssistantRenderer, assistantProps({ ...shape, text: "Original block", phase: "complete" }) as never))); });
+    const button = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate")[1]!;
+    const displayed = () => collectTexts(renderer!.root);
+    const poll = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Original block");
+    await poll();
+    expect(displayed()).toContain("第一段");
+    expect(displayed()).not.toContain("Original block");
+    expect(displayed()).toContain("Neighbor block");
+    await poll();
+    expect(displayed()).toContain("第二段");
+    await poll();
+    expect(displayed()).toContain("Original block");
+    expect(displayed()).not.toContain("第一段");
+    expect(button().props.accessibilityLabel).toBe("Retry");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("完整译文");
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Original block");
+    expect(mocks.rpc.mock.calls.filter(([request]) => request.action === "start").map(([request]) => request.text))
+      .toEqual(["Original block", "Original block"]);
+  });
+
   it("shows a restore glyph, label and tip only while the translation is shown", async () => {
     const pending = deferred<ReturnType<typeof doneState>>();
     mocks.rpc.mockReturnValueOnce(pending.promise);
