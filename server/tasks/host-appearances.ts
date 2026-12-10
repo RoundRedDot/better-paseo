@@ -47,29 +47,41 @@ export function createHostAppearances(path = join(pluginDataDir(), "tasks-host-a
   let entries: Stored[] = [];
   let loaded: Promise<void> | null = null;
   let writes: Promise<unknown> = Promise.resolve();
-  const load = () => loaded ??= (async () => {
-    let content: string;
-    try {
-      content = await readFile(path, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
-    try {
-      entries = schema.parse(JSON.parse(content));
-    } catch {
-      // A damaged file starts over: the devices send their sets again.
-      entries = [];
-    }
-  })();
+  const load = () => {
+    loaded ??= (async () => {
+      let content: string;
+      try {
+        content = await readFile(path, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+      }
+      try {
+        entries = schema.parse(JSON.parse(content));
+      } catch {
+        // A damaged file starts over: the devices send their sets again.
+        entries = [];
+      }
+    })();
+    const attempt = loaded;
+    // A read that failed (not a missing file) is tried again by the next call.
+    attempt.catch(() => {
+      if (loaded === attempt) loaded = null;
+    });
+    return attempt;
+  };
   return {
     async list(): Promise<HostAppearanceEntry[]> {
+      // After the writes asked for before: a device that published and then asks reads its own change.
+      await writes;
       await load();
       return current(entries);
     },
     publish(device: string, sent: readonly HostAppearanceEntry[], now = Date.now()): Promise<HostAppearanceEntry[]> {
       const run = writes.then(async () => {
         await load();
+        // Stamps never repeat or go back: two changes in one millisecond, or a clock set back, still order as they came.
+        const stamp = Math.max(now, ...entries.map((entry) => entry.setAt + 1));
         const set = new Map<string, HostAppearanceEntry>();
         for (const entry of sent) if (entry.color !== null || entry.icon !== null) set.set(entry.serverId, entry);
         let changed = false;
@@ -87,10 +99,10 @@ export function createHostAppearances(path = join(pluginDataDir(), "tasks-host-a
           }
           // Changed, or cleared: a cleared host falls back to another device's choice.
           changed = true;
-          if (mine) next.push({ serverId: stored.serverId, color: mine.color, icon: mine.icon, by: device, setAt: now });
+          if (mine) next.push({ serverId: stored.serverId, color: mine.color, icon: mine.icon, by: device, setAt: stamp });
         }
         for (const entry of set.values()) {
-          next.push({ serverId: entry.serverId, color: entry.color, icon: entry.icon, by: device, setAt: now });
+          next.push({ serverId: entry.serverId, color: entry.color, icon: entry.icon, by: device, setAt: stamp });
           changed = true;
         }
         if (changed) {

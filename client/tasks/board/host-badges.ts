@@ -21,7 +21,11 @@
  * desktop's own machine and shows the name elsewhere; here it shows the name.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { hostAsyncStorageGet, readHostAsyncKey } from "../../ui/tokens/host-appearance-shim";
+import * as ReactNative from "react-native";
+import { Platform } from "react-native";
+import { HOST_APPEARANCES_MAX, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
+import { hostAsyncStorageGet } from "../../ui/tokens/host-appearance-shim";
+import { pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared } from "./host-appearance-hub";
 import type { TaskHostBadge } from "../model";
 
 export const DAEMON_REGISTRY_KEY = "@paseo:daemon-registry";
@@ -141,6 +145,30 @@ export function parseRegistryChoices(raw: string | null): Map<string, HostAppear
   return out;
 }
 
+/**
+ * Whether a read of the stored list is one to act on: a list (its odd
+ * entries are skipped), or no list at all. Anything else is a damaged or
+ * half-written value, which must not read as "no colours set": the sync
+ * would clear what this device shared.
+ */
+export function registryReadable(raw: string | null): boolean {
+  if (raw === null || raw === "") return true;
+  try {
+    return Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+/** The device's set as shared: hosts with a colour or an icon chosen, in server id order, at most the RPC's cap. */
+export function appearanceEntries(choices: ReadonlyMap<string, HostAppearanceChoice>): HostAppearanceEntry[] {
+  return [...choices]
+    .filter(([, choice]) => choice.color !== null || choice.icon !== null)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, HOST_APPEARANCES_MAX)
+    .map(([serverId, choice]) => ({ serverId, color: choice.color, icon: choice.icon }));
+}
+
 // --- Store ---------------------------------------------------------------
 
 /** Look at the stored list at most this often. */
@@ -181,6 +209,8 @@ const state: {
 };
 const listeners = new Set<() => void>();
 let poll: ReturnType<typeof setInterval> | null = null;
+let appStateSubscription: { remove(): void } | null = null;
+let stopShared: (() => void) | null = null;
 
 /** Test seam: the stored list's raw JSON, read once per look. `null` reads the host's storage. */
 let readerOverride: (() => string | null | Promise<string | null>) | null = null;
@@ -190,14 +220,14 @@ export function setRegistryReaderForTests(reader: (() => string | null | Promise
   state.checkedAt = -Infinity;
 }
 
-function webRegistry(): string | null | undefined {
+function webRegistry(): Read | undefined {
   try {
     const storage = (globalThis as { localStorage?: Pick<Storage, "getItem"> }).localStorage;
     if (!storage || typeof storage.getItem !== "function") return undefined;
     return storage.getItem(DAEMON_REGISTRY_KEY);
   } catch {
     // Reading `localStorage` throws where storage is blocked.
-    return null;
+    return READ_FAILED;
   }
 }
 
@@ -219,9 +249,6 @@ function notifyLater(): void {
 
 const sortedKey = (map: ReadonlyMap<string, unknown>) => JSON.stringify([...map].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
-/** This device's choices changed: what follows them (`onHostChoices`). */
-const choiceWatchers = new Set<(choices: ChoiceMap) => void>();
-
 /** The badges drawn, from this device's choices and the shared ones. The map keeps its identity while nothing in it changed. */
 function remerge(): void {
   const next = new Map<string, HostBadge>();
@@ -233,28 +260,27 @@ function remerge(): void {
   notifyLater();
 }
 
-/** Takes one read of the stored list. */
-function apply(raw: string | null): void {
+/** A read that failed: nothing read, nothing changes. */
+const READ_FAILED = Symbol("read failed");
+type Read = string | null | typeof READ_FAILED;
+
+/** Takes one read of the stored list; a failed or unreadable one changes nothing. */
+function apply(raw: Read): void {
+  if (raw === READ_FAILED || !registryReadable(raw)) return;
   const next = parseRegistryChoices(raw);
   const key = sortedKey(next);
-  if (key === state.choicesKey) return;
-  state.choicesKey = key;
-  state.choices = next.size ? next : NO_CHOICES;
-  remerge();
-  for (const watch of choiceWatchers) watch(state.choices);
+  if (key !== state.choicesKey) {
+    state.choicesKey = key;
+    state.choices = next.size ? next : NO_CHOICES;
+    remerge();
+  }
+  // Every copy of the plugin sends what any copy read (`host-appearance-hub.ts`).
+  setDeviceSet(appearanceEntries(state.choices));
 }
 
 /** This device's choices as last read (`checkHostBadges` reads them again); null before the first read. */
 export function hostChoices(): ChoiceMap | null {
   return state.choicesKey === "" ? null : state.choices;
-}
-
-/** Calls `watch` each time a read finds this device's choices changed; returns the cleanup. */
-export function onHostChoices(watch: (choices: ChoiceMap) => void): () => void {
-  choiceWatchers.add(watch);
-  return () => {
-    choiceWatchers.delete(watch);
-  };
 }
 
 /** Takes the colours and icons the user's other devices set, as the board's host keeps them. */
@@ -271,26 +297,33 @@ export function setSharedHostAppearances(entries: readonly { serverId: string; c
   remerge();
 }
 
-/**
- * The syncs that share colours through each host's plugin server
- * (`host-appearance-sync.ts`), one per host this plugin runs on. A board
- * showing badges, or a focus while one shows, pokes each: it sends this
- * device's set if the host has not taken it yet, and asks for the shared set.
- */
-const sharedSyncs = new Set<() => void>();
-export function addSharedHostAppearanceSync(poke: () => void): () => void {
-  sharedSyncs.add(poke);
-  return () => {
-    sharedSyncs.delete(poke);
-  };
+/** The stored list through the host's AsyncStorage; a storage error fails the read rather than reading as no list. */
+function readNative(multiGet: NonNullable<ReturnType<typeof hostAsyncStorageGet>>): Promise<Read> {
+  return new Promise((resolve) => {
+    try {
+      multiGet([DAEMON_REGISTRY_KEY], (errors, result) => {
+        if (Array.isArray(errors) && errors.length > 0) {
+          resolve(READ_FAILED);
+          return;
+        }
+        const value = result?.[0]?.[1];
+        resolve(typeof value === "string" ? value : null);
+      });
+    } catch {
+      resolve(READ_FAILED);
+    }
+  });
 }
 
-function readNow(): string | null | undefined | Promise<string | null> {
-  if (readerOverride) return readerOverride();
+function readNow(): Read | Promise<Read> {
+  if (readerOverride) {
+    const read = readerOverride();
+    return read instanceof Promise ? read.then((value) => value, () => READ_FAILED) : read;
+  }
   const web = webRegistry();
   if (web !== undefined) return web;
   const multiGet = hostAsyncStorageGet();
-  return multiGet ? readHostAsyncKey(multiGet, DAEMON_REGISTRY_KEY) : null;
+  return multiGet ? readNative(multiGet) : null;
 }
 
 /** Looks at the stored list unless it looked within `RECHECK_MS`. */
@@ -305,10 +338,10 @@ export function checkHostBadges(now: number = Date.now()): void {
   try {
     raw = readNow();
   } catch {
-    raw = null;
+    raw = READ_FAILED;
   }
   if (!(raw instanceof Promise)) {
-    apply(raw ?? null);
+    apply(raw);
     return;
   }
   state.inflight = true;
@@ -331,8 +364,18 @@ export function checkHostBadges(now: number = Date.now()): void {
 
 const lookNow = () => {
   checkHostBadges();
-  for (const poke of [...sharedSyncs]) poke();
+  pokeSyncs();
 };
+
+/** React Native's `AppState`, where there is one (absent on web and in tests that leave it out). */
+function appState(): { addEventListener(type: "change", listener: (state: string) => void): { remove(): void } } | null {
+  try {
+    const value = (ReactNative as { AppState?: unknown }).AppState as { addEventListener?: unknown } | undefined;
+    return value && typeof value.addEventListener === "function" ? (value as ReturnType<typeof appState>) : null;
+  } catch {
+    return null;
+  }
+}
 
 function onVisibility() {
   if (typeof document === "undefined" || document.visibilityState === "visible") lookNow();
@@ -352,6 +395,14 @@ function subscribe(listener: () => void): () => void {
       target.addEventListener("storage", onStorage);
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     }
+    // A native app back in front: a board left mounted asks again, as a web page's focus does.
+    if (Platform.OS !== "web") {
+      appStateSubscription = appState()?.addEventListener("change", (next) => {
+        if (next === "active") lookNow();
+      }) ?? null;
+    }
+    // Every copy's board draws what any host handed back.
+    stopShared = watchShared(setSharedHostAppearances);
     // Paseo's list is read every few seconds (a change there is sent by the syncs); the shared colours only on a showing or a focus.
     poll = setInterval(() => checkHostBadges(), POLL_MS);
   }
@@ -363,6 +414,10 @@ function subscribe(listener: () => void): () => void {
       target.removeEventListener("storage", onStorage);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
     }
+    appStateSubscription?.remove();
+    appStateSubscription = null;
+    stopShared?.();
+    stopShared = null;
     if (poll !== null) clearInterval(poll);
     poll = null;
   };
@@ -408,8 +463,11 @@ export function resetHostBadgesForTests(): void {
   state.choicesKey = "";
   state.shared = NO_SHARED;
   state.sharedKey = "";
-  choiceWatchers.clear();
-  sharedSyncs.clear();
+  appStateSubscription?.remove();
+  appStateSubscription = null;
+  stopShared?.();
+  stopShared = null;
+  resetHostAppearanceHubForTests();
   state.checkedAt = -Infinity;
   state.inflight = false;
   state.again = false;

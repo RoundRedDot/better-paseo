@@ -1,7 +1,10 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
-import { hostAppearancesRpc, publishHostAppearancesRpc, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
-import { addSharedHostAppearanceSync, hostChoices, onHostChoices, setSharedHostAppearances, type HostAppearanceChoice } from "./host-badges";
+import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../../shared/host-appearance-rpc";
+import { addSync, deviceSet, nextSeq, offerShared } from "./host-appearance-hub";
+
+// The set as sent is built where Paseo's list is read.
+export { appearanceEntries } from "./host-badges";
 
 /**
  * Shares this device's host colours and icons with the user's other devices
@@ -38,72 +41,109 @@ function randomId(): string {
   return id;
 }
 
+/** A failed read or write of the stored id: nothing is sent under an id that may not last. (No `class`: legacy Hermes cannot compile one.) */
+const unavailable = (what: string) => new Error(`device id ${what}`);
+
+/** The stored id, or null where none is stored yet; rejects where storage failed. */
 async function readStoredId(): Promise<string | null> {
   if (Platform.OS === "web") {
+    const storage = globalThis.localStorage;
+    // No storage at all (a sandbox): an id for this run only.
+    if (!storage) return null;
     try {
-      return globalThis.localStorage?.getItem(DEVICE_KEY) ?? null;
+      return storage.getItem(DEVICE_KEY);
     } catch {
-      return null;
+      throw unavailable("read failed");
     }
   }
   const storage = nativeStorage();
   if (!storage) return null;
-  return new Promise((resolve) => storage.multiGet([DEVICE_KEY], (errors, values) => resolve(errors?.length ? null : values?.[0]?.[1] ?? null)));
+  return new Promise((resolve, reject) => {
+    try {
+      storage.multiGet([DEVICE_KEY], (errors, values) => {
+        if (errors?.length) reject(unavailable("read failed"));
+        else resolve(values?.[0]?.[1] ?? null);
+      });
+    } catch {
+      reject(unavailable("read failed"));
+    }
+  });
 }
 
+/** Stores `id`; rejects where storage failed. */
 async function storeId(id: string): Promise<void> {
   if (Platform.OS === "web") {
+    const storage = globalThis.localStorage;
+    if (!storage) return;
     try {
-      globalThis.localStorage?.setItem(DEVICE_KEY, id);
+      storage.setItem(DEVICE_KEY, id);
     } catch {
-      // Storage blocked: the id lasts this run only.
+      throw unavailable("write failed");
     }
     return;
   }
   const storage = nativeStorage();
   if (!storage) return;
-  await new Promise<void>((resolve) => storage.multiSet([[DEVICE_KEY, id]], () => resolve()));
+  await new Promise<void>((resolve, reject) => {
+    try {
+      storage.multiSet([[DEVICE_KEY, id]], (errors) => (errors?.length ? reject(unavailable("write failed")) : resolve()));
+    } catch {
+      reject(unavailable("write failed"));
+    }
+  });
 }
+
+const usable = (id: string | null): id is string => typeof id === "string" && id.length >= 8 && id.length <= 80;
 
 /**
  * This device's id, kept in its storage. One promise per JavaScript runtime:
  * Paseo runs this plugin once per host, and every copy must send under the
- * same id, or one could not clear what another sent.
+ * same id, or one could not clear what another sent. A storage failure
+ * rejects, and the next call tries again: a fresh id after a failed read
+ * would leave what the stored one sent beyond this device's reach. Where
+ * there is no storage at all, the id lasts this run. After storing a new id
+ * it reads the stored one back, so two pages starting at once settle on the
+ * id that stayed.
  */
 export function deviceId(): Promise<string> {
   const holder = globalThis as Record<string, unknown>;
   const existing = holder[DEVICE_GLOBAL] as Promise<string> | undefined;
   if (existing) return existing;
   const next = (async () => {
-    const stored = await readStoredId().catch(() => null);
-    if (stored && stored.length >= 8) return stored;
-    const id = randomId();
-    await storeId(id).catch(() => {});
-    return id;
+    const stored = await readStoredId();
+    if (usable(stored)) return stored;
+    const fresh = randomId();
+    await storeId(fresh);
+    const kept = await readStoredId();
+    // No storage: nothing to read back.
+    if (kept === null) return fresh;
+    if (usable(kept)) return kept;
+    throw unavailable("did not stay");
   })();
   holder[DEVICE_GLOBAL] = next;
+  next.catch(() => {
+    if (holder[DEVICE_GLOBAL] === next) delete holder[DEVICE_GLOBAL];
+  });
   return next;
 }
 
-/** The device's set as sent: hosts with a colour or an icon chosen, in server id order. */
-export function appearanceEntries(choices: ReadonlyMap<string, HostAppearanceChoice>): HostAppearanceEntry[] {
-  return [...choices]
-    .filter(([, choice]) => choice.color !== null || choice.icon !== null)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([serverId, choice]) => ({ serverId, color: choice.color, icon: choice.icon }));
+/** Test seam: forget the id this runtime holds. */
+export function resetDeviceIdForTests(): void {
+  delete (globalThis as Record<string, unknown>)[DEVICE_GLOBAL];
 }
 
 /**
  * Shares through `client`'s host; returns the cleanup. Does nothing by
- * itself: it rides on the board's reads of Paseo's list (`host-badges.ts`),
- * which run only while a board shows host badges. Each read that finds this
- * device's set changed sends it; a board showing, or a focus while one
- * shows, sends a set the host has not taken yet (one that failed) and asks
- * for the shared set.
+ * itself: it rides on the boards' reads of Paseo's list (`host-badges.ts`),
+ * which run only while a board shows host badges, in any copy of this
+ * plugin (`host-appearance-hub.ts`). Each read that finds this device's set
+ * changed sends it; a board showing, or the page or app back in front while
+ * one shows, sends a set the host has not taken yet (one that failed) and
+ * asks for the shared set.
  */
 export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">, options: { device?: () => Promise<string> } = {}): () => void {
   let stopped = false;
-  /** The set this host last took from this device, as sent; null until one went through. */
+  /** The set this host last took from this device, by key; null until one went through. */
   let sentKey: string | null = null;
   let sending = false;
   let sendAgain = false;
@@ -111,27 +151,32 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
   const device = options.device ?? deviceId;
 
   const send = () => {
-    const choices = hostChoices();
-    // Before Paseo's list is read, an empty set would clear what this device sent before.
-    if (stopped || !choices) return;
-    const entries = appearanceEntries(choices);
-    const key = JSON.stringify(entries);
-    if (key === sentKey) return;
+    if (stopped) return;
+    // A change while a send is out is looked at when it returns, even one back to what this host took last.
     if (sending) {
       sendAgain = true;
       return;
     }
+    // Before a good read of Paseo's list, an empty set would clear what this device sent before.
+    const set = deviceSet();
+    if (!set || set.key === sentKey) return;
     sending = true;
-    void device()
-      .then((id) => client.rpc(publishHostAppearancesRpc, { device: id, entries }))
+    let seq = 0;
+    void Promise.resolve()
+      .then(() => device())
+      .then((id) => {
+        // Numbered as it leaves: a refresh asked for while the id was read left earlier.
+        seq = nextSeq();
+        return client.rpc(publishHostAppearancesRpc, { device: id, entries: set.entries });
+      })
       .then(
         (result) => {
           if (stopped) return;
-          sentKey = key;
+          sentKey = set.key;
           refreshedAt = Date.now();
-          if (Array.isArray(result?.entries)) setSharedHostAppearances(result.entries);
+          if (Array.isArray(result?.entries)) offerShared(result.entries, seq);
         },
-        // A host whose plugin has no sharing yet, or a dropped connection: the next change or showing sends again.
+        // No stored device id, a host whose plugin has no sharing yet, or a dropped connection: the next change or showing sends again.
         () => {},
       )
       .finally(() => {
@@ -148,23 +193,30 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     const now = Date.now();
     if (now - refreshedAt < REFRESH_GAP_MS) return;
     refreshedAt = now;
+    let seq = 0;
     // Through a promise: a call that throws at once is a failed refresh, never the caller's error.
-    void Promise.resolve().then(() => client.rpc(hostAppearancesRpc, {})).then(
-      (result) => {
-        if (!stopped && Array.isArray(result?.entries)) setSharedHostAppearances(result.entries);
-      },
-      () => {},
-    );
+    void Promise.resolve()
+      .then(() => {
+        seq = nextSeq();
+        return client.rpc(hostAppearancesRpc, {});
+      })
+      .then(
+        (result) => {
+          if (!stopped && Array.isArray(result?.entries)) offerShared(result.entries, seq);
+        },
+        () => {},
+      );
   };
 
-  const stopWatching = onHostChoices(send);
-  const stopPokes = addSharedHostAppearanceSync(() => {
-    send();
-    refresh();
+  const stopSync = addSync({
+    changed: send,
+    poke() {
+      send();
+      refresh();
+    },
   });
   return () => {
     stopped = true;
-    stopWatching();
-    stopPokes();
+    stopSync();
   };
 }
