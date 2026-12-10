@@ -335,6 +335,23 @@ function readNow(): Read | Promise<Read> {
   return multiGet ? readNative(multiGet) : READ_FAILED;
 }
 
+/**
+ * This device's set as Paseo's list holds it now, read afresh; null where
+ * the read failed. The record is stamped from this read, under the lock
+ * every window of this device takes (`host-appearance-sync.ts`): a set read
+ * before taking it may be one another window has changed since.
+ */
+export async function readDeviceChoices(): Promise<DeviceChoice[] | null> {
+  let raw: Read;
+  try {
+    raw = await readNow();
+  } catch {
+    return null;
+  }
+  if (raw === READ_FAILED || !registryReadable(raw)) return null;
+  return appearanceEntries(parseRegistryChoices(raw));
+}
+
 /** Looks at the stored list unless it looked within `RECHECK_MS`. */
 export function checkHostBadges(now: number = Date.now()): void {
   if (now - state.checkedAt < RECHECK_MS) return;

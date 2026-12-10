@@ -6,6 +6,7 @@ import { addSync, deviceSet, dropSource, forgetAnswer, highestStamp, knownRecord
 
 // The set as sent is built where Paseo's list is read.
 export { appearanceEntries } from "./host-badges";
+import { readDeviceChoices } from "./host-badges";
 
 /**
  * Shares this device's host colours and icons with the user's other devices
@@ -210,12 +211,15 @@ function recordHolder(): RecordHolder {
  * the version and stamps must outlast a restart, or a set sent again would
  * look like a newer change. Read from storage each time, under the page's
  * lock: another window of this device may have changed it since. One at a
- * time per runtime; a storage failure rejects and sends nothing. Where the
- * stored record is gone, this device's newest record a host answered with
- * (`fallback`) stands in. Null for a device with no record anywhere and
- * nothing set: nothing to share.
+ * time per runtime; a storage failure rejects and sends nothing. The set is
+ * read under the lock too (`readSet`): one read before it may be stale by
+ * the time the lock is taken, after another window cleared a colour, and
+ * stamped above that window's record it would bring the colour back. Where
+ * the stored record is gone, this device's newest record a host answered
+ * with (`fallback`) stands in. Null for a device with no record anywhere
+ * and nothing set, or a read of the set that failed: nothing to send.
  */
-function recordFor(set: readonly DeviceChoice[], seen: number, fallback: Stamped | null): Promise<Stamped | null> {
+function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: number, fallback: Stamped | null): Promise<Stamped | null> {
   const holder = recordHolder();
   const run = holder.chain.then(() =>
     withLock("better-paseo-host-appearance-record", async () => {
@@ -230,7 +234,8 @@ function recordFor(set: readonly DeviceChoice[], seen: number, fallback: Stamped
       // Lost here (cleared storage, a damaged value): what a host holds from this device stands in,
       // so a clear still goes above the colours it sent before.
       previous ??= fallback;
-      if (!previous && set.length === 0) return null;
+      const set = await readSet();
+      if (!set || (!previous && set.length === 0)) return null;
       const next = stampRecord(previous, set, seen);
       if (next !== previous) await store(RECORD_KEY, JSON.stringify(next));
       return next;
@@ -301,10 +306,8 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     setSelf(id);
     if (!(await list(id)) || stopped) return;
     // The set as it is now, stamped above every record seen.
-    const set = deviceSet();
-    if (!set) return;
     const own = knownRecord(id);
-    const record = await recordFor(set.entries, highestStamp(), own && { version: own.version, entries: own.entries });
+    const record = await recordFor(readDeviceChoices, highestStamp(), own && { version: own.version, entries: own.entries });
     // Stopped while the record was kept (a reload): a newer copy sends now, and this one must not write over it.
     if (!record || stopped || record.version === sentVersion) return;
     const seq = nextSeq();

@@ -128,7 +128,7 @@ function fakeHost(preset: Array<{ device: string; serverId: string; color: strin
 }
 
 const flush = async () => {
-  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  for (let index = 0; index < 30; index += 1) await Promise.resolve();
 };
 
 let copies: Array<Awaited<ReturnType<typeof pluginCopy>>> = [];
@@ -522,9 +522,16 @@ describe("host colour sharing across the plugin's copies and races", () => {
     vi.useFakeTimers();
     const a = await copy();
     const b = await copy();
+    // One stored list, as every copy reads it; copy A's first read is slow and finds red, set before.
+    const stored = list(entry("studio", { color: "blue", badgeDisplay: "name" }));
     let releaseA!: (value: string) => void;
-    a.badges.setRegistryReaderForTests(() => new Promise<string>((resolve) => (releaseA = resolve)));
-    b.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "blue", badgeDisplay: "name" })));
+    let slow = true;
+    a.badges.setRegistryReaderForTests(() => {
+      if (!slow) return stored;
+      slow = false;
+      return new Promise<string>((resolve) => (releaseA = resolve));
+    });
+    b.badges.setRegistryReaderForTests(() => stored);
     const host = fakeHost();
     a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
     // Copy A's board begins a slow read and closes; copy B's reads blue.
@@ -635,6 +642,47 @@ describe("host colour sharing across the plugin's copies and races", () => {
     });
     // This window reads blue too, and sends the other window's record as it is.
     expect(host.record()).toEqual({ device: DEVICE, ...blue });
+    hide();
+  });
+
+  it("stamps the set as it is once it holds the record, not as read before another window changed it", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.published).toEqual([[{ serverId: "studio", color: "red", icon: null }]]);
+    // The next read of this device's record waits: meanwhile another window clears red and keeps its record.
+    const RECORD = "@better-paseo:host-appearance-record";
+    let release!: () => void;
+    let holding = true;
+    a.sync.setDeviceStorageForTests({
+      get: (key) => {
+        if (key !== RECORD || !holding) return deviceStorage.get(key) ?? null;
+        holding = false;
+        return new Promise((resolve) => (release = () => resolve(deviceStorage.get(key) ?? null)));
+      },
+      set: (key, value) => void deviceStorage.set(key, value),
+    });
+    // Back in front: a pass starts with the set this window read, red.
+    await a.act(async () => {
+      appState.emit("active");
+      await flush();
+    });
+    expect(holding).toBe(false);
+    stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    const cleared = { version: 9, entries: [] };
+    deviceStorage.set(RECORD, JSON.stringify(cleared));
+    await a.act(async () => {
+      release();
+      await flush();
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    // Red never goes out again: stamped above the other window's clear, it would come back on every device.
+    expect(host.published.slice(1).some((set) => set.some((each) => each.color === "red"))).toBe(false);
+    expect(host.record()).toEqual({ device: DEVICE, ...cleared });
     hide();
   });
 
