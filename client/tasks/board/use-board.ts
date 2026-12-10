@@ -596,6 +596,7 @@ export function useBoard(
   const hostOptions = useMemo<readonly HostOption[]>(() => {
     if (!hostFilterShown) return NO_HOST_OPTIONS;
     const own = configuredHosts.find((host) => host.serverId === hostId);
+    const offBoard = new Map(allHosts.offBoard.map((host) => [host.id, host.tasks]));
     const option = (id: string, label: string, summary: ConfiguredHost | undefined, local: boolean, badge = hostBadgeOf(hostBadges, id, summary)): HostOption => ({
       id,
       label: label || id,
@@ -605,12 +606,13 @@ export function useBoard(
       local,
       glyph: badge.glyph,
       color: badge.color,
+      ...(offBoard.has(id) ? { offBoardLanes: offBoard.get(id)!.lanes } : null),
     });
     return [
       option(hostId, own?.label || props.host.label, own, true),
       ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host, false)),
     ];
-  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts, hostBadges]);
+  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts, hostBadges, allHosts.offBoard]);
   const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));

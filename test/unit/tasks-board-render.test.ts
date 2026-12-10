@@ -9379,6 +9379,35 @@ describe("the host filter on the desktop bar", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("counts a host left out of the pick from its own cards, and shows them at once when it is picked", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const other = createFakePaseo({ agents: [makeAgent({ id: "remote-review", status: "idle", requiresAttention: true }), makeAgent({ id: "remote-running", status: "running" })] });
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(800); }); };
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "host-1" })); });
+    layOut(1600);
+    await settle();
+    // Studio is left out: none of its cards is on the board, yet the menu counts them.
+    const remote = () => cards().filter((node) => String(node.props.card.id).startsWith("remote-"));
+    expect(remote()).toHaveLength(0);
+    act(() => hostButton()[0]!.props.onPress());
+    expect(textOf(menuOption("Studio"))).toBe("Studio2");
+    // Picked, its cards join from what was already read: no list is read again.
+    const lists = () => other.calls.filter((call) => call.method === "agents.list").length;
+    const before = lists();
+    await act(async () => { renderer!.update(screen(false, { host: "host-1,studio" })); });
+    expect(remote().map((node) => node.props.card.id).sort()).toEqual(["remote-review", "remote-running"]);
+    await settle();
+    expect(lists()).toBe(before);
+    // The own host left out counts its cards from its own store too.
+    await act(async () => { renderer!.update(screen(false, { host: "studio" })); });
+    await settle();
+    expect(textOf(menuOption("Local"))).toBe("Local6");
+  });
+
   it("leaves the own host's history unread while the filter leaves that host out and a search runs", async () => {
     hostsWith("host-1", "studio");
     const old = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();

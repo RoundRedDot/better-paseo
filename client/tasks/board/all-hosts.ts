@@ -191,17 +191,32 @@ export interface AllHostsBoard {
   hosts: readonly ConfiguredHost[];
   /** Whether the board's own host is connected, as Paseo says (true when it says nothing): a board of that host alone searches by it too. */
   ownOnline: boolean;
+  /**
+   * The hosts read but left off the board by the host filter, each with its
+   * own store: the host menu counts their cards from it.
+   */
+  offBoard: readonly OffBoardHost[];
 }
+
+/** A host the host filter leaves out, still read: its cards are counted, not shown. */
+export interface OffBoardHost {
+  id: string;
+  tasks: TasksHandle;
+}
+
+const NO_OFF_BOARD: readonly OffBoardHost[] = [];
 
 const NO_REMOTES: readonly Remote[] = [];
 
 /**
  * The board's own tasks, joined with the other hosts' the host filter picks
- * (`scope`; null picks every host). With no other host read and the own host
- * picked, it hands back the board's own handle and API untouched. The own
- * host's store always runs (this plugin's server keeps its marks and stops),
- * but with the own host not picked none of its cards, reads or searches join
- * the board (`HostPart.hidden`).
+ * (`scope`; null picks every host). With no other host picked and the own
+ * host picked, it hands back the board's own handle and API untouched. Every
+ * configured host's store runs, picked or not: the host menu counts each
+ * host's cards, and a host picked again shows what was read at once. A host
+ * left out joins none of the board's cards, reads or searches: another host's
+ * through `offBoard` only, the own host's as a hidden part
+ * (`HostPart.hidden`), since this plugin's server keeps its marks and stops.
  */
 export function useAllHostsBoard(
   own: { id: string; label: string },
@@ -224,7 +239,6 @@ export function useAllHostsBoard(
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
   if (canShowAllHosts()) {
     for (const host of others) {
-      if (picked && !picked.includes(host.serverId)) continue;
       const online = host.status === "online";
       const api = borrow(host.serverId, online, seen);
       if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), cardsApi(host.serverId, api, online)), api });
@@ -240,6 +254,15 @@ export function useAllHostsBoard(
   if (apisKey.length !== lastApis.current.length || apisKey.some((api, index) => api !== lastApis.current[index])) lastApis.current = apisKey;
   const apis = lastApis.current;
   const remoteTasks = useHostsTasks(apis, options, beforeRelease);
+  // The hosts the filter picks join the board; the others are only counted.
+  const pickedKey = picked ? picked.join("\u0000") : null;
+  const split = useMemo(() => {
+    if (remoteTasks.length !== remotes.length) return null;
+    const on = (remote: Remote) => pickedKey === null || pickedKey.split("\u0000").includes(remote.host.id);
+    const shown = remotes.flatMap((remote, index) => (on(remote) ? [{ remote, tasks: remoteTasks[index]! }] : []));
+    const off = remotes.flatMap((remote, index) => (on(remote) ? [] : [{ id: remote.host.id, tasks: remoteTasks[index]! }]));
+    return { shown, off };
+  }, [remotes, remoteTasks, pickedKey]);
   // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
   const ownSummary = configured.find((host) => host.serverId === own.id);
   const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary));
@@ -247,12 +270,16 @@ export function useAllHostsBoard(
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).
   const parts = useMemo<HostPart[] | null>(
-    () => ((remotes.length === 0 && !ownHidden) || remoteTasks.length !== remotes.length ? null : [
+    () => (!split || (split.shown.length === 0 && !ownHidden) ? null : [
       { host: ownHost, tasks, ...(ownHidden ? { hidden: true } : null) },
-      ...remotes.map((remote, index) => ({ host: remote.host, tasks: remoteTasks[index]! })),
+      ...split.shown.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
     ]),
-    [ownHost, tasks, remotes, remoteTasks, ownHidden],
+    [ownHost, tasks, split, ownHidden],
   );
+  const offBoard = useMemo<readonly OffBoardHost[]>(() => {
+    const off = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...(split?.off ?? [])];
+    return off.length ? off : NO_OFF_BOARD;
+  }, [ownHidden, own.id, tasks, split]);
   useInsertionEffect(() => {
     commitCardApis(remotes);
     remotes.forEach((remote) => {
@@ -289,5 +316,5 @@ export function useAllHostsBoard(
     routing.state.remotes = remotes;
   }, [routing, parts, remotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
-  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online };
+  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
 }

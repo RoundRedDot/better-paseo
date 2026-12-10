@@ -1,6 +1,6 @@
 import { filterLanes, withSubagentCards, type TasksHandle, type WorkspaceOption } from "../data";
 import { fallbackLabelColor } from "../label-colors";
-import { EMPTY_FILTERS, LANE_ORDER, type TaskCard } from "../model";
+import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { toggleItem, type BoardDefaults, type BoardParams } from "./params";
 import { matchesSearch, searchWords } from "./search";
 import type { BoardStrings } from "./strings";
@@ -35,8 +35,8 @@ export interface FilterOptions {
 
 /**
  * One of Paseo's configured hosts in the host filter. Its count is its cards
- * on the board, as an agent's is; a host left out by a pick is not read, so
- * its count is 0 until it is picked again.
+ * on the board, as an agent's is; a host the filter leaves out counts the
+ * cards it would bring (`offBoardLanes`).
  */
 export interface HostOption extends FilterOption {
   online: boolean;
@@ -46,6 +46,8 @@ export interface HostOption extends FilterOption {
   color: string;
   /** The board's own host. */
   local: boolean;
+  /** A host the filter leaves out, still read: its own lanes, which its count comes from. */
+  offBoardLanes?: Record<LaneId, LaneModel>;
 }
 
 let lastOptions: { tasks: TasksHandle; params: BoardParams; hosts: readonly HostOption[]; options: FilterOptions } | null = null;
@@ -131,7 +133,17 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   }));
   for (const name of params.labels) if (!labels.some((label) => label.id === name)) labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: 0, on: true });
 
-  return { workspaceGroups: [...groups.values()], agents, labels, hosts: hosts.map((host) => ({ ...host, count: byHost.get(host.id) ?? 0 })) };
+  const offBoardCount = (lanes: Record<LaneId, LaneModel>) => {
+    const counted = filterLanes(withSubagentCards(lanes), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
+    return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.length, 0);
+  };
+  return {
+    workspaceGroups: [...groups.values()],
+    agents,
+    labels,
+    // A host on the board counts its cards there; one the filter leaves out, the same way from its own store.
+    hosts: hosts.map((host) => ({ ...host, count: host.offBoardLanes ? offBoardCount(host.offBoardLanes) : byHost.get(host.id) ?? 0 })),
+  };
 }
 
 /** A project as one filter option: on while every one of its workspaces is picked. */

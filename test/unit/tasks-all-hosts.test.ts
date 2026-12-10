@@ -763,7 +763,7 @@ describe("useAllHostsBoard with the host filter", () => {
   const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
   const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
 
-  it("reads only the other hosts it picks, and every other host with no pick", async () => {
+  it("shows only the hosts it picks, and keeps the others read for their counts", async () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
@@ -802,10 +802,14 @@ describe("useAllHostsBoard with the host filter", () => {
       });
       await settle();
       expect(ids()).toEqual(["own-1", "studio-1"]);
-      expect(borrowed).not.toContain("laptop");
+      // The host left out is still read, off the board, so its count is real.
+      expect(borrowed).toContain("laptop");
+      expect(current.offBoard.map((host) => host.id)).toEqual(["laptop"]);
+      expect([...current.offBoard[0]!.tasks.byId.keys()]).toEqual(["laptop-1"]);
       await act(async () => renderer.update(React.createElement(Probe, { picked: null })));
       await settle();
       expect(ids()).toEqual(["laptop-1", "own-1", "studio-1"]);
+      expect(current.offBoard).toEqual([]);
       // Each host's cards carry its badge as Paseo stores it, and the defaults without one.
       expect(current.tasks.byId.get("studio-1")!.host!.badge).toEqual({ color: "emerald", glyph: "Laptop", display: "icon" });
       expect(current.tasks.byId.get("own-1")!.host!.badge).toEqual({ color: "none", glyph: "Server", display: "name" });
@@ -813,11 +817,13 @@ describe("useAllHostsBoard with the host filter", () => {
       await act(async () => renderer.update(React.createElement(Probe, { picked: ["studio"], own: false })));
       await settle();
       expect(ids()).toEqual(["studio-1"]);
+      expect(current.offBoard.map((host) => host.id).sort()).toEqual(["laptop", "own"]);
       // Only the board's own host picked: its own handle, untouched.
       await act(async () => renderer.update(React.createElement(Probe, { picked: [] })));
       await settle();
       expect(current.merged).toBe(false);
       expect(ids()).toEqual(["own-1"]);
+      expect(current.offBoard.map((host) => host.id).sort()).toEqual(["laptop", "studio"]);
     } finally {
       await act(async () => renderer?.unmount());
       setHostsApiForTests(null);
