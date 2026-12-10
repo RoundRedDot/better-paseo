@@ -118,7 +118,7 @@ describe("session tokens hook", () => {
 
 /** A fake of the host's subscriptions: each open one by agent, driven by the test. */
 function fakeWatcher() {
-  const open: Array<{ agentId: string; send(tokens: SessionTokens | null): void; end(refused: boolean): void; released: boolean }> = [];
+  const open: Array<{ agentId: string; send(tokens: SessionTokens | null): void; end(): void; released: boolean }> = [];
   const watcher: SessionTokensWatcher = vi.fn((agentId, onTokens, onEnd) => {
     const entry = { agentId, send: onTokens, end: onEnd, released: false };
     open.push(entry);
@@ -155,22 +155,24 @@ describe("session tokens pushed by the server", () => {
     expect(fake.live()).toEqual([]);
   });
 
-  it("polls when the host refuses, and later cards poll without asking again", async () => {
+  it("polls when the host refuses, and the next card tries the subscription again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const loader = vi.fn(async () => ({ total: 3, cached: 0 }));
     setSessionTokensLoader(loader);
     const fake = fakeWatcher();
     setSessionTokensWatcher(fake.watcher);
     const first = await mount("refused-a", true);
-    await act(async () => fake.open[0]!.end(true));
+    await act(async () => fake.open[0]!.end());
     await flush();
     expect(first.current).toEqual({ total: 3, cached: 0 });
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(loader).toHaveBeenCalledTimes(2);
+    // A passing refusal (the plugin restarting) leaves later cards their pushes.
     const second = await mount("refused-b", true);
-    await flush();
-    expect(fake.watcher).toHaveBeenCalledTimes(1);
-    expect(second.current).toEqual({ total: 3, cached: 0 });
+    expect(fake.watcher).toHaveBeenCalledTimes(2);
+    await act(async () => fake.open[1]!.send({ total: 12, cached: 0 }));
+    expect(second.current).toEqual({ total: 12, cached: 0 });
+    expect(loader).toHaveBeenCalledTimes(2);
     first.unmount();
     second.unmount();
   });
@@ -183,7 +185,7 @@ describe("session tokens pushed by the server", () => {
     setSessionTokensWatcher(fake.watcher);
     const first = await mount("ended-a", true);
     await act(async () => fake.open[0]!.send({ total: 4, cached: 0 }));
-    await act(async () => fake.open[0]!.end(false));
+    await act(async () => fake.open[0]!.end());
     await flush();
     expect(loader).toHaveBeenCalledTimes(1);
     expect(first.current).toEqual({ total: 9, cached: 0 });
@@ -222,7 +224,7 @@ describe("session tokens pushed by the server", () => {
     expect(thrown.current).toEqual({ total: 1, cached: 0 });
     thrown.unmount();
     const released = vi.fn();
-    setSessionTokensWatcher((_agentId, _onTokens, onEnd) => { onEnd(true); return released; });
+    setSessionTokensWatcher((_agentId, _onTokens, onEnd) => { onEnd(); return released; });
     const early = await mount("early-b", true);
     await flush();
     expect(early.current).toEqual({ total: 2, cached: 0 });
@@ -236,9 +238,32 @@ describe("session tokens pushed by the server", () => {
     setSessionTokensWatcher(fake.watcher);
     const release = retainSessionTokens("stop-a");
     expect(fake.live()).toHaveLength(1);
+    setSessionTokensLoader(null);
     setSessionTokensWatcher(null);
     expect(fake.live()).toEqual([]);
     release();
+  });
+
+  it("subscribes again for a card still open when the board's data starts over", () => {
+    const before = fakeWatcher();
+    setSessionTokensWatcher(before.watcher);
+    const old = retainSessionTokens("restart-a");
+    setSessionTokensLoader(null);
+    setSessionTokensWatcher(null);
+    const after = fakeWatcher();
+    setSessionTokensLoader(async () => null);
+    setSessionTokensWatcher(after.watcher);
+    // The card that stayed open, and one that opens now, share the new subscription.
+    expect(after.live()).toHaveLength(1);
+    const again = retainSessionTokens("restart-a");
+    expect(after.watcher).toHaveBeenCalledTimes(1);
+    after.open[0]!.send({ total: 21, cached: 0 });
+    expect(readSessionTokens("restart-a")).toEqual({ total: 21, cached: 0 });
+    old();
+    expect(after.live()).toHaveLength(1);
+    again();
+    expect(after.live()).toEqual([]);
+    expect(before.live()).toEqual([]);
   });
 });
 
@@ -260,6 +285,32 @@ describe("session tokens watcher over the host's subscribe", () => {
     return { client: { subscribe } as never, subscribe, handle, settle, close: (error?: Error) => options.onClosed?.(error ? { error } : {}), event: (event: unknown) => onEvent(event) };
   }
 
+  it("tries the subscription again for the next card after the host refused one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    setSessionTokensLoader(async () => ({ total: 1, cached: 0 }));
+    let calls = 0;
+    const events: Array<(event: unknown) => void> = [];
+    const subscribe = vi.fn((_contract: unknown, _input: unknown, onEvent: (event: unknown) => void) => {
+      calls += 1;
+      events.push(onEvent);
+      // The first is refused (the plugin restarting); the next is taken.
+      const ready = calls === 1 ? Promise.reject(new Error("plugin stopped")) : Promise.resolve();
+      ready.catch(() => {});
+      return Object.assign(vi.fn(), { ready, release: vi.fn(async () => {}) });
+    });
+    setSessionTokensWatcher(sessionTokensWatcher({ subscribe } as never));
+    const first = await mount("retry-a", true);
+    await flush();
+    expect(first.current).toEqual({ total: 1, cached: 0 });
+    const second = await mount("retry-b", true);
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => events[1]!({ tokens: { total: 33, cached: 3 } }));
+    expect(second.current).toEqual({ total: 33, cached: 3 });
+    first.unmount();
+    second.unmount();
+  });
+
   it("is null on a host without subscriptions", () => {
     expect(sessionTokensWatcher({})).toBeNull();
   });
@@ -277,22 +328,23 @@ describe("session tokens watcher over the host's subscribe", () => {
     expect(fake.handle).toHaveBeenCalledTimes(1);
   });
 
-  it("calls a rejected or early-closed subscription refused, a later close not, and reports once", async () => {
+  it("reports a refusal or a close once, and nothing after the release", async () => {
     const rejected = host();
     const onRejected = vi.fn();
     sessionTokensWatcher(rejected.client)!("a", () => {}, onRejected);
     rejected.close(new Error("Update the host"));
     rejected.settle.reject(new Error("Update the host"));
     await flush();
-    expect(onRejected.mock.calls).toEqual([[true]]);
+    expect(onRejected).toHaveBeenCalledTimes(1);
 
     const ended = host();
     const onEnded = vi.fn();
     sessionTokensWatcher(ended.client)!("a", () => {}, onEnded);
     ended.settle.resolve();
     await flush();
+    expect(onEnded).not.toHaveBeenCalled();
     ended.close(new Error("plugin stopped"));
-    expect(onEnded.mock.calls).toEqual([[false]]);
+    expect(onEnded).toHaveBeenCalledTimes(1);
 
     const released = host();
     const onReleased = vi.fn();

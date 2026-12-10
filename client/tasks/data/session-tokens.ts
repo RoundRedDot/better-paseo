@@ -13,32 +13,31 @@ export type SessionTokensLoader = (agentId: string) => Promise<SessionTokens | n
 
 /**
  * Subscribes to `agentId`'s figure; returns the release. `onEnd` runs once if
- * the subscription ends on its own: `refused` when the host never took it.
+ * the subscription is refused or ends on its own.
  */
 export type SessionTokensWatcher = (
   agentId: string,
   onTokens: (tokens: SessionTokens | null) => void,
-  onEnd: (refused: boolean) => void,
+  onEnd: () => void,
 ) => () => void;
 
 let loader: SessionTokensLoader | null = null;
 let watcher: SessionTokensWatcher | null = null;
-/** A subscription was refused: this host serves none, so later cards poll at once. */
-let watchRefused = false;
-/** Releases of the subscriptions open now. */
-const openWatches = new Set<() => void>();
 
 export function setSessionTokensLoader(next: SessionTokensLoader | null): void {
   loader = next;
 }
 
-/** Null where the host has no subscriptions. Setting it releases the open ones. */
+/**
+ * Null where the host has no subscriptions. Set after the loader: each agent
+ * still held starts over with the new pair, the old feed stopped.
+ */
 export function setSessionTokensWatcher(next: SessionTokensWatcher | null): void {
   watcher = next;
-  watchRefused = false;
-  const open = [...openWatches];
-  openWatches.clear();
-  for (const release of open) release();
+  for (const [agentId, feed] of [...polls]) {
+    feed.stop();
+    feed.stop = startFeed(agentId);
+  }
 }
 
 /** How often a running task's figure is read again. */
@@ -95,7 +94,11 @@ function startPoll(agentId: string): () => void {
   };
 }
 
-/** Takes the server's pushes; polls instead once the subscription is refused or ends. */
+/**
+ * Takes the server's pushes; polls instead once the subscription is refused
+ * or ends. Each card that opens tries again: a refusal may be a passing one
+ * (the plugin restarting), and on a daemon before 0.16 it costs no request.
+ */
 function startWatch(agentId: string, watch: SessionTokensWatcher): () => void {
   let live = true;
   let ended = false;
@@ -104,14 +107,11 @@ function startWatch(agentId: string, watch: SessionTokensWatcher): () => void {
   const releaseWatch = () => {
     const current = release;
     release = null;
-    if (!current) return;
-    openWatches.delete(current);
-    current();
+    current?.();
   };
-  const end = (refused: boolean) => {
+  const end = () => {
     if (!live || ended) return;
     ended = true;
-    if (refused) watchRefused = true;
     releaseWatch();
     stopPoll = startPoll(agentId);
   };
@@ -127,12 +127,9 @@ function startWatch(agentId: string, watch: SessionTokensWatcher): () => void {
     };
     // Ended before it returned: nothing to keep open.
     if (ended || !live) once();
-    else {
-      release = once;
-      openWatches.add(once);
-    }
+    else release = once;
   } catch {
-    end(true);
+    end();
   }
   return () => {
     live = false;
@@ -143,7 +140,7 @@ function startWatch(agentId: string, watch: SessionTokensWatcher): () => void {
 
 function startFeed(agentId: string): () => void {
   const watch = watcher;
-  return watch && !watchRefused ? startWatch(agentId, watch) : startPoll(agentId);
+  return watch ? startWatch(agentId, watch) : startPoll(agentId);
 }
 
 /** Keeps the agent's figure fresh while anyone holds it. */
@@ -181,17 +178,13 @@ export function sessionTokensWatcher(client: Partial<Pick<PluginClientContext, "
   const host = client as Pick<PluginClientContext, "subscribe">;
   return (agentId, onTokens, onEnd) => {
     let over = false;
-    let acknowledged = false;
-    const finish = (refused: boolean) => {
+    const finish = () => {
       if (over) return;
       over = true;
-      onEnd(refused);
+      onEnd();
     };
-    const handle = host.subscribe(tasksSessionTokensWatch, { agentId }, (event) => onTokens(event.tokens), {
-      // Closed before the host acknowledged it: refused.
-      onClosed: () => finish(!acknowledged),
-    });
-    handle.ready.then(() => { acknowledged = true; }, () => finish(true));
+    const handle = host.subscribe(tasksSessionTokensWatch, { agentId }, (event) => onTokens(event.tokens), { onClosed: finish });
+    handle.ready.catch(finish);
     return () => {
       over = true;
       handle();

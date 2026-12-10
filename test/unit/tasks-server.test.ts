@@ -105,25 +105,35 @@ afterEach(async () => {
 
 describe("Tasks server session tokens subscription", () => {
   // Sharing, change-only sends and the release are `createSessionTokenWatch`'s (session-tokens-server.test.ts).
-  it("sends the figure to a subscriber at once, and starts nothing for one already gone", async () => {
+  it("sends the figure to a subscriber at once, stops when it leaves, and starts nothing for one already gone", async () => {
     const handlers = await registerHandlers();
     const handler = handlers.get("tasks.session-tokens.watch") as unknown as (input: unknown, context: unknown) => void;
     expect(handler).toBeTypeOf("function");
-    const refresh = vi.fn(async () => ({ agent: { provider: "claude", cwd: tempRoot, createdAt: "2026-10-22T13:00:00Z", persistence: null } }));
-    const paseo = { agents: { ref: () => ({ refresh }) } };
-    const push = vi.fn(async () => {});
-    const controller = new AbortController();
-    handler({ agentId: "agent-a" }, { paseo, push, signal: controller.signal });
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({ tokens: null }));
-    controller.abort();
-    const asked = refresh.mock.calls.length;
-    // An aborted subscriber starts nothing.
-    const gone = new AbortController();
-    gone.abort();
-    handler({ agentId: "agent-b" }, { paseo, push, signal: gone.signal });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(asked);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const refresh = vi.fn(async () => ({ agent: { provider: "claude", cwd: tempRoot, createdAt: "2026-10-22T13:00:00Z", persistence: null } }));
+      const paseo = { agents: { ref: () => ({ refresh }) } };
+      const push = vi.fn(async () => {});
+      const controller = new AbortController();
+      handler({ agentId: "agent-a" }, { paseo, push, signal: controller.signal });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(push).toHaveBeenCalledWith({ tokens: null });
+      // Held: the agent is asked for again every few seconds.
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(push).toHaveBeenCalledTimes(1);
+      const gone = new AbortController();
+      gone.abort();
+      handler({ agentId: "agent-b" }, { paseo, push, signal: gone.signal });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

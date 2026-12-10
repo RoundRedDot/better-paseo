@@ -271,8 +271,8 @@ interface AgentSource {
 
 /** How often a watched session's files are read again: a local stat, and what was appended. */
 export const WATCH_MS = 1_000;
-/** How often an agent without a session yet is asked for again. */
-export const WATCH_AGENT_RETRY_MS = 5_000;
+/** How often the watched agent is asked for again: its provider session may change, as the poll saw. */
+export const WATCH_AGENT_MS = 5_000;
 
 const sameTokens = (a: SessionTokens | null, b: SessionTokens | null) => a === b || (!!a && !!b && a.total === b.total && a.cached === b.cached);
 
@@ -283,7 +283,7 @@ const sameTokens = (a: SessionTokens | null, b: SessionTokens | null) => a === b
  * to a client that joins. The loop stops when the last client leaves.
  */
 export function createSessionTokenWatch(reader: Pick<SessionTokenReader, "read">, options: { now?: () => number } = {}) {
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Date.now());
   interface Watch {
     listeners: Set<(tokens: SessionTokens | null) => void>;
     /** Null until the first read has finished. */
@@ -309,7 +309,7 @@ export function createSessionTokenWatch(reader: Pick<SessionTokenReader, "read">
     const tick = async () => {
       timer = null;
       try {
-        if (!agent?.persistence?.sessionId && paseo && now() - askedAt >= WATCH_AGENT_RETRY_MS) {
+        if (paseo && now() - askedAt >= WATCH_AGENT_MS) {
           askedAt = now();
           const refreshed = await paseo.agents.ref(agentId).refresh().catch(() => null);
           if (refreshed?.agent) agent = refreshed.agent;

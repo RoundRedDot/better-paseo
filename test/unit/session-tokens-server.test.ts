@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { claudeProjectName, createSessionTokenReader, createSessionTokenWatch, WATCH_AGENT_RETRY_MS, WATCH_MS, type SessionAgent } from "../../server/tasks/session-tokens";
+import { claudeProjectName, createSessionTokenReader, createSessionTokenWatch, WATCH_AGENT_MS, WATCH_MS, type SessionAgent } from "../../server/tasks/session-tokens";
 import type { SessionTokens } from "../../shared/tasks-rpc";
 
 const SESSION = "3f559794-3913-4502-b5b8-5a6ffb165dcb";
@@ -192,25 +192,28 @@ describe("session token watch", () => {
     watch.stopAll();
   });
 
-  it("asks for an agent without a session again every few seconds, then reads its files", async () => {
+  it("asks for the agent again every few seconds, and follows it to a new session", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     let current: SessionAgent = { ...agent, persistence: null };
     const refresh = vi.fn(async () => ({ agent: current }));
-    const read = vi.fn(async (seen: SessionAgent) => (seen.persistence?.sessionId ? { total: 9, cached: 0 } : null));
+    const bySession: Record<string, SessionTokens> = { [SESSION]: { total: 9, cached: 0 }, [THREAD]: { total: 40, cached: 4 } };
+    const read = vi.fn(async (seen: SessionAgent) => bySession[seen.persistence?.sessionId ?? ""] ?? null);
     const watch = createSessionTokenWatch({ read }, { now: () => Date.now() });
     const seen: Array<SessionTokens | null> = [];
     watch.watch("a", source(refresh), (tokens) => seen.push(tokens));
     await settle();
     expect(seen).toEqual([null]);
-    await vi.advanceTimersByTimeAsync(WATCH_AGENT_RETRY_MS - WATCH_MS);
+    await vi.advanceTimersByTimeAsync(WATCH_AGENT_MS - WATCH_MS);
     expect(refresh).toHaveBeenCalledTimes(1);
     current = agent;
     await vi.advanceTimersByTimeAsync(WATCH_MS);
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(seen).toEqual([null, { total: 9, cached: 0 }]);
-    // Found: not asked again.
-    await vi.advanceTimersByTimeAsync(WATCH_AGENT_RETRY_MS * 3);
-    expect(refresh).toHaveBeenCalledTimes(2);
+    // The provider moved the agent to another session: its files are read from then on.
+    current = { ...agent, persistence: { sessionId: THREAD } };
+    await vi.advanceTimersByTimeAsync(WATCH_AGENT_MS);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(seen).toEqual([null, { total: 9, cached: 0 }, { total: 40, cached: 4 }]);
     watch.stopAll();
   });
 });
