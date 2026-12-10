@@ -140,6 +140,14 @@ export function highestStamp(): number {
   return highest;
 }
 
+/** The newest record of `device` any host answered with in this runtime. */
+export function knownRecord(device: string): DeviceRecord | null {
+  return hub().known.get(device) ?? null;
+}
+
+/** Devices whose newest record is remembered at most; the hosts keep fewer. */
+const KNOWN_MAX = 200;
+
 /**
  * The other devices' choices, from the hosts answering now. Each device's
  * newest record seen, from whichever host and even one that has gone
@@ -193,6 +201,10 @@ export function offerRecords(source: number, records: DeviceRecord[], seq: numbe
   for (const record of records) {
     const seen = current.known.get(record.device);
     if (!seen || record.version > seen.version) current.known.set(record.device, record);
+  }
+  if (current.known.size > KNOWN_MAX) {
+    const oldest = [...current.known.values()].sort((a, b) => a.version - b.version).slice(0, current.known.size - KNOWN_MAX);
+    for (const record of oldest) current.known.delete(record.device);
   }
   notify(current);
 }

@@ -117,6 +117,10 @@ function fakeHost(preset: Array<{ device: string; serverId: string; color: strin
     failAfterTaking(on: boolean) {
       failAfterTaking = on;
     },
+    /** The host loses a device's record (its device limit, a restored backup). */
+    forget(device: string) {
+      records.delete(device);
+    },
     off(on: boolean) {
       off = on;
     },
@@ -133,12 +137,11 @@ beforeEach(() => {
   deviceStorage = new Map();
 });
 afterEach(() => {
-  for (const copy of copies) copy.badges.resetHostBadgesForTests();
+  for (const copy of copies) {
+    copy.badges.resetHostBadgesForTests();
+    copy.sync.resetDeviceIdForTests();
+  }
   copies = [];
-  for (const each of copies) each.sync.resetDeviceIdForTests();
-  delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceHub_v3;
-  delete (globalThis as Record<string, unknown>).__betterPaseoDeviceId;
-  delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceRecord_v1;
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -495,10 +498,12 @@ describe("host colour sharing across the plugin's copies and races", () => {
     hide();
     stop();
     // The phone restarts a minute later: a new runtime with the same device storage, and one more host coloured.
-    for (const each of copies) each.badges.resetHostBadgesForTests();
+    // (The device storage, as a restart keeps it, stays.)
+    for (const each of copies) {
+      each.badges.resetHostBadgesForTests();
+      each.sync.resetDeviceIdForTests();
+    }
     copies = [];
-    delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceRecord_v1;
-    delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceHub_v3;
     await vi.advanceTimersByTimeAsync(60_000);
     a = await copy();
     a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" }), entry("mbp", { color: "teal", badgeDisplay: "name" })));
@@ -725,6 +730,50 @@ describe("host colour sharing across the plugin's copies and races", () => {
     });
     // The record carries counters only: one above the desk's stamp.
     expect(host.record()).toEqual({ device: DEVICE, version: 42, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 42, iconAt: 42 }] });
+    hide();
+  });
+
+  it("sends a clear above what a host holds from this device after the record here was lost", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "none", badgeDisplay: "name" })));
+    // The host holds this phone's red at 7; the phone's own record is gone.
+    const host = fakeHost([{ device: DEVICE, serverId: "studio", color: "red", icon: null, at: 7 }]);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.record()).toEqual({ device: DEVICE, version: 8, entries: [] });
+    hide();
+  });
+
+  it("sends its record again when the host no longer holds what it confirmed", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    expect(host.published).toHaveLength(1);
+    hide();
+    host.forget(DEVICE);
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    hide = await a.showBoard();
+    expect(host.published).toHaveLength(2);
+    expect(host.record()!.entries).toEqual([{ serverId: "studio", color: "red", icon: null, colorAt: 1, iconAt: 1 }]);
+    hide();
+  });
+
+  it("leaves out a host id too long to share, and shares the rest", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const long = "h".repeat(201);
+    a.badges.setRegistryReaderForTests(() => list(entry(long, { color: "red", badgeDisplay: "name" }), entry("studio", { color: "teal", badgeDisplay: "name" })));
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.published).toEqual([[{ serverId: "studio", color: "teal", icon: null }]]);
+    expect(publishHostAppearancesRpc.input.safeParse(host.record()).success).toBe(true);
     hide();
   });
 });

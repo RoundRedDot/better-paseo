@@ -15,17 +15,22 @@ import { z } from "zod";
  * the local host's by default).
  *
  * The hosts keep separate copies, and a device may reach one and not
- * another, so nothing here relies on a host's clock: `version` orders one
- * device's records (the newest, from whichever host, is the device's
- * current set, and a host left out of it was cleared), and `colorAt` and
- * `iconAt` are the device's own clock when it changed the field, which
- * orders choices between devices.
+ * another, so nothing here relies on a host's clock, nor on any clock:
+ * `version` orders one device's records (the newest, from whichever host,
+ * is the device's current set, and a host left out of it was cleared), and
+ * `colorAt` and `iconAt` say when the device changed the field, as a
+ * counter it set above every stamp it had seen, which orders choices
+ * between devices (ties go to the higher device id).
  *
  * `color` and `icon` are Paseo's names (`HOST_COLORS`, `HOST_ICONS`), never
  * "none" or "auto": a field the device left at its default is null.
  */
+
+/** The longest host id shared; Paseo sets no limit, and a longer one is left out (`appearanceEntries`). */
+export const HOST_SERVER_ID_MAX = 200;
+
 export const hostAppearanceEntry = z.object({
-  serverId: z.string().min(1).max(200),
+  serverId: z.string().min(1).max(HOST_SERVER_ID_MAX),
   color: z.string().min(1).max(40).nullable(),
   icon: z.string().min(1).max(40).nullable(),
   colorAt: z.number(),

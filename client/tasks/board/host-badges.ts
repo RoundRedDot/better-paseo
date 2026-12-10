@@ -23,7 +23,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import * as ReactNative from "react-native";
 import { Platform } from "react-native";
-import { HOST_APPEARANCES_MAX } from "../../../shared/host-appearance-rpc";
+import { HOST_APPEARANCES_MAX, HOST_SERVER_ID_MAX } from "../../../shared/host-appearance-rpc";
 import { hostAsyncStorageGet } from "../../ui/tokens/host-appearance-shim";
 import { beginRead, boardShown, pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared, type DeviceChoice } from "./host-appearance-hub";
 import type { TaskHostBadge } from "../model";
@@ -164,7 +164,8 @@ export function registryReadable(raw: string | null): boolean {
 /** The device's set as shared: hosts with a colour or an icon chosen, in server id order, at most the RPC's cap. */
 export function appearanceEntries(choices: ReadonlyMap<string, HostAppearanceChoice>): DeviceChoice[] {
   return [...choices]
-    .filter(([, choice]) => choice.color !== null || choice.icon !== null)
+    // A host id longer than the RPC takes is left out rather than failing the whole set.
+    .filter(([serverId, choice]) => (choice.color !== null || choice.icon !== null) && serverId.length <= HOST_SERVER_ID_MAX)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, HOST_APPEARANCES_MAX)
     .map(([serverId, choice]) => ({ serverId, color: choice.color, icon: choice.icon }));
