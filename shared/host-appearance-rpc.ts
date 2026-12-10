@@ -19,13 +19,17 @@ export const hostAppearanceEntry = z.object({
   serverId: z.string().min(1).max(200),
   color: z.string().min(1).max(40).nullable(),
   icon: z.string().min(1).max(40).nullable(),
+  // In answers: when the host took each field's change (its clock). A device's
+  // hosts keep separate stores, and the newer stamp wins when they differ.
+  colorAt: z.number().optional(),
+  iconAt: z.number().optional(),
 });
 export type HostAppearanceEntry = z.infer<typeof hostAppearanceEntry>;
 
 export const HOST_APPEARANCES_MAX = 200;
 const MAX_HOSTS = HOST_APPEARANCES_MAX;
 
-/** What the devices set, one entry per host: the device that changed it last wins. */
+/** What the devices set, one entry per host: for each field, the device that changed it last and left a value. */
 export const hostAppearancesRpc = defineRpc({
   name: "tasks.host-appearances",
   input: z.object({}),

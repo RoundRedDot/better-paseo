@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../../shared/host-appearance-rpc";
-import { addSync, deviceSet, nextSeq, offerShared } from "./host-appearance-hub";
+import { addSync, deviceSet, dropSource, newSource, nextSeq, offerShared } from "./host-appearance-hub";
 
 // The set as sent is built where Paseo's list is read.
 export { appearanceEntries } from "./host-badges";
@@ -48,8 +48,8 @@ const unavailable = (what: string) => new Error(`device id ${what}`);
 async function readStoredId(): Promise<string | null> {
   if (Platform.OS === "web") {
     const storage = globalThis.localStorage;
-    // No storage at all (a sandbox): an id for this run only.
-    if (!storage) return null;
+    // No storage at all (a sandbox): an id would not outlast the run, and what it sent could never be cleared.
+    if (!storage) throw unavailable("has no storage");
     try {
       return storage.getItem(DEVICE_KEY);
     } catch {
@@ -57,7 +57,7 @@ async function readStoredId(): Promise<string | null> {
     }
   }
   const storage = nativeStorage();
-  if (!storage) return null;
+  if (!storage) throw unavailable("has no storage");
   return new Promise((resolve, reject) => {
     try {
       storage.multiGet([DEVICE_KEY], (errors, values) => {
@@ -74,7 +74,7 @@ async function readStoredId(): Promise<string | null> {
 async function storeId(id: string): Promise<void> {
   if (Platform.OS === "web") {
     const storage = globalThis.localStorage;
-    if (!storage) return;
+    if (!storage) throw unavailable("has no storage");
     try {
       storage.setItem(DEVICE_KEY, id);
     } catch {
@@ -83,7 +83,7 @@ async function storeId(id: string): Promise<void> {
     return;
   }
   const storage = nativeStorage();
-  if (!storage) return;
+  if (!storage) throw unavailable("has no storage");
   await new Promise<void>((resolve, reject) => {
     try {
       storage.multiSet([[DEVICE_KEY, id]], (errors) => (errors?.length ? reject(unavailable("write failed")) : resolve()));
@@ -112,19 +112,36 @@ export function deviceId(): Promise<string> {
   const next = (async () => {
     const stored = await readStoredId();
     if (usable(stored)) return stored;
-    const fresh = randomId();
-    await storeId(fresh);
-    const kept = await readStoredId();
-    // No storage: nothing to read back.
-    if (kept === null) return fresh;
-    if (usable(kept)) return kept;
-    throw unavailable("did not stay");
+    // The first id is made under a lock where the page has one: two windows of a fresh install make one id between them.
+    return withDeviceLock(async () => {
+      const again = await readStoredId();
+      if (usable(again)) return again;
+      await storeId(randomId());
+      const kept = await readStoredId();
+      if (usable(kept)) return kept;
+      throw unavailable("did not stay");
+    });
   })();
   holder[DEVICE_GLOBAL] = next;
   next.catch(() => {
     if (holder[DEVICE_GLOBAL] === next) delete holder[DEVICE_GLOBAL];
   });
   return next;
+}
+
+interface LockManager {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+/** Runs `make` under the page's lock for the id, where Web Locks exist (web and desktop); on a phone there is one runtime. */
+function withDeviceLock<T>(make: () => Promise<T>): Promise<T> {
+  let locks: LockManager | undefined;
+  try {
+    locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  } catch {
+    locks = undefined;
+  }
+  return locks && typeof locks.request === "function" ? locks.request("better-paseo-device-id", make) : make();
 }
 
 /** Test seam: forget the id this runtime holds. */
@@ -149,6 +166,8 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
   let sendAgain = false;
   let refreshedAt = -Infinity;
   const device = options.device ?? deviceId;
+  /** This host's answers, kept apart from other hosts' (`host-appearance-hub.ts`). */
+  const source = newSource();
 
   const send = () => {
     if (stopped) return;
@@ -158,26 +177,37 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
       return;
     }
     // Before a good read of Paseo's list, an empty set would clear what this device sent before.
-    const set = deviceSet();
-    if (!set || set.key === sentKey) return;
+    const first = deviceSet();
+    if (!first || first.key === sentKey) return;
     sending = true;
     let seq = 0;
+    let sent: { key: string } | null = null;
     void Promise.resolve()
       .then(() => device())
       .then((id) => {
+        // Stopped while the id was read (a reload): a newer copy sends now, and this one must not write over it.
+        if (stopped) return null;
+        // The set as it is now, not as it was when the id was asked for.
+        const set = deviceSet();
+        if (!set || set.key === sentKey) return null;
         // Numbered as it leaves: a refresh asked for while the id was read left earlier.
         seq = nextSeq();
+        sent = set;
         return client.rpc(publishHostAppearancesRpc, { device: id, entries: set.entries });
       })
       .then(
         (result) => {
-          if (stopped) return;
-          sentKey = set.key;
+          if (stopped || !result || !sent) return;
+          sentKey = sent.key;
           refreshedAt = Date.now();
-          if (Array.isArray(result?.entries)) offerShared(result.entries, seq);
+          if (Array.isArray(result.entries)) offerShared(source, result.entries, seq);
         },
-        // No stored device id, a host whose plugin has no sharing yet, or a dropped connection: the next change or showing sends again.
-        () => {},
+        // No stored device id, a host whose plugin has no sharing yet, or a dropped connection. The host
+        // may have taken the set before the connection dropped: what it holds is unknown, so the next
+        // change or showing sends the whole set again, even one equal to what it took before.
+        () => {
+          if (sent) sentKey = null;
+        },
       )
       .finally(() => {
         sending = false;
@@ -202,7 +232,7 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
       })
       .then(
         (result) => {
-          if (!stopped && Array.isArray(result?.entries)) offerShared(result.entries, seq);
+          if (!stopped && Array.isArray(result?.entries)) offerShared(source, result.entries, seq);
         },
         () => {},
       );
@@ -218,5 +248,6 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
   return () => {
     stopped = true;
     stopSync();
+    dropSource(source);
   };
 }

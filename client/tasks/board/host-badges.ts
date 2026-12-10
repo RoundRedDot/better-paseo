@@ -25,7 +25,7 @@ import * as ReactNative from "react-native";
 import { Platform } from "react-native";
 import { HOST_APPEARANCES_MAX, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
 import { hostAsyncStorageGet } from "../../ui/tokens/host-appearance-shim";
-import { pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared } from "./host-appearance-hub";
+import { boardShown, pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared } from "./host-appearance-hub";
 import type { TaskHostBadge } from "../model";
 
 export const DAEMON_REGISTRY_KEY = "@paseo:daemon-registry";
@@ -152,7 +152,8 @@ export function parseRegistryChoices(raw: string | null): Map<string, HostAppear
  * would clear what this device shared.
  */
 export function registryReadable(raw: string | null): boolean {
-  if (raw === null || raw === "") return true;
+  // No stored list: no host set anything. An empty value is not a list Paseo writes.
+  if (raw === null) return true;
   try {
     return Array.isArray(JSON.parse(raw));
   } catch {
@@ -211,6 +212,7 @@ const listeners = new Set<() => void>();
 let poll: ReturnType<typeof setInterval> | null = null;
 let appStateSubscription: { remove(): void } | null = null;
 let stopShared: (() => void) | null = null;
+let stopShown: (() => void) | null = null;
 
 /** Test seam: the stored list's raw JSON, read once per look. `null` reads the host's storage. */
 let readerOverride: (() => string | null | Promise<string | null>) | null = null;
@@ -401,8 +403,9 @@ function subscribe(listener: () => void): () => void {
         if (next === "active") lookNow();
       }) ?? null;
     }
-    // Every copy's board draws what any host handed back.
+    // Every copy's board draws what any host handed back; a host's sync coming up now syncs at once.
     stopShared = watchShared(setSharedHostAppearances);
+    stopShown = boardShown();
     // Paseo's list is read every few seconds (a change there is sent by the syncs); the shared colours only on a showing or a focus.
     poll = setInterval(() => checkHostBadges(), POLL_MS);
   }
@@ -418,6 +421,8 @@ function subscribe(listener: () => void): () => void {
     appStateSubscription = null;
     stopShared?.();
     stopShared = null;
+    stopShown?.();
+    stopShown = null;
     if (poll !== null) clearInterval(poll);
     poll = null;
   };
@@ -467,6 +472,8 @@ export function resetHostBadgesForTests(): void {
   appStateSubscription = null;
   stopShared?.();
   stopShared = null;
+  stopShown?.();
+  stopShown = null;
   resetHostAppearanceHubForTests();
   state.checkedAt = -Infinity;
   state.inflight = false;
