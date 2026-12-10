@@ -71,7 +71,7 @@ import { probeCard, textItemKey } from "./debug/perf";
 import { SelectionTranslationScope } from "./translation/ui";
 import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
 import { replyTranslationKey, useReplyTranslationPending } from "./translation/reply-pending";
-import { useWholeReplyTranslation } from "./translation/reply-whole";
+import { useWholeReplyTranslation, useWholeReplyTranslationPending, useWholeReplyTranslationVisible } from "./translation/reply-whole";
 import { selectionViewText } from "./translation/selection";
 import {
   assistantPropsEqual,
@@ -625,16 +625,15 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const { center, leadingRuleOffset, openingCard } = useMemo(() => firstLinePosition(source, { metrics, ruleHeight, openingRuleMargin, monoLineHeight, first: firstBlock, codexDirectives }),
     [source, metrics, ruleHeight, openingRuleMargin, monoLineHeight, firstBlock, codexDirectives]);
   const top = gap + center - REPLY_TRANSLATE_GUTTER / 2;
-  const imageOnly = isImageOnlyReply(originalText, codexDirectives);
+  const imageOnly = useMemo(() => isImageOnlyReply(originalText, codexDirectives), [originalText, codexDirectives]);
   const supportsTranslation = (settings.status !== "ready" || settings.values.enabled) && !imageOnly;
   const hasSeparateProse = useMemo(() => openingCard !== null && lexBlock(originalText, false, codexDirectives).some(anchorsReplyTranslation),
-  [openingCard, originalText, codexDirectives]);
+    [openingCard, originalText, codexDirectives]);
   const enabled = supportsTranslation && (openingCard === null || hasSeparateProse);
-  const whole = useWholeReplyTranslation(replyKey);
-  const replyPending = useReplyTranslationPending(replyKey) || (whole?.active && whole.view?.status === "running");
+  const wholePending = useWholeReplyTranslationPending(replyKey);
+  const replyPending = useReplyTranslationPending(replyKey) || wholePending;
   const translating = inlineTranslationLoading(state);
   const dimmed = replyPending || (translating && !inlineReplyTranslation(state));
-  // A writing card keeps the same document measure when its control moves into the header.
   const gutter = supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
   const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
     [hasSeparateProse, text, codexDirectives]);
@@ -662,11 +661,11 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
     const ready = files.filter((file): file is File => file !== null);
     return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
   } : undefined, [imageOnly, text, codexDirectives, imageCwd, loadImage]);
-  const translateSlot = enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
+  const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
     style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
     <InlineTranslateButton state={state} theme={theme} testID="reply-translate" timeline alignRight />
-  </View> : null;
+  </View> : null), [enabled, actionBelow, state.active, state.view?.status, state.toggle, focusProps, showTranslateSlot, gutter, actionInProse, top, theme]);
   // The slot is positioned in the content's own box, so a status notice above
   // the content does not shift it, and that box spans the gutter so the slot
   // lands beside the text instead of over its last column.
@@ -705,13 +704,19 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   }, [cwd, revealPath, toast]);
   const probe = probeCard("assistant", textItemKey("assistant", item.data.text), false);
   const hostSlotKey = useRef(`assistant:${agentId}:${timestamp.getTime()}:${item.data.blockIndex ?? "block"}`).current;
-  const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
-  const wholeShown = whole?.active && whole.view?.status === "done";
+  const wholeShown = useWholeReplyTranslationVisible(replyTranslationKey(agentId, timestamp.getTime()));
   const translated = inlineReplyTranslation(inline);
   const shown = translated ?? item.data.text;
   const translationStreaming = translated !== null && inline.view?.status === "running";
   const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
-  const imagePaths = useMemo(() => splitImagePaths ?? replyImagePaths(shown, codex), [splitImagePaths, shown, codex]);
+  const imagePathsRef = useRef<readonly string[] | undefined>(undefined);
+  const imagePaths = useMemo(() => {
+    const next = splitImagePaths ?? replyImagePaths(shown, codex);
+    const prev = imagePathsRef.current;
+    if (prev && prev.length === next.length && prev.every((value, index) => value === next[index])) return prev;
+    imagePathsRef.current = next;
+    return next;
+  }, [splitImagePaths, shown, codex]);
   if (wholeShown) return null;
   const codexDirectives = codex;
   return <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}
@@ -744,9 +749,11 @@ function LiveAssistantMessageRenderer({
   const messageText = item.data.messageText ?? item.data.text;
   const streaming = item.data.phase === "streaming";
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
-  const wholeTranslated = whole?.active && whole.view?.status === "done" ? whole.view.result.translation : null;
+  const wholeTranslated = inlineReplyTranslation(whole);
   const translated = wholeTranslated ?? inlineReplyTranslation(inline);
-  const translationStreaming = wholeTranslated === null && translated !== null && inline?.view?.status === "running";
+  const translationStreaming = wholeTranslated !== null
+    ? whole?.view?.status === "running"
+    : translated !== null && inline?.view?.status === "running";
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
   const codexDirectives = codex;
@@ -789,8 +796,14 @@ function LiveAssistantMessageRenderer({
   const revealed = reveal ? pacedText : item.data.text;
   const imageSource = translated ?? revealed;
   const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
-  const imagePaths = useMemo(() => splitImagePaths ?? replyImagePaths(imageSource, codexDirectives), [splitImagePaths, imageSource, codexDirectives]);
-
+  const imagePathsRef = useRef<readonly string[] | undefined>(undefined);
+  const imagePaths = useMemo(() => {
+    const next = splitImagePaths ?? replyImagePaths(imageSource, codexDirectives);
+    const prev = imagePathsRef.current;
+    if (prev && prev.length === next.length && prev.every((value, index) => value === next[index])) return prev;
+    imagePathsRef.current = next;
+    return next;
+  }, [splitImagePaths, imageSource, codexDirectives]);
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
   // relative to the agent's directory.
   const revealPath = useRpc(revealPathRpc);

@@ -122,7 +122,7 @@ function plugin(initial: Partial<TimelineTranslationSettings>) {
         action: "start", jobId, agentId: "agent-1", text, sourceKind: "assistant_message", interfaceLanguage: "en",
         configSignature: translationConfigSignature(values, "en"),
       });
-      return () => call(translateTimelineItemRpc, { action: "status", jobId });
+      return (afterLength?: number) => call(translateTimelineItemRpc, { action: "status", jobId, ...(afterLength === undefined ? {} : { afterLength }) });
     },
     async translate(text: string) {
       const status = await this.start(text);
@@ -182,6 +182,38 @@ describe("direct translation against a synthetic loopback gateway", () => {
       stream!.write(event({ reasoning_content: "internal reasoning" }));
       stream!.end(event({ content: "\n\n第二段。" }) + event({}, "stop") + "data: [DONE]\n\n");
       await vi.waitFor(async () => expect(await status()).toMatchObject({ state: "done", translation: "第一段。\n\n第二段。" }));
+    } finally {
+      stream?.destroy();
+    }
+  });
+  it("wakes status long-polls immediately on first chunk, coalesces rapid deltas, and settles on completion", async () => {
+    let stream: ServerResponse | undefined;
+    primary.respond = (_request, response) => {
+      stream = response;
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+    };
+    const app = plugin({ endpoint: `${primary.base}/v1` });
+    const status = await app.start(SOURCE);
+    try {
+      const waitFirst = status(0);
+      await vi.waitFor(() => expect(stream).toBeDefined());
+      const t0 = performance.now();
+      stream!.write(event({ content: "首块" }));
+      const first = await waitFirst;
+      expect(first).toEqual({ state: "running", text: "首块" });
+      expect(performance.now() - t0).toBeLessThan(250);
+
+      // Rapid deltas arriving inside the coalesce window land together in one response.
+      const waitBatch = status(first.state === "running" ? (first.text?.length ?? 0) : 0);
+      stream!.write(event({ content: "，第二块" }));
+      stream!.write(event({ content: "，第三块" }));
+      const batched = await waitBatch;
+      expect(batched).toEqual({ state: "running", text: "首块，第二块，第三块" });
+
+      // Terminal completion wakes immediately without waiting for another coalesce window.
+      const waitDone = status(batched.state === "running" ? (batched.text?.length ?? 0) : 0);
+      stream!.end(event({ content: "。" }) + event({}, "stop") + "data: [DONE]\n\n");
+      expect(await waitDone).toMatchObject({ state: "done", translation: "首块，第二块，第三块。" });
     } finally {
       stream?.destroy();
     }

@@ -28,6 +28,8 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 const TRANSLATION_TIMEOUT_MS = 90_000;
+const STATUS_WAIT_MS = 4_000;
+const STATUS_COALESCE_MS = 35;
 const MAX_JOBS = 200;
 
 type TranslationStartInput = Extract<TranslateTimelineItemInput, { action: "start" }>;
@@ -89,6 +91,13 @@ async function endpointStatus(credentials: CredentialStore, endpoint: string): P
 
 export function createTimelineTranslator(deps: Dependencies) {
   const jobs = new Map<string, TranslationJobState>();
+  const waiters = new Map<string, Set<() => void>>();
+
+  function wake(jobId: string): void {
+    const list = waiters.get(jobId);
+    if (!list) return;
+    for (const notify of [...list]) notify();
+  }
 
   function pruneJobs(): void {
     if (jobs.size <= MAX_JOBS) return;
@@ -98,6 +107,45 @@ export function createTimelineTranslator(deps: Dependencies) {
         if (jobs.size <= MAX_JOBS) break;
       }
     }
+  }
+
+  function waitForUpdate(jobId: string, afterLength: number): Promise<TranslationJobState> {
+    const current = jobs.get(jobId) ?? { state: "idle" as const };
+    if (current.state !== "running" || (current.text?.length ?? 0) > afterLength) {
+      return Promise.resolve(current);
+    }
+    return new Promise<TranslationJobState>((resolve) => {
+      let settled = false;
+      let waitTimer: ReturnType<typeof setTimeout> | undefined;
+      let coalesceTimer: ReturnType<typeof setTimeout> | undefined;
+      let set = waiters.get(jobId);
+      if (!set) {
+        set = new Set();
+        waiters.set(jobId, set);
+      }
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(waitTimer);
+        clearTimeout(coalesceTimer);
+        set.delete(onChange);
+        if (set.size === 0) waiters.delete(jobId);
+        resolve(jobs.get(jobId) ?? { state: "idle" });
+      };
+      const onChange = () => {
+        const latest = jobs.get(jobId) ?? { state: "idle" as const };
+        // Settle immediately on terminal state or first visible chunk; coalesce rapid subsequent deltas.
+        if (latest.state !== "running" || (afterLength === 0 && (latest.text?.length ?? 0) > 0)) {
+          finish();
+          return;
+        }
+        if (coalesceTimer === undefined) {
+          coalesceTimer = setTimeout(finish, STATUS_COALESCE_MS);
+        }
+      };
+      set.add(onChange);
+      waitTimer = setTimeout(finish, STATUS_WAIT_MS);
+    });
   }
 
   async function translate(
@@ -160,19 +208,27 @@ export function createTimelineTranslator(deps: Dependencies) {
     pruneJobs();
     const pending: TranslationJobState = { state: "running" };
     jobs.set(jobId, pending);
-    void translate(input, (text) => jobs.set(jobId, { state: "running", text })).then(
-      (result) => { jobs.set(jobId, result); },
+    void translate(input, (text) => {
+      jobs.set(jobId, { state: "running", text });
+      wake(jobId);
+    }).then(
+      (result) => {
+        jobs.set(jobId, result);
+        wake(jobId);
+      },
       (error: unknown) => {
         // Every message thrown on this path is written here; none carries the text or key.
         jobs.set(jobId, { state: "error", error: error instanceof Error ? error.message : "Translation failed." });
+        wake(jobId);
       },
     );
     return pending;
   }
 
   return {
-    request(input: TranslateTimelineItemInput): TranslationJobState {
+    request(input: TranslateTimelineItemInput): TranslationJobState | Promise<TranslationJobState> {
       if (input.action === "status") {
+        if (input.afterLength !== undefined) return waitForUpdate(input.jobId, input.afterLength);
         return jobs.get(input.jobId) ?? { state: "idle" };
       }
       return start(input);

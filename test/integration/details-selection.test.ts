@@ -15,7 +15,9 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
   let connection: Awaited<ReturnType<typeof connect>> | undefined;
   let requestText = "";
   let streamRequested = false;
+  let sendChunk: ((text: string) => void) | undefined;
   let finishTranslation: (() => void) | undefined;
+  let autoCadence = false;
   const endpoint = http.createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
@@ -26,7 +28,24 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] })}\n\n`;
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     const wholeBlock = requestText.includes("Fixture");
+    const secondReply = requestText.includes("Second");
+    if (autoCadence && (wholeBlock || secondReply)) {
+      // Replay realistic multi-chunk burst cadence (~600ms total): must show multiple intermediate frames before done.
+      const parts = ["第一段内容，", "继续流式输出，", "第三段内容，", "第四段内容，", "最终完成。"];
+      let index = 0;
+      const pump = () => {
+        if (index < parts.length) {
+          response.write(event(parts[index++]!));
+          setTimeout(pump, 110);
+        } else {
+          response.end(event("", "stop") + "data: [DONE]\n\n");
+        }
+      };
+      setTimeout(pump, 60);
+      return;
+    }
     response.write(event(wholeBlock ? "整块" : "示例"));
+    sendChunk = (text: string) => response.write(event(text));
     finishTranslation = () => response.end(event("译文", "stop") + "data: [DONE]\n\n");
   });
   try {
@@ -107,10 +126,44 @@ it.skipIf(!paseoBin() || !webHostAvailable())("streams both a file selection and
     const reply = page.locator("[data-bcblock]").filter({ hasText: "整块" }).first();
     await reply.getByText("整块", { exact: true }).waitFor({ timeout: 10_000 });
     expect(requestText).toContain("Fixture");
+    sendChunk!("流式");
+    await reply.getByText("整块流式", { exact: true }).waitFor({ timeout: 10_000 });
     finishTranslation!();
-    await reply.getByText("整块译文", { exact: true }).click({ button: "right", timeout: 10_000 });
+    await reply.getByText("整块流式译文", { exact: true }).click({ button: "right", timeout: 10_000 });
     await menu.getByText("Show original", { exact: true }).click();
     await page.getByText("Fixture", { exact: true }).waitFor({ timeout: 10_000 });
+
+    // Realistic un-gated cadence (~600ms total) on a second reply via footer whole-reply translate button:
+    // verifies continuous intermediate frames appear well before completion instead of jumping straight to done.
+    autoCadence = true;
+    await connection.api.agents.ref(agent.id).send("reply:Second_streaming_reply");
+    await page.getByText("Second streaming reply", { exact: true }).waitFor({ timeout: 15_000 });
+    await page.evaluate(() => {
+      const records: Array<{ t: number; text: string }> = [];
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        const blocks = [...document.querySelectorAll("[data-bcblock]")].map((el) => el.textContent ?? "").join("\n");
+        if (blocks.includes("第一段内容") && records.at(-1)?.text !== blocks) {
+          records.push({ t: Math.round(performance.now() - start), text: blocks });
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      (window as unknown as { __bpStreamTrace?: { records: typeof records; stop(): void } }).__bpStreamTrace = {
+        records,
+        stop: () => observer.disconnect(),
+      };
+    });
+    await expect.poll(() => page.getByTestId("footer-translate").count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await page.getByTestId("footer-translate").last().click();
+    await page.getByText("第一段内容，继续流式输出，第三段内容，第四段内容，最终完成。", { exact: true }).waitFor({ timeout: 10_000 });
+    const trace = await page.evaluate(() => {
+      const holder = (window as unknown as { __bpStreamTrace?: { records: Array<{ t: number; text: string }>; stop(): void } }).__bpStreamTrace;
+      holder?.stop();
+      return holder?.records ?? [];
+    });
+    const intermediate = trace.filter((entry) => !entry.text.includes("最终完成。"));
+    expect(intermediate.length).toBeGreaterThanOrEqual(2);
+    expect(trace[0]!.t).toBeLessThan(400);
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
     endpoint.close();

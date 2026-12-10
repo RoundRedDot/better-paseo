@@ -1151,10 +1151,10 @@ describe("timeline translation", () => {
       React.createElement(LiveAssistantRenderer, assistantProps({ ...shape, text: "Original block", phase: "complete" }) as never))); });
     const button = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate")[1]!;
     const displayed = () => collectTexts(renderer!.root);
-    const poll = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
+    const poll = async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
     await act(async () => button().props.onPress({ stopPropagation() {} }));
     expect(displayed()).toContain("Original block");
-    await poll();
+    await poll(0);
     expect(displayed()).toContain("第一段");
     expect(displayed()).not.toContain("Original block");
     expect(displayed()).toContain("Neighbor block");
@@ -1171,6 +1171,90 @@ describe("timeline translation", () => {
     expect(displayed()).toContain("Original block");
     expect(mocks.rpc.mock.calls.filter(([request]) => request.action === "start").map(([request]) => request.text))
       .toEqual(["Original block", "Original block"]);
+  });
+  it("streams whole-reply footer translation in place, restores on failure, and keeps unrelated replies from re-rendering", async () => {
+    vi.useFakeTimers();
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
+      .mockResolvedValueOnce({ state: "error", error: "network" })
+      .mockResolvedValueOnce(doneState("整条完整译文"));
+    const at = new Date("2026-11-19T10:00:00Z");
+    const other = { ...assistantProps({ text: "Earlier untouched reply", phase: "complete" }), timestamp: new Date("2026-11-19T09:00:00Z") };
+    let otherRenders = 0;
+    let interiorRenders = 0;
+    const key = replyTranslationKey("agent-1", at.getTime());
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        React.createElement(React.Profiler, { id: "other", onRender: () => { otherRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, other as never)),
+        React.createElement(React.Profiler, { id: "interior", onRender: () => { interiorRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split one", phase: "complete", blockIndex: 0 }, "web") as never)),
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split two", phase: "complete", blockIndex: 1, messageText: "Split one\n\nSplit two" }, "web") as never),
+        React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Split one\n\nSplit two", theme, replyKey: key })));
+    });
+    otherRenders = 0;
+    interiorRenders = 0;
+    const displayed = () => collectTexts(renderer!.root);
+    const footer = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate");
+    const poll = async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Split one");
+    expect(displayed()).toContain("Split two");
+
+    await poll(0);
+    expect(displayed()).toContain("第一段");
+    expect(displayed()).not.toContain("Split one");
+    expect(displayed()).not.toContain("Split two");
+    expect(displayed()).toContain("Earlier untouched reply");
+
+    await poll();
+    expect(displayed()).toContain("第二段");
+    // Unrelated replies never re-render when another reply streams; the hidden interior block renders only for dim + hide.
+    expect(otherRenders).toBe(0);
+    expect(interiorRenders).toBeLessThanOrEqual(2);
+
+    // Failure restores every split row and offers Retry.
+    await poll();
+    expect(displayed()).toContain("Split one");
+    expect(displayed()).toContain("Split two");
+    expect(displayed()).not.toContain("第一段");
+    expect(footer().props.accessibilityLabel).toBe("Retry");
+
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("整条完整译文");
+    expect(footer().props.accessibilityLabel).toBe("Show original");
+    expect(otherRenders).toBe(0);
+  });
+
+  it("keeps neighbor blocks isolated and avoids re-rendering finished Markdown blocks during long block streaming", async () => {
+    vi.useFakeTimers();
+    const sections = Array.from({ length: 6 }, (_, i) => `### 第 ${i + 1} 节\n这是第 ${i + 1} 段合成译文。`);
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: sections.slice(0, 2).join("\n\n") })
+      .mockResolvedValueOnce({ state: "running", text: sections.slice(0, 4).join("\n\n") })
+      .mockResolvedValueOnce({ state: "running", text: sections.join("\n\n") })
+      .mockResolvedValueOnce(doneState(sections.join("\n\n")));
+    let neighborRenders = 0;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        React.createElement(React.Profiler, { id: "neighbor", onRender: () => { neighborRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, assistantProps({ text: "Neighbor untouched", phase: "complete", blockIndex: 0 }) as never)),
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "Target long block", phase: "complete", blockIndex: 1, messageText: "Neighbor untouched\n\nTarget long block" }) as never)));
+    });
+    neighborRenders = 0;
+    const buttons = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate");
+    await act(async () => buttons()[1]!.props.onPress({ stopPropagation() {} }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(collectTexts(renderer!.root)).toContain("第 2 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(collectTexts(renderer!.root)).toContain("第 4 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(collectTexts(renderer!.root)).toContain("第 6 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(buttons()[1]!.props.accessibilityLabel).toBe("Show original");
+    expect(neighborRenders).toBe(0);
   });
 
   it("shows a restore glyph, label and tip only while the translation is shown", async () => {

@@ -321,7 +321,7 @@ export function createSelectionTranslation(options: SelectionTranslationOptions)
       if (current?.status === "stale") startedJob = null;
       requested = true;
       releaseSettings ??= settingsSource.subscribe(update);
-      releaseEntries ??= translationStore.subscribe(update);
+      releaseEntries ??= translationStore.subscribe(update, sourceKey);
       update();
     },
     setStreaming(next) {

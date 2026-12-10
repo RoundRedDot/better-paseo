@@ -34,7 +34,8 @@ export interface TranslationRequestInput {
 
 type CallTranslate = (input: TranslateTimelineItemInput) => Promise<TranslationJobState>;
 
-const POLL_MS = 1000;
+const POLL_RETRY_MS = 1000;
+const POLL_FALLBACK_MS = 80;
 const MAX_ENTRIES = 500;
 
 export function hashTranslationText(text: string): string {
@@ -87,22 +88,33 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
   const free = deps.translateFree ?? translateFree;
   const entries = new Map<string, TranslationEntry>();
   const listeners = new Set<() => void>();
+  const keyListeners = new Map<string, Set<() => void>>();
 
-  const notify = () => {
+  const notify = (sourceKey?: string) => {
     for (const listener of listeners) listener();
+    if (sourceKey !== undefined) {
+      const scoped = keyListeners.get(sourceKey);
+      if (scoped) for (const listener of scoped) listener();
+      return;
+    }
+    for (const scoped of keyListeners.values()) {
+      for (const listener of scoped) listener();
+    }
   };
 
   const setEntry = (entry: TranslationEntry) => {
     if (entries.has(entry.sourceKey)) entries.delete(entry.sourceKey);
     entries.set(entry.sourceKey, entry);
+    let evicted: string[] | undefined;
     while (entries.size > MAX_ENTRIES) {
       const oldest = entries.keys().next().value;
       if (oldest === undefined) break;
       entries.delete(oldest);
+      (evicted ??= []).push(oldest);
     }
-    notify();
+    notify(entry.sourceKey);
+    if (evicted) for (const key of evicted) notify(key);
   };
-
   const isLatestJob = (entry: TranslationEntry): boolean => {
     const current = entries.get(entry.sourceKey);
     return (
@@ -112,12 +124,24 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
       current.configSignature === entry.configSignature
     );
   };
-
   const store = {
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
+
+    subscribe(listener: () => void, sourceKey?: string): () => void {
+      if (sourceKey === undefined) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }
+      let scoped = keyListeners.get(sourceKey);
+      if (!scoped) {
+        scoped = new Set();
+        keyListeners.set(sourceKey, scoped);
+      }
+      scoped.add(listener);
       return () => {
-        listeners.delete(listener);
+        scoped.delete(listener);
+        if (scoped.size === 0) keyListeners.delete(sourceKey);
       };
     },
 
@@ -166,16 +190,15 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
       setEntry(seed);
 
       void (async () => {
-        let timer: ReturnType<typeof setTimeout> | null = null;
+        let timer: ReturnType<typeof setTimeout> | undefined;
 
-        const pause = () =>
+        const pause = (ms: number) =>
           new Promise<void>((resolve) => {
             timer = setTimeout(() => {
-              timer = null;
+              timer = undefined;
               resolve();
-            }, POLL_MS);
+            }, ms);
           });
-
         try {
           let result = input.settings.mode === "free" ? await translateLocally(input, free) : await call({
             action: "start",
@@ -187,6 +210,7 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
             configSignature: configSig,
           });
           let failures = 0;
+          let statusRounds = 0;
 
           while (result.state === "running") {
             if (!isLatestJob(seed)) return;
@@ -194,17 +218,36 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
             if (current && (current.state.state !== "running" || current.state.text !== result.text)) {
               setEntry({ ...current, state: result });
             }
-            await pause();
+            const prevLength = result.text?.length ?? 0;
+            const waitStarted = Date.now();
+            if (statusRounds === 0) {
+              // Yield one timer turn before the first status call so immediate start results
+              // render first, then wait on the server for streaming updates.
+              await pause(0);
+            }
             if (!isLatestJob(seed)) return;
             try {
-              result = await call({ action: "status", jobId });
+              result = await call({ action: "status", jobId, afterLength: prevLength });
               failures = 0;
+              statusRounds += 1;
             } catch (error) {
               failures += 1;
               if (failures >= 3) throw error;
+              await pause(POLL_RETRY_MS);
+              continue;
+            }
+            if (result.state === "running") {
+              if (!isLatestJob(seed)) return;
+              const latest = entries.get(seed.sourceKey);
+              if (latest && (latest.state.state !== "running" || latest.state.text !== result.text)) {
+                setEntry({ ...latest, state: result });
+              }
+              const elapsed = Date.now() - waitStarted;
+              if (elapsed < POLL_FALLBACK_MS) {
+                await pause(POLL_FALLBACK_MS - elapsed);
+              }
             }
           }
-
           if (!isLatestJob(seed)) return;
           const current = entries.get(seed.sourceKey);
           if (!current) return;
@@ -229,7 +272,7 @@ export function createTranslationStore(deps: { translateFree?: TranslateFree } =
             },
           });
         } finally {
-          if (timer) clearTimeout(timer);
+          clearTimeout(timer);
         }
       })();
     },
@@ -250,11 +293,12 @@ export function useTranslationEntry(
   settings: TimelineTranslationSettings,
   interfaceLanguage: "en" | "zh",
 ): TranslationEntry | undefined {
+  const subscribe = useCallback((listener: () => void) => translationStore.subscribe(listener, sourceKey), [sourceKey]);
   const snapshot = useCallback(
     () => translationStore.readValid(sourceKey, sourceText, settings, interfaceLanguage),
     [sourceKey, sourceText, settings, interfaceLanguage],
   );
-  return useSyncExternalStore(translationStore.subscribe, snapshot, snapshot);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function useTranslateCaller() {

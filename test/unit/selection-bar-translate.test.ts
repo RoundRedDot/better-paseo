@@ -207,14 +207,14 @@ describe("selection bar Translate", () => {
       .mockResolvedValueOnce(done("重新翻译"));
     select("selected text", surface({ agentId: "agent-1", kind: "assistant_message", streaming: false }));
     button("Translate")!.click();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(panel().querySelector(".panel-body")?.textContent).toBe("第一段");
     expect(button("Copy translation")).toBeUndefined();
     panel().querySelector(".panel-body")!.scrollTop = 45;
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(80);
     expect(panel().querySelector(".panel-body")?.textContent).toBe("第一段\n\n第二段");
     expect(panel().querySelector(".panel-body")?.scrollTop).toBe(45);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(80);
     expect(panel().querySelector(".panel-body")?.scrollTop).toBe(45);
     expect(button("Copy translation")).toBeDefined();
     button("Retry")!.click();
