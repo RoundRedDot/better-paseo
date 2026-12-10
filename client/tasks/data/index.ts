@@ -1,7 +1,7 @@
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
 import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
 import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
-import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   PaseoAgent,
   PaseoAgentListOptions,
@@ -5006,7 +5006,10 @@ export function useHostsTasks(
 ): readonly TasksHandle[] {
   const stores = useMemo(() => apis.map(getStore), [apis]);
   const archived = options.includeDone && options.includeArchived === true;
-  const windowOwner = useMemo(() => ({}), [stores]);
+  // One owner and one subscription per store for as long as the store stays:
+  // a store that comes or goes (a host added, removed or reconnected)
+  // touches none of the others, whose reads and scans go on.
+  const [windowOwner] = useState(() => ({}));
   // The hosts in `quiet` keep their own window: a search widens only the others'.
   const quietApis = quiet?.apis ?? NO_APIS;
   const quietWindow = quiet?.options.doneWindow;
@@ -5016,21 +5019,56 @@ export function useHostsTasks(
   }, [apis, quietApis, quietWindow, options.doneWindow]);
   // Each store's window is set over the last, never dropped and set again: a
   // search on the other stores leaves a quiet one's untouched, and another
-  // board on the same store reads nothing anew. Dropped once the stores go.
-  useLayoutEffect(() => () => { for (const store of stores) store.setHistoryWindow(windowOwner, undefined); }, [stores, windowOwner]);
+  // board on the same store reads nothing anew.
+  const windowed = useRef<readonly TaskStore[]>(NO_STORES);
+  useLayoutEffect(() => {
+    const kept = new Set(stores);
+    for (const store of windowed.current) if (!kept.has(store)) store.setHistoryWindow(windowOwner, undefined);
+    windowed.current = stores;
+  }, [stores, windowOwner]);
+  useLayoutEffect(() => () => {
+    for (const store of windowed.current) store.setHistoryWindow(windowOwner, undefined);
+    windowed.current = NO_STORES;
+  }, [windowOwner]);
   useLayoutEffect(() => {
     stores.forEach((store, index) => store.setHistoryWindow(windowOwner, options.includeDone ? windowOf(index) : undefined));
   }, [stores, windowOwner, windowOf, options.includeDone]);
   useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
-  const subscribe = useMemo(() => (listener: () => void) => {
-    const releases = stores.map((store) => store.subscribe(listener, { board: true, done: options.includeDone, historyScan: "board" }));
-    return () => {
-      apis.forEach((api, index) => {
-        beforeRelease?.(api);
-        releases[index]!();
+  const hub = useState(() => ({ listener: null as (() => void) | null, stores: NO_STORES, apis: NO_APIS, subs: new Map<TaskStore, { api: PaseoApi; release: () => void }>() }))[0];
+  const subscribe = useMemo(() => {
+    const sync = () => {
+      if (!hub.listener) return;
+      const next = new Set(hub.stores);
+      for (const [store, sub] of hub.subs) {
+        if (next.has(store)) continue;
+        hub.subs.delete(store);
+        beforeRelease?.(sub.api);
+        sub.release();
+      }
+      hub.stores.forEach((store, index) => {
+        if (!hub.subs.has(store)) hub.subs.set(store, { api: hub.apis[index]!, release: store.subscribe(() => hub.listener?.(), { board: true, done: options.includeDone, historyScan: "board" }) });
       });
     };
-  }, [stores, apis, options.includeDone, beforeRelease]);
+    const subscribe = (listener: () => void) => {
+      hub.listener = listener;
+      sync();
+      return () => {
+        hub.listener = null;
+        for (const [store, sub] of [...hub.subs]) {
+          hub.subs.delete(store);
+          beforeRelease?.(sub.api);
+          sub.release();
+        }
+      };
+    };
+    return Object.assign(subscribe, { sync });
+  }, [hub, options.includeDone, beforeRelease]);
+  // Ahead of the subscription's own effect: a store that came is read from the commit it shows in.
+  useLayoutEffect(() => {
+    hub.stores = stores;
+    hub.apis = apis;
+    subscribe.sync();
+  }, [hub, stores, apis, subscribe]);
   const getSnapshot = useMemo(() => {
     let last: readonly TasksHandle[] = NO_HANDLES;
     const optionsOf = (index: number) => {
@@ -5048,6 +5086,7 @@ export function useHostsTasks(
 }
 
 const NO_APIS: readonly PaseoApi[] = [];
+const NO_STORES: readonly TaskStore[] = [];
 
 /**
  * Turn the archived lane on or off from the switch itself, ahead of the

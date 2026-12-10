@@ -1073,6 +1073,50 @@ describe("useAllHostsBoard over time", () => {
       setHostsApiForTests(null);
     }
   });
+
+  it("lets go of no other host's store when a host off the board gets a new connection", async () => {
+    const old = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("studio-1"), ...Array.from({ length: 3 }, (_, index) => makeAgent({ id: `studio-old-${index}`, workspaceId: "ws", status: "idle", requiresAttention: false, updatedAt: old }))], workspaces: [space()] });
+    let laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+        { serverId: "laptop", label: "Laptop", status: "online" },
+      ],
+      getPaseoClient: (serverId) => (serverId === "studio" ? studio.paseo : laptop.paseo),
+    });
+    const ALL: TasksOptions = { ...OPTIONS, doneWindow: "all" };
+    const released: PaseoApi[] = [];
+    const release = (api: PaseoApi) => { released.push(api); };
+    // Two boards on Studio's store, in two windows: neither shows Laptop.
+    function Board(props: { options: TasksOptions; tick: number }) {
+      const tasks = useTasks(own.paseo, props.options);
+      useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, props.options, { own: true, remote: ["studio"] }, release, OPTIONS);
+      return null;
+    }
+    const tree = (tick: number) => React.createElement(React.Fragment, null,
+      React.createElement(Board, { key: "day", options: OPTIONS, tick }),
+      React.createElement(Board, { key: "all", options: ALL, tick }));
+    const lists = () => studio.calls.filter((call) => call.method === "agents.list").length;
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(0)); });
+    await settle();
+    try {
+      const before = lists();
+      laptop = createFakePaseo({ agents: [agent("laptop-2")], workspaces: [space()] });
+      await act(async () => { renderer.update(tree(1)); });
+      await settle();
+      // Only Laptop's old connection is let go, once per board; Studio reads nothing anew.
+      expect(released).toHaveLength(2);
+      expect(released[0]).toBe(released[1]);
+      expect(lists()).toBe(before);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
 });
 
 describe("useAllHostsBoard and the cards it draws", () => {
