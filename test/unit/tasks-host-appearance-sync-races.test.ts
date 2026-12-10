@@ -1092,4 +1092,130 @@ describe("host colour sharing across the plugin's copies and races", () => {
     expect(a.badges.hostBadgeOf(a.seen() as never, "mbp", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
     hide();
   });
+
+  it("keeps counting within what a host takes, after a record at the bound from a host or in storage", async () => {
+    vi.useFakeTimers();
+    const SEEN = "@better-paseo:host-appearance-seen";
+    const a = await copy();
+    let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    // A record at the highest a host takes, and one at the highest counted on from.
+    const host = fakeHost([
+      { device: DESK, serverId: "mbp", color: "teal", icon: null, at: 2 ** 48 },
+      { device: "00000000000000000000bad0", serverId: "mini", color: "amber", icon: null, at: 2 ** 47 },
+    ]);
+    deviceStorage.set(SEEN, String(2 ** 48));
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    expect(host.record()!.version).toBe(2 ** 47 + 1);
+    expect(publishHostAppearancesRpc.input.safeParse(host.record()).success).toBe(true);
+    hide();
+    // Two more changes, the second after a restart of the runtime.
+    for (const color of ["blue", "teal"]) {
+      stored = list(entry("studio", { color, badgeDisplay: "name" }));
+      await a.act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      a.sync.resetDeviceIdForTests();
+      a.sync.setDeviceStorageForTests({ get: (key) => deviceStorage.get(key) ?? null, set: (key, value) => void deviceStorage.set(key, value) });
+      hide = await a.showBoard();
+      await a.act(async () => {
+        await flush();
+      });
+      expect(host.record()!.entries).toEqual([expect.objectContaining({ color })]);
+      hide();
+    }
+    expect(host.record()!.version).toBe(2 ** 47 + 3);
+    expect(publishHostAppearancesRpc.input.safeParse(host.record()).success).toBe(true);
+  });
+
+  it("goes on from this device's record a host brought while it waited for the record", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    b.badges.setRegistryReaderForTests(() => stored);
+    // The phone's record is gone; host B holds its red at 4, and the desk's blue at 10, chosen later.
+    const hostA = fakeHost();
+    const hostB = fakeHost([
+      { device: DEVICE, serverId: "studio", color: "red", icon: null, at: 4 },
+      { device: DESK, serverId: "studio", color: "blue", icon: null, at: 10 },
+    ]);
+    hostB.hold(hostAppearancesRpc.name);
+    const RECORD = "@better-paseo:host-appearance-record";
+    let release!: () => void;
+    let holding = true;
+    a.sync.setDeviceStorageForTests({
+      get: (key) => {
+        if (key !== RECORD || !holding) return deviceStorage.get(key) ?? null;
+        holding = false;
+        return new Promise((resolve) => (release = () => resolve(deviceStorage.get(key) ?? null)));
+      },
+      set: (key, value) => void deviceStorage.set(key, value),
+    });
+    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(holding).toBe(false);
+    await a.act(async () => {
+      hostB.hold(hostAppearancesRpc.name, false);
+      hostB.release(hostAppearancesRpc.name);
+      await flush();
+      release();
+      await flush();
+    });
+    // The red was never changed again: stamped anew above the desk's blue, it would win on every device.
+    expect(hostA.record()).toEqual({ device: DEVICE, version: 4, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 4, iconAt: 4 }] });
+    hide();
+  });
+
+  it("keeps for every window a stamp first seen in a host's answer to a send", async () => {
+    vi.useFakeTimers();
+    const SEEN = "@better-paseo:host-appearance-seen";
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    const RECORD = "@better-paseo:host-appearance-record";
+    // The first read of the record waits for the test; a second pass's never ends, so only the send can keep the stamp.
+    let release!: () => void;
+    let reads = 0;
+    a.sync.setDeviceStorageForTests({
+      get: (key) => {
+        if (key !== RECORD) return deviceStorage.get(key) ?? null;
+        reads += 1;
+        if (reads === 1) return new Promise((resolve) => (release = () => resolve(deviceStorage.get(key) ?? null)));
+        return new Promise(() => {});
+      },
+      set: (key, value) => void deviceStorage.set(key, value),
+    });
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(reads).toBe(1);
+    // Between this device's list and its send, the desk sends blue at 70.
+    await host.rpc(publishHostAppearancesRpc, { device: DESK, version: 70, entries: [{ serverId: "mbp", color: "blue", icon: null, colorAt: 70, iconAt: 70 }] });
+    await a.act(async () => {
+      release();
+      await flush();
+    });
+    expect(host.record()!.version).toBe(1);
+    expect(deviceStorage.get(SEEN)).toBe("70");
+    hide();
+  });
+
+  it("asks no host when the device id comes after the last board closed", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    let give!: (id: string) => void;
+    a.sync.startHostAppearanceSync(host.client, { device: () => new Promise<string>((resolve) => (give = resolve)) });
+    const hide = await a.showBoard();
+    hide();
+    await a.act(async () => {
+      give(DEVICE);
+      await flush();
+    });
+    expect(host.rpc).not.toHaveBeenCalled();
+  });
 });

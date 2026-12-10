@@ -30,11 +30,17 @@ import { z } from "zod";
 export const HOST_SERVER_ID_MAX = 200;
 
 /**
- * The highest version or stamp taken: a counter only ever goes up by one
- * per change, so a legitimate one never comes near; one beyond it (a
+ * The highest version or stamp a host takes: a counter only ever goes up by
+ * one per change, so a legitimate one never comes near; one beyond it (a
  * damaged record) could not be counted past (`1e20 + 1 === 1e20`).
  */
 export const HOST_APPEARANCE_COUNTER_MAX = 2 ** 48;
+/**
+ * The highest a device counts on from (`host-appearance-sync.ts`): records
+ * above it are ignored, so a change stamped above what was seen always stays
+ * within what a host takes.
+ */
+export const HOST_APPEARANCE_SEEN_MAX = 2 ** 47;
 export const appearanceCounter = z.number().int().min(0).max(HOST_APPEARANCE_COUNTER_MAX);
 
 export const hostAppearanceEntry = z.object({
