@@ -70,6 +70,8 @@ export function LocalLink({
         }
         // A text file opens in the details panel, on a phone as well.
         if (preview?.(absolutePath, copyLabel)) return;
+        // Another machine's path: the path is what a press copies, as where nothing opens it.
+        if (foreign) return void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         if (touchFirst) return copyLabel();
         if (!reveal) void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         else reveal(absolutePath, copyLabel);

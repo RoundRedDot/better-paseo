@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useAgent, useWorkspace } from "@getpaseo/plugin/client";
@@ -31,25 +31,8 @@ import { RowBodyPressContext, RowPaletteContext } from "./disclosure-header";
 import { useContainerButton } from "./container-button";
 import { selectionColorProps } from "../components/text-selection";
 
-/** Where paths are made relative to, for one renderer (plan §3.9 item 3). */
-export interface PathContextValue {
-  roots: readonly PathRoot[];
-  cwd?: string;
-  home?: string;
-  mode: PathDisplayMode;
-  /** `file.reveal` with an absolute path; absent where the renderer has none. */
-  reveal?(absolutePath: string, onMissing?: () => void): void;
-  /**
-   * The paths are another machine's (another host's task on the all-hosts
-   * board): this plugin's server would read, open or reveal the same path on
-   * its own machine, so nothing does. Links copy the path; images show it.
-   */
-  foreign?: boolean;
-}
-
-const NO_ROOTS: PathContextValue = { roots: [], mode: "relative" };
-
-export const PathContext = createContext<PathContextValue>(NO_ROOTS);
+export { PathContext, type PathContextValue } from "./path-context";
+import { PathContext, type PathContextValue } from "./path-context";
 
 /**
  * Builds the context for one agent: its workspace directory, the project root

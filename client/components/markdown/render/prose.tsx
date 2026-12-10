@@ -153,6 +153,8 @@ function IOSProseWithPaths({ component: Component, nativeProps, source, context 
     // A text file, linked or in code, opens in the details panel.
     const copyLabel = () => void copy(link.copyLabel ?? link.target, { feedback: "toast" });
     if (preview?.(absolutePath, copyLabel)) return;
+    // Another machine's path: the path is what a press copies, as where nothing opens it.
+    if (paths.foreign) return void copy(absolutePath, { feedback: "toast", label: "Copy path" });
     const reveal = context.onRevealPath ?? paths.reveal;
     if (capabilities.touch && !capabilities.hover) return copyLabel();
     if (!reveal) {

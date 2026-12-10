@@ -1996,7 +1996,7 @@ function TimelineTextBody(props: Inner & {
   translation?: InlineTranslationState;
 }) {
   const { tokens, id } = props;
-  const codex = useCodexProvider(id === "detail-message" ? props.card.provider : undefined);
+  const codex = useCodexProvider(id === "detail-message" ? props.card.provider : undefined, !remoteCard(props.card));
   const words = cardStrings(props.language).details;
   const [open, setOpen] = useState(props.tabs === true && props.id !== "detail-prompt");
   const query = props.id === "detail-prompt" ? props.searchQuery ?? "" : "";

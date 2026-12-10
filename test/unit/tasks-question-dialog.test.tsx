@@ -494,6 +494,23 @@ describe("agent note above the question", () => {
     expect(local.refetch).not.toHaveBeenCalled();
   });
 
+  it("reads none of another host's note images on this machine", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const note = "![result](/repo/result.png)";
+    const entries = [rows[0], { timestamp: "2026-11-13T08:51:57Z", item: { type: "assistant_message", text: note } }, rows[2]];
+    const remote = timeline([{ error: null, entries }]);
+    setHostApi(studio, remote.paseo as never);
+    translateRpc.mockClear();
+    const store = createQuestionDialogStore();
+    const current = { ...asked(), host: studio };
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={timeline([]).paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
+    await act(async () => { await vi.waitFor(() => expect(remote.refetch).toHaveBeenCalled()); });
+    await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve(); });
+    expect(host("task-question-note")).toBeDefined();
+    // Every RPC of this plugin's server answers through this mock: none is asked for a path of Studio's.
+    expect(translateRpc.mock.calls.filter(([input]) => typeof (input as { path?: unknown } | undefined)?.path === "string")).toEqual([]);
+  });
+
   it("opens another host's question task on that host", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);

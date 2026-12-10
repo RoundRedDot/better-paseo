@@ -68,14 +68,19 @@ function storeFor(host: object) {
 }
 
 /** Built-ins resolve immediately; custom provider ancestry is read on the daemon. */
-export function useCodexProvider(provider: string | null | undefined): boolean {
+/**
+ * `local`: false for another host's task. Its custom providers are that
+ * host's, which this plugin's server does not know: only the built-in
+ * `codex` counts, and anything else keeps its text as written.
+ */
+export function useCodexProvider(provider: string | null | undefined, local = true): boolean {
   const host = usePaseo();
   const read = useRpc(providerFamilyRpc);
   const store = useMemo(() => storeFor(host), [host]);
   const snapshot = useCallback(() => provider ? store.get(provider) : undefined, [provider, store]);
   const result = useSyncExternalStore(store.subscribe, snapshot, snapshot);
   useEffect(() => {
-    if (provider && provider !== "codex" && !builtins.has(provider)) return store.watch(provider, read);
-  }, [provider, read, store]);
-  return provider === "codex" || result === true;
+    if (local && provider && provider !== "codex" && !builtins.has(provider)) return store.watch(provider, read);
+  }, [local, provider, read, store]);
+  return provider === "codex" || (local && result === true);
 }

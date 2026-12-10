@@ -4535,8 +4535,9 @@ describe("TaskDetailCards", () => {
     try {
       const studio = { id: "studio", label: "Studio", local: false, online: true };
       const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
-      const remote = { ...sample("sample-failed"), host: studio };
-      const reply = "![result](/repo/result.png)\n\nSee [the spec](/repo/docs/spec.md), [the page](/repo/index.html) and `/repo/src/app.ts`.";
+      // A Codex reply: its file citations draw rows that read the file's size and thumbnail on mount.
+      const remote = { ...sample("sample-failed"), provider: "codex", host: studio };
+      const reply = "![result](/repo/result.png)\n\nSee [the spec](/repo/docs/spec.md), [the page](/repo/index.html) and `/repo/src/app.ts`.\n\n:codex-file-citation{path=\"/repo/shot.png\" purpose=\"output\"}\n";
       const element = details(remote, { lastMessage: read(reply) }, "en");
       const tree = await render(panel ? React.createElement(SidebarFilePanel, { taskId: remote.id }, element) : element);
       await act(async () => { await Promise.resolve(); });
@@ -4547,6 +4548,8 @@ describe("TaskDetailCards", () => {
       expect(folder.reveal).not.toHaveBeenCalled();
       expect(tree.root.findAll((node) => node.props.testID === "sidebar-file-panel")).toHaveLength(0);
       expect(JSON.stringify(tree.toJSON())).not.toContain("bcfilehome");
+      expect(tree.root.findAll((node) => node.props.testID === "codex-file-row").length).toBeGreaterThan(0);
+      expect(tree.root.findAll((node) => node.props.testID === "codex-file-thumbnail")).toHaveLength(0);
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
