@@ -13,7 +13,7 @@ import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
 import { cardApi } from "../data/route-owner";
 import { cardOnHost } from "../data/all-hosts";
-import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
+import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
@@ -438,6 +438,7 @@ export function useBoard(
   const unfiltered = useMemo(() => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually)), [titleLanes, stoppedIds, strings.stoppedManually]);
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
   const firstPrompts = useSearchFirstPrompts(boardApi, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
+  const retryFirstPrompt = firstPrompts.retryCard;
   // The full-text search runs on this plugin's server, which reads its own host's conversations only.
   const conversationLanes = useMemo(() => (allHosts.merged ? ownHostLanes(unfiltered) : unfiltered), [allHosts.merged, unfiltered]);
   const conversations = useSearchConversations(paseo, conversationLanes, fullConversationSearch ? filters.query : "", !searchCancelled);
@@ -497,10 +498,10 @@ export function useBoard(
   // committed (or drops) may already route elsewhere, as when "All hosts"
   // turns off, while the screen still shows another host's cards. Written
   // before any layout effect of the commit runs.
-  const acting = useRef({ paseo: boardApi, availability });
+  const acting = useRef({ paseo: boardApi, availability, fullConversationSearch });
   useInsertionEffect(() => {
-    acting.current = { paseo: boardApi, availability };
-  }, [boardApi, availability]);
+    acting.current = { paseo: boardApi, availability, fullConversationSearch };
+  }, [boardApi, availability, fullConversationSearch]);
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));
@@ -645,12 +646,13 @@ export function useBoard(
   const callbacks = useMemo<CardCallbacks>(
     () => ({
       titleUpdates,
+      // Judged on the search and cards on screen, as the first-message reads are.
       onSearchPromptRetry: (card) => {
-        if (latest.current.fullConversationSearch) {
+        if (acting.current.fullConversationSearch) {
           void conversations.status.retryCard(card);
           return;
         }
-        void retrySearchPrompt(latest.current.paseo, card, cardById);
+        void retryFirstPrompt(card);
       },
       onOpen: hasNavigation ? open : undefined,
       // `via`: the host of the card pressed (its subtask row, or its parent link); none for the board's own.
@@ -704,7 +706,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, questionDialog],
+    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
