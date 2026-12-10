@@ -6,6 +6,11 @@ import { pluginDataDir } from "../plugin-data";
 
 const schema = z.array(deviceRecord);
 
+/** At most `HOST_APPEARANCE_DEVICES_MAX` records, those with the oldest versions going first. */
+function keepNewest(records: DeviceRecord[]): DeviceRecord[] {
+  return records.length > HOST_APPEARANCE_DEVICES_MAX ? [...records].sort((a, b) => b.version - a.version).slice(0, HOST_APPEARANCE_DEVICES_MAX) : records;
+}
+
 /**
  * The records of the host colours and icons the user's devices set
  * (`host-appearance-rpc.ts`), kept in this plugin's data on this host's
@@ -28,7 +33,8 @@ export function createHostAppearances(path = join(pluginDataDir(), "tasks-host-a
         throw error;
       }
       try {
-        records = schema.parse(JSON.parse(content));
+        // More devices than a host keeps (a file written by hand, or by a later version): the newest stay, as a send would leave them.
+        records = keepNewest(schema.parse(JSON.parse(content)));
       } catch {
         // A damaged file is moved aside, not overwritten, and the devices send their records again.
         await rename(path, `${path}.damaged-${Date.now()}`);
@@ -55,8 +61,7 @@ export function createHostAppearances(path = join(pluginDataDir(), "tasks-host-a
         // The same version again, or an older one: nothing to write.
         if (held && held.version >= record.version) return records;
         const others = records.filter((each) => each.device !== record.device);
-        const next = [...others, record];
-        const kept = next.length > HOST_APPEARANCE_DEVICES_MAX ? [...next].sort((a, b) => b.version - a.version).slice(0, HOST_APPEARANCE_DEVICES_MAX) : next;
+        const kept = keepNewest([...others, record]);
         await mkdir(dirname(path), { recursive: true });
         const temp = `${path}.${process.pid}.tmp`;
         await writeFile(temp, JSON.stringify(kept));

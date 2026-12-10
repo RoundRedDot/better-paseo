@@ -207,4 +207,32 @@ describe("host colours shared between devices", () => {
     ]);
     expect(appearanceEntries(choices)).toEqual([{ serverId: "a", color: "teal", icon: null }, { serverId: "b", color: null, icon: "cloud" }]);
   });
+
+  it("redraws a pill coloured through its host summary when only the shared colour changes", async () => {
+    vi.useFakeTimers();
+    // This device stored red for the studio; the host summary the board has carries the default.
+    setRegistryReaderForTests(() => JSON.stringify([entry("studio", { color: "red", badgeDisplay: "name" })]));
+    const drawn: string[] = [];
+    function Pill() {
+      const badges = useHostBadges(true);
+      drawn.push(hostBadgeOf(badges, "studio", { appearance: { color: "none", badgeDisplay: "name" } }).color);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(Pill));
+      await flush();
+    });
+    await act(async () => {
+      setSharedHostAppearances([{ serverId: "studio", color: "blue", icon: null }]);
+      await flush();
+    });
+    expect(drawn.at(-1)).toBe("blue");
+    await act(async () => {
+      setSharedHostAppearances([{ serverId: "studio", color: "emerald", icon: null }]);
+      await flush();
+    });
+    expect(drawn.at(-1)).toBe("emerald");
+    act(() => renderer.unmount());
+  });
 });

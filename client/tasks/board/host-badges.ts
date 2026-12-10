@@ -256,7 +256,9 @@ const sortedKey = (map: ReadonlyMap<string, unknown>) => JSON.stringify([...map]
 function remerge(): void {
   const next = new Map<string, HostBadge>();
   for (const id of new Set([...state.choices.keys(), ...state.shared.keys()])) next.set(id, mergeHostBadge(state.choices.get(id) ?? null, state.shared.get(id)));
-  const key = sortedKey(next);
+  // The shared colours count on their own: a pill coloured through its host summary (`hostBadgeOf`) draws them
+  // where this device's stored choice keeps the merged badge as it was.
+  const key = `${sortedKey(next)}|${state.sharedKey}`;
   if (key === state.key) return;
   state.key = key;
   state.badges = next.size ? next : EMPTY;

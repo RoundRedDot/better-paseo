@@ -1,4 +1,4 @@
-import type { DeviceRecord } from "../../../shared/host-appearance-rpc";
+import { HOST_APPEARANCE_SEEN_MAX, type DeviceRecord } from "../../../shared/host-appearance-rpc";
 
 /**
  * What the copies of this plugin in one JavaScript runtime share about host
@@ -141,10 +141,16 @@ export function setSelf(device: string): void {
   notify(current);
 }
 
-/** The highest stamp any record seen carries: a change made now is stamped above it. */
+/**
+ * The highest stamp any record seen carries (its version: no field is
+ * stamped above it), a change made now being stamped above it. A record
+ * past `HOST_APPEARANCE_SEEN_MAX` (a damaged one; counters go up by one per
+ * change) is drawn but not counted on from: a stamp above it could be past
+ * what a host takes.
+ */
 export function highestStamp(): number {
   let highest = 0;
-  for (const record of hub().known.values()) highest = Math.max(highest, record.version);
+  for (const record of hub().known.values()) if (record.version <= HOST_APPEARANCE_SEEN_MAX) highest = Math.max(highest, record.version);
   return highest;
 }
 

@@ -59,11 +59,16 @@ export const HOST_APPEARANCE_DEVICES_MAX = 50;
 /** A device id: random, 24 hex digits (`host-appearance-sync.ts`). */
 export const deviceIdSchema = z.string().regex(/^[0-9a-f]{24}$/);
 
-export const deviceRecord = z.object({
-  device: deviceIdSchema,
-  version: appearanceCounter,
-  entries: z.array(hostAppearanceEntry).max(HOST_APPEARANCES_MAX),
-});
+/** A field is stamped at or below its record's version, the version being the device's latest stamp. */
+export const stampsWithin = (record: { version: number; entries: readonly { colorAt: number; iconAt: number }[] }) => record.entries.every((entry) => entry.colorAt <= record.version && entry.iconAt <= record.version);
+
+export const deviceRecord = z
+  .object({
+    device: deviceIdSchema,
+    version: appearanceCounter,
+    entries: z.array(hostAppearanceEntry).max(HOST_APPEARANCES_MAX),
+  })
+  .refine(stampsWithin, { message: "a stamp above the record's version" });
 export type DeviceRecord = z.infer<typeof deviceRecord>;
 
 const records = z.object({ records: z.array(deviceRecord).max(HOST_APPEARANCE_DEVICES_MAX) });

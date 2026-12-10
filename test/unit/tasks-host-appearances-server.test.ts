@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHostAppearances } from "../../server/tasks/host-appearances";
-import type { DeviceRecord } from "../../shared/host-appearance-rpc";
+import { hostAppearancesRpc, type DeviceRecord } from "../../shared/host-appearance-rpc";
 
 const DESK = "0000000000000000000d35c1";
 const PHONE = "000000000000000000f0be01";
@@ -97,5 +97,14 @@ describe("the device records a host keeps", () => {
     expect(await readFile(join(dir, aside[0]!), "utf8")).toBe("{not json");
     const phone = record(PHONE, 1, ["studio", "red", null]);
     expect(await store.publish(phone)).toEqual([phone]);
+  });
+
+  it("lists no more devices than it keeps, from a file with more", async () => {
+    const many = Array.from({ length: 51 }, (_, index) => record((index + 1).toString(16).padStart(24, "0"), index + 1, ["studio", "red", null]));
+    await writeFile(path, JSON.stringify(many));
+    const kept = await createHostAppearances(path).list();
+    expect(kept).toHaveLength(50);
+    expect(kept.some((each) => each.version === 1)).toBe(false);
+    expect(hostAppearancesRpc.output.safeParse({ records: kept }).success).toBe(true);
   });
 });

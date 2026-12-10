@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { z } from "zod";
-import { appearanceCounter, deviceIdSchema, deviceRecord, HOST_APPEARANCE_SEEN_MAX, hostAppearanceEntry, hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
+import { appearanceCounter, deviceIdSchema, deviceRecord, HOST_APPEARANCE_SEEN_MAX, hostAppearanceEntry, stampsWithin, hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
 import { addSync, boardsShowing, deviceSet, dropSource, forgetAnswer, highestStamp, knownRecord, newSource, nextSeq, offerRecords, setSelf, type DeviceChoice } from "./host-appearance-hub";
 
 // The set as sent is built where Paseo's list is read.
@@ -168,7 +168,7 @@ function withLock<T>(name: string, make: () => Promise<T>): Promise<T> {
 
 // --- This device's record --------------------------------------------------
 
-const storedRecord = z.object({ version: appearanceCounter, entries: z.array(hostAppearanceEntry) });
+const storedRecord = z.object({ version: appearanceCounter, entries: z.array(hostAppearanceEntry) }).refine(stampsWithin);
 type Stamped = z.infer<typeof storedRecord>;
 
 /** The same record: version and every field as stamped. */
@@ -298,16 +298,10 @@ export function resetDeviceIdForTests(): void {
 
 /**
  * A host's records, less any that do not keep to the contract (a damaged
- * file, an older plugin's), or another device's that counts past what this
- * device counts on from: a change stamped above one would be past what a
- * host takes. This device's own (`self`) count on from its own changes.
+ * file, an older plugin's). Every one is drawn; only those within what this
+ * device counts on from raise its stamps (`highestStamp`).
  */
-const usableRecords = (records: readonly unknown[], self: string): DeviceRecord[] =>
-  records.filter((record): record is DeviceRecord => {
-    if (!deviceRecord.safeParse(record).success) return false;
-    const { device, version, entries } = record as DeviceRecord;
-    return device === self || (version <= HOST_APPEARANCE_SEEN_MAX && entries.every((entry) => entry.colorAt <= HOST_APPEARANCE_SEEN_MAX && entry.iconAt <= HOST_APPEARANCE_SEEN_MAX));
-  });
+const usableRecords = (records: readonly unknown[]): DeviceRecord[] => records.filter((record): record is DeviceRecord => deviceRecord.safeParse(record).success);
 
 /**
  * Shares through `client`'s host; returns the cleanup. Does nothing by
@@ -339,7 +333,7 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     try {
       const result = await client.rpc(hostAppearancesRpc, {});
       if (!stopped && Array.isArray(result?.records)) {
-        const records = usableRecords(result.records, id);
+        const records = usableRecords(result.records);
         offerRecords(source, records, seq);
         // What the host holds of this device: a record it dropped (its device limit, a restored backup) goes again,
         // and one it holds already (after a restart here) does not.
@@ -383,7 +377,7 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     if (stopped) return;
     held = record;
     if (result && Array.isArray(result.records)) {
-      const records = usableRecords(result.records, id);
+      const records = usableRecords(result.records);
       offerRecords(source, records, seq);
       // Not kept as sent (the host's device limit, or another it holds): the next pass goes on from what it holds.
       held = records.find((each) => each.device === id) ?? null;
