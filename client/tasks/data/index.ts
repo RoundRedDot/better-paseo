@@ -5034,7 +5034,7 @@ export function useHostsTasks(
     stores.forEach((store, index) => store.setHistoryWindow(windowOwner, options.includeDone ? windowOf(index) : undefined));
   }, [stores, windowOwner, windowOf, options.includeDone]);
   useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
-  const hub = useState(() => ({ listener: null as (() => void) | null, stores: NO_STORES, apis: NO_APIS, subs: new Map<TaskStore, { api: PaseoApi; release: () => void }>() }))[0];
+  const hub = useState(() => ({ listener: null as (() => void) | null, owner: null as object | null, stores: NO_STORES, apis: NO_APIS, subs: new Map<TaskStore, { api: PaseoApi; release: () => void }>() }))[0];
   const subscribe = useMemo(() => {
     const sync = () => {
       if (!hub.listener) return;
@@ -5051,9 +5051,11 @@ export function useHostsTasks(
     };
     const subscribe = (listener: () => void) => {
       hub.listener = listener;
+      hub.owner = subscribe;
       sync();
       return () => {
         hub.listener = null;
+        hub.owner = null;
         for (const [store, sub] of [...hub.subs]) {
           hub.subs.delete(store);
           beforeRelease?.(sub.api);
@@ -5063,11 +5065,13 @@ export function useHostsTasks(
     };
     return Object.assign(subscribe, { sync });
   }, [hub, options.includeDone, beforeRelease]);
-  // Ahead of the subscription's own effect: a store that came is read from the commit it shows in.
+  // Ahead of the subscription's own effect: a store that came is read from the
+  // commit it shows in. With `includeDone` or `beforeRelease` changed too, the
+  // subscription is about to be taken anew, and lets go of what it took itself.
   useLayoutEffect(() => {
     hub.stores = stores;
     hub.apis = apis;
-    subscribe.sync();
+    if (hub.owner === subscribe) subscribe.sync();
   }, [hub, stores, apis, subscribe]);
   const getSnapshot = useMemo(() => {
     let last: readonly TasksHandle[] = NO_HANDLES;

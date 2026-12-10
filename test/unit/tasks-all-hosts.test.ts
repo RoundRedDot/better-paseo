@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
+import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
@@ -1116,6 +1116,38 @@ describe("useAllHostsBoard over time", () => {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);
     }
+  });
+
+  it("lets each host's store go through the callback it was taken with when the hosts and the callback change at once", async () => {
+    const first = createFakePaseo({ agents: [agent("a-1")], workspaces: [space()] });
+    const second = createFakePaseo({ agents: [agent("b-1")], workspaces: [space()] });
+    const calls: string[] = [];
+    const name = (api: PaseoApi) => (api === first.paseo ? "A" : api === second.paseo ? "B" : "?");
+    const f1 = (api: PaseoApi) => { calls.push(`f1:${name(api)}`); };
+    const f2 = (api: PaseoApi) => { calls.push(`f2:${name(api)}`); };
+    const lists = () => second.calls.filter((call) => call.method === "agents.list").length;
+    function Probe(props: { apis: readonly PaseoApi[]; release: (api: PaseoApi) => void }) {
+      useHostsTasks(props.apis, OPTIONS, props.release);
+      return null;
+    }
+    const A = [first.paseo];
+    const B = [second.paseo];
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { apis: A, release: f1 })); });
+    await settle();
+    await act(async () => { renderer.update(React.createElement(Probe, { apis: B, release: f2 })); });
+    await settle();
+    expect(calls).toEqual(["f1:A"]);
+    const read = lists();
+    await act(async () => { renderer.unmount(); });
+    expect(calls).toEqual(["f1:A", "f2:B"]);
+    // B was taken once: it read what a board taking it alone reads.
+    const alone = createFakePaseo({ agents: [agent("b-1")], workspaces: [space()] });
+    let solo!: TestRenderer.ReactTestRenderer;
+    await act(async () => { solo = TestRenderer.create(React.createElement(Probe, { apis: [alone.paseo], release: f2 })); });
+    await settle();
+    expect(read).toBe(alone.calls.filter((call) => call.method === "agents.list").length);
+    await act(async () => { solo.unmount(); });
   });
 });
 
