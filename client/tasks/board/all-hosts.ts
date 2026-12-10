@@ -206,6 +206,18 @@ export interface OffBoardHost {
 
 const NO_OFF_BOARD: readonly OffBoardHost[] = [];
 
+const sameRemote = (a: Remote, b: Remote) => a.api === b.api && a.host === b.host;
+const sameShown = (a: { remote: Remote; tasks: TasksHandle }, b: { remote: Remote; tasks: TasksHandle }) => a.remote === b.remote && a.tasks === b.tasks;
+
+/** The list last handed back while each item is the same as `list`'s: memoized values keyed on it change only when it does. */
+function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean): readonly T[] | null {
+  const last = useRef<readonly T[] | null>(null);
+  const prev = last.current;
+  if (list !== null && prev !== null && prev.length === list.length && list.every((item, index) => same(item, prev[index]!))) return prev;
+  last.current = list;
+  return list;
+}
+
 const NO_REMOTES: readonly Remote[] = [];
 
 /**
@@ -225,6 +237,7 @@ export function useAllHostsBoard(
   options: TasksOptions,
   scope: HostScope | null,
   beforeRelease?: (paseo: PaseoApi) => void,
+  offOptions: TasksOptions = options,
 ): AllHostsBoard {
   const picked = scope?.remote ?? null;
   const ownHidden = scope !== null && !scope.own;
@@ -253,16 +266,17 @@ export function useAllHostsBoard(
   const lastApis = useRef<readonly PaseoApi[]>([]);
   if (apisKey.length !== lastApis.current.length || apisKey.some((api, index) => api !== lastApis.current[index])) lastApis.current = apisKey;
   const apis = lastApis.current;
-  const remoteTasks = useHostsTasks(apis, options, beforeRelease);
-  // The hosts the filter picks join the board; the others are only counted.
-  const pickedKey = picked ? picked.join("\u0000") : null;
-  const split = useMemo(() => {
-    if (remoteTasks.length !== remotes.length) return null;
-    const on = (remote: Remote) => pickedKey === null || pickedKey.split("\u0000").includes(remote.host.id);
-    const shown = remotes.flatMap((remote, index) => (on(remote) ? [{ remote, tasks: remoteTasks[index]! }] : []));
-    const off = remotes.flatMap((remote, index) => (on(remote) ? [] : [{ id: remote.host.id, tasks: remoteTasks[index]! }]));
-    return { shown, off };
-  }, [remotes, remoteTasks, pickedKey]);
+  // The hosts the filter picks join the board; the others are only counted,
+  // in their usual window (`offOptions`): a search reads no history of theirs.
+  const on = (remote: Remote) => picked === null || picked.includes(remote.host.id);
+  const shownRemotes = useSameList(remotes.filter(on), sameRemote)!;
+  const shownApis = useSameList(shownRemotes.map((remote) => remote.api), Object.is)!;
+  const offApis = useSameList(remotes.filter((remote) => !on(remote)).map((remote) => remote.api), Object.is)!;
+  const remoteTasks = useHostsTasks(apis, options, beforeRelease, offApis.length ? { apis: offApis, options: offOptions } : undefined);
+  const ready = remoteTasks.length === remotes.length;
+  // Held by identity, so a store left off the board changing redraws nothing on it.
+  const shown = useSameList(ready ? remotes.flatMap((remote, index) => (on(remote) ? [{ remote, tasks: remoteTasks[index]! }] : [])) : null, sameShown);
+  const off = useMemo(() => (ready ? remotes.flatMap((remote, index) => (on(remote) ? [] : [{ id: remote.host.id, tasks: remoteTasks[index]! }])) : []), [ready, remotes, remoteTasks, offApis]); // eslint-disable-line react-hooks/exhaustive-deps
   // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
   const ownSummary = configured.find((host) => host.serverId === own.id);
   const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary));
@@ -270,16 +284,16 @@ export function useAllHostsBoard(
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).
   const parts = useMemo<HostPart[] | null>(
-    () => (!split || (split.shown.length === 0 && !ownHidden) ? null : [
+    () => (!shown || (shown.length === 0 && !ownHidden) ? null : [
       { host: ownHost, tasks, ...(ownHidden ? { hidden: true } : null) },
-      ...split.shown.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
+      ...shown.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
     ]),
-    [ownHost, tasks, split, ownHidden],
+    [ownHost, tasks, shown, ownHidden],
   );
   const offBoard = useMemo<readonly OffBoardHost[]>(() => {
-    const off = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...(split?.off ?? [])];
-    return off.length ? off : NO_OFF_BOARD;
-  }, [ownHidden, own.id, tasks, split]);
+    const all = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...off];
+    return all.length ? all : NO_OFF_BOARD;
+  }, [ownHidden, own.id, tasks, off]);
   useInsertionEffect(() => {
     commitCardApis(remotes);
     remotes.forEach((remote) => {
@@ -293,28 +307,30 @@ export function useAllHostsBoard(
     for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
   }, [configured, seen]);
   // Routing and the merged handle's calls read the parts the screen shows: a
-  // state per routed API, written once a render commits (a render React
-  // drops never moves an action), and left as it was once that API is
-  // replaced, so a read already under way keeps its daemon to the end.
+  // state per set of hosts on the board, written once a render commits (a
+  // render React drops never moves an action), and left as it was once a
+  // host on the board is picked off or its API is replaced, so a read
+  // already under way keeps its daemons to the end. A host off the board
+  // changing touches none of it.
   // Written in insertion effects, which run before any layout effect of the
   // commit: a card's own layout effect, which runs before its board's, already
   // finds the cards it was drawn with.
   const merging = parts !== null;
   const routing = useMemo(() => {
     if (!merging) return null;
-    const state: RouteState = { parts: parts!, remotes };
+    const state: RouteState = { parts: parts!, remotes: shownRemotes };
     const api = routeAgentsApi(paseo, (agentId) => {
       const owner = ownerOf(state.parts, agentId);
       if (!owner || owner.host.local) return undefined;
       return state.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
     });
     return { state, api, calls: hostCalls(() => state.parts) };
-  }, [paseo, merging, apis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [paseo, merging, shownApis]); // eslint-disable-line react-hooks/exhaustive-deps
   useInsertionEffect(() => {
     if (!routing || !parts) return;
     routing.state.parts = parts;
-    routing.state.remotes = remotes;
-  }, [routing, parts, remotes]);
+    routing.state.remotes = shownRemotes;
+  }, [routing, parts, shownRemotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
   return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
 }

@@ -905,6 +905,61 @@ describe("useAllHostsBoard over time", () => {
       setHostsApiForTests(null);
     }
   });
+
+  it("keeps a read under way on the host it started on when the pick moves, and redraws nothing for a host off the board", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    let studioNow = studio;
+    const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+        { serverId: "laptop", label: "Laptop", status: "online" },
+      ],
+      getPaseoClient: (serverId) => (serverId === "studio" ? studioNow.paseo : laptop.paseo),
+    });
+    let current!: AllHostsBoard;
+    function Probe(props: { picked: readonly string[] }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, { own: true, remote: props.picked });
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { picked: ["studio"] })); });
+    await settle();
+    try {
+      const first = current;
+      expect([...first.tasks.byId.keys()].sort()).toEqual(["own-1", "studio-1"]);
+      // The pick moves from Studio to Laptop: a read begun on the board before still reads Studio.
+      await act(async () => { renderer.update(React.createElement(Probe, { picked: ["laptop"] })); });
+      await settle();
+      expect([...current.tasks.byId.keys()].sort()).toEqual(["laptop-1", "own-1"]);
+      expect(current.paseo).not.toBe(first.paseo);
+      const studioRef = vi.spyOn(studio.paseo.agents, "ref");
+      const ownRef = vi.spyOn(own.paseo.agents, "ref");
+      first.paseo.agents.ref("studio-1");
+      expect(studioRef).toHaveBeenCalledWith("studio-1");
+      expect(ownRef).not.toHaveBeenCalledWith("studio-1");
+      // Studio, now off the board, changes and then gets a new connection: the board's handle, calls and API stay.
+      const before = current;
+      await act(async () => { studio.upsertAgent(agent("studio-2", 500)); });
+      await settle();
+      expect(current.tasks).toBe(before.tasks);
+      expect([...current.offBoard.find((host) => host.id === "studio")!.tasks.byId.keys()].sort()).toEqual(["studio-1", "studio-2"]);
+      studioNow = createFakePaseo({ agents: [agent("studio-3")], workspaces: [space()] });
+      await act(async () => { renderer.update(React.createElement(Probe, { picked: ["laptop"] })); });
+      await settle();
+      expect(current.paseo).toBe(before.paseo);
+      for (const key of ["beginHistorySearch", "endHistorySearch", "clearHistoryError", "loadMoreSearch", "refresh", "resolveParent"] as const) {
+        expect(current.tasks[key]).toBe(before.tasks[key]);
+      }
+      expect([...current.offBoard.find((host) => host.id === "studio")!.tasks.byId.keys()]).toEqual(["studio-3"]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
 });
 
 describe("useAllHostsBoard and the cards it draws", () => {

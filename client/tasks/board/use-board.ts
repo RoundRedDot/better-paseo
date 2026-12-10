@@ -359,10 +359,12 @@ export function useBoard(
   const visible = useBoardVisible(rootRef, compact);
   // The board's own host left out by the host filter keeps its usual window: a search would make its store scan a history no card of which shows.
   const ownHidden = scopeOfHosts !== null && !scopeOfHosts.own;
-  const ownOptions = useMemo(() => (ownHidden && searching ? { ...options, doneWindow } : options), [ownHidden, searching, options, doneWindow]);
+  // So does another host the filter leaves out (`useAllHostsBoard`'s `offOptions`).
+  const quietOptions = useMemo(() => (searching ? { ...options, doneWindow } : options), [searching, options, doneWindow]);
+  const ownOptions = ownHidden ? quietOptions : options;
   const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible, hostId);
   // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
-  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard);
+  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard, quietOptions);
   const boardApi = allHosts.paseo;
   const availability = useMemo(() => {
     const merged = allHosts.tasks;

@@ -9424,6 +9424,42 @@ describe("the host filter on the desktop bar", () => {
     expect(lists()).toBe(before);
   });
 
+  it("leaves another host's history unread while the filter leaves that host out and a search runs", async () => {
+    const old = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    const other = createFakePaseo({ agents: Array.from({ length: 3 }, (_, index) => makeAgent({ id: `remote-old-${index}`, status: "idle", requiresAttention: false, updatedAt: old })) });
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    const lists = () => other.calls.filter((call) => call.method === "agents.list").length;
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "host-1" })); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const before = lists();
+    await act(async () => { renderer!.update(screen(false, { host: "host-1", q: "needle" })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(lastBoardParams("host-1").query).toBe("needle");
+    await act(async () => { renderer!.update(screen(false, { host: "host-1" })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(lists()).toBe(before);
+  });
+
+  it("counts no card for a host left out whose task the board already shows under the same id", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const own = createFakePaseo({ agents: [makeAgent({ id: "shared", status: "running" })] });
+    host.liveTasks = own.paseo;
+    const other = createFakePaseo({ agents: [makeAgent({ id: "shared", status: "running" }), makeAgent({ id: "remote-only", status: "running" })] });
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "host-1" })); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    act(() => hostButton()[0]!.props.onPress());
+    expect(textOf(menuOption("Studio"))).toBe("Studio1");
+  });
+
   it.each(["stop", "read"] as const)("still reports a %s the own host did not take after the filter leaves that host out", async (action) => {
     hostsWith("host-1", "studio");
     const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard>; refreshReads?: () => void; refreshUnreads?: () => void } }).__handle;

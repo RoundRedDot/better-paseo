@@ -133,9 +133,10 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   }));
   for (const name of params.labels) if (!labels.some((label) => label.id === name)) labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: 0, on: true });
 
+  // A task the board already shows under the same id stays there when the host is picked: it adds no card.
   const offBoardCount = (lanes: Record<LaneId, LaneModel>) => {
     const counted = filterLanes(withSubagentCards(lanes), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
-    return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.length, 0);
+    return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.filter((card) => !tasks.byId.has(card.id)).length, 0);
   };
   return {
     workspaceGroups: [...groups.values()],

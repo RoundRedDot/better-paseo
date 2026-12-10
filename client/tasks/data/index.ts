@@ -4998,14 +4998,26 @@ const NO_HANDLES: readonly TasksHandle[] = [];
  * first), one store each, as `useTasks` reads the board's own. The handles
  * come in `apis` order and keep their array while none changed.
  */
-export function useHostsTasks(apis: readonly PaseoApi[], options: TasksOptions, beforeRelease?: (paseo: PaseoApi) => void): readonly TasksHandle[] {
+export function useHostsTasks(
+  apis: readonly PaseoApi[],
+  options: TasksOptions,
+  beforeRelease?: (paseo: PaseoApi) => void,
+  quiet?: { apis: readonly PaseoApi[]; options: TasksOptions },
+): readonly TasksHandle[] {
   const stores = useMemo(() => apis.map(getStore), [apis]);
   const archived = options.includeDone && options.includeArchived === true;
   const windowOwner = useMemo(() => ({}), [stores]);
+  // The hosts in `quiet` keep their own window: a search widens only the others'.
+  const quietApis = quiet?.apis ?? NO_APIS;
+  const quietWindow = quiet?.options.doneWindow;
+  const windowOf = useMemo(() => {
+    const quietSet = new Set(quietApis);
+    return (index: number) => (quietWindow !== undefined && quietSet.has(apis[index]!) ? quietWindow : options.doneWindow);
+  }, [apis, quietApis, quietWindow, options.doneWindow]);
   useLayoutEffect(() => {
-    for (const store of stores) store.setHistoryWindow(windowOwner, options.includeDone ? options.doneWindow : undefined);
+    stores.forEach((store, index) => store.setHistoryWindow(windowOwner, options.includeDone ? windowOf(index) : undefined));
     return () => { for (const store of stores) store.setHistoryWindow(windowOwner, undefined); };
-  }, [stores, windowOwner, options.doneWindow, options.includeDone]);
+  }, [stores, windowOwner, windowOf, options.includeDone]);
   useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
   const subscribe = useMemo(() => (listener: () => void) => {
     const releases = stores.map((store) => store.subscribe(listener, { board: true, done: options.includeDone, historyScan: "board" }));
@@ -5018,15 +5030,21 @@ export function useHostsTasks(apis: readonly PaseoApi[], options: TasksOptions, 
   }, [stores, apis, options.includeDone, beforeRelease]);
   const getSnapshot = useMemo(() => {
     let last: readonly TasksHandle[] = NO_HANDLES;
+    const optionsOf = (index: number) => {
+      const doneWindow = windowOf(index);
+      return doneWindow === options.doneWindow ? options : { ...options, doneWindow };
+    };
     return () => {
-      const next = stores.map((store) => store.getSnapshot(options));
+      const next = stores.map((store, index) => store.getSnapshot(optionsOf(index)));
       if (next.length === last.length && next.every((handle, index) => handle === last[index])) return last;
       last = next;
       return next;
     };
-  }, [stores, options.doneWindow, options.includeDone, options.includeArchived]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stores, windowOf, options.doneWindow, options.includeDone, options.includeArchived]); // eslint-disable-line react-hooks/exhaustive-deps
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
+
+const NO_APIS: readonly PaseoApi[] = [];
 
 /**
  * Turn the archived lane on or off from the switch itself, ahead of the
