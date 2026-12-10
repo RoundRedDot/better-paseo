@@ -18,6 +18,8 @@ import { createTaskAvailability, taskDirectoryIssue, taskIssueError, taskUpdateI
 import { conversationSearchRpc } from "../../shared/conversation-search";
 import { searchConversationPage } from "./conversation-search";
 import { createErrorDismissals } from "./error-dismissals";
+import { createHostAppearances } from "./host-appearances";
+import { hostAppearancesRpc, publishHostAppearancesRpc } from "../../shared/host-appearance-rpc";
 import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../shared/tasks-rpc";
 import { onHookEvent, onSessionOpen } from "../hooks";
 
@@ -394,6 +396,10 @@ export function registerTasksServer(
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
   server.handle(tasksDismissErrorRpc, ({ agentId, error }) => errorDismissals.dismiss(agentId, error));
+  // Host colours and icons the user's devices set, shared between them (`host-appearance-rpc.ts`).
+  const hostAppearances = createHostAppearances();
+  server.handle(hostAppearancesRpc, async () => ({ entries: await hostAppearances.list() }));
+  server.handle(publishHostAppearancesRpc, async ({ device, entries }) => ({ entries: await hostAppearances.publish(device, entries) }));
   const tasksSettings = server.registerSettings(TASKS_SETTINGS);
   let disposed = false;
   let tasksEnabled: boolean | null = null;

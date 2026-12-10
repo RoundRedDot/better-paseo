@@ -55,8 +55,22 @@ export interface HostBadge extends TaskHostBadge {
 /** The badge of a host with nothing set: Paseo's defaults, as far as a plugin sees them. */
 export const DEFAULT_HOST_BADGE: HostBadge = { color: "none", glyph: HOST_ICON_GLYPHS[DEFAULT_HOST_ICON], display: "name" };
 
-/** A stored appearance, as Paseo's `HostAppearanceSchema` reads it; null when it would fall back to the default. */
-export function parseHostAppearance(value: unknown): HostBadge | null {
+/**
+ * What a device set for a host, apart from Paseo's defaults: `color` and
+ * `icon` are null where the device left "none" or "Auto" (or an icon this
+ * plugin does not know), so another device's choice can show there.
+ */
+export interface HostAppearanceChoice {
+  color: Exclude<HostColor, "none"> | null;
+  icon: HostIcon | null;
+  display: HostBadgeDisplay;
+}
+
+const isHostIcon = (icon: unknown): icon is HostIcon => typeof icon === "string" && Object.prototype.hasOwnProperty.call(HOST_ICON_GLYPHS, icon);
+const isHostColor = (color: unknown): color is Exclude<HostColor, "none"> => color !== "none" && HOST_COLORS.includes(color as HostColor);
+
+/** A stored appearance's choices, as Paseo's `HostAppearanceSchema` reads it; null when Paseo would drop it. */
+export function parseHostAppearanceChoice(value: unknown): HostAppearanceChoice | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   // Paseo's schema is strict: a colour or display it does not know drops the whole appearance.
@@ -66,16 +80,49 @@ export function parseHostAppearance(value: unknown): HostBadge | null {
   if (record.icon !== undefined && record.icon !== null && typeof record.icon !== "string") return null;
   const icon = typeof record.icon === "string" ? record.icon.trim() : "";
   return {
-    color: record.color as HostColor,
+    color: isHostColor(record.color) ? record.color : null,
     // An icon a newer Paseo wrote falls back, as Paseo's `resolveHostIcon` does.
-    glyph: HOST_ICON_GLYPHS[(Object.prototype.hasOwnProperty.call(HOST_ICON_GLYPHS, icon) ? icon : DEFAULT_HOST_ICON) as HostIcon],
+    icon: isHostIcon(icon) ? icon : null,
     display: (display as HostBadgeDisplay | null | undefined) ?? "name",
   };
 }
 
+/** Another device's colour and icon for a host (`host-appearance-rpc.ts`), as far as this plugin knows them. */
+export interface SharedHostAppearance {
+  color: Exclude<HostColor, "none"> | null;
+  icon: HostIcon | null;
+}
+
+/** A shared entry's known colour and icon; unknown names (a newer plugin's) are dropped. */
+export function sharedHostAppearance(entry: { color: string | null; icon: string | null }): SharedHostAppearance | null {
+  const color = isHostColor(entry.color) ? entry.color : null;
+  const icon = isHostIcon(entry.icon) ? entry.icon : null;
+  return color || icon ? { color, icon } : null;
+}
+
+/** The badge drawn: this device's choice where it made one, else another device's, else Paseo's default. */
+export function mergeHostBadge(choice: HostAppearanceChoice | null, shared: SharedHostAppearance | null | undefined): HostBadge {
+  return {
+    color: choice?.color ?? shared?.color ?? "none",
+    glyph: HOST_ICON_GLYPHS[choice?.icon ?? shared?.icon ?? DEFAULT_HOST_ICON],
+    display: choice?.display ?? "name",
+  };
+}
+
+/** A stored appearance, as Paseo's `HostAppearanceSchema` reads it; null when it would fall back to the default. */
+export function parseHostAppearance(value: unknown): HostBadge | null {
+  const choice = parseHostAppearanceChoice(value);
+  return choice ? mergeHostBadge(choice, null) : null;
+}
+
 /** Each stored host's badge by server id, from the registry's raw JSON; empty when it is missing or unreadable. */
 export function parseRegistryBadges(raw: string | null): Map<string, HostBadge> {
-  const out = new Map<string, HostBadge>();
+  return new Map([...parseRegistryChoices(raw)].map(([id, choice]) => [id, mergeHostBadge(choice, null)]));
+}
+
+/** Each stored host's choices by server id, from the registry's raw JSON; empty when it is missing or unreadable. */
+export function parseRegistryChoices(raw: string | null): Map<string, HostAppearanceChoice> {
+  const out = new Map<string, HostAppearanceChoice>();
   if (!raw) return out;
   let decoded: unknown;
   try {
@@ -88,8 +135,8 @@ export function parseRegistryBadges(raw: string | null): Map<string, HostBadge> 
     if (!entry || typeof entry !== "object") continue;
     const { serverId, appearance } = entry as { serverId?: unknown; appearance?: unknown };
     if (typeof serverId !== "string" || !serverId.trim()) continue;
-    const badge = parseHostAppearance(appearance);
-    if (badge) out.set(serverId.trim(), badge);
+    const choice = parseHostAppearanceChoice(appearance);
+    if (choice) out.set(serverId.trim(), choice);
   }
   return out;
 }
@@ -104,9 +151,30 @@ const POLL_MS = 3_000;
 type BadgeMap = ReadonlyMap<string, HostBadge>;
 const EMPTY: BadgeMap = new Map();
 
-const state: { badges: BadgeMap; key: string; checkedAt: number; inflight: boolean; again: boolean } = {
+type ChoiceMap = ReadonlyMap<string, HostAppearanceChoice>;
+type SharedMap = ReadonlyMap<string, SharedHostAppearance>;
+const NO_CHOICES: ChoiceMap = new Map();
+const NO_SHARED: SharedMap = new Map();
+
+const state: {
+  badges: BadgeMap;
+  key: string;
+  /** This device's choices, as last read from Paseo's stored host list, and their key. */
+  choices: ChoiceMap;
+  choicesKey: string;
+  /** Other devices' colours and icons, from the board's host (`host-appearance-sync.ts`), and their key. */
+  shared: SharedMap;
+  sharedKey: string;
+  checkedAt: number;
+  inflight: boolean;
+  again: boolean;
+} = {
   badges: EMPTY,
   key: "",
+  choices: NO_CHOICES,
+  choicesKey: "",
+  shared: NO_SHARED,
+  sharedKey: "",
   checkedAt: -Infinity,
   inflight: false,
   again: false,
@@ -149,14 +217,72 @@ function notifyLater(): void {
   });
 }
 
-/** Takes one read's badges. The map keeps its identity while nothing in it changed. */
-function apply(raw: string | null): void {
-  const next = parseRegistryBadges(raw);
-  const key = JSON.stringify([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const sortedKey = (map: ReadonlyMap<string, unknown>) => JSON.stringify([...map].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+/** This device's choices changed: what follows them (`onHostChoices`). */
+const choiceWatchers = new Set<(choices: ChoiceMap) => void>();
+
+/** The badges drawn, from this device's choices and the shared ones. The map keeps its identity while nothing in it changed. */
+function remerge(): void {
+  const next = new Map<string, HostBadge>();
+  for (const id of new Set([...state.choices.keys(), ...state.shared.keys()])) next.set(id, mergeHostBadge(state.choices.get(id) ?? null, state.shared.get(id)));
+  const key = sortedKey(next);
   if (key === state.key) return;
   state.key = key;
   state.badges = next.size ? next : EMPTY;
   notifyLater();
+}
+
+/** Takes one read of the stored list. */
+function apply(raw: string | null): void {
+  const next = parseRegistryChoices(raw);
+  const key = sortedKey(next);
+  if (key === state.choicesKey) return;
+  state.choicesKey = key;
+  state.choices = next.size ? next : NO_CHOICES;
+  remerge();
+  for (const watch of choiceWatchers) watch(state.choices);
+}
+
+/** This device's choices as last read (`checkHostBadges` reads them again); null before the first read. */
+export function hostChoices(): ChoiceMap | null {
+  return state.choicesKey === "" ? null : state.choices;
+}
+
+/** Calls `watch` each time a read finds this device's choices changed; returns the cleanup. */
+export function onHostChoices(watch: (choices: ChoiceMap) => void): () => void {
+  choiceWatchers.add(watch);
+  return () => {
+    choiceWatchers.delete(watch);
+  };
+}
+
+/** Takes the colours and icons the user's other devices set, as the board's host keeps them. */
+export function setSharedHostAppearances(entries: readonly { serverId: string; color: string | null; icon: string | null }[]): void {
+  const next = new Map<string, SharedHostAppearance>();
+  for (const entry of entries) {
+    const shared = sharedHostAppearance(entry);
+    if (shared) next.set(entry.serverId, shared);
+  }
+  const key = sortedKey(next);
+  if (key === state.sharedKey) return;
+  state.sharedKey = key;
+  state.shared = next.size ? next : NO_SHARED;
+  remerge();
+}
+
+/**
+ * The syncs that share colours through each host's plugin server
+ * (`host-appearance-sync.ts`), one per host this plugin runs on. A board
+ * showing badges, or a focus while one shows, pokes each: it sends this
+ * device's set if the host has not taken it yet, and asks for the shared set.
+ */
+const sharedSyncs = new Set<() => void>();
+export function addSharedHostAppearanceSync(poke: () => void): () => void {
+  sharedSyncs.add(poke);
+  return () => {
+    sharedSyncs.delete(poke);
+  };
 }
 
 function readNow(): string | null | undefined | Promise<string | null> {
@@ -203,7 +329,10 @@ export function checkHostBadges(now: number = Date.now()): void {
   );
 }
 
-const lookNow = () => checkHostBadges();
+const lookNow = () => {
+  checkHostBadges();
+  for (const poke of [...sharedSyncs]) poke();
+};
 
 function onVisibility() {
   if (typeof document === "undefined" || document.visibilityState === "visible") lookNow();
@@ -223,7 +352,8 @@ function subscribe(listener: () => void): () => void {
       target.addEventListener("storage", onStorage);
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     }
-    poll = setInterval(lookNow, POLL_MS);
+    // Paseo's list is read every few seconds (a change there is sent by the syncs); the shared colours only on a showing or a focus.
+    poll = setInterval(() => checkHostBadges(), POLL_MS);
   }
   return () => {
     listeners.delete(listener);
@@ -259,15 +389,27 @@ export function useHostBadges(enabled: boolean): BadgeMap {
   return badges;
 }
 
-/** A host's badge: the one its host summary carries, else the stored one, else the defaults. */
+/**
+ * A host's badge: the choices its host summary carries, else the stored
+ * ones, each filled in with the colour and icon another device set where
+ * this one left Paseo's default; else the defaults.
+ */
 export function hostBadgeOf(badges: BadgeMap, serverId: string, summary?: { appearance?: unknown } | null): HostBadge {
-  return parseHostAppearance(summary?.appearance) ?? badges.get(serverId) ?? DEFAULT_HOST_BADGE;
+  const choice = parseHostAppearanceChoice(summary?.appearance);
+  if (choice) return mergeHostBadge(choice, state.shared.get(serverId));
+  return badges.get(serverId) ?? DEFAULT_HOST_BADGE;
 }
 
 /** Test seam: forget what was read and stop looking. */
 export function resetHostBadgesForTests(): void {
   state.badges = EMPTY;
   state.key = "";
+  state.choices = NO_CHOICES;
+  state.choicesKey = "";
+  state.shared = NO_SHARED;
+  state.sharedKey = "";
+  choiceWatchers.clear();
+  sharedSyncs.clear();
   state.checkedAt = -Infinity;
   state.inflight = false;
   state.again = false;
