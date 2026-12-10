@@ -16,7 +16,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import { hostKeyOf, type LaneId, type TaskCard } from "../model";
+import { hostKeyOf, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -453,9 +453,9 @@ export function CardCell(props: CardCellProps) {
       requestIcon={board.requestIcon}
       fields={board.fields}
       titleLines={board.titleLines === "all" ? null : Number(board.titleLines)}
-      todoExpanded={board.expandedTodo.has(card.id)}
+      todoExpanded={board.expandedTodo.has(taskKey(card))}
       setTodoExpanded={board.setTodoExpanded}
-      subtasksExpanded={board.expandedSubtasks.has(card.id)}
+      subtasksExpanded={board.expandedSubtasks.has(taskKey(card))}
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
       stopPhase={board.stop.phase(card.id)}

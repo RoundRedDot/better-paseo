@@ -147,6 +147,16 @@ describe("a selected card that leaves the board", () => {
     expect(sidebar.selection?.id).toBeNull();
   });
 
+  it("draws the selected task as current on its host, by host and id", async () => {
+    await mount(false, STUDIO);
+    // The lane lists draw no rows here: ask each for the row it would draw for the card.
+    const rows = renderer!.root.findAll((node) => (node.type as unknown) === "FlatList" && Array.isArray(node.props.data))
+      .flatMap((list) => (list.props.data as TaskCard[]).map((item, index) => list.props.renderItem({ item, index }) as React.ReactElement<{ card: TaskCard; current?: boolean }>))
+      .filter((row) => row.props.card?.id === "task-1");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.props.current === true)).toBe(true);
+  });
+
   it("ends the desktop selection when another host's task shows under its id", async () => {
     const board = await mount(false, STUDIO);
     await board.phase("other");

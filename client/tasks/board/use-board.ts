@@ -109,11 +109,11 @@ export interface BoardController {
   total: number;
   fields: CardSettings;
   titleLines: CardTitleLineCount;
-  /** Shared by virtualised cards and their lane-motion copies. */
+  /** Shared by virtualised cards and their lane-motion copies. Keyed by `taskKey`: a task is its id on its host. */
   expandedTodo: ReadonlySet<string>;
-  setTodoExpanded(agentId: string, expanded: boolean): void;
+  setTodoExpanded(key: string, expanded: boolean): void;
   expandedSubtasks: ReadonlySet<string>;
-  setSubtasksExpanded(agentId: string, expanded: boolean): void;
+  setSubtasksExpanded(key: string, expanded: boolean): void;
   /** The 1 s clock for what shows the time; its identity holds across ticks. */
   clock: TaskClock;
   visible: boolean;

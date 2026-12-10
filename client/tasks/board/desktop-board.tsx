@@ -5,7 +5,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, taskKey, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, taskKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
@@ -54,7 +54,7 @@ import { activeFilterCount, rememberCollapsed, rememberedCollapsed } from "./par
 import { FilterSheetBody } from "./filter-sheet";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
-import { MENU_SHORTCUT, focusedTaskCardId, focusTaskBoard, type MenuShortcutEvent } from "../../web";
+import { MENU_SHORTCUT, focusedTaskCard, focusedTaskCardId, focusTaskBoard, type MenuShortcutEvent } from "../../web";
 import { KEY_OWNER_DATA } from "../../ui/key-owner";
 import { tasksSettingsOpener } from "./enabled";
 import { sidebarShadow, sidebarSurface } from "../../ui/tokens/sidebar-shadow";
@@ -535,8 +535,11 @@ export function DesktopBoard(props: {
       if (active && active !== document.body && root && !root.contains(active)) return;
       if (isTyping(active)) return;
       const now = latest.current;
-      const domCardId = focusedTaskCardId(root);
-      const keyFocus = domCardId ? findCard(now.board.lanes, domCardId) : now.focus;
+      const domCard = focusedTaskCard(root);
+      const domCardId = domCard?.id ?? null;
+      // The card in focus, on its host: once another host's task holds its id, the keys act on nothing.
+      const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.host) : now.focus;
+      if (domCard && !keyFocus) return;
       // ".", Shift+F10 and ContextMenu open the card's menu; a letter of the
       // menu (U, N, A, R, ...) runs that row on the card in hand without it.
       const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
@@ -618,7 +621,7 @@ export function DesktopBoard(props: {
         if (!event.repeat) {
           if (now.open && now.selection.id === card.id && (now.selection.host ?? null) === hostKeyOf(card)) {
             focusTaskBoard(root);
-            setFocus(findCard(now.board.lanes, card.id));
+            setFocus(findCard(now.board.lanes, card.id, hostKeyOf(card)));
             dispatch({ type: "clear" });
           } else showCard(card, true);
         }
@@ -696,7 +699,7 @@ export function DesktopBoard(props: {
   const wantedLanes = `${inView}${focus ? `|${focus.lane}|` : ""}${flash ? `|${flash.lane}|` : ""}${highlightedLane ? `|${highlightedLane}|` : ""}`;
   const shownLanes = useOffscreenLanes(lanes, wantedLanes, { on: OFFSCREEN_LAG, churnLimit: LANE_CHURN_LIMIT ?? 0 });
   // The live lookup can advance before the deferred lanes on screen do.
-  const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id)?.lane;
+  const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id, selection.host ?? null)?.lane;
   // Filters, sort and search are the user's: lanes that change with them take their new order at once.
   const motion = useLaneMotion(shownLanes, { enabled: board.visible && tasks.ready && !reduced, scope: board.scope, flights: true, churnLimit: LANE_CHURN_LIMIT });
   useTrackNewCards(board.hostId, shownLanes, tasks.ready);
@@ -851,7 +854,7 @@ export function DesktopBoard(props: {
                       callbacks={callbacks}
                       theme={theme}
                       focusIndex={focus?.lane === id ? focus.index : null}
-                      currentId={open && selectedLane === id ? selection.id : null}
+                      currentId={open && selectedLane === id && selection.id !== null ? taskKeyOn(selection.id, selection.host ?? null) : null}
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}
@@ -1715,7 +1718,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
         theme={theme}
         compact={false}
         focused={focusIndex === index}
-        current={currentId === item.id}
+        current={currentId === taskKey(item)}
         fresh={isFresh(item.id)}
         callbacks={callbacks}
       />

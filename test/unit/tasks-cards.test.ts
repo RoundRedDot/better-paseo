@@ -158,7 +158,7 @@ import { seedMarkBitmaps } from "../../client/components/marks";
 import { mix, withAlpha } from "../../client/components/theme-tokens";
 import { identityColor, projectIconRadius, projectInitial, projectViewKey } from "../../client/tasks/cards/project-icon";
 import { unavailableTask } from "../../shared/task-availability";
-import { LANE_ORDER } from "../../client/tasks/model";
+import { LANE_ORDER, taskKey } from "../../client/tasks/model";
 
 const LIGHT = {
   colors: {
@@ -1065,6 +1065,20 @@ describe("TaskCardView rows", () => {
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
+  });
+
+  it("reports a remote task's expansion under its host and id, not the bare id another host's task shares", async () => {
+    const card = { ...sample("sample-running"), host: { id: "studio", label: "Studio", local: false, online: true } };
+    card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
+    const todo = { completed: 1, total: 3, items: [{ text: "Finished", completed: true }, { text: "Working", completed: false }, { text: "Waiting", completed: false }] };
+    const todoChange = vi.fn();
+    const subtasksChange = vi.fn();
+    const tree = await render(cardElement(card, { todo, todoExpanded: false, subtasksExpanded: false, onTodoExpandedChange: todoChange, onSubtasksExpandedChange: subtasksChange, animated: false }));
+    await act(async () => hostByTestId(tree.root, "pill-todo").props.onPress());
+    await act(async () => hostByTestId(tree.root, "pill-subtasks").props.onPress());
+    expect(todoChange).toHaveBeenCalledWith(taskKey(card), true);
+    expect(subtasksChange).toHaveBeenCalledWith(taskKey(card), true);
+    expect(taskKey(card)).not.toBe(card.id);
   });
 
   it("uses board expansion for the checklist independently of subtasks", async () => {

@@ -418,8 +418,9 @@ function renderFocusBoard() {
     },
   }); });
   layOut(2000);
-  const focus = (id?: string) => {
-    const node = { inBoard: true, getAttribute: (name: string) => name === "data-bctaskcard" ? id ?? null : null };
+  // `host`: the focused card's `data-bctaskhost`, another host's id; the board's own card writes "".
+  const focus = (id?: string, host = "") => {
+    const node = { inBoard: true, getAttribute: (name: string) => name === "data-bctaskcard" ? id ?? null : name === "data-bctaskhost" && id ? host : null };
     act(() => {
       board().props.onBlur();
       doc.activeElement = node;
@@ -4509,6 +4510,26 @@ describe("Tasks board, desktop", () => {
       key(" ");
       expect(cards().some((card) => card.props.current)).toBe(false);
       expect(cards().filter((card) => card.props.focused).map((card) => card.props.card.id)).toEqual(["sample-done"]);
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("acts on nothing for a focused card whose task is gone from its host, though the board's own task has its id", () => {
+    try {
+      const { focus, key } = renderFocusBoard();
+      // The focused node still names another host's task: the board now draws the board's own task under that id.
+      focus("sample-done", "studio");
+      key(" ");
+      expect(cards().some((card) => card.props.current)).toBe(false);
+      key("Enter");
+      expect(openAgent).not.toHaveBeenCalled();
+      // The board's own card under focus opens as before.
+      focus("sample-done");
+      key("Enter");
+      expect(openAgent.mock.calls).toEqual([[{ agentId: "sample-done" }]]);
     } finally {
       act(() => renderer?.unmount());
       renderer = undefined;

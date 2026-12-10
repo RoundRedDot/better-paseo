@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -116,7 +116,8 @@ export interface TaskCardViewProps extends CardCallbacks {
   card: TaskCard;
   todo?: TodoSummary | null;
   todoExpanded?: boolean;
-  onTodoExpandedChange?(agentId: string, expanded: boolean): void;
+  /** `key`: the task's `taskKey`, so another host's task under the id does not open expanded. */
+  onTodoExpandedChange?(key: string, expanded: boolean): void;
   searchQuery?: string;
   searchPrompt?: SearchPrompt;
   searchPromptUnavailable?: boolean;
@@ -129,7 +130,7 @@ export interface TaskCardViewProps extends CardCallbacks {
   compact: boolean;
   /** Board-owned so virtualisation, lane changes and animation copies keep the same expansion. */
   subtasksExpanded?: boolean;
-  onSubtasksExpandedChange?(agentId: string, expanded: boolean): void;
+  onSubtasksExpandedChange?(key: string, expanded: boolean): void;
   /** The permission buttons for `card.permission` (from `permissionButtons`). */
   permissionButtons: PermissionButton[];
   stopPhase: StopPhase;
@@ -1263,7 +1264,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     pills.push(<PillButton key="todo" {...pill} icon="ListTodo" label={label} tabular testID="pill-todo" accessibilityLabel={label} accessibilityHint={todoHint} hitSlop={compact ? { top: 10, bottom: 10 } : undefined} hint={hint("todo", () => todoHint)} expanded={todoExpanded} onPress={() => {
       const next = !todoExpanded;
       if (!reducedMotion && props.animated !== false) prepareSubtaskToggle(next);
-      if (props.onTodoExpandedChange) props.onTodoExpandedChange(card.id, next);
+      if (props.onTodoExpandedChange) props.onTodoExpandedChange(taskKey(card), next);
       else setLocalTodoExpanded(next);
     }} />);
   }
@@ -1287,7 +1288,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         onPress={() => {
           const next = !expanded;
           if (!reducedMotion && props.animated !== false) prepareSubtaskToggle(next);
-          if (props.onSubtasksExpandedChange) props.onSubtasksExpandedChange(card.id, next);
+          if (props.onSubtasksExpandedChange) props.onSubtasksExpandedChange(taskKey(card), next);
           else setLocalExpanded(next);
         }}
       >
@@ -1784,7 +1785,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       <Pressable
         {...CONTAINER_ROLE}
         nativeID={props.focusId}
-        {...(WEB ? { dataSet: { bctaskcard: card.id } } : null)}
+        {...(WEB ? { dataSet: { bctaskcard: card.id, bctaskhost: hostKeyOf(card) ?? "" } } : null)}
         accessibilityLabel={card.title}
         accessibilityHint={[card.subagent ? strings.subagentCard : null, query && searchHits.length ? `${strings.searchHits.count(searchHits.length, query)}: ${searchHits.map((hit) => `${strings.searchHits.fields[hit.field]}: ${hit.snippet}`).join("; ")}` : null].filter(Boolean).join(". ") || undefined}
         onPress={cardPress.guard(pressBody)}
