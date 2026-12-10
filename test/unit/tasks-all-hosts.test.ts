@@ -10,6 +10,7 @@ import { remoteApi } from "../../client/tasks/data/remote-api";
 import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
+import { projectViewKey, type ProjectIconLocation } from "../../client/tasks/cards/project-icon";
 import { cardOnHost, hostCalls, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -153,6 +154,28 @@ describe("mergeHosts", () => {
     merged.requestProjectIcon("p2");
     expect(remoteTasks.requestProjectIcon).toHaveBeenCalledWith("p2");
     expect(ownTasks.requestProjectIcon).not.toHaveBeenCalled();
+  });
+
+  it("colours another host's project by that host, as Paseo does there", () => {
+    const base = sampleCards(NOW)[0]!;
+    const place = (projectKey: string | null) => ({ ...base.location, projectId: "p1", projectKey });
+    const own = { ...base, id: "a", location: place(null) };
+    const bare = { ...base, id: "b", location: place(null) };
+    const keyed = { ...base, id: "c", location: place("remote:example.com/acme") };
+    const merged = mergeHosts([
+      { host: OWN, tasks: handle([own], { workspaces: [{ id: "w1", projectId: "p1", projectKey: null } as never] }) },
+      { host: STUDIO, tasks: handle([bare, keyed], { workspaces: [{ id: "w2", projectId: "p2", projectKey: null } as never, { id: "w3", projectId: "p3", projectKey: "k3" } as never] }) },
+    ]);
+    // The board passes its own host id; a card or filter row without a key would take this machine's colour.
+    const colourKey = (location: ProjectIconLocation) => projectViewKey(location, OWN.id);
+    expect(colourKey(merged.byId.get("a")!.location)).toBe(JSON.stringify(["own", "p1"]));
+    expect(colourKey(merged.byId.get("b")!.location)).toBe(JSON.stringify(["studio", "p1"]));
+    expect(colourKey(merged.byId.get("c")!.location)).toBe("remote:example.com/acme");
+    expect(merged.workspaces.map((workspace) => colourKey({ projectId: workspace.projectId, projectKey: workspace.projectKey ?? null, projectName: workspace.projectName, projectIcon: null }))).toEqual([
+      JSON.stringify(["own", "p1"]),
+      JSON.stringify(["studio", "p2"]),
+      "k3",
+    ]);
   });
 
   it("asks a card's project icon of the card's own host, never of the board's own for another host's project", () => {

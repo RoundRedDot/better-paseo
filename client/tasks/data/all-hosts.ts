@@ -29,9 +29,18 @@ const tagged = new WeakMap<TaskCard, { host: TaskHost; card: TaskCard }>();
 export function tagHost(card: TaskCard, host: TaskHost): TaskCard {
   const hit = tagged.get(card);
   if (hit && hit.host === host) return hit.card;
-  const next: TaskCard = host.local ? { ...card, host } : { ...card, host, stoppable: false, readable: false };
+  const next: TaskCard = host.local ? { ...card, host } : { ...card, host, stoppable: false, readable: false, location: keyedOn(card.location, host) };
   tagged.set(card, { host, card: next });
   return next;
+}
+
+/**
+ * A remote project's colour key. Paseo colours a project without a
+ * `projectKey` by `[hostId, projectId]`; the board's own host id would give
+ * another host's project this machine's colour, so the key names its host.
+ */
+function keyedOn<T extends { projectId?: string | null; projectKey?: string | null }>(place: T, host: TaskHost): T {
+  return place.projectKey || !place.projectId ? place : { ...place, projectKey: JSON.stringify([host.id, place.projectId]) };
 }
 
 /**
@@ -201,7 +210,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   const providers = new Map<string, string>();
   const labels = new Map<string, TaskLabel>();
   for (const part of parts) {
-    for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, part.host.local ? workspace : { ...workspace, foreign: true });
+    for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, part.host.local ? workspace : { ...keyedOn(workspace, part.host), foreign: true });
     for (const provider of part.tasks.providers) if (!providers.has(provider.id)) providers.set(provider.id, provider.label);
     for (const label of part.tasks.labels) if (!labels.has(label.name)) labels.set(label.name, label);
   }
