@@ -193,7 +193,7 @@ function BlockPlacement({ agentId, timestamp, kind, children }: {
 }
 
 function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPayload>) {
-  const { agentId, item, theme, layout, timestamp } = props;
+  const { agentId, item, theme, host, layout, timestamp } = props;
   const probe = probeCard(
     "tool_call",
     item.data.callId ?? item.data.name,
@@ -334,7 +334,7 @@ function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPay
         </>
       ) : null}
       <DetailsHostSlot agentId={agentId} itemKey={itemKey} tokens={tokens} compact={layout.compact} />
-      <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
+      <TimelineTail agentId={agentId} theme={theme} host={host} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
     </View>
   );
 }
@@ -343,6 +343,7 @@ function LiveReasoningRendererBody({
   agentId,
   item,
   theme,
+  host,
   layout,
   timestamp,
 }: PluginTimelineItemProps<LiveReasoningPayload>) {
@@ -357,6 +358,12 @@ function LiveReasoningRendererBody({
   const text = item.data.text || "";
   const streaming = item.data.phase === "streaming";
   const translation = useMemo(() => ({ agentId, theme }), [agentId, theme]);
+  const stableHost = useMemo(
+    () => (host ? { id: host.id, label: host.label } : undefined),
+    [host?.id, host?.label],
+  );
+  const timestampMs = timestamp.getTime();
+  const stableTimestamp = useMemo(() => new Date(timestampMs), [timestampMs]);
   const settledKey = streaming ? undefined : `thought:${text}`;
   // The host updates the timestamp as a thought streams, without moving its slot.
   const arrivalRef = useRef({ agentId, at: timestamp.getTime() });
@@ -425,10 +432,12 @@ function LiveReasoningRendererBody({
           storeKey={storeKey}
           copyText={text}
           translation={translation}
+          host={stableHost}
+          timestamp={stableTimestamp}
         />
       </SelectionTranslationScope>
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
-      <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
+      <TimelineTail agentId={agentId} theme={theme} host={stableHost} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
     </View>
   );
 }
@@ -468,6 +477,7 @@ function LiveTodoRendererBody({
   agentId,
   item,
   theme,
+  host,
   layout,
   timestamp,
   sequence,
@@ -545,7 +555,7 @@ function LiveTodoRendererBody({
       )}
       <TaskListPanel panel={panel} data={panelData} tokens={tokens} compact={layout.compact} translationAgentId={agentId} />
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
-      <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="tool" />
+      <TimelineTail agentId={agentId} theme={theme} host={host} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="tool" />
     </View>
   );
 }
@@ -729,6 +739,7 @@ function LiveAssistantMessageRenderer({
   agentId,
   item,
   theme,
+  host,
   layout,
   timestamp,
   inline,
@@ -845,13 +856,13 @@ function LiveAssistantMessageRenderer({
       {/* A split reply draws the card on the block that carries the whole text, as its footer does. */}
       {!envelope && !streaming && standardFoldActive(preferences) && (item.data.blockIndex === undefined || item.data.messageText !== undefined) ? (
         <ReplyTurnWork agentId={agentId} at={timestamp.getTime()} text={messageText} handover={isTail && !turnRunning}
-          tokens={tokens} compact={layout.compact} />
+          theme={theme} host={host} tokens={tokens} compact={layout.compact} />
       ) : null}
       {/* A streaming row only observes completion usage; the visible footer
           still belongs exclusively to the final reply of a completed turn. */}
       {!envelope && !hostFooter ? footer : null}
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
-      <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="reply"
+      <TimelineTail agentId={agentId} theme={theme} host={host} tokens={tokens} compact={layout.compact} isTail={isTail} at={timestamp.getTime()} kind="reply"
         drawWork={turnRunning} />
       {/* Above the host's own footer the row comes last, so taking back the
           host's room pulls that footer up to it and over nothing else. */}
@@ -900,8 +911,9 @@ function useLiveTurnWork(agentId: string, at: number, candidate: boolean) {
  * work the tail card still holds; the read of the ended turn then turns it
  * into the settled card in place.
  */
-const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover, tokens, compact }: {
-  agentId: string; at: number; text: string; handover: boolean; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
+const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover, theme, host, tokens, compact }: {
+  agentId: string; at: number; text: string; handover: boolean; theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
+  tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
 }) {
   const paseo = usePaseo();
   const anchor = useMemo((): WorkAnchor => ({ kind: "reply", at, text }), [at, text]);
@@ -910,7 +922,7 @@ const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover,
   const pending = !settled.work && running.work && running.work.running && at >= running.work.since ? running.work : null;
   const work = settled.work ?? pending;
   const flushBottom = useHostDrawsTurnFooter();
-  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} flushBottom={flushBottom} /> : null;
+  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} theme={theme} host={host} tokens={tokens} compact={compact} flushBottom={flushBottom} /> : null;
 });
 
 /**
@@ -931,14 +943,15 @@ function useTimelineTailSlot(agentId: string, key: string, previousKey: string |
  * screen moves when a card changes or passes to the next row. `drawWork`
  * false: a reply drawing the card itself (`ReplyTurnWork`).
  */
-function TimelineTail({ agentId, tokens, compact, isTail, at, kind, drawWork = true }: {
-  agentId: string; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
+function TimelineTail({ agentId, theme, host, tokens, compact, isTail, at, kind, drawWork = true }: {
+  agentId: string; theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
+  tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
   isTail: boolean; at: number; kind: "tool" | "reply"; drawWork?: boolean;
 }) {
   const fold = standardFoldActive(useEnhancerPreferences());
   return (
     <>
-      {fold && isTail ? <TailTurnWork agentId={agentId} at={at} draw={drawWork} tokens={tokens} compact={compact} /> : null}
+      {fold && isTail ? <TailTurnWork agentId={agentId} at={at} draw={drawWork} theme={theme} host={host} tokens={tokens} compact={compact} /> : null}
       <TimelineTailHub agentId={agentId} tokens={tokens} isTail={isTail} at={at} kind={kind} />
     </>
   );
@@ -950,12 +963,13 @@ function TimelineTail({ agentId, tokens, compact, isTail, at, kind, drawWork = t
  * turn ends. When the turn ends the final reply draws the card in its place
  * (`ReplyTurnWork`), in the same store update that folds the turn's rows.
  */
-const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, tokens, compact }: {
-  agentId: string; at: number; draw: boolean; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
+const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, theme, host, tokens, compact }: {
+  agentId: string; at: number; draw: boolean; theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
+  tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
 }) {
   // Keeps reading while a reply above draws the card (`draw` false), until the read of the ended turn lands.
   const live = useLiveTurnWork(agentId, at, true);
-  return draw && live.work ? <TurnWorkCard agentId={agentId} at={at} work={live.work} store={live.store} tokens={tokens} compact={compact} /> : null;
+  return draw && live.work ? <TurnWorkCard agentId={agentId} at={at} work={live.work} store={live.store} theme={theme} host={host} tokens={tokens} compact={compact} /> : null;
 });
 
 /**
@@ -963,14 +977,15 @@ const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, tokens, com
  * the newest one and takes it (`TailTurnWork`). Only a prompt the plugin
  * draws can hold it.
  */
-const PromptTurnWork = memo(function PromptTurnWork({ agentId, promptKey, at, tokens, compact }: {
-  agentId: string; promptKey: string; at: number; tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
+const PromptTurnWork = memo(function PromptTurnWork({ agentId, promptKey, at, theme, host, tokens, compact }: {
+  agentId: string; promptKey: string; at: number; theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
+  tokens: ReturnType<typeof useThemeTokens>; compact: boolean;
 }) {
   const latest = useIsLatestPrompt(agentId, promptKey, at);
   const tailAt = useTimelineTailAt(agentId);
   const live = useLiveTurnWork(agentId, at, latest);
   const work = latest && live.work && (tailAt === null || tailAt < live.work.since) ? live.work : null;
-  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={live.store} tokens={tokens} compact={compact} /> : null;
+  return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={live.store} theme={theme} host={host} tokens={tokens} compact={compact} /> : null;
 });
 
 /**
@@ -1082,6 +1097,7 @@ function LiveNoticeRendererBody({
   agentId,
   item,
   theme,
+  host,
   layout,
   timestamp,
 }: PluginTimelineItemProps<LiveNoticePayload>) {
@@ -1116,7 +1132,7 @@ function LiveNoticeRendererBody({
       <PreferenceSyncSlot />
       <NoticeCallout timelineCard data={noticeData} tokens={tokens} at={timestamp} compact={layout.compact} translationAgentId={agentId} />
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
-      <TimelineTail agentId={agentId} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
+      <TimelineTail agentId={agentId} theme={theme} host={host} tokens={tokens} compact={layout.compact} isTail={isTail} at={at} kind="tool" />
     </View>
   );
 }
@@ -1261,7 +1277,7 @@ function LiveUserMessageRendererBody({
         /></SelectionTranslationScope>
       )}
       {!envelope && standardFoldActive(preferences) ? (
-        <PromptTurnWork agentId={agentId} promptKey={promptKey} at={atMs} tokens={tokens} compact={layout.compact} />
+        <PromptTurnWork agentId={agentId} promptKey={promptKey} at={atMs} theme={theme} host={host} tokens={tokens} compact={layout.compact} />
       ) : null}
       <DetailsHostSlot agentId={agentId} itemKey={hostSlotKey} tokens={tokens} compact={layout.compact} />
     </View>

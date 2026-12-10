@@ -18,6 +18,7 @@ import { TOOLBAR_METRICS, ToolbarButton } from "../ui/toolbar-button";
 import { timelineCardSurface } from "../ui/timeline-card";
 import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { mix, space, withAlpha } from "./theme-tokens";
@@ -62,6 +63,11 @@ import type { WorkVerb } from "../tools/standard-fold";
 import { useWorkFilter, type CallKind, type WorkFilter } from "../state/work-filter-store";
 import { selectionColorProps } from "./text-selection";
 import { codeSurface } from "./host-font-escape";
+import {
+  useActiveReasoningBodySlotProvider,
+  type ReasoningBodyRenderOverride,
+  type ReasoningBodySlotProvider,
+} from "../reasoning/body-slot";
 
 const STRINGS: Record<SettingsLanguage, {
   work: string; read: string; edited: string; ran: string; files: (count: number) => string;
@@ -204,6 +210,8 @@ interface CardProps {
   store: TurnFooterStore;
   tokens: ExtendedThemeTokens;
   compact: boolean;
+  theme?: PluginTheme;
+  host?: { readonly id: string; readonly label: string };
   /**
    * The reply footer below is a single line of metadata over Paseo 0.17.5's
    * own turn footer: its 8pt top margin alone separates the two.
@@ -211,7 +219,7 @@ interface CardProps {
   flushBottom?: boolean;
 }
 
-export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
+export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, theme, host, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
   const registration = useRef<{ id: string; handle: BlockRegistration } | null>(null);
@@ -223,13 +231,28 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   const summary = workVerbs(work.steps).map((verb) => text[verb]).join(" · ");
   // The running card redraws with each live update; the turn's first thought rarely changes.
   const intent = useMemo(() => firstLine(work.intent), [work.intent]);
+  const intentStreaming = work.running && work.thinking && work.calls.length === 0;
   const entry = useMemo<BlockEntry>(() => ({
     id: `${agentId}:work:${work.key}:steps`, agentId, at, kind: "tool", seq: 0,
     mounted: true, navigable: false, hasBody: true, title: `${label} · ${summary}`, titleMono: false,
     subtitle: [], icon: "Hammer", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
-    render: () => <WorkDetails agentId={agentId} at={at} workKey={work.key} calls={work.calls} intent={intent} text={text} tokens={tokens} compact={compact} />,
+    render: () => (
+      <WorkDetails
+        agentId={agentId}
+        at={at}
+        workKey={work.key}
+        calls={work.calls}
+        intent={intent}
+        intentStreaming={intentStreaming}
+        text={text}
+        tokens={tokens}
+        compact={compact}
+        theme={theme}
+        host={host}
+      />
+    ),
     copies: () => [],
-  }), [agentId, at, compact, intent, label, summary, text, tokens, work.calls, work.key, work.steps]);
+  }), [agentId, at, compact, host, intent, intentStreaming, label, summary, text, theme, tokens, work.calls, work.key, work.steps]);
   const phase = useMarkerPhase(agentId, entry.id);
   // A step list open in the details panel stays attached to the card drawn
   // under the next row: it registers before the previous card releases. The
@@ -343,9 +366,9 @@ function activityTarget(step: WorkStep): string | null {
  * The bar and the list each read the chosen group themselves, so a switch
  * redraws neither the intent nor the body around them.
  */
-function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compact }: {
-  agentId: string; at: number; workKey: string; calls: readonly ToolCallTimelineItem[]; intent: string | null; text: typeof STRINGS.en;
-  tokens: ExtendedThemeTokens; compact: boolean;
+function WorkDetails({ agentId, at, workKey, calls, intent, intentStreaming, text, tokens, compact, theme, host }: {
+  agentId: string; at: number; workKey: string; calls: readonly ToolCallTimelineItem[]; intent: string | null; intentStreaming: boolean; text: typeof STRINGS.en;
+  tokens: ExtendedThemeTokens; compact: boolean; theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
 }) {
   const shell = useContext(DetailsShellContext);
   const desktopSide = Platform.OS === "web" && shell?.form === "side" && shell.pointer;
@@ -360,7 +383,19 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
       desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
     <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
-      {intent ? <WorkIntent agentId={agentId} text={intent} tokens={tokens} compact={compact} desktopSide={desktopSide} /> : null}
+      {intent ? (
+        <WorkIntent
+          agentId={agentId}
+          at={at}
+          text={intent}
+          streaming={intentStreaming}
+          tokens={tokens}
+          compact={compact}
+          desktopSide={desktopSide}
+          theme={theme}
+          host={host}
+        />
+      ) : null}
       <WorkSteps agentId={agentId} at={at} calls={calls} callKinds={callKindList} kinds={kinds} filterKey={filterKey}
         tokens={tokens} compact={compact} desktopSide={desktopSide} />
     </HoverPreviewBody>
@@ -477,13 +512,90 @@ const WORK_SIDE_CELL_INSETS = { left: WORK_SIDE_INSET, right: WORK_SIDE_INSET - 
  * Selectable, and on web a selection surface scoped as the turn's
  * reasoning, so the selection bar offers Copy and Translate too.
  */
-const WorkIntent = memo(function WorkIntent({ agentId, text, tokens, compact, desktopSide }: {
-  agentId: string; text: string; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
+const WorkIntent = memo(function WorkIntent({ agentId, at, text, streaming = false, tokens, compact, desktopSide, theme, host }: {
+  agentId: string; at: number; text: string; streaming?: boolean; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;
+  theme?: PluginTheme; host?: { readonly id: string; readonly label: string };
 }) {
+  const slotProvider = useActiveReasoningBodySlotProvider(host?.id);
+  if (slotProvider && theme) {
+    return (
+      <SlotIntentBlock
+        provider={slotProvider}
+        agentId={agentId}
+        at={at}
+        text={text}
+        streaming={streaming}
+        tokens={tokens}
+        compact={compact}
+        desktopSide={desktopSide}
+        theme={theme}
+        host={host}
+      />
+    );
+  }
   return <InlineTranslation agentId={agentId} kind="reasoning" text={text} streaming={false}>
     {(inline) => <IntentBlock agentId={agentId} text={text} inline={inline} tokens={tokens} compact={compact} desktopSide={desktopSide} />}
   </InlineTranslation>;
 });
+
+function SlotIntentBlock({ provider, agentId, at, text, streaming, tokens, compact, desktopSide, theme, host }: {
+  provider: ReasoningBodySlotProvider;
+  agentId: string;
+  at: number;
+  text: string;
+  streaming: boolean;
+  tokens: ExtendedThemeTokens;
+  compact: boolean;
+  desktopSide: boolean;
+  theme: PluginTheme;
+  host?: { readonly id: string; readonly label: string };
+}) {
+  const styles = useCardStyles(tokens);
+  const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_EDGE : space.md;
+  const web = Platform.OS === "web";
+  const layout = useMemo(() => ({ compact, platform: tokens.platform }), [compact, tokens.platform]);
+  const timestamp = useMemo(() => new Date(at), [at]);
+  const renderDefault = useCallback(
+    (override?: ReasoningBodyRenderOverride) => (
+      <SelectionTranslationScope
+        agentId={agentId}
+        kind="reasoning"
+        streaming={override?.phase ? override.phase === "streaming" : streaming}
+      >
+        <IntentText
+          text={override?.text ?? text}
+          style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }]}
+        />
+      </SelectionTranslationScope>
+    ),
+    [agentId, inset, streaming, styles.intent, styles.intentWebText, text, web],
+  );
+  const SlotComponent = provider.Component;
+  const content = (
+    <SlotComponent
+      agentId={agentId}
+      text={text}
+      phase={streaming ? "streaming" : "complete"}
+      theme={theme}
+      host={host}
+      layout={layout}
+      timestamp={timestamp}
+      surface="intent"
+      renderDefault={renderDefault}
+    />
+  );
+  return (
+    <View testID="work-intent" style={desktopSide ? styles.intentSidebar : undefined}>
+      {web ? (
+        <View testID="work-intent-paragraph" style={[styles.intentWebParagraph, desktopSide && styles.intentSidebarCard]}>
+          {content}
+        </View>
+      ) : (
+        <View>{content}</View>
+      )}
+    </View>
+  );
+}
 
 function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   agentId: string; text: string; inline: InlineTranslationState; tokens: ExtendedThemeTokens; compact: boolean; desktopSide: boolean;

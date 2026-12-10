@@ -41,6 +41,11 @@ import { fitsRow } from "../tools/detail";
 import { CLAMPED_LINES, splitBodyRuns, type BodyRun } from "../reasoning/paragraphs";
 import { TYPE, blockProseBase } from "../ui/tokens/typography";
 import { selectionColorProps } from "./text-selection";
+import {
+  useActiveReasoningBodySlotProvider,
+  type ReasoningBodyRenderOverride,
+  type ReasoningBodySlotProvider,
+} from "../reasoning/body-slot";
 
 function copyTextOf(text: string): string {
   return copyPlan({ kind: "reasoning", text }).primary?.text ?? "";
@@ -313,6 +318,8 @@ export interface ReasoningCardProps {
   /** What "copy" puts on the clipboard: the whole thought. */
   copyText: string;
   translation?: { agentId: string; theme: PluginTheme };
+  host?: { readonly id: string; readonly label: string };
+  timestamp?: Date;
 }
 
 /**
@@ -324,46 +331,143 @@ export interface ReasoningCardProps {
  * fade-in on expansion.
  */
 export function ReasoningCard(props: ReasoningCardProps) {
+  const slotProvider = useActiveReasoningBodySlotProvider(props.host?.id);
   if (!props.translation) return <ReasoningCardContent {...props} />;
+  if (slotProvider) return <ReasoningCardContent {...props} slotProvider={slotProvider} />;
   return <InlineTranslation agentId={props.translation.agentId} kind="reasoning" text={copyTextOf(props.copyText)} streaming={props.streaming}>
     {(inline) => <ReasoningCardContent {...props} inline={inline} />}
   </InlineTranslation>;
 }
 
-function ReasoningPreview({ text, streaming, tokens, translation }: {
-  text: string; streaming: boolean; tokens: ExtendedThemeTokens; translation?: { agentId: string; theme: PluginTheme };
+function ReasoningPreview({ text, streaming, tokens, compact = false, translation, host, timestamp }: {
+  text: string;
+  streaming: boolean;
+  tokens: ExtendedThemeTokens;
+  compact?: boolean;
+  translation?: { agentId: string; theme: PluginTheme };
+  host?: { readonly id: string; readonly label: string };
+  timestamp?: Date;
 }) {
-  if (!translation || !text) return <ReasoningPreviewContent text={text} streaming={streaming} tokens={tokens} />;
+  const slotProvider = useActiveReasoningBodySlotProvider(host?.id);
+  if (!translation || !text) return <ReasoningPreviewContent text={text} streaming={streaming} tokens={tokens} compact={compact} />;
+  if (slotProvider) {
+    return (
+      <ReasoningPreviewContent
+        text={text}
+        streaming={streaming}
+        tokens={tokens}
+        compact={compact}
+        translation={translation}
+        host={host}
+        timestamp={timestamp}
+        slotProvider={slotProvider}
+      />
+    );
+  }
   return <InlineTranslation agentId={translation.agentId} kind="reasoning" text={text} streaming={streaming}>
-    {(inline) => <ReasoningPreviewContent text={text} streaming={streaming} tokens={tokens} translation={translation} inline={inline} />}
+    {(inline) => (
+      <ReasoningPreviewContent
+        text={text}
+        streaming={streaming}
+        tokens={tokens}
+        compact={compact}
+        translation={translation}
+        inline={inline}
+      />
+    )}
   </InlineTranslation>;
 }
 
-function ReasoningPreviewContent({ text, streaming, tokens, translation, inline }: {
-  text: string; streaming: boolean; tokens: ExtendedThemeTokens;
-  translation?: { agentId: string; theme: PluginTheme }; inline?: InlineTranslationState;
+function ReasoningPreviewContent({ text, streaming, tokens, compact = false, translation, host, timestamp, inline, slotProvider }: {
+  text: string;
+  streaming: boolean;
+  tokens: ExtendedThemeTokens;
+  compact?: boolean;
+  translation?: { agentId: string; theme: PluginTheme };
+  host?: { readonly id: string; readonly label: string };
+  timestamp?: Date;
+  inline?: InlineTranslationState;
+  slotProvider?: ReasoningBodySlotProvider | null;
 }) {
   const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : text;
+  const usingSlot = Boolean(slotProvider && translation);
+  const fallbackTimestamp = useMemo(() => new Date(), []);
+  const slotTimestamp = timestamp ?? fallbackTimestamp;
+  const slotLayout = useMemo(() => ({ compact, platform: tokens.platform }), [compact, tokens.platform]);
+  const renderSlotDefault = useCallback(
+    (override?: ReasoningBodyRenderOverride) => (
+      <MarkdownView
+        text={override?.text ?? text}
+        tokens={tokens}
+        variant="compact"
+        quiet
+        streaming={override?.phase ? override.phase === "streaming" : streaming}
+        size={blockProseBase(tokens.typography)}
+      />
+    ),
+    [streaming, text, tokens],
+  );
+  const SlotComponent = slotProvider?.Component;
   return <>
-    <HoverPreviewHeader tokens={tokens} streaming={streaming} translate={inline && translation ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-preview-translate" timeline /> : null}>
+    <HoverPreviewHeader tokens={tokens} streaming={streaming} translate={!usingSlot && inline && translation ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-preview-translate" timeline /> : null}>
       <View style={styles.previewActions}>
         <ToolbarCopyButton text={text} tokens={tokens} label="Copy thought" />
       </View>
     </HoverPreviewHeader>
     <HoverPreviewBody streaming={streaming}>
-      {inline && translation ? <InlineTranslationNotice state={inline} theme={translation.theme} /> : null}
-      <MarkdownView text={shown} tokens={tokens} variant="compact" quiet streaming={streaming} size={blockProseBase(tokens.typography)} />
+      {SlotComponent && translation ? (
+        <SlotComponent
+          agentId={translation.agentId}
+          text={text}
+          phase={streaming ? "streaming" : "complete"}
+          theme={translation.theme}
+          host={host}
+          layout={slotLayout}
+          timestamp={slotTimestamp}
+          surface="intent"
+          renderDefault={renderSlotDefault}
+        />
+      ) : (
+        <>
+          {inline && translation ? <InlineTranslationNotice state={inline} theme={translation.theme} /> : null}
+          <MarkdownView text={shown} tokens={tokens} variant="compact" quiet streaming={streaming} size={blockProseBase(tokens.typography)} />
+        </>
+      )}
     </HoverPreviewBody>
   </>;
 }
 
-function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
+function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, host, timestamp, inline, slotProvider }: ReasoningCardProps & { inline?: InlineTranslationState; slotProvider?: ReasoningBodySlotProvider | null }) {
   const translationSettings = useTranslationSettingsState();
-  const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
+  const usingSlot = Boolean(slotProvider && translation);
+  const showTranslate = !usingSlot && Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
   const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
   const segmentation = useMemo(() => translated === null ? originalSegmentation : segmentReasoning(translated), [originalSegmentation, translated]);
   const label = reasoningHeaderText(segmentation, streaming, durationMs);
   const { language } = useEnhancerPreferences();
+  const fallbackTimestamp = useMemo(() => new Date(), []);
+  const slotTimestamp = timestamp ?? fallbackTimestamp;
+  const slotLayout = useMemo(() => ({ compact, platform: tokens.platform }), [compact, tokens.platform]);
+  const fadeColor = timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0;
+  const renderSlotDefault = useCallback(
+    (override?: ReasoningBodyRenderOverride) => {
+      const nextSeg = override?.text !== undefined
+        ? segmentReasoning(override.text, { streaming: override.phase === "streaming" })
+        : segmentation;
+      return (
+        <ReasoningSectionsView
+          segmentation={nextSeg}
+          fadeColor={fadeColor}
+          tokens={tokens}
+          storeKey={storeKey}
+          streaming={override?.phase ? override.phase === "streaming" : streaming}
+          compact={compact}
+        />
+      );
+    },
+    [compact, fadeColor, segmentation, storeKey, streaming, tokens],
+  );
+  const SlotComponent = slotProvider?.Component;
   // A finished one-sentence thought is all on the row already: nothing to open.
   const budget = compact ? DISCLOSURE_HEADER.targetBudget.compact : DISCLOSURE_HEADER.targetBudget.desktop;
   const inert =
@@ -438,7 +542,15 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
       onLongPress={onLongPress}
       accessibilityLabel={label.preview ? `${label.verb}: ${label.preview}` : label.verb}
       previewContent={() => (
-        <ReasoningPreview text={copySource()} streaming={streaming} tokens={tokens} translation={translation} />
+        <ReasoningPreview
+          text={copySource()}
+          streaming={streaming}
+          tokens={tokens}
+          compact={compact}
+          translation={translation}
+          host={host}
+          timestamp={slotTimestamp}
+        />
       )}
     />
   );
@@ -447,17 +559,33 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
   const body = expanded ? (
     <FadeIn>
       <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface, timelineCard && { paddingHorizontal: space.md }]}>
-        {notice}
-        <View style={inlineTranslationLoading(inline) ? { opacity: 0.55 } : undefined}>
-        <ReasoningSectionsView
-          segmentation={segmentation}
-          fadeColor={timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0}
-          tokens={tokens}
-          storeKey={storeKey}
-          streaming={streaming}
-          compact={compact}
-        />
-        </View>
+        {SlotComponent && translation ? (
+          <SlotComponent
+            agentId={translation.agentId}
+            text={copyText}
+            phase={streaming ? "streaming" : "complete"}
+            theme={translation.theme}
+            host={host}
+            layout={slotLayout}
+            timestamp={slotTimestamp}
+            surface="reasoning"
+            renderDefault={renderSlotDefault}
+          />
+        ) : (
+          <>
+            {notice}
+            <View style={inlineTranslationLoading(inline) ? { opacity: 0.55 } : undefined}>
+              <ReasoningSectionsView
+                segmentation={segmentation}
+                fadeColor={fadeColor}
+                tokens={tokens}
+                storeKey={storeKey}
+                streaming={streaming}
+                compact={compact}
+              />
+            </View>
+          </>
+        )}
       </View>
     </FadeIn>
   ) : notice;

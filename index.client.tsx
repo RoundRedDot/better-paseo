@@ -6,6 +6,7 @@ import { contributeSettingsScreen } from "./client/settings-screen";
 import { PluginUpdateIndicator } from "./client/plugin-update-indicator";
 import { removeEmbeddedFonts, setEmbeddedFontLoader } from "./client/components/embed-fonts";
 import { installChatFind } from "./client/components/chat-find";
+import { getReasoningBodySlotRegistry } from "./client/reasoning/body-slot";
 import { installPointerFocusRing } from "./client/components/focus-ring";
 import { extractPromptImages } from "./client/prompt-images";
 import { getEnhancerPreferences } from "./client/preferences";
@@ -83,6 +84,8 @@ export default function contribute(client: PluginClientContext) {
   setMarkLoader((ids) => client.rpc(markBitmapsRpc, { ids }).then((result) => result.bitmaps));
   // Paseo's Ctrl+F cannot reveal rows this plugin draws; this bar can.
   const removeChatFind = followChat(installChatFind);
+  // Advertise the cross-plugin reasoning body slot while Better Paseo owns the chat timeline.
+  const removeReasoningBodySlotHost = followChat(() => getReasoningBodySlotRegistry().registerHost("better-paseo"));
   // A clicked row, chip or button keeps no focus ring; Tab focus does.
   const removeFocusRing = installPointerFocusRing();
 
@@ -347,6 +350,7 @@ export default function contribute(client: PluginClientContext) {
     setMarkLoader(null);
     removeFocusRing();
     removeChatFind();
+    removeReasoningBodySlotHost();
     removeNotificationTransformer();
     removeToolTransformer();
     removeCompactionTransformer();
