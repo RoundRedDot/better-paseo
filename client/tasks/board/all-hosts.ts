@@ -1,7 +1,7 @@
 import { useInsertionEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
-import type { TaskHost, TaskHostBadge } from "../model";
+import type { HostScope, TaskHost, TaskHostBadge } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
@@ -194,20 +194,23 @@ export interface AllHostsBoard {
 const NO_REMOTES: readonly Remote[] = [];
 
 /**
- * The board's own tasks, joined with the other hosts' that `picked` names
- * (`HostScope.remote`), or with every other host's when it is null. With no
- * other host read, it hands back the board's own handle and API untouched.
- * The board's own tasks always load: the host filter leaves them out
- * (`filterLanes`) when the board's own host is not picked.
+ * The board's own tasks, joined with the other hosts' the host filter picks
+ * (`scope`; null picks every host). With no other host read and the own host
+ * picked, it hands back the board's own handle and API untouched. The own
+ * host's store always runs (this plugin's server keeps its marks and stops),
+ * but with the own host not picked none of its cards, reads or searches join
+ * the board (`HostPart.hidden`).
  */
 export function useAllHostsBoard(
   own: { id: string; label: string },
   paseo: PaseoApi,
   tasks: TasksHandle,
   options: TasksOptions,
-  picked: readonly string[] | null,
+  scope: HostScope | null,
   beforeRelease?: (paseo: PaseoApi) => void,
 ): AllHostsBoard {
+  const picked = scope?.remote ?? null;
+  const ownHidden = scope !== null && !scope.own;
   const configured = useConfiguredHosts();
   const others = useMemo(() => configured.filter((host) => host.serverId !== own.id), [configured, own.id]);
   // Borrowed on every render: Paseo hands back the same API while the
@@ -242,11 +245,11 @@ export function useAllHostsBoard(
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).
   const parts = useMemo<HostPart[] | null>(
-    () => (remotes.length === 0 || remoteTasks.length !== remotes.length ? null : [
-      { host: ownHost, tasks },
+    () => ((remotes.length === 0 && !ownHidden) || remoteTasks.length !== remotes.length ? null : [
+      { host: ownHost, tasks, ...(ownHidden ? { hidden: true } : null) },
       ...remotes.map((remote, index) => ({ host: remote.host, tasks: remoteTasks[index]! })),
     ]),
-    [ownHost, tasks, remotes, remoteTasks],
+    [ownHost, tasks, remotes, remoteTasks, ownHidden],
   );
   useInsertionEffect(() => {
     commitCardApis(remotes);

@@ -582,6 +582,10 @@ function DesktopFilterBarView(props: {
   useEffect(() => {
     if (fit.inlineLaneWidth && menu === "laneWidth") setMenu(null);
   }, [fit.inlineLaneWidth, menu, setMenu]);
+  // The host menu's button leaves with the last other host: its open menu, and the backdrop that closes it, go too.
+  useEffect(() => {
+    if (!hostFilter && menu === "host") setMenu(null);
+  }, [hostFilter, menu, setMenu]);
   // An icon-only button's tip leads with the words it dropped: its picks, the sort, the width.
   const tip = (dropped: string, what: string) => (compact ? `${dropped}\n${what}` : what);
   const archivedSwitch = (

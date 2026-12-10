@@ -52,6 +52,31 @@ describe("host badges from Paseo's host list", () => {
     expect(hostBadgeOf(badges, "studio", { appearance: undefined })).toEqual({ color: "emerald", glyph: "Server", display: "name" });
   });
 
+  it("tells a second board of a change one board's render found, after that render", async () => {
+    vi.useFakeTimers();
+    let stored = JSON.stringify([entry("studio", { color: "emerald", badgeDisplay: "name" })]);
+    setRegistryReaderForTests(() => stored);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const seen: Record<string, unknown> = {};
+    function Probe(props: { name: string; tick: number }) {
+      seen[props.name] = useHostBadges(true).get("studio");
+      return null;
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const both = (tick: number) => [React.createElement(Probe, { key: "a", name: "a", tick }), React.createElement(Probe, { key: "b", name: "b", tick: 0 })];
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(React.createElement(React.Fragment, null, ...both(0))); });
+    stored = JSON.stringify([entry("studio", { color: "red", badgeDisplay: "icon" })]);
+    // Past the look's throttle, before the poll: board a's next render looks.
+    vi.setSystemTime(Date.now() + 1_000);
+    await act(async () => { renderer.update(React.createElement(React.Fragment, null, ...both(1))); });
+    expect(seen.a).toMatchObject({ color: "red" });
+    expect(seen.b).toMatchObject({ color: "red" });
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/while rendering a different component/);
+    act(() => renderer.unmount());
+    errors.mockRestore();
+  });
+
   it("follows a change Paseo writes while a board shows, and reads nothing while off", async () => {
     vi.useFakeTimers();
     let stored = JSON.stringify([entry("studio", { color: "emerald", badgeDisplay: "name" })]);

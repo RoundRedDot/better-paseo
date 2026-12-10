@@ -74,6 +74,50 @@ describe("tagHost", () => {
   });
 });
 
+describe("mergeHosts with the board's own host left out by the host filter", () => {
+  const lanesWith = (base: TasksHandle, lane: LaneId, initialLoading: boolean) => ({ ...base.lanes, [lane]: { ...base.lanes[lane], initialLoading, loading: initialLoading } });
+
+  it("shows only the picked hosts' cards and options, and waits on them alone", () => {
+    const { own, remote } = twoHosts();
+    // The own host has not read its cards; the picked one has.
+    const ownTasks = handle(own, { ready: false, workspaces: [{ id: "ws-own", name: "own", projectId: "p-own", projectName: "Own" } as never] });
+    const studio = handle(remote, { workspaces: [{ id: "ws-studio", name: "studio", projectId: "p-studio", projectName: "Studio" } as never] });
+    const merged = mergeHosts([{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }]);
+    expect(merged.ready).toBe(true);
+    expect([...merged.byId.keys()].sort()).toEqual(remote.map((card) => card.id).sort());
+    expect(LANE_ORDER.flatMap((id) => merged.lanes[id].cards).every((card) => card.host === STUDIO)).toBe(true);
+    expect(merged.workspaces.map((workspace) => workspace.id)).toEqual(["ws-studio"]);
+    expect(merged.cardOn!(own[0]!.id, null)).toBeUndefined();
+    // The own host ready, the picked one still reading a lane: that lane waits.
+    const reading = handle(remote, { ready: false });
+    const waiting = mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: STUDIO, tasks: { ...reading, lanes: lanesWith(reading, "done", true) } }]);
+    expect(waiting.ready).toBe(false);
+    expect(waiting.lanes.done.initialLoading).toBe(true);
+    expect(waiting.lanes.running.initialLoading).toBe(false);
+    // Nothing else picked (or reachable): an empty board, ready.
+    expect(mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }), hidden: true }]).ready).toBe(true);
+  });
+
+  it("reads, pages and searches only the picked hosts, and routes a shared id to the picked host", () => {
+    const { own, remote } = twoHosts();
+    const shared = { ...remote[0]!, id: own[0]!.id };
+    const ownTasks = handle(own, { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
+    const studio = handle([shared, ...remote.slice(1)], { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
+    const parts = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }];
+    const merged = mergeHosts(parts);
+    void merged.refresh();
+    merged.loadMoreDone();
+    merged.loadMoreSearch!(() => true);
+    merged.beginHistorySearch!({});
+    for (const call of ["refresh", "loadMoreDone", "loadMoreSearch", "beginHistorySearch"] as const) {
+      expect(ownTasks[call]).not.toHaveBeenCalled();
+      expect(studio[call]).toHaveBeenCalled();
+    }
+    expect(merged.byId.get(shared.id)!.host).toBe(STUDIO);
+    expect(ownerOf(parts, shared.id)!.host).toBe(STUDIO);
+  });
+});
+
 describe("mergeHosts", () => {
   it("merges each lane in its own order and counts the merged lanes", () => {
     const { own, remote } = twoHosts();
@@ -503,7 +547,7 @@ describe("useAllHostsBoard", () => {
     let current!: AllHostsBoard;
     function Probe(props: { on: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : []);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : { own: true, remote: [] });
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -606,9 +650,9 @@ describe("useAllHostsBoard with the host filter", () => {
       },
     });
     let current!: AllHostsBoard;
-    function Probe(props: { picked: readonly string[] | null }) {
+    function Probe(props: { picked: readonly string[] | null; own?: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.picked);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.picked ? { own: props.own ?? true, remote: props.picked } : null);
       return null;
     }
     const settle = async () => {
@@ -634,6 +678,10 @@ describe("useAllHostsBoard with the host filter", () => {
       // Each host's cards carry its badge as Paseo stores it, and the defaults without one.
       expect(current.tasks.byId.get("studio-1")!.host!.badge).toEqual({ color: "emerald", glyph: "Laptop", display: "icon" });
       expect(current.tasks.byId.get("own-1")!.host!.badge).toEqual({ color: "none", glyph: "Server", display: "name" });
+      // The other host alone: none of the own host's cards.
+      await act(async () => renderer.update(React.createElement(Probe, { picked: ["studio"], own: false })));
+      await settle();
+      expect(ids()).toEqual(["studio-1"]);
       // Only the board's own host picked: its own handle, untouched.
       await act(async () => renderer.update(React.createElement(Probe, { picked: [] })));
       await settle();
@@ -1088,7 +1136,7 @@ describe("useAllHostsBoard routing after a change", () => {
     let current!: AllHostsBoard;
     function Probe(props: { on: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : []);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : { own: true, remote: [] });
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;

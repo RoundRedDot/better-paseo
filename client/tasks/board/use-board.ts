@@ -355,7 +355,7 @@ export function useBoard(
   const visible = useBoardVisible(rootRef, compact);
   const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
   // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
-  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts?.remote ?? null, lingerBoard);
+  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard);
   const boardApi = allHosts.paseo;
   const availability = useMemo(() => {
     const merged = allHosts.tasks;

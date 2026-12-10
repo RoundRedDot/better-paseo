@@ -10,6 +10,18 @@ import { laneCompare, type TasksHandle, type TasksRefreshResult, type WorkspaceO
 export interface HostPart {
   host: TaskHost;
   tasks: TasksHandle;
+  /**
+   * The board's own host while the host filter leaves it out. Its store
+   * stays (this plugin's server keeps its marks and stops), but none of its
+   * cards, options, reads or searches join the board, and no action routes
+   * to it.
+   */
+  hidden?: boolean;
+}
+
+/** The parts whose cards the board shows. */
+function shownParts(parts: readonly HostPart[]): readonly HostPart[] {
+  return parts[0]?.hidden ? parts.slice(1) : parts;
 }
 
 /** A task's card on one host (`hostKeyOf`), on any board: the merged one asks each host's store, a one-host board has its own host's only. */
@@ -49,8 +61,10 @@ function keyedOn<T extends { projectId?: string | null; projectKey?: string | nu
  * hosts share), else the first whose card names it as a parent.
  */
 export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart | undefined {
-  for (const part of parts) if (part.tasks.byId.has(agentId)) return part;
-  for (const part of parts) {
+  // A hidden part's copy of an id is not on the board: the shown host's task under it is the one acted on.
+  const shown = shownParts(parts);
+  for (const part of shown) if (part.tasks.byId.has(agentId)) return part;
+  for (const part of shown) {
     for (const card of part.tasks.byId.values()) if (card.parent?.id === agentId) return part;
   }
   return undefined;
@@ -59,11 +73,19 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
 /**
  * Whether the board is ready: when its own host is, or, while that host is
  * offline with nothing read yet, when another host has cards to show (one
- * that went offline since shows its last, marked offline).
+ * that went offline since shows its last, marked offline). With the own host
+ * left out, when every picked host online has read its cards (any, while
+ * none is online; at once with none to read).
  */
 function boardReady(parts: readonly HostPart[]): boolean {
   const [own] = parts;
   if (!own) return false;
+  if (own.hidden) {
+    const shown = parts.slice(1);
+    const online = shown.filter((part) => part.host.online);
+    if (online.length) return online.every((part) => part.tasks.ready);
+    return shown.length === 0 || shown.some((part) => part.tasks.ready);
+  }
   if (own.tasks.ready || own.host.online) return own.tasks.ready;
   return parts.some((part) => part.tasks.ready);
 }
@@ -71,25 +93,32 @@ function boardReady(parts: readonly HostPart[]): boolean {
 function mergeLanes(parts: readonly HostPart[], shown: ReadonlyMap<string, HostPart>): Record<LaneId, LaneModel> {
   const lanes = {} as Record<LaneId, LaneModel>;
   const [own] = parts;
+  const hidden = own?.hidden === true;
   // The own host's skeletons, unless it is offline and has nothing: then the board waits on the hosts online.
-  const ownLeads = own !== undefined && (own.host.online || own.tasks.ready);
+  const ownLeads = own !== undefined && !hidden && (own.host.online || own.tasks.ready);
   const ready = boardReady(parts);
   for (const id of LANE_ORDER) {
     const cards: TaskCard[] = [];
     let hasMore = false;
     let loading = false;
-    for (const part of parts) {
+    // With the own host left out: whether a picked host online has not read this lane yet.
+    let shownInitial = false;
+    for (const part of shownParts(parts)) {
       const lane = part.tasks.lanes[id];
       // An id two hosts share (a restored backup) is drawn once, from the part `ownerOf` routes it to.
       for (const card of lane.cards) if (shown.get(card.id) === part) cards.push(tagHost(card, part.host));
       // An offline host's cards stay as last read, but it has no more to load: it must not keep a search paging.
       if (!part.host.online) continue;
+      shownInitial ||= lane.initialLoading === true;
       hasMore ||= lane.hasMore;
       loading ||= lane.loading === true;
     }
     cards.sort(laneCompare(id));
     // Skeletons wait for the board's own host only: another host that is slow to answer adds its cards later.
-    const initialLoading = ownLeads ? own.tasks.lanes[id].initialLoading === true : !ready;
+    // With the own host left out, a lane waits for each picked host online that has not read it.
+    const initialLoading = hidden
+      ? shownInitial
+      : ownLeads ? own.tasks.lanes[id].initialLoading === true : !ready;
     lanes[id] = { id, cards, hasMore, initialLoading, loading: initialLoading || loading };
   }
   return lanes;
@@ -125,7 +154,7 @@ export type HostCalls = Pick<
  */
 export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   const own = () => current()[0]!;
-  const online = () => current().filter((part) => part.host.online);
+  const online = () => shownParts(current()).filter((part) => part.host.online);
   const each = (call: (tasks: TasksHandle) => void) => { for (const part of current()) call(part.tasks); };
   const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
   // Each search holder ends on the stores it began on, whatever the board holds by then.
@@ -138,7 +167,7 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     // ends with the rest (`loadMoreSearch` asks the online ones only).
     beginHistorySearch: (holder) => {
       const ends = searches.get(holder) ?? [];
-      for (const part of current()) {
+      for (const part of shownParts(current())) {
         const end = part.tasks.endHistorySearch;
         if (!part.tasks.beginHistorySearch || !end || ends.includes(end)) continue;
         part.tasks.beginHistorySearch(holder);
@@ -152,12 +181,12 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
       for (const end of ends ?? []) end(holder);
     },
     // An offline host is not asked: its store keeps its last cards and has nothing to read.
-    refresh: () => Promise.all(current().filter((part) => part.host.online).map((part) => part.tasks.refresh())).then(mergeResults),
+    refresh: () => Promise.all(online().map((part) => part.tasks.refresh())).then(mergeResults),
     loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
     // A card names the host of its parent (`via`): that host's store reads it, or none while the host is off the board. No `via` is the board's own host.
     resolveParent: (agentId, via) => {
-      const parts = current();
-      const part = !via || via.local ? parts[0] : parts.find((each) => !each.host.local && each.host.id === via.id);
+      const parts = shownParts(current());
+      const part = !via || via.local ? parts.find((each) => each.host.local) : parts.find((each) => !each.host.local && each.host.id === via.id);
       // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and not read.
       const shower = parts.find((each) => each.tasks.byId.has(agentId));
       if (shower && shower !== part) return;
@@ -168,11 +197,11 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     refreshReads: () => own().tasks.refreshReads(),
     refreshUnreads: () => own().tasks.refreshUnreads(),
     requestProjectIcon: (projectId, card) => {
-      const parts = current();
+      const parts = shownParts(current());
       if (card) {
         // A card's project is its host's: a project id says nothing of the host another daemon would look it up on.
         const via = card.host;
-        const part = !via || via.local ? parts[0] : parts.find((each) => !each.host.local && each.host.id === via.id);
+        const part = !via || via.local ? parts.find((each) => each.host.local) : parts.find((each) => !each.host.local && each.host.id === via.id);
         part?.tasks.requestProjectIcon(projectId);
         return;
       }
@@ -193,8 +222,9 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
 export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCalls(() => parts)): TasksHandle {
   const [own] = parts;
   if (!own) throw new Error("mergeHosts needs the board's own host");
+  const visible = shownParts(parts);
   const shown = new Map<string, HostPart>();
-  for (const part of parts) for (const id of part.tasks.byId.keys()) if (!shown.has(id)) shown.set(id, part);
+  for (const part of visible) for (const id of part.tasks.byId.keys()) if (!shown.has(id)) shown.set(id, part);
   const lanes = mergeLanes(parts, shown);
   const byId = new Map<string, TaskCard>();
   for (const [id, part] of shown) byId.set(id, tagHost(part.tasks.byId.get(id)!, part.host));
@@ -209,14 +239,14 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   const workspaces = new Map<string, WorkspaceOption>();
   const providers = new Map<string, string>();
   const labels = new Map<string, TaskLabel>();
-  for (const part of parts) {
+  for (const part of visible) {
     for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, part.host.local ? workspace : { ...keyedOn(workspace, part.host), foreign: true });
     for (const provider of part.tasks.providers) if (!providers.has(provider.id)) providers.set(provider.id, provider.label);
     for (const label of part.tasks.labels) if (!labels.has(label.name)) labels.set(label.name, label);
   }
   // An offline host's pill says so already; its failed reads are not the board's error.
   const remoteError = parts.slice(1).find((part) => part.host.online && part.tasks.error);
-  const error = (own.host.online ? own.tasks.error : null) ?? (remoteError ? `${remoteError.host.label}: ${remoteError.tasks.error}` : null);
+  const error = (own.host.online && !own.hidden ? own.tasks.error : null) ?? (remoteError ? `${remoteError.host.label}: ${remoteError.tasks.error}` : null);
   return {
     lanes,
     counts,
@@ -232,8 +262,8 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     },
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
-    historyBlocked: parts.some((part) => part.host.online && part.tasks.historyBlocked === true),
-    historyError: parts.filter((part) => part.host.online).map((part) => part.tasks.historyError).find((value) => value) ?? null,
+    historyBlocked: visible.some((part) => part.host.online && part.tasks.historyBlocked === true),
+    historyError: visible.filter((part) => part.host.online).map((part) => part.tasks.historyError).find((value) => value) ?? null,
     ...calls,
   };
 }

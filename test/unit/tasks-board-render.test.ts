@@ -9279,4 +9279,17 @@ describe("the host filter on the desktop bar", () => {
     expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
   });
+
+  it("closes its open menu, and the backdrop over the board, when the last other host goes", () => {
+    hostsWith("host-1", "studio");
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    const backdrops = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === BOARD_STRINGS.en.closeMenu);
+    act(() => hostButton()[0]!.props.onPress());
+    expect(backdrops()).toHaveLength(1);
+    hostsWith("host-1");
+    act(() => renderer!.update(screen(false)));
+    expect(hostButton()).toHaveLength(0);
+    expect(backdrops()).toHaveLength(0);
+  });
 });

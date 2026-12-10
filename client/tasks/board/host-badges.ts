@@ -133,6 +133,22 @@ function webRegistry(): string | null | undefined {
   }
 }
 
+let notifyQueued = false;
+
+/**
+ * Tells the subscribers, after the code that looked has run: a look can
+ * happen while a board renders (`snapshot`), and another mounted board must
+ * not be told to update during that render.
+ */
+function notifyLater(): void {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    for (const listener of listeners) listener();
+  });
+}
+
 /** Takes one read's badges. The map keeps its identity while nothing in it changed. */
 function apply(raw: string | null): void {
   const next = parseRegistryBadges(raw);
@@ -140,7 +156,7 @@ function apply(raw: string | null): void {
   if (key === state.key) return;
   state.key = key;
   state.badges = next.size ? next : EMPTY;
-  for (const listener of listeners) listener();
+  notifyLater();
 }
 
 function readNow(): string | null | undefined | Promise<string | null> {
@@ -255,6 +271,7 @@ export function resetHostBadgesForTests(): void {
   state.checkedAt = -Infinity;
   state.inflight = false;
   state.again = false;
+  notifyQueued = false;
   readerOverride = null;
   if (poll !== null) clearInterval(poll);
   poll = null;
