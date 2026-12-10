@@ -383,3 +383,25 @@ it("drops the search page of a host the host filter leaves out while it is read,
   expect(studioTasks.lanes.done.cards).toHaveLength(before);
   await act(async () => { tree.unmount(); });
 });
+
+it("keeps the page of the query on screen while a new query's render is still pending", async () => {
+  const loadMoreSearch = vi.fn();
+  const tasks = { ready: true, error: null, lanes: { done: { loading: false, hasMore: true } }, loadMoreSearch } as unknown as TasksHandle;
+  const never = new Promise<void>(() => {});
+  let setQuery!: (query: string) => void;
+  function Probe() {
+    const [query, set] = React.useState("first");
+    setQuery = set;
+    useSearchHistory(tasks, query, true);
+    // The next query's render waits on data that has not come: React keeps the screen as it was.
+    if (query === "second") throw never;
+    return null;
+  }
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => { tree = TestRenderer.create(<React.Suspense fallback={null}><Probe /></React.Suspense>, { unstable_isConcurrent: true } as never); });
+  expect(loadMoreSearch).toHaveBeenCalledOnce();
+  const alive = loadMoreSearch.mock.calls[0]![0] as () => boolean;
+  await act(async () => { React.startTransition(() => setQuery("second")); });
+  expect(alive()).toBe(true);
+  await act(async () => { tree.unmount(); });
+});

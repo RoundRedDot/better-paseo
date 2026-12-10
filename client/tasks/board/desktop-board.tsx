@@ -720,7 +720,7 @@ export function DesktopBoard(props: {
     [board, theme, callbacks],
   );
   // Empty once every lane has read: on the all-hosts board a host slow to answer may still bring cards.
-  const unfilteredEmpty = tasks.ready && LANE_ORDER.every((id) => tasks.lanes[id].cards.length === 0) && board.laneOrder.every((id) => tasks.lanes[id].initialLoading !== true);
+  const unfilteredEmpty = tasks.ready && tasks.settled !== false && LANE_ORDER.every((id) => tasks.lanes[id].cards.length === 0) && board.laneOrder.every((id) => tasks.lanes[id].initialLoading !== true);
   const sidebarToggle = useMemo(() => ({ open, onToggle: toggleSidebar, floating, sheet: mode === "sheet" }), [open, toggleSidebar, floating, mode]);
   const filterCount = sheetMode ? activeFilterCount(live.params, live.defaults) : 0;
   const sheetFilters = useMemo(() => (sheetMode ? { count: filterCount, onPress: () => setFiltersOpen(true) } : undefined), [sheetMode, filterCount]);

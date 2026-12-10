@@ -9427,6 +9427,24 @@ describe("the host filter on the desktop bar", () => {
     expect(empty()).toBeGreaterThan(0);
   });
 
+  it("waits for every host before it says the board is empty, its own included", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    host.liveTasks = createFakePaseo({}).paseo;
+    const slow = createFakePaseo({});
+    const release = slow.holdReady();
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => slow.paseo as never,
+    });
+    const empty = () => renderer!.root.findAll((node) => typeof node.type === "string" && textOf(node) === BOARD_STRINGS.en.boardEmpty).length;
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(empty()).toBe(0);
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(800); });
+    expect(empty()).toBeGreaterThan(0);
+  });
+
   it("closes its open menu, and the backdrop over the board, when the last other host goes", () => {
     hostsWith("host-1", "studio");
     act(() => { renderer = TestRenderer.create(screen(false)); });

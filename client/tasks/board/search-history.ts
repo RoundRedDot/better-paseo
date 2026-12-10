@@ -1,10 +1,18 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { SearchStore, TasksHandle } from "../data";
 
-/** One store's hold on the search. `alive` turns false once the store leaves it: a page it still reads then lands nothing, nor its error. */
+/**
+ * One store's hold on the search. `alive` turns false once the store leaves
+ * it: a page it still reads then lands nothing, nor its error. `epoch` moves
+ * when its host goes offline: a page asked before lands nothing either, so a
+ * failure of the lost connection does not stop the search once the host is
+ * back on the same store.
+ */
 interface Session {
   end: (owner: object) => void;
   alive: boolean;
+  online: boolean;
+  epoch: number;
 }
 
 const noEnd = () => {};
@@ -28,7 +36,8 @@ function canPage(store: SearchStore): boolean {
 
 /** One store's next page, for the search run `run`. A function of its own: on Hermes a closure made in a loop body sees the loop's last value. */
 function pageOn(store: SearchStore, session: Session, alive: () => boolean): void {
-  store.tasks.loadMoreSearch?.(() => session.alive && alive());
+  const epoch = session.epoch;
+  store.tasks.loadMoreSearch?.(() => session.alive && session.epoch === epoch && alive());
 }
 
 /**
@@ -41,9 +50,10 @@ function pageOn(store: SearchStore, session: Session, alive: () => boolean): voi
  */
 export function useSearchHistory(tasks: TasksHandle, query: string, visible: boolean, cancelled = false) {
   const owner = useRef({}).current;
-  const current = useRef({ query, cancelled });
-  if (current.current.query !== query || current.current.cancelled !== cancelled) current.current = { query, cancelled };
-  const run = current.current;
+  // The search run: a new one for each query or cancel, current once its render commits, so a render React drops leaves the pages of the one on screen.
+  const run = useMemo(() => ({ query, cancelled }), [query, cancelled]);
+  const current = useRef(run);
+  useLayoutEffect(() => { current.current = run; }, [run]);
   const mounted = useRef(false);
   const searching = Boolean(query.trim());
   const stores = storesOf(tasks);
@@ -77,7 +87,7 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
         joined.add(key);
         if (sessions.has(key)) continue;
         store.tasks.beginHistorySearch?.(owner);
-        sessions.set(key, { end: store.tasks.endHistorySearch ?? noEnd, alive: true });
+        sessions.set(key, { end: store.tasks.endHistorySearch ?? noEnd, alive: true, online: store.online, epoch: 0 });
       }
     }
     for (const [key, session] of [...sessions]) {
@@ -96,6 +106,13 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
     return `${Number(store.online)}${Number(store.tasks.ready)}${Number(Boolean(store.tasks.historyError))}${Number(store.tasks.historyBlocked === true)}${Number(lane.hasMore)}${Number(lane.loading === true)}`;
   }).join(",");
   useEffect(() => {
+    // A host that went offline since its last page was asked: that page is the lost connection's.
+    for (const store of storesRef.current) {
+      const session = sessions.get(keyOf(store));
+      if (!session) continue;
+      if (session.online && !store.online) session.epoch += 1;
+      session.online = store.online;
+    }
     if (!searching || cancelled || !visible) return;
     const alive = () => mounted.current && current.current === run;
     for (const store of storesRef.current) {

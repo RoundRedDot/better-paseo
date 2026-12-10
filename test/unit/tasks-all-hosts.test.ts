@@ -533,6 +533,40 @@ describe("the history search on the all-hosts board", () => {
     expect(log).toEqual(["end studio"]);
   });
 
+  it("lands nothing of a page a host asked before it went offline, so the search goes on once it is back", async () => {
+    const log: string[] = [];
+    const studio = searchable("studio", log, twoHosts().remote);
+    const parts = (online: boolean): HostPart[] => [{ host: OWN, tasks: handle([]), hidden: true }, { host: { ...STUDIO, online }, tasks: studio }];
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { parts: parts(true), query: "needle" })); });
+    const asked = lastAlive(studio);
+    expect(asked()).toBe(true);
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: parts(false), query: "needle" })); });
+    expect(asked()).toBe(false);
+    // Back on the same store: still holding the search, it pages again, and that page lands.
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: parts(true), query: "needle" })); });
+    expect(asked()).toBe(false);
+    expect(studio.loadMoreSearch).toHaveBeenCalledTimes(2);
+    expect(lastAlive(studio)()).toBe(true);
+    expect(log.filter((entry) => entry.startsWith("begin") || entry.startsWith("end"))).toEqual(["begin studio"]);
+    act(() => renderer.unmount());
+  });
+
+  it("clears the history error of the search's hosts only, and says the board is settled once each host online has read", () => {
+    const { own, remote } = twoHosts();
+    const ownTasks = handle(own, { clearHistoryError: vi.fn() });
+    const studio = handle(remote, { clearHistoryError: vi.fn() });
+    const merged = mergeHosts([{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }]);
+    merged.clearHistoryError!();
+    expect(studio.clearHistoryError).toHaveBeenCalledOnce();
+    expect(ownTasks.clearHistoryError).not.toHaveBeenCalled();
+    // The own host has read and has nothing; Studio has not read yet.
+    const reading = mergeHosts([{ host: OWN, tasks: handle([]) }, { host: STUDIO, tasks: handle([], { ready: false }) }]);
+    expect(reading.ready).toBe(true);
+    expect(reading.settled).toBe(false);
+    expect(mergeHosts([{ host: OWN, tasks: handle([]) }, { host: { ...STUDIO, online: false }, tasks: handle([], { ready: false }) }]).settled).toBe(true);
+  });
+
   it.each([
     ["still reads its first", { ready: false }],
     ["failed its last page", { historyError: "page failed" }],

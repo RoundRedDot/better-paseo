@@ -119,6 +119,12 @@ export interface TasksHandle extends TasksSnapshot {
    */
   readyOn?(host: string | null): boolean;
   /**
+   * The all-hosts board: whether every shown host online has read its lists,
+   * not only the one the board shows first (`ready`). A store of one host has
+   * none: its `ready` says.
+   */
+  settled?: boolean;
+  /**
    * The all-hosts board: each shown host's store, which a history search
    * holds and pages on its own (`useSearchHistory`). A store of one host has
    * none: it is its own.

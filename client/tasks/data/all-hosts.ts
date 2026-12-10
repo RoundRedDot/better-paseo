@@ -153,10 +153,10 @@ export type HostCalls = Pick<
 export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   const own = () => current()[0]!;
   const online = () => shownParts(current()).filter((part) => part.host.online);
-  const each = (call: (tasks: TasksHandle) => void) => { for (const part of current()) call(part.tasks); };
   const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
   return {
-    clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
+    // The search's hosts only: a host the filter leaves out keeps its error, which another board may be showing.
+    clearHistoryError: () => { for (const part of shownParts(current())) part.tasks.clearHistoryError?.(); },
     // An offline host is not asked: its store keeps its last cards and has nothing to read.
     refresh: () => Promise.all(online().map((part) => part.tasks.refresh())).then(mergeResults),
     loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
@@ -232,6 +232,8 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
+    // Whether every shown host online has read its lists: only then is an empty board empty.
+    settled: visible.every((part) => !part.host.online || part.tasks.ready),
     // One task per id on the board: an id two hosts share is the task drawn for it (`byId`), and the other host's copy is not on the board.
     cardOn: (agentId, host) => {
       const card = byId.get(agentId);
