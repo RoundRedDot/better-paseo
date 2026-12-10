@@ -7,6 +7,7 @@
  * - `ask`        request a tool permission and wait for the answer
  * - `wait`       stay running until stopped
  * - `fail`       end the turn failed
+ * - `usage:<n>`  report n of 1000 context tokens used (the card's context ring)
  * - `translation-test-echo`  echo the test prompt in the reply
  *
  * Anything else (or nothing) ends the turn at once. Only type imports, so the
@@ -59,6 +60,7 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
     if (step.startsWith("hold:")) await sleep(Number(step.slice(5)) || 0, abort.signal);
     else if (step === "wait") await sleep(24 * 60 * 60 * 1000, abort.signal);
     else if (step === "fail") failed = "bp-lanes: failed on request";
+    else if (step.startsWith("usage:")) emit({ type: "session.usage", sessionId, turnId, usage: { contextWindowUsedTokens: Number(step.slice(6)) || 0, contextWindowMaxTokens: 1000, totalCostUsd: 1.5 } });
     else if (step === "ask") {
       const id = `${turnId}-ask`;
       const answered = new Promise<ProviderPermissionResponse>((resolve) => session.answers.set(id, resolve));

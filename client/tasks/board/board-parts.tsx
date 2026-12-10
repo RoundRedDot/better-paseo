@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
@@ -509,6 +509,28 @@ interface CardCellViewProps {
 
 const noSubscription = () => () => {};
 
+/** Above the lane's later rows, which carry no zIndex of their own. */
+const RAISED_SLOT = { zIndex: 1 } as const;
+
+/**
+ * A lane list's raised cell. React Native Web gives every View a zIndex of 0,
+ * so each list cell is a stacking context of its own: a card's details card
+ * can only paint over the lane's later rows (the next card, the filter hint)
+ * when the cell holding it rises. The lane keeps which task's cell is raised
+ * (`RaisedCellKey`, read by `RaisableCell`); a card asks through
+ * `RaiseCell`, which stays the same function so no card re-renders for it.
+ */
+export const RaisedCellKey = createContext<string | null>(null);
+export const RaiseCell = createContext<((key: string, open: boolean) => void) | null>(null);
+
+/** The lane list's `CellRendererComponent`: its cell, raised while its card's overlay shows. */
+export function RaisableCell(props: ViewProps & { item?: TaskCard; cellKey?: string; index?: number; children?: ReactNode }) {
+  const raised = useContext(RaisedCellKey);
+  const { item, cellKey: _cellKey, index: _index, style, ...rest } = props;
+  const up = raised !== null && item !== undefined && taskKey(item) === raised;
+  return <View {...rest} style={up ? [style, RAISED_SLOT] : style} />;
+}
+
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
   const todo = useTodoSummary(props.paseo, card.id, props.todoOn, !props.copy, card.autoReadTimeline === true);
@@ -539,9 +561,18 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
     if (requestIcon && projectId) requestIcon(projectId, { host: iconHost });
     // The host object changes with every snapshot; its key is what names the host.
   }, [requestIcon, projectId, iconHostKey]);
+  // A card whose ring details or corner hint is open rises over the rows the lane draws after it:
+  // its slot over the separator in its own cell, and its cell over the later cells and the footer.
+  const [overlay, setOverlay] = useState(false);
+  const raiseCell = useContext(RaiseCell);
+  const cellKey = taskKey(card);
+  const onOverlayChange = useCallback((open: boolean) => {
+    setOverlay(open);
+    raiseCell?.(cellKey, open);
+  }, [raiseCell, cellKey]);
   // The slot is what the lane motion measures; the card inside it is what moves.
   return (
-    <View ref={nodeRef} collapsable={false}>
+    <View ref={nodeRef} collapsable={false} style={overlay ? RAISED_SLOT : undefined}>
       <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
         <EnterOnMount enabled={props.fresh}>
           <TaskCardView
@@ -572,6 +603,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             language={props.language}
             animated={props.visible}
             hostId={props.hostId}
+            onOverlayChange={onOverlayChange}
             {...props.callbacks}
           />
         </EnterOnMount>

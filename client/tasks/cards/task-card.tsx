@@ -165,6 +165,12 @@ export interface TaskCardViewProps extends CardCallbacks {
   copyable?: boolean;
   /** The host's id: with the project id it keys the project icon's colour, as Paseo's sidebar does. */
   hostId?: string;
+  /**
+   * True while a card of the ring's details or the warning corner's hint opens past the card's edges.
+   * The card's own zIndex counts only inside the slot that holds it, so the slot rises instead,
+   * over what the lane draws after it (the next cards, the filter hint).
+   */
+  onOverlayChange?(open: boolean): void;
 }
 
 const WEB = Platform.OS === "web";
@@ -665,6 +671,13 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const [ringOpen, setRingOpen] = useState(false);
   // The warning corner's hint is open (hovered, focused or pinned): the card rises over the next one.
   const [cornerOpen, setCornerOpen] = useState(false);
+  const overlayOpen = ringOpen || cornerOpen;
+  const { onOverlayChange } = props;
+  useEffect(() => {
+    if (!overlayOpen || !onOverlayChange) return;
+    onOverlayChange(true);
+    return () => onOverlayChange(false);
+  }, [overlayOpen, onOverlayChange]);
   // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
   const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
   // Right click and tablet long press keep their window point.

@@ -14,7 +14,7 @@ import { LANE_EMPTY_ICON } from "./strings";
 import { LANE_SCROLLBAR_WIDTH, laneScrollProps, useLaneScrollbar } from "./lane-scrollbar";
 import { followPointer, ResizeLine, resizeHandleProps, setResizing, useResizeLine } from "../../ui/resize-line";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
-import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
+import { BoardNoticeBanner, CardCell, HoverPressable, LaneFilterHint, LoadMoreRow, NewCardsDot, NewCardsPill, RaiseCell, RaisableCell, RaisedCellKey, RollingCount, SkeletonCard, VerticalLabel, laneHue, useBreathing, useFreshIds, useTap } from "./board-parts";
 import { CollapsedArrivalMarker, createCollapsedArrivals, useCollapsedArrivals, type CollapsedArrivals } from "./collapsed-arrivals";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards } from "./new-cards";
 import { useFlash } from "./breathing";
@@ -1718,6 +1718,9 @@ function DesktopLaneView(props: DesktopLaneProps) {
     () => ({ focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId }),
     [focusIndex, highlighted, stop, read, unread, unarchive, archive, expandedTodo, expandedSubtasks, fields, currentId],
   );
+  // The task whose cell rises while its card's details or corner hint shows (`RaisableCell`).
+  const [raisedCell, setRaisedCell] = useState<string | null>(null);
+  const raiseCell = useCallback((key: string, open: boolean) => setRaisedCell((current) => (open ? key : current === key ? null : current)), []);
   const renderItem = useCallback(
     ({ item, index }: { item: TaskCard; index: number }) => (
       <CardCell
@@ -1837,8 +1840,11 @@ function DesktopLaneView(props: DesktopLaneProps) {
           ))}
         </View>
       ) : (
+        <RaiseCell.Provider value={raiseCell}>
+        <RaisedCellKey.Provider value={raisedCell}>
         <FlatList<TaskCard>
           {...laneScrollProps}
+          CellRendererComponent={RaisableCell}
           {...(Platform.OS === "ios" ? {
             refreshing,
             alwaysBounceVertical: true,
@@ -1900,6 +1906,8 @@ function DesktopLaneView(props: DesktopLaneProps) {
             </>
           }
         />
+        </RaisedCellKey.Provider>
+        </RaiseCell.Provider>
       )}
       {loadingFirst ? null : (
         <RoomPill
