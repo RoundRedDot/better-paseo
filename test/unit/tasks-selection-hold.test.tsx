@@ -236,9 +236,13 @@ describe("the daemon a press acts on", () => {
     expect(pressStillOnBoard(board(card(MINI)), "task-1", STUDIO)).toBe(false);
     expect(pressStillOnBoard(board(), "task-1", STUDIO)).toBe(false);
     expect(pressStillOnBoard(board(card(MINI), card(STUDIO)), "task-1", STUDIO)).toBe(false);
-    // The board's own host answers for its own tasks itself.
-    expect(pressStillOnBoard(board(card(STUDIO)), "task-1", undefined)).toBe(true);
+    // The board's own task, on the board or off it: still this host's to act on.
+    expect(pressStillOnBoard(board(card(OWN)), "task-1", undefined)).toBe(true);
+    expect(pressStillOnBoard(board(card()), "task-1", OWN)).toBe(true);
     expect(pressStillOnBoard(board(), "task-1", OWN)).toBe(true);
+    // Unless another host's task shows under its id now: this host's copy is hidden.
+    expect(pressStillOnBoard(board(card(STUDIO)), "task-1", undefined)).toBe(false);
+    expect(pressStillOnBoard(board(card(STUDIO)), "task-1", OWN)).toBe(false);
   });
 });
 
@@ -275,6 +279,19 @@ describe("the selected card", () => {
     expect(gone).toBe(true);
     // Another task under the id (another host) was never shown: it waits for the board.
     await act(async () => { renderer!.update(React.createElement(Probe, { ready: false, host: "mini" })); });
+    expect(gone).toBe(false);
+  });
+
+  it("forgets a shown task once the selection ends, so choosing it again waits for its card", async () => {
+    let gone = false;
+    function Probe(props: { card?: TaskCard; id: string | null; ready: boolean }) {
+      gone = useSelectionGone(props.card, { id: props.id, host: "studio" }, props.ready);
+      return null;
+    }
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { card: studio, id: "task-1", ready: true })); });
+    await act(async () => { renderer!.update(React.createElement(Probe, { id: null, ready: true })); });
+    // Chosen again (by a link) while the board reads its lanes again.
+    await act(async () => { renderer!.update(React.createElement(Probe, { id: "task-1", ready: false })); });
     expect(gone).toBe(false);
   });
 });

@@ -843,7 +843,8 @@ export interface ArchiveControl {
   /** The request is out; the button spins and takes no second press. */
   pending(agentId: string): boolean;
   /** `owner`: the daemon that runs the task, taken when it was pressed (the all-hosts board); else the control's API decides now. */
-  press(agentId: string, scope?: ArchiveScope, owner?: PaseoApi): void;
+  /** `stillOn`: whether the task pressed is still the one to archive, asked again once a confirmation is given. */
+  press(agentId: string, scope?: ArchiveScope, owner?: PaseoApi, stillOn?: () => boolean): void;
 }
 
 /** The daemon archives at once; past this the request has failed. */
@@ -867,7 +868,8 @@ export function useArchiveControl(options: {
   useInsertionEffect(() => {
     latest.current = next;
   });
-  const pendingRef = useRef(new Set<string>());
+  // Each archive under way, by id and the daemon it goes to: one host's archive does not hold up another host's task under that id.
+  const pendingRef = useRef(new Map<string, ReadonlySet<PaseoApi>>());
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -877,24 +879,29 @@ export function useArchiveControl(options: {
     };
   }, []);
 
-  const setPending = useCallback((agentId: string, on: boolean) => {
-    const next = new Set(pendingRef.current);
-    if (on) next.add(agentId);
+  const setPending = useCallback((agentId: string, paseo: PaseoApi, on: boolean) => {
+    const apis = new Set(pendingRef.current.get(agentId));
+    if (on) apis.add(paseo);
+    else apis.delete(paseo);
+    const next = new Map(pendingRef.current);
+    if (apis.size > 0) next.set(agentId, apis);
     else next.delete(agentId);
     pendingRef.current = next;
-    setPendingIds(next);
+    setPendingIds(new Set(next.keys()));
   }, []);
 
-  const press = useCallback((agentId: string, scope?: ArchiveScope, owner?: PaseoApi) => {
-    if (pendingRef.current.has(agentId)) return;
+  const press = useCallback((agentId: string, scope?: ArchiveScope, owner?: PaseoApi, stillOn?: () => boolean) => {
     const zh = latest.current.language === "zh";
     // The daemon that runs the task, taken now: on the all-hosts board the
     // list of its children and every archive go to that host, even if the
     // board changes while the confirmation is open.
     const paseo = owner ?? ownerApi(latest.current.paseo, agentId);
+    const busy = () => pendingRef.current.get(agentId)?.has(paseo) === true;
+    if (busy()) return;
     const run = () => {
-      if (pendingRef.current.has(agentId)) return;
-      setPending(agentId, true);
+      // Once confirmed: another host's task may show under the id by now, and this one is no longer the task pressed.
+      if (busy() || (stillOn && !stillOn())) return;
+      setPending(agentId, paseo, true);
       const timeoutMessage = zh ? "归档请求没有响应。" : "The archive request did not answer.";
       const progress = { detached: 0, archived: 0 };
       const request = scope
@@ -910,7 +917,7 @@ export function useArchiveControl(options: {
           latest.current.toast.error(zh ? `归档失败：${detail}${partial}` : `Could not archive: ${detail}${partial ? ` ${partial}` : ""}`);
         })
         .finally(() => {
-          if (mountedRef.current) setPending(agentId, false);
+          if (mountedRef.current) setPending(agentId, paseo, false);
         });
     };
     if (scope !== "tree") {

@@ -33,7 +33,8 @@ export function useSelectionGone(card: TaskCard | undefined, selection: Selectio
   // The selection the screen last showed a card for, recorded at commit.
   const shown = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (card !== undefined) shown.current = key;
+    // A selection ended forgets it: choosing the task again starts a new selection, which waits for its card like any.
+    if (card !== undefined || key === null) shown.current = card !== undefined ? key : null;
   }, [card, key]);
   return key !== null && card === undefined && (ready || shown.current === key);
 }

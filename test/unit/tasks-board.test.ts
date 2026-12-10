@@ -60,6 +60,17 @@ describe("title refresh", () => {
       .toEqual([first, { ...target, autoReadTimeline: false }]);
   });
 
+  it("lets another host's task under the id take the row at once, not held as the revealing one", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const target = { ...first, id: "target", title: "Old title" };
+    const other = { ...target, title: "Studio's task", host: studio };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [other, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards).toEqual([other, first]);
+  });
+
   it("accepts availability and status while holding the title and position", () => {
     const lanes = handle().lanes;
     const first = lanes.done.cards[0]!;

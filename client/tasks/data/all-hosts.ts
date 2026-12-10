@@ -147,7 +147,11 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
     // A card names the host of its parent (`via`): that host's store reads it, or none while the host is off the board. No `via` is the board's own host.
     resolveParent: (agentId, via) => {
-      const part = !via || via.local ? own() : current().find((each) => !each.host.local && each.host.id === via.id);
+      const parts = current();
+      const part = !via || via.local ? parts[0] : parts.find((each) => !each.host.local && each.host.id === via.id);
+      // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and not read.
+      const shower = parts.find((each) => each.tasks.byId.has(agentId));
+      if (shower && shower !== part) return;
       part?.tasks.resolveParent(agentId);
     },
     refreshParent: (agentId) => owner(agentId).refreshParent(agentId),

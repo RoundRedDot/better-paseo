@@ -980,6 +980,44 @@ describe("Tasks archive control", () => {
     mocks.platform.OS = "web";
   });
 
+  it("archives nothing once confirmed if the task pressed is no longer the one under its id", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    mocks.platform.OS = "ios";
+    mocks.alert.mockReset();
+    try {
+      const { control, ref } = await mountArchive(archive);
+      let still = true;
+      await act(async () => control().press("parent", "tree", undefined, () => still));
+      // Another host's task under the id shows while the confirmation is open.
+      still = false;
+      const buttons = mocks.alert.mock.calls[0]![2] as { onPress?: () => void }[];
+      await act(async () => { buttons[1]!.onPress?.(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      expect(ref).not.toHaveBeenCalled();
+      expect(archive).not.toHaveBeenCalled();
+      expect(control().pending("parent")).toBe(false);
+    } finally {
+      mocks.platform.OS = "web";
+    }
+  });
+
+  it("lets another host's task under the same id archive while one host's archive is under way", async () => {
+    let finish!: () => void;
+    const slow = vi.fn(() => new Promise<{ archivedAt: string }>((resolve) => { finish = () => resolve({ archivedAt: "now" }); }));
+    const quick = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const { control } = await mountArchive(quick);
+    const studio = { agents: { ref: vi.fn((_id: string) => ({ archive: slow })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    const own = { agents: { ref: vi.fn((_id: string) => ({ archive: quick })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(slow).toHaveBeenCalledTimes(1);
+    // The same daemon's task again: held while its archive is under way.
+    await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(slow).toHaveBeenCalledTimes(1);
+    await act(async () => { control().press("x", undefined, own); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(quick).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(control().pending("x")).toBe(false);
+  });
+
   it("toasts a failed archive", async () => {
     mocks.language.mockReturnValue("zh");
     const { control } = await mountArchive(() => Promise.reject(new Error("socket closed")));

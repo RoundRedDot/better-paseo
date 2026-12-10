@@ -16,7 +16,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, retrySearchPrompt, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -377,9 +377,13 @@ export function useBoard(
   byIdRef.current = tasks.byId;
   const isActive = useCallback((agentId: string) => {
     const card = byIdRef.current.get(agentId);
-    return card !== undefined && (turnRunning(card) || card.lane === "needs_input");
+    return card !== undefined && hostKeyOf(card) === null && (turnRunning(card) || card.lane === "needs_input");
   }, []);
-  const stop = useStopControl({ cardById: (id) => byIdRef.current.get(id), isActive, toast });
+  // Stop is the board's own host's alone (another host's card has none): a task, and each subtask under it, only as this host's card.
+  const stop = useStopControl({ cardById: (id) => {
+    const card = byIdRef.current.get(id);
+    return card && hostKeyOf(card) === null ? card : undefined;
+  }, isActive, toast });
   const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
@@ -512,7 +516,8 @@ export function useBoard(
   // board on screen no longer has on that host is not acted on, and asks
   // nothing of this plugin's server (`pressStillOnBoard`).
   const write = useCallback((agentId: string, operation: TaskOperation, action: () => void, via: TaskHost | undefined) => {
-    const key = `${operation}:${agentId}`;
+    // One check at a time per operation on a task, on its host: another host's task under the id has its own.
+    const key = writeKey(operation, agentId, via);
     if (checkingWritesRef.current.has(key)) return;
     const current = acting.current;
     if (!pressStillOnBoard(current.availability.tasks, agentId, via)) return;
@@ -586,6 +591,9 @@ export function useBoard(
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
     const subagent = subagentCardsRef.current.get(id);
     const agentId = (subagent && hostKeyOf(subagent) === host ? subagent.parent?.id : undefined) ?? id;
+    // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and nothing opens it.
+    const shown = byIdRef.current.get(agentId);
+    if (shown && hostKeyOf(shown) !== host) return;
     const card = cardOn(agentId, host);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
@@ -657,7 +665,7 @@ export function useBoard(
       onUnarchive: unarchiveAvailable ? (agentId, via) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via); } : undefined,
       onArchive: (agentId, scope, via) => {
         const owner = pressedOwner(agentId, via);
-        if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner), via);
+        if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
       },
       onPermission: (card, button) => {
         if (button.kind === "question") {
@@ -690,7 +698,7 @@ export function useBoard(
 
   const guardedRead = useMemo(() => ({
     ...read,
-    pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(`read:${agentId}`),
+    pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(writeKey("read", agentId)),
     press: (card: TaskCard) => { if (!remoteCard(card)) write(card.id, "read", () => read.press(card), card.host); },
   }), [read, write, checkingWrites]);
   const guardedUnread = useMemo(() => ({
@@ -699,15 +707,19 @@ export function useBoard(
   }), [unread]);
   const guardedUnarchive = useMemo(() => ({
     ...unarchive,
-    pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(`unarchive:${agentId}`),
+    pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(writeKey("unarchive", agentId)),
     press: (agentId: string, via?: TaskHost) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => unarchive.press(agentId), via); },
   }), [unarchive, write, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
-    pending: (agentId: string) => archive.pending(agentId) || checkingWrites.has(`archive:${agentId}`),
+    // The card on screen under the id, on its host: another host's check under way is not its.
+    pending: (agentId: string) => {
+      const shown = latest.current.tasks.byId.get(agentId);
+      return archive.pending(agentId) || checkingWrites.has(writeKey("archive", agentId, shown?.host));
+    },
     press: (agentId: string, via?: TaskHost) => {
       const owner = pressedOwner(agentId, via);
-      if (owner) write(agentId, "archive", () => archive.press(agentId, undefined, owner), via);
+      if (owner) write(agentId, "archive", () => archive.press(agentId, undefined, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
     },
   }), [archive, write, checkingWrites]);
 
@@ -779,12 +791,22 @@ export function useBoard(
  * still show, a render late, once All hosts is on). A card drawn a render
  * late (the desktop lanes are deferred) may be gone from the board, or its id
  * may name another host's task there by now: another host's card is acted on
- * only while the board still has it on that host. The board's own host
- * answers for its own tasks itself (this plugin's server and its daemon).
+ * only while the board still has it on that host. The board's own task is
+ * acted on unless another host's task shows under its id now; off the board,
+ * it is still the own host's to act on (this plugin's server and its daemon).
  */
 export function pressStillOnBoard(tasks: Pick<TasksHandle, "byId" | "cardOn">, agentId: string, via: TaskHost | undefined): boolean {
-  if (!via || via.local) return true;
+  // The board's own task: unless another host's task shows under the id now (one off the board is still this host's to act on).
+  if (!via || via.local) {
+    const shown = tasks.byId.get(agentId);
+    return shown === undefined || hostKeyOf(shown) === null;
+  }
   return cardOnHost(tasks, agentId, via.id) !== undefined;
+}
+
+/** The key of a write's availability check: the operation, the task's host (`hostKeyOf`) and its id. */
+function writeKey(operation: TaskOperation, agentId: string, via?: TaskHost): string {
+  return `${operation}:${hostKeyOf({ host: via }) ?? ""}:${agentId}`;
 }
 
 /**
@@ -847,9 +869,10 @@ export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Recor
   let out = next;
   for (const lane of LANE_ORDER) {
     const current = new Map(next[lane].cards.map((card) => [card.id, card]));
+    // Only between two snapshots of one task: another host's task under the id takes the row at once.
     const held = last[lane].cards.filter((card) => {
       const updated = current.get(card.id);
-      return revealing.has(card.id) && updated !== undefined && updated.title !== card.title;
+      return revealing.has(card.id) && updated !== undefined && taskKey(updated) === taskKey(card) && updated.title !== card.title;
     });
     if (held.length === 0) continue;
     const ids = new Set(held.map((card) => card.id));

@@ -331,7 +331,9 @@ export function useSeenCards(hostId: string, lane: LaneId, active: boolean): {
         let first = -1;
         for (const token of info.viewableItems) {
           if (!token.isViewable) continue;
-          ids.push(String(token.key));
+          // The card's id, not the row's key: a row of another host is keyed by host and id (`taskKey`).
+          const item = token.item as { id?: unknown } | undefined;
+          ids.push(typeof item?.id === "string" ? item.id : String(token.key));
           if (token.index !== null && (first === -1 || token.index < first)) first = token.index;
         }
         shown.current = { ids, first };

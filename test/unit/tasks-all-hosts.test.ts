@@ -194,10 +194,18 @@ describe("mergeHosts", () => {
     merged.resolveParent("mini-gone", MINI);
     expect(ownTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
     expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
-    // No host named: the board's own, even for an id only another host has on the board.
+    // No host named: the board's own, never guessed from the board.
+    merged.resolveParent("own-off-board");
+    expect(ownTasks.resolveParent).toHaveBeenCalledWith("own-off-board");
+    expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith("own-off-board");
+    // An id another host's task shows under hides this host's copy: nothing reads it, on either host.
     merged.resolveParent(remote[0]!.id);
-    expect(ownTasks.resolveParent).toHaveBeenCalledWith(remote[0]!.id);
+    expect(ownTasks.resolveParent).not.toHaveBeenCalledWith(remote[0]!.id);
     expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith(remote[0]!.id);
+    // A task this host draws under the id hides Studio's copy: a Studio card naming that id as parent reads nothing.
+    merged.resolveParent(own[0]!.id, STUDIO);
+    expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith(own[0]!.id);
+    expect(ownTasks.resolveParent).not.toHaveBeenCalledWith(own[0]!.id);
   });
 
   it("reads no parent on one host's board for a card of another host", async () => {
