@@ -254,7 +254,8 @@ export interface TaskDetailCardsProps extends TimeSource {
   /** Unarchive for an archived parent, and for an archived card itself; absent where this host cannot. */
   unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Archive for a done task; absent where the board has none (the settings preview). */
-  archive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
+  archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Mark read for a card in review, as on its card; absent where this host cannot. */
   markRead?: DetailRead | null;
   /** Mark unread for a done card, to the left of Archive. */
@@ -870,7 +871,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       icon="Archive"
       look="archive"
       label={cardText.details.archive}
-      busy={archive.pending(card.id)}
+      busy={archive.pending(card.id, card.host)}
       height={m.button}
       font={m.font}
       tokens={tokens}
@@ -2319,7 +2320,8 @@ export function DetailActionBar(props: {
   permissionButtons?: PermissionButton[];
   onPermission?(button: PermissionButton): void;
   unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
-  archive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
+  archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
   markRead?: DetailRead | null;
   markUnread?: DetailRead | null;
   sidebar?: boolean;
@@ -2438,7 +2440,7 @@ export function DetailActionBar(props: {
               icon="Archive"
               look="archive"
               label={cardText.details.archive}
-              busy={archive.pending(card.id)}
+              busy={archive.pending(card.id, card.host)}
               grow={!ownOpen && !parentOpens}
               onPress={() => pressOnHost(card.id, card, archive.press)}
               testID="detail-bar-archive"

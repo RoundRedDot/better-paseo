@@ -14,6 +14,19 @@ const deferred = () => {
 };
 
 describe("incremental conversation search", () => {
+  it("gives another host's card under an id none of this host's excerpt, and reads nothing for it", async () => {
+    const load = vi.fn().mockResolvedValue({ ...page, match: "this host's excerpt" });
+    const store = createConversationSearch(load);
+    store.configure([card("x")], "target");
+    await settle();
+    expect(store.prompt(card("x")).state).toBe("ready");
+    const remote = { ...card("x"), host: { id: "studio", label: "Studio", local: false, online: true } };
+    expect(store.prompt(remote).state).toBe("idle");
+    const calls = load.mock.calls.length;
+    await store.retryCard(remote);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(calls);
+  });
   it("pauses queued work and resumes without losing results", async () => {
     const pending = deferred();
     const load = vi.fn().mockResolvedValueOnce({ ...page, match: "target" }).mockImplementationOnce(() => pending.promise).mockResolvedValue(page);

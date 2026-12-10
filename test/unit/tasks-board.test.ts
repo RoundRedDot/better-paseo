@@ -700,6 +700,9 @@ describe("stops restored from the server", () => {
     expect([...restoredStops(own, restored, cards)].sort()).toEqual(["mine", "never", "quiet"]);
     expect(restoredStops(own, new Map(), cards)).toBe(own);
     expect(restoredStops(own, new Map([["unknown", "x"]]), cards)).toBe(own);
+    // Another host's task under a stopped id is not the one stopped.
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    expect(restoredStops(own, new Map([["quiet", "2026-10-20T10:00:00.000Z"]]), new Map([["quiet", { ...cards.get("quiet")!, host: studio }]]))).toBe(own);
   });
 });
 
@@ -721,6 +724,14 @@ describe("stopped manually", () => {
     expect(withStopReasons(lanes, new Set(["sample-running"]), "x")).toBe(lanes);
     expect(withStopReasons(lanes, stopped, "已手动停止").review.cards.find((card) => card.id === "sample-unread")).toBe(unread);
     expect(withStopReasons(lanes, new Set(), "x")).toBe(lanes);
+  });
+
+  it("leaves another host's task under a stopped id unmarked", () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const lanes = handle().lanes;
+    const remote = { ...lanes, done: { ...lanes.done, cards: lanes.done.cards.map((card) => ({ ...card, host: studio })) } };
+    const out = withStopReasons(remote, new Set(["sample-done"]), "已手动停止");
+    expect(out.done.cards.find((card) => card.id === "sample-done")!.stoppedManually).toBeUndefined();
   });
 });
 

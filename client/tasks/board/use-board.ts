@@ -124,7 +124,8 @@ export interface BoardController {
   /** Unarchive for an archived parent in the details. `via`: the host of the card pressed (the all-hosts board). */
   unarchive: Omit<UnarchiveControl, "press"> & { press(agentId: string, via?: TaskHost): void };
   /** Archive for a done task: its card, its menu and the details. `via`: the host of the card pressed (the all-hosts board). */
-  archive: Omit<ArchiveControl, "press"> & { press(agentId: string, via?: TaskHost): void };
+  /** `pending`: for the task drawn, on its host (`card.host`); `press`: `via`, the host of the card pressed. */
+  archive: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void };
   callbacks: CardCallbacks;
   questionDialog: QuestionDialogStore;
   submitQuestions(state: QuestionDialogState): Promise<void>;
@@ -190,9 +191,11 @@ export function withStopReasons(lanes: Record<LaneId, LaneModel>, stopped: Reado
   let out = lanes;
   for (const id of ["review", "done"] as const) {
     const lane = lanes[id];
-    if (!lane.cards.some((card) => stopped.has(card.id) && !card.error)) continue;
+    // Stops are the board's own host's: another host's task under a stopped id is not the one stopped.
+    const marked = (card: TaskCard) => stopped.has(card.id) && !card.error && !remoteCard(card);
+    if (!lane.cards.some(marked)) continue;
     const cards = lane.cards.map((card) => {
-      if (!stopped.has(card.id) || card.error) return card;
+      if (!marked(card)) return card;
       let shown = stoppedCache.get(card);
       if (shown?.error !== reason) {
         shown = { ...card, error: reason, stoppedManually: true };
@@ -219,7 +222,8 @@ export function restoredStops(
   for (const [agentId, stoppedAt] of restored) {
     if (own.has(agentId)) continue;
     const card = byId.get(agentId);
-    if (!card) continue;
+    // Stops are this plugin's server's, on its own host: another host's task under the id is not the one stopped.
+    if (!card || remoteCard(card)) continue;
     const prompted = card.timing.lastUserMessageAt ? Date.parse(card.timing.lastUserMessageAt) : Number.NaN;
     if (Number.isFinite(prompted) && prompted > Date.parse(stoppedAt)) continue;
     (out ??= new Set(own)).add(agentId);
@@ -407,11 +411,11 @@ export function useBoard(
   useEffect(() => {
     if (!tasks.ready) return;
     const running = new Set<string>();
-    for (const [id, card] of tasks.byId) if (turnRunning(card)) running.add(id);
+    // This host's running tasks: titles come from this plugin's server, which only knows its own host's agents.
+    for (const [id, card] of tasks.byId) if (turnRunning(card) && !remoteCard(card)) running.add(id);
     if (turnsRunning.current) {
       for (const id of running) {
-        // Titles come from this plugin's server, which only knows its own host's agents.
-        if (!turnsRunning.current.has(id) && automaticTitles && !remoteCard(tasks.byId.get(id) ?? {})) titleUpdates.attach(id);
+        if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
       }
       // Filtered subscriptions can remove a card before its next snapshot arrives.
       for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
@@ -463,7 +467,7 @@ export function useBoard(
     reconcile();
     for (const id of stoppedManually) {
       const card = tasks.byId.get(id);
-      if (card && (turnRunning(card) || card.lane === "needs_input")) noteRunning(id);
+      if (card && !remoteCard(card) && (turnRunning(card) || card.lane === "needs_input")) noteRunning(id);
     }
   }, [tasks.byId, stoppedManually, noteRunning, reconcile]);
   // A read is done once its card has left review.
@@ -594,7 +598,8 @@ export function useBoard(
     // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and nothing opens it (judged on the board on screen).
     const shown = acting.current.availability.tasks.byId.get(agentId);
     if (shown && hostKeyOf(shown) !== host) return;
-    const card = cardOn(agentId, host);
+    // The task on the board on screen; one off it (a parent, a provider subagent's) from the cards the board knows.
+    const card = shown ?? cardOn(agentId, host);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -712,11 +717,10 @@ export function useBoard(
   }), [unarchive, write, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
-    // The card on screen under the id, on its host and its daemon: another host's check or archive under way is not its.
-    pending: (agentId: string) => {
-      const shown = acting.current.availability.tasks.byId.get(agentId);
-      const owner = pressedTaskApi(acting.current.paseo, acting.current.availability.tasks, agentId, shown?.host);
-      return (owner ? archive.pending(agentId, owner) : archive.pending(agentId)) || checkingWrites.has(writeKey("archive", agentId, shown?.host));
+    // The task drawn, on its host and its daemon (the card being drawn names them): another host's check or archive under way is not its.
+    pending: (agentId: string, host: TaskHost | undefined) => {
+      const owner = remoteCard({ host }) ? cardApi(acting.current.paseo, { id: agentId, host }) : cardApi(acting.current.paseo, undefined);
+      return archive.pending(agentId, owner) || checkingWrites.has(writeKey("archive", agentId, host));
     },
     press: (agentId: string, via?: TaskHost) => {
       const owner = pressedOwner(agentId, via);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import type { ConversationCursor, ConversationSearchInput, ConversationSearchPage } from "../../../shared/conversation-search";
-import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, remoteCard, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { taskSearchText } from "./search";
 import { searchTimelineEligible, type SearchCoverageControl, type SearchPrompt } from "./search-first-prompts";
 
@@ -110,11 +110,12 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
   return {
     subscribe,
     read: () => counts,
-    prompt: (card) => records.get(card.id)?.prompt ?? IDLE,
+    // This plugin's server reads its own host's conversations: another host's card under an id has no record here.
+    prompt: (card) => (remoteCard(card) ? IDLE : records.get(card.id)?.prompt ?? IDLE),
     messages: () => matches,
     query: () => query,
     version: () => revision,
-    retryCard: (card) => retry([card.id]),
+    retryCard: (card) => (remoteCard(card) ? Promise.resolve() : retry([card.id])),
     setPaused(next) {
       if (paused === next) return;
       paused = next;

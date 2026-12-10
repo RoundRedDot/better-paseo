@@ -462,7 +462,7 @@ export function CardCell(props: CardCellProps) {
       readPending={board.read.pending(card.id)}
       unreadPending={board.unread?.pending(card.id) ?? false}
       unarchivePending={board.unarchive.pending(card.id)}
-      archivePending={board.archive.pending(card.id)}
+      archivePending={board.archive.pending(card.id, card.host)}
       highlighted={board.highlighted === card.id}
       clock={board.clock}
       language={board.language}
