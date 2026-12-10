@@ -139,6 +139,7 @@ import { SubtaskRow, SubtaskMetadata } from "../../client/tasks/cards/subtask-ro
 import { ChildMark } from "../../client/tasks/cards/child-mark";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
 import { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } from "../../client/tasks/cards/context-ring";
+import { CONTEXT_RING_BITMAPS } from "../../client/tasks/cards/context-ring-bitmaps";
 import { pillTint } from "../../client/tasks/cards/tokens";
 import { TASK_MONO, TasksTypography, TasksTypographyScale } from "../../client/tasks/typography";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
@@ -1497,7 +1498,8 @@ describe("TaskCardView rows", () => {
     const noPill = compact ? undefined : fields("standard", { provider: false, model: false });
     const withFields = (given: CardSettings | undefined) => (given ? { compact, fields: given } : { compact });
     const tree = await render(cardElement(card, withFields(noPill)));
-    const ringWidth = flat(hostByTestId(tree.root, "context-ring").props.style).width;
+    // The link takes the card ring's size, which the ring keeps off the pill (in the pill it is smaller).
+    const ringWidth = CONTEXT_RING_BITMAPS.card.size;
     // Without the link, the ring is nudged into the corner; the link takes that spot.
     const ringStyle = flat(hostByTestId(tree.root, "task-card-context").props.style);
     const corner = async (given: CardSettings | undefined) => {
@@ -2148,6 +2150,10 @@ describe("TaskCardView context ring", () => {
     expect(hostByTestId(tree.root, "task-card-title-row").findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
     // The meta text ends in an ellipsis again: nothing to fade out before.
     expect(hostByTestId(tree.root, "task-card-meta-location").props.ellipsizeMode).toBe("tail");
+    // In the pill it is as small as the pill's icons; on the meta row, the card's size.
+    expect(flat(hostByTestId(meter, "context-ring").props.style).width).toBe(12);
+    const bare = await render(noAgentPill(withContext(46)));
+    expect(flat(hostByTestId(hostByTestId(bare.root, "task-card-meta"), "context-ring").props.style).width).toBe(14);
   });
 
   it("without an agent pill, sits at the meta row's far right, coloured by the host's thresholds", async () => {

@@ -2217,7 +2217,8 @@ function ContextMeter(props: {
       style={{ height: Math.round(props.line * scale), justifyContent: "center", marginRight: -props.nudge }}
       testID="task-card-context"
     >
-      <ContextRing ratio={props.ratio} color={color} track={withAlpha(tokens.foregroundMuted, 0.25)} />
+      {/* In the pill it takes the pill icons' size: the card's ring outweighs the text beside it. */}
+      <ContextRing ratio={props.ratio} color={color} track={withAlpha(tokens.foregroundMuted, 0.25)} variant={props.opensRight ? "subtask" : "card"} />
       {open ? (
         <View
           pointerEvents="none"
