@@ -1,8 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { z } from "zod";
-import { deviceIdSchema, hostAppearanceEntry, hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
-import { addSync, deviceSet, dropSource, forgetAnswer, highestStamp, knownRecord, newSource, nextSeq, offerRecords, setSelf, type DeviceChoice } from "./host-appearance-hub";
+import { appearanceCounter, deviceIdSchema, deviceRecord, hostAppearanceEntry, hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
+import { addSync, boardsShowing, deviceSet, dropSource, forgetAnswer, highestStamp, knownRecord, newSource, nextSeq, offerRecords, setSelf, type DeviceChoice } from "./host-appearance-hub";
 
 // The set as sent is built where Paseo's list is read.
 export { appearanceEntries } from "./host-badges";
@@ -21,6 +21,8 @@ import { readDeviceChoices } from "./host-badges";
 
 const DEVICE_KEY = "@better-paseo:device-id";
 const RECORD_KEY = "@better-paseo:host-appearance-record";
+/** The highest stamp any window of this device has seen: a change stamped in one goes above what another saw. */
+const SEEN_KEY = "@better-paseo:host-appearance-seen";
 const DEVICE_GLOBAL = "__betterPaseoDeviceId";
 const RECORD_GLOBAL = "__betterPaseoHostAppearanceRecord_v2";
 /** Read a host's records at most this often (a board showing, a focus, a change). */
@@ -166,8 +168,11 @@ function withLock<T>(name: string, make: () => Promise<T>): Promise<T> {
 
 // --- This device's record --------------------------------------------------
 
-const storedRecord = z.object({ version: z.number(), entries: z.array(hostAppearanceEntry) });
+const storedRecord = z.object({ version: appearanceCounter, entries: z.array(hostAppearanceEntry) });
 type Stamped = z.infer<typeof storedRecord>;
+
+/** The same record: version and every field as stamped. */
+const sameRecord = (a: Stamped, b: Stamped) => a.version === b.version && JSON.stringify(a.entries) === JSON.stringify(b.entries);
 
 /**
  * The record for `set`. Stamps are counters, not times: a changed field,
@@ -176,12 +181,13 @@ type Stamped = z.infer<typeof storedRecord>;
  * another device's wins over it whatever the devices' clocks say, and no
  * time of day leaves the device. Fields as before keep their stamps; a set
  * as before keeps its version, so sending it again after a restart, or
- * from another window, changes nothing anywhere.
+ * from another window, changes nothing anywhere, unless `renew` asks for a
+ * new version all the same.
  */
-export function stampRecord(previous: Stamped | null, set: readonly DeviceChoice[], seen: number): Stamped {
+export function stampRecord(previous: Stamped | null, set: readonly DeviceChoice[], seen: number, renew = false): Stamped {
   const at = Math.max(previous?.version ?? 0, seen) + 1;
   const before = new Map((previous?.entries ?? []).map((entry) => [entry.serverId, entry]));
-  let changed = !previous || previous.entries.length !== set.length;
+  let changed = renew || !previous || previous.entries.length !== set.length;
   const entries: HostAppearanceEntry[] = set.map(({ serverId, color, icon }) => {
     const held = before.get(serverId);
     const sameColor = held !== undefined && held.color === color;
@@ -219,11 +225,14 @@ function recordHolder(): RecordHolder {
  * record goes on from the newer of the stored one and this device's newest
  * record a host answered with (`fallback`): the stored one may be gone, or
  * behind one this device sent before it was lost, and a change stamped
- * below what a host holds would never reach it. Null for a device with no
- * record anywhere and nothing set, or a read of the set that failed:
+ * below what a host holds would never reach it. A host holding another
+ * record of this device under the same version (`held`, sent before the
+ * storage was lost) gets a new version: it would take neither. The highest
+ * stamp seen is kept in storage, for every window. Null for a device with
+ * no record anywhere and nothing set, or a read of the set that failed:
  * nothing to send.
  */
-function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: () => number, fallback: Stamped | null): Promise<Stamped | null> {
+function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: () => number, fallback: Stamped | null, held: Stamped | null): Promise<Stamped | null> {
   const holder = recordHolder();
   const run = holder.chain.then(() =>
     withLock("better-paseo-host-appearance-record", async () => {
@@ -239,8 +248,15 @@ function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen:
       // goes on, so a clear still goes above the colours it sent before.
       const previous = fallback && (!stored || fallback.version > stored.version) ? fallback : stored;
       const set = await readSet();
-      if (!set || (!previous && set.length === 0)) return null;
-      const next = stampRecord(previous, set, seen());
+      if (!set) return null;
+      // Kept also where nothing is sent: another window may stamp a change next.
+      const seenRaw = await readStored(SEEN_KEY);
+      const seenStored = appearanceCounter.safeParse(Number(seenRaw)).data ?? 0;
+      const floor = Math.max(seen(), seenStored);
+      if (floor > seenStored) await store(SEEN_KEY, String(floor));
+      if (!previous && set.length === 0) return null;
+      let next = stampRecord(previous, set, floor);
+      if (held && held.version >= next.version && !sameRecord(held, next)) next = stampRecord(next, set, Math.max(floor, held.version), true);
       if (next !== stored) await store(RECORD_KEY, JSON.stringify(next));
       return next;
     }),
@@ -258,6 +274,9 @@ export function resetDeviceIdForTests(): void {
 
 // --- The sync ------------------------------------------------------------
 
+/** A host's records, less any that do not keep to the contract (a damaged file, an older plugin's). */
+const usableRecords = (records: readonly unknown[]): DeviceRecord[] => records.filter((record): record is DeviceRecord => deviceRecord.safeParse(record).success);
+
 /**
  * Shares through `client`'s host; returns the cleanup. Does nothing by
  * itself: it rides on the boards' reads of Paseo's list (`host-badges.ts`),
@@ -270,8 +289,8 @@ export function resetDeviceIdForTests(): void {
  */
 export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">, options: { device?: () => Promise<string> } = {}): () => void {
   let stopped = false;
-  /** The version of this device's record the host holds, as it last said; null before it said, where it holds none, or after a send with no answer. */
-  let sentVersion: number | null = null;
+  /** This device's record as the host holds it, as it last said; null before it said, where it holds none, or after a send with no answer. */
+  let held: Stamped | null = null;
   let running = false;
   let again = false;
   let listedAt = -Infinity;
@@ -288,10 +307,11 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     try {
       const result = await client.rpc(hostAppearancesRpc, {});
       if (!stopped && Array.isArray(result?.records)) {
-        offerRecords(source, result.records, seq);
+        const records = usableRecords(result.records);
+        offerRecords(source, records, seq);
         // What the host holds of this device: a record it dropped (its device limit, a restored backup) goes again,
         // and one it holds already (after a restart here) does not.
-        sentVersion = result.records.find((record) => record.device === id)?.version ?? null;
+        held = records.find((record) => record.device === id) ?? null;
       }
       return true;
     } catch {
@@ -311,24 +331,26 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     if (!(await list(id)) || stopped) return;
     // The set as it is now, stamped above every record seen.
     const own = knownRecord(id);
-    const record = await recordFor(readDeviceChoices, highestStamp, own && { version: own.version, entries: own.entries });
+    const record = await recordFor(readDeviceChoices, highestStamp, own && { version: own.version, entries: own.entries }, held);
     // Stopped while the record was kept (a reload): a newer copy sends now, and this one must not write over it.
-    if (!record || stopped || record.version === sentVersion) return;
+    // The last board closed meanwhile: the next one showing sends it.
+    if (!record || stopped || !boardsShowing() || (held && sameRecord(held, record))) return;
     const seq = nextSeq();
     let result: { records?: DeviceRecord[] } | undefined;
     try {
       result = await client.rpc(publishHostAppearancesRpc, { device: id, version: record.version, entries: record.entries });
     } catch (error) {
       // The host may have taken it before the connection dropped: what it holds is unknown, so the next pass sends it again.
-      sentVersion = null;
+      held = null;
       throw error;
     }
     if (stopped) return;
-    sentVersion = record.version;
+    held = record;
     if (result && Array.isArray(result.records)) {
-      offerRecords(source, result.records, seq);
-      // Not kept as sent (the host's device limit, or a newer one it holds): the next pass goes on from what it holds.
-      sentVersion = result.records.find((each) => each.device === id)?.version ?? null;
+      const records = usableRecords(result.records);
+      offerRecords(source, records, seq);
+      // Not kept as sent (the host's device limit, or another it holds): the next pass goes on from what it holds.
+      held = records.find((each) => each.device === id) ?? null;
     }
   };
 
@@ -345,10 +367,10 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
       .catch(() => {})
       .finally(() => {
         running = false;
-        if (again && !stopped) {
-          again = false;
-          run();
-        }
+        // A change that came while the last board closed waits for the next one, which pokes every sync.
+        const rerun = again && !stopped && boardsShowing();
+        again = false;
+        if (rerun) run();
       });
   };
 

@@ -106,6 +106,11 @@ export function pokeSyncs(): void {
   for (const sync of [...hub().syncs]) sync.poke();
 }
 
+/** Whether a board shows, in any copy: a sync sends nothing once the last one closed. */
+export function boardsShowing(): boolean {
+  return hub().boards > 0;
+}
+
 /** A board showing; returns the cleanup. */
 export function boardShown(): () => void {
   const current = hub();

@@ -906,26 +906,33 @@ describe("host colour sharing across the plugin's copies and races", () => {
 
   it("keeps a clear one host answers with when the device has gone from memory and another host answers with its older red", async () => {
     vi.useFakeTimers();
-    const a = await copy();
-    const b = await copy();
     const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
-    a.badges.setRegistryReaderForTests(() => stored);
-    b.badges.setRegistryReaderForTests(() => stored);
-    // Host A holds the desk's clear at 2; host B its red at 1, and 200 other devices with newer records.
+    // Host A holds the desk's clear at 2; host B its red at 1. With four more hosts, 249 other devices with newer records
+    // (each host keeps at most 50), more than this device remembers.
     const hostA = fakeHost();
     await hostA.rpc(publishHostAppearancesRpc, { device: DESK, version: 2, entries: [] });
-    const others = Array.from({ length: 200 }, (_, index) => ({ device: (index + 0x1000).toString(16).padStart(24, "0"), serverId: `other-${index}`, color: "teal", icon: null, at: index + 3 }));
-    const hostB = fakeHost([{ device: DESK, serverId: "studio", color: "red", icon: null, at: 1 }, ...others]);
-    hostB.hold(hostAppearancesRpc.name);
-    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
-    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const others = Array.from({ length: 249 }, (_, index) => ({ device: (index + 0x1000).toString(16).padStart(24, "0"), serverId: `other-${index}`, color: "teal", icon: null, at: index + 3 }));
+    const rest = [fakeHost([{ device: DESK, serverId: "studio", color: "red", icon: null, at: 1 }, ...others.slice(0, 49)])];
+    for (let index = 49; index < others.length; index += 50) rest.push(fakeHost(others.slice(index, index + 50)));
+    for (const host of [hostA, ...rest]) expect(hostAppearancesRpc.output.safeParse(await host.rpc(hostAppearancesRpc, {})).success).toBe(true);
+    const copies = [];
+    for (const host of [hostA, ...rest]) {
+      const each = await copy();
+      each.badges.setRegistryReaderForTests(() => stored);
+      copies.push(each);
+      if (host !== hostA) host.hold(hostAppearancesRpc.name);
+      each.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    }
+    const a = copies[0]!;
     const hide = await a.showBoard();
     await a.act(async () => {
-      hostB.hold(hostAppearancesRpc.name, false);
-      hostB.release(hostAppearancesRpc.name);
+      for (const host of rest) {
+        host.hold(hostAppearancesRpc.name, false);
+        host.release(hostAppearancesRpc.name);
+      }
       await flush();
     });
-    expect(a.seen().get("other-199")).toMatchObject({ color: "teal" });
+    expect(a.seen().get("other-248")).toMatchObject({ color: "teal" });
     expect((a.seen().get("studio") as { color?: string } | undefined)?.color ?? "none").toBe("none");
     hide();
   });
@@ -982,14 +989,107 @@ describe("host colour sharing across the plugin's copies and races", () => {
     const hide = await a.showBoard();
     expect(host.published).toHaveLength(1);
     const calls = host.rpc.mock.calls.length;
+    // Past the gap between asks, and before the next poll of the list (every 3 s): only the storage event reads it.
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500);
+    });
     stored = list(entry("studio", { color: "red", badgeDisplay: "icon" }));
     await a.act(async () => {
-      await vi.advanceTimersByTimeAsync(6_000);
       for (const listener of windowListeners.get("storage") ?? []) listener({ key: "@paseo:daemon-registry" } as unknown as Event);
       await flush();
     });
     expect(a.seen().get("studio")).toMatchObject({ display: "icon" });
     expect(host.rpc.mock.calls.length).toBe(calls);
+    hide();
+  });
+
+  it("gives a new version where a host holds another record of this device under the same one", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    b.badges.setRegistryReaderForTests(() => stored);
+    // The phone's record is gone; it had sent red at 3 to host A and red at 4 to host B. Red is cleared now.
+    const hostA = fakeHost([{ device: DEVICE, serverId: "studio", color: "red", icon: null, at: 3 }]);
+    const hostB = fakeHost([{ device: DEVICE, serverId: "studio", color: "red", icon: null, at: 4 }]);
+    hostB.hold(hostAppearancesRpc.name);
+    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    // Host A took the clear as version 4, the version host B holds red under.
+    expect(hostA.record()).toEqual({ device: DEVICE, version: 4, entries: [] });
+    await a.act(async () => {
+      hostB.hold(hostAppearancesRpc.name, false);
+      hostB.release(hostAppearancesRpc.name);
+      await flush();
+    });
+    expect(hostB.record()).toEqual({ device: DEVICE, version: 5, entries: [] });
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+      appState.emit("active");
+      await flush();
+    });
+    expect(hostA.record()).toEqual(hostB.record());
+    hide();
+  });
+
+  it("keeps the highest stamp seen for every window, and stamps above what another window saw", async () => {
+    vi.useFakeTimers();
+    const SEEN = "@better-paseo:host-appearance-seen";
+    const a = await copy();
+    let stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    const host = fakeHost([{ device: DESK, serverId: "studio", color: "blue", icon: null, at: 40 }]);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    expect(deviceStorage.get(SEEN)).toBe("40");
+    hide();
+    // Another window of this device saw a stamp at 70 that this one never saw; then the user sets red.
+    deviceStorage.set(SEEN, "70");
+    stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    hide = await a.showBoard();
+    expect(host.record()!.entries).toEqual([expect.objectContaining({ serverId: "studio", color: "red" })]);
+    expect(host.record()!.entries[0]!.colorAt).toBe(71);
+    hide();
+  });
+
+  it("sends nothing once the last board closed while the host's records were on the way", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    host.hold(hostAppearancesRpc.name);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.rpc).toHaveBeenCalledTimes(1);
+    hide();
+    await a.act(async () => {
+      host.hold(hostAppearancesRpc.name, false);
+      host.release(hostAppearancesRpc.name);
+      await flush();
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(host.published).toEqual([]);
+    // The next board sends it.
+    const again = await a.showBoard();
+    expect(host.published).toEqual([[{ serverId: "studio", color: "red", icon: null }]]);
+    again();
+  });
+
+  it("takes no record with a version that cannot be counted past, from a host or from storage", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" }), entry("mbp", { color: "none", badgeDisplay: "name" })));
+    deviceStorage.set("@better-paseo:host-appearance-record", JSON.stringify({ version: 1e20, entries: [{ serverId: "studio", color: "blue", icon: null, colorAt: 1e20, iconAt: 1e20 }] }));
+    const host = fakeHost([{ device: DESK, serverId: "mbp", color: "teal", icon: null, at: 1e20 }]);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.record()).toEqual({ device: DEVICE, version: 1, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 1, iconAt: 1 }] });
+    expect(a.badges.hostBadgeOf(a.seen() as never, "mbp", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
     hide();
   });
 });

@@ -29,12 +29,20 @@ import { z } from "zod";
 /** The longest host id shared; Paseo sets no limit, and a longer one is left out (`appearanceEntries`). */
 export const HOST_SERVER_ID_MAX = 200;
 
+/**
+ * The highest version or stamp taken: a counter only ever goes up by one
+ * per change, so a legitimate one never comes near; one beyond it (a
+ * damaged record) could not be counted past (`1e20 + 1 === 1e20`).
+ */
+export const HOST_APPEARANCE_COUNTER_MAX = 2 ** 48;
+export const appearanceCounter = z.number().int().min(0).max(HOST_APPEARANCE_COUNTER_MAX);
+
 export const hostAppearanceEntry = z.object({
   serverId: z.string().min(1).max(HOST_SERVER_ID_MAX),
   color: z.string().min(1).max(40).nullable(),
   icon: z.string().min(1).max(40).nullable(),
-  colorAt: z.number(),
-  iconAt: z.number(),
+  colorAt: appearanceCounter,
+  iconAt: appearanceCounter,
 });
 export type HostAppearanceEntry = z.infer<typeof hostAppearanceEntry>;
 
@@ -47,7 +55,7 @@ export const deviceIdSchema = z.string().regex(/^[0-9a-f]{24}$/);
 
 export const deviceRecord = z.object({
   device: deviceIdSchema,
-  version: z.number(),
+  version: appearanceCounter,
   entries: z.array(hostAppearanceEntry).max(HOST_APPEARANCES_MAX),
 });
 export type DeviceRecord = z.infer<typeof deviceRecord>;
