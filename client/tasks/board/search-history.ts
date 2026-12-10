@@ -16,10 +16,13 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
     return () => tasks.endHistorySearch?.(owner);
   }, [searching, owner, tasks.beginHistorySearch, tasks.endHistorySearch]);
   useEffect(() => { tasks.clearHistoryError?.(); }, [query, tasks.clearHistoryError]);
+  // The all-hosts board says per host: one host paging, or reading its first, does not hold another's next page.
+  const paging = tasks.searchPaging;
+  const canPage = paging === undefined ? lane.hasMore && !lane.loading : paging !== "";
   useEffect(() => {
-    if (searching && !cancelled && visible && !tasks.historyError && !tasks.historyBlocked && tasks.ready && lane.hasMore && !lane.loading) {
+    if (searching && !cancelled && visible && !tasks.historyError && !tasks.historyBlocked && tasks.ready && canPage) {
       tasks.loadMoreSearch?.(() => mounted.current && current.current === run);
     }
-  }, [run, query, searching, cancelled, visible, tasks.historyError, tasks.historyBlocked, tasks.ready, lane.hasMore, lane.loading, tasks.loadMoreSearch]);
+  }, [run, query, searching, cancelled, visible, tasks.historyError, tasks.historyBlocked, tasks.ready, canPage, paging, lane.hasMore, lane.loading, tasks.loadMoreSearch]);
   return searching && !cancelled && visible && !tasks.historyError && (lane.loading || lane.hasMore || tasks.historyBlocked === true);
 }

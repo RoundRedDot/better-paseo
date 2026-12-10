@@ -111,6 +111,12 @@ export interface TasksHandle extends TasksSnapshot {
    * has none: its `ready` is its host's.
    */
   readyOn?(host: string | null): boolean;
+  /**
+   * The all-hosts board: empty while no host's search can read another page,
+   * else a key that changes with each host's paging (`useSearchHistory`).
+   * A store of one host has none: its done lane says.
+   */
+  searchPaging?: string;
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

@@ -74,18 +74,17 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
  * Whether the board is ready: when its own host is, or, while that host is
  * offline with nothing read yet, when another host has cards to show (one
  * that went offline since shows its last, marked offline). With the own host
- * left out, as soon as one picked host online has read its cards (one offline,
- * while none is online; at once with none to read): a host slow to answer
- * adds its cards later, its lanes loading meanwhile (`mergeLanes`), as
- * another host does beside the own one.
+ * left out, as soon as one picked host has read its cards, an offline one's
+ * last read included (at once with none to read): a host slow to answer adds
+ * its cards later, its lanes loading meanwhile (`mergeLanes`), as another
+ * host does beside the own one.
  */
 function boardReady(parts: readonly HostPart[]): boolean {
   const [own] = parts;
   if (!own) return false;
   if (own.hidden) {
     const shown = parts.slice(1);
-    const online = shown.filter((part) => part.host.online);
-    return shown.length === 0 || (online.length ? online : shown).some((part) => part.tasks.ready);
+    return shown.length === 0 || shown.some((part) => part.tasks.ready);
   }
   if (own.tasks.ready || own.host.online) return own.tasks.ready;
   return parts.some((part) => part.tasks.ready);
@@ -160,6 +159,11 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
   // Each search holder ends on the stores it began on, whatever the board holds by then.
   const searches = new Map<object, ((holder: object) => void)[]>();
+  // One host's next search page, kept while that host stays on the board. A function of its own: Hermes shares a loop body's bindings across its closures.
+  const pageSearch = (part: HostPart, alive: () => boolean) => {
+    const page = part.tasks.loadMoreSearch;
+    page?.(() => alive() && shownParts(current()).some((each) => each.host.id === part.host.id && each.tasks.loadMoreSearch === page));
+  };
   // Begins the holder's search on each shown store that does not hold it yet.
   const join = (holder: object) => {
     const ends = searches.get(holder) ?? [];
@@ -174,9 +178,10 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   return {
     clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
     // A host the host filter picked after the search began joins it before it pages: its pages end with the search, and its cursor comes back.
+    // A page lands only while its host is still on the board: one the host filter left out since drops its page, or its error.
     loadMoreSearch: (alive) => {
       for (const holder of searches.keys()) join(holder);
-      for (const part of online()) part.tasks.loadMoreSearch?.(alive);
+      online().forEach((part) => pageSearch(part, alive));
     },
     // Every store holds the search, an offline one too: it reads nothing until
     // its host is back, and then pages under the search it began with, which
@@ -218,6 +223,22 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
       holders.forEach((part) => part.tasks.requestProjectIcon(projectId));
     },
   };
+}
+
+/**
+ * Whether a search can read another page, per host: a host with more to
+ * read pages while another still reads its first (`useSearchHistory`).
+ * Empty while none can; else each online host's state, so the key changes
+ * whenever one of them does.
+ */
+function searchPaging(visible: readonly HostPart[]): string {
+  const online = visible.filter((part) => part.host.online);
+  const can = online.some((part) => part.tasks.ready && part.tasks.lanes.done.hasMore && part.tasks.lanes.done.loading !== true);
+  if (!can) return "";
+  return online.map((part) => {
+    const done = part.tasks.lanes.done;
+    return `${part.host.id}:${Number(part.tasks.ready)}${Number(done.hasMore)}${Number(done.loading === true)}`;
+  }).join(",");
 }
 
 /**
@@ -277,6 +298,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     // An offline host neither blocks nor fails the history search: its pages are not read.
     historyBlocked: visible.some((part) => part.host.online && part.tasks.historyBlocked === true),
     historyError: visible.filter((part) => part.host.online).map((part) => part.tasks.historyError).find((value) => value) ?? null,
+    searchPaging: searchPaging(visible),
     ...calls,
   };
 }

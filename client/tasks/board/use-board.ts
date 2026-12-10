@@ -441,20 +441,23 @@ export function useBoard(
   const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
   const automaticTitles = titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
   const turnsRunning = useRef<ReadonlySet<string> | null>(null);
+  // This host's running tasks, from its own store: titles come from this plugin's server, which only knows its own host's agents,
+  // and a host filter that leaves the host out does not stop the turns there.
+  const ownById = ownAvailability.tasks.byId;
+  const ownReady = ownAvailability.tasks.ready;
   useEffect(() => {
-    if (!tasks.ready) return;
+    if (!ownReady) return;
     const running = new Set<string>();
-    // This host's running tasks: titles come from this plugin's server, which only knows its own host's agents.
-    for (const [id, card] of tasks.byId) if (turnRunning(card) && !remoteCard(card)) running.add(id);
+    for (const [id, card] of ownById) if (turnRunning(card) && !remoteCard(card)) running.add(id);
     if (turnsRunning.current) {
       for (const id of running) {
         if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
       }
       // Filtered subscriptions can remove a card before its next snapshot arrives.
-      for (const id of turnsRunning.current) if (!tasks.byId.has(id)) running.add(id);
+      for (const id of turnsRunning.current) if (!ownById.has(id)) running.add(id);
     }
     turnsRunning.current = running;
-  }, [tasks.byId, tasks.ready, automaticTitles, titleUpdates]);
+  }, [ownById, ownReady, automaticTitles, titleUpdates]);
   const revealingTitles = useSyncExternalStore(titleUpdates.subscribe, titleUpdates.revealing, titleUpdates.revealing);
   const previousTitleLanes = useRef(tasks.lanes);
   const titleLanes = useMemo(() => holdRevealingTitles(previousTitleLanes.current, tasks.lanes, revealingTitles), [tasks.lanes, revealingTitles]);
@@ -497,15 +500,16 @@ export function useBoard(
   const scope = useMemo(() => ({ query, sortKey, showArchived, archivedSettling, fullConversationSearch }), [query, sortKey, showArchived, archivedSettling, fullConversationSearch]);
   // A stop whose agents have left running is done; a card stopped from the
   // board that runs again drops its "Stopped manually".
+  // Stops are the own host's: its store says, on the board or left out by the host filter.
   useEffect(() => {
     reconcile();
     for (const id of stoppedManually) {
-      const card = tasks.byId.get(id);
+      const card = ownById.get(id);
       if (card && !remoteCard(card) && (turnRunning(card) || card.lane === "needs_input")) noteRunning(id);
     }
-  }, [tasks.byId, ownAvailability.tasks.byId, stoppedManually, noteRunning, reconcile]);
+  }, [ownById, stoppedManually, noteRunning, reconcile]);
   // A read is done once its card has left review.
-  useEffect(() => reconcileRead(), [tasks.byId, ownAvailability.tasks.byId, reconcileRead]);
+  useEffect(() => reconcileRead(), [ownById, reconcileRead]);
 
   const [highlighted, setHighlighted] = useState<{ id: string; host: string | null } | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

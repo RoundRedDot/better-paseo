@@ -5746,6 +5746,27 @@ describe("Tasks board, a title the daemon starts with the first message", () => 
     }
   });
 
+  it("follows a new turn of an own task that ended and started again while the host filter left its host out", async () => {
+    const other = createFakePaseo({});
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo as never,
+    });
+    const live = await mountLive("running");
+    try {
+      await act(async () => { renderer!.update(screen(false, { sort: "updated-desc", host: "studio" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(cards().some((card) => card.props.card.id === "title-target")).toBe(false);
+      await live.push(agentIn("done", "title-target", "Fix the card title", 0));
+      expect(live.call).not.toHaveBeenCalled();
+      await live.push(agentIn("running", "title-target", "Fix the card title", 0));
+      expect(live.call).toHaveBeenLastCalledWith({ agentId: "title-target", action: "status" });
+    } finally {
+      live.restore();
+      setHostsApiForTests(null);
+    }
+  });
+
   it("does not treat a filtered-list removal and return as a new start", async () => {
     const live = await mountLive("running");
     try {
@@ -9344,6 +9365,66 @@ describe("the host filter on the desktop bar", () => {
       delete handle.refreshReads;
       delete handle.refreshUnreads;
     }
+  });
+
+  it("drops Stopped manually from an own task that ran again while the filter left its host out", async () => {
+    hostsWith("host-1", "studio");
+    let clock = Date.now() - 60_000;
+    const at = () => new Date((clock += 1_000)).toISOString();
+    const agent = (status: "running" | "idle") => makeAgent({ id: "own-x", title: "Own task", status, requiresAttention: false, updatedAt: at(), lastUserMessageAt: new Date(clock - 500).toISOString() });
+    const own = createFakePaseo({ agents: [agent("running")] });
+    host.liveTasks = own.paseo;
+    host.canStop = true;
+    host.rpc = (name, input) => {
+      if (name === "tasks.capabilities") return Promise.resolve({ stop: true, read: true });
+      if (name === "tasks.stop") return Promise.resolve({ results: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, ok: true })) });
+      if (name === "tasks.availability") return Promise.resolve({ entries: ((input as { agentIds?: string[] }).agentIds ?? []).map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) });
+      return Promise.resolve({ ok: true, error: null });
+    };
+    const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(50); }); };
+    const card = () => cards().find((node) => node.props.card.id === "own-x");
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    await act(async () => {
+      card()!.props.onStop(card()!.props.card);
+      card()!.props.onStop(card()!.props.card);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => own.upsertAgent(agent("idle")));
+    await settle();
+    expect(card()!.props.card.stoppedManually).toBe(true);
+    // Only Studio: the own task runs again, and ends on its own.
+    await act(async () => { renderer!.update(screen(false, { host: "studio" })); });
+    await settle();
+    expect(card()).toBeUndefined();
+    await act(async () => own.upsertAgent(agent("running")));
+    await settle();
+    await act(async () => own.upsertAgent(agent("idle")));
+    await settle();
+    await act(async () => { renderer!.update(screen(false, { host: "host-1,studio" })); });
+    await settle();
+    expect(card()!.props.card.lane).toBe("done");
+    expect(card()!.props.card.stoppedManually).not.toBe(true);
+  });
+
+  it("waits for a picked host still reading before it says the board is empty", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const fast = createFakePaseo({});
+    const slow = createFakePaseo({});
+    const release = slow.holdReady();
+    const clients: Record<string, unknown> = { studio: fast.paseo, mini: slow.paseo };
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }, { serverId: "mini", label: "Mini", status: "online" }],
+      getPaseoClient: (id: string) => clients[id] as never,
+    });
+    const empty = () => renderer!.root.findAll((node) => typeof node.type === "string" && textOf(node) === BOARD_STRINGS.en.boardEmpty).length;
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio,mini" })); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(empty()).toBe(0);
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(800); });
+    expect(empty()).toBeGreaterThan(0);
   });
 
   it("closes its open menu, and the backdrop over the board, when the last other host goes", () => {

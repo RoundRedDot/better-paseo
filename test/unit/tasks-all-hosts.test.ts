@@ -7,6 +7,7 @@ import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
+import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { remoteApi } from "../../client/tasks/data/remote-api";
 import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
@@ -136,6 +137,30 @@ describe("mergeHosts with the board's own host left out by the host filter", () 
     const offline = mergeHosts([{ host: OWN, tasks: handle(own) }, { host: { ...MINI, online: false }, tasks: slow }]);
     expect(offline.readyOn!("mini")).toBe(true);
     expect(offline.readyOn!(null)).toBe(true);
+    // A host offline with its last cards shows them while the only host online still reads.
+    const cached = mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: { ...STUDIO, online: false }, tasks: handle(remote) }, { host: MINI, tasks: { ...slow, lanes: slowLanes } }]);
+    expect(cached.ready).toBe(true);
+    expect(cached.byId.size).toBe(remote.length);
+  });
+
+  it("lets a search page a host with more while another host still reads its first", async () => {
+    const { own, remote } = twoHosts();
+    const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
+    const studio = handle(remote, { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
+    studio.lanes.done = { ...studio.lanes.done, hasMore: true };
+    const slow = handle([], { ready: false, loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
+    slow.lanes.done = { ...slow.lanes.done, initialLoading: true, loading: true };
+    const merged = mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: STUDIO, tasks: studio }, { host: MINI, tasks: slow }]);
+    expect(merged.lanes.done.loading).toBe(true);
+    expect(merged.searchPaging).not.toBe("");
+    function Probe() {
+      useSearchHistory(merged, "needle", true);
+      return null;
+    }
+    await act(async () => { TestRenderer.create(React.createElement(Probe)); });
+    expect(studio.loadMoreSearch).toHaveBeenCalled();
+    // Nothing more to read anywhere: no paging.
+    expect(mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: MINI, tasks: slow }]).searchPaging).toBe("");
   });
 });
 
@@ -514,6 +539,26 @@ describe("hostCalls", () => {
     // An ended search joins nothing.
     calls.loadMoreSearch!(() => true);
     expect(ownTasks.beginHistorySearch).toHaveBeenCalledOnce();
+  });
+
+  it("drops a search page, or its error, of a host the host filter left out while the page was read", () => {
+    const { own, remote } = twoHosts();
+    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
+    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
+    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
+    const calls = hostCalls(() => parts);
+    calls.beginHistorySearch!({});
+    calls.loadMoreSearch!(() => true);
+    const ownPage = vi.mocked(ownTasks.loadMoreSearch!).mock.calls[0]![0];
+    const remotePage = vi.mocked(remoteTasks.loadMoreSearch!).mock.calls[0]![0];
+    expect(ownPage()).toBe(true);
+    parts = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: remoteTasks }];
+    expect(ownPage()).toBe(false);
+    expect(remotePage()).toBe(true);
+    // Studio left out instead: its page is dropped, the own one lands.
+    parts = [{ host: OWN, tasks: ownTasks }];
+    expect(ownPage()).toBe(true);
+    expect(remotePage()).toBe(false);
   });
 
   it("leaves an offline host out of the search's paging and its errors, and holds the search on it for when it is back", () => {
