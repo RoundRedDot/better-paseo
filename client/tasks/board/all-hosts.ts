@@ -189,6 +189,8 @@ export interface AllHostsBoard {
   merged: boolean;
   /** The other configured hosts, for the host menu: whether each is connected. */
   hosts: readonly ConfiguredHost[];
+  /** Whether the board's own host is connected, as Paseo says (true when it says nothing): a board of that host alone searches by it too. */
+  ownOnline: boolean;
 }
 
 const NO_REMOTES: readonly Remote[] = [];
@@ -287,5 +289,5 @@ export function useAllHostsBoard(
     routing.state.remotes = remotes;
   }, [routing, parts, remotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
-  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others };
+  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online };
 }

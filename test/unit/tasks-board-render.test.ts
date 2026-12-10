@@ -9449,6 +9449,40 @@ describe("the host filter on the desktop bar", () => {
     expect(empty()).toBeGreaterThan(0);
   });
 
+  it("searches the own host alone as Paseo says it is connected", async () => {
+    const history = await import("../../client/tasks/board/search-history");
+    const search = vi.spyOn(history, "useSearchHistory");
+    let ownStatus = "online";
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const other = createFakePaseo({});
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: ownStatus }, { serverId: "studio", label: "Host studio", status: "online" }],
+      getPaseoClient: () => other.paseo as never,
+    });
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false, { host: "host-1", q: "needle" })); });
+      expect(search.mock.calls.at(-1)![4]).toBe(true);
+      ownStatus = "offline";
+      await act(async () => { renderer!.update(screen(false, { host: "host-1", q: "needle" })); });
+      expect(search.mock.calls.at(-1)![4]).toBe(false);
+    } finally {
+      search.mockRestore();
+    }
+  });
+
+  it("marks each picked filter in a folded chip's menu as a checkable item", () => {
+    hostsWith("host-1", "studio");
+    act(() => { renderer = TestRenderer.create(screen(false, { host: "host-1,studio" })); });
+    layOut(1600);
+    const folded = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.includes(BOARD_STRINGS.en.selectedUnits.host(2)));
+    expect(folded.length).toBeGreaterThan(0);
+    act(() => folded[0]!.props.onPress());
+    const row = menuOption("Host studio");
+    expect(row.props.accessibilityRole).toBe("menuitemcheckbox");
+    expect(row.props["aria-checked"]).toBe(true);
+    expect(menuOption(BOARD_STRINGS.en.clearFilters).props.accessibilityRole).toBe("menuitem");
+  });
+
   it("closes its open menu, and the backdrop over the board, when the last other host goes", () => {
     hostsWith("host-1", "studio");
     act(() => { renderer = TestRenderer.create(screen(false)); });

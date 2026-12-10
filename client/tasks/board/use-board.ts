@@ -369,7 +369,7 @@ export function useBoard(
     return { tasks: allHosts.merged ? merged : ownAvailability.tasks, check };
   }, [allHosts.merged, allHosts.tasks, ownAvailability]);
   const tasks = availability.tasks;
-  const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled);
+  const searchHistoryLoading = useSearchHistory(tasks, filters.query, visible, searchCancelled, allHosts.ownOnline);
   useEffect(() => {
     if (tasks.error) toast.error(tasks.error);
   }, [tasks.error]);

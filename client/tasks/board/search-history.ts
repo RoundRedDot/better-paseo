@@ -17,9 +17,9 @@ interface Session {
 
 const noEnd = () => {};
 
-/** The stores a search covers: each shown host's on the all-hosts board (`searchStores`), else the board's one. */
-function storesOf(tasks: TasksHandle): readonly SearchStore[] {
-  return tasks.searchStores ?? [{ tasks, online: true }];
+/** The stores a search covers: each shown host's on the all-hosts board (`searchStores`), else the board's one, connected as `online` says. */
+function storesOf(tasks: TasksHandle, online: boolean): readonly SearchStore[] {
+  return tasks.searchStores ?? [{ tasks, online }];
 }
 
 /** A store's identity across its snapshots: its search calls are its own and keep their identity. */
@@ -46,9 +46,11 @@ function pageOn(store: SearchStore, session: Session, alive: () => boolean): voi
  * search (the query typed, or its host picked by the host filter), and ends
  * when it leaves (the query cleared, its host left out, the board gone),
  * which gives back the pages it read and its place in the list. One store's
- * paging, failure or slow first read does not hold another's.
+ * paging, failure or slow first read does not hold another's. `online`: a
+ * board of one host, whether that host is connected (the all-hosts board says
+ * per host).
  */
-export function useSearchHistory(tasks: TasksHandle, query: string, visible: boolean, cancelled = false) {
+export function useSearchHistory(tasks: TasksHandle, query: string, visible: boolean, cancelled = false, online = true) {
   const owner = useRef({}).current;
   // The search run: a new one for each query or cancel, current once its render commits, so a render React drops leaves the pages of the one on screen.
   const run = useMemo(() => ({ query, cancelled }), [query, cancelled]);
@@ -56,7 +58,7 @@ export function useSearchHistory(tasks: TasksHandle, query: string, visible: boo
   useLayoutEffect(() => { current.current = run; }, [run]);
   const mounted = useRef(false);
   const searching = Boolean(query.trim());
-  const stores = storesOf(tasks);
+  const stores = storesOf(tasks, online);
   // The stores by identity, kept while the same ones are in the same order, so an effect keyed on them runs for a change of stores only.
   const keys = stores.map(keyOf);
   const lastKeys = useRef<readonly unknown[]>(keys);

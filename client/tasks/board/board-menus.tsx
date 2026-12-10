@@ -211,6 +211,7 @@ export function chipGroupMenuSections(group: ChipGroup, theme: PluginTheme, stri
           : { icon: chipIcon(chip) }),
         hint: mixed ? chip.kind : undefined,
         checked: true,
+        accessibilityRole: "menuitemcheckbox",
         keepOpen: true,
         onSelect: () => apply(chip.clear),
       })),

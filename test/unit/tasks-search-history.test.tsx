@@ -405,3 +405,23 @@ it("keeps the page of the query on screen while a new query's render is still pe
   expect(alive()).toBe(true);
   await act(async () => { tree.unmount(); });
 });
+
+it("voids the page a board of one host asked before that host went offline, and pages again once it is back", async () => {
+  const loadMoreSearch = vi.fn();
+  const tasks = { ready: true, error: null, lanes: { done: { loading: false, hasMore: true } }, loadMoreSearch, beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() } as unknown as TasksHandle;
+  function Probe({ online }: { online: boolean }) {
+    useSearchHistory(tasks, "needle", true, false, online);
+    return null;
+  }
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => { tree = TestRenderer.create(<Probe online />); });
+  const asked = loadMoreSearch.mock.calls[0]![0] as () => boolean;
+  await act(async () => { tree.update(<Probe online={false} />); });
+  expect(asked()).toBe(false);
+  expect(loadMoreSearch).toHaveBeenCalledOnce();
+  await act(async () => { tree.update(<Probe online />); });
+  expect(loadMoreSearch).toHaveBeenCalledTimes(2);
+  expect((loadMoreSearch.mock.calls[1]![0] as () => boolean)()).toBe(true);
+  expect(tasks.endHistorySearch).not.toHaveBeenCalled();
+  await act(async () => { tree.unmount(); });
+});
