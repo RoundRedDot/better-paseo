@@ -116,6 +116,27 @@ describe("mergeHosts with the board's own host left out by the host filter", () 
     expect(merged.byId.get(shared.id)!.host).toBe(STUDIO);
     expect(ownerOf(parts, shared.id)!.host).toBe(STUDIO);
   });
+
+  it("shows the board once one picked host has read, and holds a selection on a slower host until that host has", () => {
+    const { own, remote } = twoHosts();
+    const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
+    const slow = handle([], { ready: false });
+    const slowLanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { ...slow.lanes[id], initialLoading: true, loading: true }])) as Record<LaneId, LaneModel>;
+    const merged = mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }), hidden: true }, { host: STUDIO, tasks: handle(remote) }, { host: MINI, tasks: { ...slow, lanes: slowLanes } }]);
+    // Studio's cards show while Mini still reads; a lane with nothing yet waits on Mini.
+    expect(merged.ready).toBe(true);
+    expect(merged.byId.size).toBe(remote.length);
+    for (const id of LANE_ORDER) expect(merged.lanes[id].initialLoading).toBe(true);
+    expect(merged.readyOn!("studio")).toBe(true);
+    expect(merged.readyOn!("mini")).toBe(false);
+    // The own host's task is not on the board, nor a host not picked: no card of theirs is coming.
+    expect(merged.readyOn!(null)).toBe(true);
+    expect(merged.readyOn!("gone")).toBe(true);
+    // An offline host that never read sends nothing either.
+    const offline = mergeHosts([{ host: OWN, tasks: handle(own) }, { host: { ...MINI, online: false }, tasks: slow }]);
+    expect(offline.readyOn!("mini")).toBe(true);
+    expect(offline.readyOn!(null)).toBe(true);
+  });
 });
 
 describe("mergeHosts", () => {
@@ -469,6 +490,30 @@ describe("hostCalls", () => {
     calls.endHistorySearch!(holder);
     expect(ownEnd).toHaveBeenCalledWith(holder);
     expect(remoteEnd).toHaveBeenCalledWith(holder);
+  });
+
+  it("begins a running search on the own host the host filter picks again, before that host pages", () => {
+    const { own, remote } = twoHosts();
+    const order: string[] = [];
+    const ownEnd = vi.fn();
+    const ownTasks = handle(own, { beginHistorySearch: vi.fn(() => order.push("begin")), endHistorySearch: ownEnd, loadMoreSearch: vi.fn(() => order.push("page")) });
+    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
+    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: remoteTasks }];
+    const calls = hostCalls(() => parts);
+    const holder = {};
+    calls.beginHistorySearch!(holder);
+    expect(ownTasks.beginHistorySearch).not.toHaveBeenCalled();
+    // Picked again with the same query: the same calls, so the search's effects do not run again.
+    parts = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
+    calls.loadMoreSearch!(() => true);
+    expect(order).toEqual(["begin", "page"]);
+    expect(ownTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
+    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledOnce();
+    calls.endHistorySearch!(holder);
+    expect(ownEnd).toHaveBeenCalledWith(holder);
+    // An ended search joins nothing.
+    calls.loadMoreSearch!(() => true);
+    expect(ownTasks.beginHistorySearch).toHaveBeenCalledOnce();
   });
 
   it("leaves an offline host out of the search's paging and its errors, and holds the search on it for when it is back", () => {

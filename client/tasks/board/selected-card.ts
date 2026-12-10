@@ -5,6 +5,11 @@ export interface SelectionSource {
   cardOn(id: string, host: string | null): TaskCard | undefined;
 }
 
+/** Whether the selection's host has read its cards: on the all-hosts board, that host's, not the board's first. */
+export function selectionReady(tasks: { ready: boolean; readyOn?(host: string | null): boolean }, selection: SelectionKey): boolean {
+  return tasks.readyOn ? tasks.readyOn(selection.host ?? null) : tasks.ready;
+}
+
 export interface SelectionKey {
   id: string | null;
   host?: string;
@@ -26,7 +31,8 @@ export function selectedCard(board: SelectionSource, selection: SelectionKey): T
  * shown the card, its absence ends the selection at once, the board ready
  * or not (a host reading its lanes again leaves the board not ready). A
  * selection the screen has not shown yet (one opened by a link before the
- * board read its cards) ends only once the board is ready without it.
+ * board read its cards) ends only once its host has read its cards without
+ * it (`selectionReady`).
  */
 export function useSelectionGone(card: TaskCard | undefined, selection: SelectionKey, ready: boolean): boolean {
   const key = selection.id === null ? null : `${selection.host ?? ""}\u0000${selection.id}`;

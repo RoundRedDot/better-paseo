@@ -36,7 +36,7 @@ import { EMPTY_PARAMS, resetBoardSessions } from "../../client/tasks/board/param
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { pressStillOnBoard, pressedTaskApi, type BoardController, type BoardLayoutHandlers } from "../../client/tasks/board/use-board";
 import { setHostApi } from "../../client/tasks/data/route-owner";
-import { selectedCard, useSelectionGone, type SelectionSource } from "../../client/tasks/board/selected-card";
+import { selectedCard, selectionReady, useSelectionGone, type SelectionSource } from "../../client/tasks/board/selected-card";
 import { useParentTitle } from "../../client/tasks/board/details-sidebar";
 import type { PaseoApi } from "@getpaseo/client";
 import { useTasks, type TasksHandle } from "../../client/tasks/data";
@@ -291,6 +291,15 @@ describe("the selected card", () => {
     // Another task under the id (another host) was never shown: it waits for the board.
     await act(async () => { renderer!.update(React.createElement(Probe, { ready: false, host: "mini" })); });
     expect(gone).toBe(false);
+  });
+
+  it("waits for the selection's own host, not the board's first, on the all-hosts board", () => {
+    const tasks = { ready: true, readyOn: (host: string | null) => host !== "studio" };
+    expect(selectionReady(tasks, { id: "task-1", host: "studio" })).toBe(false);
+    expect(selectionReady(tasks, { id: "task-1", host: "mini" })).toBe(true);
+    expect(selectionReady(tasks, { id: "task-1" })).toBe(true);
+    // A board of one host: its own readiness.
+    expect(selectionReady({ ready: false }, { id: "task-1", host: "studio" })).toBe(false);
   });
 
   it("forgets a shown task once the selection ends, so choosing it again waits for its card", async () => {

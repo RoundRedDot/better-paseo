@@ -105,6 +105,12 @@ export interface TasksHandle extends TasksSnapshot {
    * A store of one host has none: its `byId` is its own host's.
    */
   cardOn?(agentId: string, host: string | null): TaskCard | undefined;
+  /**
+   * The all-hosts board: whether one host's cards have been read (or none
+   * are coming from it), for a selection on that host. A store of one host
+   * has none: its `ready` is its host's.
+   */
+  readyOn?(host: string | null): boolean;
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

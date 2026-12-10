@@ -30,7 +30,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
-import { selectedCard, useSelectionGone } from "./selected-card";
+import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
 import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
@@ -358,7 +358,7 @@ export function PhoneBoard(props: {
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
   // A card that left the board (archived away, or its host reconnecting) closes the sheet: it opens again only when chosen again.
-  const detailsGone = useSelectionGone(detailsCard, selection, tasks.ready);
+  const detailsGone = useSelectionGone(detailsCard, selection, selectionReady(tasks, selection));
   useEffect(() => {
     if (detailsGone) setSheet((current) => (current?.kind === "details" ? null : current));
   }, [detailsGone]);

@@ -9280,6 +9280,72 @@ describe("the host filter on the desktop bar", () => {
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
   });
 
+  it("leaves the own host's history unread while the filter leaves that host out and a search runs", async () => {
+    hostsWith("host-1", "studio");
+    const old = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    const own = createFakePaseo({ agents: Array.from({ length: 3 }, (_, index) => makeAgent({ id: `own-old-${index}`, status: "idle", requiresAttention: false, updatedAt: old })) });
+    host.liveTasks = own.paseo;
+    const lists = () => own.calls.filter((call) => call.method === "agents.list").length;
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const before = lists();
+    await act(async () => { renderer!.update(screen(false, { host: "studio", q: "needle" })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(lastBoardParams("host-1").query).toBe("needle");
+    expect(lists()).toBe(before);
+  });
+
+  it.each(["stop", "read"] as const)("still reports a %s the own host did not take after the filter leaves that host out", async (action) => {
+    hostsWith("host-1", "studio");
+    const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard>; refreshReads?: () => void; refreshUnreads?: () => void } }).__handle;
+    // A taken mark reads the marks again.
+    handle.refreshReads = vi.fn();
+    handle.refreshUnreads = vi.fn();
+    const id = action === "stop" ? "sample-child-1" : "sample-unread";
+    const saved = handle.byId.get(id)!;
+    const lane = handle.lanes[saved.lane]!;
+    const savedCards = lane.cards;
+    const target = action === "read" ? { ...saved, readable: true } : saved;
+    lane.cards = savedCards.map((card) => (card.id === id ? target : card));
+    handle.byId.set(id, target);
+    host.canStop = true;
+    host.rpc = (name, input) => {
+      if (name === "tasks.capabilities") return Promise.resolve({ stop: true, read: true });
+      if (name === "tasks.stop") return Promise.resolve({ results: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, ok: true })) });
+      if (name === "tasks.availability") return Promise.resolve({ entries: ((input as { agentIds?: string[] }).agentIds ?? []).map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) });
+      return Promise.resolve({ ok: true, error: null });
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      const card = cards().find((node) => node.props.card.id === (action === "stop" ? "sample-running" : id))!;
+      await act(async () => {
+        if (action === "stop") {
+          // Web asks twice: the first press arms, the second sends.
+          card.props.onStop(target);
+          card.props.onStop(target);
+        } else card.props.onRead(card.props.card);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      host.toast.mockClear();
+      // The daemon took the request, the task still runs or waits; then only Studio is picked.
+      await act(async () => { renderer!.update(screen(false, { host: "studio" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
+      expect(cards().some((node) => node.props.card.id === id)).toBe(false);
+      expect(host.toast).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(host.toast).toHaveBeenCalledWith(action === "stop" ? "Stop was sent, but the task is still running" : "Could not mark as read: the task is still to review.");
+    } finally {
+      lane.cards = savedCards;
+      handle.byId.set(id, saved);
+      delete handle.refreshReads;
+      delete handle.refreshUnreads;
+    }
+  });
+
   it("closes its open menu, and the backdrop over the board, when the last other host goes", () => {
     hostsWith("host-1", "studio");
     act(() => { renderer = TestRenderer.create(screen(false)); });

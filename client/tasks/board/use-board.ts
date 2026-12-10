@@ -353,7 +353,10 @@ export function useBoard(
   // Closed, the board's data stays warm a while, so a quick reopen sends nothing.
   // After a reconnect the last cards stand in until the store is ready.
   const visible = useBoardVisible(rootRef, compact);
-  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
+  // The board's own host left out by the host filter keeps its usual window: a search would make its store scan a history no card of which shows.
+  const ownHidden = scopeOfHosts !== null && !scopeOfHosts.own;
+  const ownOptions = useMemo(() => (ownHidden && searching ? { ...options, doneWindow } : options), [ownHidden, searching, options, doneWindow]);
+  const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, ownOptions, useTasks(paseo, ownOptions, lingerBoard)), visible, hostId);
   // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
   const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts, lingerBoard);
   const boardApi = allHosts.paseo;
@@ -403,8 +406,9 @@ export function useBoard(
   // Whether an agent still runs or waits, for the stop's check that it took.
   const byIdRef = useRef(tasks.byId);
   byIdRef.current = tasks.byId;
+  // The check reads the board's own host's store, where its stops and marks are: a host filter that leaves that host out after the press does not end it.
   const isActive = useCallback((agentId: string) => {
-    const card = acting.current.availability.tasks.byId.get(agentId);
+    const card = acting.current.own.byId.get(agentId);
     return card !== undefined && hostKeyOf(card) === null && (turnRunning(card) || card.lane === "needs_input");
   }, []);
   // Stop is the board's own host's alone (another host's card has none): a task, and each subtask under it, only as this host's card.
@@ -413,9 +417,9 @@ export function useBoard(
     const card = acting.current.availability.tasks.byId.get(id);
     return card && hostKeyOf(card) === null ? card : undefined;
   }, isActive, toast });
-  // The own task on the board on screen (`acting`): a render React drops may show another host's, never readable, under the id.
+  // The own task, read in the own host's store on screen (`acting`), on the board or left out by the host filter since the press.
   const isReadable = useCallback((agentId: string) => {
-    const card = acting.current.availability.tasks.byId.get(agentId);
+    const card = acting.current.own.byId.get(agentId);
     return card !== undefined && hostKeyOf(card) === null && card.readable === true;
   }, []);
   const afterMarks = useCallback(() => {
@@ -499,9 +503,9 @@ export function useBoard(
       const card = tasks.byId.get(id);
       if (card && !remoteCard(card) && (turnRunning(card) || card.lane === "needs_input")) noteRunning(id);
     }
-  }, [tasks.byId, stoppedManually, noteRunning, reconcile]);
+  }, [tasks.byId, ownAvailability.tasks.byId, stoppedManually, noteRunning, reconcile]);
   // A read is done once its card has left review.
-  useEffect(() => reconcileRead(), [tasks.byId, reconcileRead]);
+  useEffect(() => reconcileRead(), [tasks.byId, ownAvailability.tasks.byId, reconcileRead]);
 
   const [highlighted, setHighlighted] = useState<{ id: string; host: string | null } | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -521,10 +525,11 @@ export function useBoard(
   // committed (or drops) may already route elsewhere, as when the host
   // filter drops a host, while the screen still shows another host's cards. Written
   // before any layout effect of the commit runs.
-  const acting = useRef({ paseo: boardApi, availability, fullConversationSearch });
+  const ownStore = ownAvailability.tasks;
+  const acting = useRef({ paseo: boardApi, availability, fullConversationSearch, own: ownStore });
   useInsertionEffect(() => {
-    acting.current = { paseo: boardApi, availability, fullConversationSearch };
-  }, [boardApi, availability, fullConversationSearch]);
+    acting.current = { paseo: boardApi, availability, fullConversationSearch, own: ownStore };
+  }, [boardApi, availability, fullConversationSearch, ownStore]);
   const setFullConversationSearch = useCallback((on: boolean) => {
     setFullConversationSearchState(on);
     latest.current.toast.show(latest.current.strings.fullConversationToast(on));

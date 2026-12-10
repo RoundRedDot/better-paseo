@@ -74,8 +74,10 @@ export function ownerOf(parts: readonly HostPart[], agentId: string): HostPart |
  * Whether the board is ready: when its own host is, or, while that host is
  * offline with nothing read yet, when another host has cards to show (one
  * that went offline since shows its last, marked offline). With the own host
- * left out, when every picked host online has read its cards (any, while
- * none is online; at once with none to read).
+ * left out, as soon as one picked host online has read its cards (one offline,
+ * while none is online; at once with none to read): a host slow to answer
+ * adds its cards later, its lanes loading meanwhile (`mergeLanes`), as
+ * another host does beside the own one.
  */
 function boardReady(parts: readonly HostPart[]): boolean {
   const [own] = parts;
@@ -83,8 +85,7 @@ function boardReady(parts: readonly HostPart[]): boolean {
   if (own.hidden) {
     const shown = parts.slice(1);
     const online = shown.filter((part) => part.host.online);
-    if (online.length) return online.every((part) => part.tasks.ready);
-    return shown.length === 0 || shown.some((part) => part.tasks.ready);
+    return shown.length === 0 || (online.length ? online : shown).some((part) => part.tasks.ready);
   }
   if (own.tasks.ready || own.host.online) return own.tasks.ready;
   return parts.some((part) => part.tasks.ready);
@@ -159,22 +160,28 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
   const owner = (agentId: string) => (ownerOf(current(), agentId) ?? own()).tasks;
   // Each search holder ends on the stores it began on, whatever the board holds by then.
   const searches = new Map<object, ((holder: object) => void)[]>();
+  // Begins the holder's search on each shown store that does not hold it yet.
+  const join = (holder: object) => {
+    const ends = searches.get(holder) ?? [];
+    for (const part of shownParts(current())) {
+      const end = part.tasks.endHistorySearch;
+      if (!part.tasks.beginHistorySearch || !end || ends.includes(end)) continue;
+      part.tasks.beginHistorySearch(holder);
+      ends.push(end);
+    }
+    searches.set(holder, ends);
+  };
   return {
     clearHistoryError: () => each((tasks) => tasks.clearHistoryError?.()),
-    loadMoreSearch: (alive) => { for (const part of online()) part.tasks.loadMoreSearch?.(alive); },
+    // A host the host filter picked after the search began joins it before it pages: its pages end with the search, and its cursor comes back.
+    loadMoreSearch: (alive) => {
+      for (const holder of searches.keys()) join(holder);
+      for (const part of online()) part.tasks.loadMoreSearch?.(alive);
+    },
     // Every store holds the search, an offline one too: it reads nothing until
     // its host is back, and then pages under the search it began with, which
     // ends with the rest (`loadMoreSearch` asks the online ones only).
-    beginHistorySearch: (holder) => {
-      const ends = searches.get(holder) ?? [];
-      for (const part of shownParts(current())) {
-        const end = part.tasks.endHistorySearch;
-        if (!part.tasks.beginHistorySearch || !end || ends.includes(end)) continue;
-        part.tasks.beginHistorySearch(holder);
-        ends.push(end);
-      }
-      searches.set(holder, ends);
-    },
+    beginHistorySearch: join,
     endHistorySearch: (holder) => {
       const ends = searches.get(holder);
       searches.delete(holder);
@@ -259,6 +266,12 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     cardOn: (agentId, host) => {
       const card = byId.get(agentId);
       return card && hostKeyOf(card) === host ? card : undefined;
+    },
+    // A selection waits for its own host's cards, not the board's first: the board shows as soon as one host has read.
+    readyOn: (host) => {
+      const part = host === null ? (own.hidden ? undefined : own) : visible.find((each) => !each.host.local && each.host.id === host);
+      // Off the board, or offline with nothing read: no card of it is coming.
+      return !part || part.tasks.ready || !part.host.online;
     },
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.
