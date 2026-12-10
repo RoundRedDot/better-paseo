@@ -840,8 +840,8 @@ export function useUnarchiveControl(options: {
 
 /** Archive for a done task: on its card, in its menu and in the details. */
 export interface ArchiveControl {
-  /** The request is out; the button spins and takes no second press. */
-  pending(agentId: string): boolean;
+  /** The request is out; the button spins and takes no second press. `owner`: only an archive on that daemon counts (another host's task under the id has its own). */
+  pending(agentId: string, owner?: PaseoApi): boolean;
   /** `owner`: the daemon that runs the task, taken when it was pressed (the all-hosts board); else the control's API decides now. */
   /** `stillOn`: whether the task pressed is still the one to archive, asked again once a confirmation is given. */
   press(agentId: string, scope?: ArchiveScope, owner?: PaseoApi, stillOn?: () => boolean): void;
@@ -861,7 +861,7 @@ export function useArchiveControl(options: {
 }): ArchiveControl {
   const hostToast = useToast();
   const language = useTasksLanguage();
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [pendingIds, setPendingIds] = useState<ReadonlyMap<string, ReadonlySet<PaseoApi>>>(() => new Map());
   const latest = useRef({ paseo: options.paseo, toast: options.toast ?? hostToast, language });
   // Taken at commit: a press reaches the board on screen, not a render React has yet to commit.
   const next = { paseo: options.paseo, toast: options.toast ?? hostToast, language };
@@ -887,7 +887,7 @@ export function useArchiveControl(options: {
     if (apis.size > 0) next.set(agentId, apis);
     else next.delete(agentId);
     pendingRef.current = next;
-    setPendingIds(new Set(next.keys()));
+    setPendingIds(next);
   }, []);
 
   const press = useCallback((agentId: string, scope?: ArchiveScope, owner?: PaseoApi, stillOn?: () => boolean) => {
@@ -937,6 +937,6 @@ export function useArchiveControl(options: {
     Alert.alert(title, message, [{ text: cancelLabel, style: "cancel" }, { text: confirmLabel, style: "destructive", onPress: run }]);
   }, [setPending]);
 
-  const pending = useCallback((agentId: string) => pendingIds.has(agentId), [pendingIds]);
+  const pending = useCallback((agentId: string, owner?: PaseoApi) => (owner ? pendingIds.get(agentId)?.has(owner) === true : pendingIds.has(agentId)), [pendingIds]);
   return useMemo(() => ({ pending, press }), [pending, press]);
 }

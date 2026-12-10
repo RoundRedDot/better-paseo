@@ -591,8 +591,8 @@ export function useBoard(
     // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
     const subagent = subagentCardsRef.current.get(id);
     const agentId = (subagent && hostKeyOf(subagent) === host ? subagent.parent?.id : undefined) ?? id;
-    // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and nothing opens it.
-    const shown = byIdRef.current.get(agentId);
+    // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and nothing opens it (judged on the board on screen).
+    const shown = acting.current.availability.tasks.byId.get(agentId);
     if (shown && hostKeyOf(shown) !== host) return;
     const card = cardOn(agentId, host);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
@@ -712,10 +712,11 @@ export function useBoard(
   }), [unarchive, write, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
-    // The card on screen under the id, on its host: another host's check under way is not its.
+    // The card on screen under the id, on its host and its daemon: another host's check or archive under way is not its.
     pending: (agentId: string) => {
-      const shown = latest.current.tasks.byId.get(agentId);
-      return archive.pending(agentId) || checkingWrites.has(writeKey("archive", agentId, shown?.host));
+      const shown = acting.current.availability.tasks.byId.get(agentId);
+      const owner = pressedTaskApi(acting.current.paseo, acting.current.availability.tasks, agentId, shown?.host);
+      return (owner ? archive.pending(agentId, owner) : archive.pending(agentId)) || checkingWrites.has(writeKey("archive", agentId, shown?.host));
     },
     press: (agentId: string, via?: TaskHost) => {
       const owner = pressedOwner(agentId, via);

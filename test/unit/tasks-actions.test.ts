@@ -1009,6 +1009,10 @@ describe("Tasks archive control", () => {
     const own = { agents: { ref: vi.fn((_id: string) => ({ archive: quick })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
     await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
     expect(slow).toHaveBeenCalledTimes(1);
+    // Only that daemon's task under the id is busy: another host's shows its archive as available.
+    expect(control().pending("x", studio)).toBe(true);
+    expect(control().pending("x", own)).toBe(false);
+    expect(control().pending("x")).toBe(true);
     // The same daemon's task again: held while its archive is under way.
     await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
     expect(slow).toHaveBeenCalledTimes(1);
