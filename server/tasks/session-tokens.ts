@@ -296,7 +296,8 @@ const sameTokens = (a: SessionTokens | null, b: SessionTokens | null) => a === b
  * to a client that joins. The loop stops when the last client leaves.
  */
 export function createSessionTokenWatch(reader: Pick<SessionTokenReader, "read">, options: { now?: () => number } = {}) {
-  const now = options.now ?? (() => Date.now());
+  // Monotonic: a wall clock set back would hold the agent asks for as long.
+  const now = options.now ?? (() => performance.now());
   interface Watch {
     listeners: Set<(tokens: SessionTokens | null) => void>;
     /** Null until the first read has finished. */

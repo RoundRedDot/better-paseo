@@ -116,7 +116,7 @@ describe("Tasks server session tokens subscription", () => {
     const handlers = await registerHandlers();
     const handler = handlers.get("tasks.session-tokens.watch") as unknown as (input: unknown, context: unknown) => void;
     expect(handler).toBeTypeOf("function");
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     try {
       const refresh = vi.fn(async () => ({ agent: { provider: "claude", cwd: tempRoot, createdAt: "2026-10-22T13:00:00Z", persistence: null } }));
       const paseo = { agents: { ref: () => ({ refresh }) } };
@@ -128,16 +128,20 @@ describe("Tasks server session tokens subscription", () => {
       // Held: the agent is asked for again every few seconds.
       await vi.advanceTimersByTimeAsync(5_000);
       expect(refresh).toHaveBeenCalledTimes(2);
+      // The wall clock set back ten minutes does not hold the asks.
+      vi.setSystemTime(Date.now() - 600_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(refresh).toHaveBeenCalledTimes(3);
       controller.abort();
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(3);
       expect(push).toHaveBeenCalledTimes(1);
       const gone = new AbortController();
       gone.abort();
       handler({ agentId: "agent-b" }, { paseo, push, signal: gone.signal });
       await vi.advanceTimersByTimeAsync(20_000);
       expect(push).toHaveBeenCalledTimes(1);
-      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
