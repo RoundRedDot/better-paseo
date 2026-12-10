@@ -8,6 +8,8 @@ import { MENU, type MenuItem, type MenuSection } from "../../ui/menu/menu-model"
 import { NAME_KEYS, sameSort, type BoardSort, type SortDirection, type SortKey } from "./sort";
 import { sortOrderLabel, type BoardStrings } from "./strings";
 import { LaneWidthMark } from "./lane-width-mark";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { hostForeground } from "./host-badges";
 
 /** The sort menu's groups, top to bottom; each field opens a submenu of its two directions. */
 export const SORT_GROUPS: readonly (readonly SortKey[])[] = [
@@ -153,18 +155,31 @@ export function agentMenuSections(options: ShownFilterOptions, theme: PluginThem
 }
 
 /**
+ * A host's icon in its Paseo colour, as Paseo's host picker draws a host's
+ * row: the colour's ink on this scheme, muted for a host with none. The
+ * name beside it keeps the label's colour.
+ */
+export function hostIconColor(color: string, theme: PluginTheme): string {
+  return hostForeground(color, taskTokens(theme).isDark) ?? theme.colors.foregroundMuted;
+}
+
+function hostLeading(host: { glyph: string; color: string }, theme: PluginTheme): MenuItem["leading"] {
+  return <Icon name={host.glyph} size={MENU.icon} color={hostIconColor(host.color, theme)} />;
+}
+
+/**
  * The host menu: each configured host, the board's own first, with no count
  * (another host's cards load only while it is picked). A host that is not
  * connected says so; its cards stay as last read.
  */
-export function hostMenuSections(hosts: readonly HostOption[], strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
+export function hostMenuSections(hosts: readonly HostOption[], theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
   return [
     {
       key: "hosts",
       items: hosts.map((host) => ({
         key: host.id,
         label: host.label,
-        icon: host.glyph,
+        leading: hostLeading(host, theme),
         hint: host.online ? undefined : strings.hostOffline,
         checked: host.on,
         accessibilityRole: "menuitemcheckbox",
@@ -208,7 +223,9 @@ export function chipGroupMenuSections(group: ChipGroup, theme: PluginTheme, stri
         label: chip.value,
         ...(chip.group === "label"
           ? { leading: (fill: string) => <TagMark size={16} color={chip.color ?? theme.colors.foregroundMuted} hole={fill} /> }
-          : { icon: chipIcon(chip) }),
+          : chip.host
+            ? { leading: hostLeading(chip.host, theme) }
+            : { icon: chipIcon(chip) }),
         hint: mixed ? chip.kind : undefined,
         checked: true,
         accessibilityRole: "menuitemcheckbox",

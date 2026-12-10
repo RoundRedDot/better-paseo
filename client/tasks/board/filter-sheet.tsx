@@ -22,7 +22,7 @@ import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { detailScrollProps } from "../cards/detail-scrollbar";
 import { useLaneScrollbar } from "./lane-scrollbar";
 import { resolveBoardParams, toggleItem } from "./params";
-import { SORT_GROUPS, SORT_ICONS, sortDirectionIcon, sortDirections } from "./board-menus";
+import { SORT_GROUPS, SORT_ICONS, hostIconColor, sortDirectionIcon, sortDirections } from "./board-menus";
 import { sameSort, type BoardSort, type SortKey } from "./sort";
 import { sortOrderLabel } from "./strings";
 import type { BoardController } from "./use-board";
@@ -181,7 +181,7 @@ export function FilterSheetBody(props: {
                     option={host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }}
                     theme={theme}
                     pill={props.phone}
-                    leading={<Icon name={host.glyph} size={14} color={colors.foregroundMuted} />}
+                    leading={<Icon name={host.glyph} size={14} color={hostIconColor(host.color, theme)} />}
                     hideCount
                     onPress={() => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, host.id) }))}
                   />

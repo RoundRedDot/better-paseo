@@ -38,6 +38,8 @@ export interface HostOption extends FilterOption {
   online: boolean;
   /** The Lucide icon Paseo draws for the host (`host-badges.ts`). */
   glyph: string;
+  /** The host's Paseo colour (`HOST_COLORS`): its icon's ink, as Paseo's host picker draws it; "none" draws it muted. */
+  color: string;
   /** The board's own host. */
   local: boolean;
 }
@@ -234,6 +236,8 @@ export interface ActiveChip {
   unit?: "project" | "workspace";
   /** A label chip: the label's colour, for its tag. */
   color?: string | null;
+  /** A host chip: the host's icon and Paseo colour, as the host menu draws its row. */
+  host?: { glyph: string; color: string };
 }
 
 export type ChipGroupKind = "workspace" | "label" | "agent" | "host";
@@ -291,13 +295,17 @@ export function activeChips(params: BoardParams, defaults: BoardDefaults, option
       clear: (p: BoardParams) => ({ ...p, labels: toggleItem(p.labels, id) }),
     })),
     ...workspaceChips(params.workspaceIds, options, strings),
-    ...params.hosts.map((id) => ({
-      key: `host:${id}`,
-      kind: strings.host,
-      value: name(options.hosts ?? [], id),
-      group: "host" as const,
-      clear: (p: BoardParams) => ({ ...p, hosts: toggleItem(p.hosts, id) }),
-    })),
+    ...params.hosts.map((id) => {
+      const host = options.hosts?.find((option) => option.id === id);
+      return {
+        key: `host:${id}`,
+        kind: strings.host,
+        value: host?.label ?? id,
+        group: "host" as const,
+        host: host ? { glyph: host.glyph, color: host.color } : undefined,
+        clear: (p: BoardParams) => ({ ...p, hosts: toggleItem(p.hosts, id) }),
+      };
+    }),
     ...params.providers.map((id) => ({
       key: `agent:${id}`,
       kind: strings.agent,

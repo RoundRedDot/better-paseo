@@ -117,6 +117,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     const option = (label: string) => page.getByRole("menuitemcheckbox").filter({ hasText: label });
     await hostButton.click();
     expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("false");
+    // Each row draws its host's icon in the host's colour, as Paseo's host picker does: B's in emerald's ink, A's (no colour) muted.
+    const ink = (label: string) => option(label).locator("svg").first().evaluate((node) => getComputedStyle(node).stroke);
+    const emerald = ["rgb(62, 110, 93)", "rgb(108, 174, 150)"];
+    expect(emerald).toContain(await ink(labels[entryB.serverId]!));
+    expect(emerald).not.toContain(await ink(labels[serverId]!));
+    await shot("host-menu");
     await option(labels[entryB.serverId]!).click();
     expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("true");
     await page.keyboard.press("Escape");

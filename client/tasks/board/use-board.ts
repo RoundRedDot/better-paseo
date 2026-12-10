@@ -593,14 +593,15 @@ export function useBoard(
   const hostOptions = useMemo<readonly HostOption[]>(() => {
     if (!hostFilterShown) return NO_HOST_OPTIONS;
     const own = configuredHosts.find((host) => host.serverId === hostId);
-    const option = (id: string, label: string, summary: ConfiguredHost | undefined, local: boolean): HostOption => ({
+    const option = (id: string, label: string, summary: ConfiguredHost | undefined, local: boolean, badge = hostBadgeOf(hostBadges, id, summary)): HostOption => ({
       id,
       label: label || id,
       count: 0,
       on: params.hosts.includes(id),
       online: summary?.status === undefined || summary.status === "online",
       local,
-      glyph: hostBadgeOf(hostBadges, id, summary).glyph,
+      glyph: badge.glyph,
+      color: badge.color,
     });
     return [
       option(hostId, own?.label || props.host.label, own, true),

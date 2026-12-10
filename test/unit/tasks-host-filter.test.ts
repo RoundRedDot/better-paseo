@@ -8,6 +8,9 @@ import { EMPTY_PARAMS, activeFilterCount, decodeBoardParams, encodeBoardParams, 
 import { activeChips, buildFilterOptions, clearedParams, filterSummary, groupChips, isChipGroup, type HostOption } from "../../client/tasks/board/filter-options";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import type { TasksHandle } from "../../client/tasks/data";
+import { chipGroupMenuSections, hostMenuSections } from "../../client/tasks/board/board-menus";
+import { hostForeground } from "../../client/tasks/board/host-badges";
+import type { MenuItem } from "../../client/ui/menu/menu-model";
 
 const base = sampleCards()[0]!;
 const host = (id: string, local: boolean): TaskHost => ({ id, label: id, local, online: true });
@@ -54,8 +57,8 @@ describe("the host filter", () => {
     const strings = BOARD_STRINGS.zh;
     const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
     const hosts: HostOption[] = [
-      { id: "own", label: "This Mac", count: 0, on: true, online: true, local: true, glyph: "Laptop" },
-      { id: "studio", label: "Studio", count: 0, on: true, online: false, local: false, glyph: "Server" },
+      { id: "own", label: "This Mac", count: 0, on: true, online: true, local: true, glyph: "Laptop", color: "emerald" },
+      { id: "studio", label: "Studio", count: 0, on: true, online: false, local: false, glyph: "Server", color: "none" },
     ];
     const tasks = { lanes: lanesFor(), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
     const one = { ...EMPTY_PARAMS, hosts: ["studio"] };
@@ -69,5 +72,38 @@ describe("the host filter", () => {
     const folded = groupChips(activeChips(two, defaults, buildFilterOptions(tasks, two, hosts), strings), strings);
     expect(folded).toHaveLength(1);
     expect(isChipGroup(folded[0]!) && folded[0].label).toBe("已选择 2 台主机");
+  });
+
+  it("draws each host in the host menu and a folded host chip's menu with its Paseo icon and colour", () => {
+    const strings = BOARD_STRINGS.zh;
+    const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
+    const LIGHT = { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "#e4e4e7", foreground: "#09090b", foregroundMuted: "#71717a", accent: "#18181b", accentForeground: "#ffffff", statusSuccess: "#16a34a", statusWarning: "#d97706", statusDanger: "#dc2626" };
+    const DARK = { ...LIGHT, surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", border: "#252B2A", foreground: "#fafafa", foregroundMuted: "#A1A5A4" };
+    const hosts: HostOption[] = [
+      { id: "own", label: "luoph-mbp", count: 0, on: true, online: true, local: true, glyph: "Laptop", color: "emerald" },
+      { id: "studio", label: "mac-studio", count: 0, on: true, online: true, local: false, glyph: "PcCase", color: "none" },
+    ];
+    // A row's leading mark, as the menu draws it beside the label.
+    const mark = (item: MenuItem) => {
+      const leading = typeof item.leading === "function" ? item.leading("#fff") : item.leading;
+      const props = (leading as { props?: { name?: string; color?: string } } | undefined)?.props;
+      return { icon: item.icon, name: props?.name, color: props?.color };
+    };
+    for (const [colors, dark] of [[LIGHT, false], [DARK, true]] as const) {
+      const theme = { colors } as never;
+      const rows = hostMenuSections(hosts, theme, strings, () => {})[0]!.items;
+      expect(rows.map(mark)).toEqual([
+        { icon: undefined, name: "Laptop", color: hostForeground("emerald", dark) },
+        // A host with no colour is drawn muted, as Paseo draws it.
+        { icon: undefined, name: "PcCase", color: colors.foregroundMuted },
+      ]);
+      const two = { ...EMPTY_PARAMS, hosts: ["own", "studio"] };
+      const tasks = { lanes: lanesFor(), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
+      const group = groupChips(activeChips(two, defaults, buildFilterOptions(tasks, two, hosts), strings), strings)[0]!;
+      expect(isChipGroup(group)).toBe(true);
+      if (!isChipGroup(group)) return;
+      const chipRows = chipGroupMenuSections(group, theme, strings, () => {})[0]!.items;
+      expect(chipRows.map(mark)).toEqual(rows.map(mark));
+    }
   });
 });
