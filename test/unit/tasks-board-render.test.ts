@@ -4537,6 +4537,25 @@ describe("Tasks board, desktop", () => {
     }
   });
 
+  it("does not hand a menu letter to a node drawn for another host's task under the card's id", () => {
+    try {
+      const browser = renderFocusBoard();
+      const dispatchEvent = vi.fn();
+      // The node under the id still carries another host's task: its menu would act on that task, not the board's own.
+      const node = { inBoard: true, dispatchEvent, getBoundingClientRect: () => ({ left: 80, top: 120 }), getAttribute: (name: string) => (name === "data-bctaskhost" ? "studio" : null) };
+      Object.assign(browser.doc, { getElementById: vi.fn(() => node) });
+      vi.stubGlobal("MouseEvent", class {
+        constructor(public type: string, init: object) { Object.assign(this, init); }
+      });
+      browser.key("j");
+      browser.key("u");
+      expect(dispatchEvent).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["selected", "virtual", "dom"])("hands the %s card each of its menu's letters, with no menu open", (mode) => {
     try {
       const browser = renderFocusBoard();

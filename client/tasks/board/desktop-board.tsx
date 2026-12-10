@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import React, { memo, useCallback, useDeferredValue, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Animated, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
 import { FlatList, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
@@ -339,7 +339,13 @@ export function DesktopBoard(props: {
 
   const floatWidth = touch ? tabletSidebarWidth(boardWidth, preference.floatingWidth) : sidebarWidth(boardWidth, preference.width, "floating");
   const latest = useRef({ board, live, emptyLanesSwitch, focus, shapes, menu, searchExpanded, selection, floating, open, narrow, preferred: preference.open, toggleSidebar, boardWidth, lanesWidth, inSheet, floatWidth, laneWidth: layout.laneWidth, collapsed });
-  latest.current = { board, live, emptyLanesSwitch, focus, shapes, menu, searchExpanded, selection, floating, open, narrow, preferred: preference.open, toggleSidebar, boardWidth, lanesWidth, inSheet, floatWidth, laneWidth: layout.laneWidth, collapsed };
+  const rendered = { board, live, emptyLanesSwitch, focus, shapes, menu, searchExpanded, selection, floating, open, narrow, preferred: preference.open, toggleSidebar, boardWidth, lanesWidth, inSheet, floatWidth, laneWidth: layout.laneWidth, collapsed };
+  latest.current = rendered;
+  // What the keys act on: the lanes, focus ring and selection on screen (the
+  // last commit). A deferred render may already hold the next lanes, where the
+  // focused row is another host's task under the same id, before it commits.
+  const onScreen = useRef(rendered);
+  useInsertionEffect(() => { onScreen.current = rendered; });
   const sheetMode = mode === "sheet";
   const sheetModeRef = useRef(sheetMode);
   sheetModeRef.current = sheetMode;
@@ -534,7 +540,7 @@ export function DesktopBoard(props: {
       if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
       if (active && active !== document.body && root && !root.contains(active)) return;
       if (isTyping(active)) return;
-      const now = latest.current;
+      const now = onScreen.current;
       const domCard = focusedTaskCard(root);
       const domCardId = domCard?.id ?? null;
       // The card in focus, on its host: once another host's task holds its id, the keys act on nothing.
@@ -549,6 +555,8 @@ export function DesktopBoard(props: {
         if (!card) return;
         const node = document.getElementById(`task-card-${card.id}`);
         if (!node || !root?.contains(node)) return;
+        // The node drawn under the id is this host's card, not another host's task under it.
+        if ((node.getAttribute?.("data-bctaskhost") ?? "") !== (hostKeyOf(card) ?? "")) return;
         event.preventDefault();
         if (event.repeat) return;
         const rect = node.getBoundingClientRect();
@@ -657,7 +665,7 @@ export function DesktopBoard(props: {
     const onActivationKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       const root = rootRef.current as unknown as HTMLElement | null;
-      if (!root || !(focusedTaskCardId(root) || (document.activeElement === root && (latest.current.focus || latest.current.selection.id)))) return;
+      if (!root || !(focusedTaskCardId(root) || (document.activeElement === root && (onScreen.current.focus || onScreen.current.selection.id)))) return;
       onKey(event, true);
       if (event.defaultPrevented) event.stopPropagation();
     };
