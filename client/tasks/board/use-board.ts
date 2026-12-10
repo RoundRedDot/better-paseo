@@ -8,10 +8,10 @@ import { TITLE_GENERATION_SETTINGS } from "../../../shared/title-generation";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
-import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnarchiveControl, type UnreadControl } from "../actions";
+import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, useTasks, withSubagentCards, type TasksHandle } from "../data";
-import { cardApi } from "../data/route-owner";
+import { cardApi, hostApi } from "../data/route-owner";
 import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
@@ -128,8 +128,12 @@ export interface BoardController {
   read: ReadControl;
   /** Mark unread for a done task: its card, its menu and the details. */
   unread: UnreadControl;
-  /** Unarchive for an archived parent in the details. `via`: the host of the card pressed (the all-hosts board). */
-  unarchive: Omit<UnarchiveControl, "press"> & { press(agentId: string, via?: TaskHost): void };
+  /** Unarchive for a task on its own host, shared by its card, menu and details. */
+  unarchive: {
+    availableOn(host?: TaskHost): boolean;
+    pending(agentId: string, host?: TaskHost): boolean;
+    press(agentId: string, via?: TaskHost): void;
+  };
   /** Archive for a done task: its card, its menu and the details. `via`: the host of the card pressed (the all-hosts board). */
   /** `pending`: for the task drawn, on its host (`card.host`); `press`: `via`, the host of the card pressed. */
   archive: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void };
@@ -429,8 +433,7 @@ export function useBoard(
   const read = useReadControl({ isReadable, onRead: afterMarks, toast });
   const unread = useUnreadControl({ onUnread: afterMarks, toast });
   const reconcileRead = read.reconcile;
-  // Unarchive runs through the same CLI as Stop.
-  // Unarchive is this plugin's server's, on the board's own host: read back there, whichever host's same-id card the board shows by then.
+  // The board's own host also recovers workspace worktrees through its plugin server. Read back on that host.
   const ownTasks = useRef(ownAvailability.tasks);
   ownTasks.current = ownAvailability.tasks;
   const verifyUnarchive = useCallback((agentId: string) => ownTasks.current.refreshParent(agentId), []);
@@ -688,6 +691,23 @@ export function useBoard(
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
+  const unarchiveAvailableOn = useCallback((host?: TaskHost) => host && !host.local ? host.online : unarchiveAvailable, [unarchiveAvailable]);
+  const pressUnarchive = useCallback((agentId: string, via?: TaskHost) => {
+    if (!via || via.local) {
+      if (latest.current.unarchive.available) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via);
+      return;
+    }
+    const current = () => cardOnHost(acting.current.availability.tasks, agentId, via.id);
+    const card = current();
+    if (card?.archived !== "agent" || !card.host?.online) return;
+    const paseo = hostApi(card.host);
+    if (!paseo) return;
+    const stillOn = () => {
+      const next = current();
+      return mountedRef.current && next?.archived === "agent" && !!next.host?.online && hostApi(next.host) === paseo;
+    };
+    latest.current.unarchive.press(agentId, { hostId: via.id, paseo, workspaceId: card.location.workspaceId, stillOn });
+  }, [write]);
   const callbacks = useMemo<CardCallbacks>(
     () => ({
       titleUpdates,
@@ -712,15 +732,14 @@ export function useBoard(
         handlers.current?.reveal(agentId, via);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
-      // Stop, the marks and unarchive go through this plugin's server: never for another host's card.
+      // Stop and the marks go through this plugin's server: never for another host's card.
       onStop: stopAvailable ? (card, stopOptions) => { if (!remoteCard(card)) latest.current.stop.press(card, stopOptions); } : undefined,
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
       onRead: readAvailable ? (card) => { if (!remoteCard(card)) write(card.id, "read", () => latest.current.read.press(card), card.host); } : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
-      // Unarchive goes through this plugin's server: the board's own tasks only.
-      onUnarchive: unarchiveAvailable ? (agentId, via) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => latest.current.unarchive.press(agentId), via); } : undefined,
+      onUnarchive: unarchiveAvailable || hostFilterShown ? pressUnarchive : undefined,
       onArchive: (agentId, scope, via) => {
         const owner = pressedOwner(agentId, via);
         if (owner) write(agentId, "archive", () => latest.current.archive.press(agentId, scope, owner, () => pressStillOnBoard(acting.current.availability.tasks, agentId, via)), via);
@@ -751,7 +770,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
@@ -764,10 +783,10 @@ export function useBoard(
     press: (card: TaskCard) => { if (!remoteCard(card)) unread.press(card); },
   }), [unread]);
   const guardedUnarchive = useMemo(() => ({
-    ...unarchive,
-    pending: (agentId: string) => unarchive.pending(agentId) || checkingWrites.has(writeKey("unarchive", agentId)),
-    press: (agentId: string, via?: TaskHost) => { if (!remoteCard({ host: via })) write(agentId, "unarchive", () => unarchive.press(agentId), via); },
-  }), [unarchive, write, checkingWrites]);
+    availableOn: unarchiveAvailableOn,
+    pending: (agentId: string, host?: TaskHost) => unarchive.pending(agentId, hostKeyOf({ host })) || checkingWrites.has(writeKey("unarchive", agentId, host)),
+    press: pressUnarchive,
+  }), [unarchive, unarchiveAvailableOn, pressUnarchive, checkingWrites]);
   const guardedArchive = useMemo(() => ({
     ...archive,
     // The task drawn, on its host and its daemon (the card being drawn names them): another host's check or archive under way is not its.

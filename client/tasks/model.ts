@@ -314,8 +314,8 @@ export interface TaskHostBadge {
 }
 
 /**
- * Another host's card on the all-hosts board. Stop, the read marks, renames,
- * titles and unarchive go through this plugin's server, which only knows its
+ * Another host's card on the all-hosts board. Stop, read marks, renames
+ * and titles go through this plugin's server, which only knows its
  * own host: such a card offers none of them.
  */
 export function remoteCard(card: { host?: TaskHost }): boolean {

@@ -252,7 +252,7 @@ export interface TaskDetailCardsProps extends TimeSource {
   /** A running task's whole session's tokens, from the provider's session files; absent leaves them out of the running turn. */
   sessionTokens?: SessionTokens | null;
   /** Unarchive for an archived parent, and for an archived card itself; absent where this host cannot. */
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  unarchive?: { pending(agentId: string, via?: TaskHost): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Archive for a done task; absent where the board has none (the settings preview). */
   /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
   archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
@@ -843,7 +843,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
     <OutlineButton
       icon="ArchiveRestore"
       label={cardText.details.unarchive}
-      busy={unarchive.pending(card.id)}
+      busy={unarchive.pending(card.id, card.host)}
       height={m.button}
       font={m.font}
       tokens={tokens}
@@ -1600,7 +1600,7 @@ function Properties(props: Inner) {
     let jump: (() => void) | undefined;
     if (!parent.missing) jump = props.onJump ? () => props.onJump?.(parent.id) : undefined;
     else if (offBoard) jump = props.onOpen ? () => openOnHost(parent.id, card, props.onOpen) : undefined;
-    const unarchive = archived ? props.unarchive : null;
+    const unarchive = archived && !remoteCard(card) ? props.unarchive : null;
     const unarchiving = unarchive?.pending(parent.id) === true;
     let notes: Note[] = [];
     let archive: string | null = null;
@@ -2324,7 +2324,7 @@ export function DetailActionBar(props: {
   stop?: { phase: StopPhase; onPress(): void } | null;
   permissionButtons?: PermissionButton[];
   onPermission?(button: PermissionButton): void;
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  unarchive?: { pending(agentId: string, via?: TaskHost): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
   archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
   markRead?: DetailRead | null;
@@ -2461,7 +2461,7 @@ export function DetailActionBar(props: {
               tokens={tokens}
               icon="ArchiveRestore"
               label={cardText.details.unarchive}
-              busy={unarchive.pending(card.id)}
+              busy={unarchive.pending(card.id, card.host)}
               onPress={() => pressOnHost(card.id, card, unarchive.press)}
               testID="detail-bar-unarchive"
               disabled={!!taskOperationIssue(card, "unarchive")}

@@ -91,7 +91,7 @@ export function sameDetailsBoard(last: BoardController, next: BoardController): 
 
 /** The action bar's part of a card's details: what it can do now. */
 function detailActions(board: BoardController, card: TaskCard) {
-  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
   const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   return {
@@ -104,7 +104,7 @@ function detailActions(board: BoardController, card: TaskCard) {
     submitQuestions: board.submitQuestions,
     questionDialog: board.questionDialog,
     onPermission: (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button),
-    unarchive: local && board.unarchive.available ? board.unarchive : null,
+    unarchive: board.unarchive.availableOn(card.host) ? board.unarchive : null,
     archive: board.archive,
     markRead: local && board.read.available ? board.read : null,
     markUnread: local ? board.unread ?? null : null,
@@ -323,7 +323,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     childrenOnly: !card.stoppable,
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: card.archived === "agent" && callbacks.onUnarchive && !board.unarchive.pending(card.id) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
+    unarchive: card.archived === "agent" && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
     archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;

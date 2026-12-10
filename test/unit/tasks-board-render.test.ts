@@ -179,7 +179,7 @@ import { hoverFill } from "../../client/tasks/hover-fill";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
 import { resetTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
-import { createFakePaseo, makeAgent } from "./helpers/fake-paseo";
+import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import { asExitPlan } from "./helpers/plan-request";
 import { TitleLoading } from "../../client/tasks/cards/title-loading";
 import { titleGenerationSettingsSchema, type TitleUpdateState } from "../../shared/title-generation";
@@ -9304,6 +9304,76 @@ describe("the host filter on the desktop bar", () => {
     expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
     expect(menuOption("Host studio").props["aria-checked"]).toBe(true);
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
+  });
+
+  it("unarchives the pressed host's copy, even when the board's own CLI is unavailable", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const workspace = makeWorkspace({ id: "test-workspace" });
+    const record = makeAgent({ id: "same-id", workspaceId: workspace.id, title: "Archived task", status: "closed", archivedAt: at, updatedAt: at, lastUserMessageAt: at });
+    const own = createFakePaseo({ agents: [record], workspaces: [workspace] });
+    const other = createFakePaseo({ agents: [record], workspaces: [workspace] });
+    host.liveTasks = own.paseo;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, showArchived: true } };
+    const localRef = vi.spyOn(own.paseo.agents, "ref");
+    const localRpc = vi.fn(async () => undefined);
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: false, read: false };
+      if (name === "tasks.availability") {
+        return { entries: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      }
+      if (name === "tasks.unarchive") return localRpc();
+    };
+    let online = true;
+    let finishReload!: () => void;
+    const reload = vi.fn(() => new Promise<{ agent: typeof record; project: null }>((resolve) => {
+      finishReload = () => resolve({ agent: { ...record, archivedAt: null }, project: null });
+    }));
+    const ref = other.paseo.agents.ref.bind(other.paseo.agents);
+    vi.spyOn(other.paseo.agents, "ref").mockImplementation((id) => ({ ...ref(id), reload }));
+    const readWorkspace = vi.fn<() => Promise<typeof workspace | null>>(async () => workspace);
+    other.paseo.workspaces.ref = vi.fn(() => ({ refresh: readWorkspace }) as unknown as ReturnType<typeof other.paseo.workspaces.ref>);
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: online ? "online" : "offline" }],
+      getPaseoClient: () => other.paseo,
+    });
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    await act(async () => { await deviceTasksStore().update({ showArchived: true }); });
+    layOut(2400);
+    const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(800); }); };
+    await settle();
+    const card = () => cards().find((node) => node.props.card.id === record.id)!;
+    expect(card().props.card.host.id).toBe("studio");
+    const press = card().props.onUnarchive;
+    expect(press).toEqual(expect.any(Function));
+    const via = card().props.card.host;
+    localRef.mockClear();
+    await act(async () => { press(record.id, via); press(record.id, via); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(card().props.unarchivePending).toBe(true);
+    expect(localRef).not.toHaveBeenCalled();
+    expect(localRpc).not.toHaveBeenCalled();
+    await act(async () => { finishReload(); });
+    expect(card().props.unarchivePending).toBe(false);
+
+    readWorkspace.mockResolvedValueOnce(null);
+    await act(async () => { press(record.id, via); });
+    expect(host.toast).toHaveBeenCalledWith(expect.stringContaining("Switch to the task's host"));
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    let finishWorkspace!: () => void;
+    readWorkspace.mockImplementationOnce(() => new Promise((resolve) => {
+      finishWorkspace = () => resolve(workspace);
+    }));
+    await act(async () => { press(record.id, via); });
+    expect(card().props.unarchivePending).toBe(true);
+    online = false;
+    await act(async () => { renderer!.update(screen(false, { host: "studio" })); });
+    await settle();
+    expect(card().props.onUnarchive).toBeUndefined();
+    await act(async () => { finishWorkspace(); press(record.id, via); });
+    expect(card().props.unarchivePending).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the own host's history unread while the filter leaves that host out and a search runs", async () => {

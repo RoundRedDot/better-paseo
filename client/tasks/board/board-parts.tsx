@@ -459,11 +459,12 @@ export function CardCell(props: CardCellProps) {
       subtasksExpanded={board.expandedSubtasks.has(taskKey(card))}
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
-      // Stop, the marks and unarchive are the board's own host's, kept by bare id: another host's task under the id has none of them.
+      // Stop and the marks are kept by bare id on the board's own host.
       stopPhase={remoteCard(card) ? "idle" : board.stop.phase(card.id)}
       readPending={!remoteCard(card) && board.read.pending(card.id)}
       unreadPending={!remoteCard(card) && (board.unread?.pending(card.id) ?? false)}
-      unarchivePending={!remoteCard(card) && board.unarchive.pending(card.id)}
+      unarchiveAvailable={board.unarchive.availableOn(card.host)}
+      unarchivePending={board.unarchive.pending(card.id, card.host)}
       archivePending={board.archive.pending(card.id, card.host)}
       highlighted={board.highlighted !== null && board.highlighted.id === card.id && board.highlighted.host === hostKeyOf(card)}
       clock={board.clock}
@@ -501,6 +502,7 @@ interface CardCellViewProps {
   stopPhase: ReturnType<BoardController["stop"]["phase"]>;
   readPending: boolean;
   unreadPending: boolean;
+  unarchiveAvailable: boolean;
   unarchivePending: boolean;
   archivePending: boolean;
   highlighted: boolean;
@@ -606,6 +608,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             hostId={props.hostId}
             onOverlayChange={onOverlayChange}
             {...props.callbacks}
+            onUnarchive={props.unarchiveAvailable ? props.callbacks.onUnarchive : undefined}
           />
         </EnterOnMount>
         <Animated.View

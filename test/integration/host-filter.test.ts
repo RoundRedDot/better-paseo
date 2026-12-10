@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Browser } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pluginCopy } from "./helpers/plugin-copy";
-import { connect, createPrivateDaemon, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 
 const OUT = process.env.BP_HOST_FILTER_OUT;
@@ -11,7 +11,7 @@ const ID_A = "00000000-0000-4000-8000-0000000000a1";
 const ID_B = "00000000-0000-4000-8000-0000000000b1";
 
 /** One finished task on the daemon, stored before it starts. */
-async function seedTask(daemon: PrivateDaemon, id: string, title: string): Promise<void> {
+async function seedTask(daemon: PrivateDaemon, id: string, title: string, archived = false): Promise<void> {
   await daemon.start();
   const cwd = path.join(daemon.home, "work");
   fs.mkdirSync(cwd, { recursive: true });
@@ -25,7 +25,7 @@ async function seedTask(daemon: PrivateDaemon, id: string, title: string): Promi
   }
   await daemon.stop();
   const at = new Date(Date.now() - 60_000).toISOString();
-  daemon.writeAgentRecord({ id, provider: "claude", cwd, workspaceId, title, createdAt: at, updatedAt: at, lastUserMessageAt: at, lastStatus: "closed" });
+  daemon.writeAgentRecord({ id, provider: "claude", cwd, workspaceId, title, createdAt: at, updatedAt: at, lastUserMessageAt: at, lastStatus: "closed", archivedAt: archived ? at : null });
   await daemon.start();
 }
 
@@ -144,4 +144,66 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     await shot("own-only");
     expect(errors).toEqual([]);
   }, 600_000);
+  it("unarchives a task on the second host without touching the same id on the board's host", async () => {
+    await installDirectoryPlugin(b, path.resolve(__dirname, "lane-provider"), "bp-lanes");
+    const remote = await connect(b.host);
+    try {
+      const workspace = await remote.api.workspaces.open({ cwd: path.join(b.home, "work") });
+      const agent = await workspace.agents.create({
+        config: { provider: "bp-lanes/lanes" }, title: "Archived on the second host", prompt: "hold:300",
+      });
+      expect((await agent.waitForFinish(30_000)).status).toBe("idle");
+      await agent.archive();
+      expect((await agent.refresh())?.agent.archivedAt).toBeTruthy();
+      await seedTask(a, agent.id, "Same id on the board's host", true);
+      const own = await connect(a.host);
+      try {
+        expect((await own.api.agents.ref(agent.id).refresh())?.agent.archivedAt).toBeTruthy();
+        const second = await connectPage(browser, web.url, b.host);
+        const entry = {
+          ...(await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0])),
+          label: "Second host",
+        };
+        await second.page.context().close();
+
+        const { page, serverId, errors } = await connectPage(browser, web.url, a.host, { width: 2000, height: 1000 });
+        try {
+          await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+          await allowPlugin(page, 60_000);
+          await page.evaluate((entry) => {
+            const registry = JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]");
+            registry.push(entry);
+            localStorage.setItem("@paseo:daemon-registry", JSON.stringify(registry));
+          }, entry);
+          await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+          await allowPlugin(page, 10_000);
+          const ownCard = page.getByTestId(`task-card-${agent.id}`).filter({ hasText: "Same id on the board's host" });
+          await ownCard.waitFor({ timeout: 30_000 });
+          await page.getByTestId("filter-bar-host").click();
+          await page.getByRole("menuitemcheckbox").filter({ hasText: "Second host" }).click();
+          await page.keyboard.press("Escape");
+          await ownCard.waitFor({ state: "detached", timeout: 30_000 });
+          const card = page.getByTestId(`task-card-${agent.id}`).filter({ hasText: "Archived on the second host" });
+          await card.hover({ timeout: 30_000 });
+          const button = card.getByTestId("task-card-unarchive");
+          await button.waitFor({ timeout: 5_000 });
+          await button.click();
+          await vi.waitFor(async () => {
+            const snapshot = await agent.refresh();
+            expect(snapshot).not.toBeNull();
+            expect(snapshot?.agent.archivedAt ?? null).toBeNull();
+          }, { timeout: 30_000 });
+          expect((await own.api.agents.ref(agent.id).refresh())?.agent.archivedAt).toBeTruthy();
+          expect(errors).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      } finally {
+        await own.close();
+      }
+    } finally {
+      await remote.close();
+    }
+  }, 360_000);
+
 });

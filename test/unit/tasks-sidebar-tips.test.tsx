@@ -176,7 +176,7 @@ describe("sidebar action tips", () => {
     const board = {
       language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
       tasks: { ready: true }, cardById: () => card, cardOn: () => card, setParams, callbacks: {},
-      stop: { phase: () => "idle" }, read: { available: false }, unarchive: { available: false }, archive: { pending: () => false }, buttonsFor: () => [],
+      stop: { phase: () => "idle" }, read: { available: false }, unarchive: { availableOn: () => false }, archive: { pending: () => false }, buttonsFor: () => [],
     } as unknown as BoardController;
     const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: card.id, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats={false} />);
     const button = host(root, "detail-notice").find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
@@ -272,7 +272,7 @@ describe("sidebar action tips", () => {
     const board = {
       language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
       tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id), cardOn: (id: string) => cards.find((card) => card.id === id),
-      callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { available: false }, archive: { pending: () => false },
+      callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { availableOn: () => false }, archive: { pending: () => false },
       buttonsFor: () => [],
     } as unknown as BoardController;
     const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: parent.id, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={onReveal} touch={false} stats={false} />);

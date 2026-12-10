@@ -711,7 +711,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost);
   };
-  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
   const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
@@ -771,7 +771,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           lastMessage={lastMessage}
           questionContext={questionContext}
           sessionTokens={sessionTokens}
-          unarchive={local && board.unarchive.available ? board.unarchive : null}
+          unarchive={board.unarchive.availableOn(card.host) ? board.unarchive : null}
           archive={board.archive}
           markRead={local && board.read.available ? board.read : null}
           markUnread={local ? board.unread ?? null : null}
@@ -787,7 +787,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
 
 function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" | "theme" | "onOpen" | "edge">) {
   const { card, board, theme } = props;
-  // Another host's card: Stop, the marks and unarchive go through this plugin's server, which does not know it.
+  // Another host's card: Stop and the marks go through this plugin's server, which does not know it.
   const local = !remoteCard(card);
   const stopAvailable = local && !!board.callbacks.onStop && (card.stoppable || activeStopChildren(card).length > 0);
   const stop = stopAvailable ? { phase: board.stop.phase(card.id), onPress: () => board.callbacks.onStop?.(card, { withChildren: !card.stoppable }) } : null;
@@ -805,7 +805,7 @@ function DetailsSheetFooter(props: Pick<DetailsSheetBodyProps, "card" | "board" 
         stop={stop}
         permissionButtons={board.buttonsFor(card)}
         onPermission={onPermission}
-        unarchive={local && board.unarchive.available ? board.unarchive : null}
+        unarchive={board.unarchive.availableOn(card.host) ? board.unarchive : null}
         archive={board.archive}
         markRead={local && board.read.available ? board.read : null}
         markUnread={local ? board.unread ?? null : null}

@@ -93,7 +93,7 @@ export interface CardCallbacks {
   onRead?(card: TaskCard): void;
   /** Mark unread, for a done card: it moves to review. */
   onUnread?(card: TaskCard): void;
-  /** Unarchive an archived task, if the daemon's CLI is reachable (as for Stop). `via`: the card's host, on the all-hosts board. */
+  /** Unarchive an archived task on the card's host. */
   onUnarchive?(agentId: string, via?: TaskHost): void;
   /** Archive a done task, as Paseo's own Archive does. `via`: the card's host, on the all-hosts board. */
   onArchive?(agentId: string, scope?: "self" | "tree", via?: TaskHost): void;
@@ -606,9 +606,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const opened = given.card.subagent
     ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
-  // Another host's task: Stop, the marks, Unarchive and titles go through this plugin's server, which only knows its own host.
+  // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined }
+    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, titleUpdates: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
