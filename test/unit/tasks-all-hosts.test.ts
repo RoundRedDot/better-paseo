@@ -153,6 +153,22 @@ describe("mergeHosts", () => {
     expect(ownTasks.requestProjectIcon).not.toHaveBeenCalled();
   });
 
+  it("asks a card's project icon of the card's own host, never of the board's own for another host's project", () => {
+    // Neither host lists the project among its workspaces (Studio's workspace is archived): only the card names its host.
+    const ownTasks = handle([]);
+    const remoteTasks = handle([]);
+    const merged = mergeHosts([{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }]);
+    merged.requestProjectIcon("studio-project", { host: STUDIO });
+    expect(remoteTasks.requestProjectIcon).toHaveBeenCalledWith("studio-project");
+    expect(ownTasks.requestProjectIcon).not.toHaveBeenCalled();
+    merged.requestProjectIcon("own-project", { host: OWN });
+    expect(ownTasks.requestProjectIcon).toHaveBeenCalledWith("own-project");
+    // A filter menu's project no host lists is asked of none.
+    merged.requestProjectIcon("nobody");
+    expect(ownTasks.requestProjectIcon).not.toHaveBeenCalledWith("nobody");
+    expect(remoteTasks.requestProjectIcon).not.toHaveBeenCalledWith("nobody");
+  });
+
   it("sends each call to the host it concerns", async () => {
     const { own, remote } = twoHosts();
     const ownTasks = handle(own);

@@ -161,7 +161,8 @@ export function PathText({
   grow = false,
 }: PathTextProps) {
   const outerContext = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(!verbatim && outerContext.home === undefined);
+  // Another machine's paths: this machine's home does not shorten them.
+  const fallbackHome = useHomeDirectory(!verbatim && outerContext.home === undefined && !outerContext.foreign);
   const context = useMemo(
     () => outerContext.home === undefined && fallbackHome !== undefined ? { ...outerContext, home: fallbackHome } : outerContext,
     [outerContext, fallbackHome],
@@ -231,7 +232,8 @@ export function PathText({
       return;
     }
     if (!inline && rowBodyPress) return rowBodyPress(event);
-    if (touchFirst && copyInline) return copyInline();
+    // Another machine's path copies whole: the text as written may be relative to a directory only that machine has.
+    if (touchFirst && copyInline && !context.foreign) return copyInline();
     if (touchFirst || !reveal) copyAbsolute();
     else if (copyInline) reveal(formatted.absolutePath, copyInline);
     else reveal(formatted.absolutePath);

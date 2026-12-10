@@ -158,10 +158,19 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     // Marks live on this plugin's server, which only the board's own host has.
     refreshReads: () => own().tasks.refreshReads(),
     refreshUnreads: () => own().tasks.refreshUnreads(),
-    requestProjectIcon: (projectId) => {
+    requestProjectIcon: (projectId, card) => {
       const parts = current();
-      const holders = parts.filter((part) => part.tasks.workspaces.some((workspace) => workspace.projectId === projectId));
-      for (const part of holders.length > 0 ? holders : [parts[0]!]) part.tasks.requestProjectIcon(projectId);
+      if (card) {
+        // A card's project is its host's: a project id says nothing of the host another daemon would look it up on.
+        const via = card.host;
+        const part = !via || via.local ? parts[0] : parts.find((each) => !each.host.local && each.host.id === via.id);
+        part?.tasks.requestProjectIcon(projectId);
+        return;
+      }
+      // A filter menu's project: the hosts that list it, by a workspace or a card of theirs. None asks no host.
+      const holders = parts.filter((part) => part.tasks.workspaces.some((workspace) => workspace.projectId === projectId)
+        || [...part.tasks.byId.values()].some((each) => each.location.projectId === projectId));
+      holders.forEach((part) => part.tasks.requestProjectIcon(projectId));
     },
   };
 }

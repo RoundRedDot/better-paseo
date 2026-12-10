@@ -37,7 +37,7 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
   const read = useImageFile(foreign ? undefined : path, paths.cwd ?? null);
   const { language } = useEnhancerPreferences();
   const file = useMemo(() => (foreign ? foreignImage(resolveLanguage(language) === "zh") : read), [foreign, language, read]);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
   return (

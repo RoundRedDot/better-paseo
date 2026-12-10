@@ -531,9 +531,13 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
   const projectId = card.location.projectIcon === null ? card.location.projectId : null;
+  // Asked of the card's own host: another host's project id means nothing to this one's daemon.
+  const iconHost = card.host;
+  const iconHostKey = hostKeyOf(card);
   useEffect(() => {
-    if (requestIcon && projectId) requestIcon(projectId);
-  }, [requestIcon, projectId]);
+    if (requestIcon && projectId) requestIcon(projectId, { host: iconHost });
+    // The host object changes with every snapshot; its key is what names the host.
+  }, [requestIcon, projectId, iconHostKey]);
   // The slot is what the lane motion measures; the card inside it is what moves.
   return (
     <View ref={nodeRef} collapsable={false}>

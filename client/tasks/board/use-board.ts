@@ -131,7 +131,8 @@ export interface BoardController {
   submitQuestions(state: QuestionDialogState): Promise<void>;
   buttonsFor(card: TaskCard): PermissionButton[];
   /** Fetch a rendered card's project icon; undefined when the field is off. */
-  requestIcon: ((projectId: string) => void) | undefined;
+  /** `card`: the card it is drawn for, whose host owns the project. */
+  requestIcon: ((projectId: string, card: { host?: TaskHost }) => void) | undefined;
   /** The task a reveal marks: its id and host (`hostKeyOf`), so another host's task under the id is not marked. */
   highlighted: { id: string; host: string | null } | null;
   highlight(agentId: string, host: string | null): void;
@@ -623,7 +624,7 @@ export function useBoard(
     // Opened is seen: a task marked unread does not stay in review.
     openedTask(acting.current.paseo, agentId);
   }, []);
-  const requestProjectIcon = useCallback((projectId: string) => latest.current.tasks.requestProjectIcon(projectId), []);
+  const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => latest.current.tasks.requestProjectIcon(projectId, card), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
   // Drafts and answered questions are kept per client, not per routing: turning All hosts on or off keeps them, and the open dialog.

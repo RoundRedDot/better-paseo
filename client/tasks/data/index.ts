@@ -128,8 +128,12 @@ export interface TasksHandle extends TasksSnapshot {
   refreshReads(): void;
   /** Read the server's unread marks again, as after a Mark unread. */
   refreshUnreads(): void;
-  /** Fetch the icon for a visible card's project. */
-  requestProjectIcon(projectId: string): void;
+  /**
+   * Fetch the icon for a project. `card`: the visible card it is drawn for,
+   * whose host owns the project (absent for a filter menu's project, asked
+   * of the hosts that list it).
+   */
+  requestProjectIcon(projectId: string, card?: { host?: TaskHost }): void;
 }
 
 type AgentPlacement = PaseoAgentListResult["entries"][number]["project"] | null;

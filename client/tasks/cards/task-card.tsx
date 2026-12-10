@@ -590,7 +590,9 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 // --- The card -----------------------------------------------------------------
 
 function TaskCardViewImpl(given: TaskCardViewProps) {
-  const home = useHomeDirectory();
+  // Another host's task runs under that machine's home, not this one's: its paths stay whole.
+  const localHome = useHomeDirectory();
+  const home = remoteCard(given.card) ? undefined : localHome;
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   // A provider subagent's card is read-only: no Stop, Mark read or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).

@@ -40,8 +40,8 @@ export function CommandBand({ tokens, style, children }: {
 /** The whole path at the top of a preview, on the command's band. */
 export function PreviewPath({ path, tokens: given, onOpen }: { path: string; tokens: ExtendedThemeTokens; onOpen?: () => void }) {
   const tokens = useZoomedTokens(given);
-  const { home: contextHome } = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(contextHome === undefined);
+  const { home: contextHome, foreign } = useContext(PathContext);
+  const fallbackHome = useHomeDirectory(contextHome === undefined && !foreign);
   const home = contextHome ?? fallbackHome;
   const { hovered, hoverProps } = useHover();
   const showUnderline = Boolean(onOpen) && hovered;

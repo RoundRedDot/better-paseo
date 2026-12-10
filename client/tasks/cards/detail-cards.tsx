@@ -304,7 +304,9 @@ function createMessageOrder() {
 /** The details card: the header and the lead block, then the sections. */
 export function TaskDetailCards(props: TaskDetailCardsProps) {
   const cwd = props.card.location.cwd;
-  const home = useHomeDirectory();
+  // Another host's task runs under that machine's home, not this one's: its paths stay whole.
+  const localHome = useHomeDirectory();
+  const home = remoteCard(props.card) ? undefined : localHome;
   const mode = useEnhancerPreferences().pathDisplay;
   const words = cardStrings(props.language).details;
   // A file link opens in its default app (a folder in Finder) on the daemon's
@@ -384,7 +386,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     chrome.set({ tabsPinned: offset > 0 && offset >= chrome.get().tabTop });
     restore.pending = false;
   };
-  const home = useHomeDirectory();
+  const localHome = useHomeDirectory();
+  const home = remoteCard(card) ? undefined : localHome;
   const query = props.searchQuery?.trim().toLowerCase() ?? "";
   const prompt = props.firstPrompt?.prompt;
   const metadataHits = taskSearchHits(card, query, { title: true, project: true, workspace: true, branch: true, folder: true, path: true, modelPill: true, model: true, pullRequest: true, labels: card.labels.length, labelLimit: Infinity }, undefined, "prompt", home);
@@ -1480,8 +1483,10 @@ function SectionChevron(props: { closed: boolean; color: string }) {
  * cutting off.
  */
 function Properties(props: Inner) {
-  const home = useHomeDirectory();
+  const localHome = useHomeDirectory();
   const { card, m, tokens } = props;
+  // Another host's task runs under that machine's home, not this one's: its paths stay whole.
+  const home = remoteCard(card) ? undefined : localHome;
   const words = props.strings.property;
   const cardText = cardStrings(props.language);
   const details = cardText.details;

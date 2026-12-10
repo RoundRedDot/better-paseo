@@ -6961,7 +6961,8 @@ describe("Tasks board, project icons", () => {
       renderer = TestRenderer.create(screen(false));
     });
     layOut(1600);
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    // Asked for the card it is drawn for, on that card's host (the board's own here).
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", { host: undefined });
     expect(cards()[0]!.props).toMatchObject({ language: "en", animated: true, hostId: "host-1" });
   });
 
@@ -6970,7 +6971,8 @@ describe("Tasks board, project icons", () => {
     act(() => {
       renderer = TestRenderer.create(screen(true));
     });
-    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample");
+    // Asked for the card it is drawn for, on that card's host (the board's own here).
+    expect(requestProjectIcon()).toHaveBeenCalledWith("prj_sample", { host: undefined });
     expect(hostsById("project-icon-generated").length).toBeGreaterThan(0);
   });
 

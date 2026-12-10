@@ -290,7 +290,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const { tokens, metrics } = context;
   const zh = useZh();
   const paths = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const { copy } = useCopy();
   const rowRef = useRef<View>(null);

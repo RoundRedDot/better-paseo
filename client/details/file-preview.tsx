@@ -145,7 +145,7 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
   const { tokens } = file.context;
   const capabilities = useInputCapabilities();
   const paths = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const read = useTextFile(file.path);
   const shownPath = read?.status === "ready" && read.path ? read.path : file.path;

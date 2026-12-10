@@ -3723,6 +3723,13 @@ describe("TaskDetailCards", () => {
     expect(panel().props.pointerEvents).toBe("auto");
   });
 
+  it("keeps another host's directory whole, not shortened with this machine's home", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const tree = await render(details({ ...sample("sample-running"), host: studio }));
+    const location = hostByTestId(tree.root, "detail-location");
+    expect(texts(hostByTestId(location, "detail-cwd")).join("")).toBe("/Users/dev/code/better-paseo/.worktrees/tasks-board");
+  });
+
   it("lists the place, then copyable branch and directory, an openable PR, each state in a note line", async () => {
     opened.openLink.mockClear();
     const tree = await render(details(sample("sample-running")));
