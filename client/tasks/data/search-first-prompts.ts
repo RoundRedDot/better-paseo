@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useInsertionEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import { type FirstPrompt, firstPromptStoreFor, firstPromptsVersion, subscribeFirstPrompts } from "./first-prompt";
 import { requestSubagentFirstPrompt, subagentFirstPrompts } from "./subagent-timeline";
@@ -88,11 +88,22 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   if (cardsRef.current.length !== nextCards.length || nextCards.some((card, index) => card !== cardsRef.current[index])) cardsRef.current = nextCards;
   const cards = cardsRef.current;
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
+  // The counts read during render: this render's cards and search.
   const latestCards = useRef(byId);
   latestCards.current = byId;
-  const cardById = (id: string) => latestCards.current.get(id);
-  const latestActive = useRef(active);
-  latestActive.current = active && enabled;
+  const renderActive = useRef(active && enabled);
+  renderActive.current = active && enabled;
+  // What reads in flight continue, give up or queue again by: the cards and
+  // search on screen (the last commit), not a render React may still drop,
+  // where another host's task may hold the id.
+  const shownCards = useRef(byId);
+  const cardById = (id: string) => shownCards.current.get(id);
+  const latestActive = useRef(active && enabled);
+  const searching = active && enabled;
+  useInsertionEffect(() => {
+    shownCards.current = byId;
+    latestActive.current = searching;
+  });
   // The reads under way, each with the store it reads into: at most four take a slot.
   const requests = useRef(new Map<Promise<void>, object>());
   const enqueue = useRef<((cards: readonly TaskCard[]) => void) | null>(null);
@@ -155,7 +166,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     };
     wake.current = work;
     enqueue.current = (next) => {
-      for (const id of seen.keys()) if (!eligible(latestCards.current.get(id))) {
+      for (const id of seen.keys()) if (!eligible(shownCards.current.get(id))) {
         seen.delete(id);
         queue.delete(id);
       }
@@ -173,7 +184,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   }, [api, active, enabled, owner]);
   useEffect(() => { enqueue.current?.(cards); }, [requestKey, api, active, enabled]);
 
-  const status = useMemo(() => createSearchCoverage(api, () => [...latestCards.current.values()], () => latestActive.current, (id) => latestCards.current.get(id)), [api]);
+  const status = useMemo(() => createSearchCoverage(api, () => [...latestCards.current.values()], () => renderActive.current, (id) => latestCards.current.get(id)), [api]);
   const nextMessages = useMemo(() => {
     const messages = new Map<string, string>();
     if (active) for (const card of cards) {

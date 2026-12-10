@@ -339,9 +339,14 @@ export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agen
   if (card.parent) openOnHost(card.parent.id, card, open);
 }
 
-/** Open `agentId` through `open` on the host of `card` (itself, or the card it was opened from) on the all-hosts board. */
-export function openOnHost(agentId: string, card: Pick<TaskCard, "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
-  pressOnHost(agentId, card, open);
+/**
+ * Open `agentId` through `open` on the host of `card` (itself, or the card it
+ * was opened from) on the all-hosts board. A provider subagent has no tab:
+ * its own card opens its parent's, where Paseo lists it, judged on the card
+ * pressed (the board may no longer have it by the time it opens).
+ */
+export function openOnHost(agentId: string, card: Pick<TaskCard, "host"> & Partial<Pick<TaskCard, "id" | "subagent" | "parent">>, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  pressOnHost(card.subagent && card.parent && agentId === card.id ? card.parent.id : agentId, card, open);
 }
 
 /** Press `run` for `agentId` (unarchive, archive from the details), naming the host of `card` on the all-hosts board: the board judges the press by that host. */

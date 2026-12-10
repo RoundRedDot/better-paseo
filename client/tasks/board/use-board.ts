@@ -883,7 +883,8 @@ export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Recor
     // Only between two snapshots of one task: another host's task under the id takes the row at once.
     const held = last[lane].cards.filter((card) => {
       const updated = current.get(card.id);
-      return revealing.has(card.id) && updated !== undefined && taskKey(updated) === taskKey(card) && updated.title !== card.title;
+      // Titles are revealed for the board's own tasks only (this plugin's server knows no other host's): a remote card under a revealing id is not held.
+      return revealing.has(card.id) && !remoteCard(card) && updated !== undefined && taskKey(updated) === taskKey(card) && updated.title !== card.title;
     });
     if (held.length === 0) continue;
     const ids = new Set(held.map((card) => card.id));

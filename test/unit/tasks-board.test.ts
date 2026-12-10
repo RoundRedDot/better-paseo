@@ -43,7 +43,7 @@ import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
+import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
@@ -69,6 +69,30 @@ describe("title refresh", () => {
     const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
     const next = { ...last, done: { ...last.done, cards: [other, first] } };
     expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards).toEqual([other, first]);
+  });
+
+  it("does not hold another host's renamed task while the board's own task under its id reveals a title", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    // The board's own task left mid-reveal; Studio's task under the id took the row, and is renamed now.
+    const other = { ...first, id: "target", title: "Studio's task", host: studio };
+    const renamed = { ...other, title: "Studio's task, renamed" };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, other] } };
+    const next = { ...last, done: { ...last.done, cards: [renamed, first] } };
+    expect(holdRevealingTitles(last, next, new Set([other.id])).done.cards).toEqual([renamed, first]);
+  });
+
+  it("opens a provider subagent's card on its parent's tab, judged on the card pressed", () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const sample = sampleCards().find((card) => card.id === "sample-done")!;
+    const sub: TaskCard = { ...sample, id: "sub", subagent: { subtitle: null }, parent: { id: "parent", title: "Parent", missing: false, archived: false } };
+    const open = vi.fn();
+    openOnHost(sub.id, sub, open);
+    openOnHost(sub.id, { ...sub, host: studio }, open);
+    // Another id named from the card (a parent link) is opened as named.
+    openOnHost("parent", sub, open);
+    expect(open.mock.calls).toEqual([["parent"], ["parent", studio], ["parent"]]);
   });
 
   it("accepts availability and status while holding the title and position", () => {

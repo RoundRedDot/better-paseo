@@ -1702,11 +1702,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         // nothing here; Enter on a focused card counts 0 and only chooses it.
         const clicks = (event?.nativeEvent as { detail?: number } | undefined)?.detail ?? 0;
         if (WEB && clicks >= 2) return;
-        // The host and the tab to open are taken now: by the second click the card may have left the board
-        // (a provider subagent has no tab of its own; its parent's lists it).
+        // The host and the tab to open are taken from this card: by the second click it may have left the board.
         const open = props.onOpen;
-        const target = card.subagent && card.parent ? card.parent.id : card.id;
-        if (WEB && clicks === 1 && open) armDoubleClick(card.id, () => openOnHost(target, card, open));
+        if (WEB && clicks === 1 && open) armDoubleClick(card.id, () => openOnHost(card.id, card, open));
         props.onSelect?.(card);
       }
     : props.onOpen
