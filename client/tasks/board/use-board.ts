@@ -390,7 +390,11 @@ export function useBoard(
     const card = acting.current.availability.tasks.byId.get(id);
     return card && hostKeyOf(card) === null ? card : undefined;
   }, isActive, toast });
-  const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
+  // The own task on the board on screen (`acting`): a render React drops may show another host's, never readable, under the id.
+  const isReadable = useCallback((agentId: string) => {
+    const card = acting.current.availability.tasks.byId.get(agentId);
+    return card !== undefined && hostKeyOf(card) === null && card.readable === true;
+  }, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
     latest.current.tasks.refreshUnreads();
