@@ -2,7 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { z } from "zod";
 import { deviceIdSchema, hostAppearanceEntry, hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
-import { addSync, deviceSet, dropSource, newSource, nextSeq, offerRecords, setSelf, type DeviceChoice } from "./host-appearance-hub";
+import { addSync, deviceSet, dropSource, forgetAnswer, highestStamp, newSource, nextSeq, offerRecords, setSelf, type DeviceChoice } from "./host-appearance-hub";
 
 // The set as sent is built where Paseo's list is read.
 export { appearanceEntries } from "./host-badges";
@@ -21,8 +21,8 @@ export { appearanceEntries } from "./host-badges";
 const DEVICE_KEY = "@better-paseo:device-id";
 const RECORD_KEY = "@better-paseo:host-appearance-record";
 const DEVICE_GLOBAL = "__betterPaseoDeviceId";
-const RECORD_GLOBAL = "__betterPaseoHostAppearanceRecord_v1";
-/** Ask a host for the records at most this often (a board showing, a focus). */
+const RECORD_GLOBAL = "__betterPaseoHostAppearanceRecord_v2";
+/** Read a host's records at most this often (a board showing, a focus, a change). */
 const REFRESH_GAP_MS = 5_000;
 
 interface NativeStorage {
@@ -129,7 +129,7 @@ export function deviceId(): Promise<string> {
   const next = (async () => {
     const stored = await readStored(DEVICE_KEY);
     if (usable(stored)) return stored;
-    return withDeviceLock(async () => {
+    return withLock("better-paseo-device-id", async () => {
       const again = await readStored(DEVICE_KEY);
       if (usable(again)) return again;
       await store(DEVICE_KEY, randomId());
@@ -149,15 +149,18 @@ interface LockManager {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 }
 
-/** Runs `make` under the page's lock for the id, where Web Locks exist (web and desktop); on a phone there is one runtime. */
-function withDeviceLock<T>(make: () => Promise<T>): Promise<T> {
+/**
+ * Runs `make` under the page's lock `name`, where Web Locks exist (web and
+ * desktop, where several windows share one storage); a phone has one runtime.
+ */
+function withLock<T>(name: string, make: () => Promise<T>): Promise<T> {
   let locks: LockManager | undefined;
   try {
     locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
   } catch {
     locks = undefined;
   }
-  return locks && typeof locks.request === "function" ? locks.request("better-paseo-device-id", make) : make();
+  return locks && typeof locks.request === "function" ? locks.request(name, make) : make();
 }
 
 // --- This device's record --------------------------------------------------
@@ -166,13 +169,16 @@ const storedRecord = z.object({ version: z.number(), entries: z.array(hostAppear
 type Stamped = z.infer<typeof storedRecord>;
 
 /**
- * The record for `set`: fields as before keep their stamps, changed ones
- * take `now` (never before the last version, so a clock set back still
- * moves forward); a set as before keeps its version, so sending it again
- * after a restart changes nothing anywhere.
+ * The record for `set`. Stamps are counters, not times: a changed field,
+ * and the record, take one above both the record's last version and every
+ * stamp seen from other devices (`seen`), so a change made after seeing
+ * another device's wins over it whatever the devices' clocks say, and no
+ * time of day leaves the device. Fields as before keep their stamps; a set
+ * as before keeps its version, so sending it again after a restart, or
+ * from another window, changes nothing anywhere.
  */
-export function stampRecord(previous: Stamped | null, set: readonly DeviceChoice[], now: number): Stamped {
-  const at = Math.max(now, (previous?.version ?? 0) + 1);
+export function stampRecord(previous: Stamped | null, set: readonly DeviceChoice[], seen: number): Stamped {
+  const at = Math.max(previous?.version ?? 0, seen) + 1;
   const before = new Map((previous?.entries ?? []).map((entry) => [entry.serverId, entry]));
   let changed = !previous || previous.entries.length !== set.length;
   const entries: HostAppearanceEntry[] = set.map(({ serverId, color, icon }) => {
@@ -187,15 +193,13 @@ export function stampRecord(previous: Stamped | null, set: readonly DeviceChoice
 
 interface RecordHolder {
   chain: Promise<unknown>;
-  record: Stamped | null;
-  loaded: boolean;
 }
 
 function recordHolder(): RecordHolder {
   const holder = globalThis as Record<string, unknown>;
   let current = holder[RECORD_GLOBAL] as RecordHolder | undefined;
   if (!current) {
-    current = { chain: Promise.resolve(), record: null, loaded: false };
+    current = { chain: Promise.resolve() };
     holder[RECORD_GLOBAL] = current;
   }
   return current;
@@ -203,32 +207,30 @@ function recordHolder(): RecordHolder {
 
 /**
  * This device's record for `set`, kept in its storage before it is sent:
- * the version and stamps must outlast a restart, or a device sending its
- * unchanged set again would look like a newer change. One at a time per
- * runtime; a storage failure rejects and sends nothing.
+ * the version and stamps must outlast a restart, or a set sent again would
+ * look like a newer change. Read from storage each time, under the page's
+ * lock: another window of this device may have changed it since. One at a
+ * time per runtime; a storage failure rejects and sends nothing. Null for a
+ * device that never set anything and has nothing set: nothing to share.
  */
-function recordFor(set: readonly DeviceChoice[]): Promise<Stamped> {
+function recordFor(set: readonly DeviceChoice[], seen: number): Promise<Stamped | null> {
   const holder = recordHolder();
-  const run = holder.chain.then(async () => {
-    if (!holder.loaded) {
+  const run = holder.chain.then(() =>
+    withLock("better-paseo-host-appearance-record", async () => {
       const raw = await readStored(RECORD_KEY);
-      let parsed: Stamped | null = null;
+      let previous: Stamped | null = null;
       try {
-        parsed = raw === null ? null : storedRecord.parse(JSON.parse(raw));
+        previous = raw === null ? null : storedRecord.parse(JSON.parse(raw));
       } catch {
-        // A damaged record starts over: every field is stamped now, which is later than anything it held.
-        parsed = null;
+        // A damaged record starts over, above every stamp seen.
+        previous = null;
       }
-      holder.record = parsed;
-      holder.loaded = true;
-    }
-    const next = stampRecord(holder.record, set, Date.now());
-    if (next !== holder.record) {
-      await store(RECORD_KEY, JSON.stringify(next));
-      holder.record = next;
-    }
-    return next;
-  });
+      if (!previous && set.length === 0) return null;
+      const next = stampRecord(previous, set, seen);
+      if (next !== previous) await store(RECORD_KEY, JSON.stringify(next));
+      return next;
+    }),
+  );
   holder.chain = run.catch(() => {});
   return run;
 }
@@ -245,104 +247,90 @@ export function resetDeviceIdForTests(): void {
 /**
  * Shares through `client`'s host; returns the cleanup. Does nothing by
  * itself: it rides on the boards' reads of Paseo's list (`host-badges.ts`),
- * which run only while a board shows, in any copy of this plugin
+ * which run only while a board is mounted, in any copy of this plugin
  * (`host-appearance-hub.ts`). Each read that finds this device's set
- * changed sends it; a board showing, or the page or app back in front while
- * one shows, sends a record the host has not taken yet (one that failed)
- * and asks for the records.
+ * changed, a board showing, or the page or app back in front while one
+ * shows, runs one pass: this host's records are read (at most every few
+ * seconds), this device's record is stamped above what they show, and the
+ * record goes to the host unless the host confirmed that version already.
  */
 export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">, options: { device?: () => Promise<string> } = {}): () => void {
   let stopped = false;
-  /** The set this host last took from this device, by key; null until one went through. */
-  let sentKey: string | null = null;
-  let sending = false;
-  let sendAgain = false;
-  let refreshedAt = -Infinity;
+  /** The version of this device's record the host confirmed taking; null until one went through, or after a send with no answer. */
+  let sentVersion: number | null = null;
+  let running = false;
+  let again = false;
+  let listedAt = -Infinity;
   const device = options.device ?? deviceId;
   /** This host's answers, kept apart from other hosts' (`host-appearance-hub.ts`). */
   const source = newSource();
 
-  const send = () => {
+  /** Reads this host's records, unless it did so a moment ago. False where the host did not answer. */
+  const list = async (): Promise<boolean> => {
+    const now = Date.now();
+    if (now - listedAt < REFRESH_GAP_MS) return true;
+    listedAt = now;
+    const seq = nextSeq();
+    try {
+      const result = await client.rpc(hostAppearancesRpc, {});
+      if (!stopped && Array.isArray(result?.records)) offerRecords(source, result.records, seq);
+      return true;
+    } catch {
+      // A host that does not answer draws nothing it said before.
+      if (!stopped) forgetAnswer(source);
+      listedAt = -Infinity;
+      return false;
+    }
+  };
+
+  const pass = async () => {
+    // Before a read of Paseo's list worked, an empty set would clear what this device sent before.
+    if (!deviceSet()) return;
+    const id = await device();
     if (stopped) return;
-    // A change while a send is out is looked at when it returns, even one back to what this host took last.
-    if (sending) {
-      sendAgain = true;
+    setSelf(id);
+    if (!(await list()) || stopped) return;
+    // The set as it is now, stamped above every record seen.
+    const set = deviceSet();
+    if (!set) return;
+    const record = await recordFor(set.entries, highestStamp());
+    // Stopped while the record was kept (a reload): a newer copy sends now, and this one must not write over it.
+    if (!record || stopped || record.version === sentVersion) return;
+    const seq = nextSeq();
+    let result: { records?: DeviceRecord[] } | undefined;
+    try {
+      result = await client.rpc(publishHostAppearancesRpc, { device: id, version: record.version, entries: record.entries });
+    } catch (error) {
+      // The host may have taken it before the connection dropped: what it holds is unknown, so the next pass sends it again.
+      sentVersion = null;
+      throw error;
+    }
+    if (stopped) return;
+    sentVersion = record.version;
+    if (result && Array.isArray(result.records)) offerRecords(source, result.records, seq);
+  };
+
+  const run = () => {
+    if (stopped) return;
+    // A change during a pass is looked at when it ends, even one back to what this host took last.
+    if (running) {
+      again = true;
       return;
     }
-    // Before a read of Paseo's list worked, an empty set would clear what this device sent before.
-    const first = deviceSet();
-    if (!first || first.key === sentKey) return;
-    sending = true;
-    let seq = 0;
-    let sent: { key: string } | null = null;
-    void Promise.resolve()
-      .then(() => device())
-      .then(async (id) => {
-        setSelf(id);
-        // The set as it is now, not as it was when the id was asked for.
-        const set = deviceSet();
-        if (stopped || !set || set.key === sentKey) return null;
-        const record = await recordFor(set.entries);
-        // Stopped while the record was kept (a reload): a newer copy sends now, and this one must not write over it.
-        if (stopped) return null;
-        // Numbered as it leaves: a refresh asked for while the record was made left earlier.
-        seq = nextSeq();
-        sent = set;
-        const message: DeviceRecord = { device: id, version: record.version, entries: record.entries };
-        return client.rpc(publishHostAppearancesRpc, message);
-      })
-      .then(
-        (result) => {
-          if (stopped || !result || !sent) return;
-          sentKey = sent.key;
-          refreshedAt = Date.now();
-          if (Array.isArray(result.records)) offerRecords(source, result.records, seq);
-        },
-        // No stored device id or record, a host whose plugin has no sharing yet, or a dropped connection. The
-        // host may have taken the record before the connection dropped: what it holds is unknown, so the next
-        // change or showing sends the whole record again, even one equal to what it took before.
-        () => {
-          if (sent) sentKey = null;
-        },
-      )
+    running = true;
+    // No stored device id or record, a host whose plugin has no sharing yet, or a dropped connection: the next pass tries again.
+    void pass()
+      .catch(() => {})
       .finally(() => {
-        sending = false;
-        if (sendAgain && !stopped) {
-          sendAgain = false;
-          send();
+        running = false;
+        if (again && !stopped) {
+          again = false;
+          run();
         }
       });
   };
 
-  const refresh = () => {
-    if (stopped) return;
-    const now = Date.now();
-    if (now - refreshedAt < REFRESH_GAP_MS) return;
-    refreshedAt = now;
-    let seq = 0;
-    // Through a promise: a call that throws at once is a failed refresh, never the caller's error.
-    void Promise.resolve()
-      .then(() => {
-        seq = nextSeq();
-        return client.rpc(hostAppearancesRpc, {});
-      })
-      .then(
-        (result) => {
-          if (!stopped && Array.isArray(result?.records)) offerRecords(source, result.records, seq);
-        },
-        () => {},
-      );
-    // This device's own records drop out of what it draws once its id is known.
-    void device().then(setSelf, () => {});
-  };
-
-  const stopSync = addSync({
-    changed: send,
-    poke() {
-      send();
-      refresh();
-    },
-  });
+  const stopSync = addSync({ changed: run, poke: run });
   return () => {
     stopped = true;
     stopSync();

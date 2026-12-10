@@ -128,14 +128,14 @@ describe("host colours shared between devices", () => {
     await act(async () => { await flush(); });
     // The list is still being read: an empty set now would clear what this device sent before.
     expect(hostChoices()).toBeNull();
-    expect(host.published).toEqual([]);
-    // The showing asked for the shared set.
-    expect(host.rpc).toHaveBeenCalledWith(hostAppearancesRpc, {});
+    expect(host.rpc).not.toHaveBeenCalled();
     stored = JSON.stringify([entry("studio", { color: "red", icon: "cloud", badgeDisplay: "name" }), entry("mbp", { color: "none", badgeDisplay: "name" })]);
     await act(async () => {
       release();
       await flush();
     });
+    // The host's records were read before this device's record was stamped and sent.
+    expect(host.rpc.mock.calls.map(([def]) => (def as { name: string }).name)).toEqual([hostAppearancesRpc.name, publishHostAppearancesRpc.name]);
     expect(host.published).toEqual([{ device: DEVICE, entries: [{ serverId: "studio", color: "red", icon: "cloud" }] }]);
     // The board's reads that find the same set send nothing.
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
@@ -159,7 +159,8 @@ describe("host colours shared between devices", () => {
     let hide = showBoard();
     await act(async () => { await flush(); });
     expect(host.published).toEqual([]);
-    expect(new Set(host.rpc.mock.calls.map(([def]) => (def as { name: string }).name))).toEqual(new Set([hostAppearancesRpc.name, publishHostAppearancesRpc.name]));
+    // The host did not answer its records: nothing is stamped or sent.
+    expect(new Set(host.rpc.mock.calls.map(([def]) => (def as { name: string }).name))).toEqual(new Set([hostAppearancesRpc.name]));
     expect(hostBadgeOf(new Map(), "mbp", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
     hide();
     host.fail(false);

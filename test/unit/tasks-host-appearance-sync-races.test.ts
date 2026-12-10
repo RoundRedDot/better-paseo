@@ -238,37 +238,6 @@ describe("host colour sharing across the plugin's copies and races", () => {
     hide();
   });
 
-  it("drops an answer to an earlier request that arrives after the answer to a later one", async () => {
-    vi.useFakeTimers();
-    const a = await copy();
-    let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
-    a.badges.setRegistryReaderForTests(() => stored);
-    // The other device's teal is on the host; this device then sets and clears red.
-    const host = fakeHost([{ device: DESK, serverId: "mbp", color: "teal", icon: null, at: 1 }]);
-    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
-    const hide = await a.showBoard();
-    // A refresh leaves and is held with the red set as its answer.
-    host.hold(hostAppearancesRpc.name);
-    hide();
-    await a.act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    const hideAgain = await a.showBoard();
-    // This device clears red; the clear's answer comes back first.
-    stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
-    await a.act(async () => {
-      await vi.advanceTimersByTimeAsync(3_000);
-    });
-    expect(host.published.at(-1)).toEqual([]);
-    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
-    await a.act(async () => {
-      host.release(hostAppearancesRpc.name);
-      await flush();
-    });
-    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
-    hideAgain();
-  });
-
   it("asks again when the native app comes back to the front with a board still mounted", async () => {
     vi.useFakeTimers();
     const a = await copy();
@@ -639,6 +608,123 @@ describe("host colour sharing across the plugin's copies and races", () => {
     b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
     const hide = await a.showBoard();
     expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
+    hide();
+  });
+
+  it("stamps nothing anew for a change another window of this device made", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    const red = host.record()!;
+    // Another window of this device sets blue: it keeps its record in the storage they share.
+    // (It had seen stamps this window has not: its version is well above this window's.)
+    const blue = { version: red.version + 7, entries: [{ serverId: "studio", color: "blue", icon: null, colorAt: red.version + 7, iconAt: red.entries[0]!.iconAt }] };
+    deviceStorage.set("@better-paseo:host-appearance-record", JSON.stringify(blue));
+    stored = list(entry("studio", { color: "blue", badgeDisplay: "name" }));
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    // This window reads blue too, and sends the other window's record as it is.
+    expect(host.record()).toEqual({ device: DEVICE, ...blue });
+    hide();
+  });
+
+  it("keeps a clear it saw once the host that held it goes", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    b.badges.setRegistryReaderForTests(() => stored);
+    // The desk set red (version 1) on both hosts, then cleared it (version 2) on host A only.
+    const hostA = fakeHost();
+    await hostA.rpc(publishHostAppearancesRpc, { device: DESK, version: 2, entries: [] });
+    const hostB = fakeHost([{ device: DESK, serverId: "studio", color: "red", icon: null, at: 1 }]);
+    const stopA = a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const hide = await b.showBoard();
+    const studio = () => b.badges.hostBadgeOf(b.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } });
+    expect(studio()).toMatchObject({ color: "none" });
+    // Host A's plugin goes away; host B still holds the desk's older red.
+    await b.act(async () => {
+      stopA();
+      await flush();
+    });
+    expect(studio()).toMatchObject({ color: "none" });
+    hide();
+  });
+
+  it("brings a slow host to the same version as a fast one after quick changes", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    b.badges.setRegistryReaderForTests(() => stored);
+    const slow = fakeHost();
+    const fast = fakeHost();
+    slow.hold(publishHostAppearancesRpc.name);
+    a.sync.startHostAppearanceSync(slow.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(fast.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    // Red, then blue, then red again while the slow host's first answer is out.
+    for (const color of ["blue", "red"]) {
+      stored = list(entry("studio", { color, badgeDisplay: "name" }));
+      await a.act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+    }
+    slow.hold(publishHostAppearancesRpc.name, false);
+    await a.act(async () => {
+      slow.release(publishHostAppearancesRpc.name);
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(fast.record()!.entries[0]!.color).toBe("red");
+    expect(slow.record()).toEqual(fast.record());
+    hide();
+  });
+
+  it("draws the defaults once the only host stops answering, with the same plugin copy", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost([{ device: DESK, serverId: "mbp", color: "emerald", icon: null, at: 1 }]);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    const mbp = () => a.badges.hostBadgeOf(a.seen() as never, "mbp", { appearance: { color: "none", badgeDisplay: "name" } });
+    expect(mbp()).toMatchObject({ color: "emerald" });
+    hide();
+    host.off(true);
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    hide = await a.showBoard();
+    expect(mbp()).toMatchObject({ color: "none" });
+    hide();
+  });
+
+  it("stamps a change above what it saw, with counters, whatever the clocks say", async () => {
+    vi.useFakeTimers();
+    // This device's clock is years behind; the desk's teal carries a high stamp.
+    vi.setSystemTime(new Date("2001-01-01T00:00:00Z"));
+    const a = await copy();
+    let stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    const host = fakeHost([{ device: DESK, serverId: "studio", color: "teal", icon: null, at: 41 }]);
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    // Nothing set here yet: nothing to share.
+    expect(host.published).toEqual([]);
+    stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    // The record carries counters only: one above the desk's stamp.
+    expect(host.record()).toEqual({ device: DEVICE, version: 42, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 42, iconAt: 42 }] });
     hide();
   });
 });

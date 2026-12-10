@@ -37,20 +37,22 @@ interface Hub {
   sources: number;
   /** Order numbers for requests, in the order they leave. */
   seq: number;
-  /** This device's id once known: its own records are not another device's choices. */
+  /** This device's id once known: its own records are not another device's choices, and nothing is drawn before. */
   self: string | null;
+  /** Each device's newest record seen in this runtime, from any host, also one that has gone since. */
+  known: Map<string, DeviceRecord>;
   watchers: Set<(entries: DeviceChoice[]) => void>;
   /** Boards showing, in any copy. */
   boards: number;
 }
 
-const HUB_KEY = "__betterPaseoHostAppearanceHub_v3";
+const HUB_KEY = "__betterPaseoHostAppearanceHub_v4";
 
 function hub(): Hub {
   const holder = globalThis as Record<string, unknown>;
   let current = holder[HUB_KEY] as Hub | undefined;
   if (!current) {
-    current = { entries: null, key: null, reads: 0, readTaken: 0, syncs: new Set(), answers: new Map(), sources: 0, seq: 0, self: null, watchers: new Set(), boards: 0 };
+    current = { entries: null, key: null, reads: 0, readTaken: 0, syncs: new Set(), answers: new Map(), sources: 0, seq: 0, self: null, known: new Map(), watchers: new Set(), boards: 0 };
     holder[HUB_KEY] = current;
   }
   return current;
@@ -131,19 +133,30 @@ export function setSelf(device: string): void {
   notify(current);
 }
 
+/** The highest stamp any record seen carries: a change made now is stamped above it. */
+export function highestStamp(): number {
+  let highest = 0;
+  for (const record of hub().known.values()) highest = Math.max(highest, record.version);
+  return highest;
+}
+
 /**
- * The other devices' choices, from every host's answer. Each device's
- * newest record, from whichever host holds it, is its set (a host missing
- * from it was cleared there); then for each field, the device that changed
- * it last by its own clock and left a value wins.
+ * The other devices' choices, from the hosts answering now. Each device's
+ * newest record seen, from whichever host and even one that has gone
+ * since, is its set (a host missing from it was cleared there); a device
+ * no answering host holds draws nothing. Then for each field, the device
+ * that changed it last and left a value wins: stamps are counters that
+ * each change sets above every stamp its device had seen, ties going to
+ * the higher device id. Nothing is drawn before this device knows its
+ * own id: its own records must not pass for another device's.
  */
 function merged(current: Hub): DeviceChoice[] {
+  if (current.self === null) return [];
   const latest = new Map<string, DeviceRecord>();
   for (const answer of current.answers.values()) {
     for (const record of answer.records) {
       if (record.device === current.self) continue;
-      const held = latest.get(record.device);
-      if (!held || record.version > held.version) latest.set(record.device, record);
+      latest.set(record.device, current.known.get(record.device) ?? record);
     }
   }
   type Field = { value: string | null; at: number; by: string };
@@ -177,7 +190,16 @@ export function offerRecords(source: number, records: DeviceRecord[], seq: numbe
   const held = current.answers.get(source);
   if (held && seq <= held.seq) return;
   current.answers.set(source, { seq, records });
+  for (const record of records) {
+    const seen = current.known.get(record.device);
+    if (!seen || record.version > seen.version) current.known.set(record.device, record);
+  }
   notify(current);
+}
+
+/** A host that did not answer: what it said before goes, so a board with no host answering draws the defaults. */
+export function forgetAnswer(source: number): void {
+  dropSource(source);
 }
 
 /** A sync stopped: its host's answer goes. */
