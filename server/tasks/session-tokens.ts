@@ -251,16 +251,29 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     return null;
   }
 
-  /** Reads one at a time: two over the same file would both advance its offset and skip lines. */
-  let queue: Promise<unknown> = Promise.resolve();
+  // Reads of one session one at a time: two over the same file would both
+  // advance its offset and skip lines. Other sessions do not wait.
+  const serial = createKeyedSerial();
 
   return {
     /** Null for another provider, a session not found, or one without usage yet. */
     read(agent: SessionAgent): Promise<SessionTokens | null> {
-      const run = queue.then(() => readNow(agent));
-      queue = run.catch(() => null);
-      return run;
+      return serial(`${agent.provider}:${agent.persistence?.sessionId ?? ""}`, () => readNow(agent));
     },
+  };
+}
+
+/** Runs the tasks of one key one after another, each key on its own; a key's queue goes when it empties. */
+export function createKeyedSerial() {
+  const queues = new Map<string, Promise<unknown>>();
+  return <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const run = (queues.get(key) ?? Promise.resolve()).then(task);
+    const settled = run.catch(() => null);
+    queues.set(key, settled);
+    void settled.then(() => {
+      if (queues.get(key) === settled) queues.delete(key);
+    });
+    return run;
   };
 }
 
@@ -311,8 +324,9 @@ export function createSessionTokenWatch(reader: Pick<SessionTokenReader, "read">
       try {
         if (paseo && now() - askedAt >= WATCH_AGENT_MS) {
           askedAt = now();
-          const refreshed = await paseo.agents.ref(agentId).refresh().catch(() => null);
-          if (refreshed?.agent) agent = refreshed.agent;
+          // An answer replaces the agent, none included (gone from the daemon); a failed ask keeps it.
+          const refreshed = await paseo.agents.ref(agentId).refresh().then((result) => ({ agent: result?.agent ?? null }), () => null);
+          if (refreshed) agent = refreshed.agent;
         }
         if (!live) return;
         const tokens = agent ? await reader.read(agent) : null;

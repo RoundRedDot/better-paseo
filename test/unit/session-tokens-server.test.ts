@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { claudeProjectName, createSessionTokenReader, createSessionTokenWatch, WATCH_AGENT_MS, WATCH_MS, type SessionAgent } from "../../server/tasks/session-tokens";
+import { claudeProjectName, createKeyedSerial, createSessionTokenReader, createSessionTokenWatch, WATCH_AGENT_MS, WATCH_MS, type SessionAgent } from "../../server/tasks/session-tokens";
 import type { SessionTokens } from "../../shared/tasks-rpc";
 
 const SESSION = "3f559794-3913-4502-b5b8-5a6ffb165dcb";
@@ -120,6 +120,25 @@ describe("session token reads at once", () => {
   });
 });
 
+describe("keyed serial", () => {
+  it("runs one key's tasks in turn while another key's go ahead", async () => {
+    const serial = createKeyedSerial();
+    const order: string[] = [];
+    let releaseA!: () => void;
+    const a1 = serial("a", () => new Promise<void>((resolve) => { releaseA = resolve; }).then(() => { order.push("a1"); }));
+    const a2 = serial("a", async () => { order.push("a2"); });
+    const b = serial("b", async () => { order.push("b"); });
+    await b;
+    expect(order).toEqual(["b"]);
+    releaseA();
+    await Promise.all([a1, a2]);
+    expect(order).toEqual(["b", "a1", "a2"]);
+    // A failed task does not stop the next of its key.
+    await expect(serial("a", async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+    await expect(serial("a", async () => "next")).resolves.toBe("next");
+  });
+});
+
 describe("session token watch", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -189,6 +208,41 @@ describe("session token watch", () => {
     finish({ total: 6, cached: 0 });
     await settle();
     expect(second).toEqual([{ total: 6, cached: 0 }]);
+    watch.stopAll();
+  });
+
+  it("sends no figure while the daemon no longer has the agent, and reads again once it does", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let current: SessionAgent | null = agent;
+    let failing = false;
+    const refresh = vi.fn(async () => {
+      if (failing) throw new Error("daemon unreachable");
+      return { agent: current };
+    });
+    let total = 1;
+    const read = vi.fn(async () => ({ total: total++, cached: 0 }));
+    const watch = createSessionTokenWatch({ read }, { now: () => Date.now() });
+    const seen: Array<SessionTokens | null> = [];
+    watch.watch("a", source(refresh), (tokens) => seen.push(tokens));
+    await settle();
+    expect(seen).toEqual([{ total: 1, cached: 0 }]);
+    // A failed ask keeps the agent.
+    failing = true;
+    await vi.advanceTimersByTimeAsync(WATCH_AGENT_MS);
+    expect(seen.at(-1)).not.toBeNull();
+    failing = false;
+    current = null;
+    await vi.advanceTimersByTimeAsync(WATCH_AGENT_MS);
+    expect(seen.at(-1)).toBeNull();
+    const reads = read.mock.calls.length;
+    const sent = seen.length;
+    await vi.advanceTimersByTimeAsync(WATCH_AGENT_MS - WATCH_MS);
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(seen).toHaveLength(sent);
+    current = agent;
+    await vi.advanceTimersByTimeAsync(WATCH_MS);
+    expect(read).toHaveBeenCalledTimes(reads + 1);
+    expect(seen.at(-1)).not.toBeNull();
     watch.stopAll();
   });
 

@@ -155,26 +155,22 @@ describe("session tokens pushed by the server", () => {
     expect(fake.live()).toEqual([]);
   });
 
-  it("polls when the host refuses, and the next card tries the subscription again", async () => {
+  // That the next card subscribes again is the adapter test's ("tries the subscription again ...").
+  it("polls a card whose subscription is refused", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const loader = vi.fn(async () => ({ total: 3, cached: 0 }));
     setSessionTokensLoader(loader);
     const fake = fakeWatcher();
     setSessionTokensWatcher(fake.watcher);
     const first = await mount("refused-a", true);
+    expect(loader).not.toHaveBeenCalled();
     await act(async () => fake.open[0]!.end());
     await flush();
     expect(first.current).toEqual({ total: 3, cached: 0 });
+    expect(fake.live()).toEqual([]);
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(loader).toHaveBeenCalledTimes(2);
-    // A passing refusal (the plugin restarting) leaves later cards their pushes.
-    const second = await mount("refused-b", true);
-    expect(fake.watcher).toHaveBeenCalledTimes(2);
-    await act(async () => fake.open[1]!.send({ total: 12, cached: 0 }));
-    expect(second.current).toEqual({ total: 12, cached: 0 });
-    expect(loader).toHaveBeenCalledTimes(2);
     first.unmount();
-    second.unmount();
   });
 
   it("polls a card whose subscription ends after it was taken, and still subscribes for the next", async () => {

@@ -511,7 +511,10 @@ export function registerTasksServer(
   });
   // The same figure pushed to clients that subscribe (Paseo 0.16+); older ones keep asking.
   const tokenWatch = createSessionTokenWatch(tokens);
-  server.handle(tasksSessionTokensWatch, ({ agentId }, { paseo, push, signal }) => {
+  server.handle(tasksSessionTokensWatch, ({ agentId }, context) => {
+    // A host before 0.16 registers this as a plain RPC, with no push or signal.
+    const { paseo, push, signal } = context ?? {};
+    if (typeof push !== "function" || !signal) throw new Error("tasks.session-tokens.watch is a subscription; this host does not serve subscriptions");
     if (disposed || signal.aborted) return;
     const release = tokenWatch.watch(agentId, paseo, (next) => {
       push({ tokens: next }).catch(() => {
