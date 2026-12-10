@@ -12,8 +12,9 @@ import { cardStrings } from "./strings";
 import type { TasksLanguage } from "../i18n";
 import { ProjectIcon } from "./project-icon";
 import { StatusIcon } from "./status-icon";
-import { BrandMark, branchPillColors, neutralPillColors } from "./brand-mark";
-import { taskTokens } from "./tokens";
+import { BrandMark, branchPillColors, hostPillColors, neutralPillColors } from "./brand-mark";
+import { taskTokens, type TaskTokens } from "./tokens";
+import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { useQuestionContext, type QuestionContext } from "../data/question-context";
 import { QuestionContextNote } from "./question-context-note";
 import { QuestionSelectionMark } from "../../components/question-selection-mark";
@@ -79,6 +80,34 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
   return <QuestionDialogBody key={key} store={store} state={state} cardById={() => props.card} submit={props.submit} theme={props.theme} language={props.language} compact={props.compact} context={props.context} inline />;
 }
 
+/** The board card's host pill (`task-card.tsx` `HostPill`) in the dialog's pill style: Paseo's colour, icon and name, outlined while offline. */
+function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; offline: string }) {
+  const { host, tokens, meta } = props;
+  const scale = useTasksFontScale();
+  const badge = host.badge ?? DEFAULT_HOST_BADGE;
+  if (badge.display === "hidden") return null;
+  const colors = host.online ? hostPillColors(tokens, badge.color) ?? neutralPillColors(tokens) : null;
+  const color = colors?.text ?? tokens.foregroundMuted;
+  const named = badge.display === "name";
+  // An icon alone sits in a circle as tall as the text pills beside it.
+  const side = Math.round(meta.lineHeight * scale) + 10;
+  return (
+    <View
+      testID="task-question-host"
+      accessibilityLabel={host.online ? host.label : `${host.label} ${props.offline}`}
+      style={[
+        { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, maxWidth: "100%" },
+        colors ? { backgroundColor: colors.background } : { backgroundColor: "transparent", borderWidth: 1, borderColor: tokens.card.pillBorder, paddingHorizontal: 8, paddingVertical: 4 },
+        named || !host.online ? null : { width: side, height: side, paddingHorizontal: 0, paddingVertical: 0, justifyContent: "center" },
+      ]}
+    >
+      <Icon name={badge.glyph} size={14} color={colors?.icon ?? color} />
+      {named ? <Text numberOfLines={1} ellipsizeMode="middle" style={[meta, { color, flexShrink: 1, minWidth: 0 }]}>{host.label}</Text> : null}
+      {host.online ? null : <Text numberOfLines={1} style={[meta, { color, flexShrink: 0 }]}>{props.offline}</Text>}
+    </View>
+  );
+}
+
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
   // A same-id card of another host is not this question's: no title, translation or Open from it.
@@ -131,6 +160,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>
                 {card.location.branch ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></View> : null}
+                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} offline={cardStrings(props.language).hostOffline} /> : null}
               </View>
             </View> : null}
             {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} /> : null

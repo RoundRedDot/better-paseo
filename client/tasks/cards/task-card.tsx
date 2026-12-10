@@ -24,11 +24,11 @@ import { CardHints, hintProps, tipProps, type CardHintTexts } from "./card-hints
 import { useTime, type TaskClock, type TimeSource } from "./clock";
 import { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } from "./context-ring";
 import { CONTEXT_RING_BITMAPS } from "./context-ring-bitmaps";
-import { agentPillColors, BrandMark, branchPillColors, contrastRatio, neutralPillColors, type AgentPillColors } from "./brand-mark";
+import { agentPillColors, BrandMark, branchPillColors, hostPillColors, neutralPillColors, type AgentPillColors } from "./brand-mark";
 import { THINKING_ICON } from "./mode-icons";
 import { subagentFacts } from "../subagent-type";
 import { identityColor, ProjectIcon, projectViewKey } from "./project-icon";
-import { DEFAULT_HOST_BADGE, hostForeground } from "../board/host-badges";
+import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { SpinnerRing, StatusIcon, StoppedMark } from "./status-icon";
 import { UnreadIcon } from "./unread-icon";
 import { TitleLoading } from "./title-loading";
@@ -1949,24 +1949,6 @@ interface PillProps {
  * host's name in its identity colour, a stronger tint than an agent pill's so
  * the host reads first. An offline host's is outlined and muted, and says so.
  */
-/**
- * A host pill's colours in the host's Paseo colour: its ink (Paseo's
- * `identityForeground`) on a tint of it, as Paseo tints a badge ground.
- * Null for a host with no colour ("none"): the pill is neutral grey.
- */
-export function hostPillColors(tokens: TaskTokens, color: string): AgentPillColors | null {
-  const ink = hostForeground(color, tokens.isDark);
-  if (!ink) return null;
-  const background = mix(tokens.card.background, ink, tokens.isDark ? 0.16 : 0.12);
-  let toward = 0;
-  let text = ink;
-  while (contrastRatio(text, background) < 4.5 && toward < 1) {
-    toward = Math.min(1, toward + 0.05);
-    text = mix(ink, tokens.foreground, toward);
-  }
-  return { background, text, icon: ink };
-}
-
 /** Widest a host pill gets before its name truncates. */
 const HOST_PILL_MAX = { desktop: 150, phone: 200 } as const;
 

@@ -44,7 +44,10 @@ import { parseTaskQuestions, questionAnswers, questionDraftSupported, questionFo
 import { permissionButtons, respondToPermission } from "../../client/tasks/actions";
 import { previewSampleCards } from "../../client/tasks/sample-cards";
 import { createFakePaseo } from "./helpers/fake-paseo";
-import type { TaskCard } from "../../client/tasks/model";
+import type { TaskCard, TaskHost } from "../../client/tasks/model";
+import { hostPillColors, neutralPillColors } from "../../client/tasks/cards/brand-mark";
+import { taskTokens } from "../../client/tasks/cards/tokens";
+import { DEFAULT_HOST_BADGE } from "../../client/tasks/board/host-badges";
 import { InlineTranslation } from "../../client/translation/inline";
 import { SelectionTranslationScope } from "../../client/translation/ui";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
@@ -273,6 +276,50 @@ describe("task question dialog", () => {
     expect(JSON.stringify(tree!.toJSON())).not.toContain(current.id);
     await act(async () => host("task-question-open").props.onPress());
     expect(onOpen).toHaveBeenCalledWith(current.id);
+  });
+  describe("host pill", () => {
+    const hosted = (host: TaskHost) => ({ ...card(), host });
+    const studio = (badge?: TaskHost["badge"], online = true): TaskHost => ({ id: "srv-studio", label: "Studio", local: false, online, badge });
+    const pill = () => tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-host");
+    const flat = (node: { props: { style?: unknown } }) => Object.assign({}, ...[node.props.style].flat(4).filter(Boolean)) as Record<string, unknown>;
+    it("shows the host's colour, icon and name beside the agent and branch pills", async () => {
+      await mount(hosted(studio({ color: "sky", glyph: "Laptop", display: "name" })));
+      const [found] = pill();
+      expect(found).toBeDefined();
+      const colors = hostPillColors(taskTokens(theme as never), "sky")!;
+      expect(flat(found!).backgroundColor).toBe(colors.background);
+      const icon = found!.findByType("Icon" as never);
+      expect(icon.props).toMatchObject({ name: "Laptop", color: colors.icon });
+      expect(JSON.stringify(found!.findAllByType("Text" as never).map((node) => node.props.children))).toContain("Studio");
+      expect(host("task-question-context").findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-host")).toHaveLength(1);
+    });
+    it("draws the icon alone for an icon-only badge and nothing for a hidden one", async () => {
+      await mount(hosted(studio({ color: "none", glyph: "Server", display: "icon" })));
+      expect(pill()).toHaveLength(1);
+      expect(JSON.stringify(pill()[0]!.findAllByType("Text" as never).map((node) => node.props.children))).not.toContain("Studio");
+      expect(pill()[0]!.props.accessibilityLabel).toBe("Studio");
+      await act(async () => tree!.unmount()); tree = undefined;
+      await mount(hosted(studio({ color: "sky", glyph: "Server", display: "hidden" })));
+      expect(pill()).toHaveLength(0);
+    });
+    it("draws an uncoloured host as the neutral pill, with the default badge when it has none", async () => {
+      await mount(hosted(studio(undefined)));
+      const neutral = neutralPillColors(taskTokens(theme as never));
+      expect(flat(pill()[0]!).backgroundColor).toBe(neutral.background);
+      expect(pill()[0]!.findByType("Icon" as never).props.name).toBe(DEFAULT_HOST_BADGE.glyph);
+    });
+    it("outlines an offline host in muted text with the offline word", async () => {
+      await mount(hosted(studio({ color: "sky", glyph: "Laptop", display: "icon" }, false)));
+      const style = flat(pill()[0]!);
+      expect(style.backgroundColor).toBe("transparent");
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect(JSON.stringify(pill()[0]!.findAllByType("Text" as never).map((node) => node.props.children))).toContain("离线");
+      expect(pill()[0]!.findByType("Icon" as never).props.color).toBe(taskTokens(theme as never).foregroundMuted);
+    });
+    it("shows no host pill for a card without a host", async () => {
+      await mount();
+      expect(pill()).toHaveLength(0);
+    });
   });
   it("closes after submitting an answer and prevents resubmission before snapshots catch up", async () => {
     const { store, fake } = await mount();
