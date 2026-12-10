@@ -2,7 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { lastTurnsRpc } from "../../../shared/turn-usage-rpc";
 import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
 import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
-import { setSessionTokensLoader } from "../data/session-tokens";
+import { sessionTokensWatcher, setSessionTokensLoader, setSessionTokensWatcher } from "../data/session-tokens";
 import { setSubagentTimelineLoader } from "../data/subagent-timeline";
 import { conversationSearchRpc } from "../../../shared/conversation-search";
 import { setConversationSearchLoader } from "../data/search-conversations";
@@ -49,6 +49,8 @@ export function startTasksData(client: PluginClientContext): () => void {
   setProjectIconsLoader((projectIds) => client.rpc(tasksProjectIconsRpc, { projectIds }).then((result) => result.icons));
   // A running task's session tokens, read by the server from the provider's session files.
   setSessionTokensLoader((agentId) => client.rpc(tasksSessionTokensRpc, { agentId }).then((result) => result.tokens));
+  // Pushed as it changes where the host takes plugin subscriptions (Paseo 0.16+).
+  setSessionTokensWatcher(sessionTokensWatcher(client));
   // A provider subagent's prompt and reply for its details, which the server reads off the daemon.
   setSubagentTimelineLoader((input) => client.rpc(tasksSubagentTimelineRpc, input));
   setConversationSearchLoader((input) => client.rpc(conversationSearchRpc, input));
@@ -64,6 +66,7 @@ export function startTasksData(client: PluginClientContext): () => void {
     setLabelDefinitionsLoader(null);
     setProjectIconsLoader(null);
     setSessionTokensLoader(null);
+    setSessionTokensWatcher(null);
     setSubagentTimelineLoader(null);
     setConversationSearchLoader(null);
   };

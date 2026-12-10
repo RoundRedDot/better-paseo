@@ -8,9 +8,9 @@ import { TASKS_SETTINGS } from "../../shared/tasks-settings";
 import { createStopMarks, readMarksPath, stopMarksPath, unreadMarksPath } from "./stop-marks";
 import { connectHostDaemon, createSubagentWatch, hasHostDaemon, type HostDaemon, type SubagentWatch } from "./provider-subagents";
 import { iconThemeColor } from "./icon-color";
-import { createSessionTokenReader, type SessionTokenReader } from "./session-tokens";
+import { createSessionTokenReader, createSessionTokenWatch, type SessionTokenReader } from "./session-tokens";
 import { createParentOriginWatch, type ParentOriginWatch } from "./parent-origins";
-import { tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnarchiveRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
+import { tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnarchiveRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
 import { TASKS_CHUNK } from "../tasks-chunk";
 import { registerTitleGeneration } from "./title-generation";
 import { tasksAvailabilityRpc } from "../../shared/task-availability";
@@ -509,6 +509,17 @@ export function registerTasksServer(
     const agent = context?.paseo ? (await context.paseo.agents.ref(agentId).refresh().catch(() => null))?.agent : null;
     return { tokens: agent ? await tokens.read(agent) : null };
   });
+  // The same figure pushed to clients that subscribe (Paseo 0.16+); older ones keep asking.
+  const tokenWatch = createSessionTokenWatch(tokens);
+  server.handle(tasksSessionTokensWatch, ({ agentId }, { paseo, push, signal }) => {
+    if (disposed || signal.aborted) return;
+    const release = tokenWatch.watch(agentId, paseo, (next) => {
+      push({ tokens: next }).catch(() => {
+        // The subscriber left mid-send; its abort releases the watch.
+      });
+    });
+    signal.addEventListener("abort", release, { once: true });
+  });
   server.handle(tasksSubagentsRpc, async ({ since }, context) => {
     if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", subagents: since === "disabled" ? null : [] };
     return subagents.read(context?.paseo, since);
@@ -615,5 +626,6 @@ export function registerTasksServer(
     void Promise.resolve(stopSettingsWatch()).catch(() => {});
     subagents.stop?.();
     parentOrigins.stop?.();
+    tokenWatch.stopAll();
   };
 }

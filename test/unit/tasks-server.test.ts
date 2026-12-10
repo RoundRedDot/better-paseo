@@ -103,6 +103,30 @@ afterEach(async () => {
   await rm(tempRoot, { recursive: true, force: true });
 });
 
+describe("Tasks server session tokens subscription", () => {
+  // Sharing, change-only sends and the release are `createSessionTokenWatch`'s (session-tokens-server.test.ts).
+  it("sends the figure to a subscriber at once, and starts nothing for one already gone", async () => {
+    const handlers = await registerHandlers();
+    const handler = handlers.get("tasks.session-tokens.watch") as unknown as (input: unknown, context: unknown) => void;
+    expect(handler).toBeTypeOf("function");
+    const refresh = vi.fn(async () => ({ agent: { provider: "claude", cwd: tempRoot, createdAt: "2026-10-22T13:00:00Z", persistence: null } }));
+    const paseo = { agents: { ref: () => ({ refresh }) } };
+    const push = vi.fn(async () => {});
+    const controller = new AbortController();
+    handler({ agentId: "agent-a" }, { paseo, push, signal: controller.signal });
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({ tokens: null }));
+    controller.abort();
+    const asked = refresh.mock.calls.length;
+    // An aborted subscriber starts nothing.
+    const gone = new AbortController();
+    gone.abort();
+    handler({ agentId: "agent-b" }, { paseo, push, signal: gone.signal });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(asked);
+  });
+});
+
 describe("Tasks server stop RPC", () => {
   it("dismisses idle Codex async questions without starting a new turn", async () => {
     process.env.PASEO_CLI = await executable(tempRoot);

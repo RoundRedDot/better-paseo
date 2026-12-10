@@ -239,20 +239,127 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     return state?.counts && state.counts.total > 0 ? { ...state.counts } : null;
   }
 
+  async function readNow(agent: SessionAgent): Promise<SessionTokens | null> {
+    const sessionId = agent.persistence?.sessionId;
+    if (!sessionId || !SESSION_ID.test(sessionId)) return null;
+    try {
+      if (agent.provider === "claude") return await claude(agent, sessionId);
+      if (agent.provider === "codex") return await codex(agent, sessionId);
+    } catch {
+      // An unreadable file reads as no figure.
+    }
+    return null;
+  }
+
+  /** Reads one at a time: two over the same file would both advance its offset and skip lines. */
+  let queue: Promise<unknown> = Promise.resolve();
+
   return {
     /** Null for another provider, a session not found, or one without usage yet. */
-    async read(agent: SessionAgent): Promise<SessionTokens | null> {
-      const sessionId = agent.persistence?.sessionId;
-      if (!sessionId || !SESSION_ID.test(sessionId)) return null;
-      try {
-        if (agent.provider === "claude") return await claude(agent, sessionId);
-        if (agent.provider === "codex") return await codex(agent, sessionId);
-      } catch {
-        // An unreadable file reads as no figure.
-      }
-      return null;
+    read(agent: SessionAgent): Promise<SessionTokens | null> {
+      const run = queue.then(() => readNow(agent));
+      queue = run.catch(() => null);
+      return run;
     },
   };
 }
+
+/** The agent fields a watch reads tokens with, as `agents.ref(id).refresh()` gives them. */
+interface AgentSource {
+  agents: { ref(agentId: string): { refresh(): Promise<{ agent: SessionAgent | null } | null | undefined> } };
+}
+
+/** How often a watched session's files are read again: a local stat, and what was appended. */
+export const WATCH_MS = 1_000;
+/** How often an agent without a session yet is asked for again. */
+export const WATCH_AGENT_RETRY_MS = 5_000;
+
+const sameTokens = (a: SessionTokens | null, b: SessionTokens | null) => a === b || (!!a && !!b && a.total === b.total && a.cached === b.cached);
+
+/**
+ * Session tokens kept fresh on the server for the clients that subscribe
+ * (`tasks.session-tokens.watch`): one read loop per agent however many
+ * clients hold it, each change sent to all of them, the last figure at once
+ * to a client that joins. The loop stops when the last client leaves.
+ */
+export function createSessionTokenWatch(reader: Pick<SessionTokenReader, "read">, options: { now?: () => number } = {}) {
+  const now = options.now ?? Date.now;
+  interface Watch {
+    listeners: Set<(tokens: SessionTokens | null) => void>;
+    /** Null until the first read has finished. */
+    last: { tokens: SessionTokens | null } | null;
+    stop(): void;
+  }
+  const watches = new Map<string, Watch>();
+
+  function start(agentId: string, paseo: AgentSource | undefined): Watch {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let agent: SessionAgent | null = null;
+    let askedAt = -Infinity;
+    const watch: Watch = {
+      listeners: new Set(),
+      last: null,
+      stop() {
+        live = false;
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      },
+    };
+    const tick = async () => {
+      timer = null;
+      try {
+        if (!agent?.persistence?.sessionId && paseo && now() - askedAt >= WATCH_AGENT_RETRY_MS) {
+          askedAt = now();
+          const refreshed = await paseo.agents.ref(agentId).refresh().catch(() => null);
+          if (refreshed?.agent) agent = refreshed.agent;
+        }
+        if (!live) return;
+        const tokens = agent ? await reader.read(agent) : null;
+        if (!live || (watch.last && sameTokens(watch.last.tokens, tokens))) return;
+        watch.last = { tokens };
+        for (const listener of [...watch.listeners]) listener(tokens);
+      } finally {
+        if (live) timer = setTimeout(() => void tick(), WATCH_MS);
+      }
+    };
+    void tick();
+    return watch;
+  }
+
+  return {
+    /** Calls `listener` with the figure now (once read) and on each change; returns the release. */
+    watch(agentId: string, paseo: AgentSource | undefined, listener: (tokens: SessionTokens | null) => void): () => void {
+      let watch = watches.get(agentId);
+      if (!watch) {
+        watch = start(agentId, paseo);
+        watches.set(agentId, watch);
+      }
+      const held = watch;
+      held.listeners.add(listener);
+      if (held.last) listener(held.last.tokens);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held.listeners.delete(listener);
+        if (held.listeners.size > 0) return;
+        held.stop();
+        if (watches.get(agentId) === held) watches.delete(agentId);
+      };
+    },
+    /** The agents read now, for tests. */
+    watching: (): string[] => [...watches.keys()],
+    stopAll(): void {
+      for (const watch of watches.values()) {
+        watch.listeners.clear();
+        watch.stop();
+      }
+      watches.clear();
+    },
+  };
+}
+
+export type SessionTokenWatch = ReturnType<typeof createSessionTokenWatch>;
 
 export type SessionTokenReader = ReturnType<typeof createSessionTokenReader>;
