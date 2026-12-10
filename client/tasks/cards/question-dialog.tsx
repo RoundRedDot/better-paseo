@@ -19,7 +19,8 @@ import { useQuestionContext, type QuestionContext } from "../data/question-conte
 import { QuestionContextNote } from "./question-context-note";
 import { QuestionSelectionMark } from "../../components/question-selection-mark";
 import { HoverControl } from "../hover-control";
-import { tipProps } from "./card-hints";
+import { BoardTips, tipProps } from "./card-hints";
+import { branchHint, hintLines, hostHint } from "./pill-hints";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { selectionColorProps } from "../../components/text-selection";
@@ -80,8 +81,11 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
   return <QuestionDialogBody key={key} store={store} state={state} cardById={() => props.card} submit={props.submit} theme={props.theme} language={props.language} compact={props.compact} context={props.context} inline />;
 }
 
+/** How far the Open button's 28 pt circle reaches past its 16 pt arrow: it overlaps the card's padding by this much. */
+const OPEN_INSET = 6;
+
 /** The board card's host pill (`task-card.tsx` `HostPill`) in the dialog's pill style: Paseo's colour, icon and name, outlined while offline. */
-function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; offline: string }) {
+function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; strings: ReturnType<typeof cardStrings> }) {
   const { host, tokens, meta } = props;
   const scale = useTasksFontScale();
   const badge = host.badge ?? DEFAULT_HOST_BADGE;
@@ -94,7 +98,8 @@ function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { f
   return (
     <View
       testID="task-question-host"
-      accessibilityLabel={host.online ? host.label : `${host.label} ${props.offline}`}
+      {...tipProps(hostHint(host, props.strings))}
+      accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
       style={[
         { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, maxWidth: "100%" },
         colors ? { backgroundColor: colors.background } : { backgroundColor: "transparent", borderWidth: 1, borderColor: tokens.card.pillBorder, paddingHorizontal: 8, paddingVertical: 4 },
@@ -103,7 +108,7 @@ function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { f
     >
       <Icon name={badge.glyph} size={14} color={colors?.icon ?? color} />
       {named ? <Text numberOfLines={1} ellipsizeMode="middle" style={[meta, { color, flexShrink: 1, minWidth: 0 }]}>{host.label}</Text> : null}
-      {host.online ? null : <Text numberOfLines={1} style={[meta, { color, flexShrink: 0 }]}>{props.offline}</Text>}
+      {host.online ? null : <Text numberOfLines={1} style={[meta, { color, flexShrink: 0 }]}>{props.strings.hostOffline}</Text>}
     </View>
   );
 }
@@ -122,6 +127,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tipRoot = useRef<View>(null);
   const revealInput = useCallback(() => {
     if (Platform.OS !== "web") scroll.current?.scrollToEnd({ animated: true });
   }, []);
@@ -140,6 +146,11 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const multiple = (questions?.length ?? 0) > 1;
   const canAdvance = !disabled && multiple && !allAnswered;
   const tokens = taskTokens(props.theme);
+  const strings = cardStrings(props.language);
+  const modelHint = card ? hintLines(
+    strings.hint.pair(strings.hint.model, [card.providerLabel, card.modelLabel].filter(Boolean).join(" ")),
+    card.thinkingLabel && strings.hint.pair(strings.hint.thinking, card.thinkingLabel),
+  ) : undefined;
   const neutral = neutralPillColors(tokens);
   const branch = branchPillColors(tokens);
   const prose = { fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground };
@@ -155,12 +166,12 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             </View> : null}
             {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, ...bleed, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
-                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => openOnHost(card.id, card, props.onOpen)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
+                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => openOnHost(card.id, card, props.onOpen)} style={{ width: 28, height: 28, marginVertical: -OPEN_INSET, marginRight: -OPEN_INSET, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>
-                {card.location.branch ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></View> : null}
-                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} offline={cardStrings(props.language).hostOffline} /> : null}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View testID="task-question-model" {...tipProps(modelHint)} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>
+                {card.location.branch ? <View testID="task-question-branch" {...tipProps(branchHint(card.location, strings))} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></View> : null}
+                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} /> : null}
               </View>
             </View> : null}
             {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} /> : null
@@ -216,7 +227,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             {state.submitted ? <Text accessibilityLiveRegion="polite" style={prose}>{words.sent}</Text> : null}
           </>;
   return <TasksTypography theme={props.theme}>
-        <View testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
+        <View ref={tipRoot} testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
           {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
           <View testID="task-question-actions" style={sheet ? { ...sheetFooterStyle(colors.surface2), flexWrap: "wrap", paddingBottom: 16 } : { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             {multiple && !props.compact ? <Text testID="task-question-answer-count" style={[meta, { alignSelf: "center", marginRight: "auto" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
@@ -230,6 +241,8 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               {state.pending ? <ActivityIndicator color={colors.accentForeground} /> : <Text style={[prose, { color: colors.accentForeground }]}>{canAdvance ? words.next : words.submit}</Text>}
             </HoverControl> : null}
           </View>
+          {/* The sheet sits outside the board, where the board's tips do not reach; an inline form is on the board. */}
+          {props.inline ? null : <BoardTips root={tipRoot} theme={props.theme} color={colors.foreground} />}
         </View>
       </TasksTypography>;
 }

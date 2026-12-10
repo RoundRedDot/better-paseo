@@ -29,6 +29,7 @@ import { THINKING_ICON } from "./mode-icons";
 import { subagentFacts } from "../subagent-type";
 import { identityColor, ProjectIcon, projectViewKey } from "./project-icon";
 import { DEFAULT_HOST_BADGE } from "../board/host-badges";
+import { branchHint, hostHint } from "./pill-hints";
 import { SpinnerRing, StatusIcon, StoppedMark } from "./status-icon";
 import { UnreadIcon } from "./unread-icon";
 import { TitleLoading } from "./title-loading";
@@ -1027,14 +1028,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           language={language}
           copy={copyOf(host.label, "Copy host name")}
           onLongPress={longPress}
-          hint={hint("host", () => {
-            const connection = host.activeConnection;
-            return lines(
-              pair(strings.hint.host, host.online ? host.label : `${host.label} · ${strings.hostOffline}`),
-              connection && pair(strings.hint.connection, strings.hint.connectionTypes[connection.type]),
-              connection?.address && pair(strings.hint.address, connection.address),
-            );
-          })}
+          hint={hint("host", () => hostHint(host, strings))}
         />
       ) : null}
       {metaRing}
@@ -1187,15 +1181,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         mono
         copy={copyOf(location.branch, "Copy branch name")}
         onLongPress={longPress}
-        hint={hint("branch", () => {
-          const git = location.git;
-          return lines(
-            pair(strings.hint.branch, location.branch!),
-            git?.dirty && strings.details.dirty,
-            git?.ahead ? strings.hint.ahead(git.ahead) : null,
-            git?.behind ? strings.hint.behind(git.behind) : null,
-          );
-        })}
+        hint={hint("branch", () => branchHint(location, strings))}
       >
         {layout.gitStatus && location.git ? (
           <GitStatus git={location.git} tokens={tokens} size={m.pillText} line={m.pillLine} />

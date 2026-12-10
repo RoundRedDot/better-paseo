@@ -316,6 +316,21 @@ describe("task question dialog", () => {
       expect(JSON.stringify(pill()[0]!.findAllByType("Text" as never).map((node) => node.props.children))).toContain("离线");
       expect(pill()[0]!.findByType("Icon" as never).props.color).toBe(taskTokens(theme as never).foregroundMuted);
     });
+    it("gives the host, model and branch pills the board card's hover tips on the web", async () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      const current = { ...hosted({ ...studio({ color: "sky", glyph: "Laptop", display: "icon" }), activeConnection: { type: "relay", address: null } }), providerLabel: "Claude", modelLabel: "Opus", thinkingLabel: "High" };
+      current.location = { ...current.location, branch: "feat/pill", git: { dirty: true, ahead: 2, behind: null } };
+      await mount(current);
+      const tip = (id: string) => (host(id).props.dataSet as { bctip?: string } | undefined)?.bctip;
+      expect(tip("task-question-host")).toBe("主机：Studio\n连接类型：中继");
+      expect(tip("task-question-model")).toBe("模型：Claude Opus\n思考强度：High");
+      expect(tip("task-question-branch")).toBe("分支：feat/pill\n有未提交改动\n领先 2 个提交");
+    });
+    it("names an offline host in its tip", async () => {
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      await mount(hosted(studio({ color: "sky", glyph: "Laptop", display: "name" }, false)));
+      expect((host("task-question-host").props.dataSet as { bctip?: string }).bctip).toBe("主机：Studio · 离线");
+    });
     it("shows no host pill for a card without a host", async () => {
       await mount();
       expect(pill()).toHaveLength(0);
