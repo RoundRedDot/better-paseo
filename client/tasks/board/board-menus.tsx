@@ -128,7 +128,7 @@ export function projectMenuSections(options: ShownFilterOptions, strings: BoardS
       items: projects.map((project) => {
         const item = optionItem(project, () => toggle(project), { leading: <ProjectIcon location={project.group} size={16} hostId={hostId} /> });
         const path = project.group.projectPath;
-        return path ? { ...item, detail: foldPath(tildePath(path, home), PROJECT_PATH_COLUMNS, 1) } : item;
+        return path ? { ...item, detail: foldPath(tildePath(path, project.group.projectPathForeign ? undefined : home), PROJECT_PATH_COLUMNS, 1) } : item;
       }),
     },
   ];

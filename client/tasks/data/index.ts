@@ -28,7 +28,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, isHistoryLane, remoteCard, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -42,6 +42,8 @@ export interface WorkspaceOption {
   folder?: string | null;
   /** The project's root directory, the project filter's second line. */
   projectPath?: string | null;
+  /** Listed by another host (the all-hosts board): its path is that machine's, not shortened with this one's home. */
+  foreign?: boolean;
 }
 
 export interface TasksOptions {
@@ -4646,7 +4648,9 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
-  function requestProjectIcon(projectId: string) {
+  function requestProjectIcon(projectId: string, card?: { host?: TaskHost }) {
+    // Another host's card (one leaving after All hosts turned off): its project is that host's, unknown here.
+    if (card && remoteCard(card)) return;
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
     if (typeof iconApi.icon !== "function" && !(local ? projectIconsLoader : null)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;

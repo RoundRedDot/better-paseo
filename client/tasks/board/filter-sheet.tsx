@@ -92,7 +92,7 @@ export function FilterSheetBody(props: {
   const [viewport, setViewport] = useState(0);
   const groups = searchWorkspaceGroups(shown.workspaceGroups, query);
   const home = useHomeDirectory();
-  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
+  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath && !project.group.projectPathForeign ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
   // While searching, the workspaces fill the scroller at least, so their field
   // can stay at its top above the keyboard however few rows match.
   const holdTop = searching || query.trim() !== "";

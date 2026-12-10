@@ -624,7 +624,8 @@ export function useBoard(
     // Opened is seen: a task marked unread does not stay in review.
     openedTask(acting.current.paseo, agentId);
   }, []);
-  const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => latest.current.tasks.requestProjectIcon(projectId, card), []);
+  // The board on screen asks: a card leaving after All hosts turned off is drawn by a board this render has already replaced.
+  const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => acting.current.availability.tasks.requestProjectIcon(projectId, card), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
   // Drafts and answered questions are kept per client, not per routing: turning All hosts on or off keeps them, and the open dialog.

@@ -4745,6 +4745,32 @@ describe("Tasks data store", () => {
     expect(fallbackLabelColor("Feature")).toBe("#bb87fc");
   });
 
+  it("asks this host's daemon for no icon of another host's card's project", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace()],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      projectIcons: { "project-id": { data: "aW1hZ2U=", mimeType: "image/png" } },
+    });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      // A card of another host's, leaving after All hosts turned off: the same project id names that host's project.
+      await act(async () => {
+        mounted.current.requestProjectIcon("project-id", { host: { id: "studio", label: "Studio", local: false, online: true } });
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "projects.icon")).toHaveLength(0);
+      await act(async () => {
+        mounted.current.requestProjectIcon("project-id", {});
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "projects.icon")).toHaveLength(1);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
   it("gives the workspace options their project's key and loaded icon, so filter rows match the cards", async () => {
     const host = createFakePaseo({
       agents: [activeAgent("a", { status: "running" })],

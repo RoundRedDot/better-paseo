@@ -201,7 +201,7 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
   const providers = new Map<string, string>();
   const labels = new Map<string, TaskLabel>();
   for (const part of parts) {
-    for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, workspace);
+    for (const workspace of part.tasks.workspaces) if (!workspaces.has(workspace.id)) workspaces.set(workspace.id, part.host.local ? workspace : { ...workspace, foreign: true });
     for (const provider of part.tasks.providers) if (!providers.has(provider.id)) providers.set(provider.id, provider.label);
     for (const label of part.tasks.labels) if (!labels.has(label.name)) labels.set(label.name, label);
   }

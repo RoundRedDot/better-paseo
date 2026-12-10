@@ -165,6 +165,13 @@ describe("menu geometry and keys", () => {
     expect(section!.items.map((item) => item.detail)).toEqual(["~/workspace/…/beautiful-chat", "/srv/app", "~/workspace/…/billing", undefined]);
   });
 
+  it("keeps the folder of a project only another host lists whole, not shortened with this machine's home", () => {
+    const group = { projectId: "shared", projectName: "shared", projectKey: null, projectIcon: null, projectPath: "/Users/alice/shared", projectPathForeign: true, items: [] };
+    const projects = [{ id: "shared", label: "shared", count: 0, on: false, group }];
+    const [section] = projectMenuSections({ workspaceGroups: [], projects, agents: [], labels: [] }, BOARD_STRINGS.en, "host", () => {}, "/Users/alice");
+    expect(section!.items.map((item) => item.detail)).toEqual(["/Users/alice/shared"]);
+  });
+
   it("searches the label, the detail and the group title, every word, ignoring case", () => {
     const groups: MenuSection[] = [
       {

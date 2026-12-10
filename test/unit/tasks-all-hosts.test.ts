@@ -147,6 +147,8 @@ describe("mergeHosts", () => {
     expect(merged.providers).toEqual([{ id: "claude", label: "Claude" }, { id: "codex", label: "Codex" }]);
     expect(merged.labels).toEqual([{ name: "bug", color: "red" }, { name: "docs", color: "green" }]);
     expect(merged.workspaces.map((workspace) => workspace.id)).toEqual(["w1", "w2"]);
+    // Another host's workspace is marked: its project path is that machine's.
+    expect(merged.workspaces.map((workspace) => workspace.foreign === true)).toEqual([false, true]);
     // A project's icon is asked of the hosts that have it.
     merged.requestProjectIcon("p2");
     expect(remoteTasks.requestProjectIcon).toHaveBeenCalledWith("p2");

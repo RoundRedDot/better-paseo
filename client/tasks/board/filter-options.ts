@@ -23,6 +23,8 @@ export interface FilterOptions {
     projectIcon: string | null;
     /** The project's root directory; null for the group of picked workspaces that are gone. */
     projectPath: string | null;
+    /** The path is another host's (`WorkspaceOption.foreign`): this machine's home does not shorten it. */
+    projectPathForeign?: boolean;
     items: FilterOption[];
   }[];
   agents: FilterOption[];
@@ -65,6 +67,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams): Fil
         projectKey: workspace.projectKey ?? null,
         projectIcon: workspace.projectIcon ?? null,
         projectPath: workspace.projectPath ?? null,
+        ...(workspace.foreign ? { projectPathForeign: true } : null),
         items: [],
       };
       groups.set(workspace.projectId, group);
