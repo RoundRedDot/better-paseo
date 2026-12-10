@@ -939,6 +939,15 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const tagSpace = shownParentTag !== null ? metaFit.tag + ARCHIVED_TAG_GAP : 0;
   const metaCut = clip && metaFit.row > 0 && metaFit.text + tagSpace >= metaFit.row - 0.5;
   const clipText = clip ? CLIP_TEXT : null;
+  // A pill that copies takes the touch, so it carries the card's long press too.
+  const longPress = compact || TOUCH ? (event: GestureResponderEvent) => {
+    if (props.onLongPress?.() === false) return;
+    const at = compact ? "touch" as const : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+    setMenu({ at, key: taskKey(card) });
+  } : undefined;
+  const copyOn = props.copyable !== false;
+  const copyOf = (text: string, toast: string) => (copyOn ? { text, toast } : undefined);
+  const host = card.host;
   const metaRow = hasMeta ? (
     <View
       style={{ flexDirection: "row", alignItems: "center", gap: GAP, minHeight: metaLine, zIndex: ringZ }}
@@ -1009,7 +1018,25 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           </View>
         ) : null}
       </View>
-      {card.host ? <HostPill host={card.host} tokens={tokens} compact={compact} strings={strings} hint={hintProps(hint("host", () => pair(strings.hint.host, card.host!.online ? card.host!.label : `${card.host!.label} \u00b7 ${strings.hostOffline}`)))} /> : null}
+      {host ? (
+        <HostPill
+          host={host}
+          tokens={tokens}
+          compact={compact}
+          strings={strings}
+          language={language}
+          copy={copyOf(host.label, "Copy host name")}
+          onLongPress={longPress}
+          hint={hint("host", () => {
+            const connection = host.activeConnection;
+            return lines(
+              pair(strings.hint.host, host.online ? host.label : `${host.label} · ${strings.hostOffline}`),
+              connection && pair(strings.hint.connection, strings.hint.connectionTypes[connection.type]),
+              connection?.address && pair(strings.hint.address, connection.address),
+            );
+          })}
+        />
+      ) : null}
       {metaRing}
       {historyTip !== null ? (
         <View
@@ -1081,16 +1108,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   );
 
   // Pills ------------------------------------------------------------------
-  // A pill that copies takes the touch, so it carries the card's long press too.
-  const longPress = compact || TOUCH ? (event: GestureResponderEvent) => {
-    if (props.onLongPress?.() === false) return;
-    const at = compact ? "touch" as const : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-    setMenu({ at, key: taskKey(card) });
-  } : undefined;
   const pill = { tokens, compact, language, searchQuery: query };
-  // Model, branch and folder copy what they show.
-  const copyOn = props.copyable !== false;
-  const copyOf = (text: string, toast: string) => (copyOn ? { text, toast } : undefined);
   const pills: ReactNode[] = [];
   // Model and thinking in one item, in the brand's borderless status-pill colours:
   // the mark and the model, a middle dot, then the Brain icon and the thinking level. With the model
@@ -1889,6 +1907,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
 interface PillProps {
   tokens: TaskTokens;
   compact: boolean;
+  style?: StyleProp<ViewStyle>;
   /** The pill's text; a pill of icons and counts passes children instead. */
   label?: string;
   searchQuery?: string;
@@ -1956,7 +1975,10 @@ const HOST_PILL_MAX = { desktop: 150, phone: 200 } as const;
  * its icon and name, its icon alone, or nothing, in its colour. An offline
  * host's pill is outlined and muted, and says so in words.
  */
-function HostPill(props: { host: TaskHost; tokens: TaskTokens; compact: boolean; strings: ReturnType<typeof cardStrings>; hint: object }) {
+function HostPill(props: Pick<PillProps, "tokens" | "compact" | "language" | "copy" | "onLongPress" | "hint"> & {
+  host: TaskHost;
+  strings: ReturnType<typeof cardStrings>;
+}) {
   const { host, tokens, compact } = props;
   const scale = useTasksFontScale();
   const badge = host.badge ?? DEFAULT_HOST_BADGE;
@@ -1966,16 +1988,21 @@ function HostPill(props: { host: TaskHost; tokens: TaskTokens; compact: boolean;
   const color = colors?.text ?? tokens.foregroundMuted;
   const named = badge.display === "name";
   return (
-    <View
+    <Pill
+      tokens={tokens}
+      compact={compact}
+      language={props.language}
+      copy={props.copy}
+      onLongPress={props.onLongPress}
+      hint={props.hint}
+      solid={colors ?? undefined}
+      clear={!host.online}
       style={[
-        colors ? pillStyle(tokens, compact, null, colors, scale) : pillStyle(tokens, compact, null, undefined, scale),
-        host.online ? null : { backgroundColor: "transparent" },
         { flexShrink: 0, marginLeft: GAP, maxWidth: (compact ? HOST_PILL_MAX.phone : HOST_PILL_MAX.desktop) * scale },
         named || !host.online ? null : { justifyContent: "center", paddingHorizontal: 0 },
       ]}
       accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
       testID="task-card-host"
-      {...props.hint}
     >
       <Icon name={badge.glyph} size={m.pillIcon} color={colors?.icon ?? color} />
       {named ? (
@@ -1988,7 +2015,7 @@ function HostPill(props: { host: TaskHost; tokens: TaskTokens; compact: boolean;
           {props.strings.hostOffline}
         </Text>
       )}
-    </View>
+    </Pill>
   );
 }
 
@@ -2053,7 +2080,7 @@ function Pill(props: PillProps) {
   if (props.copy) return <CopyPill {...props} copy={props.copy} />;
   return (
     <View
-      style={[pillStyle(props.tokens, props.compact, props.tint ?? null, props.solid, scale), props.clear ? { backgroundColor: "transparent" } : null]}
+      style={[pillStyle(props.tokens, props.compact, props.tint ?? null, props.solid, scale), props.clear ? { backgroundColor: "transparent" } : null, props.style]}
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       {...hintProps(props.hint)}
@@ -2091,6 +2118,7 @@ function CopyPill(props: PillProps & { copy: NonNullable<PillProps["copy"]> }) {
         return [
           base,
           props.clear ? { backgroundColor: "transparent" } : null,
+          props.style,
           pillLift(props, lift),
           scaleStyle(lift.scale),
           webTransition,

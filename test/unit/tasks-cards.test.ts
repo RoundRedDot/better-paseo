@@ -2369,6 +2369,28 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     expect(pills(await render(badged({ color: "emerald", glyph: "Laptop", display: "hidden" })))).toHaveLength(0);
   });
 
+  it("copies the host name from an icon-only pill", async () => {
+    clipboard.copyText.mockClear();
+    clipboard.show.mockClear();
+    const selected = vi.fn();
+    const host: TaskHost = { ...STUDIO, badge: { color: "emerald", glyph: "Laptop", display: "icon" } };
+    const tree = await render(cardElement({ ...sample("sample-running"), host }, { onSelect: selected }));
+    const pill = () => hostByTestId(tree.root, "task-card-host");
+
+    expect(pill().props.accessibilityRole).toBe("button");
+    await act(async () => pill().props.onPress());
+    expect(clipboard.copyText).toHaveBeenCalledWith("Studio");
+    expect(clipboard.show).toHaveBeenCalledWith("Copied host name");
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("keeps the host badge static when card copying is disabled", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: STUDIO }, { copyable: false }));
+    const pill = hostByTestId(tree.root, "task-card-host");
+    expect(texts(pill)).toEqual(["Studio"]);
+    expect(pill.props.onPress).toBeUndefined();
+  });
+
   it("reads every Paseo host colour on both themes, and none as neutral", () => {
     for (const theme of [LIGHT, DARK]) {
       const tokens = taskTokens(theme);

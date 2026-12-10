@@ -299,8 +299,15 @@ export interface TaskHost {
   local: boolean;
   /** False while the host is not connected: its cards stay as last read. */
   online: boolean;
+  activeConnection?: TaskHostConnection;
   /** How Paseo draws this host's badge (`board/host-badges.ts`); absent draws the defaults. */
   badge?: TaskHostBadge;
+}
+
+/** Matches the optional active transport information in Paseo's host summary. */
+export interface TaskHostConnection {
+  readonly type: "directTcp" | "directSocket" | "directPipe" | "remoteSsh" | "relay" | "routed";
+  readonly address: string | null;
 }
 
 /** A host's badge as Paseo's host appearance sets it. */

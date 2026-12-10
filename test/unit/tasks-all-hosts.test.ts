@@ -5,7 +5,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard, type ConfiguredHost } from "../../client/tasks/board/all-hosts";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { remoteApi } from "../../client/tasks/data/remote-api";
@@ -849,7 +849,12 @@ describe("useAllHostsBoard over time", () => {
   it("keeps the merged calls and the routed API across snapshots and renames, and a host's cards while it is offline", async () => {
     const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
     const remote = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
-    let studio = { serverId: "studio", label: "Studio", status: "online" };
+    let studio: ConfiguredHost = {
+      serverId: "studio",
+      label: "Studio",
+      status: "online",
+      activeConnection: { type: "directTcp", address: "studio.example.com:6767" },
+    };
     // As Paseo's borrowed client does: every call throws once the host is offline (the SDK's `ref` reads the server id).
     const ref = remote.paseo.agents.ref.bind(remote.paseo.agents);
     const remoteRef = vi.spyOn(remote.paseo.agents, "ref").mockImplementation((agent) => {
@@ -882,6 +887,15 @@ describe("useAllHostsBoard over time", () => {
         expect(current.tasks[key]).toBe(first.tasks[key]);
       }
       expect(current.paseo).toBe(first.paseo);
+      expect(current.tasks.byId.get("studio-1")!.host!.activeConnection).toEqual({
+        type: "directTcp", address: "studio.example.com:6767",
+      });
+      studio = { ...studio, activeConnection: { type: "relay", address: "relay.example.com:443" } };
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      expect(current.tasks.byId.get("studio-1")!.host!.activeConnection).toEqual({
+        type: "relay", address: "relay.example.com:443",
+      });
+      expect(current.paseo).toBe(first.paseo);
       // Renamed: the pill changes, the routed API does not.
       studio = { ...studio, label: "Studio M4" };
       await act(async () => { renderer.update(React.createElement(Probe)); });
@@ -894,6 +908,7 @@ describe("useAllHostsBoard over time", () => {
       await settle();
       const card = current.tasks.byId.get("studio-1")!;
       expect(card.host).toMatchObject({ id: "studio", online: false });
+      expect(card.host?.activeConnection).toBeUndefined();
       expect(current.tasks.error).toBeNull();
       const handle = current.paseo.agents.ref("studio-1");
       expect(handle.current()).toBeNull();

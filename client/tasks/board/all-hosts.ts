@@ -1,7 +1,7 @@
 import { useInsertionEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
-import type { HostScope, TaskHost, TaskHostBadge } from "../model";
+import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
@@ -17,6 +17,7 @@ export interface ConfiguredHost {
   readonly serverId: string;
   readonly label: string;
   readonly status: string;
+  readonly activeConnection?: TaskHostConnection | null;
   /** How Paseo draws the host's badge, where Paseo hands it to plugins; read from its storage otherwise (`host-badges.ts`). */
   readonly appearance?: unknown;
 }
@@ -150,14 +151,15 @@ function commitCardApis(remotes: readonly Remote[]): void {
 const hostObjects = new WeakMap<object, Map<string, TaskHost>>();
 const OWN_HOST = {};
 
-function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, api?: PaseoApi): TaskHost {
+function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, connection: TaskHostConnection | null | undefined, api?: PaseoApi): TaskHost {
   const scope = api ?? OWN_HOST;
   let known = hostObjects.get(scope);
   if (!known) hostObjects.set(scope, (known = new Map()));
-  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display]);
+  const activeConnection = online ? connection ?? undefined : undefined;
+  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display, activeConnection?.type, activeConnection?.address]);
   let host = known.get(key);
   if (!host) {
-    host = { id, label, local, online, badge };
+    host = { id, label, local, online, badge, activeConnection };
     known.set(key, host);
     if (api) setHostApi(host, api);
   }
@@ -260,7 +262,7 @@ export function useAllHostsBoard(
     for (const host of others) {
       const online = host.status === "online";
       const api = borrow(host.serverId, online, seen);
-      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), cardsApi(host.serverId, api, online)), api });
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), host.activeConnection, cardsApi(host.serverId, api, online)), api });
     }
   }
   const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
@@ -279,7 +281,7 @@ export function useAllHostsBoard(
   const off = useMemo(() => (ready ? remotes.flatMap((remote, index) => (on(remote) ? [] : [{ id: remote.host.id, tasks: remoteTasks[index]! }])) : []), [ready, remotes, remoteTasks, offApis]); // eslint-disable-line react-hooks/exhaustive-deps
   // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
   const ownSummary = configured.find((host) => host.serverId === own.id);
-  const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary));
+  const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary), ownSummary?.activeConnection);
   // A host whose connection Paseo replaced has a new store, which reads its
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).

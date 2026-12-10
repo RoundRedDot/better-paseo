@@ -275,6 +275,25 @@ describe("TaskCardView on web", () => {
     expect(style().backgroundColor).toBe("transparent");
     await act(async () => renderer.unmount());
   });
+  it("lifts the icon-only host pill like the branch pill on hover", async () => {
+    const card = {
+      ...props("sample-running").card,
+      host: { id: "studio", label: "Studio", local: false, online: true, badge: { color: "emerald", glyph: "Laptop", display: "icon" as const } },
+    };
+    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card })));
+    const pill = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const shadow = (id: string) => Object.assign({}, ...[pill(id).props.style].flat(Infinity).filter(Boolean)).boxShadow;
+    const resting = shadow("task-card-host");
+
+    await act(async () => pill("task-card-host").props.onHoverIn());
+    await act(async () => pill("pill-branch").props.onHoverIn());
+    expect(shadow("task-card-host")).toBe(taskTokens(THEME).card.buttonShadowHover);
+    expect(shadow("task-card-host")).toBe(shadow("pill-branch"));
+    await act(async () => pill("task-card-host").props.onHoverOut());
+    expect(shadow("task-card-host")).toBe(resting);
+    await act(async () => renderer.unmount());
+  });
+
   it("uses the shared fill for bottom action bar hover", async () => {
     const tokens = taskTokens(THEME);
     const card = sampleCards(NOW).find((item) => item.id === "sample-running")!;
@@ -1284,6 +1303,36 @@ describe("TaskCardView hover hints", () => {
       const hint = texts(renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint")).join("");
       if (expected) expect(hint.split("\n").at(-1)).toBe(expected);
       else expect(hint).not.toContain("工作目录：");
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["en", true, { type: "directTcp", address: "studio.example.com:6767" }, "Host: Studio\nConnection: Direct TCP\nAddress: studio.example.com:6767"],
+    ["zh", true, { type: "relay", address: "relay.example.com:443" }, "主机：Studio\n连接类型：中继\n地址：relay.example.com:443"],
+    ["zh", true, { type: "routed", address: null }, "主机：Studio\n连接类型：经主机转发"],
+    ["zh", false, undefined, "主机：Studio · 离线"],
+    ["en", true, undefined, "Host: Studio"],
+  ] as const)("shows the active connection in the host hint (%s, online=%s, %j)", async (language, online, activeConnection, expected) => {
+    vi.useFakeTimers();
+    try {
+      const { card: cardNode, listeners } = fakeCard("task-card-sample-running");
+      const base = props("sample-running");
+      const card = { ...base.card, host: { id: "studio", label: "Studio", local: false, online, activeConnection } };
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TaskCardView, { ...base, card, language }), {
+          createNodeMock: (node) => (node.props as Record<string, unknown>).testID === "task-card-sample-running" ? cardNode : { props: node.props },
+        });
+      });
+      const badge = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-host");
+      expect(badge.props.dataSet?.bchint).toBe("host");
+      await act(async () => listeners.get("pointerover")!({ pointerType: "mouse", target: mark("host", { left: 400, top: 80, width: 20, height: 20 }) }));
+      await act(async () => { vi.advanceTimersByTime(400); });
+      const hint = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint");
+      expect(texts(hint).join("")).toBe(expected);
       await act(async () => renderer.unmount());
     } finally {
       vi.useRealTimers();

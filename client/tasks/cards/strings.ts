@@ -110,6 +110,9 @@ const en = {
   hint: {
     pair: (name: string, value: string) => `${name}: ${value}`,
     host: "Host",
+    connection: "Connection",
+    address: "Address",
+    connectionTypes: { directTcp: "Direct TCP", directSocket: "Local socket", directPipe: "Named pipe", remoteSsh: "SSH", relay: "Relay", routed: "Routed via another host" },
     project: "Project",
     workspace: "Workspace",
     status: "Status",
@@ -373,6 +376,9 @@ const zh: CardStrings = {
   hint: {
     pair: (name, value) => `${name}：${value}`,
     host: "主机",
+    connection: "连接类型",
+    address: "地址",
+    connectionTypes: { directTcp: "TCP 直连", directSocket: "本地套接字", directPipe: "命名管道", remoteSsh: "SSH", relay: "中继", routed: "经主机转发" },
     project: "项目",
     workspace: "工作区",
     status: "状态",
