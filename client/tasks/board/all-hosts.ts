@@ -1,11 +1,12 @@
 import { useInsertionEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
-import type { TaskHost } from "../model";
+import type { TaskHost, TaskHostBadge } from "../model";
 import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
 import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
 import { hostApi, setHostApi } from "../data/route-owner";
+import { hostBadgeOf, useHostBadges } from "./host-badges";
 
 /**
  * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
@@ -16,6 +17,8 @@ export interface ConfiguredHost {
   readonly serverId: string;
   readonly label: string;
   readonly status: string;
+  /** How Paseo draws the host's badge, where Paseo hands it to plugins; read from its storage otherwise (`host-badges.ts`). */
+  readonly appearance?: unknown;
 }
 
 interface HostsApi {
@@ -147,14 +150,14 @@ function commitCardApis(remotes: readonly Remote[]): void {
 const hostObjects = new WeakMap<object, Map<string, TaskHost>>();
 const OWN_HOST = {};
 
-function hostObject(id: string, label: string, local: boolean, online: boolean, api?: PaseoApi): TaskHost {
+function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, api?: PaseoApi): TaskHost {
   const scope = api ?? OWN_HOST;
   let known = hostObjects.get(scope);
   if (!known) hostObjects.set(scope, (known = new Map()));
-  const key = JSON.stringify([id, label, local, online]);
+  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display]);
   let host = known.get(key);
   if (!host) {
-    host = { id, label, local, online };
+    host = { id, label, local, online, badge };
     known.set(key, host);
     if (api) setHostApi(host, api);
   }
@@ -212,12 +215,14 @@ export function useAllHostsBoard(
   // the host list alone does not always show.
   const next: Remote[] = [];
   const seen = useRef(new Map<string, PaseoApi>()).current;
+  // Each host's pill follows its badge in Paseo; read only while another host may join the board.
+  const badges = useHostBadges(canShowAllHosts() && others.length > 0);
   if (canShowAllHosts()) {
     for (const host of others) {
       if (picked && !picked.includes(host.serverId)) continue;
       const online = host.status === "online";
       const api = borrow(host.serverId, online, seen);
-      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, cardsApi(host.serverId, api, online)), api });
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), cardsApi(host.serverId, api, online)), api });
     }
   }
   const last = useRef<readonly Remote[]>(NO_REMOTES);
@@ -231,8 +236,8 @@ export function useAllHostsBoard(
   const apis = lastApis.current;
   const remoteTasks = useHostsTasks(apis, options, beforeRelease);
   // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
-  const ownStatus = configured.find((host) => host.serverId === own.id)?.status;
-  const ownHost = hostObject(own.id, own.label, true, ownStatus === undefined || ownStatus === "online");
+  const ownSummary = configured.find((host) => host.serverId === own.id);
+  const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary));
   // A host whose connection Paseo replaced has a new store, which reads its
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).

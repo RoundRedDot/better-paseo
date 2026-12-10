@@ -134,6 +134,7 @@ import type { TitleUpdateState } from "../../shared/title-generation";
 import { TagMark } from "../../client/tasks/cards/tag-mark";
 import { resetSectionChoices } from "../../client/tasks/cards/detail-collapse";
 import { FLASH } from "../../client/tasks/board/breathing";
+import { HOST_COLORS, hostForeground } from "../../client/tasks/board/host-badges";
 import { cornerLayout, FOLD_TINT, hostPillColors, MARK_DOT, MARK_DOT_BOX, markHue, markRest, OVERLAY_ROW_Z, ringNudge, warningHit } from "../../client/tasks/cards/task-card";
 import { SubtaskRow, SubtaskMetadata } from "../../client/tasks/cards/subtask-row";
 import { ChildMark } from "../../client/tasks/cards/child-mark";
@@ -2340,7 +2341,7 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     expect(pills(tree)).toHaveLength(0);
   });
 
-  it("ends the meta row with the host in its identity colour, after the location", async () => {
+  it("ends the meta row with the host's icon and name, neutral while Paseo gives it no colour, after the location", async () => {
     const tree = await render(cardElement({ ...sample("sample-running"), host: STUDIO, context: { usedTokens: 46, maxTokens: 100 } }));
     const meta = hostByTestId(tree.root, "task-card-meta");
     const pill = hostByTestId(meta, "task-card-host");
@@ -2348,27 +2349,45 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     const hostIndex = row.findIndex((child) => child === pill || child.findAll((node) => node === pill).length > 0);
     expect(hostIndex).toBe(row.length - 1);
     expect(texts(pill)).toEqual(["Studio"]);
-    expect(icons(pill)).toEqual(["Monitor"]);
-    expect(flat(pill.props.style)).toMatchObject({ backgroundColor: hostPillColors(taskTokens(LIGHT), "studio").background, flexShrink: 0 });
+    expect(icons(pill)).toEqual(["Server"]);
+    expect(flat(pill.props.style)).toMatchObject({ backgroundColor: taskTokens(LIGHT).card.pillFill, flexShrink: 0 });
     // The ring sits in the agent pill, not beside the host.
     expect(meta.findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
     expect(hostByTestId(hostByTestId(tree.root, "pill-model"), "task-card-context")).toBeDefined();
   });
 
-  it("keeps one colour per host, readable on both themes", () => {
+  it("draws the host as Paseo's badge does: its colour and icon, with the name, the icon alone, or nothing", async () => {
+    const badged = (badge: TaskHost["badge"]) => cardElement({ ...sample("sample-running"), host: { ...STUDIO, badge } });
+    const named = hostByTestId((await render(badged({ color: "emerald", glyph: "Laptop", display: "name" }))).root, "task-card-host");
+    expect(texts(named)).toEqual(["Studio"]);
+    expect(icons(named)).toEqual(["Laptop"]);
+    expect(flat(named.props.style).backgroundColor).toBe(hostPillColors(taskTokens(LIGHT), "emerald")!.background);
+    const iconOnly = hostByTestId((await render(badged({ color: "emerald", glyph: "Cloud", display: "icon" }))).root, "task-card-host");
+    expect(texts(iconOnly)).toEqual([]);
+    expect(icons(iconOnly)).toEqual(["Cloud"]);
+    expect(iconOnly.props.accessibilityLabel).toBe("Studio");
+    expect(pills(await render(badged({ color: "emerald", glyph: "Laptop", display: "hidden" })))).toHaveLength(0);
+  });
+
+  it("reads every Paseo host colour on both themes, and none as neutral", () => {
     for (const theme of [LIGHT, DARK]) {
       const tokens = taskTokens(theme);
-      const colors = hostPillColors(tokens, "studio");
-      expect(hostPillColors(tokens, "studio")).toEqual(colors);
-      expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      expect(hostPillColors(tokens, "none")).toBeNull();
+      for (const color of HOST_COLORS.filter((name) => name !== "none")) {
+        const colors = hostPillColors(tokens, color)!;
+        expect(colors.icon).toBe(hostForeground(color, tokens.isDark));
+        expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
-  it("outlines an offline host, muted, with a crossed monitor and the word Offline", async () => {
-    const tree = await render(cardElement({ ...sample("sample-running"), host: { ...STUDIO, online: false } }));
+  it("outlines an offline host, muted, with its icon and the word Offline, whatever the badge shows", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: { ...STUDIO, online: false, badge: { color: "emerald", glyph: "Laptop", display: "name" } } }));
     const pill = hostByTestId(tree.root, "task-card-host");
     expect(texts(pill)).toEqual(["Studio", "离线"]);
-    expect(icons(pill)).toEqual(["MonitorOff"]);
+    expect(icons(pill)).toEqual(["Laptop"]);
+    const iconOnly = hostByTestId((await render(cardElement({ ...sample("sample-running"), host: { ...STUDIO, online: false, badge: { color: "emerald", glyph: "Laptop", display: "icon" } } }))).root, "task-card-host");
+    expect(texts(iconOnly)).toEqual(["离线"]);
     expect(flat(pill.props.style).backgroundColor).toBe("transparent");
     expect(pill.props.accessibilityLabel).toBe("Studio 离线");
   });

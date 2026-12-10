@@ -6,6 +6,7 @@ import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost }
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
 import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard } from "../../client/tasks/board/all-hosts";
+import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { remoteApi } from "../../client/tasks/data/remote-api";
 import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
@@ -592,6 +593,7 @@ describe("useAllHostsBoard with the host filter", () => {
     const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
     const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
     const borrowed: string[] = [];
+    setRegistryReaderForTests(() => JSON.stringify([{ serverId: "studio", label: "Studio", appearance: { color: "emerald", icon: "laptop", badgeDisplay: "icon" } }]));
     setHostsApiForTests({
       useHosts: () => [
         { serverId: "own", label: "This Mac", status: "online" },
@@ -629,6 +631,9 @@ describe("useAllHostsBoard with the host filter", () => {
       await act(async () => renderer.update(React.createElement(Probe, { picked: null })));
       await settle();
       expect(ids()).toEqual(["laptop-1", "own-1", "studio-1"]);
+      // Each host's cards carry its badge as Paseo stores it, and the defaults without one.
+      expect(current.tasks.byId.get("studio-1")!.host!.badge).toEqual({ color: "emerald", glyph: "Laptop", display: "icon" });
+      expect(current.tasks.byId.get("own-1")!.host!.badge).toEqual({ color: "none", glyph: "Server", display: "name" });
       // Only the board's own host picked: its own handle, untouched.
       await act(async () => renderer.update(React.createElement(Probe, { picked: [] })));
       await settle();
@@ -637,6 +642,7 @@ describe("useAllHostsBoard with the host filter", () => {
     } finally {
       await act(async () => renderer?.unmount());
       setHostsApiForTests(null);
+      resetHostBadgesForTests();
     }
   });
 });

@@ -28,6 +28,7 @@ import { agentPillColors, BrandMark, branchPillColors, contrastRatio, neutralPil
 import { THINKING_ICON } from "./mode-icons";
 import { subagentFacts } from "../subagent-type";
 import { identityColor, ProjectIcon, projectViewKey } from "./project-icon";
+import { DEFAULT_HOST_BADGE, hostForeground } from "../board/host-badges";
 import { SpinnerRing, StatusIcon, StoppedMark } from "./status-icon";
 import { UnreadIcon } from "./unread-icon";
 import { TitleLoading } from "./title-loading";
@@ -1929,42 +1930,59 @@ interface PillProps {
  * host's name in its identity colour, a stronger tint than an agent pill's so
  * the host reads first. An offline host's is outlined and muted, and says so.
  */
-export function hostPillColors(tokens: TaskTokens, hostId: string): AgentPillColors {
-  const hue = identityColor(`host:${hostId}`);
-  const background = mix(tokens.card.background, hue, tokens.isDark ? 0.26 : 0.16);
-  let toward = tokens.isDark ? 0.55 : 0.4;
-  let text = mix(hue, tokens.foreground, toward);
+/**
+ * A host pill's colours in the host's Paseo colour: its ink (Paseo's
+ * `identityForeground`) on a tint of it, as Paseo tints a badge ground.
+ * Null for a host with no colour ("none"): the pill is neutral grey.
+ */
+export function hostPillColors(tokens: TaskTokens, color: string): AgentPillColors | null {
+  const ink = hostForeground(color, tokens.isDark);
+  if (!ink) return null;
+  const background = mix(tokens.card.background, ink, tokens.isDark ? 0.16 : 0.12);
+  let toward = 0;
+  let text = ink;
   while (contrastRatio(text, background) < 4.5 && toward < 1) {
     toward = Math.min(1, toward + 0.05);
-    text = mix(hue, tokens.foreground, toward);
+    text = mix(ink, tokens.foreground, toward);
   }
-  return { background, text, icon: tokens.isDark ? mix(hue, tokens.foreground, 0.35) : hue };
+  return { background, text, icon: ink };
 }
 
 /** Widest a host pill gets before its name truncates. */
 const HOST_PILL_MAX = { desktop: 150, phone: 200 } as const;
 
+/**
+ * The card's host, drawn as Paseo draws the host's badge (`host-badges.ts`):
+ * its icon and name, its icon alone, or nothing, in its colour. An offline
+ * host's pill is outlined and muted, and says so in words.
+ */
 function HostPill(props: { host: TaskHost; tokens: TaskTokens; compact: boolean; strings: ReturnType<typeof cardStrings>; hint: object }) {
   const { host, tokens, compact } = props;
   const scale = useTasksFontScale();
+  const badge = host.badge ?? DEFAULT_HOST_BADGE;
+  if (badge.display === "hidden") return null;
   const m = compact ? PHONE : DESKTOP;
-  const colors = host.online ? hostPillColors(tokens, host.id) : null;
+  const colors = host.online ? hostPillColors(tokens, badge.color) : null;
   const color = colors?.text ?? tokens.foregroundMuted;
+  const named = badge.display === "name";
   return (
     <View
       style={[
         colors ? pillStyle(tokens, compact, null, colors, scale) : pillStyle(tokens, compact, null, undefined, scale),
-        colors ? null : { backgroundColor: "transparent" },
+        host.online ? null : { backgroundColor: "transparent" },
         { flexShrink: 0, marginLeft: GAP, maxWidth: (compact ? HOST_PILL_MAX.phone : HOST_PILL_MAX.desktop) * scale },
+        named || !host.online ? null : { justifyContent: "center", paddingHorizontal: 0 },
       ]}
       accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
       testID="task-card-host"
       {...props.hint}
     >
-      <Icon name={host.online ? "Monitor" : "MonitorOff"} size={m.pillIcon} color={colors?.icon ?? color} />
-      <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: m.pillText, lineHeight: m.pillLine, color, fontWeight: host.online ? "500" : "400", flexShrink: 1, minWidth: 0 }}>
-        {host.label}
-      </Text>
+      <Icon name={badge.glyph} size={m.pillIcon} color={colors?.icon ?? color} />
+      {named ? (
+        <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: m.pillText, lineHeight: m.pillLine, color, fontWeight: host.online ? "500" : "400", flexShrink: 1, minWidth: 0 }}>
+          {host.label}
+        </Text>
+      ) : null}
       {host.online ? null : (
         <Text numberOfLines={1} style={{ fontSize: m.pillText, lineHeight: m.pillLine, color, flexShrink: 0 }} testID="task-card-host-offline">
           {props.strings.hostOffline}

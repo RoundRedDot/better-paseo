@@ -61,8 +61,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
   it("shows only with a second host, shows every host's tasks with their own pills, and narrows to the picked hosts", async () => {
     // B's registry entry, as the app writes it when it connects.
     const second = await connectPage(browser, web.url, b.host);
-    // Both private daemons run on this machine under its name: B gets a name of its own, as a user may give it.
-    const entryB = { ...(await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0])), label: "Second host" };
+    // Both private daemons run on this machine under its name: B gets a name of its own, and a badge set in Paseo's
+    // host settings to draw its icon alone, in a colour.
+    const entryB = {
+      ...(await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0])),
+      label: "Second host",
+      appearance: { color: "emerald", icon: "cloud", badgeDisplay: "icon" },
+    };
     await second.page.context().close();
 
     const { page, serverId, errors } = await connectPage(browser, web.url, a.host, { width: 1600, height: 1000 });
@@ -94,10 +99,18 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     await hostButton.waitFor({ timeout: 30_000 });
     await cardB.waitFor({ timeout: 60_000 }).catch(async (error: unknown) => { await shot("no-remote"); throw error; });
     await shot("all-hosts");
-    const pill = async (card: typeof cardA) => (await card.getByTestId("task-card-host").innerText()).trim();
-    expect(await pill(cardA)).toContain(labels[serverId]);
-    expect(await pill(cardB)).toContain(labels[entryB.serverId]);
-    expect(await pill(cardA)).not.toBe(await pill(cardB));
+    if (OUT) {
+      await cardA.screenshot({ path: `${OUT}/card-own.png` });
+      await cardB.screenshot({ path: `${OUT}/card-second.png` });
+    }
+    // A's badge is untouched: its name. B's draws its icon alone, named for assistive tech, in its colour.
+    const pillA = cardA.getByTestId("task-card-host");
+    const pillB = cardB.getByTestId("task-card-host");
+    expect((await pillA.innerText()).trim()).toBe(labels[serverId]);
+    expect((await pillB.innerText()).trim()).toBe("");
+    expect(await pillB.getAttribute("aria-label")).toBe("Second host");
+    const background = (pill: typeof pillA) => pill.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(await background(pillB)).not.toBe(await background(pillA));
 
     // Pick the second host only: the board's own task leaves.
     const option = (label: string) => page.getByRole("menuitem").filter({ hasText: label });

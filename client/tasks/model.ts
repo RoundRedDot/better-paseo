@@ -299,6 +299,18 @@ export interface TaskHost {
   local: boolean;
   /** False while the host is not connected: its cards stay as last read. */
   online: boolean;
+  /** How Paseo draws this host's badge (`board/host-badges.ts`); absent draws the defaults. */
+  badge?: TaskHostBadge;
+}
+
+/** A host's badge as Paseo's host appearance sets it. */
+export interface TaskHostBadge {
+  /** One of Paseo's host colours (`HOST_COLORS`); "none" is neutral. */
+  color: string;
+  /** The Lucide icon Paseo draws for the host's icon. */
+  glyph: string;
+  /** The name and the icon, the icon alone, or no badge. */
+  display: "name" | "icon" | "hidden";
 }
 
 /**

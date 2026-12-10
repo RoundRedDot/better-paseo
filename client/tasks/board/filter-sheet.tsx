@@ -178,10 +178,10 @@ export function FilterSheetBody(props: {
                 {board.hosts.options.map((host) => (
                   <Chip
                     key={host.id}
-                    option={host}
+                    option={host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }}
                     theme={theme}
                     pill={props.phone}
-                    leading={<Icon name={host.online ? FILTER_ICONS.host : "MonitorOff"} size={14} color={colors.foregroundMuted} />}
+                    leading={<Icon name={host.glyph} size={14} color={colors.foregroundMuted} />}
                     hideCount
                     onPress={() => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, host.id) }))}
                   />

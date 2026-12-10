@@ -163,7 +163,7 @@ export function hostMenuSections(hosts: readonly HostOption[], strings: BoardStr
       items: hosts.map((host) => ({
         key: host.id,
         label: host.label,
-        icon: host.online ? FILTER_ICONS.host : "MonitorOff",
+        icon: host.glyph,
         hint: host.online ? undefined : strings.hostOffline,
         checked: host.on,
         keepOpen: true,

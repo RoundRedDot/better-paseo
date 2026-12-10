@@ -36,6 +36,8 @@ export interface FilterOptions {
 /** One of Paseo's configured hosts in the host filter. It shows no count: another host's cards load only while it is picked. */
 export interface HostOption extends FilterOption {
   online: boolean;
+  /** The Lucide icon Paseo draws for the host (`host-badges.ts`). */
+  glyph: string;
   /** The board's own host. */
   local: boolean;
 }

@@ -24,7 +24,8 @@ import { carriedSettings, useCarriedTasks } from "./carry";
 import { lingerBoard } from "./prefetch";
 import { cardFilterState, clearedParams, filterToCard, type HostOption } from "./filter-options";
 import { encodeSort, nameCompare, sortLaneCards } from "./sort";
-import { canShowAllHosts, useAllHostsBoard, useConfiguredHosts } from "./all-hosts";
+import { canShowAllHosts, useAllHostsBoard, useConfiguredHosts, type ConfiguredHost } from "./all-hosts";
+import { hostBadgeOf, useHostBadges } from "./host-badges";
 import {
   boardClearCount,
   decodeBoardParams,
@@ -579,16 +580,24 @@ export function useBoard(
       latest.current.toast.error(latest.current.strings.archivedLane.saveFailed);
     });
   }, [updateDevice]);
+  const hostBadges = useHostBadges(hostFilterShown);
   const hostOptions = useMemo<readonly HostOption[]>(() => {
     if (!hostFilterShown) return NO_HOST_OPTIONS;
     const own = configuredHosts.find((host) => host.serverId === hostId);
-    const option = (id: string, label: string, status: string | undefined, local: boolean): HostOption =>
-      ({ id, label: label || id, count: 0, on: params.hosts.includes(id), online: status === undefined || status === "online", local });
+    const option = (id: string, label: string, summary: ConfiguredHost | undefined, local: boolean): HostOption => ({
+      id,
+      label: label || id,
+      count: 0,
+      on: params.hosts.includes(id),
+      online: summary?.status === undefined || summary.status === "online",
+      local,
+      glyph: hostBadgeOf(hostBadges, id, summary).glyph,
+    });
     return [
-      option(hostId, own?.label || props.host.label, own?.status, true),
-      ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host.status, false)),
+      option(hostId, own?.label || props.host.label, own, true),
+      ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host, false)),
     ];
-  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts]);
+  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts, hostBadges]);
   const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));

@@ -192,7 +192,7 @@ let nativeAgain = false;
 
 export type SettingsPair = { current: string | null; legacy: string | null };
 export type NativeSettingsRead = () => Promise<SettingsPair | null>;
-type MultiGet = (
+export type MultiGet = (
   keys: string[],
   callback: (errors?: unknown[] | null, result?: Array<[string, string | null]>) => void,
 ) => void;
@@ -261,15 +261,12 @@ interface ReactNativeSettingsModule {
 declare function require(id: string): unknown;
 
 /**
- * The host's AsyncStorage, or null on web and where the native module is not
- * registered. Plugins cannot import the AsyncStorage package; the host app
- * already links `RNCAsyncStorage`, and `react-native` is the host's module.
- * Also reads the host's language for `i18n/host-language.ts`.
- *
- * Called only when `localStorage` is absent, so unit tests that stub
- * `localStorage` never reach it.
+ * The host's AsyncStorage `multiGet` on iOS and Android, or null on web and
+ * where the native module is not registered. Plugins cannot import the
+ * AsyncStorage package; the host app already links `RNCAsyncStorage`, and
+ * `react-native` is the host's module. Read-only: nothing here writes.
  */
-export function builtinNativeRead(): NativeSettingsRead | null {
+export function hostAsyncStorageGet(): MultiGet | null {
   let rn: ReactNativeSettingsModule | null = null;
   try {
     rn = require("react-native") as ReactNativeSettingsModule;
@@ -292,7 +289,25 @@ export function builtinNativeRead(): NativeSettingsRead | null {
     }
   }
   const multiGet = storage?.multiGet;
-  if (typeof multiGet !== "function") return null;
+  return typeof multiGet === "function" ? multiGet : null;
+}
+
+/** One key through `hostAsyncStorageGet`'s `multiGet`; null when missing or unreadable. */
+export function readHostAsyncKey(multiGet: MultiGet, key: string): Promise<string | null> {
+  return readNativeKey(multiGet, key);
+}
+
+/**
+ * The host's app settings through its AsyncStorage, or null on web and where
+ * the native module is not registered. Also reads the host's language for
+ * `i18n/host-language.ts`.
+ *
+ * Called only when `localStorage` is absent, so unit tests that stub
+ * `localStorage` never reach it.
+ */
+export function builtinNativeRead(): NativeSettingsRead | null {
+  const multiGet = hostAsyncStorageGet();
+  if (!multiGet) return null;
   return () =>
     Promise.all([readNativeKey(multiGet, APP_SETTINGS_KEY), readNativeKey(multiGet, LEGACY_SETTINGS_KEY)]).then(
       ([current, legacy]) => ({ current, legacy }),

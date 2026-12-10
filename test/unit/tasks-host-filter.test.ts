@@ -54,8 +54,8 @@ describe("the host filter", () => {
     const strings = BOARD_STRINGS.zh;
     const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
     const hosts: HostOption[] = [
-      { id: "own", label: "This Mac", count: 0, on: true, online: true, local: true },
-      { id: "studio", label: "Studio", count: 0, on: true, online: false, local: false },
+      { id: "own", label: "This Mac", count: 0, on: true, online: true, local: true, glyph: "Laptop" },
+      { id: "studio", label: "Studio", count: 0, on: true, online: false, local: false, glyph: "Server" },
     ];
     const tasks = { lanes: lanesFor(), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
     const one = { ...EMPTY_PARAMS, hosts: ["studio"] };

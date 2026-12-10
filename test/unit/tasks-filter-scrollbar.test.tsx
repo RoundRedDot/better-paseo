@@ -396,7 +396,7 @@ describe("filter sheet scrollbar", () => {
 });
 
 describe("filter sheet hosts", () => {
-  const hostOption = (id: string, label: string, on: boolean, online = true) => ({ id, label, count: 0, on, online, local: id === "own" });
+  const hostOption = (id: string, label: string, on: boolean, online = true) => ({ id, label, count: 0, on, online, local: id === "own", glyph: "Server" });
   const groups = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-toggle");
   const content = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-content");
 
@@ -418,7 +418,7 @@ describe("filter sheet hosts", () => {
     expect(ids).toEqual(["filter-sheet-hosts-toggle", "filter-sheet-agents-toggle"]);
     act(() => groups()[0]!.props.onPress());
     const chips = content().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "checkbox");
-    expect(chips.map((chip) => chip.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")).join(""))).toEqual(["This Mac", "Studio"]);
+    expect(chips.map((chip) => chip.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")).join(""))).toEqual(["This Mac", `Studio · ${BOARD_STRINGS.en.hostOffline}`]);
     act(() => chips[1]!.props.onPress());
     expect(params.hosts).toEqual(["studio"]);
   });
