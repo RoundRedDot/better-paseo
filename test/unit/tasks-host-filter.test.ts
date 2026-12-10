@@ -134,4 +134,21 @@ describe("the host filter", () => {
     ]);
     expect(hostMenuSections([], { colors: LIGHT } as never, strings, () => {})[0]!.items[0]!.label).toBe(strings.noOptions);
   });
+
+  it("counts a host left out by the cards it would add, a task under an id an earlier host shows adding none", () => {
+    const hosts = (offOwn: TaskCard[] | null, offStudio: TaskCard[] | null): HostOption[] => [
+      { id: "own", label: "This Mac", count: 0, on: offOwn === null, online: true, local: true, glyph: "Laptop", color: "none", ...(offOwn ? { offBoardLanes: lanesFor(...offOwn) } : null) },
+      { id: "studio", label: "Studio", count: 0, on: offStudio === null, online: true, local: false, glyph: "Server", color: "none", ...(offStudio ? { offBoardLanes: lanesFor(...offStudio) } : null) },
+    ];
+    const board = (...cards: TaskCard[]) => ({ lanes: lanesFor(...cards), byId: new Map(cards.map((card) => [card.id, card])), workspaces: [], providers: [], labels: [] }) as unknown as TasksHandle;
+    const counts = (options: ReturnType<typeof buildFilterOptions>) => options.hosts!.map((host) => [host.id, host.count]);
+    const shared = (on: TaskHost) => ({ ...base, id: "shared", host: on, children: [] });
+    // Studio alone on the board shows "shared"; the own host, merged first, takes it back once picked.
+    expect(counts(buildFilterOptions(board(shared(host("studio", false))), EMPTY_PARAMS, hosts([shared(host("own", true))], null)))).toEqual([["own", 1], ["studio", 1]]);
+    // The own host shows "shared"; Studio's copy, and the provider subtask under it, would never show.
+    const withSub = { ...shared(host("studio", false)), children: [{ id: "provider-child", title: "Provider child", status: base.status, kind: "provider" as const, lane: base.lane, timing: base.timing }] } as TaskCard;
+    expect(counts(buildFilterOptions(board(shared(host("own", true))), EMPTY_PARAMS, hosts(null, [withSub])))).toEqual([["own", 1], ["studio", 0]]);
+    // A task of its own counts with its provider subtask.
+    expect(counts(buildFilterOptions(board(own), EMPTY_PARAMS, hosts(null, [{ ...withSub, id: "studio-only" } as TaskCard])))).toEqual([["own", 1], ["studio", 2]]);
+  });
 });

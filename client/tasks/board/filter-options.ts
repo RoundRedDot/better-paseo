@@ -133,17 +133,28 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   }));
   for (const name of params.labels) if (!labels.some((label) => label.id === name)) labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: 0, on: true });
 
-  // A task the board already shows under the same id stays there when the host is picked: it adds no card.
-  const offBoardCount = (lanes: Record<LaneId, LaneModel>) => {
-    const counted = filterLanes(withSubagentCards(lanes), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
-    return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.filter((card) => !tasks.byId.has(card.id)).length, 0);
+  // Picked, a host's task under an id the board shows already stays with the
+  // host merged first (the own host, then the others in order, as `hosts`
+  // lists them): one shown by an earlier host adds no card, nor do its subtasks.
+  const rank = new Map(hosts.map((host, index) => [host.id, index]));
+  const offBoardCount = (hostId: string, lanes: Record<LaneId, LaneModel>) => {
+    const at = rank.get(hostId) ?? hosts.length;
+    const joins = (card: TaskCard) => {
+      const shown = tasks.byId.get(card.id);
+      if (!shown) return true;
+      const by = rank.get(shown.host?.id ?? ownHost ?? "");
+      return by === undefined || by > at;
+    };
+    const own = Object.fromEntries(Object.entries(lanes).map(([lane, model]) => [lane, { ...model, cards: model.cards.filter(joins) }])) as Record<LaneId, LaneModel>;
+    const counted = filterLanes(withSubagentCards(own), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
+    return LANE_ORDER.reduce((sum, lane) => sum + counted[lane].cards.length, 0);
   };
   return {
     workspaceGroups: [...groups.values()],
     agents,
     labels,
     // A host on the board counts its cards there; one the filter leaves out, the same way from its own store.
-    hosts: hosts.map((host) => ({ ...host, count: host.offBoardLanes ? offBoardCount(host.offBoardLanes) : byHost.get(host.id) ?? 0 })),
+    hosts: hosts.map((host) => ({ ...host, count: host.offBoardLanes ? offBoardCount(host.id, host.offBoardLanes) : byHost.get(host.id) ?? 0 })),
   };
 }
 

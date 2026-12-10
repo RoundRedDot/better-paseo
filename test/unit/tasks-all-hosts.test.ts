@@ -960,6 +960,119 @@ describe("useAllHostsBoard over time", () => {
       setHostsApiForTests(null);
     }
   });
+
+  it("keeps a read under way on the host it started on when the own host joins the board", async () => {
+    const own = createFakePaseo({ agents: [agent("shared")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("shared")], workspaces: [space()] });
+    setHostsApiForTests({ useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }], getPaseoClient: () => studio.paseo });
+    let current!: AllHostsBoard;
+    function Probe(props: { own: boolean }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, { own: props.own, remote: ["studio"] });
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { own: false })); });
+    await settle();
+    try {
+      const first = current;
+      expect(first.tasks.byId.get("shared")!.host!.id).toBe("studio");
+      await act(async () => { renderer.update(React.createElement(Probe, { own: true })); });
+      await settle();
+      expect(current.tasks.byId.get("shared")!.host!.id).toBe("own");
+      const studioRef = vi.spyOn(studio.paseo.agents, "ref");
+      const ownRef = vi.spyOn(own.paseo.agents, "ref");
+      first.paseo.agents.ref("shared");
+      expect(studioRef).toHaveBeenCalledWith("shared");
+      expect(ownRef).not.toHaveBeenCalled();
+      current.paseo.agents.ref("shared");
+      expect(ownRef).toHaveBeenCalledWith("shared");
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("keeps the board's routing and calls through a pick React dropped, and through a host off the board renamed", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
+    let laptopLabel = "Laptop";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+        { serverId: "laptop", label: laptopLabel, status: "online" },
+      ],
+      getPaseoClient: (serverId) => (serverId === "studio" ? studio.paseo : laptop.paseo),
+    });
+    let committed!: AllHostsBoard;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    function Probe(props: { picked: readonly string[]; suspend: boolean }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, { own: true, remote: props.picked });
+      useLayoutEffect(() => { committed = board; });
+      return props.suspend ? React.createElement(Suspends) : null;
+    }
+    const tree = (picked: readonly string[], suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { picked, suspend }));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(["studio"], false), { unstable_isConcurrent: true } as never); });
+    await settle();
+    try {
+      const before = committed;
+      expect([...before.tasks.byId.keys()].sort()).toEqual(["own-1", "studio-1"]);
+      // A render picks Laptop, suspends and never commits; the screen keeps Studio.
+      await act(async () => { React.startTransition(() => renderer.update(tree(["laptop"], true))); });
+      await act(async () => { renderer.update(tree(["studio"], false)); });
+      await settle();
+      expect(committed.paseo).toBe(before.paseo);
+      expect(committed.tasks.clearHistoryError).toBe(before.tasks.clearHistoryError);
+      // Laptop, off the board, renamed: the board's handle stays.
+      const kept = committed;
+      laptopLabel = "Laptop Pro";
+      await act(async () => { renderer.update(tree(["studio"], false)); });
+      await settle();
+      expect(committed.tasks).toBe(kept.tasks);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("reads nothing anew on a host one board leaves out when that board searches and another shows the host", async () => {
+    const old = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("studio-1"), ...Array.from({ length: 3 }, (_, index) => makeAgent({ id: `studio-old-${index}`, workspaceId: "ws", status: "idle", requiresAttention: false, updatedAt: old }))], workspaces: [space()] });
+    setHostsApiForTests({ useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }], getPaseoClient: () => studio.paseo });
+    const ALL: TasksOptions = { ...OPTIONS, doneWindow: "all" };
+    function Board(props: { picked: readonly string[] | null; searching: boolean }) {
+      const options = props.searching ? ALL : OPTIONS;
+      const tasks = useTasks(own.paseo, options);
+      useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, options, props.picked ? { own: true, remote: props.picked } : null, undefined, OPTIONS);
+      return null;
+    }
+    const tree = (searching: boolean) => React.createElement(React.Fragment, null,
+      React.createElement(Board, { key: "out", picked: [], searching }),
+      React.createElement(Board, { key: "all", picked: null, searching: true }));
+    const lists = () => studio.calls.filter((call) => call.method === "agents.list").length;
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree(false)); });
+    await settle();
+    try {
+      const before = lists();
+      await act(async () => { renderer.update(tree(true)); });
+      await settle();
+      await act(async () => { renderer.update(tree(false)); });
+      await settle();
+      expect(lists()).toBe(before);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
 });
 
 describe("useAllHostsBoard and the cards it draws", () => {

@@ -5014,9 +5014,12 @@ export function useHostsTasks(
     const quietSet = new Set(quietApis);
     return (index: number) => (quietWindow !== undefined && quietSet.has(apis[index]!) ? quietWindow : options.doneWindow);
   }, [apis, quietApis, quietWindow, options.doneWindow]);
+  // Each store's window is set over the last, never dropped and set again: a
+  // search on the other stores leaves a quiet one's untouched, and another
+  // board on the same store reads nothing anew. Dropped once the stores go.
+  useLayoutEffect(() => () => { for (const store of stores) store.setHistoryWindow(windowOwner, undefined); }, [stores, windowOwner]);
   useLayoutEffect(() => {
     stores.forEach((store, index) => store.setHistoryWindow(windowOwner, options.includeDone ? windowOf(index) : undefined));
-    return () => { for (const store of stores) store.setHistoryWindow(windowOwner, undefined); };
   }, [stores, windowOwner, windowOf, options.includeDone]);
   useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
   const subscribe = useMemo(() => (listener: () => void) => {

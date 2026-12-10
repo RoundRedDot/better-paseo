@@ -207,15 +207,21 @@ export interface OffBoardHost {
 const NO_OFF_BOARD: readonly OffBoardHost[] = [];
 
 const sameRemote = (a: Remote, b: Remote) => a.api === b.api && a.host === b.host;
-const sameShown = (a: { remote: Remote; tasks: TasksHandle }, b: { remote: Remote; tasks: TasksHandle }) => a.remote === b.remote && a.tasks === b.tasks;
+const sameShown = (a: { remote: Remote; tasks: TasksHandle }, b: { remote: Remote; tasks: TasksHandle }) => sameRemote(a.remote, b.remote) && a.tasks === b.tasks;
 
-/** The list last handed back while each item is the same as `list`'s: memoized values keyed on it change only when it does. */
+/**
+ * The list the last committed render handed back while each item is the same
+ * as `list`'s: memoized values keyed on it change only when it does, and a
+ * render React drops leaves nothing behind.
+ */
 function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean): readonly T[] | null {
-  const last = useRef<readonly T[] | null>(null);
-  const prev = last.current;
-  if (list !== null && prev !== null && prev.length === list.length && list.every((item, index) => same(item, prev[index]!))) return prev;
-  last.current = list;
-  return list;
+  const committed = useRef<readonly T[] | null>(null);
+  const prev = committed.current;
+  const value = list !== null && prev !== null && prev.length === list.length && list.every((item, index) => same(item, prev[index]!)) ? prev : list;
+  useInsertionEffect(() => {
+    committed.current = value;
+  });
+  return value;
 }
 
 const NO_REMOTES: readonly Remote[] = [];
@@ -257,15 +263,9 @@ export function useAllHostsBoard(
       if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), cardsApi(host.serverId, api, online)), api });
     }
   }
-  const last = useRef<readonly Remote[]>(NO_REMOTES);
-  const same = next.length === last.current.length && next.every((remote, index) => remote.api === last.current[index]!.api && remote.host === last.current[index]!.host);
-  if (!same) last.current = next.length === 0 ? NO_REMOTES : next;
-  const remotes = last.current;
+  const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
   // The stores follow the APIs only: a renamed or offline host keeps its store.
-  const apisKey = remotes.map((remote) => remote.api);
-  const lastApis = useRef<readonly PaseoApi[]>([]);
-  if (apisKey.length !== lastApis.current.length || apisKey.some((api, index) => api !== lastApis.current[index])) lastApis.current = apisKey;
-  const apis = lastApis.current;
+  const apis = useSameList(remotes.map((remote) => remote.api), Object.is)!;
   // The hosts the filter picks join the board; the others are only counted,
   // in their usual window (`offOptions`): a search reads no history of theirs.
   const on = (remote: Remote) => picked === null || picked.includes(remote.host.id);
@@ -307,7 +307,7 @@ export function useAllHostsBoard(
     for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
   }, [configured, seen]);
   // Routing and the merged handle's calls read the parts the screen shows: a
-  // state per set of hosts on the board, written once a render commits (a
+  // state per set of hosts on the board (the own host's too), written once a render commits (a
   // render React drops never moves an action), and left as it was once a
   // host on the board is picked off or its API is replaced, so a read
   // already under way keeps its daemons to the end. A host off the board
@@ -325,7 +325,7 @@ export function useAllHostsBoard(
       return state.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
     });
     return { state, api, calls: hostCalls(() => state.parts) };
-  }, [paseo, merging, shownApis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [paseo, merging, ownHidden, shownApis]); // eslint-disable-line react-hooks/exhaustive-deps
   useInsertionEffect(() => {
     if (!routing || !parts) return;
     routing.state.parts = parts;
