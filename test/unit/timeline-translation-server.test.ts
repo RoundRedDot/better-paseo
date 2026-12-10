@@ -175,14 +175,14 @@ describe("direct translation request", () => {
     expect(call!.url).toBe("https://api.example.test/v1/chat/completions");
     expect(call!.init.method).toBe("POST");
     expect(call!.init.redirect).toBe("manual");
-    expect(call!.init.headers).toEqual({ "Content-Type": "application/json", Accept: "application/json" });
+    expect(call!.init.headers).toEqual({ "Content-Type": "application/json", Accept: "text/event-stream, application/json" });
     const body = bodyOf(call!);
     expect(Object.keys(body).sort()).toEqual(["messages", "model", "stream"]);
     expect(body).not.toHaveProperty("tools");
     expect(body).not.toHaveProperty("tool_choice");
     expect(body).not.toHaveProperty("functions");
     expect(body.model).toBe("test-model");
-    expect(body.stream).toBe(false);
+    expect(body.stream).toBe(true);
     expect(body.messages.map((message) => message.role)).toEqual(["system", "user"]);
     const user = body.messages[1]!.content;
     expect(user.startsWith(`${DEFAULT_TRANSLATION_PROMPT}\n\nTarget language:`)).toBe(true);
@@ -323,10 +323,21 @@ describe("direct translation request", () => {
     expect(await env.translate("Hello")).toEqual({ state: "error", error: "The translation endpoint did not answer in time." });
   });
 
-  it("refuses a reply larger than the limit", async () => {
+  it.each(["application/json", "text/event-stream"])("refuses a %s reply larger than the limit", async (mediaType) => {
     const big = "x".repeat(MAX_RESPONSE_BYTES + 1);
-    const { fetch } = fakeFetch(() => new Response(big));
+    const { fetch } = fakeFetch(() => new Response(big, { headers: { "Content-Type": mediaType } }));
     expect(await createTranslationEnv({ fetch }).translate("Hello")).toEqual({ state: "error", error: "The translation endpoint's reply is too large." });
+  });
+
+  it("decodes split UTF-8 characters and CRLF event separators across reads", async () => {
+    const bytes = Buffer.from('data: {"choices":[{"delta":{"content":"译文"}}]}\r\n\r\ndata: [DONE]\r\n\r\n');
+    const { fetch } = fakeFetch(() => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }), { headers: { "Content-Type": "text/event-stream" } }));
+    expect(await createTranslationEnv({ fetch }).translate("Hello")).toMatchObject({ state: "done", translation: "译文" });
   });
 
   it("names the target language once in the prompt it sends", () => {
@@ -455,7 +466,7 @@ describe("connection testing", () => {
       expect(JSON.parse(String(init.body))).toEqual({ model: "test-model", messages: [
         { role: "system", content: "Reply with the word OK." },
         { role: "user", content: "Connection test." },
-      ], stream: false });
+      ], stream: true });
     } finally { vi.unstubAllGlobals(); }
   });
 

@@ -32,6 +32,7 @@ class ElementMock extends EventTarget {
   hidden = false;
   offsetWidth = 180;
   offsetHeight = 30;
+  scrollTop = 0;
   html = "";
   private ownText = "";
   constructor(readonly tag = "") { super(); }
@@ -198,6 +199,31 @@ afterEach(() => {
 });
 
 describe("selection bar Translate", () => {
+  it("renders successive job updates without resetting the reading position and retries with a clean result", async () => {
+    call.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
+      .mockResolvedValueOnce(done("第一段\n\n第二段"))
+      .mockResolvedValueOnce(done("重新翻译"));
+    select("selected text", surface({ agentId: "agent-1", kind: "assistant_message", streaming: false }));
+    button("Translate")!.click();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(panel().querySelector(".panel-body")?.textContent).toBe("第一段");
+    expect(button("Copy translation")).toBeUndefined();
+    panel().querySelector(".panel-body")!.scrollTop = 45;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(panel().querySelector(".panel-body")?.textContent).toBe("第一段\n\n第二段");
+    expect(panel().querySelector(".panel-body")?.scrollTop).toBe(45);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(panel().querySelector(".panel-body")?.scrollTop).toBe(45);
+    expect(button("Copy translation")).toBeDefined();
+    button("Retry")!.click();
+    await flush();
+    expect(panel().querySelector(".panel-body")?.textContent).toBe("重新翻译");
+    expect(panel().querySelector(".panel-body")?.scrollTop).toBe(0);
+    expect(call.mock.calls.at(-1)?.[0].jobId).not.toBe(call.mock.calls[0]?.[0].jobId);
+  });
+
   it("keeps the copy bar for unscoped paragraphs within one surface", () => {
     const root = surface(null);
     const first = new ElementMock(); first.dataset.bcblock = ""; root.appendChild(first);

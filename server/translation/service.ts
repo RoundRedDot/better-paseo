@@ -100,7 +100,10 @@ export function createTimelineTranslator(deps: Dependencies) {
     }
   }
 
-  async function translate(input: TranslationStartInput): Promise<Extract<TranslationJobState, { state: "done" }>> {
+  async function translate(
+    input: TranslationStartInput,
+    onText: (text: string) => void,
+  ): Promise<Extract<TranslationJobState, { state: "done" }>> {
     const settings = await deps.settings.read();
     if (settings.status !== "ready") throw new Error("Translation settings are invalid.");
     const config = settings.values;
@@ -139,6 +142,7 @@ export function createTimelineTranslator(deps: Dependencies) {
       apiKey: saved?.apiKey,
       timeoutMs: deps.timeoutMs ?? TRANSLATION_TIMEOUT_MS,
       fetch: deps.fetch,
+      onText,
     });
     return {
       state: "done",
@@ -156,7 +160,7 @@ export function createTimelineTranslator(deps: Dependencies) {
     pruneJobs();
     const pending: TranslationJobState = { state: "running" };
     jobs.set(jobId, pending);
-    void translate(input).then(
+    void translate(input, (text) => jobs.set(jobId, { state: "running", text })).then(
       (result) => { jobs.set(jobId, result); },
       (error: unknown) => {
         // Every message thrown on this path is written here; none carries the text or key.

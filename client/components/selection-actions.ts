@@ -976,7 +976,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
   let releaseScroll: (() => void) | null = null;
 
   /** Rebuilds the panel for the current translation and display mode. */
-  const renderPanel = () => {
+  const renderPanel = (scrollTop = 0) => {
     releaseScroll?.();
     releaseScroll = null;
     panel.replaceChildren();
@@ -1017,6 +1017,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       if (showingRaw) body.textContent = text;
       else renderMarkdownDom(body, text);
       panel.appendChild(body);
+      body.scrollTop = scrollTop;
       releaseScroll = watchPreviewScroll(body, row);
     }
     if (message) {
@@ -1137,8 +1138,8 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     separator.hidden = Boolean(view) || !canTranslate;
   };
 
-  const refreshPanel = () => {
-    renderPanel();
+  const refreshPanel = (scrollTop?: number) => {
+    renderPanel(scrollTop);
     if (anchor && !hidden() && !bar.classList.contains("leaving")) place(anchor, false);
   };
 
@@ -1222,6 +1223,9 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
     },
     setPanel(next) {
       if (next === view) return;
+      const scrollTop = view?.status === "running" && next && selectionViewText(next)
+        ? panel.querySelector<HTMLElement>(".panel-body")?.scrollTop
+        : undefined;
       view = next;
       if (!next || next.status !== "done") showingOriginal = false;
       if (!next) geometry = null;
@@ -1234,7 +1238,7 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       }
       settingsButton.title = toolbarLabel("Translation settings", readLanguage());
       window.clearTimeout(copiedTimer);
-      refreshPanel();
+      refreshPanel(scrollTop);
     },
     pin() {
       geometry = {

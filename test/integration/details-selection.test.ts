@@ -7,19 +7,26 @@ import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin }
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { pluginCopy } from "./helpers/plugin-copy";
 
-it.skipIf(!paseoBin() || !webHostAvailable())("copies a file detail selection from its right-click menu", async () => {
+it.skipIf(!paseoBin() || !webHostAvailable())("copies and streams a file detail selection from its right-click menu", async () => {
   const web = await serveWebHost();
   const daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
   let plugin: string | undefined;
   let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
   let connection: Awaited<ReturnType<typeof connect>> | undefined;
   let requestText = "";
+  let streamRequested = false;
+  let finishTranslation: (() => void) | undefined;
   const endpoint = http.createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
-    requestText = JSON.parse(raw).messages.at(-1).content;
-    response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ choices: [{ message: { content: "示例译文" } }] }));
+    const body = JSON.parse(raw);
+    requestText = body.messages.at(-1).content;
+    streamRequested = body.stream === true;
+    const event = (content: string, finish: string | null = null) =>
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] })}\n\n`;
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write(event("示例"));
+    finishTranslation = () => response.end(event("译文", "stop") + "data: [DONE]\n\n");
   });
   try {
     await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
@@ -84,12 +91,17 @@ it.skipIf(!paseoBin() || !webHostAvailable())("copies a file detail selection fr
     await page.mouse.up();
     await page.mouse.click(x, second.y + second.height / 2, { button: "right" });
     await menu.getByText("Translate selected", { exact: true }).click();
-    await page.getByText("示例译文", { exact: true }).waitFor();
+    await page.getByText("示例", { exact: true }).waitFor({ timeout: 10_000 });
+    expect(streamRequested).toBe(true);
+    expect(await page.getByRole("button", { name: "Copy translation", exact: true }).count()).toBe(0);
+    finishTranslation!();
+    await page.getByText("示例译文", { exact: true }).waitFor({ timeout: 10_000 });
     expect(requestText).toContain("first example\nsecond example");
     expect(requestText).not.toContain("third example");
     expect(errors.filter((error) => !/favicon|Failed to load resource/i.test(error))).toEqual([]);
   } finally {
     endpoint.close();
+    endpoint.closeAllConnections();
     await browser?.close();
     await connection?.close();
     await daemon.dispose();

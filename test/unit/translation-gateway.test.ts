@@ -59,6 +59,10 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
   response.end(JSON.stringify(body));
 }
 
+function event(delta: object, finish: string | null = null): string {
+  return `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\r\n\r\n`;
+}
+
 let primary: Gateway;
 let other: Gateway;
 const logged: string[] = [];
@@ -112,14 +116,18 @@ function plugin(initial: Partial<TimelineTranslationSettings>) {
     clearKey: () => call(translationApiKeyRpc, { action: "clear", endpoint: values.endpoint }),
     revealKey: () => call(translationRevealKeyRpc, {}),
     test: (endpoint: string, model: string, apiKey?: string) => call(translationTestRpc, { endpoint, model, apiKey }),
-    async translate(text: string) {
+    async start(text: string) {
       const jobId = `gw-${++jobs}`;
       await call(translateTimelineItemRpc, {
         action: "start", jobId, agentId: "agent-1", text, sourceKind: "assistant_message", interfaceLanguage: "en",
         configSignature: translationConfigSignature(values, "en"),
       });
+      return () => call(translateTimelineItemRpc, { action: "status", jobId });
+    },
+    async translate(text: string) {
+      const status = await this.start(text);
       for (let i = 0; i < 400; i += 1) {
-        const state = await call(translateTimelineItemRpc, { action: "status", jobId });
+        const state = await status();
         if (state.state !== "running") return state;
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
@@ -136,6 +144,10 @@ function noLeak(value: unknown) {
 
 describe("direct translation against a synthetic loopback gateway", () => {
   it("tests draft configuration through the registered RPC and a real loopback request", async () => {
+    primary.respond = (_request, response) => {
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.end(event({ content: "OK" }, "stop") + "data: [DONE]\n\n");
+    };
     const app = plugin({ endpoint: "" });
     expect(await app.test(`${primary.base}/v1`, "draft-model", KEY)).toEqual({ ok: true });
     expect(primary.received).toHaveLength(1);
@@ -144,9 +156,53 @@ describe("direct translation against a synthetic loopback gateway", () => {
     expect(JSON.parse(request.body)).toEqual({ model: "draft-model", messages: [
       { role: "system", content: "Reply with the word OK." },
       { role: "user", content: "Connection test." },
-    ], stream: false });
+    ], stream: true });
     expect(() => statSync(app.credentialPath)).toThrow();
     noLeak(logged);
+  });
+
+  it("publishes text before the stream ends and joins split UTF-8 and SSE frames", async () => {
+    let stream: ServerResponse | undefined;
+    primary.respond = (_request, response) => {
+      stream = response;
+      response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+      const bytes = Buffer.from(event({ content: "第一段。" }));
+      const split = bytes.indexOf("第") + 1;
+      response.write(bytes.subarray(0, split));
+      response.write(bytes.subarray(split, bytes.length - 1));
+      response.write(bytes.subarray(bytes.length - 1));
+    };
+    const app = plugin({ endpoint: `${primary.base}/v1` });
+    const status = await app.start(SOURCE);
+    try {
+      await vi.waitFor(async () => expect(await status()).toEqual({ state: "running", text: "第一段。" }));
+      const request = primary.received[0]!;
+      expect(JSON.parse(request.body).stream).toBe(true);
+      expect(request.headers.accept).toContain("text/event-stream");
+      stream!.write(event({ reasoning_content: "internal reasoning" }));
+      stream!.end(event({ content: "\n\n第二段。" }) + event({}, "stop") + "data: [DONE]\n\n");
+      await vi.waitFor(async () => expect(await status()).toMatchObject({ state: "done", translation: "第一段。\n\n第二段。" }));
+    } finally {
+      stream?.destroy();
+    }
+  });
+
+  it.each([
+    ["truncated", "", "stream ended before completion"],
+    ["a streamed error", `data: ${JSON.stringify({ error: { message: `${KEY} ${SOURCE}` } })}\n\n`, "reported a stream error"],
+    ["a refusal", event({ refusal: KEY }), "refused to translate"],
+    ["a tool call", event({ tool_calls: [{ id: KEY }] }), "tool call instead of text"],
+    ["a length limit", event({}, "length") + "data: [DONE]\n\n", "did not finish the translation"],
+  ])("fails when a stream ends with %s", async (_kind, tail, error) => {
+    primary.respond = (_request, response) => {
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.end(event({ content: "Partial text" }) + tail);
+    };
+    const app = plugin({ endpoint: `${primary.base}/v1` });
+    const state = await app.translate(SOURCE);
+    expect(state).toEqual({ state: "error", error: expect.stringContaining(error) });
+    noLeak(state);
+    expect(primary.received).toHaveLength(1);
   });
 
   it("posts one tool-free chat completion and keeps the reply's paragraphs", async () => {
