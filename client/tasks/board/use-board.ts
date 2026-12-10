@@ -132,8 +132,9 @@ export interface BoardController {
   buttonsFor(card: TaskCard): PermissionButton[];
   /** Fetch a rendered card's project icon; undefined when the field is off. */
   requestIcon: ((projectId: string) => void) | undefined;
-  highlighted: string | null;
-  highlight(agentId: string): void;
+  /** The task a reveal marks: its id and host (`hostKeyOf`), so another host's task under the id is not marked. */
+  highlighted: { id: string; host: string | null } | null;
+  highlight(agentId: string, host: string | null): void;
   toastMessage(message: string): void;
   /**
    * On touch (phone and tablet) the board's own messages (a stop that failed,
@@ -380,12 +381,13 @@ export function useBoard(
   const byIdRef = useRef(tasks.byId);
   byIdRef.current = tasks.byId;
   const isActive = useCallback((agentId: string) => {
-    const card = byIdRef.current.get(agentId);
+    const card = acting.current.availability.tasks.byId.get(agentId);
     return card !== undefined && hostKeyOf(card) === null && (turnRunning(card) || card.lane === "needs_input");
   }, []);
   // Stop is the board's own host's alone (another host's card has none): a task, and each subtask under it, only as this host's card.
+  // Read from the board on screen (`acting`): a render React has yet to commit, or drops, may show another host's task under the id.
   const stop = useStopControl({ cardById: (id) => {
-    const card = byIdRef.current.get(id);
+    const card = acting.current.availability.tasks.byId.get(id);
     return card && hostKeyOf(card) === null ? card : undefined;
   }, isActive, toast });
   const isReadable = useCallback((agentId: string) => byIdRef.current.get(agentId)?.readable === true, []);
@@ -473,11 +475,11 @@ export function useBoard(
   // A read is done once its card has left review.
   useEffect(() => reconcileRead(), [tasks.byId, reconcileRead]);
 
-  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<{ id: string; host: string | null } | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const highlight = useCallback((agentId: string) => {
+  const highlight = useCallback((agentId: string, host: string | null) => {
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
-    setHighlighted(agentId);
+    setHighlighted({ id: agentId, host });
     highlightTimer.current = setTimeout(() => setHighlighted(null), MOTION.highlightMs);
   }, []);
   useEffect(() => () => {

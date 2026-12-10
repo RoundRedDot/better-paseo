@@ -111,7 +111,7 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     subscribe,
     read: () => counts,
     // This plugin's server reads its own host's conversations: another host's card under an id has no record here.
-    prompt: (card) => (remoteCard(card) ? IDLE : records.get(card.id)?.prompt ?? IDLE),
+    prompt: (card) => (remoteCard(card) ? UNAVAILABLE : records.get(card.id)?.prompt ?? IDLE),
     messages: () => matches,
     query: () => query,
     version: () => revision,

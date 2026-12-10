@@ -1142,6 +1142,15 @@ describe("TaskCardView details", () => {
     await act(async () => renderer.update(React.createElement(React.Fragment)));
     click(null, 2);
     expect(onOpen.mock.calls).toEqual([["studio-running", studio]]);
+    // A provider subagent has no tab: a double click opens its parent's, even once the subagent left the board between the clicks.
+    onOpen.mockClear();
+    const parent = { id: "parent-p", title: "Parent", missing: false, archived: false };
+    const subagent = { ...sampleCards(NOW).find((item) => item.id === "sample-running")!, id: "sub-s", subagent: { subtitle: null }, parent } as TaskCard;
+    await act(async () => renderer.update(React.createElement(TaskCardView, props(subagent.id, { card: subagent, onOpen, onSelect }))));
+    click("sub-s", 1);
+    await act(async () => renderer.update(React.createElement(React.Fragment)));
+    click(null, 2);
+    expect(onOpen.mock.calls).toEqual([["parent-p"]]);
     await act(async () => renderer.unmount());
     vi.unstubAllGlobals();
   });

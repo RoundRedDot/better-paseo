@@ -16,7 +16,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import type { LaneId, TaskCard } from "../model";
+import { hostKeyOf, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -463,7 +463,7 @@ export function CardCell(props: CardCellProps) {
       unreadPending={board.unread?.pending(card.id) ?? false}
       unarchivePending={board.unarchive.pending(card.id)}
       archivePending={board.archive.pending(card.id, card.host)}
-      highlighted={board.highlighted === card.id}
+      highlighted={board.highlighted !== null && board.highlighted.id === card.id && board.highlighted.host === hostKeyOf(card)}
       clock={board.clock}
       language={board.language}
     />

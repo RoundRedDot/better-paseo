@@ -397,7 +397,7 @@ export function DesktopBoard(props: {
     dragView.current = view;
     setDragWidth(width);
   }, []);
-  const highlightedLane = board.highlighted ? findCard(lanes, board.highlighted)?.lane ?? null : null;
+  const highlightedLane = board.highlighted ? findCard(lanes, board.highlighted.id, board.highlighted.host)?.lane ?? null : null;
 
   // A floating panel lands on the lanes' right side, where the card just
   // clicked may sit: the row scrolls that card's lane out from under it. A
@@ -450,8 +450,12 @@ export function DesktopBoard(props: {
       }
       const wasCollapsed = latest.current.collapsed.includes(location.lane);
       if (wasCollapsed) setCollapsed((lanesNow) => lanesNow.filter((id) => id !== location.lane));
-      setTimeout(() => scrollTo(location.lane, location.index), wasCollapsed ? 50 : 0);
-      current.highlight(agentId);
+      // Scrolled to where the task is by then, on its host: another host's task may have taken its id meanwhile.
+      setTimeout(() => {
+        const now = findCard(latest.current.board.lanes, agentId, host);
+        if (now) scrollTo(now.lane, now.index);
+      }, wasCollapsed ? 50 : 0);
+      current.highlight(agentId, host);
     },
     [setCollapsed, scrollTo],
   );

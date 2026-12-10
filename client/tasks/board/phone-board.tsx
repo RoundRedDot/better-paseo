@@ -295,6 +295,8 @@ export function PhoneBoard(props: {
 
   const listRef = useRef<NativeFlatList<TaskCard> | null>(null);
   const scrollToTop = useRef<(() => void) | null>(null);
+  const boardNow = useRef(board);
+  boardNow.current = board;
   props.handlers.current = {
     // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
     reveal(agentId, via) {
@@ -310,12 +312,15 @@ export function PhoneBoard(props: {
       if (switching) select(location.lane);
       setTimeout(
         () => {
+          // Where the task is once the lane shows, on its host: another host's task may have taken its id meanwhile.
+          const now = findCard(boardNow.current.lanes, agentId, host);
+          if (!now || now.lane !== location.lane) return;
           try {
-            listRef.current?.scrollToIndex({ index: location.index, viewPosition: 0, viewOffset: 12, animated: true });
+            listRef.current?.scrollToIndex({ index: now.index, viewPosition: 0, viewOffset: 12, animated: true });
           } catch {
             // Laid out later; the highlight still marks it.
           }
-          board.highlight(agentId);
+          boardNow.current.highlight(agentId, host);
         },
         switching && !reduced ? MOTION.laneMs + 20 : 0,
       );

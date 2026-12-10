@@ -21,7 +21,8 @@ describe("incremental conversation search", () => {
     await settle();
     expect(store.prompt(card("x")).state).toBe("ready");
     const remote = { ...card("x"), host: { id: "studio", label: "Studio", local: false, online: true } };
-    expect(store.prompt(remote).state).toBe("idle");
+    // Not searched here at all: unavailable, not a search still loading.
+    expect(store.prompt(remote)).toMatchObject({ state: "error", unavailable: true });
     const calls = load.mock.calls.length;
     await store.retryCard(remote);
     await settle();
