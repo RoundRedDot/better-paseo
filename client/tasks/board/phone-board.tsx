@@ -24,13 +24,13 @@ import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskContr
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
-import { LANE_STATUS, hostKeyOf, isHistoryLane, remoteCard, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_STATUS, hostKeyOf, isHistoryLane, remoteCard, taskKey, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { findHostHorizontalScroll } from "../../ui/host-horizontal-scroll";
 import { HAIRLINE, MOTION, boardPalette } from "./board-style";
-import { selectedCard } from "./selected-card";
+import { selectedCard, useSelectionGone } from "./selected-card";
 import { BoardEmptyState } from "./empty-state";
 import { BoardNoticeBanner, CardCell, HoverPressable, NewCardsDot, NewCardsPill, RollingCount, RoundButton, LaneFilterHint, LoadMoreRow, SkeletonCard, WindowSegments, laneHue, useBreathing, useFreshIds } from "./board-parts";
 import { liftStyle, surfaceLift } from "../cards/surface-lift";
@@ -348,7 +348,7 @@ export function PhoneBoard(props: {
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
   // A card that left the board (archived away, or its host reconnecting) closes the sheet: it opens again only when chosen again.
-  const detailsGone = sheet?.kind === "details" && selection.id !== null && tasks.ready && detailsCard === undefined;
+  const detailsGone = useSelectionGone(detailsCard, selection, tasks.ready);
   useEffect(() => {
     if (detailsGone) setSheet((current) => (current?.kind === "details" ? null : current));
   }, [detailsGone]);
@@ -590,7 +590,7 @@ export function PhoneBoard(props: {
               {leaving.cards.map((card) => (
                 <CardCell
                   board={board}
-                  key={card.id}
+                  key={taskKey(card)}
                   card={card}
                   theme={theme}
                   compact
@@ -722,7 +722,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <SidebarFilePanel taskId={card.id}>
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
-          key={card.id}
+          key={taskKey(card)}
           // Translation reads the agent on this plugin's server's daemon: not another host's.
           translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
           searchQuery={board.params.query}
@@ -1101,7 +1101,7 @@ const PhoneLane = memo(function PhoneLane(props: {
       style={covered ? { opacity: 0 } : undefined}
       viewabilityConfigCallbackPairs={seen.viewabilityConfigCallbackPairs}
       data={lane.cards}
-      keyExtractor={(card) => card.id}
+      keyExtractor={taskKey}
       extraData={extraData}
       renderItem={renderItem}
       ItemSeparatorComponent={Separator}

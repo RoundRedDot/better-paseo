@@ -1,7 +1,13 @@
+import { useLayoutEffect, useRef } from "react";
 import type { TaskCard } from "../model";
 
 export interface SelectionSource {
   cardOn(id: string, host: string | null): TaskCard | undefined;
+}
+
+export interface SelectionKey {
+  id: string | null;
+  host?: string;
 }
 
 /**
@@ -11,6 +17,23 @@ export interface SelectionSource {
  * whatever the reason, a host reconnecting included: the details close, and
  * open again only when the card is chosen again.
  */
-export function selectedCard(board: SelectionSource, selection: { id: string | null; host?: string }): TaskCard | undefined {
+export function selectedCard(board: SelectionSource, selection: SelectionKey): TaskCard | undefined {
   return selection.id === null ? undefined : board.cardOn(selection.id, selection.host ?? null);
+}
+
+/**
+ * Whether the selection has lost its card, and so ends. Once the screen has
+ * shown the card, its absence ends the selection at once, the board ready
+ * or not (a host reading its lanes again leaves the board not ready). A
+ * selection the screen has not shown yet (one opened by a link before the
+ * board read its cards) ends only once the board is ready without it.
+ */
+export function useSelectionGone(card: TaskCard | undefined, selection: SelectionKey, ready: boolean): boolean {
+  const key = selection.id === null ? null : `${selection.host ?? ""}\u0000${selection.id}`;
+  // The selection the screen last showed a card for, recorded at commit.
+  const shown = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (card !== undefined) shown.current = key;
+  }, [card, key]);
+  return key !== null && card === undefined && (ready || shown.current === key);
 }

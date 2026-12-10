@@ -28,7 +28,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -4359,7 +4359,10 @@ function createStore(api: PaseoApi): TaskStore {
       endHistorySearch,
       refresh,
       loadMoreDone: loadMoreFor(options),
-      resolveParent,
+      // One host's store reads its own daemon: a parent another host's card names is not its to read.
+      resolveParent: (id: string, via?: TaskHost) => {
+        if (!via || via.local) resolveParent(id);
+      },
       refreshParent,
       refreshReads,
       refreshUnreads,
@@ -5078,6 +5081,11 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   const byId = new Map<string, TaskCard>();
   if (filters.hideSubtasks) for (const id of LANE_ORDER) for (const card of lanes[id].cards) byId.set(card.id, card);
   const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
+  // A card's parent on the board: on its own host (an id is unique per daemon only).
+  const parentOnBoard = (card: TaskCard, parentId: string) => {
+    const parent = byId.get(parentId);
+    return parent && hostKeyOf(parent) === hostKeyOf(card) ? parent : undefined;
+  };
   // Whether the card has a place of its own, before history folds into it.
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
@@ -5085,7 +5093,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (!filters.hideSubtasks || card.parent === null || card.parent.detached) return true;
     if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
-    const parent = byId.get(card.parent.id);
+    const parent = parentOnBoard(card, card.parent.id);
     if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
     return card.status === "running" ? false : parent.lane !== card.lane;
   };
@@ -5110,7 +5118,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   for (let index = 0; index < queue.length; index++) {
     const card = queue[index]!;
     const parentId = card.parent!.id;
-    const parent = byId.get(parentId);
+    const parent = parentOnBoard(card, parentId);
     if (matches(card) && !hosts.has(card.id) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
       foldedHistory.add(card.id);
       hosts.add(parentId);

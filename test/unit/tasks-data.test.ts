@@ -2300,6 +2300,22 @@ describe("Tasks data store", () => {
     expect(filterLanes(restored, filters).archived.cards.map((card) => card.id)).toEqual(["child"]);
   });
 
+  it("folds a child only under its parent on its own host, not another host's task under the parent's id", () => {
+    const sample = sampleCards().find((card) => card.id === "sample-done")!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    // The board draws this host's `p`; Studio's own `p` shares the id and is not on the board.
+    const parent: TaskCard = { ...sample, id: "p", title: "Parent here", lane: "archived", children: [] };
+    const child: TaskCard = { ...sample, id: "c", title: "Studio child", lane: "archived", host: studio, parent: { id: "p", title: "Studio parent", missing: false, archived: false, detached: true } };
+    const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "archived" ? [parent, child] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+    const folded = filterLanes(lanes, { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true });
+    expect(folded.archived.cards.map((card) => card.id)).toEqual(["p", "c"]);
+    expect(folded.archived.cards[0]?.children).toEqual([]);
+    // A running subtask whose parent id names another host's task keeps its own card too.
+    const running: TaskCard = { ...sample, id: "r", lane: "running", status: "running", host: studio, parent: { id: "p", title: "Studio parent", missing: false, archived: false } };
+    const live = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "running" ? [{ ...parent, lane: "running" as const, status: "running" as const, children: [{ id: "r" } as never] }, running] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+    expect(filterLanes(live, { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true }).running.cards.map((card) => card.id)).toEqual(["p", "r"]);
+  });
+
   it("keeps an archived detached child on its own card when its archived parent is itself folded away", () => {
     const sample = sampleCards().find((card) => card.id === "sample-done")!;
     const row = (card: TaskCard): TaskChild => ({ id: card.id, title: card.title, status: card.status, provider: card.provider, modelLabel: card.modelLabel, thinkingLabel: card.thinkingLabel, modeLabel: card.modeLabel, context: card.context, lane: card.lane, timing: card.timing });

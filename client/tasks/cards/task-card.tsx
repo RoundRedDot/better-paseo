@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, revealOnHost, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -665,14 +665,16 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // The meta row's widths while a context ring shares it: the row, its text, and the archived tag.
   const [metaFit, setMetaFit] = useState({ row: 0, text: 0, tag: 0 });
   // Right click and tablet long press keep their window point.
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number; shortcut?: string } | "touch" | null>(null);
+  // Opened for one task (`taskKey`): a card that now shows another host's task under the id has it closed.
+  const [menu, setMenu] = useState<{ at: { x: number; y: number; shortcut?: string } | "touch"; key: string } | null>(null);
+  const menuAt = menu && menu.key === taskKey(card) ? menu.at : null;
   // "View plan": the plan request it was opened on, so a newer plan closes it.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
   useLayoutEffect(
     () =>
       bindContextMenu(rootRef.current, (point, target, shortcut) => {
         if ((target as Element | null)?.closest?.('[data-testid="task-card-menu"]')) return;
-        setMenuAt(shortcut ? { ...point, shortcut } : point);
+        setMenu({ at: shortcut ? { ...point, shortcut } : point, key: taskKey(latest.current.card) });
       }),
     [],
   );
@@ -1065,7 +1067,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A pill that copies takes the touch, so it carries the card's long press too.
   const longPress = compact || TOUCH ? (event: GestureResponderEvent) => {
     if (props.onLongPress?.() === false) return;
-    setMenuAt(compact ? "touch" : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+    const at = compact ? "touch" as const : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+    setMenu({ at, key: taskKey(card) });
   } : undefined;
   const pill = { tokens, compact, language, searchQuery: query };
   // Model, branch and folder copy what they show.
@@ -1856,7 +1859,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             archive: canArchive && !archivePending ? () => archiveOnHost(card, props.onArchive) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}
-          onClose={() => setMenuAt(null)}
+          onClose={() => setMenu(null)}
         />
       ) : null}
     </>

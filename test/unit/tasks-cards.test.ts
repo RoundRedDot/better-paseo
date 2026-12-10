@@ -1322,6 +1322,22 @@ describe("TaskCardView rows", () => {
     expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(0);
   });
 
+  it("closes an open card menu once the card shows another host's task under the same id", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = { ...sample("sample-running"), host: studio };
+    const tree = await render(cardElement(remote));
+    await act(async () => hostByTestId(tree.root, "task-card-sample-running").props.onLongPress({ nativeEvent: { pageX: 140, pageY: 280 } }));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(1);
+    // The same component instance now draws this host's task under that id: the menu was not opened for it.
+    await act(async () => tree.update(cardElement({ ...sample("sample-running"), host: { id: "own", label: "This Mac", local: true, online: true } })));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(0);
+    // A newer snapshot of the same task keeps it open.
+    await act(async () => tree.update(cardElement(remote)));
+    await act(async () => hostByTestId(tree.root, "task-card-sample-running").props.onLongPress({ nativeEvent: { pageX: 140, pageY: 280 } }));
+    await act(async () => tree.update(cardElement({ ...remote, title: "Renamed" })));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(1);
+  });
+
   it("copies the model, branch, folder and path a pill shows, with the host's toast", async () => {
     clipboard.copyText.mockClear();
     clipboard.show.mockClear();

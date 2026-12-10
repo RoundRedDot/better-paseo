@@ -158,10 +158,10 @@ describe("mergeHosts", () => {
     const ownTasks = handle(own);
     const remoteTasks = handle([...remote, { ...remote[0]!, id: "studio-child", parent: { id: "studio-gone" } as never }], { refresh: vi.fn(async () => "failed" as const) });
     const merged = mergeHosts([{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }]);
-    merged.resolveParent(remote[0]!.id);
+    // A parent is read on the host of the card that names it (`via`), never guessed from the board.
+    merged.resolveParent(remote[0]!.id, STUDIO);
     expect(remoteTasks.resolveParent).toHaveBeenCalledWith(remote[0]!.id);
-    // A parent no host has on its board belongs to the host whose card names it.
-    merged.resolveParent("studio-gone");
+    merged.resolveParent("studio-gone", STUDIO);
     expect(remoteTasks.resolveParent).toHaveBeenCalledWith("studio-gone");
     merged.resolveParent("nowhere");
     expect(ownTasks.resolveParent).toHaveBeenCalledWith("nowhere");
@@ -194,6 +194,31 @@ describe("mergeHosts", () => {
     merged.resolveParent("mini-gone", MINI);
     expect(ownTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
     expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith("mini-gone");
+    // No host named: the board's own, even for an id only another host has on the board.
+    merged.resolveParent(remote[0]!.id);
+    expect(ownTasks.resolveParent).toHaveBeenCalledWith(remote[0]!.id);
+    expect(remoteTasks.resolveParent).not.toHaveBeenCalledWith(remote[0]!.id);
+  });
+
+  it("reads no parent on one host's board for a card of another host", async () => {
+    const own = createFakePaseo({ agents: [] });
+    const ref = vi.spyOn(own.paseo.agents, "ref");
+    let tasks!: TasksHandle;
+    function Probe() {
+      tasks = useTasks(own.paseo, { doneWindow: "24h", includeDone: true });
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    try {
+      ref.mockClear();
+      tasks.resolveParent("parent-x", STUDIO);
+      expect(ref).not.toHaveBeenCalledWith("parent-x");
+      tasks.resolveParent("parent-y", OWN);
+      expect(ref).toHaveBeenCalledWith("parent-y");
+    } finally {
+      await act(() => renderer.unmount());
+    }
   });
 
   it("finds the owner by the board first, then by a card naming the agent as its parent", () => {
@@ -225,15 +250,18 @@ describe("mergeHosts, shared ids and offline hosts", () => {
     expect(remoteTasks.resolveParent).not.toHaveBeenCalled();
   });
 
-  it("finds each host's own task under an id two hosts share", () => {
+  it("has one task per id: another host's copy under a shared id is not on the board", () => {
     const card = sampleCards(NOW).find((candidate) => candidate.lane === "running")!;
-    const merged = mergeHosts([{ host: OWN, tasks: handle([card]) }, { host: STUDIO, tasks: handle([{ ...card, title: "Studio copy" }]) }]);
+    const other = sampleCards(NOW).find((candidate) => candidate.id !== card.id)!;
+    const merged = mergeHosts([{ host: OWN, tasks: handle([card]) }, { host: STUDIO, tasks: handle([{ ...card, title: "Studio copy" }, other]) }]);
+    expect(merged.cardOn!(card.id, null)).toBe(merged.byId.get(card.id));
     expect(merged.cardOn!(card.id, null)!.host).toBe(OWN);
-    const studio = merged.cardOn!(card.id, "studio")!;
+    // The Studio copy is neither drawn nor found: nothing can select or act on it.
+    expect(merged.cardOn!(card.id, "studio")).toBeUndefined();
+    const studio = merged.cardOn!(other.id, "studio")!;
     expect(studio.host).toBe(STUDIO);
-    expect(studio.title).toBe("Studio copy");
-    // The same tagged object every time, so a card keeps its identity.
-    expect(merged.cardOn!(card.id, "studio")).toBe(studio);
+    expect(merged.cardOn!(other.id, "studio")).toBe(studio);
+    expect(merged.cardOn!(other.id, null)).toBeUndefined();
     expect(merged.cardOn!(card.id, "mini")).toBeUndefined();
     expect(merged.cardOn!("missing", null)).toBeUndefined();
     // A board on its own host has no `cardOn`: its `byId` is its own host's.

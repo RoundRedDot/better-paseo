@@ -319,6 +319,12 @@ export function hostKeyOf(card: { host?: TaskHost }): string | null {
   return remoteCard(card) ? card.host!.id : null;
 }
 
+/** A React key for a task's card: its host and id, so a card of another host under the same id is drawn anew (its menu and state do not carry over). */
+export function taskKey(card: { id: string; host?: TaskHost }): string {
+  const host = hostKeyOf(card);
+  return host === null ? card.id : `${host}\u0000${card.id}`;
+}
+
 /** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
 export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {
   return (remoteCard(a) ? a.host!.id : null) === (remoteCard(b) ? b.host!.id : null);

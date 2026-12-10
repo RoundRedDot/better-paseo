@@ -5,7 +5,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, taskKey, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
@@ -25,7 +25,7 @@ import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
-import { selectedCard } from "./selected-card";
+import { selectedCard, useSelectionGone } from "./selected-card";
 import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
@@ -332,7 +332,7 @@ export function DesktopBoard(props: {
   }, [shown, selection.id]);
   // A card that left the data (deleted, archived away, or its host reconnecting) leaves the sidebar to the overview.
   // Read from the live board: the lanes' deferred copy may not have the card yet, or still have it.
-  const selectedGone = selection.id !== null && live.tasks.ready && selectedCard(live, selection) === undefined;
+  const selectedGone = useSelectionGone(selectedCard(live, selection), selection, live.tasks.ready);
   useEffect(() => {
     if (selectedGone) dispatch({ type: "clear" });
   }, [selectedGone]);
@@ -612,7 +612,7 @@ export function DesktopBoard(props: {
         if (!card) return;
         event.preventDefault();
         if (!event.repeat) {
-          if (now.open && now.selection.id === card.id) {
+          if (now.open && now.selection.id === card.id && (now.selection.host ?? null) === hostKeyOf(card)) {
             focusTaskBoard(root);
             setFocus(findCard(now.board.lanes, card.id));
             dispatch({ type: "clear" });
@@ -620,7 +620,7 @@ export function DesktopBoard(props: {
         }
         return;
       }
-      const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id) : null);
+      const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id, now.selection.host ?? null) : null);
       const result = boardKeyReducer(origin, event.key, now.shapes);
       if (!result.handled) return;
       event.preventDefault();
@@ -1837,7 +1837,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           style={covered ? HIDDEN : undefined}
           viewabilityConfigCallbackPairs={seen.viewabilityConfigCallbackPairs}
           data={lane.cards}
-          keyExtractor={(card) => card.id}
+          keyExtractor={taskKey}
           extraData={extraData}
           renderItem={renderItem}
           ItemSeparatorComponent={Separator}

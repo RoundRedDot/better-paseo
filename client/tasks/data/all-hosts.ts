@@ -1,4 +1,4 @@
-import { LANE_ORDER, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
+import { LANE_ORDER, hostKeyOf, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
 import { laneCompare, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
 
 /**
@@ -145,10 +145,9 @@ export function hostCalls(current: () => readonly HostPart[]): HostCalls {
     // An offline host is not asked: its store keeps its last cards and has nothing to read.
     refresh: () => Promise.all(current().filter((part) => part.host.online).map((part) => part.tasks.refresh())).then(mergeResults),
     loadMoreDone: () => { for (const part of online()) part.tasks.loadMoreDone(); },
-    // A card names the host of its parent (`via`): that host's store reads it, or none while the host is off the board.
+    // A card names the host of its parent (`via`): that host's store reads it, or none while the host is off the board. No `via` is the board's own host.
     resolveParent: (agentId, via) => {
-      if (!via) return owner(agentId).resolveParent(agentId);
-      const part = via.local ? own() : current().find((each) => !each.host.local && each.host.id === via.id);
+      const part = !via || via.local ? own() : current().find((each) => !each.host.local && each.host.id === via.id);
       part?.tasks.resolveParent(agentId);
     },
     refreshParent: (agentId) => owner(agentId).refreshParent(agentId),
@@ -204,10 +203,10 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     providers: [...providers].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
     labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ready: boardReady(parts),
+    // One task per id on the board: an id two hosts share is the task drawn for it (`byId`), and the other host's copy is not on the board.
     cardOn: (agentId, host) => {
-      const part = host === null ? own : parts.find((each) => !each.host.local && each.host.id === host);
-      const card = part?.tasks.byId.get(agentId);
-      return card && part ? tagHost(card, part.host) : undefined;
+      const card = byId.get(agentId);
+      return card && hostKeyOf(card) === host ? card : undefined;
     },
     error,
     // An offline host neither blocks nor fails the history search: its pages are not read.

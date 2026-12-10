@@ -36,7 +36,7 @@ import { EMPTY_PARAMS, resetBoardSessions } from "../../client/tasks/board/param
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { pressStillOnBoard, pressedTaskApi, type BoardController, type BoardLayoutHandlers } from "../../client/tasks/board/use-board";
 import { setHostApi } from "../../client/tasks/data/route-owner";
-import { selectedCard, type SelectionSource } from "../../client/tasks/board/selected-card";
+import { selectedCard, useSelectionGone, type SelectionSource } from "../../client/tasks/board/selected-card";
 import { useParentTitle } from "../../client/tasks/board/details-sidebar";
 import type { PaseoApi } from "@getpaseo/client";
 import { useTasks, type TasksHandle } from "../../client/tasks/data";
@@ -66,14 +66,15 @@ const OWN: TaskHost = { id: "own", label: "This Mac", local: true, online: true 
  * "reconnecting" has lost it while its host reads its lanes again; "gone" has
  * lost it; "other" shows another host's task under the id instead.
  */
-type Phase = "shown" | "reconnecting" | "gone" | "other";
+type Phase = "shown" | "reconnecting" | "gone" | "other" | "unready";
 
 function boardFor(tasks: TasksHandle, card: TaskCard, phase: Phase): BoardController {
   const onBoard = phase === "shown" ? card : phase === "other" ? { ...card, host: MINI, title: "other" } : undefined;
   const hostKey = (each: TaskCard) => (each.host && !each.host.local ? each.host.id : null);
   const shown: TasksHandle = {
     ...tasks,
-    ready: true,
+    // "unready": the board reads a host's lanes again (one just back online with nothing read yet).
+    ready: phase !== "unready",
     byId: onBoard ? new Map([[card.id, onBoard]]) : new Map(),
     cardOn: (id, host) => (onBoard?.id === id && hostKey(onBoard) === host ? onBoard : undefined),
     // What a board once said while a host read its lanes again, and held the selection for.
@@ -152,6 +153,21 @@ describe("a selected card that leaves the board", () => {
     expect(sidebar.selection?.id).toBeNull();
   });
 
+  it("ends a shown selection whose card left the board while the board is not ready, and does not bring it back", async () => {
+    const desktop = await mount(false, STUDIO);
+    await desktop.phase("unready");
+    expect(sidebar.selection?.id).toBeNull();
+    await desktop.phase("shown");
+    expect(sidebar.selection?.id).toBeNull();
+    act(() => renderer!.unmount());
+    const phone = await mount(true, STUDIO);
+    expect(sheetOpen()).toBe(true);
+    await phone.phase("unready");
+    expect(sheetOpen()).toBe(false);
+    await phone.phase("shown");
+    expect(sheetOpen()).toBe(false);
+  });
+
   it("closes the phone details sheet, and does not open it again by itself", async () => {
     const board = await mount(true, STUDIO);
     expect(sheetOpen()).toBe(true);
@@ -183,11 +199,17 @@ describe("the daemon a press acts on", () => {
   setHostApi(STUDIO, studioApi);
   setHostApi(MINI, { name: "mini" } as unknown as PaseoApi);
   const card = (host?: TaskHost) => ({ id: "task-1", host } as TaskCard);
-  // A merged board: `byId` shows one host's card for the id; `cardOn` finds each host's own.
-  const board = (...cards: TaskCard[]) => ({
-    byId: new Map(cards.slice(0, 1).map((each) => [each.id, each])),
-    cardOn: (id: string, host: string | null) => cards.find((each) => each.id === id && (each.host && !each.host.local ? each.host.id : null) === host),
-  });
+  // A merged board: one task per id, the first host's (`byId`); another host's copy under the id is not on it.
+  const board = (...cards: TaskCard[]) => {
+    const byId = new Map(cards.slice(0, 1).map((each) => [each.id, each]));
+    return {
+      byId,
+      cardOn: (id: string, host: string | null) => {
+        const shown = byId.get(id);
+        return shown && (shown.host && !shown.host.local ? shown.host.id : null) === host ? shown : undefined;
+      },
+    };
+  };
 
   it("acts on another host's card only while the board on screen still has it on that host", () => {
     expect(pressedTaskApi(base, board(card(STUDIO)), "task-1", STUDIO)).toBe(studioApi);
@@ -196,8 +218,8 @@ describe("the daemon a press acts on", () => {
     expect(pressedTaskApi(base, board(card(MINI)), "task-1", STUDIO)).toBeNull();
     expect(pressedTaskApi(base, board(card(OWN)), "task-1", STUDIO)).toBeNull();
     expect(pressedTaskApi(base, board(card()), "task-1", STUDIO)).toBeNull();
-    // Still there, behind another host's copy that the merged `byId` shows first.
-    expect(pressedTaskApi(base, board(card(OWN), card(STUDIO)), "task-1", STUDIO)).toBe(studioApi);
+    // Hidden behind this host's task under the id: not on the board, so nothing is done.
+    expect(pressedTaskApi(base, board(card(OWN), card(STUDIO)), "task-1", STUDIO)).toBeNull();
   });
 
   it("keeps the board's own card on the board's own daemon, whatever shows under its id now", () => {
@@ -213,7 +235,7 @@ describe("the daemon a press acts on", () => {
     expect(pressStillOnBoard(board(card(STUDIO)), "task-1", STUDIO)).toBe(true);
     expect(pressStillOnBoard(board(card(MINI)), "task-1", STUDIO)).toBe(false);
     expect(pressStillOnBoard(board(), "task-1", STUDIO)).toBe(false);
-    expect(pressStillOnBoard(board(card(MINI), card(STUDIO)), "task-1", STUDIO)).toBe(true);
+    expect(pressStillOnBoard(board(card(MINI), card(STUDIO)), "task-1", STUDIO)).toBe(false);
     // The board's own host answers for its own tasks itself.
     expect(pressStillOnBoard(board(card(STUDIO)), "task-1", undefined)).toBe(true);
     expect(pressStillOnBoard(board(), "task-1", OWN)).toBe(true);
@@ -234,6 +256,26 @@ describe("the selected card", () => {
     expect(selectedCard(source(mini, own), { id: "task-1" })).toBe(own);
     expect(selectedCard(source(mini), { id: "task-1" })).toBeUndefined();
     expect(selectedCard(source(studio), { id: null })).toBeUndefined();
+  });
+
+  it("waits for a board that is not ready before ending a selection the screen has not shown yet", async () => {
+    let gone = false;
+    function Probe(props: { card?: TaskCard; ready: boolean; host?: string }) {
+      gone = useSelectionGone(props.card, { id: "task-1", host: props.host }, props.ready);
+      return null;
+    }
+    // Opened by a link before the board read its cards.
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { ready: false, host: "studio" })); });
+    expect(gone).toBe(false);
+    await act(async () => { renderer!.update(React.createElement(Probe, { ready: true, host: "studio" })); });
+    expect(gone).toBe(true);
+    // Shown once, then missing while the board is not ready: ended.
+    await act(async () => { renderer!.update(React.createElement(Probe, { card: studio, ready: true, host: "studio" })); });
+    await act(async () => { renderer!.update(React.createElement(Probe, { ready: false, host: "studio" })); });
+    expect(gone).toBe(true);
+    // Another task under the id (another host) was never shown: it waits for the board.
+    await act(async () => { renderer!.update(React.createElement(Probe, { ready: false, host: "mini" })); });
+    expect(gone).toBe(false);
   });
 });
 
