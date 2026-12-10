@@ -86,6 +86,7 @@ function boardFor(tasks: TasksHandle, card: TaskCard, phase: Phase): BoardContro
     settings: DEFAULT_TASKS_SETTINGS, laneWidth: DEFAULT_TASKS_SETTINGS.board.laneWidth,
     laneOrder: LANE_ORDER, params: EMPTY_PARAMS,
     defaults: { hideSubtasks: false, doneWindow: "all" },
+    hosts: { options: [], merged: false },
     tasks: shown, lanes, hidden: Object.fromEntries(LANE_ORDER.map((id) => [id, 0])) as Record<LaneId, number>,
     callbacks: { onReveal: noop }, visible: false, highlighted: null,
     cardById: (id: string) => shown.byId.get(id),
@@ -309,7 +310,7 @@ describe("the selected card", () => {
 describe("a parent's title in the details", () => {
   const parent = { id: "parent-1", title: null } as unknown as NonNullable<TaskCard["parent"]>;
   const child = (host?: TaskHost) => ({ id: "child-1", host, parent } as TaskCard);
-  const boardWith = (merged: boolean) => ({ tasks: { resolveParent: vi.fn() }, allHosts: { merged } }) as unknown as BoardController;
+  const boardWith = (merged: boolean) => ({ tasks: { resolveParent: vi.fn() }, hosts: { merged, options: [] } }) as unknown as BoardController;
 
   it("asks the host the card runs on, and nothing of the board's own for another host's card once that host is off the board", async () => {
     function Probe(props: { board: BoardController; card: TaskCard }) {

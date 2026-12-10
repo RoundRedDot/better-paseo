@@ -162,6 +162,7 @@ import { TasksBoardScreen } from "../../client/tasks/board/board-screen";
 import { CardCell, RollingCount, RollingTotal, SlashMark, WindowSegments } from "../../client/tasks/board/board-parts";
 import { createLaneMotionStore, LaneMotionLayer, LaneMotionProvider } from "../../client/tasks/board/lane-motion";
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
+import { setHostsApiForTests } from "../../client/tasks/board/all-hosts";
 import { contributeTasks } from "../../client/tasks/contribute";
 import { boardClearCount, consumeBoardOpen, encodeBoardParams, lastBoardParams, rememberBoardParams, rememberBoardRoute, rememberCollapsed, rememberLane, rememberedCollapsed, requestBoardClear, requestBoardOpen, resetBoardSessions, EMPTY_PARAMS, type BoardParams } from "../../client/tasks/board/params";
 import { TabletToolbar } from "../../client/tasks/board/tablet-toolbar";
@@ -9243,4 +9244,39 @@ it.each((["ios", "android"] as const).flatMap((os) => ["needle", "needle 中文"
   // the tallest rendered child, rather than the mock's default column sum.
   expect(Math.max(...hostChildren(summary).map((child) => frames.get(child)!.height))).toBe(36);
   expect(frames.get(chip)!.height).toBe(36);
+});
+
+describe("the host filter on the desktop bar", () => {
+  afterEach(() => setHostsApiForTests(null));
+  const hostsWith = (...ids: string[]) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const other = createFakePaseo({});
+    setHostsApiForTests({
+      useHosts: () => ids.map((id) => ({ serverId: id, label: id === "host-1" ? "Local" : `Host ${id}`, status: "online" })),
+      getPaseoClient: () => other.paseo,
+    });
+  };
+  const hostButton = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "filter-bar-host");
+
+  it("hides with one configured host", () => {
+    hostsWith("host-1");
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    expect(hostButton()).toHaveLength(0);
+  });
+
+  it("stands before Agent with a second host, and picks hosts in its menu", () => {
+    hostsWith("host-1", "studio");
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    expect(hostButton()).toHaveLength(1);
+    const controls = hostsById("filter-bar-controls")[0]!;
+    const labels = controls.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "button").map((node) => textOf(node));
+    expect(labels.indexOf(BOARD_STRINGS.en.host)).toBe(labels.indexOf(BOARD_STRINGS.en.agent) - 1);
+    act(() => hostButton()[0]!.props.onPress());
+    expect(textOf(menuOption("Local"))).toBe("Local");
+    act(() => menuOption("Host studio").props.onPress());
+    expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
+    expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
+  });
 });

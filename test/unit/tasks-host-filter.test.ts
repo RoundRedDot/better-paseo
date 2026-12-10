@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("react-native", () => import("./helpers/rn-mock"));
+
+import { filterLanes } from "../../client/tasks/data";
+import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
+import { sampleCards } from "../../client/tasks/sample-cards";
+import { EMPTY_PARAMS, activeFilterCount, decodeBoardParams, encodeBoardParams, hostScope, pickedHosts } from "../../client/tasks/board/params";
+import { activeChips, buildFilterOptions, clearedParams, filterSummary, groupChips, isChipGroup, type HostOption } from "../../client/tasks/board/filter-options";
+import { BOARD_STRINGS } from "../../client/tasks/board/strings";
+import type { TasksHandle } from "../../client/tasks/data";
+
+const base = sampleCards()[0]!;
+const host = (id: string, local: boolean): TaskHost => ({ id, label: id, local, online: true });
+// On a merged board each card carries its host: the board's own ("own") or another one.
+const own = { ...base, id: "own-1", host: host("own", true) };
+const studio = { ...base, id: "studio-1", host: host("studio", false) };
+const laptop = { ...base, id: "laptop-1", host: host("laptop", false) };
+// A board of one host: its cards carry none.
+const plain = { ...base, id: "plain-1" };
+
+function lanesFor(...cards: TaskCard[]): Record<LaneId, LaneModel> {
+  return Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+}
+
+const shown = (filters: typeof EMPTY_FILTERS, ...cards: TaskCard[]) => filterLanes(lanesFor(...cards), filters)[base.lane].cards.map((card) => card.id);
+
+describe("the host filter", () => {
+  it("keeps the cards of the picked hosts, the board's own by its id", () => {
+    const all = [own, studio, laptop];
+    expect(shown({ ...EMPTY_FILTERS, hosts: null }, ...all)).toEqual(["own-1", "studio-1", "laptop-1"]);
+    expect(shown({ ...EMPTY_FILTERS, hosts: hostScope(["studio"], "own") }, ...all)).toEqual(["studio-1"]);
+    expect(shown({ ...EMPTY_FILTERS, hosts: hostScope(["own", "laptop"], "own") }, ...all)).toEqual(["own-1", "laptop-1"]);
+    expect(shown({ ...EMPTY_FILTERS, hosts: hostScope(["own"], "own") }, ...all, plain)).toEqual(["own-1", "plain-1"]);
+  });
+
+  it("drops picks of hosts Paseo no longer configures, and shows every host once none is left", () => {
+    expect(pickedHosts(["gone", "studio"], ["own", "studio"], true)).toEqual(["studio"]);
+    expect(pickedHosts(["gone"], ["own", "studio"], true)).toEqual([]);
+    expect(hostScope([], "own")).toBeNull();
+    expect(hostScope(["own", "studio"], "own")).toEqual({ own: true, remote: ["studio"] });
+    // A board that cannot show another host has no host filter at all.
+    expect(pickedHosts(["studio"], ["own", "studio"], false)).toEqual([]);
+  });
+
+  it("travels in the params, counts in the filter badge, and clears with the other filters", () => {
+    const params = { ...EMPTY_PARAMS, hosts: ["studio", "own"], providers: ["codex"] };
+    expect(encodeBoardParams(params).host).toBe("studio,own");
+    expect(decodeBoardParams(encodeBoardParams(params)).hosts).toEqual(["studio", "own"]);
+    expect(activeFilterCount(params, { hideSubtasks: false, doneWindow: "24h" })).toBe(3);
+    expect(clearedParams(params).hosts).toEqual([]);
+  });
+
+  it("names each picked host in the chips and the lane hint, and folds several into one chip", () => {
+    const strings = BOARD_STRINGS.zh;
+    const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
+    const hosts: HostOption[] = [
+      { id: "own", label: "This Mac", count: 0, on: true, online: true, local: true },
+      { id: "studio", label: "Studio", count: 0, on: true, online: false, local: false },
+    ];
+    const tasks = { lanes: lanesFor(), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
+    const one = { ...EMPTY_PARAMS, hosts: ["studio"] };
+    const options = buildFilterOptions(tasks, one, hosts);
+    expect(options.hosts!.map((option) => option.id)).toEqual(["own", "studio"]);
+    const chips = activeChips(one, defaults, options, strings);
+    expect(chips.map((chip) => [chip.kind, chip.value])).toEqual([["主机", "Studio"]]);
+    expect(chips[0]!.clear(one).hosts).toEqual([]);
+    expect(filterSummary(one, defaults, options, strings)).toBe("主机: Studio");
+    const two = { ...EMPTY_PARAMS, hosts: ["own", "studio"] };
+    const folded = groupChips(activeChips(two, defaults, buildFilterOptions(tasks, two, hosts), strings), strings);
+    expect(folded).toHaveLength(1);
+    expect(isChipGroup(folded[0]!) && folded[0].label).toBe("已选择 2 台主机");
+  });
+});

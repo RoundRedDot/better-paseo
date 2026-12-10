@@ -1,6 +1,6 @@
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
 import { DONE_WINDOWS, type DoneWindow } from "../../../shared/tasks-settings";
-import { LANE_ORDER, type BoardFilters, type LaneId } from "../model";
+import { LANE_ORDER, type BoardFilters, type HostScope, type LaneId } from "../model";
 import { carriedSession, carrySession, forgetCarried } from "./carry";
 import { decodeSort, encodeSort, type BoardSort } from "./sort";
 
@@ -17,6 +17,8 @@ export interface BoardParams {
   workspaceIds: string[];
   providers: string[];
   labels: string[];
+  /** The host filter's picks, by Paseo server id (the board's own included); none shows every host. */
+  hosts: string[];
   hideSubtasks: boolean | null;
   doneWindow: DoneWindow | null;
   /** One order for every lane; null keeps each lane's own (the spec's). Not a filter: clearing filters keeps it. */
@@ -28,6 +30,7 @@ export const EMPTY_PARAMS: BoardParams = {
   workspaceIds: [],
   providers: [],
   labels: [],
+  hosts: [],
   hideSubtasks: null,
   doneWindow: null,
   sort: null,
@@ -40,7 +43,7 @@ export interface BoardDefaults {
 }
 
 // Short keys: params ride in the screen's URL.
-const KEY = { query: "q", workspaceIds: "ws", providers: "agent", labels: "label", hideSubtasks: "sub", doneWindow: "win", sort: "sort" } as const;
+const KEY = { query: "q", workspaceIds: "ws", providers: "agent", labels: "label", hosts: "host", hideSubtasks: "sub", doneWindow: "win", sort: "sort" } as const;
 
 /** A list as one param: each item URI-encoded, so ids and label names may hold commas. */
 function encodeList(values: readonly string[]): string {
@@ -70,6 +73,7 @@ export function encodeBoardParams(params: BoardParams): PluginScreenParams {
   if (params.workspaceIds.length) out[KEY.workspaceIds] = encodeList(params.workspaceIds);
   if (params.providers.length) out[KEY.providers] = encodeList(params.providers);
   if (params.labels.length) out[KEY.labels] = encodeList(params.labels);
+  if (params.hosts.length) out[KEY.hosts] = encodeList(params.hosts);
   if (params.hideSubtasks !== null) out[KEY.hideSubtasks] = params.hideSubtasks ? "1" : "0";
   if (params.doneWindow !== null) out[KEY.doneWindow] = params.doneWindow;
   const sort = encodeSort(params.sort);
@@ -90,6 +94,7 @@ export function decodeBoardParams(params: PluginScreenParams | null | undefined)
     workspaceIds: decodeList(read(KEY.workspaceIds)),
     providers: decodeList(read(KEY.providers)),
     labels: decodeList(read(KEY.labels)),
+    hosts: decodeList(read(KEY.hosts)),
     hideSubtasks: sub === "1" ? true : sub === "0" ? false : null,
     doneWindow: (DONE_WINDOWS as readonly string[]).includes(win ?? "") ? (win as DoneWindow) : null,
     sort: decodeSort(read(KEY.sort)),
@@ -143,8 +148,8 @@ export function resolveBoardParams(params: BoardParams, defaults: BoardDefaults)
 
 /**
  * The filter badge on the phone More button, the tablet Filters button, and
- * the desktop sheet's Filters button: one per selected workspace, agent and
- * label, and one for a search. The done window and subtask visibility have
+ * the desktop sheet's Filters button: one per selected host, workspace,
+ * agent and label, and one for a search. The done window and subtask visibility have
  * their own controls and do not contribute.
  */
 export function activeFilterCount(params: BoardParams, defaults: BoardDefaults): number {
@@ -153,8 +158,24 @@ export function activeFilterCount(params: BoardParams, defaults: BoardDefaults):
     filters.workspaceIds.length +
     filters.providers.length +
     filters.labels.length +
+    params.hosts.length +
     (filters.query.trim() ? 1 : 0)
   );
+}
+
+/**
+ * The host filter's picks that are configured hosts, in `params.hosts`'
+ * order: a pick whose host was taken off Paseo's configuration drops out, and
+ * with none left the board shows every host. Empty while the board cannot
+ * show other hosts (`available` false).
+ */
+export function pickedHosts(picks: readonly string[], configured: readonly string[], available: boolean): string[] {
+  return available ? picks.filter((id) => configured.includes(id)) : [];
+}
+
+/** `pickedHosts` as `filterLanes` takes it: null (every host) with no pick. */
+export function hostScope(picked: readonly string[], ownId: string): HostScope | null {
+  return picked.length === 0 ? null : { own: picked.includes(ownId), remote: picked.filter((id) => id !== ownId) };
 }
 
 export function toggleItem(list: readonly string[], item: string): string[] {

@@ -76,6 +76,10 @@ const en = {
   project: "Project",
   workspace: "Workspace",
   agent: "Agent",
+  /** The host filter: which of Paseo's configured hosts the board shows. */
+  host: "Host",
+  /** A host in the host filter that is not connected: its cards stay as last read. */
+  hostOffline: "Offline",
   labels: "Labels",
   /** The applied filter's chip. */
   hideSubtasks: "Hide subtasks",
@@ -93,6 +97,7 @@ const en = {
     workspace: (count: number) => `${count} ${count === 1 ? "workspace" : "workspaces"}`,
     label: (count: number) => `${count} ${count === 1 ? "label" : "labels"}`,
     agent: (count: number) => `${count} ${count === 1 ? "Agent" : "Agents"}`,
+    host: (count: number) => `${count} ${count === 1 ? "host" : "hosts"}`,
   },
   keys: { move: "Move", lane: "Lane", open: "Open", space: "Space", preview: "Preview", search: "Search" },
   collapse: "Collapse lane",
@@ -146,12 +151,6 @@ const en = {
     /** A toast when an archived task is asked to open: Paseo would show another tab. */
     cannotOpen: "Unarchive this task to open it in Paseo",
   },
-  /** "All hosts": every connected host's tasks on one board, each card with its host. */
-  allHosts: {
-    row: "All hosts",
-    hint: (on: boolean): string => (on ? "Shows the tasks of every connected host" : "Shows only this host's tasks"),
-    saveFailed: "The all hosts setting was not saved",
-  },
   emptyGroups: {
     /** The round switch's name, in the filter bar and the phone and narrow board headers. */
     row: "Show all",
@@ -166,6 +165,7 @@ const en = {
     project: "Filter by project",
     workspace: "Filter by workspace",
     agent: "Filter by Agent",
+    host: "Filter by host",
     labels: "Filter by label",
     hideSubtasks: "Hide subtasks",
     doneWindow: "How far back Done and Archived reach",
@@ -285,6 +285,8 @@ const zh: typeof en = {
   project: "项目",
   workspace: "工作区",
   agent: "Agent",
+  host: "主机",
+  hostOffline: "离线",
   labels: "标签",
   hideSubtasks: "隐藏子任务",
   showSubtasks: "显示子任务",
@@ -299,6 +301,7 @@ const zh: typeof en = {
     workspace: (count) => `${count} 个工作区`,
     label: (count) => `${count} 个标签`,
     agent: (count) => `${count} 个 Agent`,
+    host: (count) => `${count} 台主机`,
   },
   keys: { move: "移动", lane: "换列", open: "打开", space: "空格", preview: "预览", search: "搜索" },
   collapse: "折叠此列",
@@ -341,11 +344,6 @@ const zh: typeof en = {
     saveFailed: "已归档泳道的设置没有保存成功",
     cannotOpen: "已归档的任务需要先取消归档，才能在 Paseo 中打开",
   },
-  allHosts: {
-    row: "全部主机",
-    hint: (on) => (on ? "显示所有已连接主机的任务" : "只显示当前主机的任务"),
-    saveFailed: "全部主机设置没有保存成功",
-  },
   emptyGroups: {
     row: "显示全部",
     show: "显示空分组",
@@ -358,6 +356,7 @@ const zh: typeof en = {
     project: "按项目筛选",
     workspace: "按工作区筛选",
     agent: "按 Agent 筛选",
+    host: "按主机筛选",
     labels: "按标签筛选",
     hideSubtasks: "隐藏子任务",
     doneWindow: "已完成和已归档泳道显示多久以内的任务",

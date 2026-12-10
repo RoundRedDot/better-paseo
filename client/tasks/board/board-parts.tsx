@@ -221,7 +221,8 @@ export function SkeletonCard({ theme, opacity, index, compact = false }: { theme
  */
 export function LaneFilterHint({ board, lane, count, theme }: { board: BoardController; lane: LaneId; count: number; theme: PluginTheme }) {
   const { tasks, params, defaults, strings } = board;
-  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params), strings) : ""), [count, tasks, params, defaults, strings]);
+  const hosts = board.hosts.options;
+  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params, hosts), strings) : ""), [count, tasks, params, hosts, defaults, strings]);
   if (count === 0) return null;
   const muted = theme.colors.foregroundMuted;
   return (

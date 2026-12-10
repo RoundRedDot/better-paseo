@@ -191,15 +191,18 @@ export interface AllHostsBoard {
 const NO_REMOTES: readonly Remote[] = [];
 
 /**
- * The board's own tasks, joined with every other host's when `on`. Off, or
- * with no other host, it hands back the board's own handle and API untouched.
+ * The board's own tasks, joined with the other hosts' that `picked` names
+ * (`HostScope.remote`), or with every other host's when it is null. With no
+ * other host read, it hands back the board's own handle and API untouched.
+ * The board's own tasks always load: the host filter leaves them out
+ * (`filterLanes`) when the board's own host is not picked.
  */
 export function useAllHostsBoard(
   own: { id: string; label: string },
   paseo: PaseoApi,
   tasks: TasksHandle,
   options: TasksOptions,
-  on: boolean,
+  picked: readonly string[] | null,
   beforeRelease?: (paseo: PaseoApi) => void,
 ): AllHostsBoard {
   const configured = useConfiguredHosts();
@@ -209,8 +212,9 @@ export function useAllHostsBoard(
   // the host list alone does not always show.
   const next: Remote[] = [];
   const seen = useRef(new Map<string, PaseoApi>()).current;
-  if (on && canShowAllHosts()) {
+  if (canShowAllHosts()) {
     for (const host of others) {
+      if (picked && !picked.includes(host.serverId)) continue;
       const online = host.status === "online";
       const api = borrow(host.serverId, online, seen);
       if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, cardsApi(host.serverId, api, online)), api });

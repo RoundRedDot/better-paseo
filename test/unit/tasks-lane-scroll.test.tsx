@@ -69,6 +69,7 @@ async function mount(os: "android" | "ios" | "web" = "android") {
       settings: DEFAULT_TASKS_SETTINGS, laneWidth: DEFAULT_TASKS_SETTINGS.board.laneWidth,
       laneOrder: LANE_ORDER, params: { ...EMPTY_PARAMS, hideSubtasks },
       defaults: { hideSubtasks: false, doneWindow: "all" },
+      hosts: { options: [], merged: false },
       tasks, lanes, hidden: Object.fromEntries(LANE_ORDER.map((id) => [id, 0])) as Record<LaneId, number>,
       callbacks: { onReveal: noop }, visible: false, highlighted: null,
       cardById: (id: string) => tasks.byId.get(id),

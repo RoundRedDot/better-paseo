@@ -29,21 +29,36 @@ export interface FilterOptions {
   }[];
   agents: FilterOption[];
   labels: FilterOption[];
+  /** The host filter's hosts; none while the board cannot show another host. */
+  hosts?: HostOption[];
 }
 
-let lastOptions: { tasks: TasksHandle; params: BoardParams; options: FilterOptions } | null = null;
+/** One of Paseo's configured hosts in the host filter. It shows no count: another host's cards load only while it is picked. */
+export interface HostOption extends FilterOption {
+  online: boolean;
+  /** The board's own host. */
+  local: boolean;
+}
+
+let lastOptions: { tasks: TasksHandle; params: BoardParams; hosts: readonly HostOption[]; options: FilterOptions } | null = null;
 
 /**
  * `buildFilterOptions` for readers that only read it, shared while the data and
  * the params hold: every lane's filter hint asks in the same render.
  */
-export function readFilterOptions(tasks: TasksHandle, params: BoardParams): FilterOptions {
-  if (lastOptions?.tasks !== tasks || lastOptions.params !== params) lastOptions = { tasks, params, options: buildFilterOptions(tasks, params) };
+export function readFilterOptions(tasks: TasksHandle, params: BoardParams, hosts: readonly HostOption[] = NO_HOSTS): FilterOptions {
+  if (lastOptions?.tasks !== tasks || lastOptions.params !== params || lastOptions.hosts !== hosts) lastOptions = { tasks, params, hosts, options: buildFilterOptions(tasks, params, hosts) };
   return lastOptions.options;
 }
 
-/** The filter menus' options from the data layer, with any selected id that is gone kept so it can be cleared. */
-export function buildFilterOptions(tasks: TasksHandle, params: BoardParams): FilterOptions {
+const NO_HOSTS: readonly HostOption[] = [];
+
+/**
+ * The filter menus' options from the data layer, with any selected id that is
+ * gone kept so it can be cleared. `hosts` comes from the board
+ * (`BoardController.hostOptions`): Paseo's configuration, not the cards.
+ */
+export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, hosts: readonly HostOption[] = NO_HOSTS): FilterOptions {
   const byWorkspace = new Map<string, number>();
   const byProvider = new Map<string, number>();
   const byLabel = new Map<string, number>();
@@ -103,7 +118,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams): Fil
   }));
   for (const name of params.labels) if (!labels.some((label) => label.id === name)) labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: 0, on: true });
 
-  return { workspaceGroups: [...groups.values()], agents, labels };
+  return { workspaceGroups: [...groups.values()], agents, labels, hosts: [...hosts] };
 }
 
 /** A project as one filter option: on while every one of its workspaces is picked. */
@@ -163,6 +178,8 @@ export interface ShownFilterOptions {
   projects: ProjectOption[];
   agents: FilterOption[];
   labels: FilterOption[];
+  /** Every configured host, with a card on the board or not. */
+  hosts?: HostOption[];
 }
 
 /**
@@ -173,7 +190,7 @@ export interface ShownFilterOptions {
  */
 export function shownFilterOptions(options: FilterOptions, showEmpty: boolean): ShownFilterOptions {
   const projects = projectOptions(options);
-  if (showEmpty) return { workspaceGroups: options.workspaceGroups, projects, agents: options.agents, labels: options.labels };
+  if (showEmpty) return { workspaceGroups: options.workspaceGroups, projects, agents: options.agents, labels: options.labels, hosts: options.hosts };
   const busy = (option: FilterOption) => option.count > 0 || option.on;
   return {
     workspaceGroups: options.workspaceGroups.flatMap((group) => {
@@ -183,6 +200,7 @@ export function shownFilterOptions(options: FilterOptions, showEmpty: boolean): 
     projects: projects.filter(busy),
     agents: options.agents.filter(busy),
     labels: options.labels.filter(busy),
+    hosts: options.hosts,
   };
 }
 
@@ -216,10 +234,10 @@ export interface ActiveChip {
   color?: string | null;
 }
 
-export type ChipGroupKind = "workspace" | "label" | "agent";
+export type ChipGroupKind = "workspace" | "label" | "agent" | "host";
 
 /** What a filter picks, as the folded chips and the sidebar's groups count it. */
-export type FilterUnit = "agent" | "project" | "workspace" | "label";
+export type FilterUnit = "agent" | "project" | "workspace" | "label" | "host";
 
 /**
  * Agent, Labels, Project, Workspace. The filter bar, the sidebar's tabs,
@@ -231,6 +249,7 @@ export const FILTER_GROUP_ORDER = ["agent", "label", "project", "workspace"] as 
 /** Each unit's Lucide icon, the same in the filter buttons, folded chips, chip menus and the sidebar's groups. */
 export const FILTER_ICONS: Readonly<Record<FilterUnit, string>> = {
   agent: "Bot",
+  host: "Monitor",
   project: "FolderKanban",
   workspace: "FolderGit2",
   label: "Tag",
@@ -270,6 +289,13 @@ export function activeChips(params: BoardParams, defaults: BoardDefaults, option
       clear: (p: BoardParams) => ({ ...p, labels: toggleItem(p.labels, id) }),
     })),
     ...workspaceChips(params.workspaceIds, options, strings),
+    ...params.hosts.map((id) => ({
+      key: `host:${id}`,
+      kind: strings.host,
+      value: name(options.hosts ?? [], id),
+      group: "host" as const,
+      clear: (p: BoardParams) => ({ ...p, hosts: toggleItem(p.hosts, id) }),
+    })),
     ...params.providers.map((id) => ({
       key: `agent:${id}`,
       kind: strings.agent,
@@ -387,6 +413,7 @@ function groupLabel(kind: ChipGroupKind, chips: readonly ActiveChip[], strings: 
   const units = strings.selectedUnits;
   if (kind === "label") return strings.selected([units.label(chips.length)]);
   if (kind === "agent") return strings.selected([units.agent(chips.length)]);
+  if (kind === "host") return strings.selected([units.host(chips.length)]);
   const projects = chips.filter((chip) => chip.unit === "project").length;
   const workspaces = chips.length - projects;
   return strings.selected([...(projects ? [units.project(projects)] : []), ...(workspaces ? [units.workspace(workspaces)] : [])]);
@@ -394,7 +421,7 @@ function groupLabel(kind: ChipGroupKind, chips: readonly ActiveChip[], strings: 
 
 /** "Clear filters": no selections, switches and window back to the settings. */
 export function clearedParams(params: BoardParams): BoardParams {
-  return { ...params, query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: null, doneWindow: null };
+  return { ...params, query: "", workspaceIds: [], providers: [], labels: [], hosts: [], hideSubtasks: null, doneWindow: null };
 }
 
 /** What a card's menu can filter the board to: its agent, its workspace or its project. */

@@ -22,9 +22,9 @@ import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-sto
 import { MOTION } from "./board-style";
 import { carriedSettings, useCarriedTasks } from "./carry";
 import { lingerBoard } from "./prefetch";
-import { cardFilterState, clearedParams, filterToCard } from "./filter-options";
+import { cardFilterState, clearedParams, filterToCard, type HostOption } from "./filter-options";
 import { encodeSort, nameCompare, sortLaneCards } from "./sort";
-import { canShowAllHosts, useAllHostsBoard, type ConfiguredHost } from "./all-hosts";
+import { canShowAllHosts, useAllHostsBoard, useConfiguredHosts } from "./all-hosts";
 import {
   boardClearCount,
   decodeBoardParams,
@@ -32,6 +32,8 @@ import {
   rememberBoardParams,
   rememberBoardRoute,
   restoreBoardRoute,
+  hostScope,
+  pickedHosts,
   resolveBoardParams,
   subscribeBoardParams,
   type BoardDefaults,
@@ -79,8 +81,12 @@ export interface BoardController {
   defaults: BoardDefaults;
   filters: BoardFilters;
   tasks: TasksHandle;
-  /** "All hosts": every connected host's tasks on this board. `available` once Paseo lends the board other hosts. */
-  allHosts: { available: boolean; on: boolean; merged: boolean; hosts: readonly ConfiguredHost[]; set(on: boolean): void };
+  /**
+   * The host filter. `options`: Paseo's configured hosts, the board's own
+   * first, once Paseo lends the board another host; none with one host (the
+   * filter hides). `merged`: cards of more than one host are on the board.
+   */
+  hosts: { options: readonly HostOption[]; merged: boolean };
   /** The host's client, for what the details read on demand (a task's first prompt). */
   paseo: PaseoApi;
   /** The lanes after the filter bar and search. */
@@ -295,9 +301,20 @@ export function useBoard(
     setParamsState((current) => (JSON.stringify(encodeBoardParams(current)) === routeKey ? current : next));
   }, [hostId, routeKey, device.ready, updateDevice]);
   useEffect(() => rememberBoardParams(hostId, { ...storedParams, hideSubtasks: null }), [hostId, storedParams]);
-  const params = useMemo(() => ({ ...storedParams, hideSubtasks: settings.board.hideSubtasks }), [storedParams, settings.board.hideSubtasks]);
-  const paramsRef = useRef(params);
-  paramsRef.current = params;
+  const rawParams = useMemo(() => ({ ...storedParams, hideSubtasks: settings.board.hideSubtasks }), [storedParams, settings.board.hideSubtasks]);
+  // Edits start from the picks as stored: a host the configuration lacks for
+  // now (still loading, or offline and dropped) keeps its pick.
+  const paramsRef = useRef(rawParams);
+  paramsRef.current = rawParams;
+  // The host filter shows with another configured host, on a Paseo that lends the board other hosts.
+  const configuredHosts = useConfiguredHosts();
+  const hostFilterShown = canShowAllHosts() && configuredHosts.some((host) => host.serverId !== hostId);
+  const pickedKey = pickedHosts(rawParams.hosts, configuredHosts.map((host) => host.serverId).concat(hostId), hostFilterShown).join("\u0000");
+  // What the board shows and the filter controls read: the picks of hosts it can show.
+  const params = useMemo<BoardParams>(() => {
+    const hosts = pickedKey ? pickedKey.split("\u0000") : [];
+    return hosts.length === rawParams.hosts.length && hosts.every((id, index) => rawParams.hosts[index] === id) ? rawParams : { ...rawParams, hosts };
+  }, [rawParams, pickedKey]);
   const setParams = useCallback((update: (params: BoardParams) => BoardParams) => {
     const next = update(paramsRef.current);
     if (next.hideSubtasks !== null && next.hideSubtasks !== paramsRef.current.hideSubtasks) {
@@ -322,7 +339,11 @@ export function useBoard(
     () => ({ hideSubtasks: settings.board.hideSubtasks, doneWindow: settings.board.doneWindow }),
     [settings.board.hideSubtasks, settings.board.doneWindow],
   );
-  const { filters, doneWindow } = useMemo(() => resolveBoardParams(params, defaults), [params, defaults]);
+  const scopeOfHosts = useMemo(() => hostScope(params.hosts, hostId), [params.hosts, hostId]);
+  const { filters, doneWindow } = useMemo(() => {
+    const resolved = resolveBoardParams(params, defaults);
+    return { ...resolved, filters: { ...resolved.filters, hosts: scopeOfHosts } };
+  }, [params, defaults, scopeOfHosts]);
   const [searchCancelled, setSearchCancelled] = useState(false);
   useEffect(() => { setSearchCancelled(false); }, [filters.query]);
   const searching = Boolean(filters.query.trim());
@@ -332,8 +353,8 @@ export function useBoard(
   // After a reconnect the last cards stand in until the store is ready.
   const visible = useBoardVisible(rootRef, compact);
   const ownAvailability = useTaskAvailability(useCarriedTasks(hostId, options, useTasks(paseo, options, lingerBoard)), visible, hostId);
-  // With "All hosts" on, every other connected host's tasks join the board's own (`all-hosts.ts`).
-  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, device.allHosts, lingerBoard);
+  // The other hosts the host filter picks (every one with no pick) join the board's own tasks (`all-hosts.ts`).
+  const allHosts = useAllHostsBoard(props.host, paseo, ownAvailability.tasks, options, scopeOfHosts?.remote ?? null, lingerBoard);
   const boardApi = allHosts.paseo;
   const availability = useMemo(() => {
     const merged = allHosts.tasks;
@@ -496,8 +517,8 @@ export function useBoard(
   const latest = useRef({ props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search });
   latest.current = { props, paseo: boardApi, toast, stop, read, unread, unarchive, archive, strings, tasks, lanes, availability, language, fullConversationSearch, search };
   // Where an action goes, from the board on screen: a render React has not
-  // committed (or drops) may already route elsewhere, as when "All hosts"
-  // turns off, while the screen still shows another host's cards. Written
+  // committed (or drops) may already route elsewhere, as when the host
+  // filter drops a host, while the screen still shows another host's cards. Written
   // before any layout effect of the commit runs.
   const acting = useRef({ paseo: boardApi, availability, fullConversationSearch });
   useInsertionEffect(() => {
@@ -558,14 +579,17 @@ export function useBoard(
       latest.current.toast.error(latest.current.strings.archivedLane.saveFailed);
     });
   }, [updateDevice]);
-  const setAllHosts = useCallback((on: boolean) => {
-    void updateDevice({ allHosts: on }).catch(() => latest.current.toast.error(latest.current.strings.allHosts.saveFailed));
-  }, [updateDevice]);
-  const allHostsAvailable = canShowAllHosts() && allHosts.hosts.length > 0;
-  const allHostsControl = useMemo(
-    () => ({ available: allHostsAvailable, on: device.allHosts, merged: allHosts.merged, hosts: allHosts.hosts, set: setAllHosts }),
-    [allHostsAvailable, device.allHosts, allHosts.merged, allHosts.hosts, setAllHosts],
-  );
+  const hostOptions = useMemo<readonly HostOption[]>(() => {
+    if (!hostFilterShown) return NO_HOST_OPTIONS;
+    const own = configuredHosts.find((host) => host.serverId === hostId);
+    const option = (id: string, label: string, status: string | undefined, local: boolean): HostOption =>
+      ({ id, label: label || id, count: 0, on: params.hosts.includes(id), online: status === undefined || status === "online", local });
+    return [
+      option(hostId, own?.label || props.host.label, own?.status, true),
+      ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host.status, false)),
+    ];
+  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts]);
+  const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
   }, [updateDevice]);
@@ -624,11 +648,11 @@ export function useBoard(
     // Opened is seen: a task marked unread does not stay in review.
     openedTask(acting.current.paseo, agentId);
   }, []);
-  // The board on screen asks: a card leaving after All hosts turned off is drawn by a board this render has already replaced.
+  // The board on screen asks: a card leaving after the host filter dropped its host is drawn by a board this render has already replaced.
   const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => acting.current.availability.tasks.requestProjectIcon(projectId, card), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
-  // Drafts and answered questions are kept per client, not per routing: turning All hosts on or off keeps them, and the open dialog.
+  // Drafts and answered questions are kept per client, not per routing: picking hosts in the host filter keeps them, and the open dialog.
   const questionScope = cardApi(boardApi, undefined);
   const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
   // The daemon of the card pressed, taken when it was pressed, from the board on screen (`pressedTaskApi`).
@@ -756,7 +780,7 @@ export function useBoard(
     filters,
     tasks,
     paseo: boardApi,
-    allHosts: allHostsControl,
+    hosts: hostsControl,
     lanes,
     searchStatus: search.status,
     searchHistoryLoading,
@@ -803,7 +827,7 @@ export function useBoard(
  * Whether the board on screen (`byId`) still has the task a card pressed was
  * drawn for. Every press comes from a card, and names the card's host (`via`):
  * none is the board's own host, for a card a board with one host drew (it may
- * still show, a render late, once All hosts is on). A card drawn a render
+ * still show, a render late, once another host is read). A card drawn a render
  * late (the desktop lanes are deferred) may be gone from the board, or its id
  * may name another host's task there by now: another host's card is acted on
  * only while the board still has it on that host. The board's own task is
@@ -836,6 +860,8 @@ export function pressedTaskApi(paseo: PaseoApi, tasks: Pick<TasksHandle, "byId" 
   const card = cardOnHost(tasks, agentId, via.id);
   return card ? cardApi(paseo, card) : null;
 }
+
+const NO_HOST_OPTIONS: readonly HostOption[] = [];
 
 /** Per lane, how many of its cards the filters leave out. */
 export function hiddenCounts(all: Record<LaneId, LaneModel>, shown: Record<LaneId, LaneModel>): Record<LaneId, number> {

@@ -181,5 +181,5 @@ export function useDeviceTasksPreferences(settings: TasksSettings | null, option
       sidebar: { count: sidebarCount },
     };
   }, [settings, state.values, compact, platform]);
-  return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, allHosts: state.values?.allHosts === true, update: store.update, restore: store.restore };
+  return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, update: store.update, restore: store.restore };
 }

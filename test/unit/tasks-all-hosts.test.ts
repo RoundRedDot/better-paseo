@@ -419,7 +419,7 @@ describe("hostCalls", () => {
     const holder = {};
     calls.beginHistorySearch!(holder);
     expect(remoteTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
-    // All hosts off before the search's effect cleans up: it still releases both.
+    // The other host dropped before the search's effect cleans up: it still releases both.
     parts = [];
     calls.endHistorySearch!(holder);
     expect(ownEnd).toHaveBeenCalledWith(holder);
@@ -502,7 +502,7 @@ describe("useAllHostsBoard", () => {
     let current!: AllHostsBoard;
     function Probe(props: { on: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : []);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -581,6 +581,66 @@ describe("useAllHostsBoard", () => {
   });
 });
 
+describe("useAllHostsBoard with the host filter", () => {
+  const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const agent = (id: string) => makeAgent({ id, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+
+  it("reads only the other hosts it picks, and every other host with no pick", async () => {
+    const own = createFakePaseo({ agents: [agent("own-1")], workspaces: [space()] });
+    const studio = createFakePaseo({ agents: [agent("studio-1")], workspaces: [space()] });
+    const laptop = createFakePaseo({ agents: [agent("laptop-1")], workspaces: [space()] });
+    const borrowed: string[] = [];
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+        { serverId: "laptop", label: "Laptop", status: "online" },
+      ],
+      getPaseoClient: (serverId) => {
+        borrowed.push(serverId);
+        return serverId === "studio" ? studio.paseo : laptop.paseo;
+      },
+    });
+    let current!: AllHostsBoard;
+    function Probe(props: { picked: readonly string[] | null }) {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.picked);
+      return null;
+    }
+    const settle = async () => {
+      for (let round = 0; round < 4; round += 1) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+      }
+    };
+    const ids = () => [...current.tasks.byId.keys()].sort();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(Probe, { picked: ["studio"] }));
+      });
+      await settle();
+      expect(ids()).toEqual(["own-1", "studio-1"]);
+      expect(borrowed).not.toContain("laptop");
+      await act(async () => renderer.update(React.createElement(Probe, { picked: null })));
+      await settle();
+      expect(ids()).toEqual(["laptop-1", "own-1", "studio-1"]);
+      // Only the board's own host picked: its own handle, untouched.
+      await act(async () => renderer.update(React.createElement(Probe, { picked: [] })));
+      await settle();
+      expect(current.merged).toBe(false);
+      expect(ids()).toEqual(["own-1"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+});
+
 describe("useAllHostsBoard over time", () => {
   const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
   const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
@@ -613,7 +673,7 @@ describe("useAllHostsBoard over time", () => {
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -698,7 +758,7 @@ describe("useAllHostsBoard and the cards it draws", () => {
     }
     function Board() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return React.createElement(React.Fragment, null, [...board.tasks.byId.values()].map((card) => React.createElement(Card, { key: card.id, board, card })));
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -731,7 +791,7 @@ describe("useAllHostsBoard and the cards it draws", () => {
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -777,7 +837,7 @@ describe("useAllHostsBoard and the cards it draws", () => {
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
       const withRefresh = useMemo(() => ({ ...tasks, refresh: ownRefresh }), [tasks]);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, withRefresh, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, withRefresh, OPTIONS, null);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -824,7 +884,7 @@ describe("useAllHostsBoard across reconnects", () => {
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return null;
     }
     const tree = () => React.createElement(Probe);
@@ -859,7 +919,7 @@ describe("useAllHostsBoard across reconnects", () => {
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -895,7 +955,7 @@ describe("useAllHostsBoard across reconnects", () => {
     let current!: AllHostsBoard;
     function Probe() {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -933,7 +993,7 @@ describe("useAllHostsBoard across reconnects", () => {
     }
     function Probe(props: { suspend: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       useLayoutEffect(() => { committed = board; });
       return props.suspend ? React.createElement(Suspends) : null;
     }
@@ -977,7 +1037,7 @@ describe("useAllHostsBoard across reconnects", () => {
     }
     function Probe(props: { suspend: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, true);
+      const board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
       useLayoutEffect(() => { committed = board; });
       return props.suspend ? React.createElement(Suspends) : null;
     }
@@ -1022,7 +1082,7 @@ describe("useAllHostsBoard routing after a change", () => {
     let current!: AllHostsBoard;
     function Probe(props: { on: boolean }) {
       const tasks = useTasks(own.paseo, OPTIONS);
-      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on);
+      current = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, props.on ? null : []);
       return null;
     }
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -1035,7 +1095,7 @@ describe("useAllHostsBoard routing after a change", () => {
     }
     try {
       expect(current.merged).toBe(true);
-      // A first page read through the board's API, then All hosts turned off before the next page.
+      // A first page read through the board's API, then the other host dropped before the next page.
       const routed = current.paseo;
       await act(async () => { renderer.update(React.createElement(Probe, { on: false })); });
       expect(current.paseo).toBe(own.paseo);

@@ -3,7 +3,7 @@ import { DEFAULT_OPEN_TASKS_SHORTCUT, validTasksShortcut } from "./shortcut-mode
 
 export const DEVICE_BOARD_FIELDS = ["hideSubtasks", "showArchived", "showEmptyGroups", "laneWidth"] as const;
 export const CARD_TITLE_LINE_COUNTS = ["1", "2", "3", "4", "all"] as const;
-const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount", "allHosts"] as const;
+const DEVICE_PREFERENCE_FIELDS = [...DEVICE_BOARD_FIELDS, "titleLines", "openShortcut", "sidebarCount"] as const;
 export type CardTitleLineCount = (typeof CARD_TITLE_LINE_COUNTS)[number];
 export const DEFAULT_CARD_TITLE_LINES: CardTitleLineCount = "2";
 export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE_BOARD_FIELDS)[number]> & {
@@ -11,8 +11,6 @@ export type DeviceBoardPreferences = Pick<TasksSettings["board"], (typeof DEVICE
   openShortcut: string | null;
   /** Explicit per-device sidebar count; `null` or omitted follows the layout default. */
   sidebarCount?: SidebarCount | null;
-  /** The board shows every connected host's tasks, not only the open host's. Off unless turned on here. */
-  allHosts?: boolean;
 };
 /** Why a record is written: a first seed, an edit of some fields, or (none) a full replace. */
 export type DeviceWriteIntent = { kind: "seed" } | { kind: "patch"; patch: Partial<DeviceBoardPreferences> };
@@ -45,8 +43,7 @@ function decode(raw: string): DeviceBoardPreferences {
     !LANE_WIDTHS.includes(value.laneWidth!) ||
     (value.titleLines !== undefined && !CARD_TITLE_LINE_COUNTS.includes(value.titleLines)) ||
     (value.openShortcut !== undefined && !validTasksShortcut(value.openShortcut)) ||
-    (value.sidebarCount !== undefined && value.sidebarCount !== null && !SIDEBAR_COUNTS.includes(value.sidebarCount)) ||
-    (value.allHosts !== undefined && typeof value.allHosts !== "boolean")
+    (value.sidebarCount !== undefined && value.sidebarCount !== null && !SIDEBAR_COUNTS.includes(value.sidebarCount))
   ) {
     throw new Error("Invalid device Tasks preferences");
   }
@@ -58,7 +55,6 @@ function decode(raw: string): DeviceBoardPreferences {
     titleLines: value.titleLines ?? DEFAULT_CARD_TITLE_LINES,
     openShortcut: value.openShortcut === undefined ? DEFAULT_OPEN_TASKS_SHORTCUT : value.openShortcut,
     ...(value.sidebarCount !== undefined && value.sidebarCount !== null ? { sidebarCount: value.sidebarCount } : null),
-    ...(value.allHosts !== undefined ? { allHosts: value.allHosts } : null),
   };
 }
 

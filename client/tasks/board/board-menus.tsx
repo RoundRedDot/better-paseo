@@ -2,7 +2,7 @@ import React from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { LANE_WIDTHS, type LaneWidth } from "../../../shared/tasks-settings";
 import { BrandMark, ProjectIcon, TagMark, foldPath, taskTokens, tildePath } from "../cards";
-import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
+import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type HostOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
 import type { BoardParams } from "./params";
 import { MENU, type MenuItem, type MenuSection } from "../../ui/menu/menu-model";
 import { NAME_KEYS, sameSort, type BoardSort, type SortDirection, type SortKey } from "./sort";
@@ -149,6 +149,28 @@ export function agentMenuSections(options: ShownFilterOptions, theme: PluginThem
   if (options.agents.length === 0) return emptySection(strings.noOptions);
   const tokens = taskTokens(theme);
   return [{ key: "agents", items: options.agents.map((agent) => optionItem(agent, toggle, { leading: <BrandMark provider={agent.id} size={16} tokens={tokens} /> })) }];
+}
+
+/**
+ * The host menu: each configured host, the board's own first, with no count
+ * (another host's cards load only while it is picked). A host that is not
+ * connected says so; its cards stay as last read.
+ */
+export function hostMenuSections(hosts: readonly HostOption[], strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
+  return [
+    {
+      key: "hosts",
+      items: hosts.map((host) => ({
+        key: host.id,
+        label: host.label,
+        icon: host.online ? FILTER_ICONS.host : "MonitorOff",
+        hint: host.online ? undefined : strings.hostOffline,
+        checked: host.on,
+        keepOpen: true,
+        onSelect: () => toggle(host.id),
+      })),
+    },
+  ];
 }
 
 export function labelMenuSections(options: ShownFilterOptions, theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {

@@ -4755,7 +4755,7 @@ describe("Tasks data store", () => {
     });
     const mounted = await mountTasks(host, "24h", false);
     try {
-      // A card of another host's, leaving after All hosts turned off: the same project id names that host's project.
+      // A card of another host's, leaving after the host filter dropped its host: the same project id names that host's project.
       await act(async () => {
         mounted.current.requestProjectIcon("project-id", { host: { id: "studio", label: "Studio", local: false, online: true } });
         for (let index = 0; index < 4; index += 1) await Promise.resolve();

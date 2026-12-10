@@ -351,7 +351,7 @@ export function DesktopBoard(props: {
   sheetModeRef.current = sheetMode;
   // Built only where they show: the wide filter bar, or the panel while open.
   const optionsShown = !(touch || sheetMode) || filtersOpen;
-  const options = useMemo(() => (optionsShown ? buildFilterOptions(live.tasks, live.params) : null), [optionsShown, live.tasks, live.params]);
+  const options = useMemo(() => (optionsShown ? buildFilterOptions(live.tasks, live.params, live.hosts.options) : null), [optionsShown, live.tasks, live.params, live.hosts.options]);
   const rowScrollX = useRef(0);
   // The lanes the row shows now: one out of view waits to draw its cards (`DesktopLane`'s `inView`).
   const viewWidth = lanesWidth - coverRoom;

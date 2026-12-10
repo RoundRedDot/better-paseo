@@ -28,7 +28,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, isHistoryLane, remoteCard, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -4649,7 +4649,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function requestProjectIcon(projectId: string, card?: { host?: TaskHost }) {
-    // Another host's card (one leaving after All hosts turned off): its project is that host's, unknown here.
+    // Another host's card (one leaving after the host filter dropped its host): its project is that host's, unknown here.
     if (card && remoteCard(card)) return;
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
     if (typeof iconApi.icon !== "function" && !(local ? projectIconsLoader : null)) return;
@@ -5081,7 +5081,8 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
   const query = filters.query.trim().toLowerCase();
   const matches = (card: TaskCard) => {
-    return matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
+    return inHostScope(card, filters.hosts) &&
+      matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));

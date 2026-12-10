@@ -132,7 +132,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   // The counts' summary and the groups read the same options: built once here, and only while one of them is shown.
   const optionsShown = showStats || card === undefined;
   const showEmpty = board.showEmptyGroups;
-  const options = useMemo(() => (optionsShown ? shownFilterOptions(buildFilterOptions(board.tasks, board.params), showEmpty) : null), [optionsShown, board.tasks, board.params, showEmpty]);
+  const options = useMemo(() => (optionsShown ? shownFilterOptions(buildFilterOptions(board.tasks, board.params, board.hosts.options), showEmpty) : null), [optionsShown, board.tasks, board.params, board.hosts.options, showEmpty]);
 
   // A short column (an iPad in landscape, a low window) has no room to hold
   // the header still: the fixed part left the sections a strip of 80. There
@@ -380,7 +380,7 @@ export function useParentTitle(board: BoardController, card: TaskCard | undefine
   const parentId = parent && (parent.title === null || (parent.missing && parent.archived === null)) ? parent.id : null;
   // The parent runs on its card's host: asked there, and not at all once the board shows that host no more.
   const host = card?.host;
-  const asks = !remoteCard({ host }) || board.allHosts.merged;
+  const asks = !remoteCard({ host }) || board.hosts.merged;
   useEffect(() => {
     if (!parentId || !asks) return;
     if (host) board.tasks.resolveParent(parentId, host);

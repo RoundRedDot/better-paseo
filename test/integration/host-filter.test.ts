@@ -6,7 +6,7 @@ import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 
-const OUT = process.env.BP_ALL_HOSTS_OUT;
+const OUT = process.env.BP_HOST_FILTER_OUT;
 const ID_A = "00000000-0000-4000-8000-0000000000a1";
 const ID_B = "00000000-0000-4000-8000-0000000000b1";
 
@@ -29,7 +29,7 @@ async function seedTask(daemon: PrivateDaemon, id: string, title: string): Promi
   await daemon.start();
 }
 
-describe.skipIf(!paseoBin() || !webHostAvailable())("the all-hosts board, in the real web client", () => {
+describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the real web client", () => {
   let web: Awaited<ReturnType<typeof serveWebHost>>;
   let a: PrivateDaemon;
   let b: PrivateDaemon;
@@ -45,7 +45,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the all-hosts board, in the
     b = await createPrivateDaemon({ config });
     await seedTask(a, ID_A, "Task on the board's host");
     await seedTask(b, ID_B, "Task on the second host");
-    plugin = pluginCopy(process.env.BP_ALL_HOSTS_PLUGIN_REF);
+    plugin = pluginCopy(process.env.BP_HOST_FILTER_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", a.home], 600_000);
     browser = await launchChrome();
   }, 900_000);
@@ -58,10 +58,11 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the all-hosts board, in the
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   });
 
-  it("offers All hosts only with a second host, and then shows that host's tasks with its pill", async () => {
+  it("shows only with a second host, shows every host's tasks with their own pills, and narrows to the picked hosts", async () => {
     // B's registry entry, as the app writes it when it connects.
     const second = await connectPage(browser, web.url, b.host);
-    const entryB = await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0]);
+    // Both private daemons run on this machine under its name: B gets a name of its own, as a user may give it.
+    const entryB = { ...(await second.page.evaluate(() => JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]")[0])), label: "Second host" };
     await second.page.context().close();
 
     const { page, serverId, errors } = await connectPage(browser, web.url, a.host, { width: 1600, height: 1000 });
@@ -69,35 +70,52 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the all-hosts board, in the
     await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
     await allowPlugin(page, 60_000);
     const board = `${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`;
-    const more = page.getByTestId("desktop-toolbar-more");
-    const menu = page.getByTestId("desktop-more-menu");
+    const hostButton = page.getByTestId("filter-bar-host");
+    const cardA = page.getByTestId(`task-card-${ID_A}`);
+    const cardB = page.getByTestId(`task-card-${ID_B}`);
 
-    // One host: no toggle, the board's own task only.
+    // One host: no host filter, the board's own task only, without a pill.
     await page.goto(board);
-    await page.getByTestId(`task-card-${ID_A}`).waitFor({ timeout: 120_000 }).catch(async (error: unknown) => { await shot("no-own"); throw error; });
-    await more.click();
-    await menu.waitFor();
-    expect(await menu.innerText()).not.toMatch(/All hosts/);
-    await page.keyboard.press("Escape");
+    await cardA.waitFor({ timeout: 120_000 }).catch(async (error: unknown) => { await shot("no-own"); throw error; });
+    expect(await hostButton.count()).toBe(0);
+    expect(await cardB.count()).toBe(0);
+    expect(await cardA.getByTestId("task-card-host").count()).toBe(0);
 
-    // A second host configured: the toggle appears, and turning it on brings B's task with B's pill.
+    // A second host configured: the filter shows, and with no pick both hosts' tasks show, each with its own host's pill.
     await page.evaluate((entry) => {
       const registry = JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]");
       registry.push(entry);
       localStorage.setItem("@paseo:daemon-registry", JSON.stringify(registry));
     }, entryB);
+    const labels = await page.evaluate(() => Object.fromEntries((JSON.parse(localStorage.getItem("@paseo:daemon-registry") ?? "[]") as { serverId: string; label?: string }[]).map((entry) => [entry.serverId, entry.label ?? ""])));
     await page.goto(board);
     await allowPlugin(page, 10_000);
-    await page.getByTestId(`task-card-${ID_A}`).waitFor({ timeout: 120_000 });
-    await more.click();
-    await menu.waitFor();
-    await shot("menu");
-    await menu.getByText("All hosts", { exact: true }).click();
-    const remote = page.getByTestId(`task-card-${ID_B}`);
-    await remote.waitFor({ timeout: 60_000 }).catch(async (error: unknown) => { await shot("no-remote"); throw error; });
-    await shot("merged");
-    expect(await remote.getByTestId("task-card-host").count()).toBe(1);
-    expect(await page.getByTestId(`task-card-${ID_A}`).getByTestId("task-card-host").count()).toBe(1);
+    await cardA.waitFor({ timeout: 120_000 });
+    await hostButton.waitFor({ timeout: 30_000 });
+    await cardB.waitFor({ timeout: 60_000 }).catch(async (error: unknown) => { await shot("no-remote"); throw error; });
+    await shot("all-hosts");
+    const pill = async (card: typeof cardA) => (await card.getByTestId("task-card-host").innerText()).trim();
+    expect(await pill(cardA)).toContain(labels[serverId]);
+    expect(await pill(cardB)).toContain(labels[entryB.serverId]);
+    expect(await pill(cardA)).not.toBe(await pill(cardB));
+
+    // Pick the second host only: the board's own task leaves.
+    const option = (label: string) => page.getByRole("menuitem").filter({ hasText: label });
+    await hostButton.click();
+    await option(labels[entryB.serverId]!).click();
+    await page.keyboard.press("Escape");
+    await cardA.waitFor({ state: "detached", timeout: 30_000 });
+    expect(await cardB.count()).toBe(1);
+    await shot("second-only");
+
+    // Pick the board's own host instead: the second host's task leaves.
+    await hostButton.click();
+    await option(labels[entryB.serverId]!).click();
+    await option(labels[serverId]!).click();
+    await page.keyboard.press("Escape");
+    await cardB.waitFor({ state: "detached", timeout: 30_000 });
+    await cardA.waitFor({ timeout: 30_000 });
+    await shot("own-only");
     expect(errors).toEqual([]);
   }, 600_000);
 });

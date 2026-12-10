@@ -421,6 +421,21 @@ export interface BoardFilters {
   providers: string[];
   labels: string[];
   hideSubtasks: boolean;
+  /** The hosts picked in the host filter; absent or null shows every host on the board (`hostScope`). */
+  hosts?: HostScope | null;
+}
+
+/** The hosts the host filter leaves on the board: the board's own or not, and which others by id. */
+export interface HostScope {
+  own: boolean;
+  remote: readonly string[];
+}
+
+/** Whether a card's host is in the host filter's scope; every card is with no scope. */
+export function inHostScope(card: { host?: TaskHost }, scope: HostScope | null | undefined): boolean {
+  if (!scope) return true;
+  const key = hostKeyOf(card);
+  return key === null ? scope.own : scope.remote.includes(key);
 }
 
 export const EMPTY_FILTERS: BoardFilters = {

@@ -16,7 +16,7 @@ import { SwitchTrack } from "../../ui/switch-track";
 import { useSwitchSpace } from "../../ui/use-switch-space";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { easing } from "../../ui/tokens/motion";
-import { clearedParams, emptyGroupsIcon, searchWorkspaceGroups, shownFilterOptions, toggleProject, type FilterOption, type FilterOptions } from "./filter-options";
+import { FILTER_ICONS, clearedParams, emptyGroupsIcon, searchWorkspaceGroups, shownFilterOptions, toggleProject, type FilterOption, type FilterOptions } from "./filter-options";
 import { matchesSearch, searchWords } from "./search";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { detailScrollProps } from "../cards/detail-scrollbar";
@@ -154,17 +154,6 @@ export function FilterSheetBody(props: {
               testID="filter-sheet-empty-groups"
             />
           ) : null}
-          {board.allHosts?.available ? (
-            <ToggleRow
-              icon="MonitorSmartphone"
-              label={strings.allHosts.row}
-              hint={strings.allHosts.hint(board.allHosts?.on === true)}
-              on={board.allHosts?.on === true}
-              theme={theme}
-              onPress={() => board.allHosts?.set(board.allHosts?.on !== true)}
-              testID="filter-sheet-all-hosts"
-            />
-          ) : null}
           {props.phone || props.tablet ? range : null}
           {props.laneWidth ? (
             <>
@@ -182,6 +171,24 @@ export function FilterSheetBody(props: {
             </>
           ) : null}
           {!props.phone && !props.tablet && props.laneWidth ? range : null}
+          {/* With one configured host there is nothing to pick between: the group hides. */}
+          {board.hosts.options.length > 1 ? (
+            <CollapsibleGroup title={strings.host} icon={FILTER_ICONS.host} theme={theme} testID="filter-sheet-hosts">
+              <ChipWrap>
+                {board.hosts.options.map((host) => (
+                  <Chip
+                    key={host.id}
+                    option={host}
+                    theme={theme}
+                    pill={props.phone}
+                    leading={<Icon name={host.online ? FILTER_ICONS.host : "MonitorOff"} size={14} color={colors.foregroundMuted} />}
+                    hideCount
+                    onPress={() => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, host.id) }))}
+                  />
+                ))}
+              </ChipWrap>
+            </CollapsibleGroup>
+          ) : null}
           <CollapsibleGroup title={strings.agent} icon="Bot" theme={theme} testID="filter-sheet-agents">
             {shown.agents.length === 0 ? <Muted text={strings.noOptions} theme={theme} /> : null}
             <ChipWrap>

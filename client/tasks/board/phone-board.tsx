@@ -102,7 +102,7 @@ export function PhoneBoard(props: {
   const [sheet, setSheet] = useState<Sheet>(null);
   // Counted only while the sheet shows them: a filter pressed on the board does not count every card again.
   const filtersOpen = sheet?.kind === "filters";
-  const options = useMemo(() => (filtersOpen ? buildFilterOptions(tasks, board.params) : null), [filtersOpen, tasks, board.params]);
+  const options = useMemo(() => (filtersOpen ? buildFilterOptions(tasks, board.params, board.hosts.options) : null), [filtersOpen, tasks, board.params, board.hosts.options]);
   const updateAvailable = useUpdateIndicator(hostId, board.visible) && !!tasksSettingsOpener();
   const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const badge = activeFilterCount(board.params, board.defaults);
