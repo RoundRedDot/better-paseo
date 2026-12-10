@@ -43,6 +43,8 @@ type NoteProps = {
   provider?: string;
   /** The question is another host's task's: its paths and custom providers are that machine's, not this one's. */
   foreign?: boolean;
+  /** The directory the agent runs in: the note's relative paths resolve against it. */
+  cwd?: string;
 };
 
 export function QuestionContextNote(props: NoteProps) {
@@ -79,7 +81,11 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const preferences = useEnhancerPreferences();
   const codex = useCodexProvider(props.provider, !props.foreign);
   const outerPaths = useContext(PathContext);
-  const paths = useMemo(() => (props.foreign ? { ...outerPaths, reveal: undefined, foreign: true } : outerPaths), [props.foreign, outerPaths]);
+  const paths = useMemo(() => {
+    // The details give their own directory; the standalone dialog gives the one taken when it opened.
+    const located = props.cwd && outerPaths.cwd === undefined ? { ...outerPaths, cwd: props.cwd } : outerPaths;
+    return props.foreign ? { ...located, reveal: undefined, foreign: true } : located;
+  }, [props.foreign, props.cwd, outerPaths]);
   const prose = useThemeTokens(props.theme, preferences);
   useSelectionActions(prose, !!props.translationAgentId && preferences.selectionActions);
   const adjustment = useTasksFontAdjustment();

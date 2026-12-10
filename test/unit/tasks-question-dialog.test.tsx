@@ -494,6 +494,29 @@ describe("agent note above the question", () => {
     expect(local.refetch).not.toHaveBeenCalled();
   });
 
+  it("resolves the note's relative links against the task's directory, taken when the question opened", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    try {
+      const studio = { id: "studio", label: "Studio", local: false, online: true };
+      const entries = [rows[0], { timestamp: "2026-11-13T08:51:57Z", item: { type: "assistant_message", text: "See [the log](./logs/run.txt)." } }, rows[2]];
+      const remote = timeline([{ error: null, entries }]);
+      setHostApi(studio, remote.paseo as never);
+      const store = createQuestionDialogStore();
+      const current = { ...asked(), host: studio };
+      let shownCard: TaskCard | undefined = current;
+      const element = () => <TaskQuestionDialog store={store} paseo={timeline([]).paseo as never} cardById={() => shownCard} submit={vi.fn(async () => {})} theme={theme} language="zh" />;
+      await act(async () => { store.open(current); tree = TestRenderer.create(element()); });
+      await act(async () => { await vi.waitFor(() => expect(remote.refetch).toHaveBeenCalled()); });
+      // The card leaves the board; the dialog keeps the directory it opened with.
+      shownCard = undefined;
+      await act(async () => { tree!.update(element()); });
+      const link = tree!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link");
+      expect(link.map((node) => node.props.accessibilityLabel)).toContain(`${current.location.cwd}/logs/run.txt`);
+    } finally {
+      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
+    }
+  });
+
   it("reads none of another host's note images on this machine", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const note = "![result](/repo/result.png)";

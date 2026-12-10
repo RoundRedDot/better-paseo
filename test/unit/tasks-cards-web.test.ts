@@ -543,6 +543,18 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("cancels no confirmation of the board's own task when the pointer leaves another host's card under its id", async () => {
+    const onCancelStop = vi.fn();
+    const base = sampleCards(NOW).find((candidate) => candidate.id === "sample-child-1")!;
+    const card = { ...base, host: { id: "studio", label: "Studio", local: false, online: true } };
+    // Stop is kept by bare id: a confirmation armed on the board's own task shows as this card's phase.
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onStop: vi.fn(), onCancelStop, stopPhase: "confirming" }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    await act(async () => hovers.get(`task-card-${card.id}`)!.leave());
+    expect(onCancelStop).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it("keeps Stop while the pointer moves from the card onto it, and cancels on leaving the card", async () => {
     const onStop = vi.fn();
     const onCancelStop = vi.fn();

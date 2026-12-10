@@ -601,7 +601,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // Another host's task: Stop, the marks, Unarchive and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined }
+    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onUnarchive: undefined, titleUpdates: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();

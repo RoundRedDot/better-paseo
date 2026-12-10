@@ -16,7 +16,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import { hostKeyOf, taskKey, type LaneId, type TaskCard } from "../model";
+import { hostKeyOf, remoteCard, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -458,10 +458,11 @@ export function CardCell(props: CardCellProps) {
       subtasksExpanded={board.expandedSubtasks.has(taskKey(card))}
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
-      stopPhase={board.stop.phase(card.id)}
-      readPending={board.read.pending(card.id)}
-      unreadPending={board.unread?.pending(card.id) ?? false}
-      unarchivePending={board.unarchive.pending(card.id)}
+      // Stop, the marks and unarchive are the board's own host's, kept by bare id: another host's task under the id has none of them.
+      stopPhase={remoteCard(card) ? "idle" : board.stop.phase(card.id)}
+      readPending={!remoteCard(card) && board.read.pending(card.id)}
+      unreadPending={!remoteCard(card) && (board.unread?.pending(card.id) ?? false)}
+      unarchivePending={!remoteCard(card) && board.unarchive.pending(card.id)}
       archivePending={board.archive.pending(card.id, card.host)}
       highlighted={board.highlighted !== null && board.highlighted.id === card.id && board.highlighted.host === hostKeyOf(card)}
       clock={board.clock}

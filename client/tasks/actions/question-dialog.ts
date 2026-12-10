@@ -16,6 +16,8 @@ export interface QuestionDialogState {
   agentId: string;
   /** The host running the agent, when it is another host (the all-hosts board): the answer goes there. */
   host?: TaskHost;
+  /** The directory the agent runs in, taken when opened: the note's relative paths resolve against it after its card leaves. */
+  cwd?: string;
   key: string;
   permission: TaskPermission;
   draft: QuestionDraft;
@@ -58,7 +60,7 @@ export function createQuestionDialogStore(shared: SharedQuestions = { drafts: ne
       if (!card.permission || state?.pending) return;
       const key = questionRequestKey(card);
       if (state?.key === key || submitted.has(key)) return;
-      publish({ agentId: card.id, ...hostOf(card), key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
+      publish({ agentId: card.id, ...hostOf(card), ...(card.location?.cwd ? { cwd: card.location.cwd } : null), key, permission: card.permission, draft: drafts.get(key) ?? EMPTY_QUESTION_DRAFT,
         pending: shared.pending.has(key), submitted: submitted.has(key), error: null });
     },
     close() { if (!state?.pending) publish(null); },
