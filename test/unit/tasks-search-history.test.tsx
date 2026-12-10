@@ -3,6 +3,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { setTasksArchivedLane, useTasks, type TasksHandle } from "../../client/tasks/data";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
+import { hostCalls, mergeHosts } from "../../client/tasks/data/all-hosts";
 import { createFakePaseo, keysetCursor, makeAgent } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 
@@ -333,5 +334,52 @@ it("discards an in-flight page after cancellation, and resumes when requested", 
   cancelled = false;
   await act(async () => { tree.update(<Probe />); for (let i = 0; i < 30; i++) await Promise.resolve(); });
   expect(tasks.lanes.done.cards).toHaveLength(80);
+  await act(async () => { tree.unmount(); });
+});
+
+it("drops the search page of a host the host filter leaves out while it is read, and goes on once the host is picked again", async () => {
+  const OWN = { id: "own", label: "This Mac", local: true, online: true };
+  const STUDIO = { id: "studio", label: "Studio", local: false, online: true };
+  const own = createFakePaseo({ agents: [makeAgent({ id: "own-1", status: "idle", requiresAttention: false })] });
+  const studio = createFakePaseo({ agents: Array.from({ length: 160 }, (_, i) => makeAgent({ id: `studio-${i}`, status: "idle", requiresAttention: false })) });
+  let query = "";
+  let withStudio = true;
+  let studioTasks!: TasksHandle;
+  function Probe() {
+    const ownTasks = useTasks(own.paseo, { doneWindow: "all", includeDone: true });
+    studioTasks = useTasks(studio.paseo, { doneWindow: "all", includeDone: true });
+    // As the board routes: the calls are made again for each set of hosts (`useAllHostsBoard`), and read the newest parts.
+    const parts = withStudio ? [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: studioTasks }] : [{ host: OWN, tasks: ownTasks }];
+    // Each routing reads its own state, which only the routing in use keeps up to date.
+    const routing = React.useMemo(() => {
+      const state = { parts };
+      return { state, calls: hostCalls(() => state.parts) };
+    }, [withStudio]); // eslint-disable-line react-hooks/exhaustive-deps
+    routing.state.parts = parts;
+    useSearchHistory(mergeHosts(parts, routing.calls), query, true);
+    return null;
+  }
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => { tree = TestRenderer.create(<Probe />); await flush(); });
+  const before = studioTasks.lanes.done.cards.length;
+  expect(studioTasks.lanes.done.hasMore).toBe(true);
+  const release = studio.holdPages();
+  query = "find";
+  await act(async () => { tree.update(<Probe />); await flush(); });
+  // Studio's next page is on its way; then only the own host is picked.
+  withStudio = false;
+  await act(async () => { tree.update(<Probe />); await flush(); });
+  await act(async () => { release(); await flush(); });
+  expect(studioTasks.lanes.done.cards).toHaveLength(before);
+  expect(studioTasks.historyError ?? null).toBeNull();
+  // Picked again with the same query: Studio joins the search and reads on.
+  withStudio = true;
+  await act(async () => { tree.update(<Probe />); await flush(); });
+  expect(studioTasks.lanes.done.cards).toHaveLength(160);
+  // The query cleared: the pages the search read go back.
+  query = "";
+  await act(async () => { tree.update(<Probe />); await flush(); });
+  expect(studioTasks.lanes.done.cards).toHaveLength(before);
   await act(async () => { tree.unmount(); });
 });

@@ -98,6 +98,13 @@ export interface TasksSnapshot {
 /** How a refresh ended: every list read again, one failing, or the board closed or another read took over. */
 export type TasksRefreshResult = "done" | "failed" | "superseded";
 
+/** One host's store as a history search sees it. */
+export interface SearchStore {
+  tasks: TasksHandle;
+  /** An offline host holds the search but reads no page until it is back. */
+  online: boolean;
+}
+
 export interface TasksHandle extends TasksSnapshot {
   /**
    * The all-hosts board: the card of `agentId` on one host (`hostKeyOf`: null
@@ -112,11 +119,11 @@ export interface TasksHandle extends TasksSnapshot {
    */
   readyOn?(host: string | null): boolean;
   /**
-   * The all-hosts board: empty while no host's search can read another page,
-   * else a key that changes with each host's paging (`useSearchHistory`).
-   * A store of one host has none: its done lane says.
+   * The all-hosts board: each shown host's store, which a history search
+   * holds and pages on its own (`useSearchHistory`). A store of one host has
+   * none: it is its own.
    */
-  searchPaging?: string;
+  searchStores?: readonly SearchStore[];
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;

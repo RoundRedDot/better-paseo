@@ -9,9 +9,12 @@
  * Module level, per host: the phone's pager pages and the lanes mount and
  * unmount, and what was seen has to outlive them. Only what changes is
  * announced; each card and lane reads its own part.
+ *
+ * Cards go by `taskKey` (host and id): on the all-hosts board another host's
+ * task under the same id is another task, and inherits nothing of this one.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, taskKey, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { Animated, type ViewToken } from "react-native";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { FLASH, flashAnimation } from "./breathing";
@@ -50,9 +53,9 @@ const NO_LANES: ReadonlySet<LaneId> = new Set();
 export interface NewCardStore {
   /** The cards the board shows now. The first ready call only learns them. */
   track(lanes: Record<LaneId, LaneModel>, now?: number): void;
-  /** These cards are on screen: the new ones among them breathe and stop counting. */
-  seen(ids: Iterable<string>, now?: number): void;
-  /** A lane's new cards not seen yet, in the lane's order, once they have gone unseen for `ANNOUNCE_AFTER_MS`. */
+  /** These cards (by `taskKey`) are on screen: the new ones among them breathe and stop counting. */
+  seen(keys: Iterable<string>, now?: number): void;
+  /** A lane's new cards (by `taskKey`) not seen yet, in the lane's order, once they have gone unseen for `ANNOUNCE_AFTER_MS`. */
   unseen(lane: LaneId): readonly string[];
   /** A lane's new cards not seen yet, at once: what its list checks against what it shows. */
   pending(lane: LaneId): readonly string[];
@@ -146,22 +149,23 @@ export function createNewCardStore(): NewCardStore {
 
   const store: NewCardStore = {
     track(lanes, now = Date.now()) {
-      order = Object.fromEntries(LANE_ORDER.map((lane) => [lane, lanes[lane].cards.map((card) => card.id)])) as unknown as Record<LaneId, readonly string[]>;
+      order = Object.fromEntries(LANE_ORDER.map((lane) => [lane, lanes[lane].cards.map(taskKey)])) as unknown as Record<LaneId, readonly string[]>;
       let changed = false;
       const where = new Map<string, LaneId>();
-      for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) where.set(card.id, lane);
+      for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) where.set(taskKey(card), lane);
       if (!known) {
         known = new Set(where.keys());
         return;
       }
       for (const lane of LANE_ORDER) {
         for (const card of lanes[lane].cards) {
-          if (known.has(card.id)) continue;
-          known.add(card.id);
+          const key = taskKey(card);
+          if (known.has(key)) continue;
+          known.add(key);
           if (!isNewTask(card, now)) continue;
           const entry: Pending = { lane, at: now, announced: false };
-          pending.set(card.id, entry);
-          announceLater(card.id, entry);
+          pending.set(key, entry);
+          announceLater(key, entry);
           changed = true;
         }
       }
@@ -196,7 +200,10 @@ export function createNewCardStore(): NewCardStore {
     lanes: () => laneSet,
     flash: (id) => flashes.get(id) ?? NO_FLASH,
     // A card drawn in the render that brings it in is not tracked yet: new to the board then too.
-    mayFlash: (card, now = Date.now()) => pending.has(card.id) || flashes.has(card.id) || (known !== null && !known.has(card.id) && isNewTask(card, now)),
+    mayFlash: (card, now = Date.now()) => {
+      const key = taskKey(card);
+      return pending.has(key) || flashes.has(key) || (known !== null && !known.has(key) && isNewTask(card, now));
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -283,7 +290,7 @@ export function useNewCardOutline(hostId: string, card: TaskCard, off: boolean):
   const reduced = useReducedMotion();
   // Decided as the card mounts, as its entrance is.
   const [value] = useState(() => (!off && store.mayFlash(card) ? new Animated.Value(0) : null));
-  const id = card.id;
+  const id = taskKey(card);
   useEffect(() => {
     if (!value) return;
     let last = 0;
@@ -331,9 +338,9 @@ export function useSeenCards(hostId: string, lane: LaneId, active: boolean): {
         let first = -1;
         for (const token of info.viewableItems) {
           if (!token.isViewable) continue;
-          // The card's id, not the row's key: a row of another host is keyed by host and id (`taskKey`).
-          const item = token.item as { id?: unknown } | undefined;
-          ids.push(typeof item?.id === "string" ? item.id : String(token.key));
+          // The card's `taskKey`, which a row of the board's own host has as its key too.
+          const item = token.item as TaskCard | undefined;
+          ids.push(typeof item?.id === "string" ? taskKey(item) : String(token.key));
           if (token.index !== null && (first === -1 || token.index < first)) first = token.index;
         }
         shown.current = { ids, first };
@@ -351,8 +358,8 @@ export function useSeenCards(hostId: string, lane: LaneId, active: boolean): {
 }
 
 /** Up when the first new card is above the cards the list shows, down otherwise (the running lane adds at its end). */
-export function pillDirection(cards: readonly { id: string }[], unseen: readonly string[], firstShown: number): "up" | "down" {
+export function pillDirection(cards: readonly Pick<TaskCard, "id" | "host">[], unseen: readonly string[], firstShown: number): "up" | "down" {
   if (unseen.length === 0 || firstShown < 0) return "down";
-  const index = cards.findIndex((card) => card.id === unseen[0]);
+  const index = cards.findIndex((card) => taskKey(card) === unseen[0]);
   return index >= 0 && index < firstShown ? "up" : "down";
 }

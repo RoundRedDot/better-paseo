@@ -1183,7 +1183,7 @@ const PhoneLane = memo(function PhoneLane(props: {
       theme={theme}
       strings={strings}
       onPress={() => {
-        const index = lane.cards.findIndex((card) => card.id === unseen[0]);
+        const index = lane.cards.findIndex((card) => taskKey(card) === unseen[0]);
         if (index < 0) return;
         cancelScroll();
         try {

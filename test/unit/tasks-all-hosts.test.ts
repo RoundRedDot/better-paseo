@@ -13,7 +13,7 @@ import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 import { projectViewKey, type ProjectIconLocation } from "../../client/tasks/cards/project-icon";
-import { cardOnHost, hostCalls, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
+import { cardOnHost, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
@@ -89,12 +89,14 @@ describe("mergeHosts with the board's own host left out by the host filter", () 
     expect(LANE_ORDER.flatMap((id) => merged.lanes[id].cards).every((card) => card.host === STUDIO)).toBe(true);
     expect(merged.workspaces.map((workspace) => workspace.id)).toEqual(["ws-studio"]);
     expect(merged.cardOn!(own[0]!.id, null)).toBeUndefined();
-    // The own host ready, the picked one still reading a lane: that lane waits.
+    // The own host ready, the picked one still reading: its lanes wait, those it has read too (another of its lists may bring their cards).
     const reading = handle(remote, { ready: false });
     const waiting = mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: STUDIO, tasks: { ...reading, lanes: lanesWith(reading, "done", true) } }]);
     expect(waiting.ready).toBe(false);
     expect(waiting.lanes.done.initialLoading).toBe(true);
-    expect(waiting.lanes.running.initialLoading).toBe(false);
+    expect(waiting.lanes.running.initialLoading).toBe(true);
+    // Read: no lane waits.
+    expect(mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }), hidden: true }, { host: STUDIO, tasks: handle(remote) }]).lanes.running.initialLoading).toBe(false);
     // Nothing else picked (or reachable): an empty board, ready.
     expect(mergeHosts([{ host: OWN, tasks: handle(own, { ready: false }), hidden: true }]).ready).toBe(true);
   });
@@ -102,18 +104,17 @@ describe("mergeHosts with the board's own host left out by the host filter", () 
   it("reads, pages and searches only the picked hosts, and routes a shared id to the picked host", () => {
     const { own, remote } = twoHosts();
     const shared = { ...remote[0]!, id: own[0]!.id };
-    const ownTasks = handle(own, { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
-    const studio = handle([shared, ...remote.slice(1)], { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
+    const ownTasks = handle(own);
+    const studio = handle([shared, ...remote.slice(1)]);
     const parts = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }];
     const merged = mergeHosts(parts);
     void merged.refresh();
     merged.loadMoreDone();
-    merged.loadMoreSearch!(() => true);
-    merged.beginHistorySearch!({});
-    for (const call of ["refresh", "loadMoreDone", "loadMoreSearch", "beginHistorySearch"] as const) {
+    for (const call of ["refresh", "loadMoreDone"] as const) {
       expect(ownTasks[call]).not.toHaveBeenCalled();
       expect(studio[call]).toHaveBeenCalled();
     }
+    expect(merged.searchStores!.map((store) => store.tasks)).toEqual([studio]);
     expect(merged.byId.get(shared.id)!.host).toBe(STUDIO);
     expect(ownerOf(parts, shared.id)!.host).toBe(STUDIO);
   });
@@ -143,25 +144,6 @@ describe("mergeHosts with the board's own host left out by the host filter", () 
     expect(cached.byId.size).toBe(remote.length);
   });
 
-  it("lets a search page a host with more while another host still reads its first", async () => {
-    const { own, remote } = twoHosts();
-    const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
-    const studio = handle(remote, { loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
-    studio.lanes.done = { ...studio.lanes.done, hasMore: true };
-    const slow = handle([], { ready: false, loadMoreSearch: vi.fn(), beginHistorySearch: vi.fn(), endHistorySearch: vi.fn() });
-    slow.lanes.done = { ...slow.lanes.done, initialLoading: true, loading: true };
-    const merged = mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: STUDIO, tasks: studio }, { host: MINI, tasks: slow }]);
-    expect(merged.lanes.done.loading).toBe(true);
-    expect(merged.searchPaging).not.toBe("");
-    function Probe() {
-      useSearchHistory(merged, "needle", true);
-      return null;
-    }
-    await act(async () => { TestRenderer.create(React.createElement(Probe)); });
-    expect(studio.loadMoreSearch).toHaveBeenCalled();
-    // Nothing more to read anywhere: no paging.
-    expect(mergeHosts([{ host: OWN, tasks: handle(own), hidden: true }, { host: MINI, tasks: slow }]).searchPaging).toBe("");
-  });
 });
 
 describe("mergeHosts", () => {
@@ -498,97 +480,95 @@ describe("remoteApi", () => {
   });
 });
 
-describe("hostCalls", () => {
-  it("ends a search on the stores it began on, even after the board dropped them", () => {
-    const { own, remote } = twoHosts();
-    const ownEnd = vi.fn();
-    const remoteEnd = vi.fn();
-    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: ownEnd });
-    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: remoteEnd });
-    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
-    const calls = hostCalls(() => parts);
-    const holder = {};
-    calls.beginHistorySearch!(holder);
-    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
-    // The other host dropped before the search's effect cleans up: it still releases both.
-    parts = [];
-    calls.endHistorySearch!(holder);
-    expect(ownEnd).toHaveBeenCalledWith(holder);
-    expect(remoteEnd).toHaveBeenCalledWith(holder);
-  });
+describe("the history search on the all-hosts board", () => {
+  const MINI: TaskHost = { id: "mini", label: "Mini", local: false, online: true };
+  /** A host's store that has older done tasks to read, with its search calls recorded in `log`. */
+  function searchable(name: string, log: string[], cards: TaskCard[] = [], patch: Partial<TasksHandle> = {}): TasksHandle {
+    const tasks = handle(cards, {
+      beginHistorySearch: vi.fn(() => { log.push(`begin ${name}`); }),
+      endHistorySearch: vi.fn(() => { log.push(`end ${name}`); }),
+      loadMoreSearch: vi.fn(() => { log.push(`page ${name}`); }),
+      ...patch,
+    });
+    tasks.lanes.done = { ...tasks.lanes.done, hasMore: true };
+    return tasks;
+  }
+  // The board as it renders: a new merged handle (and calls) each time, as when the host filter replaces the routing.
+  function Probe(props: { parts: HostPart[]; query: string }) {
+    useSearchHistory(mergeHosts(props.parts), props.query, true);
+    return null;
+  }
+  const lastAlive = (tasks: TasksHandle) => vi.mocked(tasks.loadMoreSearch!).mock.calls.at(-1)![0];
 
-  it("begins a running search on the own host the host filter picks again, before that host pages", () => {
-    const { own, remote } = twoHosts();
-    const order: string[] = [];
-    const ownEnd = vi.fn();
-    const ownTasks = handle(own, { beginHistorySearch: vi.fn(() => order.push("begin")), endHistorySearch: ownEnd, loadMoreSearch: vi.fn(() => order.push("page")) });
-    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
-    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: remoteTasks }];
-    const calls = hostCalls(() => parts);
-    const holder = {};
-    calls.beginHistorySearch!(holder);
-    expect(ownTasks.beginHistorySearch).not.toHaveBeenCalled();
-    // Picked again with the same query: the same calls, so the search's effects do not run again.
-    parts = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
-    calls.loadMoreSearch!(() => true);
-    expect(order).toEqual(["begin", "page"]);
-    expect(ownTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
-    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledOnce();
-    calls.endHistorySearch!(holder);
-    expect(ownEnd).toHaveBeenCalledWith(holder);
-    // An ended search joins nothing.
-    calls.loadMoreSearch!(() => true);
-    expect(ownTasks.beginHistorySearch).toHaveBeenCalledOnce();
-  });
-
-  it("drops a search page, or its error, of a host the host filter left out while the page was read", () => {
-    const { own, remote } = twoHosts();
-    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
-    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
-    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
-    const calls = hostCalls(() => parts);
-    calls.beginHistorySearch!({});
-    calls.loadMoreSearch!(() => true);
-    const ownPage = vi.mocked(ownTasks.loadMoreSearch!).mock.calls[0]![0];
-    const remotePage = vi.mocked(remoteTasks.loadMoreSearch!).mock.calls[0]![0];
+  it("holds the search on each shown host's store, and a host left out ends its hold and drops the page it reads", async () => {
+    const log: string[] = [];
+    const ownTasks = searchable("own", log, twoHosts().own);
+    const studio = searchable("studio", log, twoHosts().remote);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: studio }], query: "needle" })); });
+    expect(log).toEqual(["begin own", "begin studio", "page own", "page studio"]);
+    const studioPage = lastAlive(studio);
+    const ownPage = lastAlive(ownTasks);
+    // Only the own host now: Studio's hold ends, and its page still on the way lands nothing, nor its error.
+    log.length = 0;
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks }], query: "needle" })); });
+    // (The own store is asked again: it reads one page at a time, and ignores the ask while it reads.)
+    expect(log.filter((entry) => entry.endsWith("studio"))).toEqual(["end studio"]);
+    expect(studioPage()).toBe(false);
     expect(ownPage()).toBe(true);
-    parts = [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: remoteTasks }];
+    // Only Studio: the own host leaves the same way, and Studio joins afresh before it pages.
+    log.length = 0;
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }], query: "needle" })); });
+    expect([...log].sort()).toEqual(["begin studio", "end own", "page studio"]);
+    expect(log.indexOf("begin studio")).toBeLessThan(log.indexOf("page studio"));
     expect(ownPage()).toBe(false);
-    expect(remotePage()).toBe(true);
-    // Studio left out instead: its page is dropped, the own one lands.
-    parts = [{ host: OWN, tasks: ownTasks }];
-    expect(ownPage()).toBe(true);
-    expect(remotePage()).toBe(false);
+    expect(studioPage()).toBe(false);
+    expect(lastAlive(studio)()).toBe(true);
+    // The query cleared, then the board gone: every hold ends once.
+    log.length = 0;
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks, hidden: true }, { host: STUDIO, tasks: studio }], query: "" })); });
+    expect(log).toEqual(["end studio"]);
+    expect(lastAlive(studio)()).toBe(false);
+    act(() => renderer.unmount());
+    expect(log).toEqual(["end studio"]);
   });
 
-  it("leaves an offline host out of the search's paging and its errors, and holds the search on it for when it is back", () => {
-    const { own, remote } = twoHosts();
+  it.each([
+    ["still reads its first", { ready: false }],
+    ["failed its last page", { historyError: "page failed" }],
+    ["reads its archived list again", { historyBlocked: true }],
+  ] as const)("pages a host with more while another %s", async (_label, slowPatch) => {
+    const log: string[] = [];
+    const studio = searchable("studio", log, twoHosts().remote);
+    const slow = searchable("mini", log, [], slowPatch);
+    if ("ready" in slowPatch) slow.lanes.done = { ...slow.lanes.done, initialLoading: true, loading: true };
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { parts: [{ host: OWN, tasks: handle([]), hidden: true }, { host: STUDIO, tasks: studio }, { host: MINI, tasks: slow }], query: "needle" })); });
+    expect(studio.loadMoreSearch).toHaveBeenCalledOnce();
+    expect(slow.loadMoreSearch).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  it("holds the search on an offline host without paging it, and pages it once it is back", async () => {
+    const log: string[] = [];
+    const ownTasks = searchable("own", log, twoHosts().own);
+    const studio = searchable("studio", log, twoHosts().remote, { historyError: "Paseo host is disconnected: studio", historyBlocked: true });
     const offline = { ...STUDIO, online: false };
-    const remoteEnd = vi.fn();
-    const ownTasks = handle(own, { beginHistorySearch: vi.fn(), endHistorySearch: vi.fn(), loadMoreSearch: vi.fn() });
-    const remoteTasks = handle(remote, { beginHistorySearch: vi.fn(), endHistorySearch: remoteEnd, loadMoreSearch: vi.fn(), historyError: "Paseo host is disconnected: studio", historyBlocked: true });
-    remoteTasks.lanes.done = { ...remoteTasks.lanes.done, hasMore: true };
-    let parts: HostPart[] = [{ host: OWN, tasks: ownTasks }, { host: offline, tasks: remoteTasks }];
-    const calls = hostCalls(() => parts);
-    const merged = mergeHosts(parts, calls);
+    const merged = mergeHosts([{ host: OWN, tasks: ownTasks }, { host: offline, tasks: studio }]);
+    // Its failed reads are not the board's.
     expect(merged.historyError).toBeNull();
     expect(merged.historyBlocked).toBe(false);
-    expect(merged.lanes.done.hasMore).toBe(false);
-    const holder = {};
-    merged.beginHistorySearch!(holder);
-    merged.loadMoreSearch!(() => true);
-    merged.loadMoreDone();
-    // Holding a search reads nothing: the offline store keeps it, so pages it reads once back belong to it.
-    expect(remoteTasks.beginHistorySearch).toHaveBeenCalledWith(holder);
-    expect(remoteTasks.loadMoreSearch).not.toHaveBeenCalled();
-    expect(remoteTasks.loadMoreDone).not.toHaveBeenCalled();
-    expect(ownTasks.loadMoreSearch).toHaveBeenCalledOnce();
-    // Back on the same API (same store, same calls): it pages, and the search's end releases those pages.
-    parts = [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: remoteTasks }];
-    calls.loadMoreSearch!(() => true);
-    expect(remoteTasks.loadMoreSearch).toHaveBeenCalledOnce();
-    calls.endHistorySearch!(holder);
-    expect(remoteEnd).toHaveBeenCalledWith(holder);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks }, { host: offline, tasks: studio }], query: "needle" })); });
+    expect(log).toEqual(["begin own", "begin studio", "page own"]);
+    const back = { ...studio, historyError: null, historyBlocked: false } as TasksHandle;
+    log.length = 0;
+    await act(async () => { renderer.update(React.createElement(Probe, { parts: [{ host: OWN, tasks: ownTasks }, { host: STUDIO, tasks: back }], query: "needle" })); });
+    // Its hold carried over: it pages under the search it began with.
+    expect(log.filter((entry) => entry.endsWith("studio"))).toEqual(["page studio"]);
+    log.length = 0;
+    act(() => renderer.unmount());
+    expect(log).toEqual(["end own", "end studio"]);
   });
 });
 
