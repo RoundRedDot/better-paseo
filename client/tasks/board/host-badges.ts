@@ -410,7 +410,8 @@ function onVisibility() {
 
 function onStorage(event: Event) {
   const key = (event as StorageEvent).key;
-  if (key === null || key === DAEMON_REGISTRY_KEY) lookNow();
+  // Another window changed the list: read it again; the syncs hear of it only where colours or icons changed.
+  if (key === null || key === DAEMON_REGISTRY_KEY) checkHostBadges();
 }
 
 function subscribe(listener: () => void): () => void {

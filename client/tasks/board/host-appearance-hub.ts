@@ -72,7 +72,9 @@ export function beginRead(): number {
 /**
  * Takes a read's set, unless a read that began later was taken already: a
  * slow read in one copy must not put back what another copy read since.
- * Tells every sync when the set changed.
+ * Tells every sync when the set changed while a board shows: a read that
+ * ends after the last board closed sends nothing (the next board showing
+ * pokes the syncs, which read the set again).
  */
 export function setDeviceSet(entries: DeviceChoice[], read: number): void {
   const current = hub();
@@ -82,6 +84,7 @@ export function setDeviceSet(entries: DeviceChoice[], read: number): void {
   if (key === current.key) return;
   current.entries = entries;
   current.key = key;
+  if (current.boards === 0) return;
   for (const sync of [...current.syncs]) sync.changed();
 }
 
@@ -164,7 +167,9 @@ function merged(current: Hub): DeviceChoice[] {
   for (const answer of current.answers.values()) {
     for (const record of answer.records) {
       if (record.device === current.self) continue;
-      latest.set(record.device, current.known.get(record.device) ?? record);
+      // The newest among the answers and what was seen before; `known` may have let an old device go.
+      const held = latest.get(record.device) ?? current.known.get(record.device);
+      latest.set(record.device, held && held.version >= record.version ? held : record);
     }
   }
   type Field = { value: string | null; at: number; by: string };

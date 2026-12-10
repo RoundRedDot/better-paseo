@@ -214,30 +214,34 @@ function recordHolder(): RecordHolder {
  * time per runtime; a storage failure rejects and sends nothing. The set is
  * read under the lock too (`readSet`): one read before it may be stale by
  * the time the lock is taken, after another window cleared a colour, and
- * stamped above that window's record it would bring the colour back. Where
- * the stored record is gone, this device's newest record a host answered
- * with (`fallback`) stands in. Null for a device with no record anywhere
- * and nothing set, or a read of the set that failed: nothing to send.
+ * stamped above that window's record it would bring the colour back; so is
+ * the highest stamp seen (`seen`), which a host may raise meanwhile. The
+ * record goes on from the newer of the stored one and this device's newest
+ * record a host answered with (`fallback`): the stored one may be gone, or
+ * behind one this device sent before it was lost, and a change stamped
+ * below what a host holds would never reach it. Null for a device with no
+ * record anywhere and nothing set, or a read of the set that failed:
+ * nothing to send.
  */
-function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: number, fallback: Stamped | null): Promise<Stamped | null> {
+function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: () => number, fallback: Stamped | null): Promise<Stamped | null> {
   const holder = recordHolder();
   const run = holder.chain.then(() =>
     withLock("better-paseo-host-appearance-record", async () => {
       const raw = await readStored(RECORD_KEY);
-      let previous: Stamped | null = null;
+      let stored: Stamped | null = null;
       try {
-        previous = raw === null ? null : storedRecord.parse(JSON.parse(raw));
+        stored = raw === null ? null : storedRecord.parse(JSON.parse(raw));
       } catch {
         // A damaged record starts over, above every stamp seen.
-        previous = null;
+        stored = null;
       }
-      // Lost here (cleared storage, a damaged value): what a host holds from this device stands in,
-      // so a clear still goes above the colours it sent before.
-      previous ??= fallback;
+      // Lost or behind here (cleared storage, a damaged value): what a host holds from this device
+      // goes on, so a clear still goes above the colours it sent before.
+      const previous = fallback && (!stored || fallback.version > stored.version) ? fallback : stored;
       const set = await readSet();
       if (!set || (!previous && set.length === 0)) return null;
-      const next = stampRecord(previous, set, seen);
-      if (next !== previous) await store(RECORD_KEY, JSON.stringify(next));
+      const next = stampRecord(previous, set, seen());
+      if (next !== stored) await store(RECORD_KEY, JSON.stringify(next));
       return next;
     }),
   );
@@ -266,7 +270,7 @@ export function resetDeviceIdForTests(): void {
  */
 export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">, options: { device?: () => Promise<string> } = {}): () => void {
   let stopped = false;
-  /** The version of this device's record the host confirmed taking; null until one went through, or after a send with no answer. */
+  /** The version of this device's record the host holds, as it last said; null before it said, where it holds none, or after a send with no answer. */
   let sentVersion: number | null = null;
   let running = false;
   let again = false;
@@ -285,9 +289,9 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
       const result = await client.rpc(hostAppearancesRpc, {});
       if (!stopped && Array.isArray(result?.records)) {
         offerRecords(source, result.records, seq);
-        // The host no longer holds what it confirmed (a device over its limit, a restored backup): send it again.
-        const mine = result.records.find((record) => record.device === id);
-        if (sentVersion !== null && (!mine || mine.version < sentVersion)) sentVersion = null;
+        // What the host holds of this device: a record it dropped (its device limit, a restored backup) goes again,
+        // and one it holds already (after a restart here) does not.
+        sentVersion = result.records.find((record) => record.device === id)?.version ?? null;
       }
       return true;
     } catch {
@@ -307,7 +311,7 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     if (!(await list(id)) || stopped) return;
     // The set as it is now, stamped above every record seen.
     const own = knownRecord(id);
-    const record = await recordFor(readDeviceChoices, highestStamp(), own && { version: own.version, entries: own.entries });
+    const record = await recordFor(readDeviceChoices, highestStamp, own && { version: own.version, entries: own.entries });
     // Stopped while the record was kept (a reload): a newer copy sends now, and this one must not write over it.
     if (!record || stopped || record.version === sentVersion) return;
     const seq = nextSeq();
@@ -323,8 +327,8 @@ export function startHostAppearanceSync(client: Pick<PluginClientContext, "rpc">
     sentVersion = record.version;
     if (result && Array.isArray(result.records)) {
       offerRecords(source, result.records, seq);
-      // Not kept (the host's device limit): the next pass sends it again.
-      if (!result.records.some((each) => each.device === id && each.version >= record.version)) sentVersion = null;
+      // Not kept as sent (the host's device limit, or a newer one it holds): the next pass goes on from what it holds.
+      sentVersion = result.records.find((each) => each.device === id)?.version ?? null;
     }
   };
 
