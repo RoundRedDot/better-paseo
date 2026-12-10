@@ -25,7 +25,7 @@ import { lingerBoard } from "./prefetch";
 import { cardFilterState, clearedParams, filterToCard, type HostOption } from "./filter-options";
 import { encodeSort, nameCompare, sortLaneCards } from "./sort";
 import { canShowAllHosts, useAllHostsBoard, useConfiguredHosts, type ConfiguredHost } from "./all-hosts";
-import { hostBadgeOf, useHostBadges } from "./host-badges";
+import { hostBadgeOf, useHostAppearanceSharing, useHostBadges } from "./host-badges";
 import {
   boardClearCount,
   decodeBoardParams,
@@ -595,6 +595,8 @@ export function useBoard(
     });
   }, [updateDevice]);
   const hostBadges = useHostBadges(hostFilterShown);
+  // Host colours set here reach the user's other devices while the board shows, pills drawn or not.
+  useHostAppearanceSharing(visible);
   const hostOptions = useMemo<readonly HostOption[]>(() => {
     if (!hostFilterShown) return NO_HOST_OPTIONS;
     const own = configuredHosts.find((host) => host.serverId === hostId);

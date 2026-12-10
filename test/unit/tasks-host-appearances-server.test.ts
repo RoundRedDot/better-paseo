@@ -3,13 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHostAppearances } from "../../server/tasks/host-appearances";
-import type { HostAppearanceEntry } from "../../shared/host-appearance-rpc";
+import type { DeviceRecord } from "../../shared/host-appearance-rpc";
 
-/** The colours and icons only, without the stamps the answers carry. */
-const plain = (entries: HostAppearanceEntry[]) => entries.map(({ serverId, color, icon }) => ({ serverId, color, icon }));
+const DESK = "0000000000000000000d35c1";
+const PHONE = "000000000000000000f0be01";
 
-const DESK = "desk-device-0001";
-const PHONE = "phone-device-0001";
+const record = (device: string, version: number, ...hosts: Array<[string, string | null, string | null]>): DeviceRecord => ({
+  device,
+  version,
+  entries: hosts.map(([serverId, color, icon]) => ({ serverId, color, icon, colorAt: version, iconAt: version })),
+});
 
 let dir = "";
 let path = "";
@@ -21,78 +24,57 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("the shared host colours a host keeps", () => {
-  it("keeps what a device sets, across a restart, and hands it to every device", async () => {
+describe("the device records a host keeps", () => {
+  it("keeps each device's latest record, across a restart, and hands all of them back", async () => {
     const store = createHostAppearances(path);
-    expect(plain(await store.list())).toEqual([]);
-    const after = plain(await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: "server" }, { serverId: "mbp", color: null, icon: "laptop" }], 1));
-    expect(after).toEqual([{ serverId: "studio", color: "emerald", icon: "server" }, { serverId: "mbp", color: null, icon: "laptop" }]);
-    expect(plain(await createHostAppearances(path).list())).toEqual(after);
-    // Nothing but the shared fields leaves the host.
-    expect(Object.keys(after[0]!).sort()).toEqual(["color", "icon", "serverId"]);
+    expect(await store.list()).toEqual([]);
+    const desk = record(DESK, 1, ["studio", "emerald", "server"]);
+    const phone = record(PHONE, 2, ["mbp", null, "laptop"]);
+    await store.publish(desk);
+    expect(await store.publish(phone)).toEqual([desk, phone]);
+    expect(await createHostAppearances(path).list()).toEqual([desk, phone]);
   });
 
-  it("shows each host as the device that changed it last set it; sending a set again takes nothing back", async () => {
+  it("takes a device's newer record whole, so a host left out of it is cleared", async () => {
     const store = createHostAppearances(path);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }, { serverId: "mbp", color: "blue", icon: null }], 1);
-    // The phone sets the studio afterwards: its choice wins, and the desk's other host stays.
-    await store.publish(PHONE, [{ serverId: "studio", color: "red", icon: "cloud" }], 2);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "red", icon: "cloud" }, { serverId: "mbp", color: "blue", icon: null }]);
-    // The desk sends its set again (a restart, or a change to the laptop): its studio choice did not change, so the phone's stays.
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 3);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "red", icon: "cloud" }]);
-    // The desk changes the studio's colour now: the latest colour wins; the phone's icon, which the desk never set, stays.
-    await store.publish(DESK, [{ serverId: "studio", color: "teal", icon: null }], 4);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "teal", icon: "cloud" }]);
+    await store.publish(record(DESK, 1, ["studio", "emerald", null], ["mbp", "blue", null]));
+    const next = record(DESK, 2, ["studio", "emerald", null]);
+    expect(await store.publish(next)).toEqual([next]);
   });
 
-  it("falls back to another device's choice when a device clears its own, and drops a host nobody set", async () => {
+  it("keeps a newer record over an older one sent late, and writes nothing for a record it holds", async () => {
     const store = createHostAppearances(path);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }, { serverId: "mbp", color: "blue", icon: null }], 1);
-    await store.publish(PHONE, [{ serverId: "studio", color: "red", icon: null }], 2);
-    await store.publish(PHONE, [], 3);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "emerald", icon: null }, { serverId: "mbp", color: "blue", icon: null }]);
-    await store.publish(DESK, [], 4);
-    expect(plain(await store.list())).toEqual([]);
-  });
-
-  it("writes nothing for a set it already holds, and ignores empty entries", async () => {
-    const store = createHostAppearances(path);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 1);
+    const newer = record(DESK, 5, ["studio", "red", null]);
+    await store.publish(newer);
     // The file as written, laid out differently: a write of any kind would lay it out again.
     const laidOut = JSON.stringify(JSON.parse(await readFile(path, "utf8")), null, 2);
     await writeFile(path, laidOut);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }, { serverId: "blank", color: null, icon: null }], 2);
+    expect(await store.publish(record(DESK, 3, ["studio", "blue", null]))).toEqual([newer]);
+    expect(await store.publish(newer)).toEqual([newer]);
     expect(await readFile(path, "utf8")).toBe(laidOut);
   });
 
-  it("runs writes one at a time: two devices adding at once both stay", async () => {
+  it("runs writes one at a time: devices sending at once all stay", async () => {
     const store = createHostAppearances(path);
-    await Promise.all([
-      store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 1),
-      store.publish(PHONE, [{ serverId: "mbp", color: "teal", icon: null }], 1),
-      store.publish("pad-device-0001", [{ serverId: "mini", color: "amber", icon: null }], 1),
-    ]);
-    expect(plain(await createHostAppearances(path).list())).toEqual([
-      { serverId: "studio", color: "emerald", icon: null },
-      { serverId: "mbp", color: "teal", icon: null },
-      { serverId: "mini", color: "amber", icon: null },
-    ]);
+    const sent = [record(DESK, 1, ["studio", "emerald", null]), record(PHONE, 1, ["mbp", "teal", null]), record("00000000000000000000bad0", 1, ["mini", "amber", null])];
+    await Promise.all(sent.map((each) => store.publish(each)));
+    expect(await createHostAppearances(path).list()).toEqual(sent);
   });
 
-  it("lists a change asked for before the list", async () => {
+  it("lists a record sent before the list", async () => {
     const store = createHostAppearances(path);
-    const write = store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 1);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "emerald", icon: null }]);
+    const desk = record(DESK, 1, ["studio", "emerald", null]);
+    const write = store.publish(desk);
+    expect(await store.list()).toEqual([desk]);
     await write;
   });
 
-  it("orders two changes in one millisecond as they came, across a restart", async () => {
+  it("keeps the devices with the newest records when there are too many", async () => {
     const store = createHostAppearances(path);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 5);
-    await store.publish(PHONE, [{ serverId: "studio", color: "red", icon: null }], 5);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "red", icon: null }]);
-    expect(plain(await createHostAppearances(path).list())).toEqual([{ serverId: "studio", color: "red", icon: null }]);
+    for (let index = 1; index <= 51; index += 1) await store.publish(record(index.toString(16).padStart(24, "0"), index, ["studio", "red", null]));
+    const kept = await store.list();
+    expect(kept).toHaveLength(50);
+    expect(kept.some((each) => each.version === 1)).toBe(false);
   });
 
   it("reads the file again after a read that failed", async () => {
@@ -101,8 +83,9 @@ describe("the shared host colours a host keeps", () => {
     const store = createHostAppearances(path);
     await expect(store.list()).rejects.toThrow();
     await rm(path, { recursive: true });
-    await writeFile(path, JSON.stringify([{ serverId: "studio", by: DESK, color: "red", icon: null, colorAt: 1, iconAt: 1 }]));
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "red", icon: null }]);
+    const desk = record(DESK, 1, ["studio", "red", null]);
+    await writeFile(path, JSON.stringify([desk]));
+    expect(await store.list()).toEqual([desk]);
   });
 
   it("moves a damaged file aside, keeps it, and starts over", async () => {
@@ -112,22 +95,7 @@ describe("the shared host colours a host keeps", () => {
     const aside = (await readdir(dir)).filter((name) => name.startsWith("appearances.json.damaged-"));
     expect(aside).toHaveLength(1);
     expect(await readFile(join(dir, aside[0]!), "utf8")).toBe("{not json");
-    expect(plain(await store.publish(PHONE, [{ serverId: "studio", color: "red", icon: null }], 1))).toEqual([{ serverId: "studio", color: "red", icon: null }]);
-  });
-
-  it("shows a colour set on one device and an icon set on another, each falling back when cleared", async () => {
-    const store = createHostAppearances(path);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: null }], 1);
-    await store.publish(PHONE, [{ serverId: "studio", color: null, icon: "laptop" }], 2);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "emerald", icon: "laptop" }]);
-    // The phone picks a colour too: the latest colour wins, and the desk changing its icon later takes no colour back.
-    await store.publish(PHONE, [{ serverId: "studio", color: "red", icon: "laptop" }], 3);
-    await store.publish(DESK, [{ serverId: "studio", color: "emerald", icon: "cloud" }], 4);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "red", icon: "cloud" }]);
-    // The phone clears its colour: the desk's shows again.
-    await store.publish(PHONE, [{ serverId: "studio", color: null, icon: "laptop" }], 5);
-    expect(plain(await store.list())).toEqual([{ serverId: "studio", color: "emerald", icon: "cloud" }]);
-    // The answers carry when each field changed, for a device that merges several hosts' answers.
-    expect(await store.list()).toEqual([{ serverId: "studio", color: "emerald", icon: "cloud", colorAt: 1, iconAt: 4 }]);
+    const phone = record(PHONE, 1, ["studio", "red", null]);
+    expect(await store.publish(phone)).toEqual([phone]);
   });
 });

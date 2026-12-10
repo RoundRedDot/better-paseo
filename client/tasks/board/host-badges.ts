@@ -23,9 +23,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import * as ReactNative from "react-native";
 import { Platform } from "react-native";
-import { HOST_APPEARANCES_MAX, type HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
+import { HOST_APPEARANCES_MAX } from "../../../shared/host-appearance-rpc";
 import { hostAsyncStorageGet } from "../../ui/tokens/host-appearance-shim";
-import { boardShown, pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared } from "./host-appearance-hub";
+import { beginRead, boardShown, pokeSyncs, resetHostAppearanceHubForTests, setDeviceSet, watchShared, type DeviceChoice } from "./host-appearance-hub";
 import type { TaskHostBadge } from "../model";
 
 export const DAEMON_REGISTRY_KEY = "@paseo:daemon-registry";
@@ -162,7 +162,7 @@ export function registryReadable(raw: string | null): boolean {
 }
 
 /** The device's set as shared: hosts with a colour or an icon chosen, in server id order, at most the RPC's cap. */
-export function appearanceEntries(choices: ReadonlyMap<string, HostAppearanceChoice>): HostAppearanceEntry[] {
+export function appearanceEntries(choices: ReadonlyMap<string, HostAppearanceChoice>): DeviceChoice[] {
   return [...choices]
     .filter(([, choice]) => choice.color !== null || choice.icon !== null)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -267,7 +267,7 @@ const READ_FAILED = Symbol("read failed");
 type Read = string | null | typeof READ_FAILED;
 
 /** Takes one read of the stored list; a failed or unreadable one changes nothing. */
-function apply(raw: Read): void {
+function apply(raw: Read, read: number): void {
   if (raw === READ_FAILED || !registryReadable(raw)) return;
   const next = parseRegistryChoices(raw);
   const key = sortedKey(next);
@@ -277,7 +277,7 @@ function apply(raw: Read): void {
     remerge();
   }
   // Every copy of the plugin sends what any copy read (`host-appearance-hub.ts`).
-  setDeviceSet(appearanceEntries(state.choices));
+  setDeviceSet(appearanceEntries(state.choices), read);
 }
 
 /** This device's choices as last read (`checkHostBadges` reads them again); null before the first read. */
@@ -308,8 +308,13 @@ function readNative(multiGet: NonNullable<ReturnType<typeof hostAsyncStorageGet>
           resolve(READ_FAILED);
           return;
         }
-        const value = result?.[0]?.[1];
-        resolve(typeof value === "string" ? value : null);
+        // Only a row for the key says what is stored; no row at all is a read that did not work.
+        const row = Array.isArray(result) ? result.find((each) => Array.isArray(each) && each[0] === DAEMON_REGISTRY_KEY) : undefined;
+        if (!row) {
+          resolve(READ_FAILED);
+          return;
+        }
+        resolve(typeof row[1] === "string" ? row[1] : null);
       });
     } catch {
       resolve(READ_FAILED);
@@ -325,7 +330,8 @@ function readNow(): Read | Promise<Read> {
   const web = webRegistry();
   if (web !== undefined) return web;
   const multiGet = hostAsyncStorageGet();
-  return multiGet ? readNative(multiGet) : null;
+  // No storage to read: nothing is known, which is not the same as no colours.
+  return multiGet ? readNative(multiGet) : READ_FAILED;
 }
 
 /** Looks at the stored list unless it looked within `RECHECK_MS`. */
@@ -336,6 +342,7 @@ export function checkHostBadges(now: number = Date.now()): void {
     return;
   }
   state.checkedAt = now;
+  const read = beginRead();
   let raw: ReturnType<typeof readNow>;
   try {
     raw = readNow();
@@ -343,14 +350,14 @@ export function checkHostBadges(now: number = Date.now()): void {
     raw = READ_FAILED;
   }
   if (!(raw instanceof Promise)) {
-    apply(raw);
+    apply(raw, read);
     return;
   }
   state.inflight = true;
   raw.then(
     (value) => {
       state.inflight = false;
-      apply(value);
+      apply(value, read);
       if (state.again) {
         state.again = false;
         state.checkedAt = -Infinity;
@@ -447,6 +454,23 @@ export function useHostBadges(enabled: boolean): BadgeMap {
     if (enabled) lookNow();
   }, [enabled]);
   return badges;
+}
+
+/** Subscribes without drawing: reading Paseo's list and sharing what it finds, while a board shows. */
+const subscribeQuietly = () => subscribe(() => {});
+
+/**
+ * Shares this device's host colours while a board shows (`host-appearance-sync.ts`),
+ * also on a board that draws no host pill: a device with one host still
+ * colours the hosts the user's other devices show.
+ */
+export function useHostAppearanceSharing(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const stop = subscribeQuietly();
+    lookNow();
+    return stop;
+  }, [active]);
 }
 
 /**

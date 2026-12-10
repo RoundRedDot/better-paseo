@@ -1,4 +1,4 @@
-import type { HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
+import type { DeviceRecord } from "../../../shared/host-appearance-rpc";
 
 /**
  * What the copies of this plugin in one JavaScript runtime share about host
@@ -9,49 +9,73 @@ import type { HostAppearanceEntry } from "../../../shared/host-appearance-rpc";
  * So the set, the syncs and the hosts' answers live on `globalThis`, under a
  * versioned key: a copy with another shape keeps to its own.
  */
+
+/** A host's colour and icon as this device set them; null where it left Paseo's default. */
+export interface DeviceChoice {
+  serverId: string;
+  color: string | null;
+  icon: string | null;
+}
+
 export interface HubSync {
   /** This device's set changed: send it. */
   changed(): void;
-  /** A board showed, or came back to the front: send a set the host has not taken, and ask for the shared one. */
+  /** A board showed, or came back to the front: send a set the host has not taken, and ask for the records. */
   poke(): void;
 }
 
 interface Hub {
-  /** This device's set, from the last good read of Paseo's list by any copy; null before one. */
-  entries: HostAppearanceEntry[] | null;
+  /** This device's set, from the latest read of Paseo's list (by the order reads began) that worked; null before one. */
+  entries: DeviceChoice[] | null;
   key: string | null;
+  /** Order numbers of reads, as they begin, and the latest taken. */
+  reads: number;
+  readTaken: number;
   syncs: Set<HubSync>;
   /** Each host's last answer, by the sync that asked, with the order number of the request it answered. */
-  answers: Map<number, { seq: number; entries: HostAppearanceEntry[] }>;
+  answers: Map<number, { seq: number; records: DeviceRecord[] }>;
   sources: number;
   /** Order numbers for requests, in the order they leave. */
   seq: number;
-  watchers: Set<(entries: HostAppearanceEntry[]) => void>;
-  /** Boards showing host badges, in any copy. */
+  /** This device's id once known: its own records are not another device's choices. */
+  self: string | null;
+  watchers: Set<(entries: DeviceChoice[]) => void>;
+  /** Boards showing, in any copy. */
   boards: number;
 }
 
-const HUB_KEY = "__betterPaseoHostAppearanceHub_v2";
+const HUB_KEY = "__betterPaseoHostAppearanceHub_v3";
 
 function hub(): Hub {
   const holder = globalThis as Record<string, unknown>;
   let current = holder[HUB_KEY] as Hub | undefined;
   if (!current) {
-    current = { entries: null, key: null, syncs: new Set(), answers: new Map(), sources: 0, seq: 0, watchers: new Set(), boards: 0 };
+    current = { entries: null, key: null, reads: 0, readTaken: 0, syncs: new Set(), answers: new Map(), sources: 0, seq: 0, self: null, watchers: new Set(), boards: 0 };
     holder[HUB_KEY] = current;
   }
   return current;
 }
 
-/** This device's set as last read, or null before a good read. */
-export function deviceSet(): { entries: HostAppearanceEntry[]; key: string } | null {
+/** This device's set as last read, or null before a read that worked. */
+export function deviceSet(): { entries: DeviceChoice[]; key: string } | null {
   const current = hub();
   return current.entries && current.key !== null ? { entries: current.entries, key: current.key } : null;
 }
 
-/** Takes a good read's set; tells every sync when it changed. */
-export function setDeviceSet(entries: HostAppearanceEntry[]): void {
+/** The order number of a read of Paseo's list beginning now. */
+export function beginRead(): number {
+  return ++hub().reads;
+}
+
+/**
+ * Takes a read's set, unless a read that began later was taken already: a
+ * slow read in one copy must not put back what another copy read since.
+ * Tells every sync when the set changed.
+ */
+export function setDeviceSet(entries: DeviceChoice[], read: number): void {
   const current = hub();
+  if (read <= current.readTaken) return;
+  current.readTaken = read;
   const key = JSON.stringify(entries);
   if (key === current.key) return;
   current.entries = entries;
@@ -77,7 +101,7 @@ export function pokeSyncs(): void {
   for (const sync of [...hub().syncs]) sync.poke();
 }
 
-/** A board showing host badges; returns the cleanup. */
+/** A board showing; returns the cleanup. */
 export function boardShown(): () => void {
   const current = hub();
   current.boards += 1;
@@ -99,30 +123,43 @@ export function nextSeq(): number {
   return ++hub().seq;
 }
 
+/** This device's id, once read: its records drop out of the shared set. */
+export function setSelf(device: string): void {
+  const current = hub();
+  if (current.self === device) return;
+  current.self = device;
+  notify(current);
+}
+
 /**
- * The hosts' answers as one set. The hosts keep separate stores, which can
- * differ while a device could reach one and not another: for each field,
- * the value a host stamped latest wins.
+ * The other devices' choices, from every host's answer. Each device's
+ * newest record, from whichever host holds it, is its set (a host missing
+ * from it was cleared there); then for each field, the device that changed
+ * it last by its own clock and left a value wins.
  */
-function merged(current: Hub): HostAppearanceEntry[] {
-  const hosts = new Map<string, { serverId: string; color: string | null; icon: string | null; colorAt: number; iconAt: number }>();
+function merged(current: Hub): DeviceChoice[] {
+  const latest = new Map<string, DeviceRecord>();
   for (const answer of current.answers.values()) {
-    for (const entry of answer.entries) {
-      const held = hosts.get(entry.serverId) ?? { serverId: entry.serverId, color: null, icon: null, colorAt: -Infinity, iconAt: -Infinity };
-      const colorAt = entry.colorAt ?? 0;
-      const iconAt = entry.iconAt ?? 0;
-      if (entry.color !== null && colorAt > held.colorAt) {
-        held.color = entry.color;
-        held.colorAt = colorAt;
-      }
-      if (entry.icon !== null && iconAt > held.iconAt) {
-        held.icon = entry.icon;
-        held.iconAt = iconAt;
-      }
+    for (const record of answer.records) {
+      if (record.device === current.self) continue;
+      const held = latest.get(record.device);
+      if (!held || record.version > held.version) latest.set(record.device, record);
+    }
+  }
+  type Field = { value: string | null; at: number; by: string };
+  const hosts = new Map<string, { color: Field; icon: Field }>();
+  const newer = (field: Field, value: string | null, at: number, by: string) => value !== null && (field.value === null || at > field.at || (at === field.at && by > field.by));
+  for (const record of latest.values()) {
+    for (const entry of record.entries) {
+      const held = hosts.get(entry.serverId) ?? { color: { value: null, at: 0, by: "" }, icon: { value: null, at: 0, by: "" } };
+      if (newer(held.color, entry.color, entry.colorAt, record.device)) held.color = { value: entry.color, at: entry.colorAt, by: record.device };
+      if (newer(held.icon, entry.icon, entry.iconAt, record.device)) held.icon = { value: entry.icon, at: entry.iconAt, by: record.device };
       hosts.set(entry.serverId, held);
     }
   }
-  return [...hosts.values()].map(({ serverId, color, icon }) => ({ serverId, color, icon }));
+  return [...hosts]
+    .filter(([, host]) => host.color.value !== null || host.icon.value !== null)
+    .map(([serverId, host]) => ({ serverId, color: host.color.value, icon: host.icon.value }));
 }
 
 function notify(current: Hub): void {
@@ -133,13 +170,13 @@ function notify(current: Hub): void {
 /**
  * Takes a host's answer, unless that host already answered a later request:
  * an answer can arrive after one to a request sent later, and must not
- * bring back what that one cleared.
+ * bring back what that one replaced.
  */
-export function offerShared(source: number, entries: HostAppearanceEntry[], seq: number): void {
+export function offerRecords(source: number, records: DeviceRecord[], seq: number): void {
   const current = hub();
   const held = current.answers.get(source);
   if (held && seq <= held.seq) return;
-  current.answers.set(source, { seq, entries });
+  current.answers.set(source, { seq, records });
   notify(current);
 }
 
@@ -149,11 +186,11 @@ export function dropSource(source: number): void {
   if (current.answers.delete(source)) notify(current);
 }
 
-/** Calls `watch` with the shared set taken so far, then with each change; returns the cleanup. */
-export function watchShared(watch: (entries: HostAppearanceEntry[]) => void): () => void {
+/** Calls `watch` with the shared set now (empty when no host answered), then with each change; returns the cleanup. */
+export function watchShared(watch: (entries: DeviceChoice[]) => void): () => void {
   const current = hub();
   current.watchers.add(watch);
-  if (current.answers.size > 0) watch(merged(current));
+  watch(merged(current));
   return () => {
     current.watchers.delete(watch);
   };

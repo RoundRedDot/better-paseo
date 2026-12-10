@@ -18,7 +18,7 @@ const appState = vi.hoisted(() => {
 });
 vi.mock("react-native", async () => ({ ...(await import("./helpers/rn-mock")), AppState: appState }));
 
-import { hostAppearancesRpc, publishHostAppearancesRpc, type HostAppearanceEntry } from "../../shared/host-appearance-rpc";
+import { hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord } from "../../shared/host-appearance-rpc";
 
 type Badges = typeof import("../../client/tasks/board/host-badges");
 type Sync = typeof import("../../client/tasks/board/host-appearance-sync");
@@ -34,11 +34,15 @@ async function pluginCopy() {
   const { act } = await import("react-test-renderer");
   const badges: Badges = await import("../../client/tasks/board/host-badges");
   const sync: Sync = await import("../../client/tasks/board/host-appearance-sync");
+  // Every copy keeps its id and record in the same device storage.
+  sync.setDeviceStorageForTests({ get: (key) => deviceStorage.get(key) ?? null, set: (key, value) => void deviceStorage.set(key, value) });
   let seen: ReadonlyMap<string, unknown> = new Map();
   /** A board showing host badges in this copy; returns its cleanup. */
-  const showBoard = async () => {
+  const showBoard = async (pills = true) => {
     function Probe() {
-      seen = badges.useHostBadges(true);
+      // A board of one host draws no pill, and still shares.
+      seen = badges.useHostBadges(pills);
+      badges.useHostAppearanceSharing(true);
       return null;
     }
     let renderer!: ReturnType<typeof TestRenderer.create>;
@@ -55,66 +59,53 @@ async function pluginCopy() {
 
 const entry = (serverId: string, appearance: unknown) => ({ serverId, label: serverId, connections: [], appearance });
 const list = (...entries: unknown[]) => JSON.stringify(entries);
-const DEVICE = "phone-device-0001";
+const DEVICE = "000000000000000000f0be01";
+const DESK = "0000000000000000000d35c1";
+/** The device storage every copy shares in a test. */
+let deviceStorage = new Map<string, string>();
 
 /**
- * A host's plugin server, keeping what each device set as the real store
- * does (`server/tasks/host-appearances.ts`): per device, each field stamped
- * when it changed, answered per field by the latest stamp. Calls can be held
- * until released, and a publish can fail after it was taken.
+ * A host's plugin server, keeping each device's latest record as the real
+ * store does (`server/tasks/host-appearances.ts`). Calls can be held until
+ * released, a publish can fail after it was taken, and the host can be off.
  */
 function fakeHost(preset: Array<{ device: string; serverId: string; color: string | null; icon: string | null; at: number }> = []) {
-  const published: HostAppearanceEntry[][] = [];
-  const kept = new Map<string, { serverId: string; device: string; color: string | null; icon: string | null; colorAt: number; iconAt: number }>();
-  let clock = 100;
-  for (const entry of preset) kept.set(`${entry.serverId}\u0000${entry.device}`, { ...entry, colorAt: entry.at, iconAt: entry.at });
-  const answer = (): HostAppearanceEntry[] => {
-    const hosts = new Map<string, Required<HostAppearanceEntry>>();
-    for (const entry of kept.values()) {
-      const held = hosts.get(entry.serverId) ?? { serverId: entry.serverId, color: null, icon: null, colorAt: 0, iconAt: 0 };
-      if (entry.color !== null && (held.color === null || entry.colorAt > held.colorAt)) Object.assign(held, { color: entry.color, colorAt: entry.colorAt });
-      if (entry.icon !== null && (held.icon === null || entry.iconAt > held.iconAt)) Object.assign(held, { icon: entry.icon, iconAt: entry.iconAt });
-      hosts.set(entry.serverId, held);
-    }
-    return [...hosts.values()];
-  };
+  const published: Array<Array<{ serverId: string; color: string | null; icon: string | null }>> = [];
+  const records = new Map<string, DeviceRecord>();
+  for (const each of preset) {
+    const held = records.get(each.device) ?? { device: each.device, version: 0, entries: [] };
+    held.version = Math.max(held.version, each.at);
+    held.entries.push({ serverId: each.serverId, color: each.color, icon: each.icon, colorAt: each.at, iconAt: each.at });
+    records.set(each.device, held);
+  }
   const holds: Partial<Record<string, Array<() => void>>> = {};
   let holding: Partial<Record<string, boolean>> = {};
   let failAfterTaking = false;
+  let off = false;
   const rpc = vi.fn(async (def: { name: string }, input: unknown) => {
-    let result: HostAppearanceEntry[];
+    if (off) throw new Error("host off");
     if (def.name === publishHostAppearancesRpc.name) {
-      const { device, entries } = input as { device: string; entries: HostAppearanceEntry[] };
-      published.push(entries);
-      clock += 1;
-      for (const [key, entry] of [...kept]) if (entry.device === device && !entries.some((sent) => sent.serverId === entry.serverId)) kept.delete(key);
-      for (const sent of entries) {
-        const key = `${sent.serverId}\u0000${device}`;
-        const held = kept.get(key);
-        kept.set(key, {
-          serverId: sent.serverId,
-          device,
-          color: sent.color,
-          icon: sent.icon,
-          colorAt: held && held.color === sent.color ? held.colorAt : clock,
-          iconAt: held && held.icon === sent.icon ? held.iconAt : clock,
-        });
-      }
-      result = answer();
-    } else if (def.name === hostAppearancesRpc.name) {
-      result = answer();
-    } else {
+      const sent = input as DeviceRecord;
+      published.push(sent.entries.map(({ serverId, color, icon }) => ({ serverId, color, icon })));
+      const held = records.get(sent.device);
+      if (!held || held.version < sent.version) records.set(sent.device, sent);
+    } else if (def.name !== hostAppearancesRpc.name) {
       throw new Error(`unexpected rpc ${def.name}`);
     }
+    // The answer is what the host holds when the call reaches it.
+    const answer = [...records.values()];
     if (holding[def.name]) await new Promise<void>((resolve) => (holds[def.name] ??= []).push(resolve));
     if (def.name === publishHostAppearancesRpc.name && failAfterTaking) throw new Error("connection dropped after the host took it");
-    return { entries: result };
+    return { records: answer };
   });
   return {
     client: { rpc } as never,
     rpc,
     published,
-    shared: () => answer().map(({ serverId, color, icon }) => ({ serverId, color, icon })),
+    /** A device's latest record here. */
+    record: (device = DEVICE) => records.get(device),
+    /** What a device's latest record here says, colour and icon only. */
+    shared: (device = DEVICE) => (records.get(device)?.entries ?? []).map(({ serverId, color, icon }) => ({ serverId, color, icon })),
     hold(name: string, on = true) {
       holding = { ...holding, [name]: on };
     },
@@ -126,6 +117,9 @@ function fakeHost(preset: Array<{ device: string; serverId: string; color: strin
     failAfterTaking(on: boolean) {
       failAfterTaking = on;
     },
+    off(on: boolean) {
+      off = on;
+    },
   };
 }
 
@@ -136,12 +130,15 @@ const flush = async () => {
 let copies: Array<Awaited<ReturnType<typeof pluginCopy>>> = [];
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  deviceStorage = new Map();
 });
 afterEach(() => {
   for (const copy of copies) copy.badges.resetHostBadgesForTests();
   copies = [];
-  delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceHub_v1;
+  for (const each of copies) each.sync.resetDeviceIdForTests();
+  delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceHub_v3;
   delete (globalThis as Record<string, unknown>).__betterPaseoDeviceId;
+  delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceRecord_v1;
   delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -162,7 +159,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     a.badges.setRegistryReaderForTests(() => stored);
     b.badges.setRegistryReaderForTests(() => stored);
     const hostA = fakeHost();
-    const hostB = fakeHost([{ device: "desk-device-0001", serverId: "mbp", color: "sky", icon: null, at: 1 }]);
+    const hostB = fakeHost([{ device: DESK, serverId: "mbp", color: "sky", icon: null, at: 1 }]);
     a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
     b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
     // Only copy A's board shows: host B still takes the set.
@@ -181,7 +178,8 @@ describe("host colour sharing across the plugin's copies and races", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     const hideB = await b.showBoard();
-    expect(b.badges.hostBadgeOf(b.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "teal" });
+    // Host B's own record, which only it holds, is drawn.
+    expect(b.badges.hostBadgeOf(b.seen() as never, "mbp", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "sky" });
     hideB();
   });
 
@@ -246,7 +244,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
     a.badges.setRegistryReaderForTests(() => stored);
     // The other device's teal is on the host; this device then sets and clears red.
-    const host = fakeHost([{ device: "desk-device-0001", serverId: "mbp", color: "teal", icon: null, at: 1 }]);
+    const host = fakeHost([{ device: DESK, serverId: "mbp", color: "teal", icon: null, at: 1 }]);
     a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
     const hide = await a.showBoard();
     // A refresh leaves and is held with the red set as its answer.
@@ -297,7 +295,8 @@ describe("host colour sharing across the plugin's copies and races", () => {
   it("sends nothing under a device id that could not be read or kept, and tries again later", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const a = await copy();
-    const items = new Map<string, string>([["@better-paseo:device-id", "stored-device-0001"]]);
+    a.sync.setDeviceStorageForTests(null);
+    const items = new Map<string, string>([["@better-paseo:device-id", "00000000000000000000beef"]]);
     let readFails = true;
     let writeFails = false;
     vi.stubGlobal("localStorage", {
@@ -312,10 +311,11 @@ describe("host colour sharing across the plugin's copies and races", () => {
     });
     await expect(a.sync.deviceId()).rejects.toThrow();
     // The stored id is kept, not replaced by a fresh one.
-    expect(items.get("@better-paseo:device-id")).toBe("stored-device-0001");
+    expect(items.get("@better-paseo:device-id")).toBe("00000000000000000000beef");
     readFails = false;
-    await expect(a.sync.deviceId()).resolves.toBe("stored-device-0001");
+    await expect(a.sync.deviceId()).resolves.toBe("00000000000000000000beef");
     a.sync.resetDeviceIdForTests();
+    a.sync.setDeviceStorageForTests(null);
     items.clear();
     writeFails = true;
     await expect(a.sync.deviceId()).rejects.toThrow();
@@ -333,7 +333,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
       const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
       a.badges.setRegistryReaderForTests(() => stored);
       b.badges.setRegistryReaderForTests(() => stored);
-      const hosts = { A: fakeHost([{ device: "desk-device-0001", serverId: "studio", color: "emerald", icon: null, at: 5 }]), B: fakeHost() };
+      const hosts = { A: fakeHost([{ device: DESK, serverId: "studio", color: "emerald", icon: null, at: 5 }]), B: fakeHost() };
       for (const host of Object.values(hosts)) {
         host.hold(hostAppearancesRpc.name);
         host.hold(publishHostAppearancesRpc.name);
@@ -394,7 +394,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     a.badges.setRegistryReaderForTests(() => stored);
     b.badges.setRegistryReaderForTests(() => stored);
     const hostA = fakeHost();
-    const hostB = fakeHost([{ device: "desk-device-0001", serverId: "mbp", color: "sky", icon: null, at: 1 }]);
+    const hostB = fakeHost([{ device: DESK, serverId: "mbp", color: "sky", icon: null, at: 1 }]);
     a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
     const hide = await a.showBoard();
     // Host B's plugin loads later; nothing read since changes, and no focus comes.
@@ -443,6 +443,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
   it("makes no device id where there is no storage, and makes one id under a lock", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const a = await copy();
+    a.sync.setDeviceStorageForTests(null);
     vi.stubGlobal("localStorage", undefined);
     await expect(a.sync.deviceId()).rejects.toThrow();
     const items = new Map<string, string>();
@@ -457,10 +458,187 @@ describe("host colour sharing across the plugin's copies and races", () => {
     // Two windows of a fresh install: each starts without the other's id in hand.
     const first = a.sync.deviceId();
     a.sync.resetDeviceIdForTests();
+    a.sync.setDeviceStorageForTests(null);
     const second = a.sync.deviceId();
     const [one, two] = await Promise.all([first, second]);
     expect(one).toBe(two);
     expect(items.get("@better-paseo:device-id")).toBe(one);
     expect(request).toHaveBeenCalled();
+  });
+
+  it("keeps a colour cleared while a host was off cleared, whatever that host's clock", async () => {
+    vi.useFakeTimers();
+    // The desk set red at 100 and reached both hosts; then it cleared red at 200, reaching host A only.
+    // Host A's clock runs far behind host B's: nothing here may rest on either.
+    const hostA = fakeHost();
+    const hostB = fakeHost([{ device: DESK, serverId: "studio", color: "red", icon: null, at: 100 }]);
+    await hostA.rpc(publishHostAppearancesRpc, { device: DESK, version: 200, entries: [] });
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    b.badges.setRegistryReaderForTests(() => stored);
+    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
+    hide();
+  });
+
+  it("takes the choice the other device made last by its own clock, whichever host answers last", async () => {
+    vi.useFakeTimers();
+    for (const order of [["A", "B"], ["B", "A"]] as const) {
+      const a = await copy();
+      const b = await copy();
+      const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+      a.badges.setRegistryReaderForTests(() => stored);
+      b.badges.setRegistryReaderForTests(() => stored);
+      // The desk changed the studio to teal at 300 (reaching host A); the pad set amber at 200 (host B).
+      const hosts = {
+        A: fakeHost([{ device: DESK, serverId: "studio", color: "teal", icon: null, at: 300 }]),
+        B: fakeHost([{ device: "0000000000000000000000ad", serverId: "studio", color: "amber", icon: null, at: 200 }]),
+      };
+      for (const host of Object.values(hosts)) host.hold(hostAppearancesRpc.name);
+      a.sync.startHostAppearanceSync(hosts.A.client, { device: async () => DEVICE });
+      b.sync.startHostAppearanceSync(hosts.B.client, { device: async () => DEVICE });
+      const hide = await a.showBoard();
+      for (const name of order) {
+        await a.act(async () => {
+          hosts[name].release(hostAppearancesRpc.name);
+          await flush();
+        });
+      }
+      expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "teal" });
+      hide();
+      for (const each of copies) each.badges.resetHostBadgesForTests();
+      copies = [];
+    }
+  });
+
+  it("sends a choice unchanged across a restart under its old stamps, taking nothing back from a later change elsewhere", async () => {
+    vi.useFakeTimers();
+    let a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    let stop = a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    const before = host.record()!;
+    hide();
+    stop();
+    // The phone restarts a minute later: a new runtime with the same device storage, and one more host coloured.
+    for (const each of copies) each.badges.resetHostBadgesForTests();
+    copies = [];
+    delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceRecord_v1;
+    delete (globalThis as Record<string, unknown>).__betterPaseoHostAppearanceHub_v3;
+    await vi.advanceTimersByTimeAsync(60_000);
+    a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" }), entry("mbp", { color: "teal", badgeDisplay: "name" })));
+    stop = a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    hide = await a.showBoard();
+    const after = host.record()!;
+    expect(after.version).toBeGreaterThan(before.version);
+    // The studio keeps the stamp of when it was set: a desk's change between the two still wins.
+    expect(after.entries.find((each) => each.serverId === "studio")).toEqual(before.entries.find((each) => each.serverId === "studio"));
+    expect(after.entries.find((each) => each.serverId === "mbp")!.colorAt).toBe(after.version);
+    hide();
+    stop();
+  });
+
+  it("never lets a read that began earlier replace a later one's set, across copies", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    let releaseA!: (value: string) => void;
+    a.badges.setRegistryReaderForTests(() => new Promise<string>((resolve) => (releaseA = resolve)));
+    b.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "blue", badgeDisplay: "name" })));
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    // Copy A's board begins a slow read and closes; copy B's reads blue.
+    const hideA = await a.showBoard();
+    hideA();
+    const hideB = await b.showBoard();
+    hideB();
+    expect(host.published.at(-1)).toEqual([{ serverId: "studio", color: "blue", icon: null }]);
+    await a.act(async () => {
+      releaseA(list(entry("studio", { color: "red", badgeDisplay: "name" })));
+      await flush();
+    });
+    expect(host.published.at(-1)).toEqual([{ serverId: "studio", color: "blue", icon: null }]);
+  });
+
+  it("sends nothing where the stored list cannot be read at all", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(host.published).toHaveLength(1);
+    // No reader: no page storage here, and no native storage module.
+    a.badges.setRegistryReaderForTests(null);
+    await a.act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(host.published).toHaveLength(1);
+    hide();
+  });
+
+  it("shares from a board that draws no host pill", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "emerald", badgeDisplay: "name" })));
+    const host = fakeHost();
+    a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
+    const hide = await a.showBoard(false);
+    expect(host.published).toEqual([[{ serverId: "studio", color: "emerald", icon: null }]]);
+    hide();
+  });
+
+  it("draws the defaults again once the last host's answer goes, on a board shown while hosts are off", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    const hostB = fakeHost([{ device: DESK, serverId: "studio", color: "emerald", icon: null, at: 1 }]);
+    const stopB = b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    let hide = await a.showBoard();
+    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "emerald" });
+    hide();
+    stopB();
+    const hostA = fakeHost();
+    hostA.off(true);
+    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    hide = await a.showBoard();
+    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
+    hide();
+  });
+
+  it("never sends a stored device id of another shape", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const a = await copy();
+    a.sync.setDeviceStorageForTests(null);
+    const items = new Map<string, string>([["@better-paseo:device-id", "name@example.com"]]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) });
+    const id = await a.sync.deviceId();
+    expect(id).toMatch(/^[0-9a-f]{24}$/);
+  });
+
+  it("never draws this device's own older record as another device's choice", async () => {
+    vi.useFakeTimers();
+    const a = await copy();
+    const b = await copy();
+    const stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
+    a.badges.setRegistryReaderForTests(() => stored);
+    // Host B still holds the red this phone cleared while B was off; host A, which took the clear, is off now.
+    const hostA = fakeHost();
+    hostA.off(true);
+    const hostB = fakeHost([{ device: DEVICE, serverId: "studio", color: "red", icon: null, at: 1 }]);
+    hostB.hold(publishHostAppearancesRpc.name);
+    a.sync.startHostAppearanceSync(hostA.client, { device: async () => DEVICE });
+    b.sync.startHostAppearanceSync(hostB.client, { device: async () => DEVICE });
+    const hide = await a.showBoard();
+    expect(a.badges.hostBadgeOf(a.seen() as never, "studio", { appearance: { color: "none", badgeDisplay: "name" } })).toMatchObject({ color: "none" });
+    hide();
   });
 });

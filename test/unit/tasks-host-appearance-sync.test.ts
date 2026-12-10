@@ -1,28 +1,35 @@
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
 import { hostBadgeOf, hostChoices, mergeHostBadge, resetHostBadgesForTests, setRegistryReaderForTests, setSharedHostAppearances, useHostBadges } from "../../client/tasks/board/host-badges";
-import { appearanceEntries, startHostAppearanceSync } from "../../client/tasks/board/host-appearance-sync";
-import { hostAppearancesRpc, publishHostAppearancesRpc, type HostAppearanceEntry } from "../../shared/host-appearance-rpc";
+import { appearanceEntries, resetDeviceIdForTests, setDeviceStorageForTests, startHostAppearanceSync } from "../../client/tasks/board/host-appearance-sync";
+import { hostAppearancesRpc, publishHostAppearancesRpc, type DeviceRecord } from "../../shared/host-appearance-rpc";
 
 const entry = (serverId: string, appearance: unknown) => ({ serverId, label: serverId, connections: [], appearance });
-const DEVICE = "phone-device-0001";
+const DEVICE = "000000000000000000f0be01";
+const DESK = "0000000000000000000d35c1";
+type Plain = { serverId: string; color: string | null; icon: string | null };
+const plain = (entries: readonly Plain[]): Plain[] => entries.map(({ serverId, color, icon }) => ({ serverId, color, icon }));
 
-/** A host's plugin server as the sync reaches it: the shared set, and every publish it took. */
-function fakeHost(shared: HostAppearanceEntry[] = []) {
-  const published: { device: string; entries: HostAppearanceEntry[] }[] = [];
+/** A host's plugin server as the sync reaches it: another device's record, and every record this device sent. */
+function fakeHost(shared: Plain[] = []) {
+  const published: { device: string; entries: Plain[] }[] = [];
+  const records = new Map<string, DeviceRecord>();
+  if (shared.length) records.set(DESK, { device: DESK, version: 1, entries: shared.map((each) => ({ ...each, colorAt: 1, iconAt: 1 })) });
   let fail = false;
   const rpc = vi.fn(async (def: { name: string }, input: unknown) => {
     if (fail) throw new Error("plugin server without sharing");
     if (def.name === publishHostAppearancesRpc.name) {
-      const sent = input as { device: string; entries: HostAppearanceEntry[] };
-      published.push(sent);
-      return { entries: sent.entries.length ? sent.entries : shared };
+      const sent = input as DeviceRecord;
+      published.push({ device: sent.device, entries: plain(sent.entries) });
+      const held = records.get(sent.device);
+      if (!held || held.version < sent.version) records.set(sent.device, sent);
+      return { records: [...records.values()] };
     }
-    if (def.name === hostAppearancesRpc.name) return { entries: shared };
+    if (def.name === hostAppearancesRpc.name) return { records: [...records.values()] };
     throw new Error(`unexpected rpc ${def.name}`);
   });
   return {
@@ -39,8 +46,14 @@ const flush = async () => {
   for (let index = 0; index < 5; index += 1) await Promise.resolve();
 };
 
+beforeEach(() => {
+  const items = new Map<string, string>();
+  setDeviceStorageForTests({ get: (key) => items.get(key) ?? null, set: (key, value) => void items.set(key, value) });
+});
+
 afterEach(() => {
   resetHostBadgesForTests();
+  resetDeviceIdForTests();
   vi.useRealTimers();
 });
 

@@ -398,8 +398,8 @@ export function registerTasksServer(
   server.handle(tasksDismissErrorRpc, ({ agentId, error }) => errorDismissals.dismiss(agentId, error));
   // Host colours and icons the user's devices set, shared between them (`host-appearance-rpc.ts`).
   const hostAppearances = createHostAppearances();
-  server.handle(hostAppearancesRpc, async () => ({ entries: await hostAppearances.list() }));
-  server.handle(publishHostAppearancesRpc, async ({ device, entries }) => ({ entries: await hostAppearances.publish(device, entries) }));
+  server.handle(hostAppearancesRpc, async () => ({ records: await hostAppearances.list() }));
+  server.handle(publishHostAppearancesRpc, async (record) => ({ records: await hostAppearances.publish(record) }));
   const tasksSettings = server.registerSettings(TASKS_SETTINGS);
   let disposed = false;
   let tasksEnabled: boolean | null = null;
