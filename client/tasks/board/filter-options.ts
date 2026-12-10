@@ -33,7 +33,11 @@ export interface FilterOptions {
   hosts?: HostOption[];
 }
 
-/** One of Paseo's configured hosts in the host filter. It shows no count: another host's cards load only while it is picked. */
+/**
+ * One of Paseo's configured hosts in the host filter. Its count is its cards
+ * on the board, as an agent's is; a host left out by a pick is not read, so
+ * its count is 0 until it is picked again.
+ */
 export interface HostOption extends FilterOption {
   online: boolean;
   /** The Lucide icon Paseo draws for the host (`host-badges.ts`). */
@@ -66,6 +70,9 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   const byWorkspace = new Map<string, number>();
   const byProvider = new Map<string, number>();
   const byLabel = new Map<string, number>();
+  const byHost = new Map<string, number>();
+  // A card of the board's own host carries no host on a board of one host.
+  const ownHost = hosts.find((host) => host.local)?.id;
   const lanes = filterLanes(withSubagentCards(tasks.lanes), { ...EMPTY_FILTERS, hideSubtasks: params.hideSubtasks ?? false });
   for (const lane of LANE_ORDER) {
     for (const card of lanes[lane].cards) {
@@ -73,6 +80,8 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
       if (workspaceId) byWorkspace.set(workspaceId, (byWorkspace.get(workspaceId) ?? 0) + 1);
       byProvider.set(card.provider, (byProvider.get(card.provider) ?? 0) + 1);
       for (const label of card.labels) byLabel.set(label.name, (byLabel.get(label.name) ?? 0) + 1);
+      const host = card.host?.id ?? ownHost;
+      if (host !== undefined) byHost.set(host, (byHost.get(host) ?? 0) + 1);
     }
   }
 
@@ -122,7 +131,7 @@ export function buildFilterOptions(tasks: TasksHandle, params: BoardParams, host
   }));
   for (const name of params.labels) if (!labels.some((label) => label.id === name)) labels.push({ id: name, label: name, color: fallbackLabelColor(name), count: 0, on: true });
 
-  return { workspaceGroups: [...groups.values()], agents, labels, hosts: [...hosts] };
+  return { workspaceGroups: [...groups.values()], agents, labels, hosts: hosts.map((host) => ({ ...host, count: byHost.get(host.id) ?? 0 })) };
 }
 
 /** A project as one filter option: on while every one of its workspaces is picked. */
@@ -182,7 +191,7 @@ export interface ShownFilterOptions {
   projects: ProjectOption[];
   agents: FilterOption[];
   labels: FilterOption[];
-  /** Every configured host, with a card on the board or not. */
+  /** The configured hosts to list, as the other options: off, those with a card on the board or picked. */
   hosts?: HostOption[];
 }
 
@@ -204,7 +213,8 @@ export function shownFilterOptions(options: FilterOptions, showEmpty: boolean): 
     projects: projects.filter(busy),
     agents: options.agents.filter(busy),
     labels: options.labels.filter(busy),
-    hosts: options.hosts,
+    // While a pick narrows the hosts, the others are not read: none of them is known to be empty, and each stays to be picked.
+    hosts: options.hosts?.some((host) => host.on) ? options.hosts : options.hosts?.filter(busy),
   };
 }
 

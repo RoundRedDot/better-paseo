@@ -174,8 +174,9 @@ export function FilterSheetBody(props: {
           {/* With one configured host there is nothing to pick between: the group hides. */}
           {board.hosts.options.length > 1 ? (
             <CollapsibleGroup title={strings.host} icon={FILTER_ICONS.host} theme={theme} testID="filter-sheet-hosts">
+              {shown.hosts?.length ? null : <Muted text={strings.noOptions} theme={theme} />}
               <ChipWrap>
-                {board.hosts.options.map((host) => (
+                {(shown.hosts ?? []).map((host) => (
                   <Chip
                     key={host.id}
                     option={host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }}

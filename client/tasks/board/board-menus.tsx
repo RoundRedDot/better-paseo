@@ -168,24 +168,16 @@ function hostLeading(host: { glyph: string; color: string }, theme: PluginTheme)
 }
 
 /**
- * The host menu: each configured host, the board's own first, with no count
- * (another host's cards load only while it is picked). A host that is not
- * connected says so; its cards stay as last read.
+ * The host menu: each configured host, the board's own first, drawn as the
+ * agent menu draws an agent, with its count of cards on the board. A host
+ * that is not connected says so; its cards stay as last read.
  */
 export function hostMenuSections(hosts: readonly HostOption[], theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
+  if (hosts.length === 0) return emptySection(strings.noOptions);
   return [
     {
       key: "hosts",
-      items: hosts.map((host) => ({
-        key: host.id,
-        label: host.label,
-        leading: hostLeading(host, theme),
-        hint: host.online ? undefined : strings.hostOffline,
-        checked: host.on,
-        accessibilityRole: "menuitemcheckbox",
-        keepOpen: true,
-        onSelect: () => toggle(host.id),
-      })),
+      items: hosts.map((host) => optionItem(host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }, toggle, { leading: hostLeading(host, theme) })),
     },
   ];
 }

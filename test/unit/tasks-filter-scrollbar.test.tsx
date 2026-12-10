@@ -396,7 +396,7 @@ describe("filter sheet scrollbar", () => {
 });
 
 describe("filter sheet hosts", () => {
-  const hostOption = (id: string, label: string, on: boolean, online = true) => ({ id, label, count: 0, on, online, local: id === "own", glyph: "Server" });
+  const hostOption = (id: string, label: string, on: boolean, online = true, count = 1) => ({ id, label, count, on, online, local: id === "own", glyph: "Server", color: "none" });
   const groups = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-toggle");
   const content = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-content");
 
@@ -409,10 +409,11 @@ describe("filter sheet hosts", () => {
     let params: BoardParams = EMPTY_PARAMS;
     const controller = {
       ...board,
-      hosts: { options: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false)], merged: true },
+      hosts: { options: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false)], merged: true },
       setParams: (update: (current: BoardParams) => BoardParams) => { params = update(params); },
     } as unknown as BoardController;
-    render(controller);
+    // The sheet lists the hosts the filter options count, as the agents: with Show all off, a host with no card leaves.
+    render(controller, { agents: [], labels: [], workspaceGroups: [], hosts: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false, true, 0)] });
     expect(groups()).toHaveLength(1);
     const ids = renderer!.root.findAll((node) => typeof node.type === "string" && /^filter-sheet-(hosts|agents)-toggle$/.test(node.props.testID ?? "")).map((node) => node.props.testID);
     expect(ids).toEqual(["filter-sheet-hosts-toggle", "filter-sheet-agents-toggle"]);

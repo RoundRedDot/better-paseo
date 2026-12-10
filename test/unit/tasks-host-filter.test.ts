@@ -5,7 +5,7 @@ import { filterLanes } from "../../client/tasks/data";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { EMPTY_PARAMS, activeFilterCount, decodeBoardParams, encodeBoardParams, hostScope, pickedHosts } from "../../client/tasks/board/params";
-import { activeChips, buildFilterOptions, clearedParams, filterSummary, groupChips, isChipGroup, type HostOption } from "../../client/tasks/board/filter-options";
+import { activeChips, buildFilterOptions, clearedParams, filterSummary, groupChips, isChipGroup, shownFilterOptions, type HostOption } from "../../client/tasks/board/filter-options";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import type { TasksHandle } from "../../client/tasks/data";
 import { chipGroupMenuSections, hostMenuSections } from "../../client/tasks/board/board-menus";
@@ -24,6 +24,9 @@ const plain = { ...base, id: "plain-1" };
 function lanesFor(...cards: TaskCard[]): Record<LaneId, LaneModel> {
   return Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
 }
+
+const LIGHT = { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "#e4e4e7", foreground: "#09090b", foregroundMuted: "#71717a", accent: "#18181b", accentForeground: "#ffffff", statusSuccess: "#16a34a", statusWarning: "#d97706", statusDanger: "#dc2626" };
+const DARK = { ...LIGHT, surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", border: "#252B2A", foreground: "#fafafa", foregroundMuted: "#A1A5A4" };
 
 const shown = (filters: typeof EMPTY_FILTERS, ...cards: TaskCard[]) => filterLanes(lanesFor(...cards), filters)[base.lane].cards.map((card) => card.id);
 
@@ -77,8 +80,6 @@ describe("the host filter", () => {
   it("draws each host in the host menu and a folded host chip's menu with its Paseo icon and colour", () => {
     const strings = BOARD_STRINGS.zh;
     const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
-    const LIGHT = { surface0: "#ffffff", surface1: "#fafafa", surface2: "#f4f4f5", border: "#e4e4e7", foreground: "#09090b", foregroundMuted: "#71717a", accent: "#18181b", accentForeground: "#ffffff", statusSuccess: "#16a34a", statusWarning: "#d97706", statusDanger: "#dc2626" };
-    const DARK = { ...LIGHT, surface0: "#181B1A", surface1: "#1E2120", surface2: "#272A29", border: "#252B2A", foreground: "#fafafa", foregroundMuted: "#A1A5A4" };
     const hosts: HostOption[] = [
       { id: "own", label: "luoph-mbp", count: 0, on: true, online: true, local: true, glyph: "Laptop", color: "emerald" },
       { id: "studio", label: "mac-studio", count: 0, on: true, online: true, local: false, glyph: "PcCase", color: "none" },
@@ -89,6 +90,7 @@ describe("the host filter", () => {
       const props = (leading as { props?: { name?: string; color?: string } } | undefined)?.props;
       return { icon: item.icon, name: props?.name, color: props?.color };
     };
+
     for (const [colors, dark] of [[LIGHT, false], [DARK, true]] as const) {
       const theme = { colors } as never;
       const rows = hostMenuSections(hosts, theme, strings, () => {})[0]!.items;
@@ -105,5 +107,32 @@ describe("the host filter", () => {
       const chipRows = chipGroupMenuSections(group, theme, strings, () => {})[0]!.items;
       expect(chipRows.map(mark)).toEqual(rows.map(mark));
     }
+  });
+
+  it("counts each host's cards and lists the hosts as the agent menu lists agents, Show all included", () => {
+    const strings = BOARD_STRINGS.en;
+    const hosts: HostOption[] = [
+      { id: "own", label: "This Mac", count: 0, on: false, online: true, local: true, glyph: "Laptop", color: "emerald" },
+      { id: "studio", label: "Studio", count: 0, on: false, online: false, local: false, glyph: "PcCase", color: "none" },
+      { id: "laptop", label: "Laptop", count: 0, on: false, online: true, local: false, glyph: "Server", color: "none" },
+    ];
+    // The own host's cards count to it, with its pill or without one; a host with no card counts 0.
+    const tasks = { lanes: lanesFor(own, plain, studio), workspaces: [], providers: [], labels: [] } as unknown as TasksHandle;
+    const options = buildFilterOptions(tasks, EMPTY_PARAMS, hosts);
+    expect(options.hosts!.map((host) => [host.id, host.count])).toEqual([["own", 2], ["studio", 1], ["laptop", 0]]);
+    // Show all off: a host with no card leaves the list, as an agent does.
+    expect(shownFilterOptions(options, false).hosts!.map((host) => host.id)).toEqual(["own", "studio"]);
+    expect(shownFilterOptions(options, true).hosts!.map((host) => host.id)).toEqual(["own", "studio", "laptop"]);
+    // A pick leaves the other hosts unread: their 0 is not known to be empty, and each stays to be picked.
+    const picked = buildFilterOptions(tasks, { ...EMPTY_PARAMS, hosts: ["studio"] }, hosts.map((host) => ({ ...host, on: host.id === "studio" })));
+    expect(shownFilterOptions(picked, false).hosts!.map((host) => host.id)).toEqual(["own", "studio", "laptop"]);
+    // Each row as an agent's: its count as the hint, checked while picked; an offline host says so in its label.
+    const rows = hostMenuSections(shownFilterOptions(picked, true).hosts!, { colors: LIGHT } as never, strings, () => {})[0]!.items;
+    expect(rows.map((row) => [row.label, row.hint, row.checked, row.accessibilityRole, row.keepOpen])).toEqual([
+      ["This Mac", "2", false, "menuitemcheckbox", true],
+      [`Studio \u00b7 ${strings.hostOffline}`, "1", true, "menuitemcheckbox", true],
+      ["Laptop", "0", false, "menuitemcheckbox", true],
+    ]);
+    expect(hostMenuSections([], { colors: LIGHT } as never, strings, () => {})[0]!.items[0]!.label).toBe(strings.noOptions);
   });
 });
