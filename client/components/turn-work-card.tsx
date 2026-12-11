@@ -211,9 +211,14 @@ interface CardProps {
   flushBottom?: boolean;
 }
 
-/** The details block a turn's work card opens: its steps. */
+/** What every details block a turn's work card opens starts with. */
+export function workDetailsPrefix(agentId: string, workKey: string): string {
+  return `${agentId}:work:${workKey}:`;
+}
+
+/** The details block a turn's work card opens for its steps. */
 export function workStepsId(agentId: string, workKey: string): string {
-  return `${agentId}:work:${workKey}:steps`;
+  return `${workDetailsPrefix(agentId, workKey)}steps`;
 }
 
 export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
@@ -689,7 +694,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
       setInlinePath((current) => current === file.path ? null : file.path);
       return;
     }
-    const id = `${agentId}:work:${work.key}:file:${file.path}`;
+    const id = `${workDetailsPrefix(agentId, work.key)}file:${file.path}`;
     const calls = file.callIds.map((callId) => items.get(callId)).filter((item): item is ToolCallTimelineItem => Boolean(item));
     const count = fileCount(file, items, store);
     const entry: BlockEntry = {

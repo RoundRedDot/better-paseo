@@ -317,6 +317,80 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("takes the card back when the row holding it goes away", async () => {
+    // The prompt card is replaced by the host's (the bubble turned off), or the reply is hidden:
+    // the tail and prompt stores still name them, but no row draws the card.
+    for (const row of [(id: string) => promptRow(id, 1), (id: string) => replyRow(id, 3, "Looking", "streaming")]) {
+      const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, row(harness.agentId))); });
+      await act(flush);
+      await act(pastDelay);
+      try {
+        expect(placed(renderer)).toMatchObject({ footer: [] });
+        expect(placed(renderer).rows).toHaveLength(1);
+        await act(async () => renderer.update(chat(harness.agentId)));
+        await act(flush);
+        await act(pastDelay);
+        expect(placed(renderer).footer.map((card) => card.props.work.running)).toEqual([true]);
+        // The row comes back (scrolled into view again): it takes the card back.
+        await act(async () => renderer.update(chat(harness.agentId, row(harness.agentId))));
+        await act(flush);
+        expect(placed(renderer).footer).toHaveLength(0);
+        expect(placed(renderer).rows).toHaveLength(1);
+      } finally { await act(async () => renderer.unmount()); }
+    }
+  });
+
+  it("waits again for the next turn, and closes the last turn's details, when one turn follows another", async () => {
+    const first = [prompt(1, "a"), call(shell("c0", "completed", 0), 2, "a")];
+    const harness = setup(first);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const card = placed(renderer).footer[0]!;
+      const id = `${harness.agentId}:work:${card.props.work.key}:steps`;
+      await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+      // The first turn ends, its read is slow, and the next turn starts before it lands.
+      const land = harness.holdReads();
+      await act(async () => { setStatus("idle"); });
+      harness.setEntries([...first, prompt(3, "b"), call(shell("c1", "completed", 0), 4, "b")]);
+      await act(async () => { setStatus("running"); land(); });
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(readDetails(harness.agentId).openId).toBeNull();
+      await act(pastDelay);
+      expect(placed(renderer).footer.map((next) => next.props.work.since)).toEqual([3000]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("closes a file's changes opened from the card, and leaves other details alone, when the turn ends with no row", async () => {
+    for (const [opened, closes] of [["file:a.ts", true], [null, false]] as const) {
+      runtime.agent = { ...runtime.agent, status: "running" };
+      const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
+      const harness = setup(turn);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      try {
+        const key = placed(renderer).footer[0]!.props.work.key;
+        const id = opened ? `${harness.agentId}:work:${key}:${opened}` : `${harness.agentId}:tool:elsewhere`;
+        await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+        harness.setEntries([...turn]);
+        await act(async () => {
+          setStatus("idle");
+          harness.emit({ type: "turn_completed", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+        });
+        await act(flush);
+        expect(placed(renderer).footer).toHaveLength(0);
+        expect(readDetails(harness.agentId).openId).toBe(closes ? null : id);
+      } finally { await act(async () => renderer.unmount()); }
+    }
+  });
+
   it("lets the card go when the turn ends", async () => {
     const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
     const harness = setup(turn);

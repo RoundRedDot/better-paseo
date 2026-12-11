@@ -27,7 +27,7 @@ import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useAgent } from "@getpaseo/plugin/client";
 import { StyleSheet, View } from "react-native";
 import { useThemeTokens } from "./components/theme-tokens";
-import { TurnWorkCard, workStepsId } from "./components/turn-work-card";
+import { TurnWorkCard, workDetailsPrefix } from "./components/turn-work-card";
 import { itemRootFont } from "./components/host-font-escape";
 import { pluginRoot } from "./components/focus-ring";
 import { surfaceProps } from "./components/view-props";
@@ -36,7 +36,7 @@ import { DetailsHostSlot } from "./details/shell/details-host-slot";
 import { detailsApi, readDetails } from "./details/details-store";
 import { useEnhancerPreferences } from "./preferences";
 import { useLiveTurnWork } from "./live-renderers";
-import { useRunningCardHeld } from "./state/running-card-holders";
+import { runningCardHeld, useRunningCardHeld } from "./state/running-card-holders";
 import { useLatestPromptAt } from "./state/latest-prompt";
 import { useTimelineTailAt } from "./timeline-tail";
 import { standardFoldActive } from "./tools/standard-fold";
@@ -53,20 +53,43 @@ const ROW_INSET = 8;
 
 /**
  * True once `open` has stayed true for `delayMs` while `start` was true, and
- * then as long as `open` stays true; false as soon as `open` is false.
+ * then as long as `open` stays true for the same `turn`; false as soon as
+ * `open` is false, and again waiting when the turn changes.
  */
-function useSustained(open: boolean, start: boolean, delayMs: number): boolean {
-  const [sustained, setSustained] = useState(false);
+function useSustained(open: boolean, start: boolean, turn: number, delayMs: number): boolean {
+  const [sustained, setSustained] = useState<number | null>(null);
   useEffect(() => {
     if (!open) {
-      setSustained(false);
+      setSustained(null);
       return;
     }
-    if (sustained || !start) return;
-    const timer = setTimeout(() => setSustained(true), delayMs);
+    if (sustained === turn || !start) return;
+    const timer = setTimeout(() => setSustained(turn), delayMs);
     return () => clearTimeout(timer);
-  }, [open, start, sustained, delayMs]);
-  return open && sustained;
+  }, [open, start, turn, sustained, delayMs]);
+  return open && sustained === turn;
+}
+
+/**
+ * Whether a row draws the running card. The tail and prompt stores say so in
+ * the same commit as the row that draws it, but they keep a row that has
+ * gone (scrolled out of a virtualised list, or hidden when the level
+ * changed). After a commit in which they say so, the rows have reported in
+ * their layout effects: if none did, the stores' answer is set aside until
+ * it changes.
+ */
+function useRowDrawsCard(agentId: string, since: number | null): boolean {
+  const tailAt = useTimelineTailAt(agentId);
+  const promptAt = useLatestPromptAt(agentId);
+  const reported = useRunningCardHeld(agentId);
+  const stores = since !== null && ((tailAt ?? -Infinity) >= since || (promptAt ?? -Infinity) >= since);
+  const answer = `${since}:${tailAt}:${promptAt}`;
+  const [setAside, setSetAside] = useState<string | null>(null);
+  useEffect(() => {
+    // Passive: every row's layout effect of this commit has run, and the count is current.
+    if (stores && !runningCardHeld(agentId) && setAside !== answer) setSetAside(answer);
+  }, [agentId, stores, reported, answer, setAside]);
+  return reported || (stores && setAside !== answer);
 }
 
 export function ChatFooterWork(props: ChatFooterItemProps) {
@@ -82,13 +105,10 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
   // `at` past every row: the footer is below them all, whichever turn runs.
   const live = useLiveTurnWork(agentId, Number.POSITIVE_INFINITY, fold);
   const running = useAgent(agentId, (agent) => agent.status === "running") === true;
-  const tailAt = useTimelineTailAt(agentId);
-  const promptAt = useLatestPromptAt(agentId);
-  const reported = useRunningCardHeld(agentId);
-  const since = live.work?.since ?? Number.POSITIVE_INFINITY;
-  const taken = reported || (tailAt ?? -Infinity) >= since || (promptAt ?? -Infinity) >= since;
-  const shown = useSustained(live.work !== null && !taken, running, FOOTER_SHOW_DELAY_MS);
-  useCloseOrphanedDetails(agentId, shown ? live.work?.key ?? null : null, taken);
+  const since = live.work?.since ?? null;
+  const taken = useRowDrawsCard(agentId, since);
+  const shown = useSustained(live.work !== null && !taken, running, since ?? -1, FOOTER_SHOW_DELAY_MS);
+  useCloseOrphanedDetails(agentId, shown && live.work ? live.work : null, taken);
   return (
     <>
       {/* A chat with no plugin row has nothing else to read the plugin's settings. */}
@@ -100,22 +120,24 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
 
 /**
  * The footer's card leaving with no row taking it over (the turn ended with
- * no reply the plugin draws, or the level changed) takes its details panel
- * along. Otherwise the panel stayed open on the running card's ID, and the
- * next turn's card, under the same ID, opened it again by itself.
+ * no reply the plugin draws, the level changed, or the next turn began)
+ * takes the details it opened along: its steps, or a file's changes. Those
+ * stayed open under the running card's IDs, and the next turn's card, under
+ * the same IDs, opened them again by itself.
  */
-function useCloseOrphanedDetails(agentId: string, drawnKey: string | null, taken: boolean): void {
-  const last = useRef<string | null>(null);
+function useCloseOrphanedDetails(agentId: string, drawn: { key: string; since: number } | null, taken: boolean): void {
+  const last = useRef<{ agentId: string; key: string; since: number } | null>(null);
+  const key = drawn?.key ?? null;
+  const since = drawn?.since ?? null;
   useEffect(() => {
-    if (drawnKey !== null) {
-      last.current = drawnKey;
-      return;
-    }
-    const key = last.current;
-    last.current = null;
-    if (key === null || taken) return;
-    if (readDetails(agentId).openId === workStepsId(agentId, key)) detailsApi.close(agentId);
-  }, [agentId, drawnKey, taken]);
+    const previous = last.current;
+    last.current = key !== null && since !== null ? { agentId, key, since } : null;
+    if (!previous || taken) return;
+    const current = last.current;
+    if (current && current.agentId === previous.agentId && current.key === previous.key && current.since === previous.since) return;
+    const openId = readDetails(previous.agentId).openId;
+    if (openId?.startsWith(workDetailsPrefix(previous.agentId, previous.key))) detailsApi.close(previous.agentId);
+  }, [agentId, key, since, taken]);
 }
 
 function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItemProps, "agentId" | "theme" | "layout"> & {
