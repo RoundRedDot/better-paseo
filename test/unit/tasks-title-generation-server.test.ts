@@ -714,6 +714,39 @@ describe("title when the first message starts", () => {
     expect(await f.settle()).toMatchObject({ state: "done" });
   });
 
+  it("waits briefly when turn-start fires before the first prompt lands in the timeline", async () => {
+    const f = await first([]);
+    f.timeline
+      .mockResolvedValueOnce({ error: null, hasOlder: false, hasNewer: false, endCursor: null, startCursor: null, entries: [] } as never)
+      .mockResolvedValueOnce({ error: null, hasOlder: false, hasNewer: false, endCursor: null, startCursor: null, entries: [] } as never)
+      .mockResolvedValue({ error: null, hasOlder: false, hasNewer: false, endCursor: null, startCursor: null,
+        entries: [{ turnId: "t1", seqStart: 1, item: { type: "user_message", text: FIRST_PROMPT } }] } as never);
+    expect(await f.started()).toBe(true);
+    expect(await f.settle()).toMatchObject({ state: "done" });
+    expect(f.timeline).toHaveBeenCalledTimes(3);
+    expect(f.delay).toHaveBeenCalledWith(250);
+    expect(f.rename).toHaveBeenCalledExactlyOnceWith("source", "Updated 中文 title");
+  });
+
+  it("re-checks the title after waiting for the first prompt so manual renames win", async () => {
+    const f = await first([]);
+    f.timeline
+      .mockResolvedValueOnce({ error: null, hasOlder: false, hasNewer: false, endCursor: null, startCursor: null, entries: [] } as never)
+      .mockResolvedValue({ error: null, hasOlder: false, hasNewer: false, endCursor: null, startCursor: null,
+        entries: [{ turnId: "t1", seqStart: 1, item: { type: "user_message", text: FIRST_PROMPT } }] } as never);
+    f.delay.mockImplementationOnce(async () => { f.original.agent.title = "Named while waiting"; });
+    expect(await f.started()).toBe(false);
+    expect(f.workspace).not.toHaveBeenCalled();
+    expect(f.rename).not.toHaveBeenCalled();
+  });
+
+  it("does not poll when a first prompt already exists for a different turn", async () => {
+    const f = await first([{ turnId: "t1", item: { type: "user_message", text: FIRST_PROMPT } }]);
+    expect(await f.started("t2")).toBe(false);
+    expect(f.timeline).toHaveBeenCalledTimes(1);
+    expect(f.delay).not.toHaveBeenCalled();
+  });
+
   it("pages forward to the first user message", async () => {
     const f = await first();
     f.timeline.mockResolvedValueOnce({ error: null, hasOlder: false, hasNewer: true, startCursor: { epoch: "timeline", seq: 1 }, endCursor: { epoch: "timeline", seq: 12 },

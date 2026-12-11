@@ -29,6 +29,9 @@ interface Dependencies {
  * archived lane); the card first finishes typing the title out in place.
  */
 export const TITLE_SAVE_DELAY_MS = 1000;
+/** Polling budget for the first prompt to land after `agent.turn.before`. */
+const FIRST_PROMPT_POLL_INTERVAL_MS = 250;
+const FIRST_PROMPT_POLL_ATTEMPTS = 20;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** A round starts with a user message and includes every assistant reply until the next user message. */
@@ -282,11 +285,24 @@ export function createTitleGenerator(deps: Dependencies) {
       try {
         const settings = await deps.settings.read();
         if (settings.status !== "ready" || !settings.values.afterFirstReply || !deps.canRename()) return false;
+        const wait = deps.delay ?? sleep;
         const source = paseo.agents.ref(agent.id);
-        const snapshot = await source.refresh();
+        let snapshot = await source.refresh();
         if (!snapshot || snapshot.agent.labels?.[TITLE_HELPER_LABEL]) return false;
-        const prompt = await readFirstPrompt(source.timeline);
+        let prompt = await readFirstPrompt(source.timeline);
+        // The daemon emits `agent.turn.before` before persisting the submitted
+        // `user_message` in the background; wait briefly for that row to land.
+        let polled = false;
+        for (let attempt = 0; attempt < FIRST_PROMPT_POLL_ATTEMPTS && !prompt; attempt++) {
+          polled = true;
+          await wait(FIRST_PROMPT_POLL_INTERVAL_MS);
+          prompt = await readFirstPrompt(source.timeline);
+        }
         if (!prompt || prompt.turnId !== turnId) return false;
+        if (polled) {
+          snapshot = await source.refresh();
+          if (!snapshot || snapshot.agent.labels?.[TITLE_HELPER_LABEL]) return false;
+        }
         const title = snapshot.agent.title ?? "";
         if (title.trim() && title.trim() !== provisionalTitle(prompt.text)) return false;
         attempted.add(agent.id);
