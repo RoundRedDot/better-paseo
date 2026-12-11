@@ -94,7 +94,7 @@ describe("helper restrictions per provider", () => {
       options: {
         disallowedTools: [...CLAUDE_DISALLOWED_TOOLS],
         extraArgs: { "strict-mcp-config": null },
-        sandbox: { enabled: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
+        sandbox: { enabled: true, failIfUnavailable: false, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
       },
     });
     for (const tool of ["Bash", "Read", "ToolSearch", "ListAgents", "ReportFindings", "mcp__paseo"]) {
