@@ -122,7 +122,7 @@ function pendingStep(item: ToolCallTimelineItem): { verb: WorkVerb; target: stri
 
 /**
  * The turn's folded steps and files. `live` holds calls the subscription
- * delivered after the read, by call ID; a running turn takes them in, newer
+ * delivered after the read; a running turn takes them in, newer
  * than the entries, in arrival order. `thinking`: the subscription's newest
  * item is a thought, which the standard level does not draw.
  */
@@ -164,7 +164,8 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
     else if (item.type === "reasoning" && intent === null && item.text.trim()) intent = item.text;
   }
   if (span.active && live) {
-    for (const [callId, item] of live) if (!isUndrawnCall(item)) calls.set(callId, mergeToolCall(calls.get(callId), item));
+    // Keyed by turn and call ID; the span's calls are keyed by call ID.
+    for (const item of live.values()) if (!isUndrawnCall(item)) calls.set(item.callId, mergeToolCall(calls.get(item.callId), item));
   }
   const steps: WorkStep[] = [];
   const files = new Map<string, string[]>();

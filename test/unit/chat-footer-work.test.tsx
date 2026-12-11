@@ -599,6 +599,31 @@ describe("running work card in the chat footer", () => {
     } finally { await act(async () => renderer.unmount()); }
   });
 
+  it("keeps the ended turn's last step when the next turn's first call uses its call ID again", async () => {
+    const first = [prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")];
+    const harness = setup(first);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      // A call past the first read asks for one more, which holds it; the next is placed by its row alone.
+      harness.setEntries([...first, call(shell("mid", "completed", 0), 3, "a")]);
+      await act(async () => { harness.live(shell("mid", "completed", 0), "a", 3); });
+      await act(flush);
+      await act(async () => { harness.live(shell("late", "completed", 0), "a", 4); });
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["old", "mid", "late"]);
+      const land = harness.holdReads();
+      await act(async () => {
+        harness.emit(turnEvent("turn_completed", "a"));
+        harness.emit(turnEvent("turn_started", "b"));
+      });
+      await act(async () => { harness.live(shell("late", "running"), "b", 6); });
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["old", "mid", "late"]);
+      land();
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
   it("reads once more for the next turn's first call when the read after the turn change found nothing of it", async () => {
     // Entries that do not name their turn: the read alone cannot tell the ended turn from a running one.
     const first = [entry({ type: "user_message", text: "prompt 1", messageId: "m1" }, 1, 1000), entry(shell("old", "completed", 0), 2, 2000)];
