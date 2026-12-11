@@ -116,6 +116,12 @@ export function toolIconName(tool: ToolKind): string {
   }
 }
 
+/** Arguments worth a block: not absent, and not an empty object. */
+function hasInput(input: unknown): boolean {
+  if (input && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0) return false;
+  return stringifyValue(input) !== undefined;
+}
+
 /** The icon a settled call shows: a question's, its MCP service's or shell program's, else its kind's. */
 export function toolCallIconName(call: ToolCallView): string {
   if (call.activity) return call.activity.icon;
@@ -1464,7 +1470,8 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
 
       {data.tool === "unknown" && (
         <View style={styles.section}>
-          {stringifyValue(data.input) ? (
+          {/* A call without arguments draws no `{}` block. */}
+          {hasInput(data.input) ? (
             <>
               <Text style={styles.sectionTitle}>Input</Text>
               <SyntaxHighlightBlock code={stringifyValue(data.input) ?? ""} language="json" tokens={tokens} compact bare />

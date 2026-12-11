@@ -104,6 +104,66 @@ describe("Paseo schedule and workspace tools", () => {
       .toMatchObject({ verb: "Archived workspace", target: "wks_1", meta: ["2 agents", "directory removed"] });
   });
 
+  // The screenshot's shape: a bare name (OMP), `key=value` lines, then the record on one line.
+  const WORKSPACE = { workspaceId: "wks_4aee32d0", projectId: "prj_f626", project: "acme-deploy", name: "Fix the address format",
+    title: "Fix the address format", cwd: "/Users/dev/acme/acme-deploy", isolation: "local", kind: "local_checkout", branch: "main",
+    baseBranch: null, background: false, labels: [], metadata: {}, status: "running", activityAt: null,
+    createdAt: "2026-12-11T13:21:30.717Z", updatedAt: "2026-12-11T13:21:36.866Z", lastUserMessageAt: "2026-12-11T13:44:09.644Z",
+    serverId: "srv_fixture" };
+
+  it.each([
+    ["a bare name with summary lines", "inspect_workspace", `labels_count=0\n\n${JSON.stringify(WORKSPACE)}`],
+    ["Claude's MCP name", "mcp__paseo__inspect_workspace", { content: [{ type: "text", text: JSON.stringify(WORKSPACE) }] }],
+    ["Codex's dotted name", "paseo.inspect_workspace", { structuredContent: WORKSPACE }],
+  ])("reads an inspected workspace from %s", (_shape, name, output) => {
+    const view = classifyTool({ name, status: "completed", detail: { type: "unknown", input: {}, output } });
+    expect(summarizeTool(view)).toMatchObject({ verb: "Inspect workspace", target: "Fix the address format", meta: ["acme-deploy", "main"] });
+    const [facts, directory, ...rest] = view.activity!.sections;
+    expect(facts).toMatchObject({ format: "markdown" });
+    expect(facts!.text).toContain("- **Project** acme-deploy");
+    expect(facts!.text).toContain("- **Branch** `main`");
+    expect(facts!.text).toContain("- **Status** running");
+    expect(facts!.text).toContain("- **Isolation** local · local checkout");
+    expect(facts!.text).toContain("- **ID** `wks_4aee32d0`");
+    const last = new Date(WORKSPACE.lastUserMessageAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(facts!.text).toContain(`- **Last message** ${last.getFullYear()}-${pad(last.getMonth() + 1)}-${pad(last.getDate())} ` +
+      `${pad(last.getHours())}:${pad(last.getMinutes())}`);
+    // Nothing to say is left out: no labels, no base branch, not a background workspace, empty metadata.
+    expect(facts!.text).not.toMatch(/Labels|from|Background/);
+    expect(directory).toEqual({ label: "Directory", text: "/Users/dev/acme/acme-deploy", format: "path" });
+    expect(rest).toEqual([]);
+  });
+
+  it("shows labels, the base branch and metadata when a workspace has them", () => {
+    const view = classifyTool({ name: "inspect_workspace", status: "completed", detail: { type: "unknown", input: {},
+      output: JSON.stringify({ ...WORKSPACE, baseBranch: "main", branch: "fix/address", labels: ["ui", { key: "owner", value: "qa" }],
+        metadata: { ticket: "ACME-1" } }) } });
+    const facts = view.activity!.sections[0]!.text;
+    expect(facts).toContain("- **Branch** `fix/address` from `main`");
+    expect(facts).toContain("- **Labels** `ui` `owner=qa`");
+    expect(view.activity!.sections.at(-1)).toMatchObject({ label: "Metadata", format: "code", language: "json" });
+  });
+
+  it("keeps an inspect_workspace answer it cannot read as text", () => {
+    const view = classifyTool({ name: "inspect_workspace", status: "completed", detail: { type: "unknown",
+      input: { workspaceId: "wks_1" }, output: "Error: workspace not found" } });
+    expect(summarizeTool(view)).toMatchObject({ verb: "Inspect workspace", target: "wks_1", meta: [] });
+    expect(view.activity?.sections).toEqual([{ text: "Error: workspace not found", format: "code" }]);
+  });
+
+  it("draws no empty `{}` for a call without arguments", () => {
+    const view = classifyTool({ name: "some_tool", status: "completed", detail: { type: "unknown", input: {}, output: "done" } });
+    expect(view.tool).toBe("unknown");
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => { renderer = TestRenderer.create(React.createElement(ToolCallout, { data: view, tokens, defaultExpanded: true })); });
+    try {
+      expect(text(renderer.root)).toContain("done");
+      expect(text(renderer.root)).not.toContain("Input");
+      expect(text(renderer.root)).not.toContain("{}");
+    } finally { act(() => renderer.unmount()); }
+  });
+
   it("keeps an oversized list_workspaces answer as text", () => {
     const view = classifyTool({ name: "mcp__paseo__list_workspaces", status: "completed", detail: { type: "unknown", input: {},
       output: { output: "Error: result exceeds maximum allowed tokens." } } });

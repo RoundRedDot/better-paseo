@@ -163,7 +163,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Deleting schedule": "正在删除计划任务", "Deleted schedule": "已删除计划任务", "Pausing schedule": "正在暂停计划任务", "Paused schedule": "已暂停计划任务",
   "Resuming schedule": "正在恢复计划任务", "Resumed schedule": "已恢复计划任务", "Running schedule": "正在运行计划任务", "Ran schedule": "已运行计划任务",
   Workspaces: "Workspace 列表", "Creating workspace": "正在创建 Workspace", "Created workspace": "已创建 Workspace",
-  "Archiving workspace": "正在归档 Workspace", "Archived workspace": "已归档 Workspace",
+  "Archiving workspace": "正在归档 Workspace", "Archived workspace": "已归档 Workspace", "Inspect workspace": "查看 Workspace",
   "Update steps": "更新步骤",
   "Select one": "单选",
   "Free text": "自由回答",

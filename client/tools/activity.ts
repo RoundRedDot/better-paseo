@@ -450,9 +450,13 @@ function readAntigravityTask(input: Record<string, unknown>, output: unknown): A
 
 /* ------------------------------------------------------------------ Paseo */
 
-/** Paseo's tool as Claude (`mcp__paseo__x`), Codex and Antigravity (`paseo.x`) or OpenCode (`paseo_x`) name it. */
+/**
+ * Paseo's tool as Claude (`mcp__paseo__x`), Codex and Antigravity (`paseo.x`)
+ * or OpenCode (`paseo_x`) name it, or bare as OMP does. A bare name counts
+ * only when it is one `readPaseoTool` knows.
+ */
 function paseoToolName(name: string): string | undefined {
-  return /^(?:mcp__paseo__|paseo[._])([a-z_]+)$/.exec(name)?.[1];
+  return /^(?:mcp__paseo__|paseo[._])?([a-z_]+)$/.exec(name)?.[1];
 }
 
 /** A Paseo answer: structured, wrapped (`{ output }`), or JSON text after `key=value` lines. */
@@ -520,6 +524,8 @@ function readPaseoTool({ name, status, detail, input }: ActivityInput): Activity
       return { verb: "Workspaces", meta: workspaces !== undefined ? [plural(workspaces, "workspace")] : [], icon: "FolderTree",
         sections: section(undefined, raw, "code") };
     }
+    case "inspect_workspace":
+      return readInspectWorkspace(input, result, raw);
     case "create_workspace":
       return { verb: running ? "Creating workspace" : "Created workspace", target: text(input.name) ?? text(input.path) ?? text(result?.workspaceId),
         meta: [], icon: "FolderPlus", sections: section(undefined, raw, "code") };
@@ -533,6 +539,65 @@ function readPaseoTool({ name, status, detail, input }: ActivityInput): Activity
     }
   }
   return undefined;
+}
+
+/** `2026-12-11 21:44` in local time, or the value as given when it is not a date. */
+function localTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * One workspace's record, read into a row (its name, project and branch) and
+ * a short list of what it is; its directory gets a line of its own so it can
+ * be revealed. An answer without a workspace in it stays as text.
+ */
+function readInspectWorkspace(input: Record<string, unknown>, result: Record<string, unknown> | undefined,
+  raw: string | undefined): ActivityData {
+  const workspace = record(result?.workspace) ?? result;
+  const id = text(workspace?.workspaceId) ?? text(workspace?.id);
+  if (!workspace || !id) {
+    return { verb: "Inspect workspace", target: text(input.workspaceId) ?? text(input.name), meta: [], icon: "FolderSearch",
+      sections: section(undefined, raw, "code") };
+  }
+  const name = text(workspace.title) ?? text(workspace.name) ?? id;
+  const project = text(workspace.project);
+  const branch = text(workspace.branch);
+  const base = text(workspace.baseBranch);
+  const labels = Array.isArray(workspace.labels) ? workspace.labels.flatMap((label) => {
+    if (typeof label === "string") return label ? [label] : [];
+    const entry = record(label);
+    const key = text(entry?.key) ?? text(entry?.name);
+    return key ? [text(entry?.value) ? `${key}=${text(entry?.value)}` : key] : [];
+  }) : record(workspace.labels) ? Object.entries(workspace.labels as Record<string, unknown>)
+    .map(([key, value]) => typeof value === "string" && value ? `${key}=${value}` : key) : [];
+  const setup = [text(workspace.isolation), text(workspace.kind)?.replace(/_/g, " ")].filter(Boolean).join(" · ");
+  const created = text(workspace.createdAt);
+  const lastMessage = text(workspace.lastUserMessageAt);
+  const rows: Array<[string, string | undefined]> = [
+    ["Project", project],
+    ["Branch", branch ? `\`${branch}\`${base ? ` from \`${base}\`` : ""}` : undefined],
+    ["Status", text(workspace.status)],
+    ["Isolation", setup || undefined],
+    ["Background", workspace.background === true ? "yes" : undefined],
+    ["Labels", labels.length ? labels.map((label) => `\`${label}\``).join(" ") : undefined],
+    ["Created", created ? localTime(created) : undefined],
+    ["Last message", lastMessage ? localTime(lastMessage) : undefined],
+    ["ID", `\`${id}\``],
+  ];
+  const metadata = record(workspace.metadata);
+  return {
+    verb: "Inspect workspace", target: name,
+    meta: [project, branch].filter((value): value is string => Boolean(value)),
+    icon: "FolderSearch",
+    sections: [
+      ...section(undefined, rows.filter(([, value]) => value).map(([label, value]) => `- **${label}** ${value}`).join("\n"), "markdown"),
+      ...section("Directory", text(workspace.cwd), "path"),
+      ...(metadata && Object.keys(metadata).length ? section("Metadata", JSON.stringify(metadata, null, 2), "code", "json") : []),
+    ],
+  };
 }
 
 /* --------------------------------------------------------------------- OMP */
