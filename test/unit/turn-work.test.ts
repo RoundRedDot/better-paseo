@@ -199,6 +199,16 @@ describe("turn work store", () => {
     stop();
   });
 
+  it("measures a call ID used again in another turn again", () => {
+    const { store } = setup([]);
+    const measure = vi.fn(measureLineCount);
+    expect(store.lineCount("e1", edit("e1", "a.ts"), measure, "live:e:s1")).toEqual({ added: 2, removed: 1, viewable: true });
+    const other = tool("e1", { type: "edit", filePath: "a.ts", unifiedDiff: "@@\n+x\n+y\n+z" });
+    expect(store.lineCount("e1", other, measure, "live:e:s9")).toEqual({ added: 3, removed: 0, viewable: true });
+    expect(store.lineCount("e1", { ...other }, measure, "live:e:s9")).toEqual({ added: 3, removed: 0, viewable: true });
+    expect(measure).toHaveBeenCalledTimes(2);
+  });
+
   it("measures each call's line count once, by call ID", () => {
     const { store } = setup([]);
     const measure = vi.fn(measureLineCount);

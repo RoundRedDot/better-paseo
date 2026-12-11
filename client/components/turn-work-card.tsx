@@ -672,7 +672,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as const }), [agentId, at]);
   const items = useMemo(() => new Map(work.steps.map((step) => [step.callId, step.item])), [work.steps]);
   // Counted only while the header is mounted, once per call (the store keeps them by call ID).
-  const counts = useMemo(() => work.files.map((file) => fileCount(file, items, store)), [work.files, items, store]);
+  const counts = useMemo(() => work.files.map((file) => fileCount(file, items, store, work.liveKey)), [work.files, work.liveKey, items, store]);
   const total = work.complete && counts.every((count) => count !== null)
     ? counts.reduce((sum, count) => ({ added: sum.added + count!.added, removed: sum.removed + count!.removed }), { added: 0, removed: 0 })
     : null;
@@ -693,7 +693,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
     }
     const id = `${agentId}:work:${work.key}:file:${file.path}`;
     const calls = file.callIds.map((callId) => items.get(callId)).filter((item): item is ToolCallTimelineItem => Boolean(item));
-    const count = fileCount(file, items, store);
+    const count = fileCount(file, items, store, work.liveKey);
     const entry: BlockEntry = {
       id, agentId, at, kind: "tool", seq: 0, mounted: true, navigable: false, hasBody: true,
       title: shortenHome(file.path, pathContext.home), titleMono: true, subtitle: count ? [`+${count.added} −${count.removed}`] : [],
@@ -753,13 +753,13 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
   );
 }
 
-function fileCount(file: WorkFile, items: ReadonlyMap<string, ToolCallTimelineItem>, store: TurnFooterStore): LineCount | null {
+function fileCount(file: WorkFile, items: ReadonlyMap<string, ToolCallTimelineItem>, store: TurnFooterStore, turn: string): LineCount | null {
   let added = 0;
   let removed = 0;
   let viewable = false;
   for (const callId of file.callIds) {
     const item = items.get(callId);
-    const count = item ? store.lineCount(callId, item, measureLineCount) : null;
+    const count = item ? store.lineCount(callId, item, measureLineCount, turn) : null;
     if (!count) return null;
     added += count.added;
     removed += count.removed;

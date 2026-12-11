@@ -221,7 +221,8 @@ export function createTurnFooterStore(
   let index: TurnIndex | null = null;
   // Live calls that found no running turn in the last read, each asking for one more read
   // (`readForLive`) that a read already in flight does not satisfy.
-  const orphanCalls = new Set<string>();
+  // By live key, with the row the call was at: a read that holds that row has answered the call.
+  const orphanCalls = new Map<string, number | undefined>();
   let readForLive = false;
   const live = new Map<string, ToolCallTimelineItem>();
   // Where each live call sits in the timeline: the daemon numbers every row it records, and sends a turn's
@@ -412,6 +413,8 @@ export function createTurnFooterStore(
         liveTurns.delete(key);
       }
     }
+    // A call this read answered may ask again, should a later row of it fall outside the turn the read shows.
+    for (const [key, seq] of orphanCalls) if (seq !== undefined && seq <= readTo) orphanCalls.delete(key);
     publish();
     if (ticket === generation && !needsOlder(entries, fromStart)) dirty = false;
   }
@@ -469,7 +472,7 @@ export function createTurnFooterStore(
           // or still shows the turn before it: read again, once per call, after any read in flight.
           const key = liveKeyOf(event.item.callId, event.turnId);
           if (running === true && retained() && !joinsRunningTurn(seq, event.turnId) && !orphanCalls.has(key)) {
-            orphanCalls.add(key);
+            orphanCalls.set(key, seq);
             readForLive = true;
             pageReader.invalidate();
             void request();
@@ -573,10 +576,11 @@ export function createTurnFooterStore(
    * sent without its row goes by the turn it named, if any.
    */
   function inSpan(span: TurnSpan, seq: number | undefined, turnId: string | undefined): boolean {
-    if (seq === undefined) {
-      const own = turnId ? spanTurnId(span) : undefined;
-      return !own || own === turnId;
-    }
+    // A call the daemon names another turn for is not this one's, wherever its row: a canceled turn's
+    // last update can come after the next turn has begun.
+    const own = turnId ? spanTurnId(span) : undefined;
+    if (own && own !== turnId) return false;
+    if (seq === undefined) return true;
     if (seq < workEntries[span.start]!.seqStart) return false;
     const last = lastRowOf(workEntries, span.start, span.end);
     const bound = bounds.find((candidate) => candidate >= last);
@@ -689,10 +693,12 @@ export function createTurnFooterStore(
   }
 
   /** A folded edit's added and removed lines, measured once per call. */
-  function lineCount(callId: string, item: ToolCallTimelineItem, measure: (item: ToolCallTimelineItem) => LineCount | null) {
-    if (lineCounts.has(callId)) return lineCounts.get(callId)!;
+  /** `turn`: the card's turn (`TurnWork.liveKey`); a provider can use a call ID again in another turn. */
+  function lineCount(callId: string, item: ToolCallTimelineItem, measure: (item: ToolCallTimelineItem) => LineCount | null, turn = "") {
+    const key = `${turn}\u0000${callId}`;
+    if (lineCounts.has(key)) return lineCounts.get(key)!;
     const count = item.status === "completed" ? measure(item) : null;
-    if (item.status === "completed") lineCounts.set(callId, count);
+    if (item.status === "completed") lineCounts.set(key, count);
     return count;
   }
 

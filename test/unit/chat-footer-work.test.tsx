@@ -884,6 +884,69 @@ describe("running work card in the chat footer", () => {
     } finally { await act(async () => renderer.unmount()); }
   });
 
+  it("reads again for a call's later row once a read has answered its first", async () => {
+    const harness = setup([prompt(1, "t")]);
+    // The first read goes out before x's first row, and answers after it.
+    const land = harness.holdRead();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    try {
+      harness.setEntries([prompt(1, "t"), call(shell("x", "running"), 2, "t")]);
+      await act(async () => { harness.live(shell("x", "running"), "t", 2); });
+      await act(async () => land());
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer.map((card) => card.props.work.current?.callId)).toEqual(["x"]);
+      // x completes at row 3, past the first read's last row: one more read.
+      harness.setEntries([prompt(1, "t"), { ...call(shell("x", "completed", 0), 2, "t"), seqEnd: 3 }]);
+      await act(async () => { harness.live(shell("x", "completed", 0), "t", 3); });
+      await act(flush);
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work.current).toBeNull();
+      expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("keeps a canceled turn's late update off the next turn's card", async () => {
+    const turns = [prompt(1, "a"), call(shell("old", "running"), 2, "a"), prompt(3, "b"), call(shell("current", "completed", 0), 4, "b")];
+    const harness = setup(turns);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      // The next turn's own call, past the first read, has a read of its own.
+      harness.setEntries([...turns, call(shell("mid", "completed", 0), 5, "b")]);
+      await act(async () => { harness.live(shell("mid", "completed", 0), "b", 5); });
+      await act(flush);
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["current", "mid"]);
+      // The canceled turn's call fails only now, named for its own turn.
+      await act(async () => { harness.live(shell("old", "failed"), "a", 6); });
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["current", "mid"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("waits no more than thirty seconds between retries", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const harness = setup([]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      const before = harness.reads();
+      for (let attempt = 0; attempt < 6; attempt++) harness.failNextRead();
+      await act(async () => { harness.live(shell("c0", "running"), "bg"); });
+      // Reads at 0, 1, 3, 7, 15 and 31 seconds fail; the next waits 30 seconds, not 32.
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_900); });
+      expect(harness.reads() - before).toBe(6);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(harness.reads() - before).toBe(7);
+    } finally {
+      await act(async () => renderer.unmount());
+      vi.useRealTimers();
+    }
+  });
+
   it("reads again on its own after a read fails, with nothing else to ask for one", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const turn = [prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")];
