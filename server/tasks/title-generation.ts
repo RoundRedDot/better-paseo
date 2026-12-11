@@ -110,6 +110,8 @@ export function createTitleGenerator(deps: Dependencies) {
   /** Agents being checked or already given an automatic title in this process: one try each. */
   const checking = new Set<string>();
   const attempted = new Set<string>();
+  /** Agents whose first-prompt poll already ran to completion without finding a prompt. */
+  const pollExhausted = new Set<string>();
   let language: "en" | "zh" | undefined;
 
   async function generate(agentId: string, paseo: PaseoApi, stream: (update: { text?: string; helperId: string }) => void, mode: "apply" | "preview", keepTitle?: string, firstPrompt?: string): Promise<{ title: string; previousTitle?: string }> {
@@ -289,17 +291,31 @@ export function createTitleGenerator(deps: Dependencies) {
         const source = paseo.agents.ref(agent.id);
         let snapshot = await source.refresh();
         if (!snapshot || snapshot.agent.labels?.[TITLE_HELPER_LABEL]) return false;
-        let prompt = await readFirstPrompt(source.timeline);
+        let prompt: { text: string; turnId?: string } | null = null;
+        try {
+          prompt = await readFirstPrompt(source.timeline);
+        } catch {
+          // Transient read error on initial check; fall through to bounded polling.
+        }
         // The daemon emits `agent.turn.before` before persisting the submitted
         // `user_message` in the background; wait briefly for that row to land.
         let polled = false;
-        for (let attempt = 0; attempt < FIRST_PROMPT_POLL_ATTEMPTS && !prompt; attempt++) {
-          polled = true;
-          await wait(FIRST_PROMPT_POLL_INTERVAL_MS);
-          prompt = await readFirstPrompt(source.timeline);
+        if (!prompt && !pollExhausted.has(agent.id)) {
+          for (let attempt = 0; attempt < FIRST_PROMPT_POLL_ATTEMPTS && !prompt; attempt++) {
+            polled = true;
+            await wait(FIRST_PROMPT_POLL_INTERVAL_MS);
+            try {
+              prompt = await readFirstPrompt(source.timeline);
+            } catch {
+              // Keep polling on transient read failures.
+            }
+          }
+          if (!prompt) pollExhausted.add(agent.id);
         }
         if (!prompt || prompt.turnId !== turnId) return false;
         if (polled) {
+          const currentSettings = await deps.settings.read();
+          if (currentSettings.status !== "ready" || !currentSettings.values.afterFirstReply || !deps.canRename()) return false;
           snapshot = await source.refresh();
           if (!snapshot || snapshot.agent.labels?.[TITLE_HELPER_LABEL]) return false;
         }

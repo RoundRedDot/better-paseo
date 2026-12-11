@@ -32,8 +32,7 @@ export function openLink(url: string): void {
   }
 
   if (protocol === "paseo:") {
-    if (typeof openExternalUrl !== "function") return;
-    void Promise.resolve(openExternalUrl(url)).catch((error) => {
+    void openExternalUrl(url).catch((error) => {
       console.warn("Could not open Paseo link", error);
     });
     return;

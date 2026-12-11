@@ -76,13 +76,15 @@ export function leastPrivilegeModeId(
  * the user's own MCP servers (GitHub, Notion, ...) out of the helper.
  */
 export const CLAUDE_DISALLOWED_TOOLS = [
-  "Agent", "AskUserQuestion", "Bash", "BashOutput", "CronCreate", "CronDelete", "CronList", "Edit",
-  "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "KillShell", "LSP",
-  "ListAgents", "ListMcpResourcesTool", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "Read",
-  "ReadMcpResourceDirTool", "ReadMcpResourceTool", "RemoteTrigger", "ReportFindings", "ScheduleWakeup",
-  "SendMessage", "Skill", "SlashCommand", "Task", "TaskCreate", "TaskGet", "TaskList", "TaskOutput",
-  "TaskStop", "TaskUpdate", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write",
-  "mcp__paseo",
+  "Agent", "Artifact", "AskUserQuestion", "Bash", "BashOutput", "ClaudeDesign", "CronCreate", "CronDelete",
+  "CronList", "Edit", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep",
+  "KillShell", "LSP", "ListAgents", "ListMcpResourcesTool", "Monitor", "MultiEdit", "NotebookEdit",
+  "NotebookRead", "PowerShell", "Projects", "ProposeGoal", "ProposeSkills", "PushNotification", "REPL",
+  "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReadNotifications", "RefreshMcpTools",
+  "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendFeedback", "SendMessage",
+  "ShowOnboardingRolePicker", "Skill", "SlashCommand", "Task", "TaskCreate", "TaskGet", "TaskList",
+  "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Workflow",
+  "Write", "mcp__paseo",
 ] as const;
 
 const CODEX_MODE_IDS = ["auto", "auto-review", "full-access"];
@@ -110,6 +112,7 @@ function isCodexFamily(provider: string, modes: readonly HelperModeCandidate[] |
 export function helperRestrictionsFor(
   provider: string,
   modes: readonly HelperModeCandidate[] | undefined,
+  platform: NodeJS.Platform = process.platform,
 ): HelperRestrictions {
   if (UNRESTRICTABLE_PROVIDERS.has(provider)) return { supported: false };
   const modeId = leastPrivilegeModeId(provider, modes);
@@ -120,10 +123,15 @@ export function helperRestrictionsFor(
       options: {
         disallowedTools: [...CLAUDE_DISALLOWED_TOOLS],
         extraArgs: { "strict-mcp-config": null },
-        // Allow unsandboxed execution when the host sandbox is unavailable
-        // (e.g. Windows without the sandbox feature gate); tools remain
-        // blocked by disallowedTools and plan mode.
-        sandbox: { enabled: true, failIfUnavailable: false, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
+        // Windows often runs without the sandbox feature gate; keep strict
+        // fail-closed sandbox enforcement on macOS/Linux. Tools are also
+        // blocked by disallowedTools, plan mode, and runRestrictedHelper.
+        sandbox: {
+          enabled: true,
+          ...(platform === "win32" ? { failIfUnavailable: false } : {}),
+          allowUnsandboxedCommands: false,
+          autoAllowBashIfSandboxed: false,
+        },
       },
     };
   }

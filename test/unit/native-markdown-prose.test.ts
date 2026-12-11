@@ -18,7 +18,8 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error: toastError }) };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null }));
+const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null, openExternalUrl }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
@@ -232,6 +233,23 @@ describe("iOS Markdown prose", () => {
     press({ nativeEvent: { url: "bc-prose://999" } });
     expect(open).toHaveBeenCalledTimes(1);
     await act(async () => renderer.unmount());
+  });
+  it("delegates paseo: deep links on iOS native prose to openExternalUrl without calling Linking.openURL", async () => {
+    const open = vi.spyOn(Linking, "openURL");
+    const url = "paseo://h/example-host/agent/example-agent";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownProse, {
+      context, style: context.styles.paragraph, tokens: inline(`[Open agent](${url})`),
+    })); });
+    try {
+      const props = native(renderer)[0]!.props;
+      expect(props.markdown).toContain("[**Open agent**](bc-prose://0)");
+      props.onLinkPress({ nativeEvent: { url: "bc-prose://0" } });
+      expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(url);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
   it("adds a link's favicon only once it is known to load, and never underlines", async () => {
     const { Image } = await import("react-native");
