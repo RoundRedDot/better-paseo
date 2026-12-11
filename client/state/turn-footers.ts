@@ -206,6 +206,8 @@ export function createTurnFooterStore(
   const orphanCalls = new Set<string>();
   let readForLive = false;
   const live = new Map<string, ToolCallTimelineItem>();
+  // The turn each live call came with, when the daemon named one.
+  const liveTurns = new Map<string, string>();
   let liveRevision = 0;
   let liveThinking = false;
   let liveRetains = 0;
@@ -357,7 +359,7 @@ export function createTurnFooterStore(
     workScope = `${epoch}:`;
     index = null;
     // The read now holds every call the subscription delivered before it.
-    if (!isRunning) live.clear();
+    if (!isRunning) clearLive();
     publish();
     if (ticket === generation && !needsOlder(entries, fromStart)) dirty = false;
   }
@@ -373,6 +375,8 @@ export function createTurnFooterStore(
           try { await read(ticket); }
           catch {
             if (ticket === generation) {
+              // The calls that asked for this read ask again on their next update.
+              orphanCalls.clear();
               entries = [];
               workEntries = [];
               footers = new Map();
@@ -397,10 +401,10 @@ export function createTurnFooterStore(
     unsubscribe = pageReader.observe(source(), ({ event }) => {
       if (event.type === "timeline") {
         if (event.item.type === "tool_call") {
-          noteLiveCall(event.item);
-          // A read that landed before the turn's first item holds no running turn for the call to join:
-          // read again, once per call, after any read in flight.
-          if (running === true && retained() && !turnIndex().spans.at(-1)?.active && !orphanCalls.has(event.item.callId)) {
+          noteLiveCall(event.item, event.turnId);
+          // A read that landed before the turn's first item holds no running turn for the call to join,
+          // or still shows the turn before it: read again, once per call, after any read in flight.
+          if (running === true && retained() && !joinsRunningTurn(event.turnId) && !orphanCalls.has(event.item.callId)) {
             orphanCalls.add(event.item.callId);
             readForLive = true;
             pageReader.invalidate();
@@ -415,7 +419,7 @@ export function createTurnFooterStore(
         workEntries = [];
         footers = new Map();
         index = null;
-        live.clear();
+        clearLive();
         orphanCalls.clear();
         liveThinking = false;
         liveRevision++;
@@ -432,7 +436,7 @@ export function createTurnFooterStore(
         // The server records every ended turn's timing, and usage on completion.
         orphanCalls.clear();
         if (event.type !== "turn_started") recordedStale = true;
-        else if (live.size) { live.clear(); liveRevision++; }
+        else if (live.size) { clearLive(); liveRevision++; }
         noteLiveThinking(false);
         if (retained()) void refresh();
       }
@@ -450,10 +454,52 @@ export function createTurnFooterStore(
     fromStart = false;
     footers = new Map();
     index = null;
-    live.clear();
+    clearLive();
+    orphanCalls.clear();
+    readForLive = false;
     liveThinking = false;
     works.clear();
     lineCounts.clear();
+  }
+
+  function clearLive() {
+    live.clear();
+    liveTurns.clear();
+  }
+
+  /** The turn ID the span's entries carry, newest first: a turn's first entries can lack one. */
+  function spanTurnId(span: TurnSpan): string | undefined {
+    for (let at = span.end; at >= span.start; at--) {
+      const turnId = workEntries[at]!.turnId;
+      if (turnId) return turnId;
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether a live call of `turnId` belongs to the running turn of the last
+   * read. Between one turn ending and the read of the next, that read still
+   * shows the turn before; a call the daemon names another turn for is not
+   * that turn's.
+   */
+  function joinsRunningTurn(turnId: string | undefined): boolean {
+    const span = turnIndex().spans.at(-1);
+    if (!span?.active) return false;
+    const own = turnId ? spanTurnId(span) : undefined;
+    return !own || own === turnId;
+  }
+
+  /** The live calls of the span's turn. */
+  function liveFor(span: TurnSpan): ReadonlyMap<string, ToolCallTimelineItem> {
+    const own = spanTurnId(span);
+    if (!own || !liveTurns.size) return live;
+    let mine: Map<string, ToolCallTimelineItem> | null = null;
+    for (const [callId, turnId] of liveTurns) {
+      if (turnId === own) continue;
+      mine ??= new Map(live);
+      mine.delete(callId);
+    }
+    return mine ?? live;
   }
 
   function retained(): boolean {
@@ -495,12 +541,13 @@ export function createTurnFooterStore(
     workListeners.get(workAnchorKey({ kind: "live" }))?.forEach((listener) => listener());
   }
 
-  function noteLiveCall(item: ToolCallTimelineItem) {
+  function noteLiveCall(item: ToolCallTimelineItem, turnId: string | undefined) {
     const listeners = workListeners.get(workAnchorKey({ kind: "live" }));
     // Nobody is drawing the running card, so the call's payload is not copied.
     if (!item.callId || !listeners?.size) return;
     const previous = live.get(item.callId);
     live.set(item.callId, item);
+    if (turnId) liveTurns.set(item.callId, turnId);
     if (previous && liveCallSignature(previous) === liveCallSignature(item)) return;
     liveRevision++;
     listeners.forEach((listener) => listener());
@@ -524,7 +571,7 @@ export function createTurnFooterStore(
       // The running card's key names its turn: details opened from one turn's card stay that turn's,
       // and the next turn's card, under another key, never takes them over.
       const workKey = anchor.kind === "live" ? liveWorkKey(workEntries[span.start]!, workScope) : key;
-      const collected = collectTurnWork(workEntries, span, workKey, live, liveThinking, passThroughTools, workScope);
+      const collected = collectTurnWork(workEntries, span, workKey, liveFor(span), liveThinking, passThroughTools, workScope);
       if (anchor.kind === "reply") {
         const footer = get(anchor.at, anchor.text);
         if (footer && footer.durationMs !== null) collected.durationMs = footer.durationMs;
