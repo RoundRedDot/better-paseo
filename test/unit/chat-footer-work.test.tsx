@@ -77,11 +77,15 @@ function setup(initial: TimelineEntry[]) {
   const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: vi.fn(async () => {}) });
   let gate: Promise<void> | null = null;
   let stale = false;
+  // Reads held one by one, in the order they go out.
+  const queued: Array<{ gate: Promise<void>; answerAsSent: boolean }> = [];
   const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => {
     // A stale read answers with the timeline as it was when the read went out.
     const sent = entries;
-    const answerAsSent = stale;
-    if (gate) await gate;
+    const own = queued.shift();
+    const answerAsSent = own ? own.answerAsSent : stale;
+    if (own) await own.gate;
+    else if (gate) await gate;
     return page(answerAsSent ? sent : entries);
   });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
@@ -96,6 +100,12 @@ function setup(initial: TimelineEntry[]) {
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** The next read fails. */
     failNextRead() { refetch.mockRejectedValueOnce(new Error("read failed")); },
+    /** The next read not yet held waits until the returned function runs. */
+    holdRead(answerAsSent = false) {
+      let open!: () => void;
+      queued.push({ gate: new Promise((resolve) => { open = resolve; }), answerAsSent });
+      return () => open();
+    },
     /** Reads wait until the returned function runs. */
     holdReads(answerAsSent = false) {
       let open!: () => void;
@@ -460,17 +470,22 @@ describe("running work card in the chat footer", () => {
 
   it("reads again for a call that arrived while a read that missed it was in flight", async () => {
     const harness = setup([]);
-    const land = harness.holdReads(true);
+    // The read's page was answered before the turn's first call; the call arrives while the read is in flight.
+    const landFirst = harness.holdRead(true);
+    const landSecond = harness.holdRead();
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
     try {
-      // The read went out before the turn's first call; the call arrives while it is in flight.
       harness.setEntries([call(shell("c0", "completed", 0), 1, "bg")]);
       await act(async () => { harness.live(shell("c0", "completed", 0), "bg"); });
-      await act(async () => land());
+      await act(async () => landFirst());
       await act(flush);
       await act(pastDelay);
       expect(harness.reads()).toBe(2);
+      expect(placed(renderer).footer).toHaveLength(0);
+      await act(async () => landSecond());
+      await act(flush);
+      await act(pastDelay);
       expect(placed(renderer).footer).toHaveLength(1);
     } finally { await act(async () => renderer.unmount()); }
   });
@@ -532,6 +547,79 @@ describe("running work card in the chat footer", () => {
       await act(pastDelay);
       expect(steps()).toEqual([["new"]]);
     } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("keeps the next turn's calls off the ended turn's card when its entries name no turn", async () => {
+    const first = [entry({ type: "user_message", text: "prompt 1", messageId: "m1" }, 1, 1000), entry(shell("old", "completed", 0), 2, 2000)];
+    const harness = setup(first);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer).footer).toHaveLength(1);
+      const land = harness.holdReads();
+      await act(async () => {
+        harness.emit({ type: "turn_completed", provider: "codex" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit({ type: "turn_started", provider: "codex" } as PaseoAgentTimelineEvent["event"]);
+      });
+      harness.setEntries([...first, entry(shell("new", "completed", 0), 3, 3000)]);
+      await act(async () => { harness.emit({ type: "timeline", provider: "codex", item: shell("new", "completed", 0) } as PaseoAgentTimelineEvent["event"]); });
+      const steps = () => placed(renderer).footer.map((card) => card.props.work.steps.map((step: { callId: string }) => step.callId));
+      expect(steps().flat()).not.toContain("new");
+      await act(async () => land());
+      await act(flush);
+      expect(harness.reads()).toBeGreaterThanOrEqual(2);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("takes a call off the running card once the daemon names another turn for it", async () => {
+    const harness = setup([prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const calls = () => placed(renderer).footer.flatMap((card) => card.props.work.calls.map((item: ToolCallTimelineItem) => item.callId));
+      await act(async () => { harness.emit({ type: "timeline", provider: "codex", item: shell("x", "running") } as PaseoAgentTimelineEvent["event"]); });
+      expect(calls()).toContain("x");
+      await act(async () => { harness.live(shell("x", "running"), "b"); });
+      expect(calls()).not.toContain("x");
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("leaves the details with their turn when the row holding its card goes on to the next turn's", async () => {
+    const first = [prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")];
+    const harness = setup(first);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const card = placed(renderer).footer[0]!;
+      const id = stepsId(harness.agentId, card);
+      await act(async () => card.findAllByType(DisclosureHeader)[0]!.props.onToggle());
+      expect(readDetails(harness.agentId).openId).toBe(id);
+      // The next turn starts; its read is slow, and its streaming reply mounts first, taking the card it finds.
+      const land = harness.holdReads();
+      await act(async () => {
+        harness.emit({ type: "turn_completed", provider: "codex", turnId: "a" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit({ type: "turn_started", provider: "codex", turnId: "b" } as PaseoAgentTimelineEvent["event"]);
+      });
+      await act(async () => renderer.update(chat(harness.agentId, replyRow(harness.agentId, 4, "Looking", "streaming"))));
+      await act(flush);
+      expect(placed(renderer).rows.map((row) => stepsId(harness.agentId, row))).toEqual([id]);
+      harness.setEntries([...first, prompt(3, "b"), call(shell("new", "completed", 0), 4, "b")]);
+      await act(async () => land());
+      await act(flush);
+      const next = placed(renderer).rows.map((row) => stepsId(harness.agentId, row));
+      expect(next).toHaveLength(1);
+      expect(next[0]).not.toBe(id);
+      expect(readDetails(harness.agentId).openId).toBe(id);
+    } finally {
+      await act(async () => renderer.unmount());
+      await act(async () => detailsApi.close(harness.agentId));
+    }
   });
 
   it("lets the card go when the turn ends", async () => {

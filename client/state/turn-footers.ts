@@ -208,6 +208,12 @@ export function createTurnFooterStore(
   const live = new Map<string, ToolCallTimelineItem>();
   // The turn each live call came with, when the daemon named one.
   const liveTurns = new Map<string, string>();
+  // Turn events the subscription has delivered (`turnEra`), and how many of them the published read saw
+  // (`readEra`): the daemon answers a read with everything it sent before the answer. A live call keeps the
+  // era it arrived in; a call from after a turn event the read did not see is not the read's running turn's.
+  let turnEra = 0;
+  let readEra = 0;
+  const liveEras = new Map<string, number>();
   let liveRevision = 0;
   let liveThinking = false;
   let liveRetains = 0;
@@ -260,6 +266,7 @@ export function createTurnFooterStore(
   async function read(ticket: number): Promise<void> {
     const timeline = source();
     let page = await pageReader.tail(timeline);
+    const era = turnEra;
     const snapshot = page.agent;
     const hasNewer = page.hasNewer;
     const epoch = page.epoch;
@@ -357,6 +364,7 @@ export function createTurnFooterStore(
     split = { running: isRunning, activeTurnId, marks, fromStart };
     workEntries = items;
     workScope = `${epoch}:`;
+    readEra = era;
     index = null;
     // The read now holds every call the subscription delivered before it.
     if (!isRunning) clearLive();
@@ -434,6 +442,7 @@ export function createTurnFooterStore(
           usageByTurn.set(event.turnId, { ...event.usage });
         }
         // The server records every ended turn's timing, and usage on completion.
+        turnEra++;
         orphanCalls.clear();
         if (event.type !== "turn_started") recordedStale = true;
         else if (live.size) { clearLive(); liveRevision++; }
@@ -465,6 +474,7 @@ export function createTurnFooterStore(
   function clearLive() {
     live.clear();
     liveTurns.clear();
+    liveEras.clear();
   }
 
   /** The turn ID the span's entries carry, newest first: a turn's first entries can lack one. */
@@ -478,24 +488,25 @@ export function createTurnFooterStore(
 
   /**
    * Whether a live call of `turnId` belongs to the running turn of the last
-   * read. Between one turn ending and the read of the next, that read still
-   * shows the turn before; a call the daemon names another turn for is not
-   * that turn's.
+   * read. Between a turn event and the read that follows it, the last read
+   * still shows the turn before, whether or not its entries name their turn;
+   * a call the daemon names another turn for is not that turn's either.
    */
   function joinsRunningTurn(turnId: string | undefined): boolean {
+    if (readEra !== turnEra) return false;
     const span = turnIndex().spans.at(-1);
     if (!span?.active) return false;
     const own = turnId ? spanTurnId(span) : undefined;
     return !own || own === turnId;
   }
 
-  /** The live calls of the span's turn. */
+  /** The live calls of the span's turn: none from after a turn event its read did not see, or of another turn. */
   function liveFor(span: TurnSpan): ReadonlyMap<string, ToolCallTimelineItem> {
     const own = spanTurnId(span);
-    if (!own || !liveTurns.size) return live;
     let mine: Map<string, ToolCallTimelineItem> | null = null;
-    for (const [callId, turnId] of liveTurns) {
-      if (turnId === own) continue;
+    for (const callId of live.keys()) {
+      const turnId = liveTurns.get(callId);
+      if ((liveEras.get(callId) ?? readEra) <= readEra && (!own || !turnId || turnId === own)) continue;
       mine ??= new Map(live);
       mine.delete(callId);
     }
@@ -546,9 +557,12 @@ export function createTurnFooterStore(
     // Nobody is drawing the running card, so the call's payload is not copied.
     if (!item.callId || !listeners?.size) return;
     const previous = live.get(item.callId);
+    const previousTurn = liveTurns.get(item.callId);
     live.set(item.callId, item);
+    if (!liveEras.has(item.callId)) liveEras.set(item.callId, turnEra);
     if (turnId) liveTurns.set(item.callId, turnId);
-    if (previous && liveCallSignature(previous) === liveCallSignature(item)) return;
+    // A call first heard without its turn and then with one can leave the card it joined.
+    if (previous && liveCallSignature(previous) === liveCallSignature(item) && liveTurns.get(item.callId) === previousTurn) return;
     liveRevision++;
     listeners.forEach((listener) => listener());
   }

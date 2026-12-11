@@ -214,7 +214,7 @@ interface CardProps {
 export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
-  const registration = useRef<{ id: string; handle: BlockRegistration } | null>(null);
+  const registration = useRef<{ id: string; liveKey: string; handle: BlockRegistration } | null>(null);
   // A settled turn names the card, then says how many steps folded into it and how many tools it called.
   const label = !work.running && work.complete
     ? `${text.work} \u00b7 ${text.steps(work.steps.length)} \u00b7 ${text.calls(work.toolCalls)}`
@@ -238,13 +238,16 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // the old one's place, so the panel keeps following the card.
   // A card settling in a row that did not draw the running card (the footer did, or the running card
   // left before the reply arrived) takes over the running card's open steps by the turn's key.
+  // A row whose running card turns into the next turn's running card leaves the panel with the turn it
+  // was opened from.
   useLayoutEffect(() => {
     const held = registration.current;
     if (held?.id === entry.id) return;
     const openId = readDetails(agentId).openId;
-    const carry = held !== null ? openId === held.id
+    const carry = held !== null ? openId === held.id && (!work.running || held.liveKey === work.liveKey)
       : work.key !== work.liveKey && openId === `${agentId}:work:${work.liveKey}:steps`;
-    registration.current = carry || getBlock(agentId, entry.id) ? { id: entry.id, handle: registerBlock(entry) } : null;
+    registration.current = carry || getBlock(agentId, entry.id)
+      ? { id: entry.id, liveKey: work.liveKey, handle: registerBlock(entry) } : null;
     if (carry) detailsApi.open(agentId, entry.id, { independent: true, navigable: false });
     held?.handle.release();
   }, [agentId, entry.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -260,7 +263,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     if (action === "close") { detailsApi.close(agentId); return; }
     if (action !== "details") return;
     if (registration.current) registration.current.handle.update(entry);
-    else registration.current = { id: entry.id, handle: registerBlock(entry) };
+    else registration.current = { id: entry.id, liveKey: work.liveKey, handle: registerBlock(entry) };
     detailsApi.open(agentId, entry.id, { independent: true, navigable: false });
   };
   return (
