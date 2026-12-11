@@ -299,6 +299,13 @@ export function useIndependentDetails(agentId: string): boolean {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** Subscribe only to whether any panel is open. */
+export function useDetailsOpen(agentId: string): boolean {
+  const subscribe = useCallback((listener: () => void) => subscribeDetails(agentId, listener), [agentId]);
+  const snapshot = useCallback(() => (stores.get(agentId)?.state.openId ?? null) !== null, [agentId]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
 /** The current row stays on; the last row lingers for 1.2 seconds after close or switch. */
 export function useMarkerPhase(agentId: string, id: string): "off" | "on" | "linger" {
   const subscribe = useCallback((listener: () => void) => subscribeMarker(agentId, id, listener), [agentId, id]);

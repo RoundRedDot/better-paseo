@@ -50,6 +50,7 @@ import { updateEnhancerPreferences } from "../../client/preferences";
 import { detailsApi, readDetails } from "../../client/details/details-store";
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
 import { getBlock } from "../../client/details/block-registry";
+import { DetailsHostSlot } from "../../client/details/shell/details-host-slot";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -740,6 +741,79 @@ describe("running work card in the chat footer", () => {
     } finally {
       await act(async () => renderer.unmount());
       vi.useRealTimers();
+    }
+  });
+
+  it("places a call's later rows on its turn once a read folds them into the call's row", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("x", "running"), 2, "t"), reply(3, "Looking", "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      // x's output at row 4 asks for a read, which draws it on x's row: that row now ends past the reply.
+      harness.setEntries([prompt(1, "t"), { ...call(shell("x", "running"), 2, "t"), seqEnd: 4 }, reply(3, "Looking", "t")]);
+      await act(async () => { harness.live(shell("x", "running"), "t", 4); });
+      await act(flush);
+      await act(async () => { harness.live(shell("x", "completed", 0), "t", 5); });
+      await act(flush);
+      await act(pastDelay);
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work.current).toBeNull();
+      expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("keeps trying a failed read until the timeline answers again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const harness = setup([]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      harness.setEntries([call(shell("c0", "running"), 1, "bg")]);
+      for (let attempt = 0; attempt < 5; attempt++) harness.failNextRead();
+      await act(async () => { harness.live(shell("c0", "running"), "bg"); });
+      // The call's read and four retries fail, a second, two, four and eight apart.
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+      expect(placed(renderer).footer).toHaveLength(0);
+      harness.setEntries([call(shell("c0", "completed", 0), 1, "bg")]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_100); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOOTER_SHOW_DELAY_MS + 30); });
+      expect(placed(renderer).footer).toHaveLength(1);
+    } finally {
+      await act(async () => renderer.unmount());
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a slot for the details it opened after the card goes with no reply to take it", async () => {
+    const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const card = placed(renderer).footer[0]!;
+      const id = stepsId(harness.agentId, card);
+      await act(async () => card.findAllByType(DisclosureHeader)[0]!.props.onToggle());
+      const slots = () => renderer.root.findAllByType(ChatFooterWork).flatMap((node) => node.findAllByType(DetailsHostSlot));
+      expect(slots()).toHaveLength(1);
+      // The turn is canceled: no reply takes the card, and the chat has no plugin row. (A read answers with a
+      // new list each time, as the daemon's does.)
+      harness.setEntries([...turn]);
+      await act(async () => { setStatus("idle"); harness.emit(turnEvent("turn_completed", "t")); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(readDetails(harness.agentId).openId).toBe(id);
+      expect(slots()).toHaveLength(1);
+      await act(async () => detailsApi.close(harness.agentId));
+      expect(slots()).toHaveLength(0);
+    } finally {
+      await act(async () => renderer.unmount());
+      await act(async () => detailsApi.close(harness.agentId));
     }
   });
 

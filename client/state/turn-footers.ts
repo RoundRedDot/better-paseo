@@ -43,9 +43,16 @@ interface TurnIndex {
  * reloads from the provider has none, so the end time does the matching.
  */
 const RECORD_EARLY_MS = 5_000;
-/** A failed read tries again after this, doubling each time, `READ_RETRIES` times. */
+/** A failed read tries again after this, doubling each time up to `READ_RETRY_MAX_MS`, while anything needs it. */
 const READ_RETRY_MS = 1_000;
-const READ_RETRIES = 3;
+const READ_RETRY_MAX_MS = 30_000;
+
+/** The newest row among entries `from`..`to`: the projection folds a call's later rows into its first. */
+function lastRowOf(entries: readonly Entry[], from: number, to: number): number {
+  let last = -1;
+  for (let at = from; at <= to; at++) last = Math.max(last, entries[at]!.seqEnd);
+  return last;
+}
 const RECORD_LATE_MS = 10 * 60_000;
 
 export interface RecordedTurnData {
@@ -387,7 +394,7 @@ export function createTurnFooterStore(
       addBound(readTo);
     }
     // Only the newest turn takes live calls: a bound before its last row says nothing about it.
-    const lastRow = items.at(-1)?.seqEnd ?? -1;
+    const lastRow = lastRowOf(items, 0, items.length - 1);
     bounds = bounds.filter((bound) => bound >= lastRow);
     if (!isRunning) clearLive();
     else {
@@ -418,14 +425,14 @@ export function createTurnFooterStore(
               footers = new Map();
               index = null;
               publish();
-              if (retries < READ_RETRIES && retryTimer === null) {
+              if (retryTimer === null) {
                 retryTimer = setTimeout(() => {
                   retryTimer = null;
                   retries++;
                   if (!retained()) return;
                   pageReader.invalidate();
                   void request();
-                }, READ_RETRY_MS * 2 ** retries);
+                }, Math.min(READ_RETRY_MS * 2 ** retries, READ_RETRY_MAX_MS));
               }
             }
           }
@@ -563,7 +570,7 @@ export function createTurnFooterStore(
       return !own || own === turnId;
     }
     if (seq < workEntries[span.start]!.seqStart) return false;
-    const last = workEntries[span.end]!.seqEnd;
+    const last = lastRowOf(workEntries, span.start, span.end);
     const bound = bounds.find((candidate) => candidate >= last);
     return bound === undefined || seq <= bound;
   }
@@ -629,12 +636,14 @@ export function createTurnFooterStore(
     // Nobody is drawing the running card, so the call's payload is not copied.
     if (!item.callId || !listeners?.size) return;
     const previous = live.get(item.callId);
-    const previousSeq = liveSeqs.get(item.callId);
+    const running = previous ? turnIndex().spans.at(-1) : undefined;
+    const placedBefore = running ? inSpan(running, liveSeqs.get(item.callId), liveTurns.get(item.callId)) : null;
     live.set(item.callId, item);
     if (seq !== undefined) liveSeqs.set(item.callId, seq);
     if (turnId) liveTurns.set(item.callId, turnId);
-    // An update is a new row: it can place the call after a turn's end.
-    if (previous && liveCallSignature(previous) === liveCallSignature(item) && liveSeqs.get(item.callId) === previousSeq) return;
+    // An update is a new row, which can place the call past a turn's end; streamed output alone changes nothing.
+    if (previous && liveCallSignature(previous) === liveCallSignature(item) &&
+      (!running || inSpan(running, liveSeqs.get(item.callId), liveTurns.get(item.callId)) === placedBefore)) return;
     liveRevision++;
     listeners.forEach((listener) => listener());
   }

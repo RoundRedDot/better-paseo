@@ -38,6 +38,7 @@ import { pluginRoot } from "./components/focus-ring";
 import { surfaceProps } from "./components/view-props";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
+import { useDetailsOpen } from "./details/details-store";
 import { useEnhancerPreferences } from "./preferences";
 import { useLiveTurnWork } from "./live-renderers";
 import { runningCardHeld, useRunningCardHeld } from "./state/running-card-holders";
@@ -116,14 +117,29 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
   const taken = useRowDrawsCard(agentId, since);
   const shown = useSustained(live.work !== null && !taken, running, live.work?.key ?? "", FOOTER_SHOW_DELAY_MS);
   useLayoutEffect(() => { drawn.current = shown; });
+  // The panel the card opened outlives the card: a turn canceled with no reply to take the card leaves
+  // the chat with no plugin row, and so no other slot to draw the panel in.
+  const panelOpen = useDetailsOpen(agentId);
   return (
     <>
       {/* A chat with no plugin row has nothing else to read the plugin's settings. */}
       <PreferenceSyncSlot />
       {shown && live.work ? <FooterCard agentId={agentId} theme={theme} layout={layout} work={live.work} store={live.store} /> : null}
+      {shown || panelOpen ? <FooterDetailsSlot agentId={agentId} theme={theme} layout={layout} /> : null}
     </>
   );
 });
+
+/** A chat with no plugin row has no other slot for the details panel the card opens. */
+function FooterDetailsSlot({ agentId, theme, layout }: Pick<ChatFooterItemProps, "agentId" | "theme" | "layout">) {
+  const preferences = useEnhancerPreferences();
+  const tokens = useThemeTokens(theme, preferences, layout.platform);
+  return (
+    <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)}>
+      <DetailsHostSlot agentId={agentId} itemKey="chat-footer-work" tokens={tokens} compact={layout.compact} />
+    </View>
+  );
+}
 
 function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItemProps, "agentId" | "theme" | "layout"> & {
   work: NonNullable<ReturnType<typeof useLiveTurnWork>["work"]>;
@@ -143,8 +159,6 @@ function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItem
           <TurnWorkCard agentId={agentId} at={at} work={work} store={store} tokens={tokens} compact={layout.compact} />
         </PathContext.Provider>
       </BlockPlacementContext.Provider>
-      {/* A chat with no plugin row has no other slot for the details panel the card opens. */}
-      <DetailsHostSlot agentId={agentId} itemKey="chat-footer-work" tokens={tokens} compact={layout.compact} />
     </View>
   );
 }

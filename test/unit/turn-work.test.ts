@@ -30,8 +30,10 @@ function setup(entries: TimelineEntry[]) {
   const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>().mockImplementation(async () => page(entries));
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>().mockImplementation((next) => { handler = next; return release; });
   const store = createTurnFooterStore(() => ({ refetch, subscribe }));
-  const emit = (event: PaseoAgentTimelineEvent["event"]) => handler?.({ agentId: "a", event } as PaseoAgentTimelineEvent);
-  const live = (item: ToolCallTimelineItem) => emit({ type: "timeline", provider: "codex", item, turnId: "run" } as PaseoAgentTimelineEvent["event"]);
+  const emit = (event: PaseoAgentTimelineEvent["event"], seq?: number) =>
+    handler?.({ agentId: "a", event, ...(seq === undefined ? {} : { seq, epoch: "e" }) } as PaseoAgentTimelineEvent);
+  const live = (item: ToolCallTimelineItem, seq?: number) =>
+    emit({ type: "timeline", provider: "codex", item, turnId: "run" } as PaseoAgentTimelineEvent["event"], seq);
   return { store, refetch, subscribe, emit, live };
 }
 
@@ -65,6 +67,33 @@ describe("turn work store", () => {
     await flush();
     expect(store.work(liveAnchor, ownsAll)).toBeNull();
     expect(store.work(replyAnchor(4, "fine"), ownsAll)?.files ?? []).toEqual([]);
+    stop();
+  });
+
+  it("notifies nobody for streamed output that the daemon records as new rows, unless a row crosses a turn's end", async () => {
+    const entries = [prompt(1, "run"), at(shell("c1", "running", "1"), 2, "run")];
+    const { store, emit, live } = setup(entries);
+    store.setRunning(true);
+    const stop = store.retainLive();
+    await flush();
+    const notified = vi.fn();
+    const unsubscribe = store.subscribeWork(liveAnchor, notified);
+    // The first row past the first read asks for a read, which folds it into the call's row.
+    entries[1] = { ...entries[1]!, seqEnd: 3 };
+    live(shell("c1", "running", "1\n2"), 3);
+    await flush();
+    live(shell("c1", "running", "1\n2\n3"), 4);
+    const placed = notified.mock.calls.length;
+    live(shell("c1", "running", "1\n2\n3\n4"), 5);
+    live(shell("c1", "running", "1\n2\n3\n4\n5"), 6);
+    expect(notified).toHaveBeenCalledTimes(placed);
+    expect(store.work(liveAnchor, ownsAll)?.current).toMatchObject({ callId: "c1", verb: "command" });
+    // Past the turn's end, the same call is no longer this turn's.
+    emit({ type: "turn_completed", provider: "codex", turnId: "run" } as PaseoAgentTimelineEvent["event"]);
+    const ended = notified.mock.calls.length;
+    live(shell("c1", "running", "1\n2\n3\n4\n5\n6"), 7);
+    expect(notified).toHaveBeenCalledTimes(ended + 1);
+    unsubscribe();
     stop();
   });
 
