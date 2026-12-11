@@ -10,7 +10,7 @@
  *
  * Pure: no React, no host hooks.
  */
-import type { ActivityData, ActivityInput, ActivitySection } from "./activity";
+import type { ActivityData, ActivityInput, ActivityRaw, ActivitySection } from "./activity";
 
 type Rec = Record<string, unknown>;
 
@@ -610,6 +610,30 @@ function readBrowser(command: string, input: Rec, answer: PaseoAnswer, running: 
   };
 }
 
+/* -------------------------------------------------------------------- raw */
+
+/**
+ * The call as it came. The answer is the tool's own text (summary lines and
+ * all) or, when it sent none, its structured answer; text that is JSON
+ * through and through is laid out, since one line of it is unreadable.
+ */
+function rawCall(input: Rec, answer: PaseoAnswer): ActivityRaw | undefined {
+  const args = Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined;
+  let output = answer.body;
+  let json = false;
+  if (output !== undefined) {
+    try {
+      const parsed = JSON.parse(output) as unknown;
+      if (parsed && typeof parsed === "object") { output = JSON.stringify(parsed, null, 2); json = true; }
+    } catch { /* text, kept as is */ }
+  } else if (answer.result) {
+    output = JSON.stringify(answer.result, null, 2);
+    json = true;
+  }
+  if (!args && !output) return undefined;
+  return { ...(args ? { input: args } : {}), ...(output ? { output } : {}), ...(json ? { outputLanguage: "json" as const } : {}) };
+}
+
 /* ------------------------------------------------------------------- read */
 
 /** The row for one of Paseo's tools this module knows, or undefined for any other call. */
@@ -639,7 +663,9 @@ export function readPaseoTool({ name, status, detail, input }: ActivityInput): A
       default: return undefined;
     }
   })();
+  if (!row) return undefined;
+  const call = rawCall(input, answer);
   // A tool that failed inside a completed call: its own words, not a body that reads as success.
-  if (row && answer.failure && !row.failed) return { ...row, meta: [], failed: true, error: answer.failure, sections: [] };
-  return row;
+  const shown = answer.failure && !row.failed ? { ...row, meta: [], failed: true, error: answer.failure, sections: [] } : row;
+  return call ? { ...shown, raw: call } : shown;
 }

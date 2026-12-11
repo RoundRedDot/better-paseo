@@ -40,6 +40,16 @@ export interface ActivityData {
   /** The failure to show in place of the host's, or null when the row already says it. */
   error?: string | null;
   sections: ActivitySection[];
+  /** The call as it came, for a "Show raw text" view: its arguments and the tool's own answer. */
+  raw?: ActivityRaw;
+}
+
+export interface ActivityRaw {
+  /** The arguments as JSON, absent when there were none. */
+  input?: string;
+  /** The answer as the tool gave it; JSON is laid out, other text is kept as is. */
+  output?: string;
+  outputLanguage?: "json";
 }
 
 export interface ActivityInput {

@@ -41,6 +41,7 @@ import { readUserQuestions } from "../tools/user-questions";
 import { UserQuestions } from "./user-questions";
 import { readStepList } from "../tools/step-list";
 import { StepListView } from "./step-list-view";
+import { RawToggleView } from "./raw-toggle-view";
 import { PreviewLines } from "../ui/preview-lines";
 import { CommandBand, PreviewPath } from "../ui/command-band";
 import { CommandFontProbe } from "../debug/font-probe";
@@ -686,6 +687,14 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
       {data.error ? <PreviewError text={data.error} tokens={tokens} /> : null}
     </UserQuestions>;
   }
+  if (data.tool === "activity" && data.activity?.raw) {
+    const error = data.error && !drawsOwnError(data) ? <PreviewError text={data.error} tokens={tokens} quiet={data.rejected} /> : null;
+    return <RawToggleView key={data.callId ?? data.id} tokens={tokens} running={streaming}
+      body={<>{<ToolBody data={data} {...rest} preview inToggle />}{error}</>}
+      rawBody={<>{<ToolBody data={data} {...rest} preview inToggle raw />}{error}</>}
+      renderHeader={(controls) => <ToolPreviewActions call={data} resolvePath={resolvePath} tokens={tokens}
+        streaming={streaming} pager={<>{pager}{controls}</>} fitControls />} />;
+  }
   const steps = readStepList(data);
   if (steps) {
     return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={rest.compact} running={streaming}
@@ -1018,6 +1027,8 @@ interface ToolBodyProps {
   preview?: boolean;
   /** Keeps the existing tool body for the raw-data view. */
   raw?: boolean;
+  /** Drawn inside a raw-text toggle already, so it does not add another. */
+  inToggle?: boolean;
   /** Opens the full-screen viewer for an image drawn in a preview panel. */
   onViewImage?: () => void;
 }
@@ -1114,7 +1125,17 @@ function PreviewError({ text, tokens, quiet }: { text: string; tokens: ExtendedT
   return <PreviewLines text={text} lines={lines} style={style} tokens={tokens} />;
 }
 
-function ToolBody({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
+function ToolBody(props: ToolBodyProps) {
+  const { data, tokens, inToggle = false, raw = false } = props;
+  // A Paseo tool's laid-out row keeps the call as it came behind a toggle.
+  if (data.tool === "activity" && data.activity?.raw && !inToggle && !raw) {
+    return <RawToggleView key={data.callId ?? data.id} tokens={tokens}
+      body={<ToolBodyInner {...props} inToggle />} rawBody={<ToolBodyInner {...props} inToggle raw />} />;
+  }
+  return <ToolBodyInner {...props} />;
+}
+
+function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
   // In the phone drawer, its pinch zoom: the styles and every child below read these.
   const tokens = useZoomedTokens(given);
   const styles = useBodyStyles(tokens, compact);
@@ -1451,7 +1472,18 @@ function ToolBody({ data, tokens: given, compact, imageFile, revealFile, display
           <Text style={styles.silentText}>No text.</Text>
         ))}
 
-      {data.tool === "activity" && data.activity ? (
+      {data.tool === "activity" && data.activity && raw && data.activity.raw ? (
+        <View style={styles.section}>
+          {data.activity.raw.input ? <>
+            <Text style={styles.sectionTitle}>Input</Text>
+            <SyntaxHighlightBlock code={data.activity.raw.input} language="json" tokens={tokens} compact bare />
+          </> : null}
+          {data.activity.raw.output ? <>
+            <Text style={styles.sectionTitle}>Output</Text>
+            <SyntaxHighlightBlock code={data.activity.raw.output} language={data.activity.raw.outputLanguage ?? "text"} tokens={tokens} compact bare />
+          </> : null}
+        </View>
+      ) : data.tool === "activity" && data.activity ? (
         <View style={styles.section}>
           {data.activity.sections.map((section, index) => (
             <View key={`${index}:${section.label ?? ""}`} style={styles.section}>
