@@ -17,6 +17,8 @@ export interface LatestPromptRegistry {
   note(agentId: string, key: string, at: number): void;
   /** The newest prompt seen for an agent, or null. */
   latest(agentId: string): string | null;
+  /** When the newest prompt seen for an agent arrived, or null. */
+  latestAt(agentId: string): number | null;
   /**
    * Whether a prompt is (or, once noted, will be) the newest for its agent.
    * Answers correctly before `note`, so a new card renders right the first time.
@@ -46,6 +48,7 @@ export function createLatestPromptRegistry(): LatestPromptRegistry {
       for (const listener of listeners) listener();
     },
     latest: (agentId) => newest.get(agentId)?.key ?? null,
+    latestAt: (agentId) => newest.get(agentId)?.at ?? null,
     isNewest(agentId, key, at) {
       const current = newest.get(agentId);
       return !current || at > current.at || (at === current.at && key >= current.key);
@@ -67,5 +70,15 @@ export function useIsLatestPrompt(agentId: string, key: string, at: number): boo
     registry.note(agentId, key, at);
   }, [agentId, key, at]);
   const getSnapshot = useCallback(() => registry.isNewest(agentId, key, at), [agentId, key, at]);
+  return useSyncExternalStore(registry.subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * When the newest prompt card the plugin drew for the agent arrived, or null
+ * before any. A prompt card learns it is the newest in its first render; this
+ * answer follows once the card is noted, after that commit.
+ */
+export function useLatestPromptAt(agentId: string): number | null {
+  const getSnapshot = useCallback(() => registry.latestAt(agentId), [agentId]);
   return useSyncExternalStore(registry.subscribe, getSnapshot, getSnapshot);
 }

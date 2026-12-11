@@ -47,6 +47,7 @@ import { ChatFooterWork, FOOTER_SHOW_DELAY_MS } from "../../client/chat-footer-w
 import { useHoldRunningCard, useRunningCardHeld } from "../../client/state/running-card-holders";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { updateEnhancerPreferences } from "../../client/preferences";
+import { detailsApi, readDetails } from "../../client/details/details-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -189,7 +190,7 @@ describe("running work card in the chat footer", () => {
     } finally { await act(async () => renderer.unmount()); }
   });
 
-  it("gives the card up at once when a reply of the turn arrives, and takes it back after the wait", async () => {
+  it("gives the card up at once when a reply of the turn arrives", async () => {
     const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
@@ -202,12 +203,6 @@ describe("running work card in the chat footer", () => {
       // One card, on the reply: never two at once.
       expect(placed(renderer).footer).toHaveLength(0);
       expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([true]);
-      // The reply goes away (a transformer hid it): the footer takes the card back after its wait.
-      await act(async () => renderer.update(chat(harness.agentId)));
-      await act(flush);
-      expect(placed(renderer).footer).toHaveLength(0);
-      await act(pastDelay);
-      expect(placed(renderer).footer).toHaveLength(1);
     } finally { await act(async () => renderer.unmount()); }
   });
 
@@ -236,6 +231,90 @@ describe("running work card in the chat footer", () => {
       expect(placed(renderer).footer).toHaveLength(0);
       expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([false]);
     } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("never draws the card in the same commit as the reply that takes it over", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+    let renderer: TestRenderer.ReactTestRenderer | null = null;
+    const commits: number[] = [];
+    const count = () => { if (renderer) commits.push(renderer.root.findAllByType(cardType).length); };
+    const tree = (...rows: React.ReactElement[]) => React.createElement(React.Profiler, { id: "chat", onRender: count }, chat(harness.agentId, ...rows));
+    await act(async () => { renderer = TestRenderer.create(tree()); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer!).footer).toHaveLength(1);
+      commits.length = 0;
+      await act(async () => renderer!.update(tree(replyRow(harness.agentId, 3, "Looking", "streaming"))));
+      await act(flush);
+      expect(placed(renderer!).rows).toHaveLength(1);
+      // Every commit on the way: one card, never two (Fabric can show any one of them for a frame).
+      expect(commits.length).toBeGreaterThan(0);
+      expect(commits.every((cards) => cards === 1)).toBe(true);
+    } finally { await act(async () => renderer!.unmount()); }
+  });
+
+  it("does not start drawing the card once the agent has stopped, while the ended turn is still being read", async () => {
+    const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    try {
+      // Still within the footer's wait: the agent stops, and the read of the ended turn is slow.
+      harness.setEntries([...turn, reply(3, "Done.", "t")]);
+      const land = harness.holdReads();
+      await act(async () => { setStatus("idle"); });
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(0);
+      await act(async () => {
+        harness.emit({ type: "turn_completed", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+        land();
+      });
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("closes the details it opened when the turn ends with no row to take the card", async () => {
+    const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const id = `${harness.agentId}:work:${placed(renderer).footer[0]!.props.work.key}:steps`;
+      await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+      expect(readDetails(harness.agentId).openId).toBe(id);
+      // Cancelled: no reply, so nothing takes the card over. (A new page, as each read returns.)
+      harness.setEntries([...turn]);
+      await act(async () => {
+        setStatus("idle");
+        harness.emit({ type: "turn_completed", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+      });
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(readDetails(harness.agentId).openId).toBeNull();
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("keeps the details open when a reply takes the card over", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const id = `${harness.agentId}:work:${placed(renderer).footer[0]!.props.work.key}:steps`;
+      await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+      await act(async () => renderer.update(chat(harness.agentId, replyRow(harness.agentId, 3, "Looking", "streaming"))));
+      await act(flush);
+      expect(placed(renderer).rows).toHaveLength(1);
+      expect(readDetails(harness.agentId).openId).toBe(id);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
 
   it("lets the card go when the turn ends", async () => {

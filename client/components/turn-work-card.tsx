@@ -211,6 +211,11 @@ interface CardProps {
   flushBottom?: boolean;
 }
 
+/** The details block a turn's work card opens: its steps. */
+export function workStepsId(agentId: string, workKey: string): string {
+  return `${agentId}:work:${workKey}:steps`;
+}
+
 export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
@@ -224,7 +229,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // The running card redraws with each live update; the turn's first thought rarely changes.
   const intent = useMemo(() => firstLine(work.intent), [work.intent]);
   const entry = useMemo<BlockEntry>(() => ({
-    id: `${agentId}:work:${work.key}:steps`, agentId, at, kind: "tool", seq: 0,
+    id: workStepsId(agentId, work.key), agentId, at, kind: "tool", seq: 0,
     mounted: true, navigable: false, hasBody: true, title: `${label} · ${summary}`, titleMono: false,
     subtitle: [], icon: "Hammer", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
     render: () => <WorkDetails agentId={agentId} at={at} workKey={work.key} calls={work.calls} intent={intent} text={text} tokens={tokens} compact={compact} />,
