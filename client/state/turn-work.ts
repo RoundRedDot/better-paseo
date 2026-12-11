@@ -137,6 +137,22 @@ export function liveWorkKey(first: Entry, scope = ""): string {
   return `live:${scope}s${first.seqStart}`;
 }
 
+/**
+ * A later update of a tool call folded into the one it follows, as the
+ * daemon's projection folds them (`mergeToolCallItems`): the newer status and
+ * fields, but a detail the update does not know keeps the one already known.
+ */
+export function mergeToolCall(existing: ToolCallTimelineItem | undefined, incoming: ToolCallTimelineItem): ToolCallTimelineItem {
+  if (!existing) return incoming;
+  const detail = incoming.detail.type === "unknown" && existing.detail.type !== "unknown" ? existing.detail : incoming.detail;
+  const metadata = existing.metadata || incoming.metadata ? { ...existing.metadata, ...incoming.metadata } : undefined;
+  const merged: ToolCallTimelineItem = { ...existing, ...incoming, detail, ...(metadata ? { metadata } : {}) };
+  if (incoming.status === "failed") merged.error = incoming.error;
+  else if (incoming.status === "completed" || incoming.status === "canceled") merged.error = null;
+  else if (incoming.error !== undefined) merged.error = incoming.error;
+  return merged;
+}
+
 export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: string,
   live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false, passThroughTools = "", scope = ""): TurnWork {
   const calls = new Map<string, ToolCallTimelineItem>();
@@ -147,7 +163,9 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
     if (item.type === "tool_call" && !isUndrawnCall(item)) calls.set(item.callId, item);
     else if (item.type === "reasoning" && intent === null && item.text.trim()) intent = item.text;
   }
-  if (span.active && live) for (const [callId, item] of live) if (!isUndrawnCall(item)) calls.set(callId, item);
+  if (span.active && live) {
+    for (const [callId, item] of live) if (!isUndrawnCall(item)) calls.set(callId, mergeToolCall(calls.get(callId), item));
+  }
   const steps: WorkStep[] = [];
   const files = new Map<string, string[]>();
   let current: TurnWork["current"] = null;
@@ -193,6 +211,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
 export function workSignature(work: TurnWork | null): string {
   if (!work) return "";
   return [work.key, work.running, work.complete, work.durationMs, work.since, work.current?.callId ?? "", work.current?.verb ?? "",
+    work.current?.target ?? "",
     work.thinking, work.intent?.length ?? -1, work.toolCalls,
     ...work.steps.map((step) => `${step.callId}:${step.verb}:${step.filePath ?? ""}`)].join("|");
 }

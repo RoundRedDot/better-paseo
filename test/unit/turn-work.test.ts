@@ -72,16 +72,18 @@ describe("turn work store", () => {
 
   it("notifies nobody for streamed output that the daemon records as new rows, unless a row crosses a turn's end", async () => {
     const entries = [prompt(1, "run"), at(shell("c1", "running", "1"), 2, "run")];
-    const { store, emit, live } = setup(entries);
+    const { store, refetch, emit, live } = setup(entries);
     store.setRunning(true);
     const stop = store.retainLive();
     await flush();
     const notified = vi.fn();
     const unsubscribe = store.subscribeWork(liveAnchor, notified);
     // The first row past the first read asks for a read, which folds it into the call's row.
-    entries[1] = { ...entries[1]!, seqEnd: 3 };
+    const reads = refetch.mock.calls.length;
+    refetch.mockImplementationOnce(async () => page([entries[0]!, { ...entries[1]!, seqEnd: 3 }]));
     live(shell("c1", "running", "1\n2"), 3);
     await flush();
+    expect(refetch.mock.calls.length).toBe(reads + 1);
     live(shell("c1", "running", "1\n2\n3"), 4);
     const placed = notified.mock.calls.length;
     live(shell("c1", "running", "1\n2\n3\n4"), 5);

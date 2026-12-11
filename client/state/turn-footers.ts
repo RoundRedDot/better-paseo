@@ -7,7 +7,7 @@ import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTi
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
-import { collectTurnWork, liveCallSignature, liveWorkKey, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
+import { collectTurnWork, liveCallSignature, liveWorkKey, mergeToolCall, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
 
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch" | "subscribe">;
 interface Target { at: number; text: string }
@@ -638,11 +638,12 @@ export function createTurnFooterStore(
     const previous = live.get(item.callId);
     const running = previous ? turnIndex().spans.at(-1) : undefined;
     const placedBefore = running ? inSpan(running, liveSeqs.get(item.callId), liveTurns.get(item.callId)) : null;
-    live.set(item.callId, item);
+    const merged = mergeToolCall(previous, item);
+    live.set(item.callId, merged);
     if (seq !== undefined) liveSeqs.set(item.callId, seq);
     if (turnId) liveTurns.set(item.callId, turnId);
     // An update is a new row, which can place the call past a turn's end; streamed output alone changes nothing.
-    if (previous && liveCallSignature(previous) === liveCallSignature(item) &&
+    if (previous && liveCallSignature(previous) === liveCallSignature(merged) &&
       (!running || inSpan(running, liveSeqs.get(item.callId), liveTurns.get(item.callId)) === placedBefore)) return;
     liveRevision++;
     listeners.forEach((listener) => listener());

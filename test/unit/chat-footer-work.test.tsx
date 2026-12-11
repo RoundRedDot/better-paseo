@@ -47,7 +47,7 @@ import { ChatFooterWork, FOOTER_SHOW_DELAY_MS } from "../../client/chat-footer-w
 import { useHoldRunningCard, useRunningCardHeld } from "../../client/state/running-card-holders";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { updateEnhancerPreferences } from "../../client/preferences";
-import { detailsApi, readDetails } from "../../client/details/details-store";
+import { detailsApi, MARKER_LINGER_MS, readDetails } from "../../client/details/details-store";
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
 import { getBlock } from "../../client/details/block-registry";
 import { DetailsHostSlot } from "../../client/details/shell/details-host-slot";
@@ -810,11 +810,46 @@ describe("running work card in the chat footer", () => {
       expect(readDetails(harness.agentId).openId).toBe(id);
       expect(slots()).toHaveLength(1);
       await act(async () => detailsApi.close(harness.agentId));
+      // The slot stays while the panel plays out.
+      expect(slots()).toHaveLength(1);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, MARKER_LINGER_MS + 50)); });
       expect(slots()).toHaveLength(0);
     } finally {
       await act(async () => renderer.unmount());
       await act(async () => detailsApi.close(harness.agentId));
     }
+  });
+
+  it("keeps a call's known detail when its completion comes without one", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("x", "running"), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const reads = harness.reads();
+      const raw = { ...shell("x", "completed", 0), detail: { type: "unknown", input: null, output: null } } as ToolCallTimelineItem;
+      await act(async () => { harness.live(raw, "t"); });
+      await act(flush);
+      expect(harness.reads()).toBe(reads);
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work.current).toBeNull();
+      expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("names the running command again when the call's command changes", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("x", "running"), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const watch = { ...shell("x", "running"), detail: { type: "shell", command: "npm test --watch", output: "" } } as ToolCallTimelineItem;
+      await act(async () => { harness.live(watch, "t"); });
+      await act(flush);
+      expect(JSON.stringify(placed(renderer).footer[0]!.children.map((child) => typeof child === "string" ? child : child.findAll(() => true).flatMap((node) => node.children.filter((text) => typeof text === "string"))))).toContain("npm test --watch");
+    } finally { await act(async () => renderer.unmount()); }
   });
 
   it("reads again on its own after a read fails, with nothing else to ask for one", async () => {
