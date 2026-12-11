@@ -47,7 +47,7 @@ import { MarkdownView } from "./components/markdown/markdown-view";
 import { lexBlock } from "./components/markdown/lex";
 import { replyImagePaths, splitLocalImages } from "./components/markdown/render/local-path";
 import { variantMetrics } from "./components/markdown/render/styles";
-import { anchorsReplyTranslation, firstLinePosition, firstLineSource, replyTranslationCard } from "./components/markdown/render/first-line";
+import { anchorsReplyTranslation, bleedsReplyGutter, firstLinePosition, firstLineSource, replyTranslationCard } from "./components/markdown/render/first-line";
 import { hairline } from "./ui/tokens/platform";
 import { useZoomedTokens } from "./ui/text-zoom";
 import { TimelineTailHub } from "./components/hub-live";
@@ -649,8 +649,13 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
     return selection || replyBlockCopy(text, codexDirectives).text.trim() ? { selection } : null;
   });
   const menuTarget = menu ? menu.data.selection ? "selection" : imageOnly ? "image" : "block" : null;
-  const fullWidthHighlight = menuTarget === "block" && gutter > 0 && lexBlock(text, false, codexDirectives)
-    .some((token) => replyTranslationCard(token) === "card");
+  const fullWidthHighlight = menuTarget === "block" && gutter > 0 && (() => {
+    const tokens = lexBlock(text, false, codexDirectives);
+    const leadingIndex = tokens.findIndex((token) => token.type !== "space" && token.type !== "def" && token.type !== "hr");
+    const anchorIndex = actionInProse ? tokens.findIndex(anchorsReplyTranslation) : -1;
+    return tokens.some((token, index) =>
+      replyTranslationCard(token) === "card" || (index !== leadingIndex && index !== anchorIndex && bleedsReplyGutter(token)));
+  })();
   const imageCwd = useContext(PathContext).cwd ?? null;
   const loadImage = useRpc(imageRpc);
   // Quote on an image block attaches the images it shows, as pasting them would.

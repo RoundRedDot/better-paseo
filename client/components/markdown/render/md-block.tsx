@@ -8,7 +8,7 @@ import { renderBlocks } from "./blocks";
 import { nextReuse, type NodeReuse } from "./reuse";
 import type { RenderContext } from "./context";
 import { BlockSelection, blockSelectionPlatform, selectableBlock } from "./block-selection";
-import { firstLinePosition, replyTranslationCard } from "./first-line";
+import { bleedsReplyGutter, firstLinePosition, replyTranslationCard } from "./first-line";
 
 export interface MdBlockProps {
   /** The block's source; for the streaming tail, already repaired. */
@@ -16,6 +16,8 @@ export interface MdBlockProps {
   /** The tail of a reply that is still streaming. */
   open: boolean;
   first: boolean;
+  /** First block inside this MarkdownView (may align with the reply translate button). */
+  leading: boolean;
   openingRuleMargin: number;
   replyAction?: React.ReactNode;
   context: RenderContext;
@@ -28,7 +30,7 @@ export interface MdBlockProps {
  * render context, so a block that is finished renders once and then never
  * again while the rest of the reply streams in (plan §3.1 item 3).
  */
-function MdBlockBody({ raw, open, first, openingRuleMargin, replyAction, context, id }: MdBlockProps) {
+function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction, context, id }: MdBlockProps) {
   // Debug only: a block rendering again after it rendered as a finished
   // (non-tail) block is the cost this component exists to remove.
   const finishedBefore = useRef(false);
@@ -48,7 +50,8 @@ function MdBlockBody({ raw, open, first, openingRuleMargin, replyAction, context
   const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, raw));
   const nodes = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
   const gutter = context.replyGutter ?? 0;
-  const bleed = context.replyGutter !== undefined && tokens.some((token) => replyTranslationCard(token) === "card");
+  const bleed = context.replyGutter !== undefined && !openingRuleMargin && tokens.some((token) =>
+    replyTranslationCard(token) === "card" || (!leading && !replyAction && bleedsReplyGutter(token)));
   const content = context.blockSelection !== false && blockSelectionPlatform() && selectableBlock(tokens)
     ? <BlockSelection source={raw} blocks={tokens} tokens={context.tokens}>{nodes}</BlockSelection>
     : nodes;
@@ -78,6 +81,7 @@ function sameBlock(prev: MdBlockProps, next: MdBlockProps): boolean {
     prev.raw === next.raw &&
     prev.open === next.open &&
     prev.first === next.first &&
+    prev.leading === next.leading &&
     prev.openingRuleMargin === next.openingRuleMargin &&
     prev.replyAction === next.replyAction &&
     prev.context === next.context &&

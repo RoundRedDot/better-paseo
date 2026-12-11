@@ -201,22 +201,27 @@ export function MarkdownView({
     const before = drawn.current?.context === context && drawn.current.firstBlock === firstBlock ? drawn.current.blocks : null;
     const last = displayBlocks.length - 1;
     const openingRule = openingRuleMargin !== 0 ? displayBlocks.findIndex((block) => block.trim() !== "") : -1;
+    const leadingContent = displayBlocks.findIndex((raw, index) =>
+      lexBlock(raw, streaming && index === last, codexDirectives).some((token) =>
+        token.type !== "space" && token.type !== "def" && token.type !== "hr"));
     const actionIndex = replyProseAction ? displayBlocks.findIndex((raw, index) =>
       lexBlock(raw, streaming && index === last, codexDirectives).some(anchorsReplyTranslation)) : -1;
     const next = displayBlocks.map((raw, index): DrawnBlock => {
       const open = streaming && index === last;
       const ruleMargin = index === openingRule ? openingRuleMargin : 0;
       const replyAction = index === actionIndex ? replyProseAction : undefined;
+      const leading = index === leadingContent;
       const previous = before?.[index];
-      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin && previous.replyAction === replyAction) return previous;
+      if (previous && previous.raw === raw && previous.open === open && previous.ruleMargin === ruleMargin && previous.replyAction === replyAction && previous.leading === leading) return previous;
       return {
         raw,
         open,
+        leading,
         ruleMargin,
         replyAction,
         node: (
           <MdBlock key={`b${index}`} id={`b${index}`} raw={raw} open={open} first={firstBlock && index === 0}
-            openingRuleMargin={ruleMargin} replyAction={replyAction} context={context} />
+            leading={leading} openingRuleMargin={ruleMargin} replyAction={replyAction} context={context} />
         ),
       };
     });
@@ -255,6 +260,7 @@ export function MarkdownView({
 interface DrawnBlock {
   raw: string;
   open: boolean;
+  leading: boolean;
   ruleMargin: number;
   replyAction?: React.ReactNode;
   node: React.ReactNode;

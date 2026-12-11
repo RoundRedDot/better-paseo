@@ -778,6 +778,93 @@ describe("timeline translation", () => {
     expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
   });
 
+  it.each(["web", "ios", "android"] as const)("draws a code fence below prose at full reply width on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const text = ["Run directly:", "", "```sh", "ssh host-01", "```", "", "Done."].join("\n");
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text, phase: "complete" }, platform) as never));
+    });
+    const shellLabel = renderer!.root.find((node) => String(node.type) === "Text" && textContent(node) === "Shell");
+    const codeCard = shellLabel.parent!.parent!;
+    const root = markdownRoots()[0]!;
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(root)?.width).toBe(320 - 32);
+    expect(frames.get(codeCard)?.width).toBe(320);
+    expect(frames.get(codeCard)?.left).toBe(0);
+  });
+
+  it.each(["web", "ios", "android"] as const)("draws tables, quotes, rules, and Codex boxes below prose at full reply width on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const text = [
+      "Intro prose.",
+      "",
+      "| A | B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "",
+      "> Quoted note.",
+      "",
+      "---",
+      "",
+      '::artifact-template{skill_name="s" skill_directory="/d" display_name="Report" artifact_kind="document"}',
+      "",
+      ':codex-file-citation{path="/repo/report.pdf" purpose="output"}',
+    ].join("\n");
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(MarkdownView, {
+        text, codexDirectives: true, tokens: makeTokens(platform === "web" ? "web" : "ios"), variant: "document", replyGutter: 32,
+      }));
+    });
+    const frames = measureHostTree(renderer!.root, { width: 320 - 32 });
+    const tableScroll = renderer!.root.find((node) => String(node.type) === "ScrollView");
+    const quoteBox = renderer!.root.find((node) => String(node.type) === "View" && StyleSheet.flatten(node.props.style)?.borderLeftWidth === 2);
+    const template = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-template");
+    const fileGroup = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-file-group");
+    expect(frames.get(tableScroll)?.width).toBe(320);
+    expect(frames.get(quoteBox)?.width).toBe(320);
+    expect(frames.get(template)?.width).toBe(320);
+    if (platform !== "web") expect(frames.get(fileGroup)?.width).toBe(320);
+  });
+
+  it.each([
+    { label: "first row", text: "```sh\nssh host-01\n```\n\nAfter.", data: {} },
+    { label: "continued row", text: "```sh\nssh host-01\n```\n\nAfter.", data: { blockIndex: 1 } },
+    { label: "rule-led row", text: "---\n\n```sh\nssh host-01\n```\n\nAfter.", data: {} },
+    { label: "card-led row", text: "```md\n# Title\n```\n\n```sh\nssh host-01\n```", data: {} },
+  ])("keeps a reply-translate-anchored code fence clear of the button in a $label", async ({ text, data }) => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text, phase: "complete", ...data }, "ios") as never));
+    });
+    const shellLabel = renderer!.root.find((node) => String(node.type) === "Text" && textContent(node) === "Shell");
+    const codeCard = shellLabel.parent!.parent!;
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(codeCard)!.left + frames.get(codeCard)!.width).toBeLessThanOrEqual(frames.get(slot)!.left);
+  });
+
+  it("keeps an opening table and opening quote clear of the reply translate button", async () => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    for (const [text, target] of [
+      ["| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter.", () => renderer!.root.find((node) => String(node.type) === "ScrollView")],
+      ["> Quoted opening.\n\nAfter.", () => renderer!.root.find((node) => String(node.type) === "View" && StyleSheet.flatten(node.props.style)?.borderLeftWidth === 2)],
+    ] as const) {
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+          assistantProps({ text, phase: "complete" }, "ios") as never));
+      });
+      const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+      const frames = measureHostTree(renderer!.root, { width: 320 });
+      const box = frames.get(target())!;
+      expect(box.left + box.width).toBeLessThanOrEqual(frames.get(slot)!.left);
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+    }
+  });
   it("keeps a tool header mounted as a translatable result arrives", async () => {
     const tool = (status: "running" | "completed", result?: string) => <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={status === "running"}>
       <ToolCallout timelineCard tokens={makeTokens()} data={classifyTool({
