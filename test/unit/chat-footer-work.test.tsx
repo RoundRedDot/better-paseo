@@ -48,6 +48,8 @@ import { useHoldRunningCard, useRunningCardHeld } from "../../client/state/runni
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
 import { updateEnhancerPreferences } from "../../client/preferences";
 import { detailsApi, readDetails } from "../../client/details/details-store";
+import { DisclosureHeader } from "../../client/ui/disclosure-header";
+import { getBlock } from "../../client/details/block-registry";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
@@ -74,7 +76,13 @@ function setup(initial: TimelineEntry[]) {
   let handler: Parameters<PaseoAgentTimelineHandle["subscribe"]>[0] | null = null;
   const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: vi.fn(async () => {}) });
   let gate: Promise<void> | null = null;
-  const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => { if (gate) await gate; return page(entries); });
+  let stale = false;
+  const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => {
+    // A stale read answers with the timeline as it was when the read went out.
+    const sent = entries;
+    if (gate) await gate;
+    return page(stale ? sent : entries);
+  });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
   runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) }, providers: { listModels: async () => catalog } };
   const emit = (event: PaseoAgentTimelineEvent["event"]) => handler?.({ agentId, event } as PaseoAgentTimelineEvent);
@@ -86,7 +94,12 @@ function setup(initial: TimelineEntry[]) {
     reads: () => refetch.mock.calls.length,
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** Reads wait until the returned function runs. */
-    holdReads() { let open!: () => void; gate = new Promise((resolve) => { open = resolve; }); return () => { gate = null; open(); }; },
+    holdReads(answerAsSent = false) {
+      let open!: () => void;
+      stale = answerAsSent;
+      gate = new Promise((resolve) => { open = resolve; });
+      return () => { gate = null; stale = false; open(); };
+    },
     live: (item: ToolCallTimelineItem, turnId: string) =>
       emit({ type: "timeline", provider: "codex", item, turnId } as PaseoAgentTimelineEvent["event"]),
     emit,
@@ -292,12 +305,18 @@ describe("running work card in the chat footer", () => {
     await act(flush);
     await act(pastDelay);
     try {
-      const id = `${harness.agentId}:work:${placed(renderer).footer[0]!.props.work.key}:steps`;
-      await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+      const card = placed(renderer).footer[0]!;
+      const id = stepsId(harness.agentId, card);
+      // Opened as a reader opens it: the card's title.
+      await act(async () => card.findAllByType(DisclosureHeader)[0]!.props.onToggle());
+      expect(readDetails(harness.agentId).openId).toBe(id);
       await act(async () => renderer.update(chat(harness.agentId, replyRow(harness.agentId, 3, "Looking", "streaming"))));
       await act(flush);
       expect(placed(renderer).rows).toHaveLength(1);
+      // The reply's card has the panel now, and the turn's next step shows in it.
+      await act(async () => { harness.live(shell("c1", "completed", 0), "t"); });
       expect(readDetails(harness.agentId).openId).toBe(id);
+      expect(getBlock(harness.agentId, id)?.title).toMatch(/2 步|2 steps/);
     } finally {
       await act(async () => renderer.unmount());
     }
@@ -433,6 +452,38 @@ describe("running work card in the chat footer", () => {
       await act(flush);
       await act(pastDelay);
       expect(placed(renderer).footer.map((card) => card.props.work.running)).toEqual([true]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("reads again for a call that arrived while a read that missed it was in flight", async () => {
+    const harness = setup([]);
+    const land = harness.holdReads(true);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    try {
+      // The read went out before the turn's first call; the call arrives while it is in flight.
+      harness.setEntries([call(shell("c0", "completed", 0), 1, "bg")]);
+      await act(async () => { harness.live(shell("c0", "completed", 0), "bg"); });
+      await act(async () => land());
+      await act(flush);
+      await act(pastDelay);
+      expect(harness.reads()).toBe(2);
+      expect(placed(renderer).footer).toHaveLength(1);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("reads again once per call, not for each update of a call, while no read shows the running turn", async () => {
+    const harness = setup([]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    try {
+      const before = harness.reads();
+      for (let update = 0; update < 8; update++) {
+        await act(async () => { harness.live({ ...shell("c0", "running"), detail: { type: "shell", command: "npm test", output: `line ${update}` } }, "bg"); });
+        await act(flush);
+      }
+      expect(harness.reads() - before).toBe(1);
     } finally { await act(async () => renderer.unmount()); }
   });
 

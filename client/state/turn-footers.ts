@@ -198,7 +198,13 @@ export function createTurnFooterStore(
   // The entries as of the last published read: a read assigns `entries`
   // before its footers settle, and the cards follow the footers.
   let workEntries: Entry[] = [];
+  /** The timeline epoch `workEntries` came from: their sequence numbers count within it. */
+  let workScope = "";
   let index: TurnIndex | null = null;
+  // Live calls that found no running turn in the last read, each asking for one more read
+  // (`readForLive`) that a read already in flight does not satisfy.
+  const orphanCalls = new Set<string>();
+  let readForLive = false;
   const live = new Map<string, ToolCallTimelineItem>();
   let liveRevision = 0;
   let liveThinking = false;
@@ -348,6 +354,7 @@ export function createTurnFooterStore(
     footers = next;
     split = { running: isRunning, activeTurnId, marks, fromStart };
     workEntries = items;
+    workScope = `${epoch}:`;
     index = null;
     // The read now holds every call the subscription delivered before it.
     if (!isRunning) live.clear();
@@ -359,8 +366,9 @@ export function createTurnFooterStore(
     dirty = true;
     if (!pending) {
       pending = Promise.resolve().then(async () => {
-        while (dirty && retained()) {
+        while ((dirty || readForLive) && retained()) {
           dirty = false;
+          readForLive = false;
           const ticket = generation;
           try { await read(ticket); }
           catch {
@@ -390,9 +398,11 @@ export function createTurnFooterStore(
       if (event.type === "timeline") {
         if (event.item.type === "tool_call") {
           noteLiveCall(event.item);
-          // A read that landed before the turn's first item holds no running turn for the call to join.
-          // Read again after any read in flight, without dropping it: a burst of calls costs one more read.
-          if (running === true && retained() && !turnIndex().spans.at(-1)?.active) {
+          // A read that landed before the turn's first item holds no running turn for the call to join:
+          // read again, once per call, after any read in flight.
+          if (running === true && retained() && !turnIndex().spans.at(-1)?.active && !orphanCalls.has(event.item.callId)) {
+            orphanCalls.add(event.item.callId);
+            readForLive = true;
             pageReader.invalidate();
             void request();
           }
@@ -406,6 +416,7 @@ export function createTurnFooterStore(
         footers = new Map();
         index = null;
         live.clear();
+        orphanCalls.clear();
         liveThinking = false;
         liveRevision++;
         if (event.type === "replacement") usageByTurn.clear();
@@ -419,6 +430,7 @@ export function createTurnFooterStore(
           usageByTurn.set(event.turnId, { ...event.usage });
         }
         // The server records every ended turn's timing, and usage on completion.
+        orphanCalls.clear();
         if (event.type !== "turn_started") recordedStale = true;
         else if (live.size) { live.clear(); liveRevision++; }
         noteLiveThinking(false);
@@ -511,8 +523,8 @@ export function createTurnFooterStore(
     if (span && (anchor.kind === "live" || (span.reply !== null && owns(span.reply.text)))) {
       // The running card's key names its turn: details opened from one turn's card stay that turn's,
       // and the next turn's card, under another key, never takes them over.
-      const workKey = anchor.kind === "live" ? liveWorkKey(workEntries[span.start]!) : key;
-      const collected = collectTurnWork(workEntries, span, workKey, live, liveThinking, passThroughTools);
+      const workKey = anchor.kind === "live" ? liveWorkKey(workEntries[span.start]!, workScope) : key;
+      const collected = collectTurnWork(workEntries, span, workKey, live, liveThinking, passThroughTools, workScope);
       if (anchor.kind === "reply") {
         const footer = get(anchor.at, anchor.text);
         if (footer && footer.durationMs !== null) collected.durationMs = footer.durationMs;

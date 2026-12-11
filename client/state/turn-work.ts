@@ -127,17 +127,18 @@ function pendingStep(item: ToolCallTimelineItem): { verb: WorkVerb; target: stri
  * item is a thought, which the standard level does not draw.
  */
 /**
- * The running card's key for the turn starting at `first`: its turn ID, or
- * else the first item's place in the timeline. Not its timestamp: the host
- * moves a call's timestamp to when it finished, and a turn without a prompt
- * starts with a call.
+ * The running card's key for the turn starting at `first`: the first item's
+ * place in the timeline, within the timeline's `scope` (its epoch). Not its
+ * timestamp: the host moves a call's timestamp to when it finished, and a
+ * turn without a prompt starts with a call. Not its turn ID: a provider can
+ * number turns again after its session is rebuilt.
  */
-export function liveWorkKey(first: Entry): string {
-  return first.turnId ? `live:${first.turnId}` : `live:s${first.seqStart}`;
+export function liveWorkKey(first: Entry, scope = ""): string {
+  return `live:${scope}s${first.seqStart}`;
 }
 
 export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: string,
-  live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false, passThroughTools = ""): TurnWork {
+  live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false, passThroughTools = "", scope = ""): TurnWork {
   const calls = new Map<string, ToolCallTimelineItem>();
   let intent: string | null = null;
   for (let index = span.start; index <= span.end; index++) {
@@ -172,7 +173,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
   const duration = span.prompt && !span.active ? lastAt - span.prompt.at : NaN;
   return {
     key,
-    liveKey: liveWorkKey(entries[span.start]!),
+    liveKey: liveWorkKey(entries[span.start]!, scope),
     running: span.active,
     complete: span.whole,
     durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,

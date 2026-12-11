@@ -3,6 +3,7 @@ import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpase
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { createTurnFooterStore, type WorkAnchor } from "../../client/state/turn-footers";
 import { measureLineCount } from "../../client/components/turn-work-card";
+import { liveWorkKey } from "../../client/state/turn-work";
 import { timelineEntry as entry, timelinePage as page, type TimelineEntry } from "./helpers/turn-timeline";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -177,5 +178,15 @@ describe("turn work store", () => {
     expect(measureLineCount(tool("w", { type: "write", filePath: "b.ts", content: "x\ny\n" }, "completed", "Write")))
       .toEqual({ added: 2, removed: 0, viewable: true });
     expect(measureLineCount(tool("e", { type: "edit", filePath: "b.ts" }))).toBeNull();
+  });
+});
+
+describe("liveWorkKey", () => {
+  it("names a turn by its first item's place in the timeline and the timeline's epoch, not its turn ID or time", () => {
+    const first = entry({ type: "user_message", text: "go" }, 4, 1000, "turn-1");
+    // The host moves a call's time; a rebuilt session numbers turns again; a new epoch numbers items again.
+    expect(liveWorkKey({ ...first, timestamp: new Date(5000).toISOString() }, "e:")).toBe(liveWorkKey(first, "e:"));
+    expect(liveWorkKey(entry({ type: "user_message", text: "go" }, 9, 9000, "turn-1"), "e:")).not.toBe(liveWorkKey(first, "e:"));
+    expect(liveWorkKey(first, "f:")).not.toBe(liveWorkKey(first, "e:"));
   });
 });
