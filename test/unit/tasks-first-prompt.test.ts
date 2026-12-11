@@ -21,6 +21,20 @@ function fakeApi(pages: (Page | Error)[]) {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("first prompt", () => {
+  it("reads every page of one request through the handle it began with", async () => {
+    // A routed board API answers `ref` by where the card is now: once the card leaves its host, a later ref goes elsewhere.
+    const first = vi.fn(async () => ({ error: null, entries: [{ item: { type: "assistant_message", text: "hi" } }], hasNewer: true, endCursor: { epoch: "e", seq: 8 } }));
+    const later = vi.fn(async () => ({ error: null, entries: [{ item: { type: "user_message", text: "Start here" } }], hasNewer: false }));
+    let refs = 0;
+    const timeline = { refetch: vi.fn(async (options: { cursor?: unknown }) => (options.cursor ? later() : first())) };
+    const elsewhere = { refetch: vi.fn(async () => ({ error: null, entries: [{ item: { type: "user_message", text: "Another host's" } }], hasNewer: false })) };
+    const api = { agents: { ref: () => (++refs === 1 ? { timeline } : { timeline: elsewhere }) } };
+    const store = createFirstPromptStore(api as never);
+    await store.request("moved");
+    expect(store.read("moved")).toMatchObject({ state: "ready", text: "Start here" });
+    expect(elsewhere.refetch).not.toHaveBeenCalled();
+    expect(timeline.refetch).toHaveBeenCalledTimes(2);
+  });
   it("marks a search-owned refresh of an empty prompt as loading", async () => {
     const held = heldApi();
     const store = createFirstPromptStore(held.api as never);

@@ -5,7 +5,7 @@ import type { LaneId, LaneModel, TaskCard } from "../../client/tasks/model";
 
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
-import { ANNOUNCE_AFTER_MS, FLASH_AFTER_ENTER_MS, FLASH_AFTER_SCROLL_MS, NEW_WINDOW_MS, createNewCardStore, newCardStore, pillDirection, resetNewCards, useNewCardOutline } from "../../client/tasks/board/new-cards";
+import { ANNOUNCE_AFTER_MS, FLASH_AFTER_ENTER_MS, FLASH_AFTER_SCROLL_MS, NEW_WINDOW_MS, createNewCardStore, newCardStore, pillDirection, resetNewCards, useNewCardOutline, useSeenCards } from "../../client/tasks/board/new-cards";
 import { FRESH_MS, useFreshIds } from "../../client/tasks/board/board-parts";
 
 const NOW = Date.parse("2026-11-04T12:00:00Z");
@@ -169,5 +169,50 @@ describe("lane motion: a card added after a lane's last", () => {
     expect(appended([], [{ id: "a" }])).toBe(false);
     expect(appended([{ id: "a" }], [{ id: "a" }])).toBe(false);
     expect(appended([{ id: "a" }], [{ id: "b" }, { id: "a" }])).toBe(false);
+  });
+});
+
+describe("cards a lane list reports on screen", () => {
+  it("leaves a new card's prompt and outline to that card, not another host's task the board shows under its id instead", () => {
+    resetNewCards();
+    const store = newCardStore("host-swap");
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    store.track(lanes([card("old", "running", 1000)]));
+    // The own host's new task, not seen yet; then the host filter shows only Studio, whose older task has the same id.
+    store.track(lanes([card("old", "running", 1000), card("x", "running", 0)]));
+    expect(store.pending("running")).toEqual(["x"]);
+    const other = card("x", "running", 10 * 60_000, { host: studio });
+    store.track(lanes([other]));
+    expect(store.pending("running")).toEqual([]);
+    expect(store.mayFlash(other)).toBe(false);
+    // Seeing Studio's card spends nothing of the own one's.
+    store.track(lanes([card("x", "running", 0)]));
+    store.seen(["studio\u0000x"]);
+    expect(store.flash("x").key).toBe(0);
+    resetNewCards();
+  });
+
+  it("counts another host's new card seen once its row shows, though the row is keyed by host and id", () => {
+    resetNewCards();
+    const store = newCardStore("host-seen");
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const old = card("old", "running", 1000);
+    store.track(lanes([old]));
+    const fresh = card("fresh", "running", 0, { host: studio });
+    store.track(lanes([old, fresh]));
+    // By host and id (`taskKey`): another host's task under the id is another task.
+    expect(store.pending("running")).toEqual(["studio\u0000fresh"]);
+    let seen!: ReturnType<typeof useSeenCards>;
+    function Probe() {
+      seen = useSeenCards("host-seen", "running", true);
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    // As `VirtualizedList` reports it: the row's key is its `keyExtractor`'s (`taskKey`).
+    act(() => seen.viewabilityConfigCallbackPairs[0]!.onViewableItemsChanged({ viewableItems: [{ key: "studio\u0000fresh", item: fresh, index: 1, isViewable: true }] as never }));
+    expect(store.pending("running")).toEqual([]);
+    act(() => renderer.unmount());
+    resetNewCards();
   });
 });

@@ -16,13 +16,13 @@ import { SwitchTrack } from "../../ui/switch-track";
 import { useSwitchSpace } from "../../ui/use-switch-space";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { easing } from "../../ui/tokens/motion";
-import { clearedParams, emptyGroupsIcon, searchWorkspaceGroups, shownFilterOptions, toggleProject, type FilterOption, type FilterOptions } from "./filter-options";
+import { FILTER_ICONS, clearedParams, emptyGroupsIcon, searchWorkspaceGroups, shownFilterOptions, toggleProject, type FilterOption, type FilterOptions } from "./filter-options";
 import { matchesSearch, searchWords } from "./search";
 import { iconlessProjects, useRequestProjectIcons } from "./project-icons";
 import { detailScrollProps } from "../cards/detail-scrollbar";
 import { useLaneScrollbar } from "./lane-scrollbar";
 import { resolveBoardParams, toggleItem } from "./params";
-import { SORT_GROUPS, SORT_ICONS, sortDirectionIcon, sortDirections } from "./board-menus";
+import { SORT_GROUPS, SORT_ICONS, hostIconColor, sortDirectionIcon, sortDirections } from "./board-menus";
 import { sameSort, type BoardSort, type SortKey } from "./sort";
 import { sortOrderLabel } from "./strings";
 import type { BoardController } from "./use-board";
@@ -92,7 +92,7 @@ export function FilterSheetBody(props: {
   const [viewport, setViewport] = useState(0);
   const groups = searchWorkspaceGroups(shown.workspaceGroups, query);
   const home = useHomeDirectory();
-  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
+  const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath && !project.group.projectPathForeign ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
   // While searching, the workspaces fill the scroller at least, so their field
   // can stay at its top above the keyboard however few rows match.
   const holdTop = searching || query.trim() !== "";
@@ -171,6 +171,25 @@ export function FilterSheetBody(props: {
             </>
           ) : null}
           {!props.phone && !props.tablet && props.laneWidth ? range : null}
+          {/* With one configured host there is nothing to pick between: the group hides. */}
+          {board.hosts.options.length > 1 ? (
+            <CollapsibleGroup title={strings.host} icon={FILTER_ICONS.host} theme={theme} testID="filter-sheet-hosts">
+              {shown.hosts?.length ? null : <Muted text={strings.noOptions} theme={theme} />}
+              <ChipWrap>
+                {(shown.hosts ?? []).map((host) => (
+                  <Chip
+                    key={host.id}
+                    option={host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }}
+                    theme={theme}
+                    pill={props.phone}
+                    leading={<Icon name={host.glyph} size={14} color={hostIconColor(host.color, theme)} />}
+                    hideCount
+                    onPress={() => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, host.id) }))}
+                  />
+                ))}
+              </ChipWrap>
+            </CollapsibleGroup>
+          ) : null}
           <CollapsibleGroup title={strings.agent} icon="Bot" theme={theme} testID="filter-sheet-agents">
             {shown.agents.length === 0 ? <Muted text={strings.noOptions} theme={theme} /> : null}
             <ChipWrap>

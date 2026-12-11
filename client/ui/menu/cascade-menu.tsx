@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type TextInput as NativeTextInput, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type AccessibilityRole, type TextInput as NativeTextInput, type ViewStyle } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, useTasksFontScale, taskControlHeight } from "../../tasks/typography";
@@ -579,9 +579,12 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
   const labelColor = danger ?? colors.foreground;
   return (
     <Pressable
-      accessibilityRole={item.accessibilityRole ?? "menuitem"}
+      // The web reads a checkable item's state only off `menuitemcheckbox`; React Native's roles have none.
+      accessibilityRole={(item.accessibilityRole === "menuitemcheckbox" ? (Platform.OS === "web" ? "menuitemcheckbox" : "menuitem") : item.accessibilityRole ?? "menuitem") as AccessibilityRole}
       accessibilityLabel={item.accessibilityLabel ?? item.label}
       accessibilityState={{ disabled: item.disabled, checked: item.checked, expanded: item.submenu ? props.active : undefined }}
+      // React Native for Web writes `aria-checked` from this prop, not from `accessibilityState`.
+      aria-checked={item.checked}
       disabled={item.disabled}
       onHoverIn={props.onHover}
       onHoverOut={props.onHoverOut}

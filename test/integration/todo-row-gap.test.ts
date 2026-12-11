@@ -1,0 +1,165 @@
+/**
+ * Todo updates among the folded rows of a turn, measured in the installed
+ * app's real web client (setup as in `footer-layout.test.ts`). An omp turn at
+ * the standard level, as reported on 2026-12-09: a failed read, a question,
+ * three todo updates with hidden reads between them, the final checklist, a
+ * failed command and the reply.
+ *
+ * Paseo splits a todo update into an item per change and hangs 16pt under
+ * every plugin item. Each checklist kept that gap where calls take 12 of it
+ * back, and the first update, split three ways, left more than its row could
+ * take back. `BP_FOOTER_PLUGIN_REF=<commit>` installs that commit's plugin
+ * instead of this checkout, to show the test fails on the code it guards.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Browser, Page } from "playwright-core";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
+import { connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
+import { pluginCopy } from "./helpers/plugin-copy";
+
+const PROVIDER = "bp-footer";
+const BUILTIN_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "grok", "fx", "goose", "hoplite", "muse"];
+const providerDir = path.resolve(__dirname, "footer-provider");
+
+function atLeast(version: string | null, minimum: [number, number, number]): boolean {
+  if (!version) return false;
+  const parts = version.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((parts[i] ?? 0) !== minimum[i]) return (parts[i] ?? 0) > minimum[i]!;
+  }
+  return true;
+}
+
+const runnable = Boolean(paseoBin()) && webHostAvailable() && atLeast(webHostVersion(), [0, 17, 5]);
+
+interface Row { text: string; top: number; bottom: number }
+
+/** The plugin items drawn from the one whose text starts with `first` down to the one holding `last`. */
+function rowsBetween(page: Page, first: string, last: string): Promise<Row[]> {
+  return page.evaluate(({ first, last }) => {
+    const drawn = [...document.querySelectorAll("[data-bcroot]")]
+      .filter((root) => root.getBoundingClientRect().height > 0 && !root.parentElement?.closest("[data-bcroot]"))
+      .map((root) => {
+        const box = root.getBoundingClientRect();
+        return { text: root.textContent ?? "", top: box.top, bottom: box.bottom };
+      })
+      .sort((a, b) => a.top - b.top);
+    const start = drawn.findIndex((row) => row.text.startsWith(first));
+    const end = drawn.findIndex((row, index) => index > start && row.text.includes(last));
+    return start < 0 || end < 0 ? [] : drawn.slice(start, end + 1);
+  }, { first, last });
+}
+
+describe.skipIf(!runnable)("todo updates among folded rows, in the real web client", () => {
+  let daemon: PrivateDaemon;
+  let connection: Connection;
+  let browser: Browser;
+  let web: Awaited<ReturnType<typeof serveWebHost>>;
+  let plugin: string;
+  let page: Page;
+  let errors: string[];
+
+  async function settle(agentId: string) {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const listed = JSON.parse(await paseo(["ls", "-a", "--json", "--host", daemon.host])) as Array<{ id: string; status: string }>;
+      if (listed.find((agent) => agent.id === agentId)?.status === "idle") return;
+    }
+    throw new Error(`agent ${agentId} never settled`);
+  }
+
+  beforeAll(async () => {
+    web = await serveWebHost();
+    // Only the test provider runs: no relay, usage polling or built-in (real) provider.
+    daemon = await createPrivateDaemon({
+      config: {
+        daemon: { cors: { allowedOrigins: [web.url] }, relay: { enabled: false }, usage: { enabled: false } },
+        agents: { providers: Object.fromEntries(BUILTIN_PROVIDERS.map((id) => [id, { enabled: false }])) },
+      },
+      cleanEnv: true,
+    });
+    await daemon.start();
+    await installDirectoryPlugin(daemon, providerDir, PROVIDER);
+    plugin = pluginCopy(process.env.BP_FOOTER_PLUGIN_REF);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+    const cwd = path.join(daemon.home, "work");
+    fs.mkdirSync(cwd, { recursive: true });
+    connection = await connect(daemon.host, "better-paseo-todo-row-gap");
+
+    // An earlier list, so the first update of the reported turn adds three
+    // tasks and Paseo splits it three ways. The daemon stamps a burst of items
+    // with one millisecond; real updates come seconds apart (`wait:`).
+    const prompts = [
+      "todo:old wait:20 reply:earlier",
+      "failread:missing.rs ask wait:20 todo:0 wait:20 read:a.rs read:b.rs wait:20 todo:1 wait:20 read:c.rs wait:20 todo:2 wait:20 read:d.rs wait:20 todo:3 wait:20 failcmd reply:finished",
+      "todo:1 wait:20 boundary:after-todo",
+    ];
+    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "todo rows", prompt: prompts[0]! });
+    await settle(agent.id);
+    for (const prompt of prompts.slice(1)) {
+      await connection.api.agents.ref(agent.id).send(prompt);
+      await settle(agent.id);
+    }
+
+    browser = await launchChrome();
+    const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 3000 });
+    page = connected.page;
+    errors = connected.errors;
+    // Every turn laid out in full, as the report shows them.
+    await page.evaluate(() => {
+      const settings = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}") as Record<string, unknown>;
+      localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...settings, chatDisplay: "full" }));
+    });
+    await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
+    // Paseo 0.19 asks before it runs a plugin in the app.
+    const toolbars = page.locator('[data-testid="footer-toolbar"]');
+    const allow = page.getByText("Allow", { exact: true });
+    await Promise.race([allow.waitFor({ timeout: 60_000 }), toolbars.first().waitFor({ timeout: 60_000 })]).catch(() => {});
+    if (await allow.isVisible()) await allow.click();
+    await page.getByText("after-todo", { exact: true }).waitFor({ timeout: 120_000 });
+    await page.getByText("missing.rs", { exact: true }).waitFor({ timeout: 10_000 });
+    // Rows settle a layout pass after they mount.
+    await page.waitForTimeout(2_000);
+  }, 900_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await web?.close();
+    await connection?.close();
+    await daemon?.dispose();
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  }, 120_000);
+
+  it("spaces folded todo rows and the checklist 4pt apart, as calls are", async () => {
+    const drawn = await rowsBetween(page, "missing.rs", "finished");
+    const pairs = drawn.slice(1).map((row, index) => ({
+      from: drawn[index]!.text.slice(0, 32),
+      to: row.text.slice(0, 32),
+      gap: Math.round(row.top - drawn[index]!.bottom),
+    }));
+    // Failed read, question, three folded updates, the checklist, failed command, reply.
+    expect(drawn, JSON.stringify(pairs)).toHaveLength(8);
+    expect(pairs.map((pair) => pair.gap), JSON.stringify(pairs)).toEqual(pairs.map(() => 4));
+  });
+
+  it("keeps the host gap under a checklist above a Codex rule", async () => {
+    const gap = await page.evaluate(() => {
+      const block = [...document.querySelectorAll("[data-bcblock]")].find((element) => element.textContent === "after-todo")!;
+      const rule = block.previousElementSibling!.firstElementChild!.getBoundingClientRect();
+      const checklist = [...document.querySelectorAll("[data-bcroot]")]
+        .filter((root) => root.getBoundingClientRect().height > 0 && !root.contains(block) &&
+          (root.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .at(-1)!;
+      const box = checklist.getBoundingClientRect();
+      return { text: checklist.textContent?.slice(0, 5), gap: Math.round(rule.top - box.bottom) };
+    });
+    expect(gap).toEqual({ text: "Tasks", gap: 12 });
+  });
+
+  it("raises no page errors", () => {
+    expect(errors.filter((error) => !/favicon|Failed to load resource/.test(error))).toEqual([]);
+  });
+});

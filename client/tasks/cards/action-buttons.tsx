@@ -40,6 +40,8 @@ export function CardButton(props: {
   arrow?: boolean;
   /** The parent card's hover-hint key while this action has no visible label. */
   hint?: string;
+  /** Always show `hint` on hover, even while the button's label is visible (e.g. a disabled reason). */
+  alwaysHint?: boolean;
   /** A question's written option: no icon, so its label never folds away. */
   labelOnly?: boolean;
   /**
@@ -102,7 +104,7 @@ export function CardButton(props: {
         }
       }}
       onHoverOut={() => { hoverProps.onHoverOut(); setExpanded(false); }}
-      {...hintProps(square ? props.hint : undefined)}
+      {...hintProps(props.alwaysHint || square ? props.hint : undefined)}
       testID={props.testID}
       style={({ pressed }) => ({
         // A phone's button grows with a large system font.
@@ -119,6 +121,7 @@ export function CardButton(props: {
         justifyContent: "center",
         gap: 4,
         opacity: disabled ? 0.6 : 1,
+        ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),
         ...webTransition,
         ...fit.style,
       })}

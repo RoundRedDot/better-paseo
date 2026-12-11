@@ -93,7 +93,13 @@ export interface SidebarSelection {
   id: string | null;
   tab: DetailTab;
   /** Earlier cards, newest last, for the back row after a parent or subtask jump. */
-  back: { id: string; tab: DetailTab }[];
+  back: { id: string; host?: string; tab: DetailTab }[];
+  /**
+   * The host of the card shown, on the all-hosts board (`hostKeyOf`): another
+   * host's id, absent for the board's own. A task is its id on its host: a
+   * same-id card of another host is not the one shown.
+   */
+  host?: string;
 }
 
 export const NO_SELECTION: SidebarSelection = { id: null, tab: "messages", back: [] };
@@ -104,8 +110,8 @@ export type SelectionAction =
    * `parent`: the card whose subtask row was pressed, kept to go back to, so
    * a subtask shown from its parent's card has the parent one press away.
    */
-  | { type: "click"; id: string; parent?: string }
-  /** A parent or subtask link in the sidebar: shown, the current one kept to go back to. */
+  | { type: "click"; id: string; host?: string | null; parent?: string }
+  /** A parent or subtask link in the sidebar: shown, the current one kept to go back to. It runs on the host of the card it was pressed on. */
   | { type: "jump"; id: string }
   | { type: "tab"; tab: DetailTab }
   | { type: "back" }
@@ -115,12 +121,13 @@ export function selectionReducer(state: SidebarSelection, action: SelectionActio
   switch (action.type) {
     case "click": {
       const parent = action.parent && action.parent !== action.id ? action.parent : undefined;
-      if (state.id === action.id && (parent ? state.back.length === 1 && state.back[0]!.id === parent : state.back.length === 0)) return state;
-      return { id: action.id, tab: "messages", back: parent ? [{ id: parent, tab: "messages" }] : [] };
+      const host = action.host ?? undefined;
+      if (state.id === action.id && state.host === host && (parent ? state.back.length === 1 && state.back[0]!.id === parent : state.back.length === 0)) return state;
+      return withHost({ id: action.id, tab: "messages", back: parent ? [withHost({ id: parent, tab: "messages" }, host)] : [] }, host);
     }
     case "jump":
       if (state.id === action.id) return state;
-      return { id: action.id, tab: "messages", back: state.id ? [...state.back, { id: state.id, tab: state.tab }].slice(-SIDEBAR.history) : state.back };
+      return withHost({ id: action.id, tab: "messages", back: state.id ? [...state.back, withHost({ id: state.id, tab: state.tab }, state.host)].slice(-SIDEBAR.history) : state.back }, state.host);
     case "tab":
       return state.tab === action.tab ? state : { ...state, tab: action.tab };
     case "back": {
@@ -130,6 +137,11 @@ export function selectionReducer(state: SidebarSelection, action: SelectionActio
     case "clear":
       return state.id === null ? state : NO_SELECTION;
   }
+}
+
+/** `value` naming `host`, if it is another host's (`hostKeyOf`): the board's own is left out. */
+function withHost<T extends object>(value: T, host: string | undefined): T & { host?: string } {
+  return host === undefined ? value : { ...value, host };
 }
 
 /** What Esc does to the sidebar, in order: go back, close the floating panel, let go of the card; null when it has nothing to undo. */

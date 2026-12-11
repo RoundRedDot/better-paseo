@@ -218,7 +218,7 @@ function siblingCount(agentId: string, self: Entry): number {
  * themselves (`siblingGap`): at the standard level every tool row is folded,
  * so the rows that answer it elsewhere (`probeRowGap`) may never be drawn.
  */
-function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack): EmptyGapTakeBack {
+function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack, reserved: number): EmptyGapTakeBack {
   const own = self.measure?.() ?? null;
   if (!own) return NO_TAKE_BACK;
   const top = own.top + taken.above;
@@ -241,8 +241,10 @@ function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack)
   // Unmounting a sibling does not remove its cached cell from a virtual list.
   // Giving its gap back resized this row, which could bring the sibling into
   // the window again and repeat forever through the host's resizeItem.
-  const takeBelow = Math.min(Math.max(below.length * HOST_ITEM_GAP, self.emptyGaps?.below ?? 0), own.height);
-  const takeAbove = Math.min(Math.max(above.length * HOST_ITEM_GAP, self.emptyGaps?.above ?? 0), own.height - takeBelow);
+  // The item's own take-back (`reserved`) comes out of the same height.
+  const room = Math.max(0, own.height - reserved);
+  const takeBelow = Math.min(Math.max(below.length * HOST_ITEM_GAP, self.emptyGaps?.below ?? 0), room);
+  const takeAbove = Math.min(Math.max(above.length * HOST_ITEM_GAP, self.emptyGaps?.above ?? 0), room - takeBelow);
   self.emptyGaps = takeAbove === 0 && takeBelow === 0 ? NO_TAKE_BACK : { above: takeAbove, below: takeBelow };
   return self.emptyGaps;
 }
@@ -316,7 +318,8 @@ export function useMatchingTodo(agentId: string, at: number, items: readonly Tod
  * Records this todo item while it is mounted and says how it draws. `previous`
  * is the list of the update before it, null when none is known. `view` is the
  * item's root; `emptyGaps` is what a drawing item takes back for its empty
- * siblings, read again by `measureEmptyGaps` as the root lays out.
+ * siblings, read again by `measureEmptyGaps` as the root lays out, out of the
+ * height left after the item's own take-back (`reserved`).
  */
 export function useTodoTimeline(
   agentId: string,
@@ -324,6 +327,7 @@ export function useTodoTimeline(
   items: readonly TodoTask[],
   view?: RefObject<unknown>,
   order?: number,
+  reserved = 0,
 ): {
   role: TodoRole;
   previous: readonly TodoTask[] | null;
@@ -376,9 +380,9 @@ export function useTodoTimeline(
   const taken = useRef(NO_TAKE_BACK);
   taken.current = emptyGaps;
   const measure = useCallback(() => {
-    const next = role === "hidden" ? NO_TAKE_BACK : measureEmptyGaps(agentId, entry, taken.current);
+    const next = role === "hidden" ? NO_TAKE_BACK : measureEmptyGaps(agentId, entry, taken.current, reserved);
     setEmptyGaps((prev) => (prev.above === next.above && prev.below === next.below ? prev : next));
-  }, [agentId, entry, role, siblings, at, key]);
+  }, [agentId, entry, role, siblings, at, key, reserved]);
   useLayoutEffect(measure, [measure]);
   return { role, previous, emptyGaps, measureEmptyGaps: measure };
 }

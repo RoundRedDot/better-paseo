@@ -278,11 +278,134 @@ export interface TaskCard {
    */
   archived?: "agent" | "workspace";
   /**
+   * Workspace archival state for an archived task (`archived: "agent"`): `"archived"` when its
+   * workspace is known archived (gone from the active list or archiving), `"unknown"` while the
+   * workspace list has not settled it yet. Absent when the workspace is active or none is set.
+   */
+  workspaceArchiveState?: "archived" | "unknown";
+  /**
    * A provider subagent's card (`withSubagentCards`), drawn from its parent's
    * row: read-only, with no tab, record or actions of its own, so it opens
    * its parent's tab. `subtitle` is the provider's facts line, opening with its `type`.
    */
   subagent?: { subtitle: string | null; type?: string | null };
+  /**
+   * On the all-hosts board, the host that runs it (`data/all-hosts.ts`).
+   * Absent on a one-host board, where every card is the board's own host's.
+   */
+  host?: TaskHost;
+}
+
+/** The host a card runs on, for the all-hosts board's host pill and routing. */
+export interface TaskHost {
+  /** Paseo's server id for the host. */
+  id: string;
+  label: string;
+  /** The board's own host: its plugin server keeps the marks, stops and titles. */
+  local: boolean;
+  /** False while the host is not connected: its cards stay as last read. */
+  online: boolean;
+  activeConnection?: TaskHostConnection;
+  /** How Paseo draws this host's badge (`board/host-badges.ts`); absent draws the defaults. */
+  badge?: TaskHostBadge;
+}
+
+/** Matches the optional active transport information in Paseo's host summary. */
+export interface TaskHostConnection {
+  readonly type: "directTcp" | "directSocket" | "directPipe" | "remoteSsh" | "relay" | "routed";
+  readonly address: string | null;
+}
+
+/** A host's badge as Paseo's host appearance sets it. */
+export interface TaskHostBadge {
+  /** One of Paseo's host colours (`HOST_COLORS`); "none" is neutral. */
+  color: string;
+  /** The Lucide icon Paseo draws for the host's icon. */
+  glyph: string;
+  /** The name and the icon, the icon alone, or no badge. */
+  display: "name" | "icon" | "hidden";
+}
+
+/**
+ * Another host's card on the all-hosts board. Stop, read marks, renames
+ * and titles go through this plugin's server, which only knows its
+ * own host: such a card offers none of them.
+ */
+export function remoteCard(card: { host?: TaskHost }): boolean {
+  return card.host !== undefined && !card.host.local;
+}
+
+/**
+ * Another host's archived task whose workspace is archived, missing, or still settling cannot be
+ * unarchived from this board: restoring an archived or missing workspace runs through that host's plugin server.
+ */
+export function remoteUnarchiveBlocked(
+  card: Pick<TaskCard, "host" | "archived" | "workspaceArchiveState" | "location">,
+): "archived" | "missing_workspace" | "unknown" | null {
+  if (!remoteCard(card) || card.archived !== "agent") return null;
+  if (!card.location.workspaceId) return "missing_workspace";
+  return card.workspaceArchiveState ?? null;
+}
+
+/**
+ * The host part of a task's identity on the all-hosts board: another host's
+ * id, or null for the board's own (and for any card of a board with one
+ * host). An agent id is unique per daemon only: a task is its id on its host.
+ */
+export function hostKeyOf(card: { host?: TaskHost }): string | null {
+  return remoteCard(card) ? card.host!.id : null;
+}
+
+/** A React key for a task's card: its host and id, so a card of another host under the same id is drawn anew (its menu and state do not carry over). */
+export function taskKey(card: { id: string; host?: TaskHost }): string {
+  return taskKeyOn(card.id, hostKeyOf(card));
+}
+
+/** `taskKey` of the task `agentId` on `host` (`hostKeyOf`: null for the board's own). */
+export function taskKeyOn(agentId: string, host: string | null): string {
+  return host === null ? agentId : `${host}\u0000${agentId}`;
+}
+
+/** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
+export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {
+  return (remoteCard(a) ? a.host!.id : null) === (remoteCard(b) ? b.host!.id : null);
+}
+
+/** Open a card's parent through `open`, with the host of the card it is opened from on the all-hosts board: the parent runs there. */
+export function openParent(card: Pick<TaskCard, "parent" | "host">, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  if (card.parent) openOnHost(card.parent.id, card, open);
+}
+
+/**
+ * Open `agentId` through `open` on the host of `card` (itself, or the card it
+ * was opened from) on the all-hosts board. A provider subagent has no tab:
+ * its own card opens its parent's, where Paseo lists it, judged on the card
+ * pressed (the board may no longer have it by the time it opens).
+ */
+export function openOnHost(agentId: string, card: Pick<TaskCard, "host"> & Partial<Pick<TaskCard, "id" | "subagent" | "parent">>, open: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  pressOnHost(card.subagent && card.parent && agentId === card.id ? card.parent.id : agentId, card, open);
+}
+
+/** Press `run` for `agentId` (unarchive, archive from the details), naming the host of `card` on the all-hosts board: the board judges the press by that host. */
+export function pressOnHost(agentId: string, card: Pick<TaskCard, "host">, run: ((agentId: string, via?: TaskHost) => void) | undefined): void {
+  if (!run) return;
+  if (card.host) run(agentId, card.host);
+  else run(agentId);
+}
+
+/** Reveal `agentId` (a parent, a subtask) through `reveal`, naming the host of `card`, the card it was pressed on, on the all-hosts board. */
+export function revealOnHost(agentId: string, card: Pick<TaskCard, "host">, reveal: (agentId: string, parentId?: string, via?: TaskHost) => void, parentId?: string): void {
+  if (card.host) reveal(agentId, parentId, card.host);
+  else if (parentId !== undefined) reveal(agentId, parentId);
+  else reveal(agentId);
+}
+
+/** Archive `card` through `archive`, naming its host on the all-hosts board: the press stays with the task it was drawn for. */
+export function archiveOnHost(card: Pick<TaskCard, "id" | "host">, archive: ((agentId: string, scope?: "self" | "tree", via?: TaskHost) => void) | undefined, scope?: "self" | "tree"): void {
+  if (!archive) return;
+  if (card.host) archive(card.id, scope, card.host);
+  else if (scope) archive(card.id, scope);
+  else archive(card.id);
 }
 
 /**
@@ -335,6 +458,21 @@ export interface BoardFilters {
   providers: string[];
   labels: string[];
   hideSubtasks: boolean;
+  /** The hosts picked in the host filter; absent or null shows every host on the board (`hostScope`). */
+  hosts?: HostScope | null;
+}
+
+/** The hosts the host filter leaves on the board: the board's own or not, and which others by id. */
+export interface HostScope {
+  own: boolean;
+  remote: readonly string[];
+}
+
+/** Whether a card's host is in the host filter's scope; every card is with no scope. */
+export function inHostScope(card: { host?: TaskHost }, scope: HostScope | null | undefined): boolean {
+  if (!scope) return true;
+  const key = hostKeyOf(card);
+  return key === null ? scope.own : scope.remote.includes(key);
 }
 
 export const EMPTY_FILTERS: BoardFilters = {

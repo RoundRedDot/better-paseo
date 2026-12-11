@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
@@ -16,7 +16,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import type { LaneId, TaskCard } from "../model";
+import { hostKeyOf, remoteCard, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -27,6 +27,7 @@ import { useFlash } from "./breathing";
 import { useNewCardOutline } from "./new-cards";
 import { withAlpha } from "../../components/theme-tokens";
 import { CARD_RADIUS } from "../../ui/tokens/card";
+import { cardApi } from "../data/route-owner";
 
 const nativeDriver = Platform.OS !== "web";
 
@@ -220,7 +221,8 @@ export function SkeletonCard({ theme, opacity, index, compact = false }: { theme
  */
 export function LaneFilterHint({ board, lane, count, theme }: { board: BoardController; lane: LaneId; count: number; theme: PluginTheme }) {
   const { tasks, params, defaults, strings } = board;
-  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params), strings) : ""), [count, tasks, params, defaults, strings]);
+  const hosts = board.hosts.options;
+  const summary = useMemo(() => (count > 0 ? filterSummary(params, defaults, readFilterOptions(tasks, params, hosts), strings) : ""), [count, tasks, params, hosts, defaults, strings]);
   if (count === 0) return null;
   const muted = theme.colors.foregroundMuted;
   return (
@@ -442,7 +444,7 @@ export function CardCell(props: CardCellProps) {
       register={props.register}
       copy={props.copy ?? false}
       callbacks={props.callbacks ?? board.callbacks}
-      paseo={board.paseo}
+      paseo={cardApi(board.paseo, card)}
       hostId={board.hostId}
       visible={board.visible}
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
@@ -452,17 +454,19 @@ export function CardCell(props: CardCellProps) {
       requestIcon={board.requestIcon}
       fields={board.fields}
       titleLines={board.titleLines === "all" ? null : Number(board.titleLines)}
-      todoExpanded={board.expandedTodo.has(card.id)}
+      todoExpanded={board.expandedTodo.has(taskKey(card))}
       setTodoExpanded={board.setTodoExpanded}
-      subtasksExpanded={board.expandedSubtasks.has(card.id)}
+      subtasksExpanded={board.expandedSubtasks.has(taskKey(card))}
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
-      stopPhase={board.stop.phase(card.id)}
-      readPending={board.read.pending(card.id)}
-      unreadPending={board.unread?.pending(card.id) ?? false}
-      unarchivePending={board.unarchive.pending(card.id)}
-      archivePending={board.archive.pending(card.id)}
-      highlighted={board.highlighted === card.id}
+      // Stop and the marks are kept by bare id on the board's own host.
+      stopPhase={remoteCard(card) ? "idle" : board.stop.phase(card.id)}
+      readPending={!remoteCard(card) && board.read.pending(card.id)}
+      unreadPending={!remoteCard(card) && (board.unread?.pending(card.id) ?? false)}
+      unarchiveAvailable={board.unarchive.availableOn(card.host)}
+      unarchivePending={board.unarchive.pending(card.id, card.host)}
+      archivePending={board.archive.pending(card.id, card.host)}
+      highlighted={board.highlighted !== null && board.highlighted.id === card.id && board.highlighted.host === hostKeyOf(card)}
       clock={board.clock}
       language={board.language}
     />
@@ -498,6 +502,7 @@ interface CardCellViewProps {
   stopPhase: ReturnType<BoardController["stop"]["phase"]>;
   readPending: boolean;
   unreadPending: boolean;
+  unarchiveAvailable: boolean;
   unarchivePending: boolean;
   archivePending: boolean;
   highlighted: boolean;
@@ -506,6 +511,28 @@ interface CardCellViewProps {
 }
 
 const noSubscription = () => () => {};
+
+/** Above the lane's later rows, which carry no zIndex of their own. */
+const RAISED_SLOT = { zIndex: 1 } as const;
+
+/**
+ * A lane list's raised cell. React Native Web gives every View a zIndex of 0,
+ * so each list cell is a stacking context of its own: a card's details card
+ * can only paint over the lane's later rows (the next card, the filter hint)
+ * when the cell holding it rises. The lane keeps which task's cell is raised
+ * (`RaisedCellKey`, read by `RaisableCell`); a card asks through
+ * `RaiseCell`, which stays the same function so no card re-renders for it.
+ */
+export const RaisedCellKey = createContext<string | null>(null);
+export const RaiseCell = createContext<((key: string, open: boolean) => void) | null>(null);
+
+/** The lane list's `CellRendererComponent`: its cell, raised while its card's overlay shows. */
+export function RaisableCell(props: ViewProps & { item?: TaskCard; cellKey?: string; index?: number; children?: ReactNode }) {
+  const raised = useContext(RaisedCellKey);
+  const { item, cellKey: _cellKey, index: _index, style, ...rest } = props;
+  const up = raised !== null && item !== undefined && taskKey(item) === raised;
+  return <View {...rest} style={up ? [style, RAISED_SLOT] : style} />;
+}
 
 const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const { card, register, query, searchStatus } = props;
@@ -530,12 +557,25 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
   const projectId = card.location.projectIcon === null ? card.location.projectId : null;
+  // Asked of the card's own host: another host's project id means nothing to this one's daemon.
+  const iconHost = card.host;
+  const iconHostKey = hostKeyOf(card);
   useEffect(() => {
-    if (requestIcon && projectId) requestIcon(projectId);
-  }, [requestIcon, projectId]);
+    if (requestIcon && projectId) requestIcon(projectId, { host: iconHost });
+    // The host object changes with every snapshot; its key is what names the host.
+  }, [requestIcon, projectId, iconHostKey]);
+  // A card whose ring details or corner hint is open rises over the rows the lane draws after it:
+  // its slot over the separator in its own cell, and its cell over the later cells and the footer.
+  const [overlay, setOverlay] = useState(false);
+  const raiseCell = useContext(RaiseCell);
+  const cellKey = taskKey(card);
+  const onOverlayChange = useCallback((open: boolean) => {
+    setOverlay(open);
+    raiseCell?.(cellKey, open);
+  }, [raiseCell, cellKey]);
   // The slot is what the lane motion measures; the card inside it is what moves.
   return (
-    <View ref={nodeRef} collapsable={false}>
+    <View ref={nodeRef} collapsable={false} style={overlay ? RAISED_SLOT : undefined}>
       <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
         <EnterOnMount enabled={props.fresh}>
           <TaskCardView
@@ -566,7 +606,9 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             language={props.language}
             animated={props.visible}
             hostId={props.hostId}
+            onOverlayChange={onOverlayChange}
             {...props.callbacks}
+            onUnarchive={props.unarchiveAvailable ? props.callbacks.onUnarchive : undefined}
           />
         </EnterOnMount>
         <Animated.View

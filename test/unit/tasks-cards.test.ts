@@ -96,7 +96,7 @@ import { asExitPlan, exitPlanPermission } from "./helpers/plan-request";
 import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { CARD_PRESETS, type CardSettings, type DensityPreset } from "../../shared/tasks-settings";
 import { previewSampleCards, sampleCards } from "../../client/tasks/sample-cards";
-import type { TaskCard, TaskChild } from "../../client/tasks/model";
+import type { TaskCard, TaskChild, TaskHost } from "../../client/tasks/model";
 import type { PermissionButton, StopPhase } from "../../client/tasks/actions";
 import {
   StatusIcon,
@@ -134,11 +134,14 @@ import type { TitleUpdateState } from "../../shared/title-generation";
 import { TagMark } from "../../client/tasks/cards/tag-mark";
 import { resetSectionChoices } from "../../client/tasks/cards/detail-collapse";
 import { FLASH } from "../../client/tasks/board/breathing";
+import { HOST_COLORS, hostForeground } from "../../client/tasks/board/host-badges";
+import { hostPillColors } from "../../client/tasks/cards/brand-mark";
 import { cornerLayout, FOLD_TINT, MARK_DOT, MARK_DOT_BOX, markHue, markRest, OVERLAY_ROW_Z, ringNudge, warningHit } from "../../client/tasks/cards/task-card";
 import { SubtaskRow, SubtaskMetadata } from "../../client/tasks/cards/subtask-row";
 import { ChildMark } from "../../client/tasks/cards/child-mark";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
 import { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } from "../../client/tasks/cards/context-ring";
+import { CONTEXT_RING_BITMAPS } from "../../client/tasks/cards/context-ring-bitmaps";
 import { pillTint } from "../../client/tasks/cards/tokens";
 import { TASK_MONO, TasksTypography, TasksTypographyScale } from "../../client/tasks/typography";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
@@ -158,7 +161,8 @@ import { seedMarkBitmaps } from "../../client/components/marks";
 import { mix, withAlpha } from "../../client/components/theme-tokens";
 import { identityColor, projectIconRadius, projectInitial, projectViewKey } from "../../client/tasks/cards/project-icon";
 import { unavailableTask } from "../../shared/task-availability";
-import { LANE_ORDER } from "../../client/tasks/model";
+import { LANE_ORDER, taskKey } from "../../client/tasks/model";
+import { SidebarFilePanel } from "../../client/details/file-preview";
 
 const LIGHT = {
   colors: {
@@ -1067,6 +1071,20 @@ describe("TaskCardView rows", () => {
     }
   });
 
+  it("reports a remote task's expansion under its host and id, not the bare id another host's task shares", async () => {
+    const card = { ...sample("sample-running"), host: { id: "studio", label: "Studio", local: false, online: true } };
+    card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
+    const todo = { completed: 1, total: 3, items: [{ text: "Finished", completed: true }, { text: "Working", completed: false }, { text: "Waiting", completed: false }] };
+    const todoChange = vi.fn();
+    const subtasksChange = vi.fn();
+    const tree = await render(cardElement(card, { todo, todoExpanded: false, subtasksExpanded: false, onTodoExpandedChange: todoChange, onSubtasksExpandedChange: subtasksChange, animated: false }));
+    await act(async () => hostByTestId(tree.root, "pill-todo").props.onPress());
+    await act(async () => hostByTestId(tree.root, "pill-subtasks").props.onPress());
+    expect(todoChange).toHaveBeenCalledWith(taskKey(card), true);
+    expect(subtasksChange).toHaveBeenCalledWith(taskKey(card), true);
+    expect(taskKey(card)).not.toBe(card.id);
+  });
+
   it("uses board expansion for the checklist independently of subtasks", async () => {
     const card = sample("sample-running");
     card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
@@ -1322,6 +1340,22 @@ describe("TaskCardView rows", () => {
     expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(0);
   });
 
+  it("closes an open card menu once the card shows another host's task under the same id", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = { ...sample("sample-running"), host: studio };
+    const tree = await render(cardElement(remote));
+    await act(async () => hostByTestId(tree.root, "task-card-sample-running").props.onLongPress({ nativeEvent: { pageX: 140, pageY: 280 } }));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(1);
+    // The same component instance now draws this host's task under that id: the menu was not opened for it.
+    await act(async () => tree.update(cardElement({ ...sample("sample-running"), host: { id: "own", label: "This Mac", local: true, online: true } })));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(0);
+    // A newer snapshot of the same task keeps it open.
+    await act(async () => tree.update(cardElement(remote)));
+    await act(async () => hostByTestId(tree.root, "task-card-sample-running").props.onLongPress({ nativeEvent: { pageX: 140, pageY: 280 } }));
+    await act(async () => tree.update(cardElement({ ...remote, title: "Renamed" })));
+    expect(tree.root.findAllByType(CardContextMenu)).toHaveLength(1);
+  });
+
   it("copies the model, branch, folder and path a pill shows, with the host's toast", async () => {
     clipboard.copyText.mockClear();
     clipboard.show.mockClear();
@@ -1462,18 +1496,38 @@ describe("TaskCardView rows", () => {
   it.each([false, true])("keeps the historical link on the card corner diagonal with a context ring (compact: %s)", async (compact) => {
     const parent = sample("sample-child-1").parent!;
     const card = { ...sample("sample-running"), parent, context: { usedTokens: 90, maxTokens: 100 } };
-    const tree = await render(cardElement(card, { compact }));
+    // On a phone the agent pill always shows, so the ring is on the meta row only on a desktop card without it.
+    const noPill = compact ? undefined : fields("standard", { provider: false, model: false });
+    const withFields = (given: CardSettings | undefined) => (given ? { compact, fields: given } : { compact });
+    const tree = await render(cardElement(card, withFields(noPill)));
+    // The link takes the card ring's size, which the ring keeps off the pill (in the pill it is smaller).
+    const ringWidth = CONTEXT_RING_BITMAPS.card.size;
+    // Without the link, the ring is nudged into the corner; the link takes that spot.
     const ringStyle = flat(hostByTestId(tree.root, "task-card-context").props.style);
-    const ringWidth = flat(hostByTestId(tree.root, "context-ring").props.style).width;
-    await act(async () => tree.update(cardElement({ ...card, parent: { ...parent, detached: true } }, { compact })));
-    const frame = flat(hostByTestId(tree.root, `task-card-${card.id}`).props.style);
+    const corner = async (given: CardSettings | undefined) => {
+      await act(async () => tree.update(cardElement({ ...card, parent: { ...parent, detached: true } }, withFields(given))));
+      const frame = flat(hostByTestId(tree.root, `task-card-${card.id}`).props.style);
+      const history = hostByTestId(hostByTestId(tree.root, "task-card-meta"), "task-card-meta-history");
+      const inset = flat(history.props.style);
+      expect(inset).toMatchObject({ width: ringWidth, justifyContent: "center" });
+      // The same spot the ring takes when it is on the meta row (in the pill, it is not nudged).
+      if (noPill) expect(inset.marginRight).toBe(ringStyle.marginRight);
+      expect(history.find((node) => (node.type as unknown) === "Icon").props.size).toBe(ringWidth);
+      expect(Number(frame.paddingTop) + (Number(inset.height) - Number(inset.width)) / 2).toBe(Number(frame.paddingHorizontal) + Number(inset.marginRight));
+      return inset;
+    };
+    const inset = await corner(noPill);
     const meta = hostByTestId(tree.root, "task-card-meta");
-    const history = hostByTestId(meta, "task-card-meta-history");
-    const inset = flat(history.props.style);
-    expect(inset).toMatchObject({ width: ringWidth, height: ringStyle.height, marginRight: ringStyle.marginRight, justifyContent: "center" });
-    expect(history.find((node) => (node.type as unknown) === "Icon").props.size).toBe(ringWidth);
-    expect(Number(frame.paddingTop) + (Number(inset.height) - Number(inset.width)) / 2).toBe(Number(frame.paddingHorizontal) + Number(inset.marginRight));
-    expect(flat(hostByTestId(meta, "task-card-context").props.style).marginRight).toBeCloseTo(0);
+    if (noPill) {
+      // Beside the link, the ring keeps the line's height and drops its nudge.
+      expect(inset.height).toBe(ringStyle.height);
+      expect(flat(hostByTestId(meta, "task-card-context").props.style).marginRight).toBeCloseTo(0);
+      // With the ring in the agent pill, the link keeps the same corner spot on its own.
+      expect(await corner(undefined)).toEqual(inset);
+    }
+    // The last card drawn has the agent pill, so its ring is there and not on the meta row.
+    expect(hostByTestId(tree.root, "task-card-meta").findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
+    expect(hostByTestId(hostByTestId(tree.root, "pill-model"), "task-card-context")).toBeDefined();
   });
 
   it.each([
@@ -2072,6 +2126,9 @@ describe("TaskCardView context ring", () => {
   });
   const ring = (tree: ReactTestRenderer) =>
     tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-context");
+  // Without the agent pill (Agent and model both off) the ring keeps its old place at the top right.
+  const noAgentPill = (card: TaskCard, overrides: Partial<TaskCardViewProps> = {}) =>
+    cardElement(card, { fields: fields("standard", { provider: false, model: false }), ...overrides });
   it("uses the host's thresholds and number formats", () => {
     expect([0.69, 0.7, 0.9, 0.91].map(contextRingTone)).toEqual(["normal", "warning", "warning", "danger"]);
     expect([950, 1500, 647_000, 1_000_000, 1_499_999, 2_600_000].map(formatTokenCount)).toEqual(["950", "2k", "647k", "1m", "1m", "3m"]);
@@ -2081,9 +2138,29 @@ describe("TaskCardView context ring", () => {
     expect(formatSessionCost(null)).toBeNull();
   });
 
-  it("sits at the meta row's far right, coloured by the host's thresholds", async () => {
+  it("sits at the end of the agent pill, so the meta row's right end is free for the host", async () => {
+    const tree = await render(cardElement(withContext(46)));
+    const pill = hostByTestId(tree.root, "pill-model");
+    const meter = hostByTestId(pill, "task-card-context");
+    const hosts = (node: ReactTestInstance): ReactTestInstance[] =>
+      node.children.flatMap((child) => (typeof child === "string" ? [] : typeof child.type === "string" ? [child] : hosts(child)));
+    // After the model and the thinking level, with no nudge toward the card's corner.
+    const inPill = hosts(pill);
+    expect(inPill[inPill.length - 1]).toBe(meter);
+    expect(flat(meter.props.style).marginRight).toBe(-0);
+    expect(hostByTestId(tree.root, "task-card-meta").findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
+    expect(hostByTestId(tree.root, "task-card-title-row").findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
+    // The meta text ends in an ellipsis again: nothing to fade out before.
+    expect(hostByTestId(tree.root, "task-card-meta-location").props.ellipsizeMode).toBe("tail");
+    // In the pill it is as small as the pill's icons; on the meta row, the card's size.
+    expect(flat(hostByTestId(meter, "context-ring").props.style).width).toBe(12);
+    const bare = await render(noAgentPill(withContext(46)));
+    expect(flat(hostByTestId(hostByTestId(bare.root, "task-card-meta"), "context-ring").props.style).width).toBe(14);
+  });
+
+  it("without an agent pill, sits at the meta row's far right, coloured by the host's thresholds", async () => {
     for (const [used, color] of [[46, "#6b6b75"], [75, "#a36a00"], [95, "#d93636"]] as const) {
-      const tree = await render(cardElement(withContext(used)));
+      const tree = await render(noAgentPill(withContext(used)));
       const meta = hostByTestId(tree.root, "task-card-meta");
       const meter = hostByTestId(meta, "task-card-context");
       // Where the jump arrow was: after the location, which takes the rest of the row.
@@ -2107,7 +2184,7 @@ describe("TaskCardView context ring", () => {
     const layout = (node: ReactTestInstance, width: number) =>
       act(async () => node.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 16 } } }));
     const fades = (tree: ReactTestRenderer) => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-meta-fade");
-    const tree = await render(cardElement(withContext(46)));
+    const tree = await render(noAgentPill(withContext(46)));
     const meta = hostByTestId(tree.root, "task-card-meta");
     const row = hostByTestId(meta, "task-card-meta-body");
     const textBox = hostByTestId(meta, "task-card-meta-text");
@@ -2136,7 +2213,7 @@ describe("TaskCardView context ring", () => {
     expect(hovered).toBe(fill);
     expect(flat(fades(tree)[0]!.children.filter((child): child is ReactTestInstance => typeof child !== "string")[9]!.props.style).backgroundColor).toBe(withAlpha(hovered, 1));
     // Without a ring the text ends in an ellipsis as before.
-    await act(async () => tree.update(cardElement({ ...sample("sample-running"), context: null })));
+    await act(async () => tree.update(noAgentPill({ ...sample("sample-running"), context: null })));
     expect(hostByTestId(tree.root, "task-card-meta-location").props.ellipsizeMode).toBe("tail");
     expect(fades(tree)).toHaveLength(0);
   });
@@ -2147,7 +2224,7 @@ describe("TaskCardView context ring", () => {
     expect(ringNudge({ padH: 14, padTop: 12 }, 16, 1)).toBe(1);
     // A larger interface size makes the row taller, so the ring moves left instead.
     expect(ringNudge({ padH: 12, padTop: 10 }, 16, 1.25)).toBe(-1);
-    const tree = await render(cardElement(withContext(46)));
+    const tree = await render(noAgentPill(withContext(46)));
     const meter = hostByTestId(hostByTestId(tree.root, "task-card-meta"), "task-card-context");
     expect(flat(meter.props.style)).toMatchObject({ height: 16, marginRight: -1 });
     // Its centre: 18 pt in from the right and 18 down from the top, on the diagonal through the dot.
@@ -2219,11 +2296,13 @@ describe("TaskCardView context ring", () => {
     await act(async () => hostByTestId(tree.root, "task-card-context").props.onHoverIn());
     const details = hostByTestId(tree.root, "task-card-context-details");
     expect(texts(details)).toEqual(["上下文窗口", "已使用 65%", "647k / 1m tokens", "会话费用 $32.48"]);
-    expect(flat(details.props.style)).toMatchObject({ position: "absolute", top: 22 });
-    // It opens downwards over the rows below, so the ring's row is raised above them.
-    expect(flat(hostByTestId(tree.root, "task-card-meta").props.style).zIndex).toBe(OVERLAY_ROW_Z + 1);
+    // Just below the ring, wherever it sits (here at the end of the agent pill).
+    const ringHeight = Number(flat(hostByTestId(tree.root, "task-card-context").props.style).height);
+    expect(flat(details.props.style)).toMatchObject({ position: "absolute", top: ringHeight + 6 });
+    // It opens downwards over the rows below, so the ring's row (the pills) is raised above them.
+    expect(flat(hostByTestId(tree.root, "task-card-pills").props.style).zIndex).toBe(OVERLAY_ROW_Z + 1);
     await act(async () => hostByTestId(tree.root, "task-card-context").props.onHoverOut());
-    expect(flat(hostByTestId(tree.root, "task-card-meta").props.style).zIndex).toBeUndefined();
+    expect(flat(hostByTestId(tree.root, "task-card-pills").props.style).zIndex).toBeUndefined();
 
     // No cost line without a cost; no details on a phone.
     await act(async () => tree.update(cardElement(withContext(86, { usage: null }), { compact: true })));
@@ -2232,7 +2311,7 @@ describe("TaskCardView context ring", () => {
   });
 
   it("moves up to the title row without a meta row", async () => {
-    const tree = await render(cardElement(withContext(50), { fields: fields("standard", { project: false, workspace: false }) }));
+    const tree = await render(cardElement(withContext(50), { fields: fields("standard", { project: false, workspace: false, provider: false, model: false }) }));
     expect(rows(tree.root, "sample-running")).not.toContain("task-card-meta");
     const titleRow = hostByTestId(tree.root, "task-card-title-row");
     expect(hostByTestId(titleRow, "task-card-context")).toBeDefined();
@@ -2249,6 +2328,130 @@ describe("TaskCardView context ring", () => {
     expect(ring(tree)).toHaveLength(0);
     await act(async () => tree.update(cardElement(withContext(86), { compact: true })));
     expect(ring(tree)).toHaveLength(1);
+  });
+});
+
+describe("TaskCardView host pill (all-hosts board)", () => {
+  const STUDIO: TaskHost = { id: "studio", label: "Studio", local: false, online: true };
+  const OWN: TaskHost = { id: "own", label: "This Mac", local: true, online: true };
+  const pills = (tree: ReactTestRenderer) =>
+    tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-host");
+
+  it("draws no host pill on a one-host board", async () => {
+    const tree = await render(cardElement(sample("sample-running")));
+    expect(pills(tree)).toHaveLength(0);
+  });
+
+  it("ends the meta row with the host's icon and name, neutral while Paseo gives it no colour, after the location", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: STUDIO, context: { usedTokens: 46, maxTokens: 100 } }));
+    const meta = hostByTestId(tree.root, "task-card-meta");
+    const pill = hostByTestId(meta, "task-card-host");
+    const row = meta.children.filter((child): child is ReactTestInstance => typeof child !== "string");
+    const hostIndex = row.findIndex((child) => child === pill || child.findAll((node) => node === pill).length > 0);
+    expect(hostIndex).toBe(row.length - 1);
+    expect(texts(pill)).toEqual(["Studio"]);
+    expect(icons(pill)).toEqual(["Server"]);
+    expect(flat(pill.props.style)).toMatchObject({ backgroundColor: taskTokens(LIGHT).card.pillFill, flexShrink: 0 });
+    // The ring sits in the agent pill, not beside the host.
+    expect(meta.findAll((node) => node.props.testID === "task-card-context")).toHaveLength(0);
+    expect(hostByTestId(hostByTestId(tree.root, "pill-model"), "task-card-context")).toBeDefined();
+  });
+
+  it("draws the host as Paseo's badge does: its colour and icon, with the name, the icon alone, or nothing", async () => {
+    const badged = (badge: TaskHost["badge"]) => cardElement({ ...sample("sample-running"), host: { ...STUDIO, badge } });
+    const named = hostByTestId((await render(badged({ color: "emerald", glyph: "Laptop", display: "name" }))).root, "task-card-host");
+    expect(texts(named)).toEqual(["Studio"]);
+    expect(icons(named)).toEqual(["Laptop"]);
+    expect(flat(named.props.style).backgroundColor).toBe(hostPillColors(taskTokens(LIGHT), "emerald")!.background);
+    const iconOnly = hostByTestId((await render(badged({ color: "emerald", glyph: "Cloud", display: "icon" }))).root, "task-card-host");
+    expect(texts(iconOnly)).toEqual([]);
+    expect(icons(iconOnly)).toEqual(["Cloud"]);
+    expect(iconOnly.props.accessibilityLabel).toBe("Studio");
+    expect(pills(await render(badged({ color: "emerald", glyph: "Laptop", display: "hidden" })))).toHaveLength(0);
+  });
+
+  it("copies the host name from an icon-only pill", async () => {
+    clipboard.copyText.mockClear();
+    clipboard.show.mockClear();
+    const selected = vi.fn();
+    const host: TaskHost = { ...STUDIO, badge: { color: "emerald", glyph: "Laptop", display: "icon" } };
+    const tree = await render(cardElement({ ...sample("sample-running"), host }, { onSelect: selected }));
+    const pill = () => hostByTestId(tree.root, "task-card-host");
+
+    expect(pill().props.accessibilityRole).toBe("button");
+    await act(async () => pill().props.onPress());
+    expect(clipboard.copyText).toHaveBeenCalledWith("Studio");
+    expect(clipboard.show).toHaveBeenCalledWith("Copied host name");
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("keeps the host badge static when card copying is disabled", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: STUDIO }, { copyable: false }));
+    const pill = hostByTestId(tree.root, "task-card-host");
+    expect(texts(pill)).toEqual(["Studio"]);
+    expect(pill.props.onPress).toBeUndefined();
+  });
+
+  it("reads every Paseo host colour on both themes, and none as neutral", () => {
+    for (const theme of [LIGHT, DARK]) {
+      const tokens = taskTokens(theme);
+      expect(hostPillColors(tokens, "none")).toBeNull();
+      for (const color of HOST_COLORS.filter((name) => name !== "none")) {
+        const colors = hostPillColors(tokens, color)!;
+        expect(colors.icon).toBe(hostForeground(color, tokens.isDark));
+        expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("outlines an offline host, muted, with its icon and the word Offline, whatever the badge shows", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: { ...STUDIO, online: false, badge: { color: "emerald", glyph: "Laptop", display: "name" } } }));
+    const pill = hostByTestId(tree.root, "task-card-host");
+    expect(texts(pill)).toEqual(["Studio", "离线"]);
+    expect(icons(pill)).toEqual(["Laptop"]);
+    const iconOnly = hostByTestId((await render(cardElement({ ...sample("sample-running"), host: { ...STUDIO, online: false, badge: { color: "emerald", glyph: "Laptop", display: "icon" } } }))).root, "task-card-host");
+    expect(texts(iconOnly)).toEqual(["离线"]);
+    expect(flat(pill.props.style).backgroundColor).toBe("transparent");
+    expect(pill.props.accessibilityLabel).toBe("Studio 离线");
+  });
+
+  it("keeps the meta row for the host pill when the card has no location to show", async () => {
+    const tree = await render(cardElement({ ...sample("sample-running"), host: STUDIO }, { fields: fields("standard", { project: false, workspace: false }) }));
+    expect(hostByTestId(hostByTestId(tree.root, "task-card-meta"), "task-card-host")).toBeDefined();
+  });
+
+  it("drops Stop and Mark read from another host's card, and keeps them on the own host's", async () => {
+    const running = { ...sample("sample-running"), stoppable: true };
+    const own = await render(cardElement({ ...running, host: OWN }, { onStop: () => {} }));
+    expect(own.root.findAll((node) => node.props.testID === "task-card-stop")).not.toHaveLength(0);
+    const remote = await render(cardElement({ ...running, host: STUDIO }, { onStop: () => {} }));
+    expect(remote.root.findAll((node) => node.props.testID === "task-card-stop")).toHaveLength(0);
+    const unread = { ...sample("sample-unread"), readable: true };
+    const ownRead = await render(cardElement({ ...unread, host: OWN }, { onRead: () => {} }));
+    expect(ownRead.root.findAll((node) => node.props.testID === "task-card-read")).not.toHaveLength(0);
+    const remoteRead = await render(cardElement({ ...unread, host: STUDIO }, { onRead: () => {} }));
+    expect(remoteRead.root.findAll((node) => node.props.testID === "task-card-read")).toHaveLength(0);
+  });
+
+  it("leaves renames, titles and marks out of another host's menu", () => {
+    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, unarchive() {}, read() {}, unread() {}, stop() {} };
+    const keys = (card: TaskCard) => cardMenuSections(card, cardStrings("en"), all).flatMap((section) => section.items.map((item) => item.key));
+    const card = sampleCards(NOW)[0]!;
+    expect(keys({ ...card, host: OWN })).toEqual(expect.arrayContaining(["rename", "auto-title", "archive", "unarchive", "read", "stop"]));
+    const remote = keys({ ...card, host: STUDIO });
+    for (const key of ["rename", "auto-title", "read", "unread", "stop"]) expect(remote).not.toContain(key);
+    // Archive, Unarchive and Open go through the host's own daemon.
+    expect(remote).toEqual(expect.arrayContaining(["open", "archive", "unarchive"]));
+  });
+  it("names the card's host when its Archive is pressed, so a card drawn late is judged by the task it was drawn for", async () => {
+    const onArchive = vi.fn();
+    const done = { ...sample("sample-done"), host: STUDIO };
+    const tree = await render(cardElement(done, { onOpen: vi.fn(), onArchive }));
+    hostByTestId(tree.root, "task-card-archive").props.onPress();
+    expect(onArchive).toHaveBeenLastCalledWith("sample-done", undefined, STUDIO);
+    await act(async () => tree.update(cardElement({ ...done, host: OWN }, { onOpen: vi.fn(), onArchive })));
+    hostByTestId(tree.root, "task-card-archive").props.onPress();
+    expect(onArchive).toHaveBeenLastCalledWith("sample-done", undefined, OWN);
   });
 });
 
@@ -3568,6 +3771,13 @@ describe("TaskDetailCards", () => {
     expect(panel().props.pointerEvents).toBe("auto");
   });
 
+  it("keeps another host's directory whole, not shortened with this machine's home", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const tree = await render(details({ ...sample("sample-running"), host: studio }));
+    const location = hostByTestId(tree.root, "detail-location");
+    expect(texts(hostByTestId(location, "detail-cwd")).join("")).toBe("/Users/dev/code/better-paseo/.worktrees/tasks-board");
+  });
+
   it("lists the place, then copyable branch and directory, an openable PR, each state in a note line", async () => {
     opened.openLink.mockClear();
     const tree = await render(details(sample("sample-running")));
@@ -3617,6 +3827,17 @@ describe("TaskDetailCards", () => {
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
+  });
+
+  it("opens another host's off-board parent on that host", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const child = { ...sample("sample-child-1"), host: studio, parent: { id: "old", title: "多设备连接", missing: true, archived: false } };
+    const onOpen = vi.fn();
+    const tree = await render(details(child, { onJump: vi.fn(), onOpen }));
+    await act(async () => hostByTestId(tree.root, "detail-parent").props.onPress());
+    expect(onOpen).toHaveBeenCalledWith("old", studio);
+    await act(async () => tree.unmount());
+    renderer = null;
   });
 
   it("offers Unarchive for an archived parent where the host can, else says it cannot open", async () => {
@@ -3697,6 +3918,11 @@ describe("TaskDetailCards", () => {
     expect(flat(hostByTestId(tree.root, "detail-archive").props.style)).toMatchObject({ backgroundColor: taskTokens(LIGHT).card.background, borderColor: taskTokens(LIGHT).card.archiveBorder });
     await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
     expect(archive.press).toHaveBeenCalledWith(done.id);
+    // On the all-hosts board the press names the card's host.
+    const studio: TaskHost = { id: "studio", label: "Studio", local: false, online: true };
+    await act(async () => tree.update(details({ ...done, host: studio }, { onOpen: vi.fn(), archive })));
+    await act(async () => hostByTestId(tree.root, "detail-archive").props.onPress());
+    expect(archive.press).toHaveBeenLastCalledWith(done.id, studio);
 
     archive.pending.mockReturnValue(true);
     await act(async () => tree.update(details(done, { onOpen: vi.fn(), archive: { ...archive } })));
@@ -3769,6 +3995,24 @@ describe("TaskDetailCards", () => {
     // A host without the CLI has no Unarchive at all.
     await act(async () => tree.update(details(archived, { onOpen: vi.fn(), unarchive: null })));
     expect(tree.root.findAll((node) => node.props.testID === "detail-unarchive")).toHaveLength(0);
+  });
+
+  it("disables Unarchive in details on a remote task whose workspace is archived", async () => {
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const archived: TaskCard = {
+      ...sample("sample-done"),
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const unarchive = { pending: vi.fn(() => false), press: vi.fn() };
+    const tree = await render(details(archived, { onOpen: vi.fn(), unarchive }));
+    const button = hostByTestId(tree.root, "detail-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(flat(button.props.style)).toMatchObject({ opacity: 0.6 });
+    // A remote task with an active workspace stays enabled.
+    await act(async () => tree.update(details({ ...archived, workspaceArchiveState: undefined }, { onOpen: vi.fn(), unarchive })));
+    const activeButton = hostByTestId(tree.root, "detail-unarchive");
+    expect(activeButton.props.disabled).toBeFalsy();
   });
 
   it("opens a parent that is only off the board, and says nothing until it is known to be archived", async () => {
@@ -4357,6 +4601,33 @@ describe("TaskDetailCards", () => {
     expect(texts(hostByTestId(tree.root, "detail-message"))).toEqual(["最后回复消息", "任务暂无回复"]);
   });
 
+  it.each([false, true])("reads, opens and reveals nothing of another host's files on this machine (sidebar file panel %s)", async (panel) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    pointer.hover = true;
+    folder.reveal.mockClear();
+    try {
+      const studio = { id: "studio", label: "Studio", local: false, online: true };
+      const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
+      // A Codex reply: its file citations draw rows that read the file's size and thumbnail on mount.
+      const remote = { ...sample("sample-failed"), provider: "codex", host: studio };
+      const reply = "![result](/repo/result.png)\n\nSee [the spec](/repo/docs/spec.md), [the page](/repo/index.html) and `/repo/src/app.ts`.\n\n:codex-file-citation{path=\"/repo/shot.png\" purpose=\"output\"}\n";
+      const element = details(remote, { lastMessage: read(reply) }, "en");
+      const tree = await render(panel ? React.createElement(SidebarFilePanel, { taskId: remote.id }, element) : element);
+      await act(async () => { await Promise.resolve(); });
+      const links = tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link" && typeof node.props.onPress === "function");
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) await act(async () => link.props.onPress({ nativeEvent: {} }));
+      // Another host's paths: this plugin's server would read the same paths on its own machine.
+      expect(folder.reveal).not.toHaveBeenCalled();
+      expect(tree.root.findAll((node) => node.props.testID === "sidebar-file-panel")).toHaveLength(0);
+      expect(JSON.stringify(tree.toJSON())).not.toContain("bcfilehome");
+      expect(tree.root.findAll((node) => node.props.testID === "codex-file-row").length).toBeGreaterThan(0);
+      expect(tree.root.findAll((node) => node.props.testID === "codex-file-thumbnail")).toHaveLength(0);
+    } finally {
+      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
+    }
+  });
+
   it("opens a file link in the first prompt, sent message and reply on the daemon instead of copying its path", async () => {
     pointer.hover = true;
     const card = sample("sample-failed");
@@ -4368,7 +4639,7 @@ describe("TaskDetailCards", () => {
       lastMessage: read("[判断依据与交付记录](/repo/docs/delivery.md) and [the PR](https://example.com/pr/1)"),
     }, "zh"));
     // The prose's links, in order, as its native text reports a press.
-    const press = (id: string, index: number) => act(async () => hostByTestId(tree.root, id).findByType("EnrichedMarkdownText" as never).props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } }));
+    const press = (id: string, index: number) => act(async () => hostByTestId(tree.root, id).findByType("EnrichedMarkdown" as never).props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } }));
     for (const [id, path] of [["detail-prompt", "/repo/docs/spec.md"], ["detail-human", "/repo/notes.md"], ["detail-message", "/repo/docs/delivery.md"]] as const) {
       await press(id, 0);
       expect(folder.reveal).toHaveBeenLastCalledWith({ cwd: card.location.cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp });

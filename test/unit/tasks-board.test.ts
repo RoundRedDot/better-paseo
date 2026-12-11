@@ -43,7 +43,7 @@ import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
+import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
@@ -58,6 +58,41 @@ describe("title refresh", () => {
     const next = { ...last, done: { ...last.done, cards: [updated, first] } };
     expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
       .toEqual([first, { ...target, autoReadTimeline: false }]);
+  });
+
+  it("lets another host's task under the id take the row at once, not held as the revealing one", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const target = { ...first, id: "target", title: "Old title" };
+    const other = { ...target, title: "Studio's task", host: studio };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
+    const next = { ...last, done: { ...last.done, cards: [other, first] } };
+    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards).toEqual([other, first]);
+  });
+
+  it("does not hold another host's renamed task while the board's own task under its id reveals a title", () => {
+    const lanes = handle().lanes;
+    const first = lanes.done.cards[0]!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    // The board's own task left mid-reveal; Studio's task under the id took the row, and is renamed now.
+    const other = { ...first, id: "target", title: "Studio's task", host: studio };
+    const renamed = { ...other, title: "Studio's task, renamed" };
+    const last = { ...lanes, done: { ...lanes.done, cards: [first, other] } };
+    const next = { ...last, done: { ...last.done, cards: [renamed, first] } };
+    expect(holdRevealingTitles(last, next, new Set([other.id])).done.cards).toEqual([renamed, first]);
+  });
+
+  it("opens a provider subagent's card on its parent's tab, judged on the card pressed", () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const sample = sampleCards().find((card) => card.id === "sample-done")!;
+    const sub: TaskCard = { ...sample, id: "sub", subagent: { subtitle: null }, parent: { id: "parent", title: "Parent", missing: false, archived: false } };
+    const open = vi.fn();
+    openOnHost(sub.id, sub, open);
+    openOnHost(sub.id, { ...sub, host: studio }, open);
+    // Another id named from the card (a parent link) is opened as named.
+    openOnHost("parent", sub, open);
+    expect(open.mock.calls).toEqual([["parent"], ["parent", studio], ["parent"]]);
   });
 
   it("accepts availability and status while holding the title and position", () => {
@@ -154,6 +189,7 @@ describe("board params", () => {
       workspaceIds: ["wks_1", "wks,2"],
       providers: ["claude", "codex"],
       labels: ["上游 PR", "a/b%c"],
+      hosts: ["host-a", "host,b"],
       hideSubtasks: false,
       doneWindow: "7d",
       sort: { key: "branch", direction: "desc" },
@@ -689,6 +725,9 @@ describe("stops restored from the server", () => {
     expect([...restoredStops(own, restored, cards)].sort()).toEqual(["mine", "never", "quiet"]);
     expect(restoredStops(own, new Map(), cards)).toBe(own);
     expect(restoredStops(own, new Map([["unknown", "x"]]), cards)).toBe(own);
+    // Another host's task under a stopped id is not the one stopped.
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    expect(restoredStops(own, new Map([["quiet", "2026-10-20T10:00:00.000Z"]]), new Map([["quiet", { ...cards.get("quiet")!, host: studio }]]))).toBe(own);
   });
 });
 
@@ -710,6 +749,14 @@ describe("stopped manually", () => {
     expect(withStopReasons(lanes, new Set(["sample-running"]), "x")).toBe(lanes);
     expect(withStopReasons(lanes, stopped, "已手动停止").review.cards.find((card) => card.id === "sample-unread")).toBe(unread);
     expect(withStopReasons(lanes, new Set(), "x")).toBe(lanes);
+  });
+
+  it("leaves another host's task under a stopped id unmarked", () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const lanes = handle().lanes;
+    const remote = { ...lanes, done: { ...lanes.done, cards: lanes.done.cards.map((card) => ({ ...card, host: studio })) } };
+    const out = withStopReasons(remote, new Set(["sample-done"]), "已手动停止");
+    expect(out.done.cards.find((card) => card.id === "sample-done")!.stoppedManually).toBeUndefined();
   });
 });
 

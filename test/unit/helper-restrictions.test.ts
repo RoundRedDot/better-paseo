@@ -86,8 +86,8 @@ describe("least privilege helper mode", () => {
 });
 
 describe("helper restrictions per provider", () => {
-  it("runs Claude in plan mode with every tool denied, no user MCP servers and a sandbox", () => {
-    const restrictions = helperRestrictionsFor("claude", MODES.claude);
+  it("runs Claude in plan mode with every tool denied, no user MCP servers and a fail-closed sandbox on POSIX", () => {
+    const restrictions = helperRestrictionsFor("claude", MODES.claude, "darwin");
     expect(restrictions).toEqual({
       supported: true,
       modeId: "plan",
@@ -97,9 +97,27 @@ describe("helper restrictions per provider", () => {
         sandbox: { enabled: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
       },
     });
-    for (const tool of ["Bash", "Read", "ToolSearch", "ListAgents", "ReportFindings", "mcp__paseo"]) {
+    for (const tool of ["Bash", "PowerShell", "REPL", "Artifact", "ClaudeDesign", "Projects", "PushNotification", "SendFeedback", "ProposeSkills", "Read", "ToolSearch", "ListAgents", "ReportFindings", "mcp__paseo"]) {
       expect(CLAUDE_DISALLOWED_TOOLS).toContain(tool);
     }
+  });
+
+  it("sets failIfUnavailable: false for Claude sandbox on Windows only", () => {
+    expect(helperRestrictionsFor("claude", MODES.claude, "win32")).toEqual({
+      supported: true,
+      modeId: "plan",
+      options: {
+        disallowedTools: [...CLAUDE_DISALLOWED_TOOLS],
+        extraArgs: { "strict-mcp-config": null },
+        sandbox: { enabled: true, failIfUnavailable: false, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false },
+      },
+    });
+    const linux = helperRestrictionsFor("claude", MODES.claude, "linux");
+    expect(linux).toMatchObject({
+      supported: true,
+      options: { sandbox: { enabled: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false } },
+    });
+    expect(linux.supported ? linux.options?.sandbox : undefined).not.toHaveProperty("failIfUnavailable");
   });
 
   it("keeps Claude in plan mode when its modes cannot be read", () => {

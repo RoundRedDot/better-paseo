@@ -224,13 +224,13 @@ describe("iOS single Markdown block selection", () => {
     expect(tokens.blockSelection).toBe("rgba(28, 118, 242, 0.16)");
     expect(light.blockSelection).toBe("rgba(28, 118, 242, 0.1)");
     const frame = frames()[1]!;
-    const order = frame.findAll((node) => node === highlight || String(node.type) === "EnrichedMarkdownText");
+    const order = frame.findAll((node) => node === highlight || String(node.type) === "EnrichedMarkdown");
     expect(order[0]).toBe(highlight);
   });
-  it("passes the blue selection tint unprocessed to both iOS Markdown views", () => {
+  it("passes the blue selection tint unprocessed to iOS Markdown views", () => {
     render("Paragraph.");
     expect(native().map((node) => [node.type, node.props.selectionColor])).toEqual([
-      ["EnrichedMarkdownText", "#1C76F2"],
+      ["EnrichedMarkdown", "#1C76F2"],
     ]);
     render("- List item");
     expect(native().map((node) => [node.type, node.props.selectionColor])).toEqual([

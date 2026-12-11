@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PathContext } from "./ui/path-context";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { output as ZodOutput } from "zod";
 import { imageRpc } from "../shared/image-rpc";
@@ -168,8 +169,10 @@ function endsInImageExtension(path: string): boolean {
  * the reason rather than throwing, so a missing file shows its message in the
  * card instead of taking the timeline down.
  */
-export function useImageFile(path: string | undefined, cwd: string | null): ImageFile | null {
+export function useImageFile(given: string | undefined, cwd: string | null): ImageFile | null {
   const rpcLoad = useRpc(imageRpc);
+  // Another machine's path (another host's task): this plugin's server would read the same path on its own.
+  const path = useContext(PathContext).foreign ? undefined : given;
   const load = useCallback(
     (input: Parameters<typeof rpcLoad>[0]) => {
       const key = imageKey(input.cwd, input.path);

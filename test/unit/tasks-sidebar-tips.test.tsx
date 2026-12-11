@@ -174,9 +174,9 @@ describe("sidebar action tips", () => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const setParams = vi.fn();
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, lanes,
-      tasks: { ready: true }, cardById: () => card, setParams, callbacks: {},
-      stop: { phase: () => "idle" }, read: { available: false }, unarchive: { available: false }, archive: { pending: () => false }, buttonsFor: () => [],
+      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
+      tasks: { ready: true }, cardById: () => card, cardOn: () => card, setParams, callbacks: {},
+      stop: { phase: () => "idle" }, read: { available: false }, unarchive: { availableOn: () => false }, archive: { pending: () => false }, buttonsFor: () => [],
     } as unknown as BoardController;
     const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: card.id, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats={false} />);
     const button = host(root, "detail-notice").find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
@@ -270,9 +270,9 @@ describe("sidebar action tips", () => {
     const onOpen = vi.fn();
     const onReveal = vi.fn();
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, lanes,
-      tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id),
-      callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { available: false }, archive: { pending: () => false },
+      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, lanes,
+      tasks: { ready: true }, cardById: (id: string) => cards.find((card) => card.id === id), cardOn: (id: string) => cards.find((card) => card.id === id),
+      callbacks: { onOpen, onReveal }, stop: { phase: () => "idle" }, read: { available: false, pending: () => false }, unarchive: { availableOn: () => false }, archive: { pending: () => false },
       buttonsFor: () => [],
     } as unknown as BoardController;
     const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: parent.id, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={onReveal} touch={false} stats={false} />);
@@ -286,7 +286,7 @@ describe("sidebar action tips", () => {
   it.each([false, true])("shows project paths and workspace projects on a separate line (touch=%s)", async (touch) => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, showEmptyGroups: true,
+      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
       tasks: {
         lanes, providers: [], labels: [],
         workspaces: [
@@ -328,7 +328,7 @@ describe("sidebar action tips", () => {
   it.each([false, true])("searches and clears all four group lists independently (touch=%s)", async (touch) => {
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: [] }]));
     const board = {
-      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, showEmptyGroups: true,
+      language: "en", strings: BOARD_STRINGS.en, params: EMPTY_PARAMS, hosts: { options: [], merged: false }, showEmptyGroups: true,
       tasks: {
         lanes, providers: [{ id: "codex", label: "Codex" }, { id: "claude", label: "Claude" }],
         labels: [{ name: "Bug fix", color: null }, { name: "Feature", color: null }],
@@ -456,7 +456,7 @@ describe("sidebar action tips", () => {
     const cards = previewSampleCards(NOW);
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id) }]));
     const board = {
-      language, strings: BOARD_STRINGS[language], params: EMPTY_PARAMS, defaults: { hideSubtasks: false, doneWindow: "24h" },
+      language, strings: BOARD_STRINGS[language], params: EMPTY_PARAMS, hosts: { options: [], merged: false }, defaults: { hideSubtasks: false, doneWindow: "24h" },
       lanes, laneOrder: LANE_ORDER, visible: false, showEmptyGroups: true,
       tasks: { lanes, ready: true, workspaces: [], providers: [{ id: "claude", label: "Claude" }], labels: [], requestProjectIcon() {} },
       setParams: vi.fn(), callbacks: {}, cardById: () => undefined,

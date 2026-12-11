@@ -2300,6 +2300,22 @@ describe("Tasks data store", () => {
     expect(filterLanes(restored, filters).archived.cards.map((card) => card.id)).toEqual(["child"]);
   });
 
+  it("folds a child only under its parent on its own host, not another host's task under the parent's id", () => {
+    const sample = sampleCards().find((card) => card.id === "sample-done")!;
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    // The board draws this host's `p`; Studio's own `p` shares the id and is not on the board.
+    const parent: TaskCard = { ...sample, id: "p", title: "Parent here", lane: "archived", children: [] };
+    const child: TaskCard = { ...sample, id: "c", title: "Studio child", lane: "archived", host: studio, parent: { id: "p", title: "Studio parent", missing: false, archived: false, detached: true } };
+    const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "archived" ? [parent, child] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+    const folded = filterLanes(lanes, { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true });
+    expect(folded.archived.cards.map((card) => card.id)).toEqual(["p", "c"]);
+    expect(folded.archived.cards[0]?.children).toEqual([]);
+    // A running subtask whose parent id names another host's task keeps its own card too.
+    const running: TaskCard = { ...sample, id: "r", lane: "running", status: "running", host: studio, parent: { id: "p", title: "Studio parent", missing: false, archived: false } };
+    const live = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === "running" ? [{ ...parent, lane: "running" as const, status: "running" as const, children: [{ id: "r" } as never] }, running] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
+    expect(filterLanes(live, { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true }).running.cards.map((card) => card.id)).toEqual(["p", "r"]);
+  });
+
   it("keeps an archived detached child on its own card when its archived parent is itself folded away", () => {
     const sample = sampleCards().find((card) => card.id === "sample-done")!;
     const row = (card: TaskCard): TaskChild => ({ id: card.id, title: card.title, status: card.status, provider: card.provider, modelLabel: card.modelLabel, thinkingLabel: card.thinkingLabel, modeLabel: card.modeLabel, context: card.context, lane: card.lane, timing: card.timing });
@@ -4727,6 +4743,32 @@ describe("Tasks data store", () => {
     expect(names.map(fallbackLabelColor)).toEqual(colors);
     expect(fallbackLabelColor("Bug")).toBe("#eb5757");
     expect(fallbackLabelColor("Feature")).toBe("#bb87fc");
+  });
+
+  it("asks this host's daemon for no icon of another host's card's project", async () => {
+    const host = createFakePaseo({
+      agents: [activeAgent("a", { status: "running" })],
+      workspaces: [workspace()],
+      projects: [PROJECT],
+      withLabelsAndIcons: true,
+      projectIcons: { "project-id": { data: "aW1hZ2U=", mimeType: "image/png" } },
+    });
+    const mounted = await mountTasks(host, "24h", false);
+    try {
+      // A card of another host's, leaving after the host filter dropped its host: the same project id names that host's project.
+      await act(async () => {
+        mounted.current.requestProjectIcon("project-id", { host: { id: "studio", label: "Studio", local: false, online: true } });
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "projects.icon")).toHaveLength(0);
+      await act(async () => {
+        mounted.current.requestProjectIcon("project-id", {});
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(host.calls.filter((call) => call.method === "projects.icon")).toHaveLength(1);
+    } finally {
+      mounted.unmount();
+    }
   });
 
   it("gives the workspace options their project's key and loaded icon, so filter rows match the cards", async () => {
@@ -8659,6 +8701,41 @@ describe("Tasks data store, archived lane", () => {
       fake.failNextAgentList((options) => options.page?.cursor !== undefined, "server internal error");
       await act(async () => { await mounted.current.refresh(); });
       expect(mounted.current.error).toBe("server internal error");
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("tracks workspaceArchiveState on an archived agent through unknown, archived, and active transitions", async () => {
+    const atTime = recentIso(60_000);
+    const ws = workspace();
+    const agent = activeAgent("archived-both", { workspaceId: ws.id, status: "closed", archivedAt: atTime, updatedAt: atTime, lastUserMessageAt: atTime });
+    const fake = createFakePaseo({ agents: [], workspaces: [] });
+    const mounted = await mountArchived(fake, true, "7d");
+    try {
+      await settleWorkspaceCheck();
+      // Hold workspace check reads before inserting an archived agent whose workspace is not yet known.
+      const release = fake.holdWorkspaceLists();
+      fake.setAgentSilently(agent);
+      await act(async () => {
+        fake.pushUpsertTo(agent, (options) => options.filter?.includeArchived === true);
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.archived).toBe("agent");
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("unknown");
+      release();
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("archived");
+      await act(async () => {
+        fake.upsertWorkspace(ws);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBeUndefined();
+      await act(async () => {
+        fake.removeWorkspace(ws.id);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("archived");
     } finally {
       mounted.unmount();
     }

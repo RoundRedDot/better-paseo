@@ -905,6 +905,47 @@ describe("Tasks archive control", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
+  it("archives on the daemon taken when the task was pressed", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const { control, ref } = await mountArchive(archive);
+    const owner = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    await act(async () => {
+      control().press("done-1", undefined, owner);
+      for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    });
+    expect(owner.agents.ref).toHaveBeenCalledWith("done-1");
+    expect(ref).not.toHaveBeenCalled();
+  });
+
+  it("archives through the board on screen, not one a render has yet to commit", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const onScreen = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    const pendingBoard = { agents: { ref: vi.fn((_id: string) => ({ archive })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    let control: ArchiveControl | null = null;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    function Probe(props: { paseo: typeof onScreen; suspend: boolean }) {
+      control = useArchiveControl({ paseo: props.paseo });
+      return props.suspend ? React.createElement(Suspends) : null;
+    }
+    const tree = (paseo: typeof onScreen, suspend: boolean) => React.createElement(React.Suspense, { fallback: null }, React.createElement(Probe, { paseo, suspend }));
+    await act(async () => {
+      renderer = TestRenderer.create(tree(onScreen, false), { unstable_isConcurrent: true } as never);
+    });
+    // The board switches API in a transition that suspends: React keeps the screen as it was and never commits the new render.
+    await act(async () => {
+      React.startTransition(() => renderer!.update(tree(pendingBoard, true)));
+    });
+    await act(async () => {
+      control!.press("done-1");
+      for (let index = 0; index < 4; index += 1) await Promise.resolve();
+    });
+    expect(onScreen.agents.ref).toHaveBeenCalledWith("done-1");
+    expect(pendingBoard.agents.ref).not.toHaveBeenCalled();
+  });
+
   it("detaches children before archiving only the parent on the existing host", async () => {
     const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
     const detach = vi.fn().mockResolvedValue(undefined);
@@ -937,6 +978,48 @@ describe("Tasks archive control", () => {
     expect(ref.mock.calls.map(([id]) => id)).toEqual(["child", "parent"]);
     expect(archive).toHaveBeenCalledTimes(2);
     mocks.platform.OS = "web";
+  });
+
+  it("archives nothing once confirmed if the task pressed is no longer the one under its id", async () => {
+    const archive = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    mocks.platform.OS = "ios";
+    mocks.alert.mockReset();
+    try {
+      const { control, ref } = await mountArchive(archive);
+      let still = true;
+      await act(async () => control().press("parent", "tree", undefined, () => still));
+      // Another host's task under the id shows while the confirmation is open.
+      still = false;
+      const buttons = mocks.alert.mock.calls[0]![2] as { onPress?: () => void }[];
+      await act(async () => { buttons[1]!.onPress?.(); for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      expect(ref).not.toHaveBeenCalled();
+      expect(archive).not.toHaveBeenCalled();
+      expect(control().pending("parent")).toBe(false);
+    } finally {
+      mocks.platform.OS = "web";
+    }
+  });
+
+  it("lets another host's task under the same id archive while one host's archive is under way", async () => {
+    let finish!: () => void;
+    const slow = vi.fn(() => new Promise<{ archivedAt: string }>((resolve) => { finish = () => resolve({ archivedAt: "now" }); }));
+    const quick = vi.fn().mockResolvedValue({ archivedAt: "now" });
+    const { control } = await mountArchive(quick);
+    const studio = { agents: { ref: vi.fn((_id: string) => ({ archive: slow })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    const own = { agents: { ref: vi.fn((_id: string) => ({ archive: quick })) } } as unknown as Parameters<typeof useArchiveControl>[0]["paseo"];
+    await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(slow).toHaveBeenCalledTimes(1);
+    // Only that daemon's task under the id is busy: another host's shows its archive as available.
+    expect(control().pending("x", studio)).toBe(true);
+    expect(control().pending("x", own)).toBe(false);
+    expect(control().pending("x")).toBe(true);
+    // The same daemon's task again: held while its archive is under way.
+    await act(async () => { control().press("x", undefined, studio); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(slow).toHaveBeenCalledTimes(1);
+    await act(async () => { control().press("x", undefined, own); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(quick).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); for (let i = 0; i < 4; i++) await Promise.resolve(); });
+    expect(control().pending("x")).toBe(false);
   });
 
   it("toasts a failed archive", async () => {

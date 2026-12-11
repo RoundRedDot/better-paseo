@@ -145,7 +145,7 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
   const { tokens } = file.context;
   const capabilities = useInputCapabilities();
   const paths = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const read = useTextFile(file.path);
   const shownPath = read?.status === "ready" && read.path ? read.path : file.path;
@@ -288,6 +288,8 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     pending.current = null;
   }, [timelineAgentId]);
   if (!sidebar && (!placement || !blockDetails)) return null;
+  // Another machine's file: this plugin's server would read the same path on its own.
+  if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
   if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;

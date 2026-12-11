@@ -1,23 +1,31 @@
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, View } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
-import type { TaskCard } from "../model";
+import { hostKeyOf, openOnHost, remoteCard, sameHost, type TaskCard, type TaskHost } from "../model";
+import { cardApi } from "../data/route-owner";
 import { questionAnswers, questionDraftSupported, questionFormSupported, questionTextInput } from "../question-form";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, taskControlHeight, useTasksFontScale } from "../typography";
 import { cardStrings } from "./strings";
 import type { TasksLanguage } from "../i18n";
 import { ProjectIcon } from "./project-icon";
 import { StatusIcon } from "./status-icon";
-import { BrandMark, branchPillColors, neutralPillColors } from "./brand-mark";
-import { taskTokens } from "./tokens";
+import { BrandMark, branchPillColors, hostPillColors, neutralPillColors } from "./brand-mark";
+import { taskTokens, type TaskTokens } from "./tokens";
+import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { useQuestionContext, type QuestionContext } from "../data/question-context";
 import { QuestionContextNote } from "./question-context-note";
 import { QuestionSelectionMark } from "../../components/question-selection-mark";
 import { HoverControl } from "../hover-control";
-import { tipProps } from "./card-hints";
+import { BoardTips, tipProps } from "./card-hints";
+import { branchHint, hintLines, hostHint } from "./pill-hints";
+import { liftStyle, scaleStyle, surfaceLift } from "./surface-lift";
+import { webTransition } from "./action-style";
+import { useHover } from "../../ui/use-hover";
+import { useCopy } from "../../ui/use-copy";
+import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
 import { selectionColorProps } from "../../components/text-selection";
@@ -27,11 +35,13 @@ import { InlineTranslateButton, InlineTranslationNotice } from "../../translatio
 export function TaskQuestionDialog(props: {
   store: QuestionDialogStore;
   cardById(id: string): TaskCard | undefined;
+  /** The question's task on its host (`hostKeyOf`), on the all-hosts board, where `cardById` shows one host's card for an id two hosts share. */
+  cardOn?(id: string, host: string | null): TaskCard | undefined;
   submit(state: QuestionDialogState): Promise<void>;
   theme: PluginTheme;
   language: TasksLanguage;
   compact?: boolean;
-  onOpen?(id: string): void;
+  onOpen?(id: string, via?: TaskHost): void;
   cards?: TaskCard[];
   /** Reads the agent's note above the question; none without it. */
   paseo?: Parameters<typeof useQuestionContext>[0];
@@ -76,15 +86,91 @@ export function TaskInlineQuestions(props: { card: TaskCard; source: QuestionDia
   return <QuestionDialogBody key={key} store={store} state={state} cardById={() => props.card} submit={props.submit} theme={props.theme} language={props.language} compact={props.compact} context={props.context} inline />;
 }
 
+/** How far the Open button's 28 pt circle reaches past its 16 pt arrow: it overlaps the card's padding by this much. */
+const OPEN_INSET = 6;
+
+/**
+ * A pill on the dialog's card, as the board card's copy pills (`task-card.tsx`
+ * `CopyPill`) behave: it lifts under the pointer, presses in, and a press copies
+ * what it shows. A filled pill lifts by its shadow; an outlined one also steps
+ * its line up.
+ */
+function DialogPill(props: { tokens: TaskTokens; language: TasksLanguage; copy: { text: string; toast: string }; tip?: string; outline?: string; accessibilityLabel: string; testID: string; style: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  const { hovered, hoverProps } = useHover();
+  const { copy } = useCopy();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={toolbarLabel(props.copy.toast, props.language)}
+      onPress={() => void copy(props.copy.text, { label: props.copy.toast, feedback: "toast" })}
+      {...hoverProps}
+      {...tipProps(props.tip)}
+      testID={props.testID}
+      style={({ pressed }) => {
+        const lift = surfaceLift(hovered, pressed);
+        return [
+          { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, maxWidth: "100%" },
+          props.outline ? { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 } : null,
+          props.style,
+          liftStyle(props.tokens, lift, props.outline ? { border: props.outline } : { hued: true }),
+          scaleStyle(lift.scale),
+          webTransition,
+        ];
+      }}
+    >
+      {props.children}
+    </Pressable>
+  );
+}
+
+/** The board card's host pill (`task-card.tsx` `HostPill`) in the dialog's pill style: Paseo's colour, icon and name, outlined while offline. */
+function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { fontSize: number; lineHeight: number }; strings: ReturnType<typeof cardStrings>; language: TasksLanguage }) {
+  const { host, tokens, meta } = props;
+  const scale = useTasksFontScale();
+  const badge = host.badge ?? DEFAULT_HOST_BADGE;
+  if (badge.display === "hidden") return null;
+  const colors = host.online ? hostPillColors(tokens, badge.color) ?? neutralPillColors(tokens) : null;
+  const color = colors?.text ?? tokens.foregroundMuted;
+  const named = badge.display === "name";
+  // An icon alone sits in a circle as tall as the text pills beside it.
+  const side = Math.round(meta.lineHeight * scale) + 10;
+  return (
+    <DialogPill
+      tokens={tokens}
+      language={props.language}
+      copy={{ text: host.label, toast: "Copy host name" }}
+      tip={hostHint(host, props.strings)}
+      outline={colors ? undefined : tokens.card.pillBorder}
+      testID="task-question-host"
+      accessibilityLabel={host.online ? host.label : `${host.label} ${props.strings.hostOffline}`}
+      style={[
+        { backgroundColor: colors ? colors.background : "transparent" },
+        named || !host.online ? null : { width: side, height: side, paddingHorizontal: 0, paddingVertical: 0, justifyContent: "center" },
+      ]}
+    >
+      <Icon name={badge.glyph} size={14} color={colors?.icon ?? color} />
+      {named ? <Text numberOfLines={1} ellipsizeMode="middle" style={[meta, { color, flexShrink: 1, minWidth: 0 }]}>{host.label}</Text> : null}
+      {host.online ? null : <Text numberOfLines={1} style={[meta, { color, flexShrink: 0 }]}>{props.strings.hostOffline}</Text>}
+    </DialogPill>
+  );
+}
+
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
-  const card = props.cardById(state.agentId);
-  const translationAgentId = card ? card.subagent ? card.parent?.id : card.id : undefined;
-  // The dialog reads the note itself; the details pass theirs in.
-  const ownContext = useQuestionContext(props.inline ? undefined : props.paseo, state.agentId, state.permission);
+  // A same-id card of another host is not this question's: no title, translation or Open from it.
+  const found = props.cardOn ? props.cardOn(state.agentId, hostKeyOf(state)) : props.cardById(state.agentId);
+  const card = found && sameHost(found, state) ? found : undefined;
+  // Translations run on this plugin's server, which knows its own host's agents only.
+  const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;
+  // The dialog reads the note itself, from the daemon that runs the agent; the details pass theirs in.
+  // The host it was opened for, even once its card has left the board or a same-id card of another host took its place.
+  const owner = card ?? { id: state.agentId, host: state.host };
+  const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, owner), state.agentId, state.permission);
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tipRoot = useRef<View>(null);
   const revealInput = useCallback(() => {
     if (Platform.OS !== "web") scroll.current?.scrollToEnd({ animated: true });
   }, []);
@@ -103,6 +189,11 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   const multiple = (questions?.length ?? 0) > 1;
   const canAdvance = !disabled && multiple && !allAnswered;
   const tokens = taskTokens(props.theme);
+  const strings = cardStrings(props.language);
+  const modelHint = card ? hintLines(
+    strings.hint.pair(strings.hint.model, [card.providerLabel, card.modelLabel].filter(Boolean).join(" ")),
+    card.thinkingLabel && strings.hint.pair(strings.hint.thinking, card.thinkingLabel),
+  ) : undefined;
   const neutral = neutralPillColors(tokens);
   const branch = branchPillColors(tokens);
   const prose = { fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground };
@@ -118,15 +209,16 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             </View> : null}
             {card && !props.inline ? <View testID="task-question-context" style={{ padding: 12, ...bleed, gap: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.card.border, backgroundColor: tokens.card.background, boxShadow: tokens.card.shadow }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ProjectIcon location={card.location} size={16} /><Text numberOfLines={1} style={[meta, { flex: 1 }]}>{[card.location.projectName, card.location.workspaceTitle ?? card.location.workspaceName].filter(Boolean).join(" › ")}</Text>
-                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => props.onOpen?.(card.id)} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
+                {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => openOnHost(card.id, card, props.onOpen)} style={{ width: 28, height: 28, marginVertical: -OPEN_INSET, marginRight: -OPEN_INSET, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></View>
-                {card.location.branch ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></View> : null}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><DialogPill tokens={tokens} language={props.language} copy={card.modelLabel ? { text: card.modelLabel, toast: "Copy model name" } : { text: card.providerLabel, toast: "Copy agent" }} tip={modelHint} testID="task-question-model" accessibilityLabel={[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" ")} style={{ backgroundColor: neutral.background }}><BrandMark provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></DialogPill>
+                {card.location.branch ? <DialogPill tokens={tokens} language={props.language} copy={{ text: card.location.branch, toast: "Copy branch name" }} tip={branchHint(card.location, strings)} testID="task-question-branch" accessibilityLabel={card.location.branch} style={{ backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></DialogPill> : null}
+                {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} language={props.language} /> : null}
               </View>
             </View> : null}
-            {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} /> : null
-              : <QuestionContextNote read={ownContext} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} />}
+            {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} /> : null
+              : <QuestionContextNote read={ownContext} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} />}
             {multiple ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><View accessibilityRole="tablist" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}>
               {questions!.map((q, i) => <HoverControl base={colors.surface0} foreground={colors.foreground} key={i} testID={`task-question-tab-${i}`} accessibilityRole="tab" accessibilityState={{ selected: i === index }} onPress={() => selectQuestion(i)} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 2, borderBottomColor: i === index ? colors.accent : "transparent" }}><Text style={[meta, { color: i === index ? colors.foreground : colors.foregroundMuted, fontWeight: "600" }]}>{words.question(i + 1)}{answered[i] ? " ✓" : ""}</Text></HoverControl>)}
             </View></ScrollView> : null}
@@ -178,7 +270,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             {state.submitted ? <Text accessibilityLiveRegion="polite" style={prose}>{words.sent}</Text> : null}
           </>;
   return <TasksTypography theme={props.theme}>
-        <View testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
+        <View ref={tipRoot} testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
           {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
           <View testID="task-question-actions" style={sheet ? { ...sheetFooterStyle(colors.surface2), flexWrap: "wrap", paddingBottom: 16 } : { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             {multiple && !props.compact ? <Text testID="task-question-answer-count" style={[meta, { alignSelf: "center", marginRight: "auto" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
@@ -192,6 +284,8 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               {state.pending ? <ActivityIndicator color={colors.accentForeground} /> : <Text style={[prose, { color: colors.accentForeground }]}>{canAdvance ? words.next : words.submit}</Text>}
             </HoverControl> : null}
           </View>
+          {/* The sheet sits outside the board, where the board's tips do not reach; an inline form is on the board. */}
+          {props.inline ? null : <BoardTips root={tipRoot} theme={props.theme} color={colors.foreground} />}
         </View>
       </TasksTypography>;
 }

@@ -253,6 +253,14 @@ describe("TaskCardView on web", () => {
     expect(button().props.style.boxShadow).not.toContain(tokens.card.buttonShadowHover);
     await act(async () => renderer.unmount());
   });
+  it("offers no error dismissal on another host's card: dismissals are this plugin's server's", async () => {
+    const card = { ...sampleCards(NOW).find((item) => item.id === "sample-failed")!, error: "API error: limit reached", host: { id: "studio", label: "Studio", local: false, online: true } };
+    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card, current: true })));
+    expect(renderer.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "关闭错误提示")).toHaveLength(0);
+    expect(renderer.root.findAll((node) => node.props.children === "API error: limit reached").length).toBeGreaterThan(0);
+    await act(async () => renderer.unmount());
+  });
+
   it("uses the card surface for error-dismiss hover", async () => {
     const tokens = taskTokens(THEME);
     const card = { ...sampleCards(NOW).find((item) => item.id === "sample-failed")!, error: "API error: limit reached" };
@@ -267,6 +275,25 @@ describe("TaskCardView on web", () => {
     expect(style().backgroundColor).toBe("transparent");
     await act(async () => renderer.unmount());
   });
+  it("lifts the icon-only host pill like the branch pill on hover", async () => {
+    const card = {
+      ...props("sample-running").card,
+      host: { id: "studio", label: "Studio", local: false, online: true, badge: { color: "emerald", glyph: "Laptop", display: "icon" as const } },
+    };
+    const renderer = await render(React.createElement(TaskCardView, props(card.id, { card })));
+    const pill = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const shadow = (id: string) => Object.assign({}, ...[pill(id).props.style].flat(Infinity).filter(Boolean)).boxShadow;
+    const resting = shadow("task-card-host");
+
+    await act(async () => pill("task-card-host").props.onHoverIn());
+    await act(async () => pill("pill-branch").props.onHoverIn());
+    expect(shadow("task-card-host")).toBe(taskTokens(THEME).card.buttonShadowHover);
+    expect(shadow("task-card-host")).toBe(shadow("pill-branch"));
+    await act(async () => pill("task-card-host").props.onHoverOut());
+    expect(shadow("task-card-host")).toBe(resting);
+    await act(async () => renderer.unmount());
+  });
+
   it("uses the shared fill for bottom action bar hover", async () => {
     const tokens = taskTokens(THEME);
     const card = sampleCards(NOW).find((item) => item.id === "sample-running")!;
@@ -535,6 +562,18 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("cancels no confirmation of the board's own task when the pointer leaves another host's card under its id", async () => {
+    const onCancelStop = vi.fn();
+    const base = sampleCards(NOW).find((candidate) => candidate.id === "sample-child-1")!;
+    const card = { ...base, host: { id: "studio", label: "Studio", local: false, online: true } };
+    // Stop is kept by bare id: a confirmation armed on the board's own task shows as this card's phase.
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onStop: vi.fn(), onCancelStop, stopPhase: "confirming" }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    await act(async () => hovers.get(`task-card-${card.id}`)!.leave());
+    expect(onCancelStop).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it("keeps Stop while the pointer moves from the card onto it, and cancels on leaving the card", async () => {
     const onStop = vi.fn();
     const onCancelStop = vi.fn();
@@ -726,6 +765,71 @@ describe("TaskCardView on web", () => {
     await act(async () => buttons[0]!.props.onPress());
     expect(onUnarchive).toHaveBeenCalledWith(card.id);
     expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it("disables Unarchive with a switch-host hover hint on a remote task whose workspace is archived, and disables without the switch-host hint while unknown", async () => {
+    const onUnarchive = vi.fn();
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const card: TaskCard = {
+      ...sampleCards(NOW).find((candidate) => candidate.id === "sample-done")!,
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onUnarchive }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    const overlay = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive-overlay");
+    const button = overlay.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(button.props.dataSet?.bchint).toBe("action-unarchive");
+    expect(Object.assign({}, ...[button.props.style].flat())).toMatchObject({ opacity: 0.6, pointerEvents: "auto", cursor: "not-allowed" });
+    // While settling ("unknown"), Unarchive is disabled without claiming the workspace is archived.
+    await act(async () => renderer.update(React.createElement(TaskCardView, { ...props(card.id, { onUnarchive }), card: { ...card, workspaceArchiveState: "unknown" } })));
+    const unknownButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(unknownButton.props.disabled).toBe(true);
+    expect(unknownButton.props.dataSet?.bchint).toBeUndefined();
+    // A local task with an archived workspace can still restore its workspace and unarchive.
+    const localCard: TaskCard = { ...card, host: { id: "host-1", label: "Local", local: true, online: true } };
+    await act(async () => renderer.update(React.createElement(TaskCardView, { ...props(localCard.id, { onUnarchive }), card: localCard })));
+    const localButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(localButton.props.disabled).toBeFalsy();
+    expect(localButton.props.dataSet?.bchint).toBeUndefined();
+    await act(async () => renderer.unmount());
+  });
+
+  it("disables detail Unarchive with a switch-host hover tip on a remote task whose workspace is archived", async () => {
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const card: TaskCard = {
+      ...sampleCards(NOW).find((candidate) => candidate.id === "sample-done")!,
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const unarchive = { pending: vi.fn(() => false), press: vi.fn() };
+    const renderer = await render(React.createElement(TaskDetailCards, {
+      card, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    }));
+    const button = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.dataSet?.bctip).toBe("需切换到该任务所属主机，才能恢复已归档的工作区并取消归档");
+    expect(Object.assign({}, ...[button.props.style].flat())).toMatchObject({ opacity: 0.6, pointerEvents: "auto", cursor: "not-allowed" });
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: "unknown" }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const unknownButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(unknownButton.props.disabled).toBe(true);
+    expect(unknownButton.props.dataSet?.bctip).toBe("取消归档");
+    // Missing workspaceId also disables remote Unarchive with the generic switch-host tip.
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: undefined, location: { ...card.location, workspaceId: null } }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const missingWsButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(missingWsButton.props.disabled).toBe(true);
+    expect(missingWsButton.props.dataSet?.bctip).toBe("需切换到该任务所属主机才能取消归档");
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: undefined }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const activeButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(activeButton.props.disabled).toBeFalsy();
+    expect(activeButton.props.dataSet?.bctip).toBe("取消归档");
     await act(async () => renderer.unmount());
   });
 
@@ -1125,6 +1229,24 @@ describe("TaskCardView details", () => {
     surface("sample-child-1").props.onPress({ nativeEvent: { detail: 0 } });
     click(null, 2);
     expect(onOpen).not.toHaveBeenCalled();
+
+    // Another host's card opens on its host, even once a live update took it off the board between the clicks.
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = { ...sampleCards(NOW).find((item) => item.id === "sample-running")!, id: "studio-running", host: studio };
+    await act(async () => renderer.update(React.createElement(TaskCardView, props(remote.id, { card: remote, onOpen, onSelect }))));
+    click("studio-running", 1);
+    await act(async () => renderer.update(React.createElement(React.Fragment)));
+    click(null, 2);
+    expect(onOpen.mock.calls).toEqual([["studio-running", studio]]);
+    // A provider subagent has no tab: a double click opens its parent's, even once the subagent left the board between the clicks.
+    onOpen.mockClear();
+    const parent = { id: "parent-p", title: "Parent", missing: false, archived: false };
+    const subagent = { ...sampleCards(NOW).find((item) => item.id === "sample-running")!, id: "sub-s", subagent: { subtitle: null }, parent } as TaskCard;
+    await act(async () => renderer.update(React.createElement(TaskCardView, props(subagent.id, { card: subagent, onOpen, onSelect }))));
+    click("sub-s", 1);
+    await act(async () => renderer.update(React.createElement(React.Fragment)));
+    click(null, 2);
+    expect(onOpen.mock.calls).toEqual([["parent-p"]]);
     await act(async () => renderer.unmount());
     vi.unstubAllGlobals();
   });
@@ -1246,6 +1368,36 @@ describe("TaskCardView hover hints", () => {
       const hint = texts(renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint")).join("");
       if (expected) expect(hint.split("\n").at(-1)).toBe(expected);
       else expect(hint).not.toContain("工作目录：");
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["en", true, { type: "directTcp", address: "studio.example.com:6767" }, "Host: Studio\nConnection: Direct TCP\nAddress: studio.example.com:6767"],
+    ["zh", true, { type: "relay", address: "relay.example.com:443" }, "主机：Studio\n连接类型：中继\n地址：relay.example.com:443"],
+    ["zh", true, { type: "routed", address: null }, "主机：Studio\n连接类型：经主机转发"],
+    ["zh", false, undefined, "主机：Studio · 离线"],
+    ["en", true, undefined, "Host: Studio"],
+  ] as const)("shows the active connection in the host hint (%s, online=%s, %j)", async (language, online, activeConnection, expected) => {
+    vi.useFakeTimers();
+    try {
+      const { card: cardNode, listeners } = fakeCard("task-card-sample-running");
+      const base = props("sample-running");
+      const card = { ...base.card, host: { id: "studio", label: "Studio", local: false, online, activeConnection } };
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TaskCardView, { ...base, card, language }), {
+          createNodeMock: (node) => (node.props as Record<string, unknown>).testID === "task-card-sample-running" ? cardNode : { props: node.props },
+        });
+      });
+      const badge = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-host");
+      expect(badge.props.dataSet?.bchint).toBe("host");
+      await act(async () => listeners.get("pointerover")!({ pointerType: "mouse", target: mark("host", { left: 400, top: 80, width: 20, height: 20 }) }));
+      await act(async () => { vi.advanceTimersByTime(400); });
+      const hint = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint");
+      expect(texts(hint).join("")).toBe(expected);
       await act(async () => renderer.unmount());
     } finally {
       vi.useRealTimers();

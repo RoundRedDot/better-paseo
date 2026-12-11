@@ -2,12 +2,14 @@ import React from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { LANE_WIDTHS, type LaneWidth } from "../../../shared/tasks-settings";
 import { BrandMark, ProjectIcon, TagMark, foldPath, taskTokens, tildePath } from "../cards";
-import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
+import { FILTER_ICONS, type ActiveChip, type ChipGroup, type FilterOption, type HostOption, type ProjectOption, type ShownFilterOptions } from "./filter-options";
 import type { BoardParams } from "./params";
 import { MENU, type MenuItem, type MenuSection } from "../../ui/menu/menu-model";
 import { NAME_KEYS, sameSort, type BoardSort, type SortDirection, type SortKey } from "./sort";
 import { sortOrderLabel, type BoardStrings } from "./strings";
 import { LaneWidthMark } from "./lane-width-mark";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { hostForeground } from "./host-badges";
 
 /** The sort menu's groups, top to bottom; each field opens a submenu of its two directions. */
 export const SORT_GROUPS: readonly (readonly SortKey[])[] = [
@@ -96,6 +98,7 @@ function optionItem(option: FilterOption, toggle: (id: string) => void, mark: { 
     ...mark,
     hint: String(option.count),
     checked: option.on,
+    accessibilityRole: "menuitemcheckbox",
     keepOpen: true,
     onSelect: () => toggle(option.id),
   };
@@ -128,7 +131,7 @@ export function projectMenuSections(options: ShownFilterOptions, strings: BoardS
       items: projects.map((project) => {
         const item = optionItem(project, () => toggle(project), { leading: <ProjectIcon location={project.group} size={16} hostId={hostId} /> });
         const path = project.group.projectPath;
-        return path ? { ...item, detail: foldPath(tildePath(path, home), PROJECT_PATH_COLUMNS, 1) } : item;
+        return path ? { ...item, detail: foldPath(tildePath(path, project.group.projectPathForeign ? undefined : home), PROJECT_PATH_COLUMNS, 1) } : item;
       }),
     },
   ];
@@ -149,6 +152,35 @@ export function agentMenuSections(options: ShownFilterOptions, theme: PluginThem
   if (options.agents.length === 0) return emptySection(strings.noOptions);
   const tokens = taskTokens(theme);
   return [{ key: "agents", items: options.agents.map((agent) => optionItem(agent, toggle, { leading: <BrandMark provider={agent.id} size={16} tokens={tokens} /> })) }];
+}
+
+/**
+ * A host's icon in its Paseo colour, as Paseo's host picker draws a host's
+ * row: the colour's ink on this scheme, muted for a host with none. The
+ * name beside it keeps the label's colour.
+ */
+export function hostIconColor(color: string, theme: PluginTheme): string {
+  return hostForeground(color, taskTokens(theme).isDark) ?? theme.colors.foregroundMuted;
+}
+
+function hostLeading(host: { glyph: string; color: string }, theme: PluginTheme): MenuItem["leading"] {
+  return <Icon name={host.glyph} size={MENU.icon} color={hostIconColor(host.color, theme)} />;
+}
+
+/**
+ * The host menu: each configured host, the board's own first, drawn as the
+ * agent menu draws an agent, with its count of cards on the board, and
+ * listed with no card too (the menu has no Show all row). A host that is
+ * not connected says so; its cards stay as last read.
+ */
+export function hostMenuSections(hosts: readonly HostOption[], theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
+  if (hosts.length === 0) return emptySection(strings.noOptions);
+  return [
+    {
+      key: "hosts",
+      items: hosts.map((host) => optionItem(host.online ? host : { ...host, label: `${host.label} \u00b7 ${strings.hostOffline}` }, toggle, { leading: hostLeading(host, theme) })),
+    },
+  ];
 }
 
 export function labelMenuSections(options: ShownFilterOptions, theme: PluginTheme, strings: BoardStrings, toggle: (id: string) => void): MenuSection[] {
@@ -184,9 +216,12 @@ export function chipGroupMenuSections(group: ChipGroup, theme: PluginTheme, stri
         label: chip.value,
         ...(chip.group === "label"
           ? { leading: (fill: string) => <TagMark size={16} color={chip.color ?? theme.colors.foregroundMuted} hole={fill} /> }
-          : { icon: chipIcon(chip) }),
+          : chip.host
+            ? { leading: hostLeading(chip.host, theme) }
+            : { icon: chipIcon(chip) }),
         hint: mixed ? chip.kind : undefined,
         checked: true,
+        accessibilityRole: "menuitemcheckbox",
         keepOpen: true,
         onSelect: () => apply(chip.clear),
       })),

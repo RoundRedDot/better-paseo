@@ -82,6 +82,7 @@ vi.mock("../../client/timeline-tail", () => ({ useTextItemTailKey: () => ({ key:
   useNoteTimelineItem: () => {}, useIsTimelineTail: () => false, useTimelineTailAt: () => null }));
 vi.mock("../../client/timeline-order", () => ({
   useHasEntryAfter: () => false, useNextEntryIsRow: () => false, useTimelineEntry() {},
+  useChecklistBelow: () => ({ anythingBelow: false, rowBelow: false, boundaryBelow: false }),
   useTimelineToolGroup: () => ({ group: null, anythingBelow: false, rowBelow: false, copiesBelow: 0, copiesBelowHeight: 0 }),
 }));
 vi.mock("../../client/host-row-gap", () => ({ useHostStacksRows: () => false }));

@@ -55,6 +55,17 @@ export function escapeProse(text: string): string {
   return text.replace(/[\\`*_[\]{}()<>#+.!|~&-]/g, "\\$&");
 }
 
+/**
+ * Escapes standalone raw prose so 4-space or tab indentation cannot turn into
+ * an indented code block container in GFM `EnrichedMarkdown`.
+ */
+export function escapeStandaloneProse(text: string): string {
+  return escapeProse(text).replace(/(^|\n)([ \t]+)/g, (_, lead: string, indent: string) => {
+    const expanded = indent.replace(/\t/g, "    ");
+    return expanded.length >= 4 ? lead + expanded.replace(/ /g, "\u00a0") : lead + indent;
+  });
+}
+
 function code(text: string): string {
   const width = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1;
   const fence = "`".repeat(width);

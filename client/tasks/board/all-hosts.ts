@@ -1,0 +1,338 @@
+import { useInsertionEffect, useMemo, useRef } from "react";
+import type { PaseoApi } from "@getpaseo/client";
+import * as pluginClient from "@getpaseo/plugin/client";
+import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
+import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
+import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
+import { freshRemoteApi, remoteApi } from "../data/remote-api";
+import { hostApi, setHostApi } from "../data/route-owner";
+import { hostBadgeOf, useHostBadges } from "./host-badges";
+
+/**
+ * The all-hosts board's hosts. Paseo hands a plugin its configured hosts and
+ * borrows another host's API (`useHosts`, `getPaseoClient`); an older Paseo
+ * has neither, and the board stays on its own host.
+ */
+export interface ConfiguredHost {
+  readonly serverId: string;
+  readonly label: string;
+  readonly status: string;
+  readonly activeConnection?: TaskHostConnection | null;
+  /** How Paseo draws the host's badge, where Paseo hands it to plugins; read from its storage otherwise (`host-badges.ts`). */
+  readonly appearance?: unknown;
+}
+
+interface HostsApi {
+  useHosts?: () => readonly ConfiguredHost[];
+  getPaseoClient?: (serverId: string) => PaseoApi;
+}
+
+/** Read each export on its own: an older Paseo, or a test's module mock, may not have it (a mock throws on a missing one). */
+function exported<T>(name: keyof HostsApi): T | undefined {
+  try {
+    const value = (pluginClient as unknown as Record<string, unknown>)[name];
+    return typeof value === "function" ? (value as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hostApiOfClient(): HostsApi {
+  return { useHosts: exported("useHosts"), getPaseoClient: exported("getPaseoClient") };
+}
+
+let hostsApi: HostsApi = hostApiOfClient();
+
+/** Tests stand in for the host's hosts. */
+export function setHostsApiForTests(next: HostsApi | null): void {
+  hostsApi = next ?? hostApiOfClient();
+}
+
+const NO_HOSTS: readonly ConfiguredHost[] = [];
+
+/** Whether this Paseo lets the board read other hosts. */
+export function canShowAllHosts(): boolean {
+  return typeof hostsApi.useHosts === "function" && typeof hostsApi.getPaseoClient === "function";
+}
+
+/** The configured hosts, or none on a Paseo without them. Called on every render, so the hook count holds. */
+export function useConfiguredHosts(): readonly ConfiguredHost[] {
+  const use = hostsApi.useHosts;
+  return use ? use() : NO_HOSTS;
+}
+
+// --- Borrowed APIs ------------------------------------------------------------
+
+/**
+ * Each host's borrowed API behind the remote facade (`remoteApi`), kept while
+ * its connection holds: a host that went offline keeps its last API, so its
+ * store keeps its last cards. A replaced connection hands out a new API, and
+ * with it a new store.
+ */
+const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
+
+/**
+ * `seen`: each host this board has shown online since it mounted, with the
+ * API the screen showed it through (recorded once a render commits). An
+ * offline host keeps that API, and only that one: a board mounted anew does
+ * not know what became of a host meanwhile (taken off the configuration and
+ * added back under its id, say), and an API a render React dropped was never
+ * shown, so the board shows nothing of the host until it is back.
+ */
+function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, PaseoApi>): PaseoApi | undefined {
+  const get = hostsApi.getPaseoClient;
+  if (online && get) {
+    try {
+      const raw = get(serverId);
+      const was = borrowed.get(serverId);
+      if (was?.raw === raw) return was.api;
+      const api = remoteApi(raw);
+      markRemoteTasksApi(api);
+      borrowed.set(serverId, { raw, api });
+      return api;
+    } catch {
+      // Not connected after all: the last API, if any.
+    }
+  }
+  return seen.get(serverId);
+}
+
+/**
+ * The API a host's cards read through. A host that drops and comes back on the
+ * same connection keeps its board API (and its store), but its cards get a new
+ * facade: what one subscribed while the host was away got an idle
+ * subscription, and a store keyed on the new facade subscribes again.
+ */
+interface CardApi {
+  board: PaseoApi;
+  /** What the screen shows: whether the host was online, and the API its cards read through. Written at commit (`commitCardApis`). */
+  online: boolean;
+  api: PaseoApi;
+  /** The new facade a render made for the host's return, kept until a commit shows it, so every render until then hands out the same. */
+  next?: PaseoApi;
+}
+
+const cardApis = new Map<string, CardApi>();
+
+function cardsApi(serverId: string, board: PaseoApi, online: boolean): PaseoApi {
+  const was = cardApis.get(serverId);
+  if (was?.board !== board) {
+    // A new connection: its board API is new, and so is every store on it.
+    const entry: CardApi = { board, online, api: board };
+    cardApis.set(serverId, entry);
+    return board;
+  }
+  const raw = borrowed.get(serverId)?.raw;
+  if (!online || was.online || !raw) return was.api;
+  if (!was.next) {
+    was.next = freshRemoteApi(raw);
+    markRemoteTasksApi(was.next);
+  }
+  return was.next;
+}
+
+/** The hosts as the screen now shows them: a render React drops changes nothing. */
+function commitCardApis(remotes: readonly Remote[]): void {
+  remotes.forEach((remote) => {
+    const entry = cardApis.get(remote.host.id);
+    const api = hostApi(remote.host);
+    if (!entry || entry.board !== remote.api || !api) return;
+    entry.online = remote.host.online;
+    entry.api = api;
+    if (entry.next === api) entry.next = undefined;
+  });
+}
+
+/**
+ * One object per host state, so a card tagged with it keeps its identity
+ * (`tagHost`). Another host's object names the API its cards read through
+ * (`cardApi`), so a card carries its daemon with it.
+ */
+const hostObjects = new WeakMap<object, Map<string, TaskHost>>();
+const OWN_HOST = {};
+
+function hostObject(id: string, label: string, local: boolean, online: boolean, badge: TaskHostBadge, connection: TaskHostConnection | null | undefined, api?: PaseoApi): TaskHost {
+  const scope = api ?? OWN_HOST;
+  let known = hostObjects.get(scope);
+  if (!known) hostObjects.set(scope, (known = new Map()));
+  const activeConnection = online ? connection ?? undefined : undefined;
+  const key = JSON.stringify([id, label, local, online, badge.color, badge.glyph, badge.display, activeConnection?.type, activeConnection?.address]);
+  let host = known.get(key);
+  if (!host) {
+    host = { id, label, local, online, badge, activeConnection };
+    known.set(key, host);
+    if (api) setHostApi(host, api);
+  }
+  return host;
+}
+
+interface Remote {
+  host: TaskHost;
+  api: PaseoApi;
+}
+
+/** A host taken off the configuration: its borrowed API and its cards' facades go, so one added back under its id starts anew. */
+function forgetRemovedHosts(configured: readonly ConfiguredHost[]): void {
+  const ids = new Set(configured.map((host) => host.serverId));
+  for (const id of [...borrowed.keys()]) if (!ids.has(id)) borrowed.delete(id);
+  for (const id of [...cardApis.keys()]) if (!ids.has(id)) cardApis.delete(id);
+}
+
+interface RouteState {
+  parts: HostPart[];
+  remotes: readonly Remote[];
+}
+
+export interface AllHostsBoard {
+  tasks: TasksHandle;
+  /** The board's API with each agent's handle on the host that runs it (`routeAgentsApi`). */
+  paseo: PaseoApi;
+  /** More than one host on the board: cards show their host. */
+  merged: boolean;
+  /** The other configured hosts, for the host menu: whether each is connected. */
+  hosts: readonly ConfiguredHost[];
+  /** Whether the board's own host is connected, as Paseo says (true when it says nothing): a board of that host alone searches by it too. */
+  ownOnline: boolean;
+  /**
+   * The hosts read but left off the board by the host filter, each with its
+   * own store: the host menu counts their cards from it.
+   */
+  offBoard: readonly OffBoardHost[];
+}
+
+/** A host the host filter leaves out, still read: its cards are counted, not shown. */
+export interface OffBoardHost {
+  id: string;
+  tasks: TasksHandle;
+}
+
+const NO_OFF_BOARD: readonly OffBoardHost[] = [];
+
+const sameRemote = (a: Remote, b: Remote) => a.api === b.api && a.host === b.host;
+const sameShown = (a: { remote: Remote; tasks: TasksHandle }, b: { remote: Remote; tasks: TasksHandle }) => sameRemote(a.remote, b.remote) && a.tasks === b.tasks;
+
+/**
+ * The list the last committed render handed back while each item is the same
+ * as `list`'s: memoized values keyed on it change only when it does, and a
+ * render React drops leaves nothing behind.
+ */
+function useSameList<T>(list: readonly T[] | null, same: (a: T, b: T) => boolean): readonly T[] | null {
+  const committed = useRef<readonly T[] | null>(null);
+  const prev = committed.current;
+  const value = list !== null && prev !== null && prev.length === list.length && list.every((item, index) => same(item, prev[index]!)) ? prev : list;
+  useInsertionEffect(() => {
+    committed.current = value;
+  });
+  return value;
+}
+
+const NO_REMOTES: readonly Remote[] = [];
+
+/**
+ * The board's own tasks, joined with the other hosts' the host filter picks
+ * (`scope`; null picks every host). With no other host picked and the own
+ * host picked, it hands back the board's own handle and API untouched. Every
+ * configured host's store runs, picked or not: the host menu counts each
+ * host's cards, and a host picked again shows what was read at once. A host
+ * left out joins none of the board's cards, reads or searches: another host's
+ * through `offBoard` only, the own host's as a hidden part
+ * (`HostPart.hidden`), since this plugin's server keeps its marks and stops.
+ */
+export function useAllHostsBoard(
+  own: { id: string; label: string },
+  paseo: PaseoApi,
+  tasks: TasksHandle,
+  options: TasksOptions,
+  scope: HostScope | null,
+  beforeRelease?: (paseo: PaseoApi) => void,
+  offOptions: TasksOptions = options,
+): AllHostsBoard {
+  const picked = scope?.remote ?? null;
+  const ownHidden = scope !== null && !scope.own;
+  const configured = useConfiguredHosts();
+  const others = useMemo(() => configured.filter((host) => host.serverId !== own.id), [configured, own.id]);
+  // Borrowed on every render: Paseo hands back the same API while the
+  // connection holds, and a new one after it replaced the connection, which
+  // the host list alone does not always show.
+  const next: Remote[] = [];
+  const seen = useRef(new Map<string, PaseoApi>()).current;
+  // Each host's pill follows its badge in Paseo; read only while another host may join the board.
+  const badges = useHostBadges(canShowAllHosts() && others.length > 0);
+  if (canShowAllHosts()) {
+    for (const host of others) {
+      const online = host.status === "online";
+      const api = borrow(host.serverId, online, seen);
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), host.activeConnection, cardsApi(host.serverId, api, online)), api });
+    }
+  }
+  const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
+  // The stores follow the APIs only: a renamed or offline host keeps its store.
+  const apis = useSameList(remotes.map((remote) => remote.api), Object.is)!;
+  // The hosts the filter picks join the board; the others are only counted,
+  // in their usual window (`offOptions`): a search reads no history of theirs.
+  const on = (remote: Remote) => picked === null || picked.includes(remote.host.id);
+  const shownRemotes = useSameList(remotes.filter(on), sameRemote)!;
+  const shownApis = useSameList(shownRemotes.map((remote) => remote.api), Object.is)!;
+  const offApis = useSameList(remotes.filter((remote) => !on(remote)).map((remote) => remote.api), Object.is)!;
+  const remoteTasks = useHostsTasks(apis, options, beforeRelease, offApis.length ? { apis: offApis, options: offOptions } : undefined);
+  const ready = remoteTasks.length === remotes.length;
+  // Held by identity, so a store left off the board changing redraws nothing on it.
+  const shown = useSameList(ready ? remotes.flatMap((remote, index) => (on(remote) ? [{ remote, tasks: remoteTasks[index]! }] : [])) : null, sameShown);
+  const off = useMemo(() => (ready ? remotes.flatMap((remote, index) => (on(remote) ? [] : [{ id: remote.host.id, tasks: remoteTasks[index]! }])) : []), [ready, remotes, remoteTasks, offApis]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The board's own host can drop too: its cards stay, and the merged refresh and paging go on without it.
+  const ownSummary = configured.find((host) => host.serverId === own.id);
+  const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary), ownSummary?.activeConnection);
+  // A host whose connection Paseo replaced has a new store, which reads its
+  // cards afresh: until it has, they are off the board, and a selected one
+  // closes (`selectedCard`).
+  const parts = useMemo<HostPart[] | null>(
+    () => (!shown || (shown.length === 0 && !ownHidden) ? null : [
+      { host: ownHost, tasks, ...(ownHidden ? { hidden: true } : null) },
+      ...shown.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
+    ]),
+    [ownHost, tasks, shown, ownHidden],
+  );
+  const offBoard = useMemo<readonly OffBoardHost[]>(() => {
+    const all = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...off];
+    return all.length ? all : NO_OFF_BOARD;
+  }, [ownHidden, own.id, tasks, off]);
+  useInsertionEffect(() => {
+    commitCardApis(remotes);
+    remotes.forEach((remote) => {
+      if (remote.host.online) seen.set(remote.host.id, remote.api);
+    });
+  }, [remotes, seen]);
+  useInsertionEffect(() => {
+    if (!canShowAllHosts()) return;
+    forgetRemovedHosts(configured);
+    const ids = new Set(configured.map((host) => host.serverId));
+    for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
+  }, [configured, seen]);
+  // Routing and the merged handle's calls read the parts the screen shows: a
+  // state per set of hosts on the board (the own host's too), written once a render commits (a
+  // render React drops never moves an action), and left as it was once a
+  // host on the board is picked off or its API is replaced, so a read
+  // already under way keeps its daemons to the end. A host off the board
+  // changing touches none of it.
+  // Written in insertion effects, which run before any layout effect of the
+  // commit: a card's own layout effect, which runs before its board's, already
+  // finds the cards it was drawn with.
+  const merging = parts !== null;
+  const routing = useMemo(() => {
+    if (!merging) return null;
+    const state: RouteState = { parts: parts!, remotes: shownRemotes };
+    const api = routeAgentsApi(paseo, (agentId) => {
+      const owner = ownerOf(state.parts, agentId);
+      if (!owner || owner.host.local) return undefined;
+      return state.remotes.find((remote) => remote.host.id === owner.host.id)?.api;
+    });
+    return { state, api, calls: hostCalls(() => state.parts) };
+  }, [paseo, merging, ownHidden, shownApis]); // eslint-disable-line react-hooks/exhaustive-deps
+  useInsertionEffect(() => {
+    if (!routing || !parts) return;
+    routing.state.parts = parts;
+    routing.state.remotes = shownRemotes;
+  }, [routing, parts, shownRemotes]);
+  const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
+  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
+}

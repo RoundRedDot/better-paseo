@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -11,6 +11,7 @@ import { useThemeTokens } from "../../components/theme-tokens";
 import { useEnhancerPreferences } from "../../preferences";
 import { useCodexProvider } from "../../state/provider-family";
 import { HoverPreviewContext } from "../../ui/hover-preview";
+import { PathContext } from "../../ui/path-context";
 import { useCopy } from "../../ui/use-copy";
 import { useHover } from "../../ui/use-hover";
 import { HoverControl } from "../hover-control";
@@ -40,6 +41,10 @@ type NoteProps = {
   compact?: boolean;
   translationAgentId?: string;
   provider?: string;
+  /** The question is another host's task's: its paths and custom providers are that machine's, not this one's. */
+  foreign?: boolean;
+  /** Another host's agent's directory (`QuestionDialogState.cwd`): the note's relative paths resolve against it, for copying. */
+  cwd?: string;
 };
 
 export function QuestionContextNote(props: NoteProps) {
@@ -74,7 +79,14 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const { ready } = props;
   const [expanded, setExpanded] = useState(false);
   const preferences = useEnhancerPreferences();
-  const codex = useCodexProvider(props.provider);
+  const codex = useCodexProvider(props.provider, !props.foreign);
+  const outerPaths = useContext(PathContext);
+  const paths = useMemo(() => {
+    if (!props.foreign) return outerPaths;
+    // The details give their own directory; the standalone dialog gives the one taken when it opened.
+    const located = props.cwd && outerPaths.cwd === undefined ? { ...outerPaths, cwd: props.cwd } : outerPaths;
+    return { ...located, reveal: undefined, foreign: true };
+  }, [props.foreign, props.cwd, outerPaths]);
   const prose = useThemeTokens(props.theme, preferences);
   useSelectionActions(prose, !!props.translationAgentId && preferences.selectionActions);
   const adjustment = useTasksFontAdjustment();
@@ -111,8 +123,8 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
         expanded={expanded} fadeColor={colors.surface1} touch={props.compact} onToggle={() => setExpanded((open) => !open)}>
         <HoverPreviewContext.Provider value>
           {props.translationAgentId ? <SelectionTranslationScope agentId={props.translationAgentId} kind="assistant_message" streaming={false}>
-            <MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} />
-          </SelectionTranslationScope> : <MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} />}
+            <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>
+          </SelectionTranslationScope> : <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>}
         </HoverPreviewContext.Provider>
       </FoldedText>
     </View> : <View testID="task-question-note-loading" accessible accessibilityRole="progressbar" accessibilityLabel={words.contextLoading} style={box}>

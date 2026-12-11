@@ -52,6 +52,7 @@ function boardFor(tasks: TasksHandle, query: string): BoardController {
     settings: DEFAULT_TASKS_SETTINGS, laneWidth: DEFAULT_TASKS_SETTINGS.board.laneWidth,
     laneOrder: LANE_ORDER, params: { ...EMPTY_PARAMS, query },
     defaults: { hideSubtasks: false, doneWindow: "all" },
+    hosts: { options: [], merged: false },
     tasks, lanes, hidden: Object.fromEntries(LANE_ORDER.map((id) => [id, tasks.lanes[id].cards.length - lanes[id].cards.length])) as Record<LaneId, number>,
     callbacks: { onReveal: noop }, visible: false, highlighted: null,
     cardById: (id: string) => tasks.byId.get(id),

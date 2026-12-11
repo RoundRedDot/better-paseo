@@ -2,11 +2,12 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { lastTurnsRpc } from "../../../shared/turn-usage-rpc";
 import { tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadsRpc, tasksSessionTokensRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnreadClearRpc, tasksUnreadsRpc } from "../../../shared/tasks-rpc";
 import { setLabelDefinitionsLoader, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, setUnreadClearer, setUnreadMarksLoader } from "../data";
-import { setSessionTokensLoader } from "../data/session-tokens";
+import { sessionTokensWatcher, setSessionTokensLoader, setSessionTokensWatcher } from "../data/session-tokens";
 import { setSubagentTimelineLoader } from "../data/subagent-timeline";
 import { conversationSearchRpc } from "../../../shared/conversation-search";
 import { setConversationSearchLoader } from "../data/search-conversations";
 import { startErrorDismissals } from "../data/error-dismissals";
+import { startHostAppearanceSync } from "../board/host-appearance-sync";
 
 /**
  * The Tasks code the board, its sidebar entry and its settings draw with:
@@ -26,6 +27,8 @@ export { BetterPaseoSettingsPage } from "../../settings-page";
 /** Points the data layer at this host's plugin server; returns the cleanup. */
 export function startTasksData(client: PluginClientContext): () => void {
   const stopErrorDismissals = startErrorDismissals(client);
+  // Host colours and icons set on one device show on the others (`host-appearance-sync.ts`).
+  const stopHostAppearanceSync = startHostAppearanceSync(client);
   // Cards time the last turn from the server's record of it.
   setLastTurnLoader((agentIds) => client.rpc(lastTurnsRpc, { agentIds }).then((result) => result.turns));
   // Provider subagents (Claude's Agent tool) come from the server, which reads them off the daemon.
@@ -46,11 +49,14 @@ export function startTasksData(client: PluginClientContext): () => void {
   setProjectIconsLoader((projectIds) => client.rpc(tasksProjectIconsRpc, { projectIds }).then((result) => result.icons));
   // A running task's session tokens, read by the server from the provider's session files.
   setSessionTokensLoader((agentId) => client.rpc(tasksSessionTokensRpc, { agentId }).then((result) => result.tokens));
+  // Pushed as it changes where the host takes plugin subscriptions (Paseo 0.16+).
+  setSessionTokensWatcher(sessionTokensWatcher(client));
   // A provider subagent's prompt and reply for its details, which the server reads off the daemon.
   setSubagentTimelineLoader((input) => client.rpc(tasksSubagentTimelineRpc, input));
   setConversationSearchLoader((input) => client.rpc(conversationSearchRpc, input));
   return () => {
     stopErrorDismissals();
+    stopHostAppearanceSync();
     setLastTurnLoader(null);
     setSubagentLoader(null);
     setReadMarksLoader(null);
@@ -60,6 +66,7 @@ export function startTasksData(client: PluginClientContext): () => void {
     setLabelDefinitionsLoader(null);
     setProjectIconsLoader(null);
     setSessionTokensLoader(null);
+    setSessionTokensWatcher(null);
     setSubagentTimelineLoader(null);
     setConversationSearchLoader(null);
   };

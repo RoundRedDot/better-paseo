@@ -80,7 +80,7 @@ export function createTranslationEnv(options: {
       const jobId = `job-${++jobs}`;
       translator.request({ action: "start", jobId, agentId: "agent-1", text, sourceKind, interfaceLanguage: "en", configSignature: signature });
       for (let i = 0; i < 400; i += 1) {
-        const state = translator.request({ action: "status", jobId });
+        const state = await translator.request({ action: "status", jobId });
         if (state.state !== "running") return state;
         await new Promise((resolve) => setTimeout(resolve, 5));
       }

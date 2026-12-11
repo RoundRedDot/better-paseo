@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { normalizeProvider, ProviderLogo, providerBrand } from "../../components/provider-logo";
 import { mix } from "../../components/theme-tokens";
 import { contrastRatio, type TaskTokens } from "./tokens";
+import { hostForeground } from "../board/host-badges";
 
 export { contrastRatio };
 
@@ -116,4 +117,22 @@ export function neutralPillColors(tokens: TaskTokens, icon: string = tokens.fore
 export function agentPillColors(tokens: TaskTokens, provider: string): AgentPillColors {
   const brand = brandTint(provider);
   return brand ? tintedPillColors(tokens, brand) : neutralPillColors(tokens);
+}
+
+/**
+ * A host pill's colours in the host's Paseo colour: its ink (Paseo's
+ * `identityForeground`) on a tint of it, as Paseo tints a badge ground.
+ * Null for a host with no colour ("none"): the pill is neutral grey.
+ */
+export function hostPillColors(tokens: TaskTokens, color: string): AgentPillColors | null {
+  const ink = hostForeground(color, tokens.isDark);
+  if (!ink) return null;
+  const background = mix(tokens.card.background, ink, tokens.isDark ? 0.16 : 0.12);
+  let toward = 0;
+  let text = ink;
+  while (contrastRatio(text, background) < 4.5 && toward < 1) {
+    toward = Math.min(1, toward + 0.05);
+    text = mix(ink, tokens.foreground, toward);
+  }
+  return { background, text, icon: ink };
 }

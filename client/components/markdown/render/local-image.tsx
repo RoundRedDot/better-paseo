@@ -3,7 +3,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } fr
 import { ImagePreview, MAX_IMAGE_THUMBNAIL_HEIGHT, thumbnailFrame } from "../../image-preview";
 import { ImageViewer } from "../../image-viewer";
 import { Glyph } from "../../glyph";
-import { useImageFile } from "../../../image-file";
+import { useImageFile, type ImageFile } from "../../../image-file";
 import { radiusV2, space } from "../../theme-tokens";
 import { useHomeDirectory } from "../../../state/home-directory";
 import { PathContext } from "../../../ui/path-text";
@@ -20,14 +20,24 @@ import { useCopy } from "../../../ui/use-copy";
 import { unselectable } from "../../selection";
 import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { dismissSelections, holdSelection } from "./selection-taps";
+import { resolveLanguage } from "../../../i18n/settings-strings";
 type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
+
+/** In place of an image on another machine: its path, which this machine cannot read. */
+function foreignImage(zh: boolean): ImageFile {
+  return { dataUri: null, width: null, height: null, bytes: null, error: zh ? "图片在另一台主机上，这里无法读取。" : "This image is on another host and cannot be read here." };
+}
 
 /** A paragraph's local image, drawn as a block between the surrounding prose. */
 export function LocalImage({ path, context }: { path: string; context: ImageContext }) {
-  const reveal = context.onRevealPath;
   const paths = useContext(PathContext);
-  const file = useImageFile(path, paths.cwd ?? null);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  // Another machine's image: this plugin's server would read the same path on its own. The card shows the path.
+  const foreign = paths.foreign === true;
+  const reveal = foreign ? undefined : context.onRevealPath;
+  const read = useImageFile(foreign ? undefined : path, paths.cwd ?? null);
+  const { language } = useEnhancerPreferences();
+  const file = useMemo(() => (foreign ? foreignImage(resolveLanguage(language) === "zh") : read), [foreign, language, read]);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
   return (

@@ -10,6 +10,7 @@ import { setSubagentTimelineLoader } from "../../client/tasks/data/subagent-time
 import { filterLanes } from "../../client/tasks/data";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
+import { setHostApi } from "../../client/tasks/data/route-owner";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,6 +45,159 @@ function mount(refetch: (id: string) => Promise<unknown>, initialCards: TaskCard
 }
 
 describe("first-message search", () => {
+  it("finishes a read for the card on screen, and queues no read for a task a render has yet to commit", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    let answer!: (value: unknown) => void;
+    const localRead = vi.fn((_id: string) => new Promise((resolve) => { answer = resolve; }));
+    const api = { agents: { ref: (id: string) => ({ timeline: { refetch: () => localRead(id) } }) } };
+    const own = makeCard("shared");
+    const studios = { ...own, host: studio };
+    let control!: ReturnType<typeof useSearchFirstPrompts>;
+    const never = new Promise<never>(() => {});
+    function Suspends(): null { throw never; }
+    function Probe(props: { cards: TaskCard[]; suspend: boolean }) {
+      control = useSearchFirstPrompts(api as never, lanesFor(props.cards), "dragonfruit");
+      return props.suspend ? <Suspends /> : null;
+    }
+    const tree = (cards: TaskCard[], suspend: boolean) => <React.Suspense fallback={null}><Probe cards={cards} suspend={suspend} /></React.Suspense>;
+    await act(async () => { renderer = TestRenderer.create(tree([own], false), { unstable_isConcurrent: true } as never); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(localRead).toHaveBeenCalledTimes(1);
+    // Studio's task under the id takes the row in a render that suspends; the board's own read answers meanwhile.
+    await act(async () => { React.startTransition(() => renderer!.update(tree([studios], true))); });
+    await act(async () => { answer(page("Dragonfruit here")); await vi.advanceTimersByTimeAsync(200); });
+    expect(remoteRead).not.toHaveBeenCalled();
+    expect(firstPromptStoreFor(api as never).read("shared")).toMatchObject({ state: "ready", text: "Dragonfruit here" });
+    expect(control).toBeDefined();
+  });
+
+  it("retries the card pressed against the cards on screen, not a render that has yet to commit", async () => {
+    vi.useRealTimers();
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    const localRead = vi.fn(async (_id: string) => page("Dragonfruit here"));
+    const api = { agents: { ref: (id: string) => ({ timeline: { refetch: () => localRead(id) } }) } };
+    const own = makeCard("shared");
+    const studios = { ...own, host: studio };
+    let control!: ReturnType<typeof useSearchFirstPrompts>;
+    // What a lookup that reads the latest render sees: the board's own lookup before this fix.
+    let renderTime = new Map<string, TaskCard>();
+    const never = new Promise<never>(() => {});
+    function Suspends(): null { throw never; }
+    function Probe(props: { cards: TaskCard[]; suspend: boolean }) {
+      control = useSearchFirstPrompts(api as never, lanesFor(props.cards), "", false);
+      renderTime = new Map(props.cards.map((card) => [card.id, card]));
+      return props.suspend ? <Suspends /> : null;
+    }
+    const tree = (cards: TaskCard[], suspend: boolean) => <React.Suspense fallback={null}><Probe cards={cards} suspend={suspend} /></React.Suspense>;
+    await act(async () => { renderer = TestRenderer.create(tree([own], false), { unstable_isConcurrent: true } as never); });
+    const retry = control.retryCard;
+    // Studio's task under the id takes the row in a render that suspends: the screen keeps the board's own card.
+    await act(async () => { React.startTransition(() => renderer!.update(tree([studios], true))); });
+    expect(renderTime.get("shared")).toBe(studios);
+    // The lookup of the latest render refuses the card on screen.
+    await act(async () => { await retrySearchPrompt(api as never, own, (id) => renderTime.get(id)); });
+    expect(localRead).not.toHaveBeenCalled();
+    await act(async () => { await retry(own); });
+    expect(localRead).toHaveBeenCalledTimes(1);
+    expect(remoteRead).not.toHaveBeenCalled();
+  });
+
+  it("reads a same-id card again when it now runs on another host, and never shows the other host's prompt for it", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    const localRead = vi.fn(async () => page("Dragonfruit here"));
+    const remoteCard = { ...makeCard("shared"), host: studio };
+    const mounted = mount(localRead, [remoteCard]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(mounted.current.messages.get("shared")).toBe("Dragonfruit from Studio");
+    expect(localRead).not.toHaveBeenCalled();
+    // This host's card with that id now shows in its place (the board draws one card per id).
+    mounted.update([makeCard("shared")]);
+    expect(mounted.current.messages.get("shared")).not.toBe("Dragonfruit from Studio");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(localRead).toHaveBeenCalled();
+    expect(mounted.current.messages.get("shared")).toBe("Dragonfruit here");
+  });
+
+  it("reads a card again when its host comes back on the same connection, through the API its cards now read", async () => {
+    // Away, the host's reads never answer; back, its cards carry a new host object (the same id) and a new API.
+    const away = { id: "studio", label: "Studio", local: false, online: true };
+    const back = { ...away };
+    const awayRead = vi.fn(() => new Promise<never>(() => {}));
+    const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    const awayApi = { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never;
+    setHostApi(away, awayApi);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    // One card, its timing held: only its host object changes.
+    const card = makeCard("studio-1");
+    const mounted = mount(vi.fn(async () => page("Dragonfruit here")), [{ ...card, host: away }]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(awayRead).toHaveBeenCalled();
+    expect(firstPromptStoreFor(awayApi).read("studio-1").state).toBe("loading");
+    mounted.update([{ ...card, host: back }]);
+    // No card reads into the old store now: the search lets go of what it held there.
+    expect(firstPromptStoreFor(awayApi).read("studio-1").state).toBe("idle");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(backRead).toHaveBeenCalled();
+    expect(mounted.current.messages.get("studio-1")).toBe("Dragonfruit from Studio");
+  });
+
+  it("gives a store's read slots back once no card reads into it, so a host back on a new API is read at once", async () => {
+    const away = { id: "studio", label: "Studio", local: false, online: true };
+    const back = { ...away };
+    const awayRead = vi.fn(() => new Promise<never>(() => {}));
+    const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
+    setHostApi(away, { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    // Four reads fill every slot, and never answer.
+    const cards = ["s-1", "s-2", "s-3", "s-4"].map((id) => makeCard(id));
+    const mounted = mount(vi.fn(async () => page("Dragonfruit here")), cards.map((card) => ({ ...card, host: away })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(awayRead).toHaveBeenCalledTimes(4);
+    mounted.update(cards.map((card) => ({ ...card, host: back })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(backRead).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives the read slots back when the search is cleared, so searching again reads at once", async () => {
+    // The first four reads never answer; later ones do.
+    let calls = 0;
+    const read = vi.fn(() => (++calls <= 4 ? new Promise<never>(() => {}) : Promise.resolve(page("Dragonfruit here"))));
+    const cards = ["l-1", "l-2", "l-3", "l-4"].map((id) => makeCard(id));
+    const mounted = mount(read, cards);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(4);
+    mounted.update(cards, "");
+    mounted.update(cards, "dragonfruit");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(mounted.current.messages.get("l-1")).toBe("Dragonfruit here");
+  });
+
+  it("gives the read slots back when the board's API is replaced", async () => {
+    let calls = 0;
+    const read = vi.fn(() => (++calls <= 4 ? new Promise<never>(() => {}) : Promise.resolve(page("Dragonfruit here"))));
+    const cards = ["r-1", "r-2", "r-3", "r-4"].map((id) => makeCard(id));
+    const first = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
+    const second = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
+    let api: object = first;
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api as never, lanesFor(cards), "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(4);
+    api = second;
+    act(() => renderer!.update(<Probe />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(current.messages.get("r-1")).toBe("Dragonfruit here");
+  });
+
   it("retains each card's own claim while the last card loses eligibility", async () => {
     const finish = new Map<string, (value: unknown) => void>();
     const read = vi.fn((id: string) => new Promise((resolve) => finish.set(id, resolve)));

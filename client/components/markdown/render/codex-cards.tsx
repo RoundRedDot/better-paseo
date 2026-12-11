@@ -290,7 +290,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const { tokens, metrics } = context;
   const zh = useZh();
   const paths = useContext(PathContext);
-  const fallbackHome = useHomeDirectory(paths.home === undefined);
+  const fallbackHome = useHomeDirectory(paths.home === undefined && !paths.foreign);
   const home = paths.home ?? fallbackHome;
   const { copy } = useCopy();
   const rowRef = useRef<View>(null);
@@ -307,7 +307,8 @@ function FileRow({ token, context, first, layout, pointer }: {
   const image = useImageFile(absolute !== null && kind.id === "image" && isImagePath(absolute) ? absolute : undefined, paths.cwd ?? null);
   const preview = useFilePreview(context);
   const missing = stat?.exists === false;
-  const reveal = context.onRevealPath ?? paths.reveal;
+  // Another machine's file: nothing reveals it here; the row copies its path.
+  const reveal = paths.foreign ? undefined : context.onRevealPath ?? paths.reveal;
   const phone = layout === "phone";
   const desktop = layout === "desktop";
   const stacked = layout === "narrow-tablet";

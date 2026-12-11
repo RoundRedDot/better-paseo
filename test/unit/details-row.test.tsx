@@ -374,7 +374,8 @@ describe("other detail callers", () => {
   it.each([
     { exitCode: 0, timelineCard: false, mark: null },
     { exitCode: 2, timelineCard: false, mark: "✗ 2" },
-    { exitCode: 0, timelineCard: true, mark: "✓" },
+    { exitCode: 0, timelineCard: true, mark: null },
+    { exitCode: 2, timelineCard: true, mark: "✗ 2" },
   ])("renders exit $exitCode on the row (timelineCard=$timelineCard)", ({ exitCode, timelineCard, mark }) => {
     const data = call("Bash", { type: "shell", command: "npm test", output: "done", exitCode, durationMs: 1200 });
     const leading = timelineCard ? undefined : { width: 24, content: <>12</> };
@@ -384,6 +385,16 @@ describe("other detail callers", () => {
     if (mark) expect(rendered).toContain(mark);
     else expect(rendered).not.toMatch(/[✓✗]/);
     expect(row().props.accessibilityLabel).toContain(`exit ${exitCode}`);
+  });
+
+  it.each([false, true])("marks errors without an exit code (timelineCard=%s)", (timelineCard) => {
+    const data = classifyTool({
+      name: "Read", status: "failed", error: "File not found",
+      detail: { type: "read", filePath: "/w/missing.txt" },
+    });
+    const leading = timelineCard ? undefined : { width: 24, content: <>12</> };
+    render(<ToolCallout data={data} tokens={tokens} leading={leading} timelineCard={timelineCard} />, false);
+    expect(textOf(row())).toContain("✗");
   });
 
   it.each([

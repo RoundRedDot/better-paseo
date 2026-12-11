@@ -1,5 +1,5 @@
 import { shortenHome } from "../../paths/format-path";
-import type { TaskCard } from "../model";
+import { remoteCard, type TaskCard } from "../model";
 
 // Reuse text across queries, but invalidate it when the card's title changes.
 const texts = new WeakMap<TaskCard, { title: string; text: string }>();
@@ -23,7 +23,8 @@ export function taskSearchText(card: TaskCard): string {
 
 /** `query` is already trimmed and lower-cased, as in `filterLanes`. */
 export function matchesTaskSearch(card: TaskCard, query: string, firstMessage?: string, home?: string): boolean {
-  const text = `${taskSearchText(card)} ${shortenHome(card.location.cwd, home).toLowerCase()}`;
+  // Another host's task runs under that machine's home: this one's does not stand for it.
+  const text = `${taskSearchText(card)} ${shortenHome(card.location.cwd, remoteCard(card) ? undefined : home).toLowerCase()}`;
   const message = firstMessage?.toLowerCase() ?? "";
   return query.split(/\s+/).filter(Boolean).every((word) => text.includes(word) || message.includes(word));
 }

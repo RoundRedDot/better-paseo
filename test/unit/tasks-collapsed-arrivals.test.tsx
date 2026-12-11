@@ -21,6 +21,22 @@ const theme = { colors: { surface0: "#ffffff", surface1: "#fafafa", surface2: "#
 beforeEach(() => { motion.reduced = false; });
 
 describe("collapsed lane arrivals", () => {
+  it("counts no arrival when another host's old task under the same id takes the place of one that left", () => {
+    const store = createCollapsedArrivals();
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const scope = {};
+    const own = card("x", "running", 10 * 60_000);
+    const other = { ...card("x", "done", 10 * 60_000), host: studio } as TaskCard;
+    store.track(lanes([own]), ["done"], scope, true, now);
+    // The own task leaves the board (the host filter, or it ended elsewhere): Studio's long-done copy shows instead.
+    store.track(lanes([other]), ["done"], scope, true, now);
+    expect(store.get("done")).toEqual([]);
+    // The same task moving lanes on its own host still counts.
+    store.track(lanes([{ ...other, lane: "running" } as TaskCard]), ["done"], scope, true, now);
+    store.track(lanes([other]), ["done"], scope, true, now);
+    expect(store.get("done")).toEqual(["studio\u0000x"]);
+  });
+
   it.each([[1, 22, 1], [10, 26, 10], [100, 32, "99+"]] as const)("keeps %i arrivals in a circle", (count, diameter, label) => {
     const ids = Array.from({ length: count }, (_, index) => String(index));
     let renderer!: TestRenderer.ReactTestRenderer;

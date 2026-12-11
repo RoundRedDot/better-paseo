@@ -144,7 +144,7 @@ vi.mock("../../client/timeline-tail", () => ({ textItemTailKey: (kind: string, a
 vi.mock("../../client/timeline-order", () => ({
   useHasEntryAfter: () => false,
   useNextEntryIsRow: () => false,
- 
+  useChecklistBelow: () => ({ anythingBelow: false, rowBelow: false, boundaryBelow: false }),
   useTimelineEntry() {},
   useTimelineToolGroup: () => ({ position: "solo", inGroup: false }),
   viewBox: () => null,
@@ -778,6 +778,93 @@ describe("timeline translation", () => {
     expect(toolbar.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "markdown-code-translate")).toHaveLength(0);
   });
 
+  it.each(["web", "ios", "android"] as const)("draws a code fence below prose at full reply width on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const text = ["Run directly:", "", "```sh", "ssh host-01", "```", "", "Done."].join("\n");
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text, phase: "complete" }, platform) as never));
+    });
+    const shellLabel = renderer!.root.find((node) => String(node.type) === "Text" && textContent(node) === "Shell");
+    const codeCard = shellLabel.parent!.parent!;
+    const root = markdownRoots()[0]!;
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(root)?.width).toBe(320 - 32);
+    expect(frames.get(codeCard)?.width).toBe(320);
+    expect(frames.get(codeCard)?.left).toBe(0);
+  });
+
+  it.each(["web", "ios", "android"] as const)("draws tables, quotes, rules, and Codex boxes below prose at full reply width on %s", async (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    const text = [
+      "Intro prose.",
+      "",
+      "| A | B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "",
+      "> Quoted note.",
+      "",
+      "---",
+      "",
+      '::artifact-template{skill_name="s" skill_directory="/d" display_name="Report" artifact_kind="document"}',
+      "",
+      ':codex-file-citation{path="/repo/report.pdf" purpose="output"}',
+    ].join("\n");
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(MarkdownView, {
+        text, codexDirectives: true, tokens: makeTokens(platform === "web" ? "web" : "ios"), variant: "document", replyGutter: 32,
+      }));
+    });
+    const frames = measureHostTree(renderer!.root, { width: 320 - 32 });
+    const tableScroll = renderer!.root.find((node) => String(node.type) === "ScrollView");
+    const quoteBox = renderer!.root.find((node) => String(node.type) === "View" && StyleSheet.flatten(node.props.style)?.borderLeftWidth === 2);
+    const template = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-template");
+    const fileGroup = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "codex-file-group");
+    expect(frames.get(tableScroll)?.width).toBe(320);
+    expect(frames.get(quoteBox)?.width).toBe(320);
+    expect(frames.get(template)?.width).toBe(320);
+    if (platform !== "web") expect(frames.get(fileGroup)?.width).toBe(320);
+  });
+
+  it.each([
+    { label: "first row", text: "```sh\nssh host-01\n```\n\nAfter.", data: {} },
+    { label: "continued row", text: "```sh\nssh host-01\n```\n\nAfter.", data: { blockIndex: 1 } },
+    { label: "rule-led row", text: "---\n\n```sh\nssh host-01\n```\n\nAfter.", data: {} },
+    { label: "card-led row", text: "```md\n# Title\n```\n\n```sh\nssh host-01\n```", data: {} },
+  ])("keeps a reply-translate-anchored code fence clear of the button in a $label", async ({ text, data }) => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+        assistantProps({ text, phase: "complete", ...data }, "ios") as never));
+    });
+    const shellLabel = renderer!.root.find((node) => String(node.type) === "Text" && textContent(node) === "Shell");
+    const codeCard = shellLabel.parent!.parent!;
+    const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+    const frames = measureHostTree(renderer!.root, { width: 320 });
+    expect(frames.get(codeCard)!.left + frames.get(codeCard)!.width).toBeLessThanOrEqual(frames.get(slot)!.left);
+  });
+
+  it("keeps an opening table and opening quote clear of the reply translate button", async () => {
+    mocks.rpc.mockImplementation(() => new Promise(() => {}));
+    for (const [text, target] of [
+      ["| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter.", () => renderer!.root.find((node) => String(node.type) === "ScrollView")],
+      ["> Quoted opening.\n\nAfter.", () => renderer!.root.find((node) => String(node.type) === "View" && StyleSheet.flatten(node.props.style)?.borderLeftWidth === 2)],
+    ] as const) {
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(LiveAssistantRenderer,
+          assistantProps({ text, phase: "complete" }, "ios") as never));
+      });
+      const slot = renderer!.root.find((node) => String(node.type) === "View" && node.props.testID === "reply-translation-slot");
+      const frames = measureHostTree(renderer!.root, { width: 320 });
+      const box = frames.get(target())!;
+      expect(box.left + box.width).toBeLessThanOrEqual(frames.get(slot)!.left);
+      await act(async () => renderer!.unmount());
+      renderer = undefined;
+    }
+  });
   it("keeps a tool header mounted as a translatable result arrives", async () => {
     const tool = (status: "running" | "completed", result?: string) => <SelectionTranslationScope agentId="agent-1" kind="tool_output" streaming={status === "running"}>
       <ToolCallout timelineCard tokens={makeTokens()} data={classifyTool({
@@ -1133,6 +1220,128 @@ describe("timeline translation", () => {
     await act(async () => buttons()[0]!.props.onPress({ stopPropagation() {} }));
     expect(JSON.stringify(renderer!.toJSON())).toContain("译文一");
     expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["standalone", {}],
+    ["interior", { blockIndex: 0 }],
+    ["last", { blockIndex: 1, messageText: "Neighbor block\n\nOriginal block" }],
+  ] as const)("streams the %s block in place and restores the original after a failed stream", async (_label, shape) => {
+    vi.useFakeTimers();
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
+      .mockResolvedValueOnce({ state: "error", error: "disconnected" })
+      .mockResolvedValueOnce(doneState("完整译文"));
+    await act(async () => { renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+      React.createElement(LiveAssistantRenderer, assistantProps({ text: "Neighbor block", phase: "complete", blockIndex: 1 }) as never),
+      React.createElement(LiveAssistantRenderer, assistantProps({ ...shape, text: "Original block", phase: "complete" }) as never))); });
+    const button = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate")[1]!;
+    const displayed = () => collectTexts(renderer!.root);
+    const poll = async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Original block");
+    await poll(0);
+    expect(displayed()).toContain("第一段");
+    expect(displayed()).not.toContain("Original block");
+    expect(displayed()).toContain("Neighbor block");
+    await poll();
+    expect(displayed()).toContain("第二段");
+    await poll();
+    expect(displayed()).toContain("Original block");
+    expect(displayed()).not.toContain("第一段");
+    expect(button().props.accessibilityLabel).toBe("Retry");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("完整译文");
+    expect(button().props.accessibilityLabel).toBe("Show original");
+    await act(async () => button().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Original block");
+    expect(mocks.rpc.mock.calls.filter(([request]) => request.action === "start").map(([request]) => request.text))
+      .toEqual(["Original block", "Original block"]);
+  });
+  it("streams whole-reply footer translation in place, restores on failure, and keeps unrelated replies from re-rendering", async () => {
+    vi.useFakeTimers();
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段" })
+      .mockResolvedValueOnce({ state: "running", text: "第一段\n\n第二段" })
+      .mockResolvedValueOnce({ state: "error", error: "network" })
+      .mockResolvedValueOnce(doneState("整条完整译文"));
+    const at = new Date("2026-11-19T10:00:00Z");
+    const other = { ...assistantProps({ text: "Earlier untouched reply", phase: "complete" }), timestamp: new Date("2026-11-19T09:00:00Z") };
+    let otherRenders = 0;
+    let interiorRenders = 0;
+    const key = replyTranslationKey("agent-1", at.getTime());
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        React.createElement(React.Profiler, { id: "other", onRender: () => { otherRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, other as never)),
+        React.createElement(React.Profiler, { id: "interior", onRender: () => { interiorRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split one", phase: "complete", blockIndex: 0 }, "web") as never)),
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "Split two", phase: "complete", blockIndex: 1, messageText: "Split one\n\nSplit two" }, "web") as never),
+        React.createElement(WholeReplyTranslateButton, { agentId: "agent-1", text: "Split one\n\nSplit two", theme, replyKey: key })));
+    });
+    otherRenders = 0;
+    interiorRenders = 0;
+    const displayed = () => collectTexts(renderer!.root);
+    const footer = () => renderer!.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "footer-translate");
+    const poll = async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("Split one");
+    expect(displayed()).toContain("Split two");
+
+    await poll(0);
+    expect(displayed()).toContain("第一段");
+    expect(displayed()).not.toContain("Split one");
+    expect(displayed()).not.toContain("Split two");
+    expect(displayed()).toContain("Earlier untouched reply");
+
+    await poll();
+    expect(displayed()).toContain("第二段");
+    // Unrelated replies never re-render when another reply streams; the hidden interior block renders only for dim + hide.
+    expect(otherRenders).toBe(0);
+    expect(interiorRenders).toBeLessThanOrEqual(2);
+
+    // Failure restores every split row and offers Retry.
+    await poll();
+    expect(displayed()).toContain("Split one");
+    expect(displayed()).toContain("Split two");
+    expect(displayed()).not.toContain("第一段");
+    expect(footer().props.accessibilityLabel).toBe("Retry");
+
+    await act(async () => footer().props.onPress({ stopPropagation() {} }));
+    expect(displayed()).toContain("整条完整译文");
+    expect(footer().props.accessibilityLabel).toBe("Show original");
+    expect(otherRenders).toBe(0);
+  });
+
+  it("keeps neighbor blocks isolated and avoids re-rendering finished Markdown blocks during long block streaming", async () => {
+    vi.useFakeTimers();
+    const sections = Array.from({ length: 6 }, (_, i) => `### 第 ${i + 1} 节\n这是第 ${i + 1} 段合成译文。`);
+    mocks.rpc.mockResolvedValueOnce({ state: "running" })
+      .mockResolvedValueOnce({ state: "running", text: sections.slice(0, 2).join("\n\n") })
+      .mockResolvedValueOnce({ state: "running", text: sections.slice(0, 4).join("\n\n") })
+      .mockResolvedValueOnce({ state: "running", text: sections.join("\n\n") })
+      .mockResolvedValueOnce(doneState(sections.join("\n\n")));
+    let neighborRenders = 0;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        React.createElement(React.Profiler, { id: "neighbor", onRender: () => { neighborRenders += 1; } },
+          React.createElement(LiveAssistantRenderer, assistantProps({ text: "Neighbor untouched", phase: "complete", blockIndex: 0 }) as never)),
+        React.createElement(LiveAssistantRenderer, assistantProps({ text: "Target long block", phase: "complete", blockIndex: 1, messageText: "Neighbor untouched\n\nTarget long block" }) as never)));
+    });
+    neighborRenders = 0;
+    const buttons = () => renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.testID === "reply-translate");
+    await act(async () => buttons()[1]!.props.onPress({ stopPropagation() {} }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(collectTexts(renderer!.root)).toContain("第 2 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(collectTexts(renderer!.root)).toContain("第 4 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(collectTexts(renderer!.root)).toContain("第 6 节");
+    await act(async () => { await vi.advanceTimersByTimeAsync(80); });
+    expect(buttons()[1]!.props.accessibilityLabel).toBe("Show original");
+    expect(neighborRenders).toBe(0);
   });
 
   it("shows a restore glyph, label and tip only while the translation is shown", async () => {
@@ -1699,6 +1908,54 @@ describe("notice translation", () => {
     layout: { compact: platform !== "web", platform },
     timestamp: new Date("2026-11-29T14:47:00.000Z"),
     composer: undefined,
+  });
+
+  it.each([
+    ["ios", "translated job"],
+    ["android", "translated job"],
+    ["ios", "warning"],
+    ["android", "warning"],
+  ] as const)("keeps multiline notice controls on the first line on %s (%s)", async (platform, kind) => {
+    const job = kind === "translated job";
+    const warning = "The background operation needs more time to finish processing the requested changes.";
+    const source = job ? "Background job bg_1 (printf example) has completed." : warning;
+    const message = job ? "后台任务 bg_1 (printf example) 已完成。正在等待其他操作处理完毕，请稍候。" : warning;
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    mocks.hover = false;
+    if (job) mocks.rpc.mockResolvedValue(doneState(message));
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(
+        LiveNoticeRenderer, noticeProps(source, job ? "info" : "warning", platform) as never,
+      ));
+    });
+
+    const root = renderer!.root;
+    const translate = root.find((node) => String(node.type) === "Pressable" && node.props.testID === "notice-translate");
+    if (job) {
+      await act(async () => translate.props.onPress({ stopPropagation() {} }));
+      await vi.waitFor(() => expect(translate.props.accessibilityLabel).toBe("Show original"));
+    }
+    const row = root.find((node) => String(node.type) === "Pressable" && node.props["aria-expanded"] !== undefined);
+    const status = row.find((node) => String(node.type) === "Icon" && node.props.name === (job ? "Info" : "TriangleAlert"));
+    const texts = row.findAll((node) => String(node.type) === "Text");
+    const [summary, time] = texts;
+    expect(summary!.props.children).toBe(message);
+    const arrow = () => row.find((node) => String(node.type) === "Icon" && node.props.name === (row.props["aria-expanded"] ? "ChevronDown" : "ChevronRight"));
+    const measure = () => measureHostTree(root, { width: 320, textScale: 1.3, wrapText: true });
+    const closed = measure();
+    const closedArrow = job ? closed.get(arrow()) : undefined;
+
+    await act(async () => row.props.onPress());
+    const open = measure();
+    expect(row.props["aria-expanded"]).toBe(true);
+    expect(open.get(summary!)!.height).toBeGreaterThan(2 * closed.get(summary!)!.height);
+    for (const control of [status, time!, translate]) {
+      expect(open.get(control)!.top).toBe(closed.get(control)!.top);
+    }
+    if (job) expect(open.get(arrow())!.top).toBe(closedArrow!.top);
+    await act(async () => row.props.onPress());
+    expect(row.props["aria-expanded"]).toBe(false);
+    expect(measure().get(row)).toEqual(closed.get(row));
   });
 
   it("translates a warning notice inline, toggles back to original, and hides when disabled", async () => {

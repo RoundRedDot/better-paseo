@@ -1,7 +1,7 @@
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
 import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
 import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
-import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   PaseoAgent,
   PaseoAgentListOptions,
@@ -26,7 +26,9 @@ import { resolveTasksLanguage } from "../i18n";
 import { fallbackLabelColor } from "../label-colors";
 import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
-import { LANE_ORDER, isHistoryLane, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { setRouteOwner } from "./route-owner";
+export { ownerApi } from "./route-owner";
+import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -40,6 +42,8 @@ export interface WorkspaceOption {
   folder?: string | null;
   /** The project's root directory, the project filter's second line. */
   projectPath?: string | null;
+  /** Listed by another host (the all-hosts board): its path is that machine's, not shortened with this one's home. */
+  foreign?: boolean;
 }
 
 export interface TasksOptions {
@@ -94,7 +98,39 @@ export interface TasksSnapshot {
 /** How a refresh ended: every list read again, one failing, or the board closed or another read took over. */
 export type TasksRefreshResult = "done" | "failed" | "superseded";
 
+/** One host's store as a history search sees it. */
+export interface SearchStore {
+  tasks: TasksHandle;
+  /** An offline host holds the search but reads no page until it is back. */
+  online: boolean;
+}
+
 export interface TasksHandle extends TasksSnapshot {
+  /**
+   * The all-hosts board: the card of `agentId` on one host (`hostKeyOf`: null
+   * for the board's own), whichever host's card `byId` shows for the id.
+   * A store of one host has none: its `byId` is its own host's.
+   */
+  cardOn?(agentId: string, host: string | null): TaskCard | undefined;
+  /**
+   * The all-hosts board: whether one host's cards have been read (or none
+   * are coming from it), for a selection on that host. A store of one host
+   * has none: its `ready` is its host's.
+   */
+  readyOn?(host: string | null): boolean;
+  /**
+   * The all-hosts board: whether every shown host online has read its lists
+   * and first history pages, not only the one the board shows first (`ready`,
+   * the lanes' `initialLoading`). A store of one host has none: its `ready`
+   * and lanes say.
+   */
+  settled?: boolean;
+  /**
+   * The all-hosts board: each shown host's store, which a history search
+   * holds and pages on its own (`useSearchHistory`). A store of one host has
+   * none: it is its own.
+   */
+  searchStores?: readonly SearchStore[];
   historyBlocked?: boolean;
   historyError?: string | null;
   clearHistoryError?(): void;
@@ -109,16 +145,23 @@ export interface TasksHandle extends TasksSnapshot {
   refresh(): Promise<TasksRefreshResult>;
   /** Fetch the done lane's next page (50), which the archived lane shares. */
   loadMoreDone(): void;
-  /** Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`. */
-  resolveParent(agentId: string): void;
+  /**
+   * Resolve a parent that is not on the board (archived, or an old done task): `agents.ref(id).refresh()`.
+   * `via`: on the all-hosts board, the host of the card naming it, which runs it; a store reads its own daemon.
+   */
+  resolveParent(agentId: string, via?: TaskHost): void;
   /** Read the parent again, as after an unarchive: whether it is archived, or null when it is gone. */
   refreshParent(agentId: string): Promise<boolean | null>;
   /** Read the server's read marks again, as after a Mark read. */
   refreshReads(): void;
   /** Read the server's unread marks again, as after a Mark unread. */
   refreshUnreads(): void;
-  /** Fetch the icon for a visible card's project. */
-  requestProjectIcon(projectId: string): void;
+  /**
+   * Fetch the icon for a project. `card`: the visible card it is drawn for,
+   * whose host owns the project (absent for a filter menu's project, asked
+   * of the hosts that list it).
+   */
+  requestProjectIcon(projectId: string, card?: { host?: TaskHost }): void;
 }
 
 type AgentPlacement = PaseoAgentListResult["entries"][number]["project"] | null;
@@ -724,7 +767,7 @@ function archivedOrderAt(card: TaskCard): string {
 }
 
 /** A lane's default order: waiting and running oldest first, the rest newest first. Archived is by archive time. */
-function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
+export function laneCompare(lane: LaneId): (left: TaskCard, right: TaskCard) => number {
   if (lane === "needs_input") return (left, right) => timestamp(left.timing.attentionAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.attentionAt, Number.POSITIVE_INFINITY);
   if (lane === "running") return (left, right) => timestamp(left.timing.turnStartedAt, Number.POSITIVE_INFINITY) - timestamp(right.timing.turnStartedAt, Number.POSITIVE_INFINITY);
   if (lane === "review") return (left, right) => timestamp(right.timing.attentionAt ?? right.timing.updatedAt, Number.NEGATIVE_INFINITY) - timestamp(left.timing.attentionAt ?? left.timing.updatedAt, Number.NEGATIVE_INFINITY);
@@ -786,6 +829,8 @@ function subagentCardsOf(parent: TaskCard): TaskCard[] {
         stoppable: false,
         autoReadTimeline: parent.autoReadTimeline,
         subagent: { subtitle: child.subtitle ?? null, type: child.subagentType ?? null },
+        // On the all-hosts board, its parent's host pill.
+        ...(parent.host ? { host: parent.host } : null),
       };
     });
   subagentCardCache.set(parent, out);
@@ -925,10 +970,10 @@ export function withActiveSubtasks(card: TaskCard): TaskCard {
  * the box icon, and no Mark read. It keeps its Stop while its agent still
  * runs (an archived workspace's agent can).
  */
-export function withArchived(card: TaskCard, archived: "agent" | "workspace" | null): TaskCard {
+export function withArchived(card: TaskCard, archived: "agent" | "workspace" | null, workspaceArchiveState?: "archived" | "unknown"): TaskCard {
   if (!archived) return card;
   const { waitingOnSubtasks: _waiting, ...rest } = card;
-  return { ...rest, lane: "archived", status: "archived", readable: false, archived };
+  return { ...rest, lane: "archived", status: "archived", readable: false, archived, ...(workspaceArchiveState ? { workspaceArchiveState } : null) };
 }
 
 function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean {
@@ -1159,10 +1204,59 @@ interface TaskStore {
 }
 
 const stores = new WeakMap<PaseoApi, TaskStore>();
+/** Daemons of other hosts (`getPaseoClient`), read for the all-hosts board without this plugin's server. */
+const remoteApis = new WeakSet<PaseoApi>();
+/** An API that routes agent handles by host (`routeAgentsApi`), to the board's own API whose store it shares. */
+const routeBase = new WeakMap<PaseoApi, PaseoApi>();
+
+/** Mark another host's API before its first store: the store then skips this plugin's server reads. */
+export function markRemoteTasksApi(api: PaseoApi): void {
+  remoteApis.add(api);
+}
+
+function baseApi(api: PaseoApi): PaseoApi {
+  return routeBase.get(api) ?? api;
+}
+
+
+/**
+ * The board's API with `agents.ref` sent to the host that owns the agent, so
+ * an action on another host's card (archive, permission, a read of its
+ * timeline) reaches that daemon. Everything else is the board's own API, and
+ * it shares the board's store.
+ */
+export function routeAgentsApi(local: PaseoApi, hostOf: (agentId: string) => PaseoApi | undefined): PaseoApi {
+  const agents = new Proxy(local.agents, {
+    get(target, key) {
+      if (key === "ref") {
+        return (agent: Parameters<PaseoApi["agents"]["ref"]>[0]) => {
+          const id = typeof agent === "string" ? agent : (agent as { id?: unknown } | null)?.id;
+          const owner = typeof id === "string" ? hostOf(id) : undefined;
+          return owner ? owner.agents.ref(id as string) : target.ref(agent);
+        };
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  const routed = new Proxy(local, {
+    get(target, key) {
+      if (key === "agents") return agents;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  routeBase.set(routed, baseApi(local));
+  setRouteOwner(routed, hostOf, baseApi(local));
+  return routed;
+}
 /** Stores with a warm hold, so turning the board off can drop them all. */
 const heldStores = new Set<TaskStore>();
 
 function createStore(api: PaseoApi): TaskStore {
+  // Another host's daemon, borrowed for the all-hosts board: this plugin's server
+  // knows nothing of its agents, so none of the server reads apply to it.
+  const local = !remoteApis.has(api);
   const listeners = new Set<() => void>();
   const entries = new Map<string, AgentEntry>();
   const sourceMembers = new Map<string, Set<string>>();
@@ -1702,6 +1796,15 @@ function createStore(api: PaseoApi): TaskStore {
     }
     const archived = archivedRecord(id);
     const entryForArchive = entries.get(id);
+    let workspaceArchiveState: "archived" | "unknown" | undefined;
+    if (archived && isArchived(entryForArchive!.agent)) {
+      const workspaceId = entryForArchive!.agent.workspaceId;
+      if (inArchivedWorkspace(id)) workspaceArchiveState = "archived";
+      else if (workspaceId && !workspaces.has(workspaceId)) {
+        awaitsWorkspace(id);
+        workspaceArchiveState = "unknown";
+      }
+    }
     const archivedKind = archived ? (isArchived(entryForArchive!.agent) ? "agent" : "workspace") : null;
     const workspaceId = entryForArchive?.agent.workspaceId;
     const archivedAt = entryForArchive?.agent.archivedAt
@@ -1763,7 +1866,7 @@ function createStore(api: PaseoApi): TaskStore {
             .filter((child): child is TaskChild => child !== null)
             .sort((left, right) => compareText(left.title, right.title))
         : [],
-    }, subagentsByParent.get(id)), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind);
+    }, subagentsByParent.get(id)), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind, workspaceArchiveState);
     const failureAt = latestFailure(id);
     if (Number.isFinite(failureAt)) next.errorOccurredAt = failureAt;
     const previous = cards.get(id);
@@ -2812,7 +2915,7 @@ function createStore(api: PaseoApi): TaskStore {
    * a tick so one snapshot's agents go together.
    */
   function requestLastTurnFor(agent: PaseoAgent) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!(local ? lastTurnLoader : null) || boardConsumers === 0) return;
     const prompt = agent.lastUserMessageAt ?? "";
     const working = agent.status === "running";
     const known = lastTurns.get(agent.id);
@@ -2851,7 +2954,7 @@ function createStore(api: PaseoApi): TaskStore {
    * `turns.last` waits for a record still being written.
    */
   function askAfterTurnEnd(agentId: string) {
-    if (!lastTurnLoader || boardConsumers === 0) return;
+    if (!(local ? lastTurnLoader : null) || boardConsumers === 0) return;
     const run = generation;
     setTimeout(() => {
       if (run !== generation || !entries.has(agentId)) return;
@@ -2861,7 +2964,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function flushLastTurns(run: number) {
-    const loader = lastTurnLoader;
+    const loader = (local ? lastTurnLoader : null);
     const ids = [...lastTurnQueue];
     lastTurnQueue = new Set();
     if (!loader) return;
@@ -2954,7 +3057,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let subagentDueAt = Number.POSITIVE_INFINITY;
   function scheduleSubagents(delay: number) {
-    if (!subagentLoader || consumers === 0) return;
+    if (!(local ? subagentLoader : null) || consumers === 0) return;
     const due = Date.now() + delay;
     if (subagentTimer !== null && subagentDueAt <= due) return;
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -2968,7 +3071,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   async function readSubagents(run: number) {
-    const loader = subagentLoader;
+    const loader = (local ? subagentLoader : null);
     if (!loader || subagentReading) return;
     subagentReading = true;
     try {
@@ -3030,7 +3133,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's inferred origins; a changed one relinks its card to the parent it names. */
   async function readOrigins(run: number) {
-    const loader = parentOriginsLoader;
+    const loader = (local ? parentOriginsLoader : null);
     if (!loader) return;
     try {
       const result = await loader(originsVersion);
@@ -3060,7 +3163,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
-    const loader = readMarksLoader;
+    const loader = (local ? readMarksLoader : null);
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3092,7 +3195,7 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** The server's unread marks; a changed one moves a done card back to review. */
   async function readUnreads(run: number) {
-    const loader = unreadMarksLoader;
+    const loader = (local ? unreadMarksLoader : null);
     if (!loader) return;
     try {
       const marks = await loader();
@@ -3603,7 +3706,7 @@ function createStore(api: PaseoApi): TaskStore {
    * shows on the next board. Without either, labels keep stand-in colors.
    */
   async function readLabelDefinitions(run: Run) {
-    const loader = labelDefinitionsLoader;
+    const loader = (local ? labelDefinitionsLoader : null);
     if (!loader) return;
     try {
       const labels = await loader();
@@ -4297,7 +4400,10 @@ function createStore(api: PaseoApi): TaskStore {
       endHistorySearch,
       refresh,
       loadMoreDone: loadMoreFor(options),
-      resolveParent,
+      // One host's store reads its own daemon: a parent another host's card names is not its to read.
+      resolveParent: (id: string, via?: TaskHost) => {
+        if (!via || via.local) resolveParent(id);
+      },
       refreshParent,
       refreshReads,
       refreshUnreads,
@@ -4505,7 +4611,7 @@ function createStore(api: PaseoApi): TaskStore {
    * or older server puts the mark back.
    */
   function openedAgent(id: string): void {
-    const clearer = unreadClearer;
+    const clearer = (local ? unreadClearer : null);
     if (!clearer) return;
     if (unreadMarks.delete(id)) {
       batchUpdates(() => {
@@ -4564,7 +4670,7 @@ function createStore(api: PaseoApi): TaskStore {
           const settle = (icons: Map<string, ProjectIconData | null>) => {
             for (const [id, waiting] of batch) for (const done of waiting) done(icons.get(id) ?? null);
           };
-          const loader = projectIconsLoader;
+          const loader = (local ? projectIconsLoader : null);
           if (!loader) return settle(new Map());
           // A server that cannot read the icons leaves the generated ones: an icon is not worth a board error.
           loader([...batch.keys()]).then(
@@ -4577,9 +4683,11 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
-  function requestProjectIcon(projectId: string) {
+  function requestProjectIcon(projectId: string, card?: { host?: TaskHost }) {
+    // Another host's card (one leaving after the host filter dropped its host): its project is that host's, unknown here.
+    if (card && remoteCard(card)) return;
     const iconApi = api.projects as PaseoApi["projects"] & OptionalProjectIconsApi;
-    if (typeof iconApi.icon !== "function" && !projectIconsLoader) return;
+    if (typeof iconApi.icon !== "function" && !(local ? projectIconsLoader : null)) return;
     const revision = projects.get(projectId)?.projectIconRevision ?? null;
     const cached = projectIcons.get(projectId);
     if (cached?.revision === revision) return;
@@ -4854,7 +4962,8 @@ function createStore(api: PaseoApi): TaskStore {
   return store;
 }
 
-function getStore(api: PaseoApi): TaskStore {
+function getStore(given: PaseoApi): TaskStore {
+  const api = baseApi(given);
   let store = stores.get(api);
   if (!store) {
     store = createStore(api);
@@ -4891,6 +5000,107 @@ export function useTasks(paseo: PaseoApi, options: TasksOptions, beforeRelease?:
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+const NO_HANDLES: readonly TasksHandle[] = [];
+
+/**
+ * The same board for each of the other hosts' daemons (`markRemoteTasksApi`
+ * first), one store each, as `useTasks` reads the board's own. The handles
+ * come in `apis` order and keep their array while none changed.
+ */
+export function useHostsTasks(
+  apis: readonly PaseoApi[],
+  options: TasksOptions,
+  beforeRelease?: (paseo: PaseoApi) => void,
+  quiet?: { apis: readonly PaseoApi[]; options: TasksOptions },
+): readonly TasksHandle[] {
+  const stores = useMemo(() => apis.map(getStore), [apis]);
+  const archived = options.includeDone && options.includeArchived === true;
+  // One owner and one subscription per store for as long as the store stays:
+  // a store that comes or goes (a host added, removed or reconnected)
+  // touches none of the others, whose reads and scans go on.
+  const [windowOwner] = useState(() => ({}));
+  // The hosts in `quiet` keep their own window: a search widens only the others'.
+  const quietApis = quiet?.apis ?? NO_APIS;
+  const quietWindow = quiet?.options.doneWindow;
+  const windowOf = useMemo(() => {
+    const quietSet = new Set(quietApis);
+    return (index: number) => (quietWindow !== undefined && quietSet.has(apis[index]!) ? quietWindow : options.doneWindow);
+  }, [apis, quietApis, quietWindow, options.doneWindow]);
+  // Each store's window is set over the last, never dropped and set again: a
+  // search on the other stores leaves a quiet one's untouched, and another
+  // board on the same store reads nothing anew.
+  const windowed = useRef<readonly TaskStore[]>(NO_STORES);
+  useLayoutEffect(() => {
+    const kept = new Set(stores);
+    for (const store of windowed.current) if (!kept.has(store)) store.setHistoryWindow(windowOwner, undefined);
+    windowed.current = stores;
+  }, [stores, windowOwner]);
+  useLayoutEffect(() => () => {
+    for (const store of windowed.current) store.setHistoryWindow(windowOwner, undefined);
+    windowed.current = NO_STORES;
+  }, [windowOwner]);
+  useLayoutEffect(() => {
+    stores.forEach((store, index) => store.setHistoryWindow(windowOwner, options.includeDone ? windowOf(index) : undefined));
+  }, [stores, windowOwner, windowOf, options.includeDone]);
+  useLayoutEffect(() => { for (const store of stores) store.setArchivedLane(archived); }, [stores, archived]);
+  const hub = useState(() => ({ listener: null as (() => void) | null, owner: null as object | null, stores: NO_STORES, apis: NO_APIS, subs: new Map<TaskStore, { api: PaseoApi; release: () => void }>() }))[0];
+  const subscribe = useMemo(() => {
+    const sync = () => {
+      if (!hub.listener) return;
+      const next = new Set(hub.stores);
+      for (const [store, sub] of hub.subs) {
+        if (next.has(store)) continue;
+        hub.subs.delete(store);
+        beforeRelease?.(sub.api);
+        sub.release();
+      }
+      hub.stores.forEach((store, index) => {
+        if (!hub.subs.has(store)) hub.subs.set(store, { api: hub.apis[index]!, release: store.subscribe(() => hub.listener?.(), { board: true, done: options.includeDone, historyScan: "board" }) });
+      });
+    };
+    const subscribe = (listener: () => void) => {
+      hub.listener = listener;
+      hub.owner = subscribe;
+      sync();
+      return () => {
+        hub.listener = null;
+        hub.owner = null;
+        for (const [store, sub] of [...hub.subs]) {
+          hub.subs.delete(store);
+          beforeRelease?.(sub.api);
+          sub.release();
+        }
+      };
+    };
+    return Object.assign(subscribe, { sync });
+  }, [hub, options.includeDone, beforeRelease]);
+  // Ahead of the subscription's own effect: a store that came is read from the
+  // commit it shows in. With `includeDone` or `beforeRelease` changed too, the
+  // subscription is about to be taken anew, and lets go of what it took itself.
+  useLayoutEffect(() => {
+    hub.stores = stores;
+    hub.apis = apis;
+    if (hub.owner === subscribe) subscribe.sync();
+  }, [hub, stores, apis, subscribe]);
+  const getSnapshot = useMemo(() => {
+    let last: readonly TasksHandle[] = NO_HANDLES;
+    const optionsOf = (index: number) => {
+      const doneWindow = windowOf(index);
+      return doneWindow === options.doneWindow ? options : { ...options, doneWindow };
+    };
+    return () => {
+      const next = stores.map((store, index) => store.getSnapshot(optionsOf(index)));
+      if (next.length === last.length && next.every((handle, index) => handle === last[index])) return last;
+      last = next;
+      return next;
+    };
+  }, [stores, windowOf, options.doneWindow, options.includeDone, options.includeArchived]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+const NO_APIS: readonly PaseoApi[] = [];
+const NO_STORES: readonly TaskStore[] = [];
+
 /**
  * Turn the archived lane on or off from the switch itself, ahead of the
  * setting it saves: the store's change and the switch's then draw in one
@@ -4917,13 +5127,13 @@ export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number |
  * for this host the server is still told.
  */
 export function openedTask(paseo: PaseoApi, agentId: string): void {
-  const store = stores.get(paseo);
+  const store = stores.get(baseApi(paseo));
   if (store) store.openedAgent(agentId);
   else void unreadClearer?.([agentId]).catch(() => {});
 }
 
 export function hasTasksHold(paseo: PaseoApi, reason: TasksHoldReason): boolean {
-  return stores.get(paseo)?.hasHold(reason) ?? false;
+  return stores.get(baseApi(paseo))?.hasHold(reason) ?? false;
 }
 
 /** Drop every warm hold now (the board was turned off). Open boards keep their own subscriptions. */
@@ -4970,7 +5180,8 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
   const query = filters.query.trim().toLowerCase();
   const matches = (card: TaskCard) => {
-    return matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
+    return inHostScope(card, filters.hosts) &&
+      matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));
@@ -4978,6 +5189,11 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   const byId = new Map<string, TaskCard>();
   if (filters.hideSubtasks) for (const id of LANE_ORDER) for (const card of lanes[id].cards) byId.set(card.id, card);
   const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
+  // A card's parent on the board: on its own host (an id is unique per daemon only).
+  const parentOnBoard = (card: TaskCard, parentId: string) => {
+    const parent = byId.get(parentId);
+    return parent && hostKeyOf(parent) === hostKeyOf(card) ? parent : undefined;
+  };
   // Whether the card has a place of its own, before history folds into it.
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
@@ -4985,7 +5201,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     if (!filters.hideSubtasks || card.parent === null || card.parent.detached) return true;
     if (card.status !== "running" && card.status !== "needs_input" && card.status !== "failed") return false;
     // A parent left on the board shows it as a row, or its own parent does.
-    const parent = byId.get(card.parent.id);
+    const parent = parentOnBoard(card, card.parent.id);
     if (!parent || !matches(parent) || !hasChild(parent, card.id)) return true;
     return card.status === "running" ? false : parent.lane !== card.lane;
   };
@@ -5010,7 +5226,7 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   for (let index = 0; index < queue.length; index++) {
     const card = queue[index]!;
     const parentId = card.parent!.id;
-    const parent = byId.get(parentId);
+    const parent = parentOnBoard(card, parentId);
     if (matches(card) && !hosts.has(card.id) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
       foldedHistory.add(card.id);
       hosts.add(parentId);

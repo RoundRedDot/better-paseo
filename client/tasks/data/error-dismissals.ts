@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { tasksDismissErrorRpc, tasksErrorDismissalsRpc } from "../../../shared/tasks-rpc";
-import type { TaskCard } from "../model";
+import { remoteCard, type TaskCard } from "../model";
 
 type Entry = { agentId: string; error: string; dismissedAt: number };
 let client: PluginClientContext | null = null;
@@ -48,11 +48,14 @@ export function isErrorDismissed(card: TaskCard, entry: Entry | undefined): bool
 }
 
 export function useErrorDismissal(card: TaskCard): [boolean, () => Promise<void>] {
-  useEffect(() => { if (card.error && !card.stoppedManually) loadDismissals(); }, [card.error, card.stoppedManually]);
+  // Dismissals are this plugin's server's, kept by agent id: another host's card neither reads nor writes them.
+  const remote = remoteCard(card);
+  useEffect(() => { if (!remote && card.error && !card.stoppedManually) loadDismissals(); }, [remote, card.error, card.stoppedManually]);
   const subscribe = useCallback((listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, []);
-  const snapshot = useCallback(() => isErrorDismissed(card, entries.get(card.id)), [card]);
+  const snapshot = useCallback(() => !remote && isErrorDismissed(card, entries.get(card.id)), [card, remote]);
   const hidden = useSyncExternalStore(subscribe, snapshot, snapshot);
   const dismiss = useCallback(async () => {
+    if (remote) throw new Error("Another host's task.");
     if (!client || !card.error) throw new Error("Could not reach the plugin server.");
     const current = client;
     const run = generation;
@@ -60,6 +63,6 @@ export function useErrorDismissal(card: TaskCard): [boolean, () => Promise<void>
     if (run !== generation) return;
     entries.set(card.id, entry);
     notify();
-  }, [card]);
+  }, [card, remote]);
   return [hidden, dismiss];
 }

@@ -35,7 +35,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, parentOpensInPaseo, turnRunning, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -225,7 +225,8 @@ export interface TaskDetailCardsProps extends TimeSource {
   /** The card to go back to after a parent or subtask jump. */
   back?: { title: string; onPress(): void } | null;
   notice?: DetailNotice | null;
-  onOpen?(agentId: string): void;
+  /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
+  onOpen?(agentId: string, via?: TaskHost): void;
   /** Stop, when the card can be stopped; its phase names the button. */
   stop?: { phase: StopPhase; onPress(): void } | null;
   permissionButtons?: PermissionButton[];
@@ -251,9 +252,10 @@ export interface TaskDetailCardsProps extends TimeSource {
   /** A running task's whole session's tokens, from the provider's session files; absent leaves them out of the running turn. */
   sessionTokens?: SessionTokens | null;
   /** Unarchive for an archived parent, and for an archived card itself; absent where this host cannot. */
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  unarchive?: { pending(agentId: string, via?: TaskHost): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Archive for a done task; absent where the board has none (the settings preview). */
-  archive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
+  archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
   /** Mark read for a card in review, as on its card; absent where this host cannot. */
   markRead?: DetailRead | null;
   /** Mark unread for a done card, to the left of Archive. */
@@ -302,7 +304,9 @@ function createMessageOrder() {
 /** The details card: the header and the lead block, then the sections. */
 export function TaskDetailCards(props: TaskDetailCardsProps) {
   const cwd = props.card.location.cwd;
-  const home = useHomeDirectory();
+  // Another host's task runs under that machine's home, not this one's: its paths stay whole.
+  const localHome = useHomeDirectory();
+  const home = remoteCard(props.card) ? undefined : localHome;
   const mode = useEnhancerPreferences().pathDisplay;
   const words = cardStrings(props.language).details;
   // A file link opens in its default app (a folder in Finder) on the daemon's
@@ -322,7 +326,9 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
-  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: onRevealPath }), [cwd, home, mode, onRevealPath]);
+  // Another host's file is on that host: this plugin's server would open the same path on its own machine. Its links copy the path.
+  const remote = remoteCard(props.card);
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: remote ? undefined : onRevealPath, foreign: remote }), [cwd, home, mode, onRevealPath, remote]);
   return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
 }
 
@@ -380,7 +386,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     chrome.set({ tabsPinned: offset > 0 && offset >= chrome.get().tabTop });
     restore.pending = false;
   };
-  const home = useHomeDirectory();
+  const localHome = useHomeDirectory();
+  const home = remoteCard(card) ? undefined : localHome;
   const query = props.searchQuery?.trim().toLowerCase() ?? "";
   const prompt = props.firstPrompt?.prompt;
   const metadataHits = taskSearchHits(card, query, { title: true, project: true, workspace: true, branch: true, folder: true, path: true, modelPill: true, model: true, pullRequest: true, labels: card.labels.length, labelLimit: Infinity }, undefined, "prompt", home);
@@ -827,23 +834,30 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       font={m.font}
       tokens={tokens}
       grow
-      onPress={() => props.onOpen?.(card.id)}
+      onPress={() => openOnHost(card.id, card, props.onOpen)}
       testID="detail-open"
     />
   ) : null;
   // An archived task has no Open tab (Paseo would show another tab), so Unarchive takes its place.
+  const remoteUnarchiveBlock = remoteUnarchiveBlocked(card);
+  const remoteUnarchiveTip = remoteUnarchiveBlock === "archived"
+    ? cardText.details.unarchiveSwitchHost
+    : remoteUnarchiveBlock === "missing_workspace"
+      ? cardText.details.unarchiveSwitchHostGeneric
+      : undefined;
   const unarchiveButton = unarchive ? (
     <OutlineButton
       icon="ArchiveRestore"
       label={cardText.details.unarchive}
-      busy={unarchive.pending(card.id)}
+      tip={remoteUnarchiveTip}
+      busy={unarchive.pending(card.id, card.host)}
       height={m.button}
       font={m.font}
       tokens={tokens}
       grow={!openButton && !parentOpens}
-      onPress={() => unarchive.press(card.id)}
+      onPress={() => pressOnHost(card.id, card, unarchive.press)}
       testID="detail-unarchive"
-      disabled={!!taskOperationIssue(card, "unarchive")}
+      disabled={remoteUnarchiveBlock !== null || !!taskOperationIssue(card, "unarchive")}
     />
   ) : null;
   // Mark unread sits immediately left of Archive. The frame and label are the review lane's green; the dot is that lane's mark.
@@ -867,12 +881,12 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       icon="Archive"
       look="archive"
       label={cardText.details.archive}
-      busy={archive.pending(card.id)}
+      busy={archive.pending(card.id, card.host)}
       height={m.button}
       font={m.font}
       tokens={tokens}
       grow={!openButton && !parentOpens}
-      onPress={() => archive.press(card.id)}
+      onPress={() => pressOnHost(card.id, card, archive.press)}
       testID="detail-archive"
       disabled={!!taskOperationIssue(card, "archive")}
     />
@@ -888,7 +902,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       tokens={tokens}
       // A subagent's only open button takes the row's room, as Open tab does.
       grow={!openButton}
-      onPress={() => props.onOpen?.(card.parent!.id)}
+      onPress={() => openParentOf(card, props.onOpen)}
       testID="detail-open-parent"
     />
   ) : null;
@@ -1476,14 +1490,17 @@ function SectionChevron(props: { closed: boolean; color: string }) {
  * cutting off.
  */
 function Properties(props: Inner) {
-  const home = useHomeDirectory();
+  const localHome = useHomeDirectory();
   const { card, m, tokens } = props;
+  // Another host's task runs under that machine's home, not this one's: its paths stay whole.
+  const home = remoteCard(card) ? undefined : localHome;
   const words = props.strings.property;
   const cardText = cardStrings(props.language);
   const details = cardText.details;
   const location = card.location;
   const input = useInputCapabilities();
-  const canOpenFolder = Platform.OS === "web" && !props.touch && !input.touch;
+  // The folder opens on this plugin's server's machine: not another host's.
+  const canOpenFolder = Platform.OS === "web" && !props.touch && !input.touch && !remoteCard(card);
   const revealPath = useRpc(revealPathRpc);
   const toast = useToast();
   const openFolder = async () => {
@@ -1589,8 +1606,8 @@ function Properties(props: Inner) {
     const title = parent.title ?? cardText.parentUnknown;
     let jump: (() => void) | undefined;
     if (!parent.missing) jump = props.onJump ? () => props.onJump?.(parent.id) : undefined;
-    else if (offBoard) jump = props.onOpen ? () => props.onOpen?.(parent.id) : undefined;
-    const unarchive = archived ? props.unarchive : null;
+    else if (offBoard) jump = props.onOpen ? () => openOnHost(parent.id, card, props.onOpen) : undefined;
+    const unarchive = archived && !remoteCard(card) ? props.unarchive : null;
     const unarchiving = unarchive?.pending(parent.id) === true;
     let notes: Note[] = [];
     let archive: string | null = null;
@@ -1621,7 +1638,7 @@ function Properties(props: Inner) {
               busy={unarchiving}
               tokens={tokens}
               compact={false}
-              onPress={() => unarchive.press(parent.id)}
+              onPress={() => pressOnHost(parent.id, card, unarchive.press)}
               testID="detail-parent-unarchive"
             />
           ) : undefined
@@ -1895,8 +1912,8 @@ function Subtasks(props: Inner) {
           openTip={child.kind === "provider" ? cardText.openParentTab : props.strings.openTab}
           onPress={subtaskPress(props, child)}
           onContextMenu={props.onSubtaskMenu ? (point) => props.onSubtaskMenu?.(child.id, point) : undefined}
-          onLongPress={touch && props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
-          onOpen={props.onOpen ? () => props.onOpen?.(child.kind === "provider" ? card.id : child.id) : undefined}
+          onLongPress={touch && props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
+          onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
         />
   );
   return (
@@ -1919,7 +1936,7 @@ function Subtasks(props: Inner) {
 
 /** A Paseo child jumps to its card; a provider subagent has none, so it opens the parent's tab. */
 function subtaskPress(props: Inner, child: TaskChild): (() => void) | undefined {
-  if (child.kind === "provider") return props.onOpen ? () => props.onOpen?.(props.card.id) : undefined;
+  if (child.kind === "provider") return props.onOpen ? () => openOnHost(props.card.id, props.card, props.onOpen) : undefined;
   return props.onJump ? () => props.onJump?.(child.id) : undefined;
 }
 
@@ -1991,7 +2008,7 @@ function TimelineTextBody(props: Inner & {
   translation?: InlineTranslationState;
 }) {
   const { tokens, id } = props;
-  const codex = useCodexProvider(id === "detail-message" ? props.card.provider : undefined);
+  const codex = useCodexProvider(id === "detail-message" ? props.card.provider : undefined, !remoteCard(props.card));
   const words = cardStrings(props.language).details;
   const [open, setOpen] = useState(props.tabs === true && props.id !== "detail-prompt");
   const query = props.id === "detail-prompt" ? props.searchQuery ?? "" : "";
@@ -2217,6 +2234,8 @@ function OutlineButton(props: {
   /** A drawn mark in place of `icon`, in the button's colour and the icon's box. */
   glyph?: (color: string, size: number) => React.ReactNode;
   label: string;
+  /** Custom hover tip; defaults to `label`. */
+  tip?: string;
   /** The card button's colours (`buttonHue`); plain by default, its icon then muted. */
   look?: CardButtonLook;
   hint?: React.ReactNode;
@@ -2251,7 +2270,7 @@ function OutlineButton(props: {
       accessibilityRole="button"
       accessibilityLabel={props.label}
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
-      {...tipProps(props.label)}
+      {...tipProps(props.tip ?? props.label)}
       accessibilityState={disabled ? { disabled: true, busy: props.busy === true } : undefined}
       disabled={disabled}
       onPress={props.onPress}
@@ -2270,6 +2289,7 @@ function OutlineButton(props: {
         alignItems: "center" as const,
         gap,
         opacity: disabled ? 0.6 : 1,
+        ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),
         justifyContent: "center" as const,
         ...fit.style,
       })}
@@ -2308,13 +2328,15 @@ export function DetailActionBar(props: {
   theme: PluginTheme;
   language: TasksLanguage;
   strings: DetailCardsStrings;
-  onOpen?(agentId: string): void;
+  /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
+  onOpen?(agentId: string, via?: TaskHost): void;
   onClose?(): void;
   stop?: { phase: StopPhase; onPress(): void } | null;
   permissionButtons?: PermissionButton[];
   onPermission?(button: PermissionButton): void;
-  unarchive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
-  archive?: { pending(agentId: string): boolean; press(agentId: string): void } | null;
+  unarchive?: { pending(agentId: string, via?: TaskHost): boolean; press(agentId: string, via?: TaskHost): void } | null;
+  /** `pending`'s `host`: the card's own (another host's task under the id has its own archive). */
+  archive?: { pending(agentId: string, host: TaskHost | undefined): boolean; press(agentId: string, via?: TaskHost): void } | null;
   markRead?: DetailRead | null;
   markUnread?: DetailRead | null;
   sidebar?: boolean;
@@ -2344,7 +2366,7 @@ export function DetailActionBar(props: {
   const parentOpens = !!onOpen && parentOpensInPaseo(card);
   const ownOpen = !!onOpen && !card.subagent;
   if (!ownOpen && !parentOpens && !stop && !read && !unread && !asking && !unarchive && !archive && !props.onClose) return null;
-  const open = () => onOpen?.(card.id);
+  const open = () => openOnHost(card.id, card, onOpen);
   const cardText = cardStrings(props.language);
   const openText = cardText.openTab;
   // Deny first, allow last: the main button sits under the thumb.
@@ -2356,7 +2378,7 @@ export function DetailActionBar(props: {
     return (
       <ActionRow testID="detail-question-controls" style={{ marginTop: 12, justifyContent: "flex-end" }}>
         {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" /> : null}
-        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => onOpen?.(card.parent!.id)} testID="detail-bar-open-parent" /> : null}
+        {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" /> : null}
         {showOpen && ownOpen ? <BarButton tokens={tokens} sidebar={props.sidebar} arrow label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
         {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
       </ActionRow>
@@ -2385,7 +2407,7 @@ export function DetailActionBar(props: {
           ) : null}
           {ownOpen && !answer && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow label={openText} square onPress={open} testID="detail-bar-open" /> : null}
           {!ownOpen && parentOpens && !answer && !pairedOpen ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => onOpen?.(card.parent!.id)} testID="detail-bar-open-parent" />
+            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
         </>
       ) : (
@@ -2433,31 +2455,36 @@ export function DetailActionBar(props: {
               icon="Archive"
               look="archive"
               label={cardText.details.archive}
-              busy={archive.pending(card.id)}
+              busy={archive.pending(card.id, card.host)}
               grow={!ownOpen && !parentOpens}
-              onPress={() => archive.press(card.id)}
+              onPress={() => pressOnHost(card.id, card, archive.press)}
               testID="detail-bar-archive"
               disabled={!!taskOperationIssue(card, "archive")}
             />
           ) : null}
           {parentOpens ? (
-            pairedOpen && !ownOpen ? null : <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => onOpen?.(card.parent!.id)} testID="detail-bar-open-parent" />
+            pairedOpen && !ownOpen ? null : <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
           {ownOpen && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow label={openText} onPress={open} testID="detail-bar-open" /> : null}
-          {unarchive ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
-              tokens={tokens}
-              icon="ArchiveRestore"
-              label={cardText.details.unarchive}
-              busy={unarchive.pending(card.id)}
-              onPress={() => unarchive.press(card.id)}
-              testID="detail-bar-unarchive"
-              disabled={!!taskOperationIssue(card, "unarchive")}
-            />
-          ) : null}
+          {unarchive ? (() => {
+            const block = remoteUnarchiveBlocked(card);
+            const tip = block === "archived" ? cardText.details.unarchiveSwitchHost : block === "missing_workspace" ? cardText.details.unarchiveSwitchHostGeneric : undefined;
+            return (
+              <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
+                tokens={tokens}
+                icon="ArchiveRestore"
+                label={cardText.details.unarchive}
+                tip={tip}
+                busy={unarchive.pending(card.id, card.host)}
+                onPress={() => pressOnHost(card.id, card, unarchive.press)}
+                testID="detail-bar-unarchive"
+                disabled={block !== null || !!taskOperationIssue(card, "unarchive")}
+              />
+            );
+          })() : null}
         </>
       )}
-      {pairedOpen && props.onClose ? <SheetOpenClose tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => onOpen?.(card.parent!.id)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
+      {pairedOpen && props.onClose ? <SheetOpenClose tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
     </ActionRow>
   );
 }
@@ -2497,7 +2524,7 @@ function unreadable(card: TaskCard): boolean {
  * deepens it while pressed, and grows. A busy one does neither.
  */
 /** `arrow` ends the button in a ↗ after its label (Open tab); a square shows only the arrow. */
-function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
+function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
   const { tokens } = props;
   const scale = useTasksFontScale();
   const { hovered: hover, hoverProps } = useHover();
@@ -2524,6 +2551,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
       accessibilityRole="button"
       accessibilityLabel={props.label}
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
+      {...tipProps(props.tip)}
       accessibilityState={disabled ? { disabled: true, busy: props.busy === true } : undefined}
       disabled={disabled}
       onPress={props.onPress}
@@ -2540,6 +2568,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
         ...buttonOutline(hue.border),
         backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed && !disabled),
         opacity: disabled ? 0.6 : 1,
+        ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",

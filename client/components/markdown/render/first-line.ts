@@ -68,6 +68,20 @@ export function replyTranslationCard(token: Token): "card" | "writing" | null {
   return codex.kind === "review" && (codex.attrs.body ?? codex.body) ? "card" : null;
 }
 
+/**
+ * Block surfaces (cards, code fences, tables, quotes, rules, Codex boxes) that
+ * bleed across the reply translate gutter once below the translate button.
+ */
+export function bleedsReplyGutter(token: Token): boolean {
+  if (replyTranslationCard(token) === "card") return true;
+  if (token.type === "code" || token.type === "table" || token.type === "blockquote" || token.type === "hr") return true;
+  if (token.type === "codex") {
+    const codex = token as unknown as CodexToken;
+    return codex.kind === "review" || codex.kind === "template" || codex.kind === "citation";
+  }
+  return false;
+}
+
 /** Blocks without a translation action of their own can anchor the reply's action. */
 export function anchorsReplyTranslation(token: Token): boolean {
   return token.type !== "space" && token.type !== "def" && token.type !== "hr" &&

@@ -165,6 +165,13 @@ describe("menu geometry and keys", () => {
     expect(section!.items.map((item) => item.detail)).toEqual(["~/workspace/…/beautiful-chat", "/srv/app", "~/workspace/…/billing", undefined]);
   });
 
+  it("keeps the folder of a project only another host lists whole, not shortened with this machine's home", () => {
+    const group = { projectId: "shared", projectName: "shared", projectKey: null, projectIcon: null, projectPath: "/Users/alice/shared", projectPathForeign: true, items: [] };
+    const projects = [{ id: "shared", label: "shared", count: 0, on: false, group }];
+    const [section] = projectMenuSections({ workspaceGroups: [], projects, agents: [], labels: [] }, BOARD_STRINGS.en, "host", () => {}, "/Users/alice");
+    expect(section!.items.map((item) => item.detail)).toEqual(["/Users/alice/shared"]);
+  });
+
   it("searches the label, the detail and the group title, every word, ignoring case", () => {
     const groups: MenuSection[] = [
       {
@@ -254,7 +261,7 @@ describe("CascadeMenu", () => {
     });
   }
   const row = (label: string) =>
-    renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem" && textOf(node).startsWith(label))[0]!;
+    renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem") && textOf(node).startsWith(label))[0]!;
   const submenu = () => renderer!.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "menu-submenu");
   const sections = (): MenuSection[] => [
     {
@@ -849,7 +856,7 @@ describe("CascadeMenu", () => {
     }
     const input = () => renderer!.root.find((node) => (node.type as unknown) === "TextInput");
     const type = (text: string) => act(() => input().props.onChangeText(text));
-    const rows = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "menuitem").map(textOf);
+    const rows = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && String(node.props.accessibilityRole).startsWith("menuitem")).map(textOf);
     const clearButton = () => renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.testID === "menu-search-clear");
 
     it("keeps the rows that match what is typed, says when none do, and its X empties it", () => {

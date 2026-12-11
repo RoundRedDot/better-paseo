@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useSyncExternalStore } from "react";
+import { PathContext } from "./ui/path-context";
 import { useRpc } from "@getpaseo/plugin/client";
 import { fileStatRpc } from "../shared/file-stat-rpc";
 
@@ -67,8 +68,10 @@ export function resetFileStats(): void {
 }
 
 /** The file's state, or null while unknown (asking, an older daemon, a failed request). */
-export function useFileStat(path: string | null, cwd: string): FileStat | null {
+export function useFileStat(given: string | null, cwd: string): FileStat | null {
   const rpc = useRpc(fileStatRpc);
+  // Another machine's path (another host's task): this plugin's server would stat the same path on its own.
+  const path = useContext(PathContext).foreign ? null : given;
   const key = path === null ? null : JSON.stringify([cwd, path]);
   const subscribe = useCallback((listener: () => void) => (key === null ? () => {} : subscribeKey(key, listener)), [key]);
   const read = useCallback(() => (key === null ? null : entries.get(key)?.stat ?? null), [key]);

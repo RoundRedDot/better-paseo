@@ -138,6 +138,8 @@ export const translateTimelineItemRpc = defineRpc({
     z.object({
       action: z.literal("status"),
       jobId: z.string().min(1),
+      /** Current streamed length already held by the client; server waits briefly for more text or settlement. */
+      afterLength: z.number().int().min(0).optional(),
     }),
   ]),
   output: translationJobStateSchema,

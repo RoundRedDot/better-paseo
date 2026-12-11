@@ -39,6 +39,14 @@ export function keyboardFocusVisible(target: unknown): boolean {
 }
 
 /** Only the card body counts; a nested button keeps its own Enter/Space action. */
+/** The task card in focus: its id and host (`hostKeyOf`, as `data-bctaskhost` holds it; empty for the board's own). */
+export function focusedTaskCard(node: unknown): { id: string; host: string | null } | null {
+  const id = focusedTaskCardId(node);
+  if (id === null) return null;
+  const host = (document.activeElement as HTMLElement | null)?.getAttribute?.("data-bctaskhost") ?? "";
+  return { id, host: host === "" ? null : host };
+}
+
 export function focusedTaskCardId(node: unknown): string | null {
   if (Platform.OS !== "web" || typeof document === "undefined") return null;
   const root = node as HTMLElement | null;

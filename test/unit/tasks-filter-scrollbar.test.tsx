@@ -39,7 +39,7 @@ const theme = {
   },
 };
 const board = {
-  params: EMPTY_PARAMS, defaults: { hideSubtasks: false, doneWindow: "24h" }, strings: BOARD_STRINGS.en,
+  params: EMPTY_PARAMS, hosts: { options: [], merged: false }, defaults: { hideSubtasks: false, doneWindow: "24h" }, strings: BOARD_STRINGS.en,
   showEmptyGroups: false, total: 0, tasks: { requestProjectIcon() {} }, setParams() {},
 } as unknown as BoardController;
 
@@ -392,5 +392,35 @@ describe("filter sheet scrollbar", () => {
     expect(scroll.props.showsVerticalScrollIndicator).toBe(true);
     expect(scroll.props.dataSet).toBeUndefined();
     expect(scroll.props.scrollIndicatorInsets).toEqual({ bottom: 8 });
+  });
+});
+
+describe("filter sheet hosts", () => {
+  const hostOption = (id: string, label: string, on: boolean, online = true, count = 1) => ({ id, label, count, on, online, local: id === "own", glyph: "Server", color: "none" });
+  const groups = () => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-toggle");
+  const content = () => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-hosts-content");
+
+  it("hides the host group with one configured host", () => {
+    render({ ...board, hosts: { options: [hostOption("own", "This Mac", false)], merged: false } } as unknown as BoardController);
+    expect(groups()).toHaveLength(0);
+  });
+
+  it("lists every host before the Agent group, and picks one", () => {
+    let params: BoardParams = EMPTY_PARAMS;
+    const controller = {
+      ...board,
+      hosts: { options: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false)], merged: true },
+      setParams: (update: (current: BoardParams) => BoardParams) => { params = update(params); },
+    } as unknown as BoardController;
+    // The sheet lists every configured host, a host with no card too, with Show all off.
+    render(controller, { agents: [], labels: [], workspaceGroups: [], hosts: [hostOption("own", "This Mac", false), hostOption("studio", "Studio", false, false), hostOption("laptop", "Laptop", false, true, 0)] });
+    expect(groups()).toHaveLength(1);
+    const ids = renderer!.root.findAll((node) => typeof node.type === "string" && /^filter-sheet-(hosts|agents)-toggle$/.test(node.props.testID ?? "")).map((node) => node.props.testID);
+    expect(ids).toEqual(["filter-sheet-hosts-toggle", "filter-sheet-agents-toggle"]);
+    act(() => groups()[0]!.props.onPress());
+    const chips = content().findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "checkbox");
+    expect(chips.map((chip) => chip.findAll((node) => (node.type as unknown) === "Text").map((node) => node.children.join("")).join(""))).toEqual(["This Mac", `Studio · ${BOARD_STRINGS.en.hostOffline}`, "Laptop"]);
+    act(() => chips[1]!.props.onPress());
+    expect(params.hosts).toEqual(["studio"]);
   });
 });
