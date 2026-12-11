@@ -35,7 +35,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -839,10 +839,17 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
     />
   ) : null;
   // An archived task has no Open tab (Paseo would show another tab), so Unarchive takes its place.
+  const remoteUnarchiveBlock = remoteUnarchiveBlocked(card);
+  const remoteUnarchiveTip = remoteUnarchiveBlock === "archived"
+    ? cardText.details.unarchiveSwitchHost
+    : remoteUnarchiveBlock === "missing_workspace"
+      ? cardText.details.unarchiveSwitchHostGeneric
+      : undefined;
   const unarchiveButton = unarchive ? (
     <OutlineButton
       icon="ArchiveRestore"
       label={cardText.details.unarchive}
+      tip={remoteUnarchiveTip}
       busy={unarchive.pending(card.id, card.host)}
       height={m.button}
       font={m.font}
@@ -850,7 +857,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
       grow={!openButton && !parentOpens}
       onPress={() => pressOnHost(card.id, card, unarchive.press)}
       testID="detail-unarchive"
-      disabled={!!taskOperationIssue(card, "unarchive")}
+      disabled={remoteUnarchiveBlock !== null || !!taskOperationIssue(card, "unarchive")}
     />
   ) : null;
   // Mark unread sits immediately left of Archive. The frame and label are the review lane's green; the dot is that lane's mark.
@@ -2227,6 +2234,8 @@ function OutlineButton(props: {
   /** A drawn mark in place of `icon`, in the button's colour and the icon's box. */
   glyph?: (color: string, size: number) => React.ReactNode;
   label: string;
+  /** Custom hover tip; defaults to `label`. */
+  tip?: string;
   /** The card button's colours (`buttonHue`); plain by default, its icon then muted. */
   look?: CardButtonLook;
   hint?: React.ReactNode;
@@ -2261,7 +2270,7 @@ function OutlineButton(props: {
       accessibilityRole="button"
       accessibilityLabel={props.label}
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
-      {...tipProps(props.label)}
+      {...tipProps(props.tip ?? props.label)}
       accessibilityState={disabled ? { disabled: true, busy: props.busy === true } : undefined}
       disabled={disabled}
       onPress={props.onPress}
@@ -2280,6 +2289,7 @@ function OutlineButton(props: {
         alignItems: "center" as const,
         gap,
         opacity: disabled ? 0.6 : 1,
+        ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),
         justifyContent: "center" as const,
         ...fit.style,
       })}
@@ -2456,17 +2466,22 @@ export function DetailActionBar(props: {
             pairedOpen && !ownOpen ? null : <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
           {ownOpen && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow label={openText} onPress={open} testID="detail-bar-open" /> : null}
-          {unarchive ? (
-            <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
-              tokens={tokens}
-              icon="ArchiveRestore"
-              label={cardText.details.unarchive}
-              busy={unarchive.pending(card.id, card.host)}
-              onPress={() => pressOnHost(card.id, card, unarchive.press)}
-              testID="detail-bar-unarchive"
-              disabled={!!taskOperationIssue(card, "unarchive")}
-            />
-          ) : null}
+          {unarchive ? (() => {
+            const block = remoteUnarchiveBlocked(card);
+            const tip = block === "archived" ? cardText.details.unarchiveSwitchHost : block === "missing_workspace" ? cardText.details.unarchiveSwitchHostGeneric : undefined;
+            return (
+              <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar}
+                tokens={tokens}
+                icon="ArchiveRestore"
+                label={cardText.details.unarchive}
+                tip={tip}
+                busy={unarchive.pending(card.id, card.host)}
+                onPress={() => pressOnHost(card.id, card, unarchive.press)}
+                testID="detail-bar-unarchive"
+                disabled={block !== null || !!taskOperationIssue(card, "unarchive")}
+              />
+            );
+          })() : null}
         </>
       )}
       {pairedOpen && props.onClose ? <SheetOpenClose tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
@@ -2509,7 +2524,7 @@ function unreadable(card: TaskCard): boolean {
  * deepens it while pressed, and grows. A busy one does neither.
  */
 /** `arrow` ends the button in a ↗ after its label (Open tab); a square shows only the arrow. */
-function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
+function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: string, size: number) => React.ReactNode; look?: CardButtonLook; keepLabel?: boolean; labelOnly?: boolean; label: string; tip?: string; sidebar?: boolean; smallTablet?: boolean; square?: boolean; grow?: boolean; width?: number; busy?: boolean; disabled?: boolean; arrow?: boolean; onPress(): void; testID?: string }) {
   const { tokens } = props;
   const scale = useTasksFontScale();
   const { hovered: hover, hoverProps } = useHover();
@@ -2536,6 +2551,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
       accessibilityRole="button"
       accessibilityLabel={props.label}
       hitSlop={Platform.OS !== "web" ? 4 : undefined}
+      {...tipProps(props.tip)}
       accessibilityState={disabled ? { disabled: true, busy: props.busy === true } : undefined}
       disabled={disabled}
       onPress={props.onPress}
@@ -2552,6 +2568,7 @@ function BarButton(props: { tokens: TaskTokens; icon?: string; glyph?: (color: s
         ...buttonOutline(hue.border),
         backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed && !disabled),
         opacity: disabled ? 0.6 : 1,
+        ...(Platform.OS === "web" && disabled ? ({ pointerEvents: "auto", cursor: "not-allowed" } as unknown as Record<string, unknown>) : null),
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",

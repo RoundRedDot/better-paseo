@@ -22,6 +22,7 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskControlHeight } from "../typography";
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
+import { BoardTips } from "../cards/card-hints";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
 import { LANE_STATUS, hostKeyOf, isHistoryLane, remoteCard, taskKey, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
@@ -718,9 +719,10 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const onPermission = (button: Parameters<NonNullable<typeof board.callbacks.onPermission>>[1]) => board.callbacks.onPermission?.(card, button);
   // Whether the card's content runs under the action bar: only the bar draws again when it changes.
   const noteEdge = useCallback((under: boolean) => props.edge.set({ headerUnderBar: under }), [props.edge]);
+  const bodyRef = useRef<View>(null);
   const stepper = index >= 0 && props.count > 1;
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View ref={bodyRef} style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
       {stepper ? (
         <View style={{ minHeight: 40, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
@@ -781,6 +783,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         </SidebarFilePanel>
       </View>
       {props.inlineFooter && !requestInSection(card, board.buttonsFor(card)) ? <DetailsSheetFooter card={card} board={board} theme={theme} onOpen={props.onOpen} edge={props.edge} /> : null}
+      {Platform.OS === "web" ? <BoardTips root={bodyRef} theme={theme} color={colors.foreground} /> : null}
     </View>
   );
 }

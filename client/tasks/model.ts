@@ -278,6 +278,12 @@ export interface TaskCard {
    */
   archived?: "agent" | "workspace";
   /**
+   * Workspace archival state for an archived task (`archived: "agent"`): `"archived"` when its
+   * workspace is known archived (gone from the active list or archiving), `"unknown"` while the
+   * workspace list has not settled it yet. Absent when the workspace is active or none is set.
+   */
+  workspaceArchiveState?: "archived" | "unknown";
+  /**
    * A provider subagent's card (`withSubagentCards`), drawn from its parent's
    * row: read-only, with no tab, record or actions of its own, so it opens
    * its parent's tab. `subtitle` is the provider's facts line, opening with its `type`.
@@ -327,6 +333,18 @@ export interface TaskHostBadge {
  */
 export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
+}
+
+/**
+ * Another host's archived task whose workspace is archived, missing, or still settling cannot be
+ * unarchived from this board: restoring an archived or missing workspace runs through that host's plugin server.
+ */
+export function remoteUnarchiveBlocked(
+  card: Pick<TaskCard, "host" | "archived" | "workspaceArchiveState" | "location">,
+): "archived" | "missing_workspace" | "unknown" | null {
+  if (!remoteCard(card) || card.archived !== "agent") return null;
+  if (!card.location.workspaceId) return "missing_workspace";
+  return card.workspaceArchiveState ?? null;
 }
 
 /**

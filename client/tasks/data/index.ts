@@ -970,10 +970,10 @@ export function withActiveSubtasks(card: TaskCard): TaskCard {
  * the box icon, and no Mark read. It keeps its Stop while its agent still
  * runs (an archived workspace's agent can).
  */
-export function withArchived(card: TaskCard, archived: "agent" | "workspace" | null): TaskCard {
+export function withArchived(card: TaskCard, archived: "agent" | "workspace" | null, workspaceArchiveState?: "archived" | "unknown"): TaskCard {
   if (!archived) return card;
   const { waitingOnSubtasks: _waiting, ...rest } = card;
-  return { ...rest, lane: "archived", status: "archived", readable: false, archived };
+  return { ...rest, lane: "archived", status: "archived", readable: false, archived, ...(workspaceArchiveState ? { workspaceArchiveState } : null) };
 }
 
 function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean {
@@ -1796,6 +1796,15 @@ function createStore(api: PaseoApi): TaskStore {
     }
     const archived = archivedRecord(id);
     const entryForArchive = entries.get(id);
+    let workspaceArchiveState: "archived" | "unknown" | undefined;
+    if (archived && isArchived(entryForArchive!.agent)) {
+      const workspaceId = entryForArchive!.agent.workspaceId;
+      if (inArchivedWorkspace(id)) workspaceArchiveState = "archived";
+      else if (workspaceId && !workspaces.has(workspaceId)) {
+        awaitsWorkspace(id);
+        workspaceArchiveState = "unknown";
+      }
+    }
     const archivedKind = archived ? (isArchived(entryForArchive!.agent) ? "agent" : "workspace") : null;
     const workspaceId = entryForArchive?.agent.workspaceId;
     const archivedAt = entryForArchive?.agent.archivedAt
@@ -1857,7 +1866,7 @@ function createStore(api: PaseoApi): TaskStore {
             .filter((child): child is TaskChild => child !== null)
             .sort((left, right) => compareText(left.title, right.title))
         : [],
-    }, subagentsByParent.get(id)), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind);
+    }, subagentsByParent.get(id)), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind, workspaceArchiveState);
     const failureAt = latestFailure(id);
     if (Number.isFinite(failureAt)) next.errorOccurredAt = failureAt;
     const previous = cards.get(id);

@@ -3997,6 +3997,24 @@ describe("TaskDetailCards", () => {
     expect(tree.root.findAll((node) => node.props.testID === "detail-unarchive")).toHaveLength(0);
   });
 
+  it("disables Unarchive in details on a remote task whose workspace is archived", async () => {
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const archived: TaskCard = {
+      ...sample("sample-done"),
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const unarchive = { pending: vi.fn(() => false), press: vi.fn() };
+    const tree = await render(details(archived, { onOpen: vi.fn(), unarchive }));
+    const button = hostByTestId(tree.root, "detail-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(flat(button.props.style)).toMatchObject({ opacity: 0.6 });
+    // A remote task with an active workspace stays enabled.
+    await act(async () => tree.update(details({ ...archived, workspaceArchiveState: undefined }, { onOpen: vi.fn(), unarchive })));
+    const activeButton = hostByTestId(tree.root, "detail-unarchive");
+    expect(activeButton.props.disabled).toBeFalsy();
+  });
+
   it("opens a parent that is only off the board, and says nothing until it is known to be archived", async () => {
     const unarchive = { pending: vi.fn(() => false), press: vi.fn() };
     const onOpen = vi.fn();

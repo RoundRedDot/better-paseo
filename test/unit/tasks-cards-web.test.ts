@@ -768,6 +768,71 @@ describe("TaskCardView on web", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("disables Unarchive with a switch-host hover hint on a remote task whose workspace is archived, and disables without the switch-host hint while unknown", async () => {
+    const onUnarchive = vi.fn();
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const card: TaskCard = {
+      ...sampleCards(NOW).find((candidate) => candidate.id === "sample-done")!,
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const renderer = await render(React.createElement(TaskCardView, { ...props(card.id, { onUnarchive }), card }));
+    await act(async () => hovers.get(`task-card-${card.id}`)!.enter());
+    const overlay = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive-overlay");
+    const button = overlay.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(button.props.dataSet?.bchint).toBe("action-unarchive");
+    expect(Object.assign({}, ...[button.props.style].flat())).toMatchObject({ opacity: 0.6, pointerEvents: "auto", cursor: "not-allowed" });
+    // While settling ("unknown"), Unarchive is disabled without claiming the workspace is archived.
+    await act(async () => renderer.update(React.createElement(TaskCardView, { ...props(card.id, { onUnarchive }), card: { ...card, workspaceArchiveState: "unknown" } })));
+    const unknownButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(unknownButton.props.disabled).toBe(true);
+    expect(unknownButton.props.dataSet?.bchint).toBeUndefined();
+    // A local task with an archived workspace can still restore its workspace and unarchive.
+    const localCard: TaskCard = { ...card, host: { id: "host-1", label: "Local", local: true, online: true } };
+    await act(async () => renderer.update(React.createElement(TaskCardView, { ...props(localCard.id, { onUnarchive }), card: localCard })));
+    const localButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-unarchive");
+    expect(localButton.props.disabled).toBeFalsy();
+    expect(localButton.props.dataSet?.bchint).toBeUndefined();
+    await act(async () => renderer.unmount());
+  });
+
+  it("disables detail Unarchive with a switch-host hover tip on a remote task whose workspace is archived", async () => {
+    const remoteHost = { id: "studio", label: "Studio", local: false, online: true };
+    const card: TaskCard = {
+      ...sampleCards(NOW).find((candidate) => candidate.id === "sample-done")!,
+      lane: "archived", status: "archived", archived: "agent", workspaceArchiveState: "archived", host: remoteHost,
+    };
+    const unarchive = { pending: vi.fn(() => false), press: vi.fn() };
+    const renderer = await render(React.createElement(TaskDetailCards, {
+      card, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    }));
+    const button = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(button.props.disabled).toBe(true);
+    expect(button.props.dataSet?.bctip).toBe("需切换到该任务所属主机，才能恢复已归档的工作区并取消归档");
+    expect(Object.assign({}, ...[button.props.style].flat())).toMatchObject({ opacity: 0.6, pointerEvents: "auto", cursor: "not-allowed" });
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: "unknown" }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const unknownButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(unknownButton.props.disabled).toBe(true);
+    expect(unknownButton.props.dataSet?.bctip).toBe("取消归档");
+    // Missing workspaceId also disables remote Unarchive with the generic switch-host tip.
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: undefined, location: { ...card.location, workspaceId: null } }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const missingWsButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(missingWsButton.props.disabled).toBe(true);
+    expect(missingWsButton.props.dataSet?.bctip).toBe("需切换到该任务所属主机才能取消归档");
+    await act(async () => renderer.update(React.createElement(TaskDetailCards, {
+      card: { ...card, workspaceArchiveState: undefined }, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar, unarchive,
+    })));
+    const activeButton = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-unarchive");
+    expect(activeButton.props.disabled).toBeFalsy();
+    expect(activeButton.props.dataSet?.bctip).toBe("取消归档");
+    await act(async () => renderer.unmount());
+  });
+
   it("floats Archive between Mark read and Open on a review task's hover", async () => {
     const onOpen = vi.fn();
     const onArchive = vi.fn();

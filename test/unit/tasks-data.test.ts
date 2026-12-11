@@ -8705,4 +8705,39 @@ describe("Tasks data store, archived lane", () => {
       mounted.unmount();
     }
   });
+
+  it("tracks workspaceArchiveState on an archived agent through unknown, archived, and active transitions", async () => {
+    const atTime = recentIso(60_000);
+    const ws = workspace();
+    const agent = activeAgent("archived-both", { workspaceId: ws.id, status: "closed", archivedAt: atTime, updatedAt: atTime, lastUserMessageAt: atTime });
+    const fake = createFakePaseo({ agents: [], workspaces: [] });
+    const mounted = await mountArchived(fake, true, "7d");
+    try {
+      await settleWorkspaceCheck();
+      // Hold workspace check reads before inserting an archived agent whose workspace is not yet known.
+      const release = fake.holdWorkspaceLists();
+      fake.setAgentSilently(agent);
+      await act(async () => {
+        fake.pushUpsertTo(agent, (options) => options.filter?.includeArchived === true);
+        for (let index = 0; index < 8; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.archived).toBe("agent");
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("unknown");
+      release();
+      await settleWorkspaceCheck();
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("archived");
+      await act(async () => {
+        fake.upsertWorkspace(ws);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBeUndefined();
+      await act(async () => {
+        fake.removeWorkspace(ws.id);
+        for (let index = 0; index < 4; index += 1) await Promise.resolve();
+      });
+      expect(mounted.current.byId.get("archived-both")?.workspaceArchiveState).toBe("archived");
+    } finally {
+      mounted.unmount();
+    }
+  });
 });

@@ -9379,6 +9379,145 @@ describe("the host filter on the desktop bar", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("blocks remote Unarchive when the remote workspace is archived or archived mid-flight", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const activeWs = makeWorkspace({ id: "active-ws" });
+    const archivedWsRecord = makeAgent({ id: "remote-scheduled", workspaceId: "archived-ws", title: "Scheduled task", status: "closed", archivedAt: at, updatedAt: at, lastUserMessageAt: at });
+    const midFlightRecord = makeAgent({ id: "remote-midflight", workspaceId: activeWs.id, title: "Active then archived", status: "closed", archivedAt: at, updatedAt: at, lastUserMessageAt: at });
+    const own = createFakePaseo({});
+    const other = createFakePaseo({ agents: [archivedWsRecord, midFlightRecord], workspaces: [activeWs], archivedWorkspaceIds: ["archived-ws"] });
+    host.liveTasks = own.paseo;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, showArchived: true } };
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: false, read: false };
+      if (name === "tasks.availability") {
+        return { entries: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      }
+    };
+    const reload = vi.fn();
+    let finishRefresh!: () => void;
+    const origRef = other.paseo.agents.ref.bind(other.paseo.agents);
+    vi.spyOn(other.paseo.agents, "ref").mockImplementation((id) => {
+      const handle = origRef(id);
+      return {
+        ...handle,
+        refresh: id === midFlightRecord.id
+          ? () => new Promise<Awaited<ReturnType<typeof handle.refresh>>>((resolve) => {
+              finishRefresh = () => resolve({ agent: midFlightRecord, project: null });
+            })
+          : handle.refresh,
+        reload,
+      };
+    });
+    const readWorkspace = vi.fn(async (id: string) => (id === activeWs.id ? activeWs : makeWorkspace({ id })));
+    other.paseo.workspaces.ref = vi.fn((ws: string | { id: string }) => ({
+      refresh: () => readWorkspace(typeof ws === "string" ? ws : ws.id),
+    }) as unknown as ReturnType<typeof other.paseo.workspaces.ref>);
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    await act(async () => { renderer = TestRenderer.create(screen(false, { host: "studio" })); });
+    await act(async () => { await deviceTasksStore().update({ showArchived: true }); });
+    layOut(2400);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    const archivedCard = cards().find((node) => node.props.card.id === archivedWsRecord.id)!;
+    expect(archivedCard.props.card.workspaceArchiveState).toBe("archived");
+    expect(archivedCard.props.onUnarchive).toEqual(expect.any(Function));
+    await act(async () => { archivedCard.props.onUnarchive!(archivedWsRecord.id, archivedCard.props.card.host); });
+    expect(readWorkspace).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // Mid-flight workspace archive: starts while workspace is active, then workspace is removed before agent.refresh() resolves.
+    const midCard = () => cards().find((node) => node.props.card.id === midFlightRecord.id)!;
+    expect(midCard().props.card.workspaceArchiveState).toBeUndefined();
+    await act(async () => { midCard().props.onUnarchive!(midFlightRecord.id, midCard().props.card.host); });
+    expect(readWorkspace).toHaveBeenCalledWith(activeWs.id);
+    expect(midCard().props.unarchivePending).toBe(true);
+    await act(async () => {
+      other.removeWorkspace(activeWs.id);
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(midCard().props.card.workspaceArchiveState).toBe("archived");
+    await act(async () => { finishRefresh(); });
+    expect(reload).not.toHaveBeenCalled();
+    expect(midCard().props.unarchivePending).toBe(false);
+  });
+
+  it("blocks remote Unarchive without workspaceId and mounts BoardTips in compact web details sheet", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const noWsRecord = makeAgent({ id: "remote-no-ws", workspaceId: null as unknown as string, title: "No workspace", status: "closed", archivedAt: at, updatedAt: at, lastUserMessageAt: at });
+    const archivedWsRecord = makeAgent({ id: "remote-ws-archived", workspaceId: "archived-ws", title: "Archived ws", status: "closed", archivedAt: at, updatedAt: at, lastUserMessageAt: at });
+    const own = createFakePaseo({});
+    const other = createFakePaseo({ agents: [noWsRecord, archivedWsRecord], workspaces: [], archivedWorkspaceIds: ["archived-ws"] });
+    host.liveTasks = own.paseo;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, showArchived: true } };
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: false, read: false };
+      if (name === "tasks.availability") {
+        return { entries: (input as { agentIds: string[] }).agentIds.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      }
+    };
+    const reload = vi.fn();
+    const origRef = other.paseo.agents.ref.bind(other.paseo.agents);
+    vi.spyOn(other.paseo.agents, "ref").mockImplementation((id) => ({ ...origRef(id), reload }));
+    const readWorkspace = vi.fn(async () => makeWorkspace({ id: "x" }));
+    other.paseo.workspaces.ref = vi.fn(() => ({ refresh: readWorkspace }) as unknown as ReturnType<typeof other.paseo.workspaces.ref>);
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "host-1", label: "Local", status: "online" }, { serverId: "studio", label: "Studio", status: "online" }],
+      getPaseoClient: () => other.paseo,
+    });
+    const listeners = new Map<string, (event: unknown) => void>();
+    await act(async () => {
+      renderer = TestRenderer.create(screen(true, { host: "studio" }), {
+        createNodeMock: (node) => {
+          const props = node.props as { style?: { flex?: number; minHeight?: number }; testID?: string };
+          if (node.type === "View" && props.style?.flex === 1 && props.style?.minHeight === 0 && props.testID === undefined) {
+            return {
+              clientLeft: 0, clientTop: 0, clientWidth: 400, clientHeight: 700,
+              contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0 }),
+              addEventListener: (type: string, handler: (event: unknown) => void) => listeners.set(type, handler),
+              removeEventListener: (type: string) => listeners.delete(type),
+            };
+          }
+          return null;
+        },
+      });
+    });
+    await act(async () => { await deviceTasksStore().update({ showArchived: true }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    // Switch phone board to archived lane.
+    const archivedTab = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "phone-stat-archived");
+    await act(async () => { archivedTab.props.onPress(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const noWsCard = cards().find((node) => node.props.card.id === noWsRecord.id)!;
+    expect(noWsCard.props.card.location.workspaceId).toBeNull();
+    expect(noWsCard.props.onUnarchive).toEqual(expect.any(Function));
+    await act(async () => { noWsCard.props.onUnarchive!(noWsRecord.id, noWsCard.props.card.host); });
+    expect(readWorkspace).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    // Open compact details sheet for the archived-workspace card and trigger BoardTips pointerover on detail-bar-unarchive.
+    const wsCard = cards().find((node) => node.props.card.id === archivedWsRecord.id)!;
+    await act(async () => { wsCard.props.onSelect?.(wsCard.props.card); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    const barButton = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-bar-unarchive");
+    expect(barButton.props.disabled).toBe(true);
+    const tipText = barButton.props.dataSet?.bctip as string;
+    expect(tipText).toContain("Switch to this task's host");
+    expect(listeners.has("pointerover")).toBe(true);
+    const mark = {
+      isConnected: true, getAttribute: () => tipText,
+      getBoundingClientRect: () => ({ left: 20, top: 640, width: 120, height: 36 }),
+      closest: () => mark,
+    };
+    await act(async () => { listeners.get("pointerover")!({ pointerType: "mouse", target: mark }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    const tipNode = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "board-tip");
+    expect(textOf(tipNode)).toBe(tipText);
+  });
+
   it("counts a host left out of the pick from its own cards, and shows them at once when it is picked", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const other = createFakePaseo({ agents: [makeAgent({ id: "remote-review", status: "idle", requiresAttention: true }), makeAgent({ id: "remote-running", status: "running" })] });

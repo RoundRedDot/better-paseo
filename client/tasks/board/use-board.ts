@@ -16,7 +16,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -705,12 +705,12 @@ export function useBoard(
     }
     const current = () => cardOnHost(acting.current.availability.tasks, agentId, via.id);
     const card = current();
-    if (card?.archived !== "agent" || !card.host?.online) return;
+    if (card?.archived !== "agent" || remoteUnarchiveBlocked(card) !== null || !card.host?.online) return;
     const paseo = hostApi(card.host);
     if (!paseo) return;
     const stillOn = () => {
       const next = current();
-      return mountedRef.current && next?.archived === "agent" && !!next.host?.online && hostApi(next.host) === paseo;
+      return mountedRef.current && next?.archived === "agent" && remoteUnarchiveBlocked(next) === null && !!next.host?.online && hostApi(next.host) === paseo;
     };
     latest.current.unarchive.press(agentId, { hostId: via.id, paseo, workspaceId: card.location.workspaceId, stillOn });
   }, [write]);

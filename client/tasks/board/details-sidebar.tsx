@@ -36,7 +36,7 @@ import { findCard, type BoardController } from "./use-board";
 import { selectedCard } from "./selected-card";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
-import { archivable, archiveOnHost, openOnHost, openParent, parentOpensInPaseo, pressOnHost, remoteCard, revealOnHost, type TaskHost } from "../model";
+import { archivable, archiveOnHost, openOnHost, openParent, parentOpensInPaseo, pressOnHost, remoteCard, remoteUnarchiveBlocked, revealOnHost, type TaskHost } from "../model";
 import { useTitleUpdateState } from "../actions/title-update";
 import { cardApi } from "../data/route-owner";
 
@@ -323,7 +323,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     childrenOnly: !card.stoppable,
     read: !canStop && card.readable && callbacks.onRead && !board.read.pending(card.id) ? () => callbacks.onRead?.(card) : undefined,
     unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: card.archived === "agent" && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
+    unarchive: card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
     archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;

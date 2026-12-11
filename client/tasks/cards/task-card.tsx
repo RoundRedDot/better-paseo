@@ -16,7 +16,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -1353,14 +1353,21 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A desktop request's answers take a row of their own under it. Its wait sits
   // on the divider; only a minimal card's search summary leaves it here, after them.
   const answerRow = layout.permission && card.permission !== null && !compact && props.permissionButtons.length > 0;
+  const remoteUnarchiveBlock = remoteUnarchiveBlocked(card);
+  const remoteUnarchiveHint = remoteUnarchiveBlock === "archived"
+    ? strings.details.unarchiveSwitchHost
+    : remoteUnarchiveBlock === "missing_workspace"
+      ? strings.details.unarchiveSwitchHostGeneric
+      : null;
   const unarchiveButton = (onPhone: boolean) => (
     <CardButton
       label={strings.details.unarchive}
       look="plain"
       icon="ArchiveRestore"
       busy={unarchivePending}
-      disabled={!!taskOperationIssue(card, "unarchive")}
-      hint={hint("action-unarchive", () => strings.details.unarchive)}
+      disabled={remoteUnarchiveBlock !== null || !!taskOperationIssue(card, "unarchive")}
+      hint={hint("action-unarchive", () => remoteUnarchiveHint ?? strings.details.unarchive)}
+      alwaysHint={remoteUnarchiveHint !== null}
       tokens={tokens}
       compact={onPhone}
       onPress={() => pressOnHost(card.id, card, props.onUnarchive)}
@@ -1876,7 +1883,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             stopAllLeading: <StopTreeGlyph tokens={tokens} color={tokens.danger} />,
             read: canRead && !readPending ? () => props.onRead?.(card) : undefined,
             unread: canUnread && !unreadPending ? () => props.onUnread?.(card) : undefined,
-            unarchive: canUnarchive && !unarchivePending ? () => pressOnHost(card.id, card, props.onUnarchive) : undefined,
+            unarchive: canUnarchive && remoteUnarchiveBlock === null && !unarchivePending ? () => pressOnHost(card.id, card, props.onUnarchive) : undefined,
             archive: canArchive && !archivePending ? () => archiveOnHost(card, props.onArchive) : undefined,
             filters: props.onFilter && props.filterState ? { state: props.filterState(card), select: (by) => props.onFilter?.(card, by) } : undefined,
           }}
