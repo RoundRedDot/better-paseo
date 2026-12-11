@@ -1,6 +1,6 @@
 import React, { type ReactNode } from "react";
 import { View } from "react-native";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation } from "../../../translation/inline";
+import { inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation } from "../../../translation/inline";
 import { useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
 import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
@@ -26,7 +26,7 @@ export function MarkdownProseCard({ title, source, copyLabel, tokens, streaming,
       </TimelineCardToolbar>
       <View style={{ paddingHorizontal: space.md, paddingBottom: space.sm }}>
         {inline ? <InlineTranslationNoticeWithTokens state={inline} tokens={tokens} /> : null}
-        {children(inline?.active && inline.view?.status === "done" ? inline.view.result.translation : undefined)}
+        {children(inlineTranslationText(inline) ?? undefined)}
       </View>
     </View>}
   </MarkdownCardTranslation>;

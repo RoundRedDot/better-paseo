@@ -5,7 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { MarkdownView } from "../../components/markdown/markdown-view";
 import { useSelectionActions } from "../../components/selection-actions";
 import { SelectionTranslationScope } from "../../translation/ui";
-import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../../translation/inline";
+import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, inlineTranslationStreaming, inlineTranslationText, type InlineTranslationState } from "../../translation/inline";
 import { variantMetrics } from "../../components/markdown/render/styles";
 import { useThemeTokens } from "../../components/theme-tokens";
 import { useEnhancerPreferences } from "../../preferences";
@@ -99,7 +99,8 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
   const box = { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.surface1 };
   const font = Math.round(prose.typography.content.size * 0.9 * adjustment);
   const line = variantMetrics(preferences.markdownVariant, font, props.compact === true).bodyLineHeight;
-  const text = props.translation?.active && props.translation.view?.status === "done" ? props.translation.view.result.translation : ready?.text;
+  const text = inlineTranslationText(props.translation) ?? ready?.text;
+  const translationStreaming = inlineTranslationStreaming(props.translation);
   const at = ready?.timestamp ? Date.parse(ready.timestamp) : NaN;
   return <View testID="task-question-note" style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}>
@@ -123,8 +124,8 @@ function NoteBody(props: NoteProps & { ready: Extract<QuestionContext, { state: 
         expanded={expanded} fadeColor={colors.surface1} touch={props.compact} onToggle={() => setExpanded((open) => !open)}>
         <HoverPreviewContext.Provider value>
           {props.translationAgentId ? <SelectionTranslationScope agentId={props.translationAgentId} kind="assistant_message" streaming={false}>
-            <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>
-          </SelectionTranslationScope> : <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>}
+            <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>
+          </SelectionTranslationScope> : <PathContext.Provider value={paths}><MarkdownView text={text!} codexDirectives={codex} streaming={translationStreaming} tokens={prose} variant={preferences.markdownVariant} compact={props.compact === true} size={font} /></PathContext.Provider>}
         </HoverPreviewContext.Provider>
       </FoldedText>
     </View> : <View testID="task-question-note-loading" accessible accessibilityRole="progressbar" accessibilityLabel={words.contextLoading} style={box}>

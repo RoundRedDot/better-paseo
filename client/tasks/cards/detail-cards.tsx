@@ -19,7 +19,7 @@ import { NoComposerContext } from "../../ui/chat-composer";
 import { SyncedLoader } from "../../ui/synced-loader";
 import { scrollEdgeShadow } from "../../ui/tokens/float";
 import { SelectionTranslationScope } from "../../translation/ui";
-import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../../translation/inline";
+import { InlineTranslation, InlineTranslateButton, InlineTranslationNotice, inlineTranslationPending, inlineTranslationStreaming, inlineTranslationText, type InlineTranslationState } from "../../translation/inline";
 import { TranslationGroup, translatedField, translationGroupState, type TranslationField, type TranslationFields } from "../../translation/group";
 import { variantMetrics } from "../../components/markdown/render/styles";
 import { mix, useThemeTokens } from "../../components/theme-tokens";
@@ -2050,13 +2050,15 @@ function TimelineTextBody(props: Inner & {
       </View>
     );
   }
-  const text = props.translation?.active && props.translation.view?.status === "done" ? props.translation.view.result.translation : prompt.text;
+  const translated = inlineTranslationText(props.translation);
+  const text = translated ?? prompt.text;
+  const translationStreaming = inlineTranslationStreaming(props.translation);
   const lines = errorLines(text);
   const long = lines.length > PROMPT_LINES || text.length > 600;
-  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
+  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
-      <View style={props.translation?.active && props.translation.view && ["running", "settings-loading", "config-loading"].includes(props.translation.view.status) ? { opacity: 0.55 } : undefined}>
+      <View style={inlineTranslationPending(props.translation) ? { opacity: 0.55 } : undefined}>
         {props.flash ? (
           <Animated.View pointerEvents="none" testID={`${id}-flash`} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: 8, backgroundColor: props.theme.colors.accent, opacity: flashOpacity }} />
         ) : null}

@@ -60,7 +60,7 @@ import { mcpServiceIcon } from "../tools/mcp-service-icon";
 import { commandIcon } from "../tools/command-icon";
 import { BlockPlacementContext, DetailsShellContext, type CopyItem } from "../details/contracts";
 import { previewsAsText, useFilePreview } from "../details/file-preview";
-import { inlineTranslationLoading, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
+import { inlineTranslationLoading, inlineTranslationPending, inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState, useInlineTranslation } from "../translation/inline";
 import { translationGroupState, type TranslationFields } from "../translation/group";
 import { toolTitleTranslationText, toolTranslationTargets, translatedTool, translatedToolTitle, type ToolTranslationTarget } from "../translation/tool-preview";
 import { translationOffered, useTranslationSettingsState } from "../translation/settings-store";
@@ -583,7 +583,7 @@ function ToolCalloutContent({
 const TRANSLATING = { opacity: 0.55 };
 
 function translatedToolField(state: InlineTranslationState | undefined): string | undefined {
-  return state?.active && state.view?.status === "done" ? state.view.result.translation : undefined;
+  return inlineTranslationText(state) ?? undefined;
 }
 
 /**
@@ -670,13 +670,13 @@ function ToolPreviewContentInner({ data, resolvePath, drawsImage = false, pager,
   const streaming = data.status === "running";
   const values: Partial<Record<ToolTranslationTarget["id"], string>> = {};
   for (const id of ["prompt", "result"] as const) {
-    const state = translations[id];
-    if (state?.active && state.view?.status === "done") values[id] = state.view.result.translation;
+    const translated = translatedToolField(translations[id]);
+    if (translated !== undefined) values[id] = translated;
   }
   const bodyData = translatedTool(data, values);
-  // While a translation runs the text it will replace steps back, as a block's does.
+  // While a translation runs the text it will replace steps back until the first chunk arrives.
   const group = raw ? undefined : translationGroupState(translations);
-  const translating = Boolean(group?.active && selectionViewLoading(group.view));
+  const translating = Boolean(group && inlineTranslationPending(group)) && Object.keys(values).length === 0;
   const questions = useMemo(() => readUserQuestions(data), [data]);
   if (questions) {
     return <UserQuestions key={data.callId ?? data.id} questions={questions} tokens={tokens} translationAgentId={translationAgentId}

@@ -49,7 +49,7 @@ import { getBlock, registerBlock, type BlockRegistration } from "../details/bloc
 import { detailsApi, readDetails, useMarkerPhase } from "../details/details-store";
 import { rowPressAction } from "../details/click-model";
 import { SelectionTranslationScope } from "../translation/ui";
-import { inlineTranslationLoading, InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, inlineTranslationPending, inlineTranslationText, InlineTranslation, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, type InlineTranslationState } from "../translation/inline";
 import { useTranslationSettingsState } from "../translation/settings-store";
 import { bindSelectionScopeElement, selectionScopeDataSet, SelectionTranslationContext } from "../translation/selection";
 import { selectionSurface } from "./selection-actions";
@@ -502,8 +502,9 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
   const inset = useContext(DetailsShellContext)?.form === "drawer" ? SHEET_EDGE : space.md;
   const settings = useTranslationSettingsState();
   const enabled = settings.status !== "ready" || settings.values.enabled;
-  const shown = inline.active && inline.view?.status === "done" ? inline.view.result.translation : text;
+  const shown = inlineTranslationText(inline) ?? text;
   const loading = inlineTranslationLoading(inline);
+  const pending = inlineTranslationPending(inline);
   const { visible, focusProps } = useTimelineActionVisibility(hovered || input.touch || loading);
   const web = Platform.OS === "web";
   const line = tokens.typography.block.label.lineHeight;
@@ -517,7 +518,7 @@ function IntentBlock({ agentId, text, inline, tokens, compact, desktopSide }: {
       size={web ? INTENT_WEB_TRANSLATE_SIZE : INTENT_TRANSLATE_GUTTER} />
   </View> : null;
   const paragraph = <SelectionTranslationScope agentId={agentId} kind="reasoning" streaming={false}>
-    <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, loading && { opacity: 0.55 }]} />
+    <IntentText text={shown} style={[styles.intent, web ? styles.intentWebText : { paddingHorizontal: inset }, pending && { opacity: 0.55 }]} />
   </SelectionTranslationScope>;
   return <View testID="work-intent" style={desktopSide ? styles.intentSidebar : undefined}
     onPointerEnter={hoverProps.onHoverIn} onPointerLeave={hoverProps.onHoverOut}>

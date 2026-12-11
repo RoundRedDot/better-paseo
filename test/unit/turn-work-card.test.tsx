@@ -580,15 +580,53 @@ describe("turn work card", () => {
       await vi.waitFor(() => expect(calls).toHaveLength(1));
       expect(calls[0]).toMatchObject({ agentId: "agent", sourceKind: "reasoning", text: INTENT });
       expect(intentText(panel).children.join("")).toBe(INTENT);
+      expect(StyleSheet.flatten(intentText(panel).props.style).opacity).toBe(0.55);
       await act(async () => resolve({ state: "done", translation: "先检查根目录，再修路径。", targetLanguageCode: "zh-CN",
         origin: "https://api.example.test", model: "test-model" }));
       await vi.waitFor(() => expect(intentText(panel).children.join("")).toBe("先检查根目录，再修路径。"));
+      expect(StyleSheet.flatten(intentText(panel).props.style).opacity).toBeUndefined();
       if (caps.hover) act(() => intent.props.onPointerLeave());
       expect(StyleSheet.flatten(slot.props.style).opacity).toBe(initialOpacity);
       if (caps.hover) act(() => intent.props.onPointerEnter());
       expect(StyleSheet.flatten(slot.props.style).opacity).toBe(1);
       await act(async () => button(panel)[0]!.props.onPress({ stopPropagation() {} }));
       expect(intentText(panel).children.join("")).toBe(INTENT);
+      act(() => panel.unmount());
+    });
+
+    it("streams partial intent translations in place and clears the pending dim on first chunk", async () => {
+      publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai",
+        endpoint: "https://api.example.test/v1", endpointModel: "test-model" }, "intent-stream");
+      const calls: Array<Record<string, unknown>> = [];
+      let resolveStatus!: (value: unknown) => void;
+      translate.rpc = (input) => {
+        const request = input as Record<string, unknown>;
+        calls.push(request);
+        if (request.action === "start") {
+          return Promise.resolve({ state: "running", jobId: request.jobId, text: "先检查" });
+        }
+        return new Promise((done) => { resolveStatus = done; });
+      };
+      caps.hover = platform === "web";
+      const panel = openPanel();
+      const intent = panel.root.find((node) => (node.type as unknown) === "View" && node.props.testID === "work-intent");
+      if (caps.hover) act(() => intent.props.onPointerEnter());
+
+      await act(async () => button(panel)[0]!.props.onPress({ stopPropagation() {} }));
+      await vi.waitFor(() => expect(intentText(panel).children.join("")).toBe("先检查"));
+      expect(StyleSheet.flatten(intentText(panel).props.style).opacity).toBeUndefined();
+      const jobId = calls.find((request) => request.action === "start")?.jobId;
+      await vi.waitFor(() => expect(calls.some((request) => request.action === "status" && request.jobId === jobId)).toBe(true));
+
+      await act(async () => resolveStatus({
+        state: "done",
+        translation: "先检查根目录，再修路径。",
+        targetLanguageCode: "zh-CN",
+        origin: "https://api.example.test",
+        model: "test-model",
+      }));
+      await vi.waitFor(() => expect(intentText(panel).children.join("")).toBe("先检查根目录，再修路径。"));
+      expect(StyleSheet.flatten(intentText(panel).props.style).opacity).toBeUndefined();
       act(() => panel.unmount());
     });
 

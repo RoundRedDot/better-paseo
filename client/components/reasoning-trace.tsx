@@ -12,7 +12,7 @@ import { MarkdownView } from "./markdown/markdown-view";
 import { variantMetrics } from "./markdown/render/styles";
 import type { ReasoningTraceData } from "../../shared/contracts";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
+import { inlineTranslationLoading, inlineTranslationPending, inlineTranslationStreaming, inlineTranslationText, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "../translation/inline";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon, RowText } from "../ui/disclosure-header";
 import { STICKY_SUPPORTED, StickyCard } from "../ui/sticky-header";
 import { useScrollAnchor } from "../ui/scroll-anchor";
@@ -343,7 +343,8 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
   text: string; streaming: boolean; tokens: ExtendedThemeTokens;
   translation?: { agentId: string; theme: PluginTheme }; inline?: InlineTranslationState;
 }) {
-  const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : text;
+  const shown = inlineTranslationText(inline) ?? text;
+  const translationStreaming = inlineTranslationStreaming(inline);
   return <>
     <HoverPreviewHeader tokens={tokens} streaming={streaming} translate={inline && translation ? <InlineTranslateButton state={inline} theme={translation.theme} testID="reasoning-preview-translate" timeline /> : null}>
       <View style={styles.previewActions}>
@@ -352,7 +353,9 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
     </HoverPreviewHeader>
     <HoverPreviewBody streaming={streaming}>
       {inline && translation ? <InlineTranslationNotice state={inline} theme={translation.theme} /> : null}
-      <MarkdownView text={shown} tokens={tokens} variant="compact" quiet streaming={streaming} size={blockProseBase(tokens.typography)} />
+      <View style={inlineTranslationPending(inline) ? { opacity: 0.55 } : undefined}>
+        <MarkdownView text={shown} tokens={tokens} variant="compact" quiet streaming={streaming || translationStreaming} size={blockProseBase(tokens.typography)} />
+      </View>
     </HoverPreviewBody>
   </>;
 }
@@ -360,7 +363,8 @@ function ReasoningPreviewContent({ text, streaming, tokens, translation, inline 
 function ReasoningCardContent({ timelineCard = false, segmentation: originalSegmentation, streaming, durationMs, expanded: expandedProp, onToggle, tokens, compact = false, storeKey, copyText, translation, inline }: ReasoningCardProps & { inline?: InlineTranslationState }) {
   const translationSettings = useTranslationSettingsState();
   const showTranslate = Boolean(translation && inline) && (translationSettings.status !== "ready" || translationSettings.values.enabled);
-  const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : null;
+  const translated = inlineTranslationText(inline);
+  const translationStreaming = inlineTranslationStreaming(inline);
   const segmentation = useMemo(() => translated === null ? originalSegmentation : segmentReasoning(translated), [originalSegmentation, translated]);
   const label = reasoningHeaderText(segmentation, streaming, durationMs);
   const { language } = useEnhancerPreferences();
@@ -448,13 +452,13 @@ function ReasoningCardContent({ timelineCard = false, segmentation: originalSegm
     <FadeIn>
       <View {...surfaceProps(selectionSurface)} style={[styles.body, selectableSurface, timelineCard && { paddingHorizontal: space.md }]}>
         {notice}
-        <View style={inlineTranslationLoading(inline) ? { opacity: 0.55 } : undefined}>
+        <View style={inlineTranslationPending(inline) ? { opacity: 0.55 } : undefined}>
         <ReasoningSectionsView
           segmentation={segmentation}
           fadeColor={timelineCard ? tokens.v2.surfaceCode : tokens.v2.surface0}
           tokens={tokens}
           storeKey={storeKey}
-          streaming={streaming}
+          streaming={streaming || translationStreaming}
           compact={compact}
         />
         </View>

@@ -35,7 +35,7 @@ import { selectionColorProps } from "../../text-selection";
 import { FILE_ICON_BOX, FILE_ROW_PADDING, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
 import { ProseSpan } from "../../../ui/prose-text";
 import { lexBlock } from "../lex";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
+import { inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
 
 type Zh = boolean;
 const pick = (zh: Zh, cn: string, en: string) => (zh ? cn : en);
@@ -141,8 +141,9 @@ export function CodexWritingCard({ token, context, open, renderTokens }: {
   const onLayout = (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height);
   const fades = FADE_ALPHAS.map((alpha) => withAlpha(tokens.surface0, alpha));
   const renderCard = (inline?: InlineTranslationState) => {
-    const visibleTokens = inline?.active && inline.view?.status === "done"
-      ? lexBlock(inline.view.result.translation, false, false)
+    const translated = inlineTranslationText(inline);
+    const visibleTokens = translated !== null
+      ? lexBlock(translated, false, false)
       : section?.tokens;
     const titled = hasTitle && visibleTokens ? writingTitle(visibleTokens) : null;
     return <View testID="codex-writing" accessibilityLabel={`${pick(zh, kind.zh, kind.en)}${titled ? `：${titled.title}` : ""}`}

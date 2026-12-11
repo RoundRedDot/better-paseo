@@ -12,7 +12,7 @@ import { MarkdownProse } from "./prose";
 import { CodexFileGroup, CodexFollowups, CodexThreadNote, CodexWritingCard } from "./codex-cards";
 import { timelineCardSurface } from "../../../ui/timeline-card";
 import { TimelineToolbarContext } from "../../../ui/toolbar-button";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
+import { inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
 
 const ARTIFACT_KINDS_ZH: Record<string, string> = {
   document: "文档", spreadsheet: "电子表格", presentation: "演示文稿", image: "图片", file: "文件",
@@ -66,7 +66,7 @@ export function CodexBlock({ token, context, renderBody, renderTokens, open = fa
   const location = start && token.attrs.end && start !== token.attrs.end ? `${start}–${token.attrs.end}` : start ?? token.attrs.end;
   const body = token.attrs.body ?? token.body;
   const renderReview = (inline?: InlineTranslationState) => {
-    const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : body;
+    const shown = inlineTranslationText(inline) ?? body;
     return <View testID="codex-review" style={card}>
       <View style={{ padding: 12, gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

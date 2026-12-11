@@ -70,10 +70,9 @@ import { defaultToolExpanded, toolDisclosureKey } from "./tools/disclosure";
 import { PathContext, usePathContextValue } from "./ui/path-text";
 import { probeCard, textItemKey } from "./debug/perf";
 import { SelectionTranslationScope } from "./translation/ui";
-import { inlineTranslationLoading, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
+import { inlineTranslationLoading, inlineTranslationStreaming, inlineTranslationText, InlineTranslation, InlineTranslateButton, InlineTranslationNotice, type InlineTranslationState } from "./translation/inline";
 import { replyTranslationKey, useReplyTranslationPending } from "./translation/reply-pending";
 import { useWholeReplyTranslation, useWholeReplyTranslationPending, useWholeReplyTranslationVisible } from "./translation/reply-whole";
-import { selectionViewText } from "./translation/selection";
 import {
   assistantPropsEqual,
   noticePropsEqual,
@@ -634,7 +633,7 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   const wholePending = useWholeReplyTranslationPending(replyKey);
   const replyPending = useReplyTranslationPending(replyKey) || wholePending;
   const translating = inlineTranslationLoading(state);
-  const dimmed = replyPending || (translating && !inlineReplyTranslation(state));
+  const dimmed = replyPending || (translating && !inlineTranslationText(state));
   const gutter = supportsTranslation && (openingCard !== "card" || hasSeparateProse) ? REPLY_TRANSLATE_GUTTER : 0;
   const actionInProse = useMemo(() => hasSeparateProse && lexBlock(text, false, codexDirectives).some(anchorsReplyTranslation),
     [hasSeparateProse, text, codexDirectives]);
@@ -691,10 +690,6 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
   </View>;
 }
 
-function inlineReplyTranslation(state?: InlineTranslationState): string | null {
-  return state?.active && state.view ? selectionViewText(state.view) || null : null;
-}
-
 /** Interior blocks have no message footer, tail registration or timing reads. */
 function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inline }: PluginTimelineItemProps<LiveAssistantPayload> & { inline: InlineTranslationState }) {
   const preferences = useEnhancerPreferences();
@@ -711,9 +706,9 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   const probe = probeCard("assistant", textItemKey("assistant", item.data.text), false);
   const hostSlotKey = useRef(`assistant:${agentId}:${timestamp.getTime()}:${item.data.blockIndex ?? "block"}`).current;
   const wholeShown = useWholeReplyTranslationVisible(replyTranslationKey(agentId, timestamp.getTime()));
-  const translated = inlineReplyTranslation(inline);
+  const translated = inlineTranslationText(inline);
   const shown = translated ?? item.data.text;
-  const translationStreaming = translated !== null && inline.view?.status === "running";
+  const translationStreaming = inlineTranslationStreaming(inline);
   const splitImagePaths = translated === null ? item.data.imagePaths : undefined;
   const imagePathsRef = useRef<readonly string[] | undefined>(undefined);
   const imagePaths = useMemo(() => {
@@ -755,11 +750,11 @@ function LiveAssistantMessageRenderer({
   const messageText = item.data.messageText ?? item.data.text;
   const streaming = item.data.phase === "streaming";
   const whole = useWholeReplyTranslation(replyTranslationKey(agentId, timestamp.getTime()));
-  const wholeTranslated = inlineReplyTranslation(whole);
-  const translated = wholeTranslated ?? inlineReplyTranslation(inline);
+  const wholeTranslated = inlineTranslationText(whole);
+  const translated = wholeTranslated ?? inlineTranslationText(inline);
   const translationStreaming = wholeTranslated !== null
-    ? whole?.view?.status === "running"
-    : translated !== null && inline?.view?.status === "running";
+    ? inlineTranslationStreaming(whole)
+    : inlineTranslationStreaming(inline);
   const provider = useAgent(agentId, (agent) => agent.provider);
   const codex = useCodexProvider(provider);
   const codexDirectives = codex;

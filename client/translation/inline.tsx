@@ -8,7 +8,7 @@ import { CopyOverflowContext, TimelineToolbarContext, ToolbarItem, ToolbarMetric
 import { toolbarLabel } from "../i18n/toolbar-strings";
 import { resolveLanguage } from "../i18n/settings-strings";
 import { useEnhancerPreferences } from "../preferences";
-import { SelectionTranslationContext, selectionViewLoading, selectionViewMessage, selectionViewRetryable, createSelectionTranslation, type SelectionTranslationView } from "./selection";
+import { SelectionTranslationContext, selectionViewLoading, selectionViewMessage, selectionViewRetryable, selectionViewText, createSelectionTranslation, type SelectionTranslationView } from "./selection";
 import { translationOffered, useTranslationSettingsState } from "./settings-store";
 import { useTranslateCaller, type TranslationSourceKind } from "./store";
 import { SHOW_ORIGINAL_ICON, TRANSLATE_ICON } from "./ui";
@@ -22,6 +22,18 @@ export type InlineTranslationState = { view: SelectionTranslationView | null; ac
 
 export function inlineTranslationLoading(state: InlineTranslationState | undefined): boolean {
   return Boolean(state?.active && selectionViewLoading(state.view));
+}
+
+export function inlineTranslationText(state: InlineTranslationState | undefined): string | null {
+  return state?.active && state.view ? selectionViewText(state.view) || null : null;
+}
+
+export function inlineTranslationStreaming(state: InlineTranslationState | undefined): boolean {
+  return inlineTranslationText(state) !== null && state?.view?.status === "running";
+}
+
+export function inlineTranslationPending(state: InlineTranslationState | undefined): boolean {
+  return inlineTranslationLoading(state) && inlineTranslationText(state) === null;
 }
 
 export function MarkdownCardTranslation({ text, streaming, children }: {

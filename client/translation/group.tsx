@@ -1,5 +1,5 @@
 import React, { type ReactNode } from "react";
-import { InlineTranslation, type InlineTranslationState } from "./inline";
+import { InlineTranslation, inlineTranslationText, type InlineTranslationState } from "./inline";
 import type { TranslationSourceKind } from "./store";
 
 export type TranslationField = { id: string; text: string; kind: TranslationSourceKind; streaming?: boolean };
@@ -26,8 +26,7 @@ function TranslationSessions({ agentId, fields, index, states, children }: {
 }
 
 export function translatedField(states: TranslationFields, id: string, original: string): string {
-  const state = states[id];
-  return state?.active && state.view?.status === "done" ? state.view.result.translation : original;
+  return inlineTranslationText(states[id]) ?? original;
 }
 
 /** One action controls a collection while allowing failed fields to retry independently. */

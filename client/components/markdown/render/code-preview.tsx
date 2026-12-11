@@ -17,7 +17,7 @@ import { SelectionTranslationContext } from "../../../translation/selection";
 import { SelectionTranslationScope } from "../../../translation/ui";
 import { FoldedText } from "../../../tasks/cards/folded-text";
 import { resolveLanguage } from "../../../i18n/settings-strings";
-import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
+import { inlineTranslationStreaming, inlineTranslationText, InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens, MarkdownCardTranslation, type InlineTranslationState } from "../../../translation/inline";
 import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
 
 const MARKDOWN_FENCES = new Set(["md", "markdown"]);
@@ -85,7 +85,8 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
   // The reader's choice for the block itself; until then the source decides.
   const [inlineChoice, setInlineChoice] = useState<boolean | null>(null);
   const rendered = inlineChoice ?? rendersMarkdownInline(language, code);
-  const shown = inline?.active && inline.view?.status === "done" ? inline.view.result.translation : code;
+  const shown = inlineTranslationText(inline) ?? code;
+  const translationStreaming = inlineTranslationStreaming(inline);
   const shownLines = useMemo(() => shown.split("\n"), [shown]);
   const monoStyle = useMemo(() => ({
     color: tokens.foreground,
@@ -107,7 +108,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
         {raw ? (
           <PreviewLines text={shown} lines={shownLines} tokens={tokens} style={monoStyle} />
         ) : (
-          <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
+          <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed || translationStreaming}
             size={metrics.bodySize} onRevealPath={onRevealPath} />
         )}
       </HoverPreviewBody>
@@ -171,7 +172,7 @@ function MarkdownCodePreviewBody({ code, language, context, closed, showLineNumb
               line={metrics.bodyLineHeight} limit={MARKDOWN_FOLD_LINES} total={shownLines.length}
               long={shownLines.length > MARKDOWN_FOLD_LINES} expanded={unfolded} fadeColor={tokens.v2.surfaceCode}
               touch={capabilities.touch} animate={false} onToggle={() => setUnfolded((was) => !was)}>
-              <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed}
+              <MarkdownView text={shown} tokens={tokens} variant={variant} streaming={!closed || translationStreaming}
                 size={metrics.bodySize} onRevealPath={onRevealPath} blockSelection={false} />
             </FoldedText>
           ) : <SyntaxHighlightBlock code={shown} language={language} tokens={tokens} compact={metrics.codeCompact}

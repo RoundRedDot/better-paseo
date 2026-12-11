@@ -24,6 +24,8 @@ import { ReplyBlockMenu } from "./reply-block-menu";
 import { useBlockContextMenu } from "./use-block-context-menu";
 import {
   inlineTranslationLoading,
+  inlineTranslationPending,
+  inlineTranslationText,
   InlineTranslation,
   InlineTranslateButtonWithTokens,
   InlineTranslationNoticeWithTokens,
@@ -121,8 +123,9 @@ function NoticeCalloutContent({
   inline,
 }: NoticeCalloutProps & { message: string; inline?: InlineTranslationState }): React.ReactElement {
   const look = levelLook(data, tokens);
-  const translated = inline?.active && inline.view?.status === "done" ? inline.view.result.translation.trim() : null;
+  const translated = inlineTranslationText(inline)?.trim() || null;
   const loading = inlineTranslationLoading(inline);
+  const pending = inlineTranslationPending(inline);
   const shown = translated ?? message;
   const { language } = useEnhancerPreferences();
   useHostLanguageVersion();
@@ -335,15 +338,15 @@ function NoticeCalloutContent({
         </View>
         {showJobSummary ? (
           <>
-            <Text numberOfLines={1} style={[styles.jobLabel, loading && { opacity: 0.55 }]}>{jobLabel}</Text>
-            <Text numberOfLines={1} style={[styles.jobId, loading && { opacity: 0.55 }]}>{job.id}</Text>
-            <Text numberOfLines={1} style={[styles.jobStatus, loading && { opacity: 0.55 }]}>{jobStatus}</Text>
+            <Text numberOfLines={1} style={[styles.jobLabel, pending && { opacity: 0.55 }]}>{jobLabel}</Text>
+            <Text numberOfLines={1} style={[styles.jobId, pending && { opacity: 0.55 }]}>{job.id}</Text>
+            <Text numberOfLines={1} style={[styles.jobStatus, pending && { opacity: 0.55 }]}>{jobStatus}</Text>
           </>
         ) : (
           <Text
             selectable={open} {...selectionColorProps()}
             numberOfLines={wrapMessage ? undefined : 1}
-            style={[styles.message, { fontWeight: look.weight }, loading && { opacity: 0.55 }]}
+            style={[styles.message, { fontWeight: look.weight }, pending && { opacity: 0.55 }]}
           >
             {translated ?? localized}
           </Text>
