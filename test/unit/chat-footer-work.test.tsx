@@ -1,0 +1,304 @@
+import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle, PaseoProviderModelsResult } from "@getpaseo/client";
+import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
+import "./helpers/quiet-renderer";
+import { Dimensions } from "./helpers/rn-mock";
+import { timelineEntry as entry, timelinePage as page, type TimelineEntry } from "./helpers/turn-timeline";
+
+const runtime = vi.hoisted(() => ({
+  agent: { status: "running", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium" },
+  listeners: new Set<() => void>(),
+  api: {} as unknown,
+}));
+
+vi.mock("react-native", () => import("./helpers/rn-mock"));
+vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/home/test" }));
+vi.mock("@getpaseo/plugin/client", () => ({
+  useAgent: (_id: string, selector: (agent: typeof runtime.agent) => unknown) => React.useSyncExternalStore(
+    (listener) => { runtime.listeners.add(listener); return () => { runtime.listeners.delete(listener); }; },
+    () => selector(runtime.agent),
+  ),
+  usePaseo: () => runtime.api,
+  useRpc: () => () => Promise.resolve(null),
+  useWorkspace: () => null,
+  useSettings: () => ({ data: undefined, status: "loading" }),
+}));
+vi.mock("@getpaseo/plugin/client/ui", async () => {
+  const rn = await import("./helpers/rn-mock");
+  return { Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
+    TextInput: rn.TextInput, ScrollView: rn.ScrollView, FlatList: rn.ScrollView, Modal: rn.View,
+    copyText: async () => {}, useToast: () => ({ show() {}, error() {} }) };
+});
+vi.mock("../../client/components/hub-live", () => ({ TimelineTailHub: () => null }));
+vi.mock("../../client/state/preference-sync-slot", () => ({ PreferenceSyncSlot: () => null }));
+vi.mock("../../client/components/selection-actions", () => ({ useSelectionActions: () => {}, selectionSurface: {} }));
+vi.mock("../../client/components/tool-callouts", () => ({ ToolCallout: () => null, FileEditsPreview: () => null }));
+vi.mock("../../client/components/markdown/markdown-view", async () => {
+  const rn = await import("./helpers/rn-mock");
+  return { TimelineProseContext: React.createContext(false), MarkdownView: ({ text }: { text: string }) => React.createElement(rn.Text, { testID: "reply-markdown" }, text) };
+});
+
+import { LiveAssistantRenderer, LiveUserMessageRenderer, type LiveAssistantPayload, type LiveUserMessagePayload } from "../../client/live-renderers";
+import { TurnWorkCard } from "../../client/components/turn-work-card";
+import { ChatFooterWork, FOOTER_SHOW_DELAY_MS } from "../../client/chat-footer-work";
+import { useHoldRunningCard, useRunningCardHeld } from "../../client/state/running-card-holders";
+import { resetTimelineTailsForTests } from "../../client/timeline-tail";
+import { updateEnhancerPreferences } from "../../client/preferences";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc",
+  foreground: "#111", foregroundMuted: "#666", accent: "#00f", accentForeground: "#fff",
+  statusSuccess: "#198754", statusWarning: "#a36a00", statusDanger: "#d92d20" } };
+const catalog: PaseoProviderModelsResult = { provider: "codex", fetchedAt: "now", requestId: "r",
+  models: [{ provider: "codex", id: "sol", label: "GPT-6.1-Sol", thinkingOptions: [{ id: "medium", label: "Medium" }] }] };
+
+const edit = (callId: string, path: string, status: ToolCallTimelineItem["status"] = "completed") =>
+  ({ type: "tool_call", name: "Edit", callId, status, error: null,
+    detail: { type: "edit", filePath: path, unifiedDiff: "@@\n-a\n+b\n+c" } }) as ToolCallTimelineItem;
+const shell = (callId: string, status: ToolCallTimelineItem["status"], exitCode?: number) =>
+  ({ type: "tool_call", name: "Bash", callId, status, error: null,
+    detail: { type: "shell", command: "npm test", output: "", ...(exitCode === undefined ? {} : { exitCode }) } }) as ToolCallTimelineItem;
+const prompt = (seq: number, turnId: string) => entry({ type: "user_message", text: `prompt ${seq}`, messageId: `m${seq}` }, seq, seq * 1000, turnId);
+const reply = (seq: number, text: string, turnId: string) => entry({ type: "assistant_message", text }, seq, seq * 1000, turnId);
+const call = (item: TimelineEntry["item"], seq: number, turnId: string) => entry(item, seq, seq * 1000, turnId);
+const flush = async () => { for (let index = 0; index < 5; index++) await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+
+let agentSeq = 0;
+function setup(initial: TimelineEntry[]) {
+  const agentId = `footer-work-${++agentSeq}`;
+  let entries = initial;
+  let handler: Parameters<PaseoAgentTimelineHandle["subscribe"]>[0] | null = null;
+  const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+  let gate: Promise<void> | null = null;
+  const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => { if (gate) await gate; return page(entries); });
+  const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
+  runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) }, providers: { listModels: async () => catalog } };
+  const emit = (event: PaseoAgentTimelineEvent["event"]) => handler?.({ agentId, event } as PaseoAgentTimelineEvent);
+  return {
+    agentId,
+    setEntries(next: TimelineEntry[]) { entries = next; },
+    /** Reads wait until the returned function runs. */
+    holdReads() { let open!: () => void; gate = new Promise((resolve) => { open = resolve; }); return () => { gate = null; open(); }; },
+    live: (item: ToolCallTimelineItem, turnId: string) =>
+      emit({ type: "timeline", provider: "codex", item, turnId } as PaseoAgentTimelineEvent["event"]),
+    emit,
+  };
+}
+
+function replyRow(agentId: string, seq: number, text: string, phase: "streaming" | "complete") {
+  return React.createElement(LiveAssistantRenderer, {
+    agentId, theme, host: { id: "local", label: "Local" }, layout: { platform: "web", compact: false },
+    timestamp: new Date(seq * 1000), item: { type: "plugin", kind: "omp-assistant", version: 1, data: { text, phase } },
+  } satisfies PluginTimelineItemProps<LiveAssistantPayload>);
+}
+
+function promptRow(agentId: string, seq: number) {
+  return React.createElement(LiveUserMessageRenderer, {
+    agentId, theme, host: { id: "local", label: "Local" }, layout: { platform: "web", compact: false },
+    timestamp: new Date(seq * 1000), item: { type: "plugin", kind: "omp-user-message", version: 1,
+      data: { text: `prompt ${seq}`, messageId: `m${seq}` } },
+  } satisfies PluginTimelineItemProps<LiveUserMessagePayload>);
+}
+
+function footer(agentId: string) {
+  // Keyed: the host keeps the footer mounted as rows arrive above it.
+  return React.createElement(ChatFooterWork, { key: "footer", agentId, theme, host: { id: "local", label: "Local" }, layout: { platform: "web", compact: false } });
+}
+
+/** The timeline rows, then the host's chat footer slot under them. */
+const chat = (agentId: string, ...rows: React.ReactElement[]) => React.createElement(React.Fragment, null, ...rows, footer(agentId));
+
+const cardType = (TurnWorkCard as unknown as { type: React.ComponentType }).type;
+/** Work cards drawn by the footer, and by the timeline rows. */
+function placed(renderer: TestRenderer.ReactTestRenderer) {
+  const inFooter = renderer.root.findAllByType(ChatFooterWork).flatMap((node) => node.findAllByType(cardType));
+  const all = renderer.root.findAllByType(cardType);
+  return { footer: inFooter, rows: all.filter((card) => !inFooter.includes(card)) };
+}
+
+/** Past the footer's wait for a row to take the card. */
+const pastDelay = () => new Promise<void>((resolve) => { setTimeout(resolve, FOOTER_SHOW_DELAY_MS + 30); });
+
+function setStatus(status: "running" | "idle") {
+  runtime.agent = { ...runtime.agent, status };
+  for (const listener of runtime.listeners) listener();
+}
+
+beforeEach(() => { runtime.agent = { ...runtime.agent, status: "running" }; resetTimelineTailsForTests(); });
+afterEach(() => { expect(runtime.listeners.size).toBe(0); });
+
+describe("running work card in the chat footer", () => {
+  it("draws the card when the turn has no plugin row to hang it under, once the wait is over", async () => {
+    // A host-drawn prompt and a successful command: nothing the plugin draws at the standard level.
+    const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    try {
+      expect(placed(renderer).footer).toHaveLength(0);
+      await act(pastDelay);
+      const [card] = placed(renderer).footer;
+      expect(card?.props.work.running).toBe(true);
+      expect(card?.props.at).toBe(card?.props.work.since);
+      // The card follows the turn like the row's card does.
+      await act(async () => { harness.live(shell("c1", "running"), "t"); });
+      expect(placed(renderer).footer[0]?.props.work.current).toEqual({ callId: "c1", verb: "command", target: "npm test" });
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("draws the card under an earlier turn's reply, which keeps its own settled card", async () => {
+    const harness = setup([prompt(1, "old"), call(edit("o1", "old.ts"), 2, "old"), reply(3, "Old answer", "old"),
+      prompt(4, "t"), call(shell("c0", "completed", 0), 5, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Old answer", "complete"))); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const { footer: inFooter, rows } = placed(renderer);
+      expect(rows.map((card) => card.props.work.running)).toEqual([false]);
+      expect(inFooter.map((card) => card.props.work.running)).toEqual([true]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("leaves the card to a reply of the turn", async () => {
+    const harness = setup([prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Looking", "streaming"))); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const { footer: inFooter, rows } = placed(renderer);
+      expect(inFooter).toHaveLength(0);
+      expect(rows.map((card) => card.props.work.running)).toEqual([true]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("leaves the card to the prompt the plugin draws", async () => {
+    const harness = setup([prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, promptRow(harness.agentId, 1))); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const { footer: inFooter, rows } = placed(renderer);
+      expect(inFooter).toHaveLength(0);
+      expect(rows).toHaveLength(1);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("gives the card up at once when a reply of the turn arrives, and takes it back after the wait", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer).footer).toHaveLength(1);
+      await act(async () => renderer.update(chat(harness.agentId, replyRow(harness.agentId, 3, "Looking", "streaming"))));
+      await act(flush);
+      // One card, on the reply: never two at once.
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([true]);
+      // The reply goes away (a transformer hid it): the footer takes the card back after its wait.
+      await act(async () => renderer.update(chat(harness.agentId)));
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(1);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("leaves the card to the final reply as the agent stops, before the ended turn's read lands", async () => {
+    const turn = [prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Fixed it.", "complete"))); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer).footer).toHaveLength(0);
+      harness.setEntries([...turn, reply(3, "Fixed it.", "t")]);
+      const land = harness.holdReads();
+      // The tail stops drawing; the reply draws the running card it still holds.
+      await act(async () => { setStatus("idle"); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([true]);
+      await act(async () => {
+        harness.emit({ type: "turn_completed", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+        land();
+      });
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+      expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([false]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("lets the card go when the turn ends", async () => {
+    const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer).footer).toHaveLength(1);
+      harness.setEntries([...turn, reply(3, "Done.", "t")]);
+      await act(async () => {
+        setStatus("idle");
+        harness.emit({ type: "turn_completed", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+      });
+      await act(flush);
+      expect(placed(renderer).footer).toHaveLength(0);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("draws nothing at the detailed level, where every step has its own row", async () => {
+    const harness = setup([prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t")]);
+    updateEnhancerPreferences({ timelineLevel: "detailed" });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(0);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+});
+
+describe("running card holders", () => {
+  function Holder({ agentId }: { agentId: string }) {
+    useHoldRunningCard(agentId, true);
+    return null;
+  }
+
+  it("does not tell the footer when the card passes from one row to the next in one commit", async () => {
+    const renders: boolean[] = [];
+    function Probe({ agentId }: { agentId: string }) {
+      renders.push(useRunningCardHeld(agentId));
+      return null;
+    }
+    const tree = (key: string) => React.createElement(React.Fragment, null,
+      React.createElement(Holder, { key, agentId: "holders-1" }), React.createElement(Probe, { agentId: "holders-1" }));
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(tree("a")); });
+    await act(flush);
+    expect(renders.at(-1)).toBe(true);
+    const before = renders.length;
+    // A remount under a new key: the old holder lets go before the new one holds.
+    await act(async () => renderer.update(tree("b")));
+    await act(flush);
+    expect(renders.slice(before).every((held) => held)).toBe(true);
+    await act(async () => renderer.update(React.createElement(Probe, { agentId: "holders-1" })));
+    await act(flush);
+    expect(renders.at(-1)).toBe(false);
+    await act(async () => renderer.unmount());
+  });
+});

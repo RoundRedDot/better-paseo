@@ -34,6 +34,7 @@ import { useCodexProvider } from "./state/provider-family";
 import { useTurnFooter, useTurnWork, type WorkAnchor } from "./state/turn-footers";
 import { TurnWorkCard } from "./components/turn-work-card";
 import { standardFoldActive } from "./tools/standard-fold";
+import { useHoldRunningCard } from "./state/running-card-holders";
 import { setPromptUsage, usePromptUsage } from "./state/prompt-usage";
 import { useAgentMessageSender } from "./state/agent-message-senders";
 import { useTimelineLevelPill } from "./timeline-level-control";
@@ -901,7 +902,7 @@ const LIVE_ANCHOR: WorkAnchor = { kind: "live" };
  * its subscription until that read takes the card away, so the settled card
  * replaces it in one update instead of after a gap.
  */
-function useLiveTurnWork(agentId: string, at: number, candidate: boolean) {
+export function useLiveTurnWork(agentId: string, at: number, candidate: boolean) {
   const paseo = usePaseo();
   const running = useAgent(agentId, (agent) => agent.status === "running") === true;
   const shown = useRef(false);
@@ -936,6 +937,7 @@ const ReplyTurnWork = memo(function ReplyTurnWork({ agentId, at, text, handover,
   const running = useTurnWork(paseo, agentId, handover ? LIVE_ANCHOR : null, ownsAnyReply, null, false);
   const pending = !settled.work && running.work && running.work.running && at >= running.work.since ? running.work : null;
   const work = settled.work ?? pending;
+  useHoldRunningCard(agentId, pending !== null && work === pending);
   const flushBottom = useHostDrawsTurnFooter();
   return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={settled.store} tokens={tokens} compact={compact} flushBottom={flushBottom} /> : null;
 });
@@ -982,6 +984,7 @@ const TailTurnWork = memo(function TailTurnWork({ agentId, at, draw, tokens, com
 }) {
   // Keeps reading while a reply above draws the card (`draw` false), until the read of the ended turn lands.
   const live = useLiveTurnWork(agentId, at, true);
+  useHoldRunningCard(agentId, draw && live.work !== null);
   return draw && live.work ? <TurnWorkCard agentId={agentId} at={at} work={live.work} store={live.store} tokens={tokens} compact={compact} /> : null;
 });
 
@@ -997,6 +1000,7 @@ const PromptTurnWork = memo(function PromptTurnWork({ agentId, promptKey, at, to
   const tailAt = useTimelineTailAt(agentId);
   const live = useLiveTurnWork(agentId, at, latest);
   const work = latest && live.work && (tailAt === null || tailAt < live.work.since) ? live.work : null;
+  useHoldRunningCard(agentId, work !== null);
   return work ? <TurnWorkCard agentId={agentId} at={at} work={work} store={live.store} tokens={tokens} compact={compact} /> : null;
 });
 

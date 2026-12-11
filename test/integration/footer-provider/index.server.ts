@@ -9,6 +9,8 @@
  * - `boundary:<words>`  a reply prefixed with the Markdown rule Codex inserts
  * - `read:<path>`    a successful read, which the standard level folds away
  * - `cmd`            a successful command, which the standard level folds away
+ * - `runcmd:<ms>`    a command that runs that long, then succeeds, so a
+ *                    test can look at the chat mid-turn (`chat-footer-work.test.ts`)
  * - `failcmd`        a failed command, whose row stays on the list
  * - `failedit:<path>` a failed edit of that file, whose row stays on the list;
  *                    edits of one file in a row merge into one row
@@ -86,6 +88,11 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
     } else if (step === "cmd") {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "shell", status: "completed", error: null,
         detail: { type: "shell", command: "npm test", output: "ok", exitCode: 0 } } });
+    } else if (step.startsWith("runcmd:")) {
+      const call = { type: "tool_call" as const, id, callId: id, name: "shell", error: null };
+      emit({ type: "timeline.item", sessionId, item: { ...call, status: "running", detail: { type: "shell", command: "npx vitest run", output: "" } } });
+      await new Promise((resolve) => setTimeout(resolve, Number(step.slice(7))));
+      emit({ type: "timeline.item", sessionId, item: { ...call, status: "completed", detail: { type: "shell", command: "npx vitest run", output: "ok", exitCode: 0 } } });
     } else if (step.startsWith("table:")) {
       replied = true;
       emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });
