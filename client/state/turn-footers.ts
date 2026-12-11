@@ -242,6 +242,9 @@ export function createTurnFooterStore(
   // published read holds: a running card that mounts after a skip reads again if the read lacks it.
   let missedSeq = -1;
   let readSeq = -1;
+  // A turn began or ended while nothing retained the store, so no read followed: the last published read's
+  // running turn may be over. The running card shows nothing until a read is published.
+  let liveStale = false;
   let boundAtNextRead = true;
   let liveRevision = 0;
   let liveThinking = false;
@@ -413,6 +416,10 @@ export function createTurnFooterStore(
     // The read now holds every call the subscription delivered before it.
     highestSeq = Math.max(highestSeq, readTo);
     readSeq = readTo;
+    if (liveStale) {
+      liveStale = false;
+      liveRevision++;
+    }
     if (boundAtNextRead) {
       boundAtNextRead = false;
       addBound(readTo);
@@ -550,6 +557,11 @@ export function createTurnFooterStore(
         }
         noteLiveThinking(false);
         if (retained()) void refresh();
+        else if (!liveStale) {
+          liveStale = true;
+          liveRevision++;
+          workListeners.get(workAnchorKey({ kind: "live" }))?.forEach((listener) => listener());
+        }
       }
     });
   }
@@ -576,8 +588,11 @@ export function createTurnFooterStore(
     missedSeq = -1;
     readSeq = -1;
     liveThinking = false;
+    liveStale = false;
     works.clear();
     lineCounts.clear();
+    // Turns may end unheard until the store subscribes again: their records are asked for afresh.
+    recordedStale = true;
   }
 
   function clearLive() {
@@ -715,7 +730,7 @@ export function createTurnFooterStore(
     const key = workAnchorKey(anchor);
     const cached = works.get(key);
     const { byReply } = turnIndex();
-    const span = anchor.kind === "reply" ? byReply.get(key) : runningSpan();
+    const span = anchor.kind === "reply" ? byReply.get(key) : liveStale ? undefined : runningSpan();
     const dependsOnLive = anchor.kind === "live" || (span?.active ?? false);
     if (cached && cached.entries === workEntries && cached.owns === owns && cached.passThroughTools === passThroughTools &&
       (!dependsOnLive || cached.liveRevision === liveRevision)) return cached.work;
@@ -823,9 +838,16 @@ export function createTurnFooterStore(
       // As for `retainLive`: the published entries say nothing of a read in flight or given up.
       if (resumed) resume();
       else if (pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
+      // As for `retainLive`: a virtualised list swaps a reply row for the next in one commit, and the store
+      // must not count itself unretained in between, or it would read afresh at each swap.
+      let released = false;
       return () => {
-        targets.delete(target);
-        disconnect();
+        if (released) return;
+        released = true;
+        queueMicrotask(() => {
+          targets.delete(target);
+          disconnect();
+        });
       };
     },
   };

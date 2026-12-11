@@ -1215,6 +1215,43 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("shows no step of a turn that ended while nothing retained the store, before the next read lands", async () => {
+    const turn = [prompt(1, "a"), call(shell("x", "completed", 0), 2, "a"), reply(3, "Working", "a")];
+    const harness = setup(turn);
+    harness.setActiveTurn("a");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Working", "streaming"))); });
+      await act(flush);
+      await act(pastDelay);
+      const all = () => { const { footer: inFooter, rows } = placed(renderer); return [...rows, ...inFooter].flatMap(callIds); };
+      expect(all()).toEqual(["x"]);
+      // Only the streaming reply observes at the detailed level when turn a is canceled and b begins.
+      await level("detailed");
+      harness.setEntries([...turn, prompt(4, "b")]);
+      harness.setActiveTurn("b");
+      await act(async () => {
+        harness.emit({ type: "turn_canceled", provider: "codex", turnId: "a" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit({ type: "turn_started", provider: "codex", turnId: "b" } as PaseoAgentTimelineEvent["event"]);
+      });
+      // Back at the standard level, before the read it asks for lands.
+      const land = harness.holdRead();
+      await level("standard");
+      await act(pastDelay);
+      expect(all()).toEqual([]);
+      await act(async () => land());
+      await act(flush);
+      expect(all()).toEqual([]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
   it("waits no more than thirty seconds between retries", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const harness = setup([]);

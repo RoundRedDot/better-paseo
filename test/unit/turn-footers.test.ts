@@ -410,6 +410,8 @@ describe("shared turn footer timeline", () => {
     await store.refresh();
     expect(store.get(7000, "working")?.durationMs).toBe(1000);
     stops.forEach((stop) => stop());
+    // A row's release waits for the commit that unmounted it.
+    await Promise.resolve();
     expect(release).toHaveBeenCalledTimes(1);
     expect(store.get(3000, "first")).toBeNull();
   });
@@ -488,6 +490,42 @@ describe("shared turn footer timeline", () => {
     stopFirst(); stopSecond();
   });
 
+  it("asks for the turn records again after the chat closed, for turns that ended unheard", async () => {
+    const records = [{ turnId: "one", endedAt: 2100, model: "one-model" }];
+    const loadRecorded = vi.fn(async (): Promise<RecordedTurnData> => ({ turns: [...records] }));
+    const { store, replace } = setup([prompt(1, "one"), reply(2, "first", "one")], loadRecorded);
+    store.setRunning(false);
+    let stop = store.retain(2000, "first");
+    await store.refresh();
+    expect(store.get(2000, "first")?.model).toBe("one-model");
+    // The chat closes; another client runs turn two to its end.
+    stop();
+    await Promise.resolve();
+    replace([prompt(1, "one"), reply(2, "first", "one"), prompt(3, "two"), reply(4, "second", "two")]);
+    records.push({ turnId: "two", endedAt: 4100, model: "two-model" });
+    stop = store.retain(4000, "second");
+    await vi.waitFor(() => expect(store.get(4000, "second")).not.toBeNull());
+    await vi.waitFor(() => expect(store.get(4000, "second")?.model).toBe("two-model"));
+    stop();
+  });
+
+  it("does not read again when a virtualised list swaps its only reply row for another in one commit", async () => {
+    const { store, refetch } = setup();
+    store.setRunning(false);
+    const unobserve = store.observe();
+    let stop = store.retain(3000, "first");
+    await store.refresh();
+    const reads = refetch.mock.calls.length;
+    for (const [at, text] of [[5000, "second"], [3000, "first"]] as const) {
+      stop();
+      stop = store.retain(at, text);
+      for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(refetch).toHaveBeenCalledTimes(reads);
+    stop();
+    unobserve();
+  });
+
   it("keeps agents isolated even when their reply text and timestamp match", async () => {
     const first = setup([prompt(1), reply(3, "same")]);
     const second = setup([prompt(2), reply(3, "same")]);
@@ -528,6 +566,7 @@ describe("shared turn footer timeline", () => {
     await store.refresh();
     expect(store.get(5000, "second")).toBeNull();
     stop();
+    await Promise.resolve();
     expect(release).toHaveBeenCalledOnce();
   });
 

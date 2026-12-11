@@ -486,7 +486,7 @@ describe.each(["web", "ios"] as const)("completed-turn toolbar on %s", (platform
       await act(async () => { footers()[0]!.findByProps({ accessibilityLabel: "Copy reply" }).props.onPress(); });
       expect(runtime.copyText).toHaveBeenCalledExactlyOnceWith("first final");
     } finally {
-      act(() => renderer.unmount());
+      await act(async () => renderer.unmount());
     }
     expect(release).toHaveBeenCalledTimes(1);
   });
