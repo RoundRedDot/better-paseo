@@ -461,6 +461,33 @@ describe("shared turn footer timeline", () => {
     stopFirst(); stopSecond();
   });
 
+  it("pages back for a reply that comes back into view while a read awaits the turn records", async () => {
+    let gate: Promise<void> | null = null;
+    const loadRecorded = vi.fn(async () => { if (gate) await gate; return [] as RecordedTurn[]; });
+    const { store, refetch, emit } = setup(turns(), loadRecorded);
+    refetch.mockReset().mockImplementation(async (options) => options?.direction === "before"
+      ? page([prompt(1, "one"), reply(2, "intermediate", "one"), reply(3, "first", "one")])
+      : page([prompt(4, "two"), reply(5, "second", "two")], { hasOlder: true }));
+    store.setRunning(false);
+    const stopSecond = store.retain(5000, "second");
+    let stopFirst = store.retain(3000, "first");
+    await store.refresh();
+    expect(store.get(3000, "first")?.durationMs).toBe(2000);
+    // The older reply scrolls away; a turn event reads the tail alone, and the turn records are slow.
+    stopFirst();
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    emit({ type: "turn_completed", provider: "codex", turnId: "two" } as PaseoAgentTimelineEvent["event"]);
+    await vi.waitFor(() => expect(loadRecorded).toHaveBeenCalledTimes(2));
+    // It scrolls back before that read lands.
+    stopFirst = store.retain(3000, "first");
+    gate = null;
+    open();
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.get(3000, "first")?.durationMs).toBe(2000);
+    stopFirst(); stopSecond();
+  });
+
   it("keeps agents isolated even when their reply text and timestamp match", async () => {
     const first = setup([prompt(1), reply(3, "same")]);
     const second = setup([prompt(2), reply(3, "same")]);

@@ -293,6 +293,14 @@ export function createTurnFooterStore(
   }
 
   async function read(ticket: number): Promise<void> {
+    // Whether the read is still wanted. One given up because nothing retains the store any more is asked for
+    // again, past any read in flight, when something retains it next (`retainLive`, `retain`).
+    const wanted = () => {
+      if (ticket !== generation) return false;
+      if (retained()) return true;
+      readForLive = true;
+      return false;
+    };
     const timeline = source();
     let page = await pageReader.tail(timeline);
     // Every row the daemon recorded before it answered: the last row drawn can end before it, when the
@@ -313,7 +321,7 @@ export function createTurnFooterStore(
       }
       items = [...page.entries, ...items];
     }
-    if (ticket !== generation || !retained()) return;
+    if (!wanted()) return;
     // Kept local until the read is published: a read given up after awaiting the record must leave the
     // store as it was, or the next retainer would take the unpublished entries for a read it has.
     const atStart = !page.hasOlder;
@@ -366,7 +374,7 @@ export function createTurnFooterStore(
       } catch {
         recordedStale = true;
       }
-      if (ticket !== generation || !retained()) return;
+      if (!wanted()) return;
     }
     const marks = Number.isFinite(firstAt) ? turnMarks(recorded, firstAt - RECORD_EARLY_MS) : undefined;
     if (marks) completed = build(marks);
@@ -762,7 +770,9 @@ export function createTurnFooterStore(
         readForLive = true;
         pageReader.invalidate();
       }
-      if (missed || !entries.length || needsOlder(entries, fromStart)) void request();
+      // A read in flight, or one given up, has not published its entries: ask, and the read that lands
+      // keeps asking only if its own entries need more (`dirty`).
+      if (missed || pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
       // The running card passes from row to row as rows arrive: the row
       // giving it up releases in the same commit the next row retains. The
       // release waits for that commit to finish, so the store neither drops
@@ -797,7 +807,8 @@ export function createTurnFooterStore(
       const target = { at, text };
       targets.add(target);
       connect();
-      if (!entries.length || needsOlder(entries, fromStart)) void request();
+      // As for `retainLive`: the published entries say nothing of a read in flight or given up.
+      if (pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
       return () => {
         targets.delete(target);
         disconnect();

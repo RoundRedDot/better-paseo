@@ -1121,6 +1121,38 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("reads again for a placed-late call whose read was given up at the detailed level", async () => {
+    const turn = [prompt(1, "t"), call(shell("a", "completed", 0), 2, "t"), reply(3, "Working", "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      // The streaming reply keeps the timeline subscription while the detailed level draws no running card.
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Working", "streaming"))); });
+      await act(flush);
+      await act(pastDelay);
+      // x starts past the first read while the card listens, and asks for a read; that read is slow.
+      const land = harness.holdRead();
+      harness.setEntries([...turn, call(shell("x", "running"), 4, "t")]);
+      await act(async () => { harness.live(shell("x", "running"), "t", 4); });
+      await act(flush);
+      // The level changes before it lands, so nothing retains the store and the read is given up.
+      await level("detailed");
+      await act(async () => land());
+      await act(flush);
+      await level("standard");
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      expect([...rows, ...inFooter].map((card) => card.props.work.current?.callId)).toEqual(["x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
   it("waits no more than thirty seconds between retries", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const harness = setup([]);
