@@ -1,5 +1,5 @@
 import { LANE_ORDER, hostKeyOf, type BoardCounts, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskLabel } from "../model";
-import { laneCompare, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
+import { laneCompare, subagentCardsOf, summarizeCountLanes, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksRefreshResult, type WorkspaceOption } from "./index";
 
 /**
  * The all-hosts board: each host's store reads its own daemon as the board
@@ -253,4 +253,108 @@ export function mergeHosts(parts: readonly HostPart[], calls: HostCalls = hostCa
     searchStores: visible.map((part) => ({ tasks: part.tasks, online: part.host.online })),
     ...calls,
   };
+}
+
+/** One host's unfiltered active count lanes for the sidebar's all-hosts tally. */
+export interface CountHostPart {
+  host: TaskHost;
+  counts: CountLanesSnapshot;
+  /** The sidebar's own host while the host filter leaves it out. */
+  hidden?: boolean;
+}
+
+const ACTIVE_COUNT_LANES = ["needs_input", "running", "review"] as const;
+
+/**
+ * Merge real agent cards across `subset` using `mergeHosts`'s `byId` ownership
+ * (host precedence order, including `knownIds` from loaded history / background
+ * descendants), then expand provider subagents from the surviving parents so a
+ * provider subagent never shadows a real agent id on another host.
+ */
+function mergeCountSubset(subset: readonly CountHostPart[]): Record<LaneId, LaneModel> {
+  const lanes = {} as Record<LaneId, LaneModel>;
+  for (const id of LANE_ORDER) lanes[id] = { id, cards: [], hasMore: false, loading: false };
+  const ownerById = new Map<string, CountHostPart>();
+  for (const part of subset) {
+    for (const id of part.counts.knownIds) {
+      if (!ownerById.has(id)) ownerById.set(id, part);
+    }
+    for (const laneId of ACTIVE_COUNT_LANES) {
+      for (const card of part.counts.lanes[laneId].cards) {
+        if (!ownerById.has(card.id)) ownerById.set(card.id, part);
+      }
+    }
+  }
+  for (const part of subset) {
+    for (const parent of part.counts.providerParents) {
+      if (!ownerById.has(parent.id)) ownerById.set(parent.id, part);
+    }
+  }
+  const extraParents: TaskCard[] = [];
+  for (const part of subset) {
+    for (const laneId of ACTIVE_COUNT_LANES) {
+      for (const card of part.counts.lanes[laneId].cards) {
+        if (ownerById.get(card.id) === part) lanes[laneId].cards.push(tagHost(card, part.host));
+      }
+    }
+    for (const parent of part.counts.providerParents) {
+      if (ownerById.get(parent.id) === part) extraParents.push(tagHost(parent, part.host));
+    }
+  }
+  // Expand each parent using its own host's `reviewKnown`, so one host with reviewKnown=true
+  // never emits another host's review-lane provider subagent before that host's review is ready.
+  const reviewKnownByHost = new Map(subset.map((part) => [part.host, part.counts.reviewKnown]));
+  const expanded = {} as Record<LaneId, LaneModel>;
+  for (const id of LANE_ORDER) expanded[id] = { ...lanes[id], cards: [...lanes[id].cards] };
+  const expandHostParent = (parent: TaskCard) => {
+    if (parent.lane === "archived" || !parent.children.some((child) => child.kind === "provider")) return;
+    const reviewKnown = parent.host ? reviewKnownByHost.get(parent.host) === true : false;
+    for (const sub of subagentCardsOf(parent)) {
+      if (sub.lane === "needs_input" || sub.lane === "running" || (sub.lane === "review" && reviewKnown)) expanded[sub.lane].cards.push(sub);
+    }
+  };
+  for (const id of ACTIVE_COUNT_LANES) for (const card of lanes[id].cards) expandHostParent(card);
+  for (const parent of extraParents) expandHostParent(parent);
+  return expanded;
+}
+
+/**
+ * Merge active count lanes across configured hosts using the board's own host
+ * precedence, deduplication and readiness rules (`mergeHosts`, `boardReady`),
+ * then apply `scope` to produce the sidebar counts, hidden tasks and questions.
+ */
+export function mergeHostCounts(
+  parts: readonly CountHostPart[],
+  scope?: CountScope,
+  previous?: SidebarCounts | null,
+  previousQuestions?: readonly TaskCard[],
+): SidebarCounts {
+  const [own] = parts;
+  if (!own) return { needsInput: 0, running: 0, review: 0, ready: false, questions: [] };
+  const hostFilter = scope?.filters.hosts ?? null;
+  const hostIncluded = (part: CountHostPart) => {
+    if (part.hidden) return false;
+    if (!hostFilter) return true;
+    return part.host.local ? hostFilter.own : hostFilter.remote.includes(part.host.id);
+  };
+  const visible = parts.filter(hostIncluded);
+  const ready = own.hidden || (hostFilter !== null && !hostFilter.own)
+    ? visible.length === 0 || visible.some((part) => part.counts.ready)
+    : own.counts.ready || own.host.online
+      ? own.counts.ready
+      : visible.some((part) => part.counts.ready);
+  // Compute shown lanes from the currently picked hosts and baseline lanes from
+  // all hosts (what "Clear filters" would show) independently, so ownership in
+  // both views matches `mergeHosts` exactly.
+  const shownLanes = mergeCountSubset(visible);
+  const baselineLanes = visible.length === parts.length ? shownLanes : mergeCountSubset(parts);
+  const { counts, questions } = summarizeCountLanes(shownLanes, ready, scope, previous, baselineLanes);
+  const stableQuestions =
+    previousQuestions &&
+    previousQuestions.length === questions.length &&
+    questions.every((card, index) => previousQuestions[index] === card)
+      ? previousQuestions as TaskCard[]
+      : questions;
+  if (previous && previous === counts && previous.questions === stableQuestions) return previous;
+  return { ...counts, questions: stableQuestions };
 }

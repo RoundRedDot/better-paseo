@@ -50,7 +50,7 @@ export function TaskQuestionDialog(props: {
   if (!key) return null;
   const state = props.store.get();
   const cards = props.cards ?? [];
-  const index = cards.findIndex((card) => card.id === state?.agentId);
+  const index = cards.findIndex((card) => card.id === state?.agentId && sameHost(card, state));
   return <Modal title={cardStrings(props.language).questions.title} open onOpenChange={(open) => { if (!open) props.store.close(); }}>
     <Modal.Content scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0, padding: 0, gap: 0 }}>
       {cards.length > 1 && index >= 0 ? <View testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 }}>

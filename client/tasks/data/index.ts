@@ -28,7 +28,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, settledAt, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, settledAt, taskKey, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -68,8 +68,17 @@ export interface CountScope {
   filters: BoardFilters;
   firstMessage?: (card: TaskCard) => string | undefined;
   home?: string;
+  /** Done window of the board this scope mirrors (used for cross-host id ownership when history is loaded). */
+  doneWindow?: DoneWindow;
+  /** Whether the board's archived lane is shown (used for cross-host id ownership when history is loaded). */
+  showArchived?: boolean;
 }
 
+/** Options controlling which history cards belong to a host's board `byId` for cross-host ownership. */
+export interface CountLanesOptions {
+  doneWindow?: DoneWindow;
+  showArchived?: boolean;
+}
 /** The sidebar row's numbers. */
 export interface SidebarCounts {
   needsInput: number;
@@ -79,6 +88,19 @@ export interface SidebarCounts {
   ready: boolean;
   hidden?: TaskCard[];
   questions?: TaskCard[];
+}
+
+/** One host's unfiltered active agent cards for the sidebar counts, before merging with other hosts. */
+export interface CountLanesSnapshot {
+  /** Real agent cards in active lanes (`needs_input`, `running`, `review` when ready), before provider subagent expansion. */
+  lanes: Record<LaneId, LaneModel>;
+  /** Non-hidden agent ids (plus all transitive hidden background descendants) matching this host's board `byId`; history cards enter only while `doneConsumers > 0` so the sidebar stays lightweight when the board is closed. */
+  knownIds: ReadonlySet<string>;
+  /** Non-archived cards with provider subagents that live outside the three active lanes (e.g. `done`), so expansion matches `withSubagentCards`. */
+  providerParents: readonly TaskCard[];
+  /** Whether the review lane is known (`attentionReady && workspacesReady`). */
+  reviewKnown: boolean;
+  ready: boolean;
 }
 
 export interface TasksSnapshot {
@@ -785,7 +807,7 @@ const subagentCardCache = new WeakMap<TaskCard, TaskCard[]>();
 function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
   const location = card.location;
   const was = previous.location;
-  return previous.id !== card.id || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
+  return previous.id !== card.id || previous.host !== card.host || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
     || previous.provider !== card.provider || previous.providerLabel !== card.providerLabel || previous.providerMark !== card.providerMark
     || previous.modelLabel !== card.modelLabel || previous.thinkingLabel !== card.thinkingLabel
     || previous.subagent?.subtitle !== card.subagent?.subtitle || previous.subagent?.type !== card.subagent?.type
@@ -796,7 +818,7 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
 }
 
 /** A parent's provider subagents as read-only cards, in the workspace, labels and agent of the parent. */
-function subagentCardsOf(parent: TaskCard): TaskCard[] {
+export function subagentCardsOf(parent: TaskCard): TaskCard[] {
   const cached = subagentCardCache.get(parent);
   if (cached) return cached;
   const out = parent.children
@@ -1192,6 +1214,7 @@ interface TaskStore {
   getSnapshot(options: TasksOptions): TasksHandle;
   getCounts(scope?: CountScope): SidebarCounts;
   getQuestionCounts(scope?: CountScope): SidebarCounts;
+  getCountLanes(options?: CountLanesOptions): CountLanesSnapshot;
   refresh(): Promise<TasksRefreshResult>;
   setArchivedLane(on: boolean): void;
   loadMoreDone(window: DoneWindow): void;
@@ -1518,6 +1541,7 @@ function createStore(api: PaseoApi): TaskStore {
   let countsCache: SidebarCounts | null = null;
   let questionCountsCache: SidebarCounts | null = null;
   let countQuestions: TaskCard[] = [];
+  let countLanesCaches: { key: string; snapshot: CountLanesSnapshot }[] = [];
   let countsDirty = true;
   let countsScope: CountScope | undefined;
   let loadingDone = false;
@@ -1553,6 +1577,7 @@ function createStore(api: PaseoApi): TaskStore {
   const emitNotification = () => {
     snapshotCaches = [];
     countsDirty = true;
+    countLanesCaches = [];
     for (const listener of listeners) listener();
   };
 
@@ -4423,52 +4448,63 @@ function createStore(api: PaseoApi): TaskStore {
     return questionCountsCache;
   }
 
+  function getCountLanes(options?: CountLanesOptions): CountLanesSnapshot {
+    const showArchived = options?.showArchived === true && archivedAsked && doneConsumers > 0;
+    const doneWindow = options?.doneWindow ?? "all";
+    const cacheKey = `${doneConsumers > 0 ? doneWindow : "active"}:${showArchived ? "archived" : ""}`;
+    const cached = countLanesCaches.find((entry) => entry.key === cacheKey)?.snapshot;
+    if (cached) return cached;
+    // Until both lists land the review count is unknown, not the unread
+    // agents of archived workspaces: it stays hidden instead of jumping down.
+    const reviewKnown = attentionReady && workspacesReady;
+    const lanes = {} as Record<LaneId, LaneModel>;
+    for (const id of LANE_ORDER) lanes[id] = { id, cards: [], hasMore: false, loading: false };
+    const cutoff = doneWindowMs(doneWindow);
+    const now = Date.now();
+    const knownById = new Map<string, TaskCard>();
+    const providerParents: TaskCard[] = [];
+    for (const card of cards.values()) {
+      if (hiddenFromLanes(card)) continue;
+      if (!isHistoryLane(card.lane)) {
+        knownById.set(card.id, card);
+      } else if (doneConsumers > 0 && (card.lane !== "archived" || showArchived)) {
+        if (cutoff === null) {
+          knownById.set(card.id, card);
+        } else {
+          const at = Date.parse(card.lane === "done" ? settledAt(card.timing) : archivedWindowAt(card));
+          if (Number.isFinite(at) && now - at <= cutoff) knownById.set(card.id, card);
+        }
+      }
+      const inActiveLane = card.lane === "needs_input" || card.lane === "running" || (card.lane === "review" && reviewKnown);
+      if (inActiveLane) {
+        lanes[card.lane].cards.push(card);
+      } else if (card.lane !== "archived" && card.children.some((child) => child.kind === "provider")) {
+        providerParents.push(card);
+      }
+    }
+    // Match `getSnapshot`'s `byId`: traverse `knownById.values()` as it grows so
+    // transitive hidden background descendants (child, grandchild, ...) are all included.
+    for (const card of knownById.values()) {
+      for (const child of card.children) {
+        if (knownById.has(child.id)) continue;
+        const hidden = cards.get(child.id);
+        if (hidden && isBackground(hidden)) knownById.set(hidden.id, hidden);
+      }
+    }
+    const snapshot: CountLanesSnapshot = { lanes, knownIds: new Set(knownById.keys()), providerParents, reviewKnown, ready: statusReady && workspacesReady };
+    countLanesCaches.push({ key: cacheKey, snapshot });
+    return snapshot;
+  }
+
   function getCounts(scope?: CountScope): SidebarCounts {
     if (countsDirty || !countsCache || scope !== countsScope) {
       countsDirty = false;
       countsScope = scope;
-      // Until both lists land the review count is unknown, not the unread
-      // agents of archived workspaces: it stays hidden instead of jumping down.
-      const reviewKnown = attentionReady && workspacesReady;
-      const lanes = {} as Record<LaneId, LaneModel>;
-      for (const id of LANE_ORDER) lanes[id] = { id, cards: [], hasMore: false, loading: false };
-      const add = (card: TaskCard) => {
-        if (card.lane === "needs_input" || card.lane === "running" || (card.lane === "review" && reviewKnown)) lanes[card.lane].cards.push(card);
-      };
-      for (const card of cards.values()) {
-        if (hiddenFromLanes(card)) continue;
-        add(card);
-        // A provider subagent's card counts in its lane, as the board draws it (`withSubagentCards`).
-        if (card.lane !== "archived" && card.children.some((child) => child.kind === "provider")) {
-          for (const sub of subagentCardsOf(card)) add(sub);
-        }
-      }
-      const shown = scope ? filterLanes(lanes, scope.filters, scope.firstMessage && scope.filters.query.trim() ? firstMessagesOf(lanes, scope.firstMessage) : undefined, scope.home) : lanes;
-      const questions = shown.needs_input.cards.filter((card) => card.permission?.kind === "question" || card.permission?.kind === "other").sort(laneCompare("needs_input"));
+      const snapshot = getCountLanes();
+      const expanded = expandCountLanes(snapshot.lanes, snapshot.providerParents, snapshot.reviewKnown);
+      const { counts, questions } = summarizeCountLanes(expanded, snapshot.ready, scope, countsCache);
       if (countQuestions.length !== questions.length || questions.some((card, index) => countQuestions[index] !== card)) countQuestions = questions;
-      const needsInput = shown.needs_input.cards.length;
-      const running = shown.running.cards.length;
-      const review = shown.review.cards.length;
-      const baseline = scope ? filterLanes(lanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [] }) : lanes;
-      const hidden = scope ? (["needs_input", "running", "review"] as const).flatMap((id) => {
-        const visible = new Set(shown[id].cards.map((card) => card.id));
-        return baseline[id].cards.filter((card) => !visible.has(card.id));
-      }) : undefined;
-      // The same object while the numbers hold, so a streaming agent does not re-render the row.
-      if (
-        !countsCache ||
-        countsCache.needsInput !== needsInput ||
-        countsCache.running !== running ||
-        countsCache.review !== review ||
-        countsCache.ready !== (statusReady && workspacesReady) ||
-        countsCache.hidden?.length !== hidden?.length ||
-        hidden?.some((card, index) => {
-          const previous = countsCache!.hidden?.[index];
-          return !previous || hiddenListChanged(previous, card);
-        })
-      ) {
-        countsCache = { needsInput, running, review, ready: statusReady && workspacesReady, ...(hidden ? { hidden } : {}) };
-      }
+      countsCache = counts;
     }
     return countsCache;
   }
@@ -4949,6 +4985,7 @@ function createStore(api: PaseoApi): TaskStore {
     getSnapshot,
     getCounts,
     getQuestionCounts,
+    getCountLanes,
     refresh,
     setArchivedLane,
     loadMoreDone,
@@ -5148,14 +5185,195 @@ export function releaseTasksHolds(): void {
  * the cards an unfiltered board draws, a provider subagent's included.
  * Re-renders only when a number changes.
  */
-export function useTaskCounts(paseo: PaseoApi, review: boolean, scope?: CountScope, questions = false): SidebarCounts {
+export function useTaskCounts(paseo: PaseoApi, review: boolean, scope?: CountScope, questions = false, readSnapshot = true): SidebarCounts {
   const store = getStore(paseo);
-  const subscribe = useMemo(
-    () => (listener: () => void) => store.subscribe(listener, { board: false, done: false, attention: review }),
-    [store, review],
+  const hub = useState(() => ({
+    listener: null as (() => void) | null,
+    store,
+    review,
+    sub: null as { store: TaskStore; review: boolean; release: () => void } | null,
+  }))[0];
+  const sync = useMemo(() => () => {
+    if (!hub.listener) return;
+    const existing = hub.sub;
+    if (existing && existing.store === hub.store && existing.review === hub.review) return;
+    // Acquire the new subscription before releasing the old one so consumers
+    // never hits 0 when toggling `review` (preserving cached offline state).
+    const nextRelease = hub.store.subscribe(() => hub.listener?.(), { board: false, done: false, attention: hub.review });
+    hub.sub = { store: hub.store, review: hub.review, release: nextRelease };
+    existing?.release();
+  }, [hub]);
+  const subscribe = useMemo(() => (listener: () => void) => {
+    hub.listener = listener;
+    sync();
+    return () => {
+      hub.listener = null;
+      if (hub.sub) {
+        const prev = hub.sub;
+        hub.sub = null;
+        prev.release();
+      }
+    };
+  }, [hub, sync]);
+  useLayoutEffect(() => {
+    hub.store = store;
+    hub.review = review;
+    sync();
+  }, [hub, store, review, sync]);
+  const getCounts = useMemo(
+    () => (readSnapshot ? () => (questions ? store.getQuestionCounts(scope) : store.getCounts(scope)) : () => EMPTY_COUNTS),
+    [store, scope, questions, readSnapshot],
   );
-  const getCounts = useMemo(() => () => questions ? store.getQuestionCounts(scope) : store.getCounts(scope), [store, scope, questions]);
   return useSyncExternalStore(subscribe, getCounts, getCounts);
+}
+
+const EMPTY_COUNTS: SidebarCounts = { needsInput: 0, running: 0, review: 0, ready: false };
+
+/**
+ * Subscribe to the active count lanes of each host in `apis` with lightweight
+ * sidebar demand (`board: false, done: false, attention: review`), and project
+ * them through `project` inside the external store snapshot so pure streaming
+ * updates that leave the visible counts, hidden tasks and questions unchanged
+ * do not re-render the caller.
+ *
+ * Changing `review` upgrades/downgrades each store's subscription in place by
+ * acquiring the new demand before releasing the previous one, so `consumers`
+ * never drops to zero and an offline host's cached cards are preserved.
+ */
+export function useHostsCountSummary<T>(
+  apis: readonly PaseoApi[],
+  review: boolean,
+  project: (snapshots: readonly CountLanesSnapshot[], previous: T | null) => T,
+  laneOptions?: CountLanesOptions,
+): T {
+  const stores = useMemo(() => apis.map(getStore), [apis]);
+  const hub = useState(() => ({
+    listener: null as (() => void) | null,
+    stores,
+    review,
+    subs: new Map<TaskStore, { review: boolean; release: () => void }>(),
+  }))[0];
+  const sync = useMemo(() => () => {
+    if (!hub.listener) return;
+    const next = new Set(hub.stores);
+    for (const [store, sub] of [...hub.subs]) {
+      if (next.has(store)) continue;
+      hub.subs.delete(store);
+      sub.release();
+    }
+    for (const store of hub.stores) {
+      const existing = hub.subs.get(store);
+      if (existing && existing.review === hub.review) continue;
+      // Acquire the new subscription before releasing the old one so consumers
+      // never hits 0 (preserving cached state for offline hosts).
+      const nextRelease = store.subscribe(() => hub.listener?.(), { board: false, done: false, attention: hub.review });
+      hub.subs.set(store, { review: hub.review, release: nextRelease });
+      existing?.release();
+    }
+  }, [hub]);
+  const subscribe = useMemo(() => (listener: () => void) => {
+    hub.listener = listener;
+    sync();
+    return () => {
+      hub.listener = null;
+      for (const [store, sub] of [...hub.subs]) {
+        hub.subs.delete(store);
+        sub.release();
+      }
+    };
+  }, [hub, sync]);
+  useLayoutEffect(() => {
+    hub.stores = stores;
+    hub.review = review;
+    sync();
+  }, [hub, stores, review, sync]);
+  const committedRef = useRef<{ value: T; hasValue: boolean }>({ value: undefined as unknown as T, hasValue: false });
+  const doneWindow = laneOptions?.doneWindow;
+  const showArchived = laneOptions?.showArchived;
+  // Capture matching `stores` and `project` together in this closure, with
+  // local memoization inside the closure, so a suspended/uncommitted render
+  // never leaks its `project` into an already-committed snapshot read.
+  const getSnapshot = useMemo(() => {
+    const opts: CountLanesOptions | undefined = doneWindow !== undefined || showArchived !== undefined ? { doneWindow, showArchived } : undefined;
+    let hasLast = false;
+    let lastInputs: readonly CountLanesSnapshot[] | null = null;
+    let lastValue: T = undefined as unknown as T;
+    return () => {
+      const snapshots = stores.map((store) => store.getCountLanes(opts));
+      if (hasLast && lastInputs && lastInputs.length === snapshots.length && snapshots.every((snap, index) => snap === lastInputs![index])) {
+        return lastValue;
+      }
+      const prev = hasLast ? lastValue : committedRef.current.hasValue ? committedRef.current.value : null;
+      const next = project(snapshots, prev);
+      lastInputs = snapshots;
+      if (hasLast && Object.is(next, lastValue)) return lastValue;
+      hasLast = true;
+      lastValue = next;
+      return next;
+    };
+  }, [stores, project, doneWindow, showArchived]);
+  const value = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  useLayoutEffect(() => {
+    committedRef.current = { value, hasValue: true };
+  }, [value]);
+  return value;
+}
+
+/** Expand active lanes with provider subagent cards from active parents and non-archived extra parents, matching `withSubagentCards`. */
+export function expandCountLanes(
+  lanes: Record<LaneId, LaneModel>,
+  extraParents: readonly TaskCard[],
+  reviewKnown: boolean,
+): Record<LaneId, LaneModel> {
+  const out = {} as Record<LaneId, LaneModel>;
+  for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: [...lanes[id].cards] };
+  const addSub = (sub: TaskCard) => {
+    if (sub.lane === "needs_input" || sub.lane === "running" || (sub.lane === "review" && reviewKnown)) out[sub.lane].cards.push(sub);
+  };
+  const expand = (parent: TaskCard) => {
+    if (parent.lane === "archived" || !parent.children.some((child) => child.kind === "provider")) return;
+    for (const sub of subagentCardsOf(parent)) addSub(sub);
+  };
+  for (const id of ["needs_input", "running", "review"] as const) {
+    for (const card of lanes[id].cards) expand(card);
+  }
+  for (const card of extraParents) expand(card);
+  return out;
+}
+
+/** Pure sidebar count calculation from unfiltered active lanes; keeps `previous` while visible numbers and hidden cards hold. `hidden` compares against clearing all board filters (host filter included). */
+export function summarizeCountLanes(
+  lanes: Record<LaneId, LaneModel>,
+  ready: boolean,
+  scope?: CountScope,
+  previous?: SidebarCounts | null,
+  baselineLanes: Record<LaneId, LaneModel> = lanes,
+): { counts: SidebarCounts; questions: TaskCard[] } {
+  const shown = scope ? filterLanes(lanes, scope.filters, scope.firstMessage && scope.filters.query.trim() ? firstMessagesOf(lanes, scope.firstMessage) : undefined, scope.home) : lanes;
+  const questions = shown.needs_input.cards.filter((card) => card.permission?.kind === "question" || card.permission?.kind === "other").sort(laneCompare("needs_input"));
+  const needsInput = shown.needs_input.cards.length;
+  const running = shown.running.cards.length;
+  const review = shown.review.cards.length;
+  const baseline = scope ? filterLanes(baselineLanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [], hosts: null }) : baselineLanes;
+  const hidden = scope ? (["needs_input", "running", "review"] as const).flatMap((id) => {
+    const visible = new Set(shown[id].cards.map((card) => taskKey(card)));
+    return baseline[id].cards.filter((card) => !visible.has(taskKey(card)));
+  }) : undefined;
+  if (
+    previous &&
+    previous.needsInput === needsInput &&
+    previous.running === running &&
+    previous.review === review &&
+    previous.ready === ready &&
+    previous.hidden?.length === hidden?.length &&
+    !hidden?.some((card, index) => {
+      const prior = previous.hidden?.[index];
+      return !prior || hiddenListChanged(prior, card);
+    })
+  ) {
+    return { counts: previous, questions };
+  }
+  return { counts: { needsInput, running, review, ready, ...(hidden ? { hidden } : {}) }, questions };
 }
 
 function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard) => string | undefined): Map<string, string> {

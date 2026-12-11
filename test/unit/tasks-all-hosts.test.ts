@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaseoApi } from "@getpaseo/client";
 import { LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../../client/tasks/model";
 import { sampleCards } from "../../client/tasks/sample-cards";
-import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
-import { setHostsApiForTests, useAllHostsBoard, type AllHostsBoard, type ConfiguredHost } from "../../client/tasks/board/all-hosts";
+import { laneCompare, ownerApi, routeAgentsApi, setLastTurnLoader, useHostsTasks, useTasks, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../../client/tasks/data";
+import { setHostsApiForTests, useAllHostsBoard, useAllHostsCounts, type AllHostsBoard, type ConfiguredHost } from "../../client/tasks/board/all-hosts";
 import { resetHostBadgesForTests, setRegistryReaderForTests } from "../../client/tasks/board/host-badges";
 import { useSearchHistory } from "../../client/tasks/board/search-history";
 import { remoteApi } from "../../client/tasks/data/remote-api";
@@ -13,7 +13,7 @@ import { cardApi } from "../../client/tasks/data/route-owner";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import "./helpers/quiet-renderer";
 import { projectViewKey, type ProjectIconLocation } from "../../client/tasks/cards/project-icon";
-import { cardOnHost, mergeHosts, ownerOf, tagHost, type HostPart } from "../../client/tasks/data/all-hosts";
+import { cardOnHost, mergeHostCounts, mergeHosts, ownerOf, tagHost, type CountHostPart, type HostPart } from "../../client/tasks/data/all-hosts";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
@@ -1554,6 +1554,783 @@ describe("useAllHostsBoard routing after a change", () => {
       routed.agents.ref("studio-1");
       expect(remoteRef).toHaveBeenCalledWith("studio-1");
       expect(ownRef).not.toHaveBeenCalled();
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+});
+
+describe("mergeHostCounts", () => {
+  const emptyScope = (patch: Partial<CountScope["filters"]> = {}): CountScope => ({
+    filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null, ...patch },
+  });
+  const countPart = (host: TaskHost, cards: TaskCard[], options: { ready?: boolean; hidden?: boolean; knownIds?: ReadonlySet<string>; providerParents?: readonly TaskCard[]; reviewKnown?: boolean } = {}): CountHostPart => ({
+    host,
+    counts: {
+      lanes: handle(cards).lanes,
+      knownIds: options.knownIds ?? new Set(cards.map((card) => card.id)),
+      providerParents: options.providerParents ?? [],
+      reviewKnown: options.reviewKnown ?? true,
+      ready: options.ready ?? true,
+    },
+    ...(options.hidden ? { hidden: true } : null),
+  });
+
+  it("sums active lane counts across hosts and tags cards with their host", () => {
+    const { own, remote } = twoHosts();
+    const counts = mergeHostCounts([countPart(OWN, own), countPart(STUDIO, remote)], emptyScope());
+    const active = [...own, ...remote];
+    expect(counts.ready).toBe(true);
+    expect(counts.needsInput).toBe(active.filter((card) => card.lane === "needs_input").length);
+    expect(counts.running).toBe(active.filter((card) => card.lane === "running").length);
+    expect(counts.review).toBe(active.filter((card) => card.lane === "review").length);
+    expect(counts.hidden).toEqual([]);
+  });
+
+  it("deduplicates shared agent ids in host precedence order (own wins unless own is excluded)", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const ownCard: TaskCard = { ...base, id: "shared-1", lane: "running", status: "running", title: "Own task" };
+    const remoteCardCopy: TaskCard = { ...base, id: "shared-1", lane: "running", status: "running", title: "Remote task" };
+
+    const all = mergeHostCounts([countPart(OWN, [ownCard]), countPart(STUDIO, [remoteCardCopy])], emptyScope());
+    expect(all.running).toBe(1);
+    expect(all.hidden).toEqual([]);
+
+    // When own is excluded by the host filter, the remote copy is counted instead of being shadowed by own,
+    // while own's copy (which would win if filters were cleared) is reported as hidden by the host filter.
+    const remoteOnly = mergeHostCounts(
+      [countPart(OWN, [ownCard], { hidden: true }), countPart(STUDIO, [remoteCardCopy])],
+      emptyScope({ hosts: { own: false, remote: [STUDIO.id] } }),
+    );
+    expect(remoteOnly.running).toBe(1);
+    expect(remoteOnly.hidden?.map((card) => [card.id, card.host?.id])).toEqual([["shared-1", "own"]]);
+  });
+
+  it("applies the host filter and reports filtered-out hosts' active tasks in hidden", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const ownRunning: TaskCard = { ...base, id: "own-r", lane: "running", status: "running" };
+    const remoteRunning: TaskCard = { ...base, id: "studio-r", lane: "running", status: "running" };
+
+    const onlyOwn = mergeHostCounts(
+      [countPart(OWN, [ownRunning]), countPart(STUDIO, [remoteRunning])],
+      emptyScope({ hosts: { own: true, remote: [] } }),
+    );
+    expect(onlyOwn.running).toBe(1);
+    expect(onlyOwn.hidden?.map((card) => [card.id, card.host?.id])).toEqual([["studio-r", "studio"]]);
+
+    const onlyRemote = mergeHostCounts(
+      [countPart(OWN, [ownRunning], { hidden: true }), countPart(STUDIO, [remoteRunning])],
+      emptyScope({ hosts: { own: false, remote: ["studio"] } }),
+    );
+    expect(onlyRemote.running).toBe(1);
+    expect(onlyRemote.hidden?.map((card) => [card.id, card.host?.id])).toEqual([["own-r", "own"]]);
+  });
+
+  it("keeps readiness consistent with boardReady when own host is offline or filtered out", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const remoteCardCopy: TaskCard = { ...base, id: "studio-r", lane: "running", status: "running" };
+
+    // Own online and not ready -> not ready yet.
+    expect(mergeHostCounts([countPart(OWN, [], { ready: false }), countPart(STUDIO, [remoteCardCopy], { ready: true })], emptyScope()).ready).toBe(false);
+    // Own offline and not ready, remote ready -> ready.
+    expect(mergeHostCounts([countPart({ ...OWN, online: false }, [], { ready: false }), countPart(STUDIO, [remoteCardCopy], { ready: true })], emptyScope()).ready).toBe(true);
+    // Own filtered out, picked remote ready -> ready even if own is not ready.
+    expect(mergeHostCounts(
+      [countPart(OWN, [], { ready: false, hidden: true }), countPart(STUDIO, [remoteCardCopy], { ready: true })],
+      emptyScope({ hosts: { own: false, remote: ["studio"] } }),
+    ).ready).toBe(true);
+  });
+
+  it("shadows a remote active card when own host owns that agent id in done (matching mergeHosts)", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "needs_input")!;
+    const questionPermission = { requestId: "q-dup", kind: "question" as const, name: "AskUserQuestion", title: "Question", summary: "Pick", actions: [], remaining: 0, questions: [{ header: "H", question: "Pick", options: [{ label: "A" }], multiSelect: false, allowOther: false, allowEmpty: false }] };
+    const ownDone: TaskCard = { ...base, id: "dup-1", lane: "done", status: "done", permission: null };
+    const remoteWaiting: TaskCard = { ...base, id: "dup-1", lane: "needs_input", status: "needs_input", permission: questionPermission };
+
+    const all = mergeHostCounts([countPart(OWN, [ownDone]), countPart(STUDIO, [remoteWaiting])], emptyScope());
+    expect(all.needsInput).toBe(0);
+    expect(all.questions).toEqual([]);
+
+    // Excluding own host lets the remote copy surface again.
+    const remoteOnly = mergeHostCounts(
+      [countPart(OWN, [ownDone], { hidden: true }), countPart(STUDIO, [remoteWaiting])],
+      emptyScope({ hosts: { own: false, remote: [STUDIO.id] } }),
+    );
+    expect(remoteOnly.needsInput).toBe(1);
+    expect(remoteOnly.questions?.map((card) => card.id)).toEqual(["dup-1"]);
+  });
+
+  it("refreshes hidden cards when a filtered-out remote host changes online status or label", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const ownRunning: TaskCard = { ...base, id: "own-r", lane: "running", status: "running" };
+    const remoteRunning: TaskCard = { ...base, id: "studio-r", lane: "running", status: "running" };
+    const scope = emptyScope({ hosts: { own: true, remote: [] } });
+
+    const first = mergeHostCounts([countPart(OWN, [ownRunning]), countPart(STUDIO, [remoteRunning])], scope);
+    expect(first.hidden?.[0]?.host?.online).toBe(true);
+    expect(first.hidden?.[0]?.host?.label).toBe("Studio");
+
+    const offlineRenamed: TaskHost = { ...STUDIO, online: false, label: "Studio 2" };
+    const second = mergeHostCounts([countPart(OWN, [ownRunning]), countPart(offlineRenamed, [remoteRunning])], scope, first, first.questions);
+    expect(second).not.toBe(first);
+    expect(second.hidden?.[0]?.host?.online).toBe(false);
+    expect(second.hidden?.[0]?.host?.label).toBe("Studio 2");
+  });
+
+  it("does not let a provider subagent card shadow a real remote agent with the same id", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "needs_input")!;
+    const questionPermission = { requestId: "q-sub", kind: "question" as const, name: "AskUserQuestion", title: "Question", summary: "Pick", actions: [], remaining: 0, questions: [{ header: "H", question: "Pick", options: [{ label: "A" }], multiSelect: false, allowOther: false, allowEmpty: false }] };
+    const ownParent: TaskCard = {
+      ...base,
+      id: "own-parent",
+      lane: "running",
+      status: "running",
+      permission: null,
+      children: [{
+        id: "shared-sub-id",
+        title: "Provider subagent",
+        status: "running",
+        kind: "provider",
+        lane: "running",
+        timing: base.timing,
+      }],
+    };
+    const remoteWaiting: TaskCard = { ...base, id: "shared-sub-id", lane: "needs_input", status: "needs_input", permission: questionPermission };
+
+    // All hosts: ownParent stays in running (with its provider subagent folded into ownParent when hideSubtasks=true),
+    // while remoteWaiting (a real agent with the same id as the provider subagent) is NOT shadowed.
+    const all = mergeHostCounts([countPart(OWN, [ownParent]), countPart(STUDIO, [remoteWaiting])], emptyScope());
+    expect(all.running).toBe(1);
+    expect(all.needsInput).toBe(1);
+    expect(all.questions?.map((card) => [card.id, card.host?.id])).toEqual([["shared-sub-id", "studio"]]);
+
+    // Remote only: remoteWaiting still shows.
+    const remoteOnly = mergeHostCounts(
+      [countPart(OWN, [ownParent], { hidden: true }), countPart(STUDIO, [remoteWaiting])],
+      emptyScope({ hosts: { own: false, remote: [STUDIO.id] } }),
+    );
+    expect(remoteOnly.needsInput).toBe(1);
+    expect(remoteOnly.questions?.map((card) => card.id)).toEqual(["shared-sub-id"]);
+  });
+
+  it("computes hidden tasks using all-hosts ownership so cleared filters match what hidden lists", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const hostB: TaskHost = { id: "host-b", label: "Host B", local: false, online: true };
+    const hostC: TaskHost = { id: "host-c", label: "Host C", local: false, online: true };
+    const ownDone: TaskCard = { ...base, id: "dup-bc", lane: "done", status: "done" };
+    const bRunning: TaskCard = { ...base, id: "dup-bc", lane: "running", status: "running" };
+    const bOther: TaskCard = { ...base, id: "b-only", lane: "running", status: "running" };
+    const cRunning: TaskCard = { ...base, id: "c-only", lane: "running", status: "running" };
+
+    // Pick only Host C: Host B's `dup-bc` would be shadowed by ownDone if filters were cleared,
+    // so hidden must only report `b-only` (the task that would actually appear after clearing filters).
+    const counts = mergeHostCounts(
+      [countPart(OWN, [ownDone], { hidden: true }), countPart(hostB, [bRunning, bOther]), countPart(hostC, [cRunning])],
+      emptyScope({ hosts: { own: false, remote: ["host-c"] } }),
+    );
+    expect(counts.running).toBe(1);
+    expect(counts.hidden?.map((card) => card.id)).toEqual(["b-only"]);
+  });
+
+  it("counts running provider subagents of a done parent even when that parent is not in knownIds", () => {
+    const base = sampleCards(NOW).find((card) => card.lane === "running")!;
+    const doneParent: TaskCard = {
+      ...base,
+      id: "done-parent",
+      lane: "done",
+      status: "done",
+      children: [{
+        id: "bg-provider-sub",
+        title: "Running provider subagent",
+        status: "running",
+        kind: "provider",
+        lane: "running",
+        timing: base.timing,
+      }],
+    };
+    const counts = mergeHostCounts(
+      [countPart(OWN, [], { knownIds: new Set(), providerParents: [doneParent] }), countPart(STUDIO, [])],
+      emptyScope(),
+    );
+    expect(counts.running).toBe(1);
+  });
+});
+
+describe("useAllHostsCounts", () => {
+  const recent = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
+  const runningAgent = (id: string, title = id) => makeAgent({ id, title, workspaceId: "ws", status: "running", lastUserMessageAt: recent(1_000), updatedAt: recent(1_000), activeTurn: { turnId: "t", startedAt: recent(1_000) } } as never);
+  const questionAgent = (id: string, requestId: string) => makeAgent({
+    id,
+    title: id,
+    workspaceId: "ws",
+    status: "running",
+    lastUserMessageAt: recent(1_000),
+    updatedAt: recent(1_000),
+    pendingPermissions: [{
+      id: requestId,
+      kind: "question",
+      name: "AskUserQuestion",
+      title: "Question",
+      input: { questions: [{ header: "Q", question: "Pick one", options: [{ label: "A" }] }] },
+    }],
+  } as never);
+  const space = () => makeWorkspace({ id: "ws", projectId: "project-id", projectDisplayName: "Project", name: "project" });
+
+  async function settle() {
+    for (let round = 0; round < 6; round += 1) {
+      await act(async () => {
+        for (let index = 0; index < 32; index += 1) await Promise.resolve();
+      });
+    }
+  }
+
+  it("combines active counts across hosts, updates live, and applies the host filter", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1"), runningAgent("own-2")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1"), runningAgent("studio-2"), questionAgent("studio-q", "req-remote")], workspaces: [space()] });
+    const hosts: ConfiguredHost[] = [
+      { serverId: "own", label: "This Mac", status: "online" },
+      { serverId: "studio", label: "Studio", status: "online" },
+    ];
+    setHostsApiForTests({ useHosts: () => hosts, getPaseoClient: () => remote.paseo });
+
+    let current!: SidebarCounts;
+    function Probe(props: { picked?: string[] }) {
+      const scope = useMemo<CountScope>(() => ({
+        filters: {
+          query: "",
+          workspaceIds: [],
+          providers: [],
+          labels: [],
+          hideSubtasks: true,
+          hosts: props.picked ? { own: props.picked.includes("own"), remote: props.picked.filter((id) => id !== "own") } : null,
+        },
+      }), [props.picked]);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, {})); });
+    await settle();
+    try {
+      expect(current.ready).toBe(true);
+      expect(current.running).toBe(4);
+      expect(current.needsInput).toBe(1);
+      expect(current.questions?.map((card) => [card.id, card.host?.id])).toEqual([["studio-q", "studio"]]);
+      // Sidebar uses lightweight demand only — no done/history or board-only (projects/labels/providers) subscriptions on remote.
+      const remoteAgentLists = remote.calls.filter((call) => call.method === "agents.list");
+      expect(remoteAgentLists.length).toBeGreaterThan(0);
+      expect(remoteAgentLists.every((call) => {
+        const filter = (call.input as { filter?: { statuses?: string[]; requiresAttention?: boolean } } | undefined)?.filter;
+        return Boolean(filter?.statuses?.includes("running") || filter?.requiresAttention === true);
+      })).toBe(true);
+      expect(remote.calls.some((call) => call.method === "projects.list" || call.method === "workspaces.listLabels" || call.method === "providers.snapshot")).toBe(false);
+      await act(async () => { remote.upsertAgent(runningAgent("studio-3")); });
+      await settle();
+      expect(current.running).toBe(5);
+
+      // Restrict to own host only -> running drops to 2, remote tasks move to hidden.
+      await act(async () => { renderer.update(React.createElement(Probe, { picked: ["own"] })); });
+      expect(current.running).toBe(2);
+      expect(current.needsInput).toBe(0);
+      expect(current.hidden?.map((card) => card.id).sort()).toEqual(["studio-1", "studio-2", "studio-3", "studio-q"]);
+    } finally {
+      await act(() => renderer.unmount());
+      expect(remote.openSubscriptions()).toBe(0);
+      expect(own.openSubscriptions()).toBe(0);
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("keeps an offline remote host's last counts and tags its questions with its remote API", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1"), questionAgent("studio-q", "req-r1")], workspaces: [space()] });
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status },
+      ],
+      getPaseoClient: () => remote.paseo,
+    });
+
+    let current!: SidebarCounts;
+    function Probe() {
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(current.running).toBe(2);
+      expect(current.needsInput).toBe(1);
+      const q = current.questions?.[0];
+      expect(q?.host?.online).toBe(true);
+      expect(cardApi(own.paseo, q)).toBe(remoteApi(remote.paseo));
+
+      status = "offline";
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      expect(current.running).toBe(2);
+      expect(current.needsInput).toBe(1);
+      expect(current.questions?.[0]?.host?.online).toBe(false);
+      expect(cardApi(own.paseo, current.questions?.[0])).toBe(remoteApi(remote.paseo));
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("preserves offline remote counts when toggling review mode (consumers never drops to 0)", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1"), questionAgent("studio-q", "req-r1")], workspaces: [space()] });
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status },
+      ],
+      getPaseoClient: () => {
+        if (status !== "online") throw new Error("disconnected");
+        return remote.paseo;
+      },
+    });
+
+    let current!: SidebarCounts;
+    function Probe(props: { review: boolean }) {
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, props.review, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { review: true })); });
+    await settle();
+    try {
+      expect(current.running).toBe(2);
+      expect(current.needsInput).toBe(1);
+      status = "offline";
+      await act(async () => { renderer.update(React.createElement(Probe, { review: true })); });
+      await settle();
+      // Switch sidebar mode from all (review=true) to input-only (review=false) while remote is offline.
+      await act(async () => { renderer.update(React.createElement(Probe, { review: false })); });
+      await settle();
+      expect(current.needsInput).toBe(1);
+      expect(current.questions?.map((card) => card.id)).toEqual(["studio-q"]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("shares an offline remote connection between mounted sidebar and newly mounted board, and forgets on removal", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1")], workspaces: [space()] });
+    let studio: ConfiguredHost | null = { serverId: "studio", label: "Studio", status: "online" };
+    setHostsApiForTests({
+      useHosts: () => [{ serverId: "own", label: "This Mac", status: "online" }, ...(studio ? [studio] : [])],
+      getPaseoClient: () => {
+        if (studio?.status !== "online") throw new Error("disconnected");
+        return remote.paseo;
+      },
+    });
+
+    const OPTIONS: TasksOptions = { doneWindow: "24h", includeDone: true };
+    let counts!: SidebarCounts;
+    let board: AllHostsBoard | null = null;
+    function SidebarProbe() {
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      counts = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+    function BoardProbe() {
+      const tasks = useTasks(own.paseo, OPTIONS);
+      board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, OPTIONS, null);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(SidebarProbe)); });
+    await settle();
+    try {
+      expect(counts.running).toBe(2);
+      // Remote goes offline while sidebar is mounted; then board mounts for the first time.
+      studio = { serverId: "studio", label: "Studio", status: "offline" };
+      await act(async () => { renderer.update(React.createElement(React.Fragment, null, React.createElement(SidebarProbe), React.createElement(BoardProbe))); });
+      await settle();
+      expect(counts.running).toBe(2);
+      expect(board!.tasks.lanes.running.cards.map((card) => card.id).sort()).toEqual(["own-1", "studio-1"]);
+
+      // Removing the host from configuration clears the shared connection, so re-adding offline shows nothing.
+      studio = null;
+      await act(async () => { renderer.update(React.createElement(React.Fragment, null, React.createElement(SidebarProbe), React.createElement(BoardProbe))); });
+      await settle();
+      studio = { serverId: "studio", label: "Studio", status: "offline" };
+      await act(async () => { renderer.update(React.createElement(React.Fragment, null, React.createElement(SidebarProbe), React.createElement(BoardProbe))); });
+      await settle();
+      expect(counts.running).toBe(1);
+      expect(board!.tasks.lanes.running.cards.map((card) => card.id)).toEqual(["own-1"]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("does not re-render the sidebar consumer on streaming token updates that leave counts unchanged", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1")], workspaces: [space()] });
+    const hosts: ConfiguredHost[] = [
+      { serverId: "own", label: "This Mac", status: "online" },
+      { serverId: "studio", label: "Studio", status: "online" },
+    ];
+    setHostsApiForTests({ useHosts: () => hosts, getPaseoClient: () => remote.paseo });
+
+    let renders = 0;
+    let current!: SidebarCounts;
+    function Probe() {
+      renders += 1;
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(current.running).toBe(2);
+      const settledRenders = renders;
+      // Pure usage/timestamp update on remote running agent should not trigger a re-render.
+      await act(async () => {
+        remote.upsertAgent(makeAgent({
+          id: "studio-1",
+          title: "studio-1",
+          workspaceId: "ws",
+          status: "running",
+          lastUserMessageAt: recent(500),
+          updatedAt: recent(100),
+          activeTurn: { turnId: "t", startedAt: recent(1_000) },
+          contextUsage: { inputTokens: 9999, outputTokens: 500, totalTokens: 10499, maxContextTokens: 200000 },
+        } as never));
+      });
+      await settle();
+      expect(renders).toBe(settledRenders);
+      // Adding a new question does trigger an update.
+      await act(async () => { remote.upsertAgent(questionAgent("studio-q", "req-new")); });
+      await settle();
+      expect(current.needsInput).toBe(1);
+      expect(renders).toBeGreaterThan(settledRenders);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("respects doneWindow when resolving shared-id ownership with own done tasks", async () => {
+    const threeDaysAgo = recent(3 * 24 * 60 * 60 * 1000);
+    const oldDoneOwn = makeAgent({ id: "dup-old", title: "Old done on own", workspaceId: "ws", status: "idle", lastUserMessageAt: threeDaysAgo, updatedAt: threeDaysAgo } as never);
+    const remoteQ = questionAgent("dup-old", "req-dup-old");
+    const own = createFakePaseo({ agents: [oldDoneOwn], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [remoteQ], workspaces: [space()] });
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+      ],
+      getPaseoClient: () => remote.paseo,
+    });
+
+    let current!: SidebarCounts;
+    let board!: AllHostsBoard;
+    function Probe(props: { doneWindow: "24h" | "all" }) {
+      const options = useMemo<TasksOptions>(() => ({ doneWindow: props.doneWindow, includeDone: true }), [props.doneWindow]);
+      const tasks = useTasks(own.paseo, options);
+      board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, options, null);
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+        doneWindow: props.doneWindow,
+        showArchived: false,
+      }), [props.doneWindow]);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe, { doneWindow: "24h" })); });
+    await settle();
+    try {
+      // At 24h window, own's 3-day-old done task is outside the board's window -> remote question shows on both board & sidebar.
+      expect(board.tasks.lanes.needs_input.cards.map((card) => card.id)).toEqual(["dup-old"]);
+      expect(current.needsInput).toBe(1);
+      expect(current.questions?.map((card) => card.id)).toEqual(["dup-old"]);
+
+      // At "all" window, own's done task enters board's byId -> shadows remote copy on both board & sidebar.
+      await act(async () => { renderer.update(React.createElement(Probe, { doneWindow: "all" })); });
+      await settle();
+      expect(board.tasks.lanes.needs_input.cards).toEqual([]);
+      expect(current.needsInput).toBe(0);
+      expect(current.questions).toEqual([]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("matches board ownership when own host has transitive hidden background descendants sharing an id with a remote task", async () => {
+    const parent = runningAgent("own-parent");
+    const bgChild = makeAgent({
+      id: "own-bg-child",
+      title: "Own bg child",
+      workspaceId: "ws",
+      status: "running",
+      background: true,
+      labels: { "paseo.parent-agent-id": "own-parent" },
+      lastUserMessageAt: recent(1_000),
+      updatedAt: recent(1_000),
+      activeTurn: { turnId: "t", startedAt: recent(1_000) },
+    } as never);
+    const bgGrandchild = makeAgent({
+      id: "shared-bg",
+      title: "Own bg grandchild",
+      workspaceId: "ws",
+      status: "running",
+      background: true,
+      labels: { "paseo.parent-agent-id": "own-bg-child" },
+      lastUserMessageAt: recent(1_000),
+      updatedAt: recent(1_000),
+      activeTurn: { turnId: "t", startedAt: recent(1_000) },
+    } as never);
+    const remoteQ = questionAgent("shared-bg", "req-bg");
+    const own = createFakePaseo({ agents: [parent, bgChild, bgGrandchild], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [remoteQ], workspaces: [space()] });
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status: "online" },
+      ],
+      getPaseoClient: () => remote.paseo,
+    });
+
+    let current!: SidebarCounts;
+    let board!: AllHostsBoard;
+    function Probe() {
+      const options = useMemo<TasksOptions>(() => ({ doneWindow: "24h", includeDone: true }), []);
+      const tasks = useTasks(own.paseo, options);
+      board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, options, null);
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+        doneWindow: "24h",
+        showArchived: false,
+      }), []);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(board.tasks.lanes.running.cards.map((card) => card.id)).toEqual(["own-parent"]);
+      expect(board.tasks.lanes.needs_input.cards).toEqual([]);
+      expect(current.running).toBe(1);
+      expect(current.needsInput).toBe(0);
+      expect(current.questions).toEqual([]);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("keeps own host's cached counts intact without resubscribing when the last remote host is removed", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const remote = createFakePaseo({ agents: [runningAgent("studio-1")], workspaces: [space()] });
+    let hosts: ConfiguredHost[] = [
+      { serverId: "own", label: "This Mac", status: "online" },
+      { serverId: "studio", label: "Studio", status: "online" },
+    ];
+    setHostsApiForTests({ useHosts: () => hosts, getPaseoClient: () => remote.paseo });
+
+    let current!: SidebarCounts;
+    function Probe() {
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      current = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    }
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
+    await settle();
+    try {
+      expect(current.running).toBe(2);
+      const ownCallsBefore = own.calls.length;
+      // Own goes offline (cannot refetch), and the last remote host is removed -> falls back to single-host mode without clearing own store.
+      hosts = [{ serverId: "own", label: "This Mac", status: "offline" }];
+      await act(async () => { renderer.update(React.createElement(Probe)); });
+      await settle();
+      expect(current.running).toBe(1);
+      expect(own.calls.length).toBe(ownCallsBefore);
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("does not leak an uncommitted render's remote projection into a committed snapshot, and shares committed offline api even after a dropped borrow", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const shown = createFakePaseo({ agents: [runningAgent("studio-1")], workspaces: [space()] });
+    const dropped = createFakePaseo({ agents: [runningAgent("studio-2")], workspaces: [space()] });
+    let raw = shown.paseo;
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status },
+      ],
+      getPaseoClient: () => {
+        if (status !== "online") throw new Error("disconnected");
+        return raw;
+      },
+    });
+
+    const never = new Promise<never>(() => {});
+    function Suspends(): null {
+      throw never;
+    }
+    let committed!: SidebarCounts;
+    let board: AllHostsBoard | null = null;
+    function SidebarProbe(props: { hang: boolean }) {
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      const value = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      useLayoutEffect(() => { committed = value; });
+      return props.hang ? React.createElement(Suspends) : null;
+    }
+    function BoardProbe() {
+      const options = useMemo<TasksOptions>(() => ({ doneWindow: "24h", includeDone: true }), []);
+      const tasks = useTasks(own.paseo, options);
+      board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, options, null);
+      return null;
+    }
+    const tree = (hang: boolean, withBoard = false) => React.createElement(
+      React.Suspense,
+      { fallback: null },
+      React.createElement(SidebarProbe, { hang }),
+      withBoard ? React.createElement(BoardProbe) : null,
+    );
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(tree(false), { unstable_isConcurrent: true } as never);
+    });
+    await settle();
+    try {
+      expect(committed.running).toBe(2);
+      // An uncommitted render borrows `dropped`, then suspends; committed sidebar must keep `shown`.
+      raw = dropped.paseo;
+      await act(async () => {
+        React.startTransition(() => renderer.update(tree(true)));
+      });
+      // Push a new question to `shown` while the suspended render is pending -> committed sidebar must still tag it with `shown`, not `dropped`.
+      raw = shown.paseo;
+      await act(async () => { shown.upsertAgent(questionAgent("studio-q", "req-shown")); });
+      await settle();
+      expect(committed.needsInput).toBe(1);
+      expect(cardApi(own.paseo, committed.questions?.[0])).toBe(remoteApi(shown.paseo));
+
+      // Another uncommitted render borrows `dropped` and suspends; then host goes offline and board mounts.
+      raw = dropped.paseo;
+      await act(async () => {
+        React.startTransition(() => renderer.update(tree(true)));
+      });
+      status = "offline";
+      await act(async () => { renderer.update(tree(false, true)); });
+      await settle();
+      // Newly mounted board inherits the committed `shown` connection, not zero cards.
+      expect(board!.tasks.byId.has("studio-1")).toBe(true);
+      expect(cardApi(board!.paseo, board!.tasks.byId.get("studio-1"))).toBe(remoteApi(shown.paseo));
+    } finally {
+      await act(() => renderer.unmount());
+      setHostsApiForTests(null);
+    }
+  });
+
+  it("keeps sidebar and board on the same latest online-committed connection when only one observed a reconnect before going offline", async () => {
+    const own = createFakePaseo({ agents: [runningAgent("own-1")], workspaces: [space()] });
+    const connA = createFakePaseo({ agents: [runningAgent("studio-a")], workspaces: [space()] });
+    const connB = createFakePaseo({ agents: [runningAgent("studio-b"), questionAgent("studio-qb", "req-b")], workspaces: [space()] });
+    let raw = connA.paseo;
+    let status = "online";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "own", label: "This Mac", status: "online" },
+        { serverId: "studio", label: "Studio", status },
+      ],
+      getPaseoClient: () => {
+        if (status !== "online") throw new Error("disconnected");
+        return raw;
+      },
+    });
+
+    let counts!: SidebarCounts;
+    let board!: AllHostsBoard;
+    const SidebarProbe = React.memo(function SidebarProbe(props: { tick: number }) {
+      void props.tick;
+      const scope = useMemo<CountScope>(() => ({
+        filters: { query: "", workspaceIds: [], providers: [], labels: [], hideSubtasks: true, hosts: null },
+      }), []);
+      counts = useAllHostsCounts({ id: "own", label: "This Mac" }, own.paseo, true, scope);
+      return null;
+    });
+    const BoardProbe = React.memo(function BoardProbe(props: { tick: number }) {
+      void props.tick;
+      const options = useMemo<TasksOptions>(() => ({ doneWindow: "24h", includeDone: true }), []);
+      const tasks = useTasks(own.paseo, options);
+      board = useAllHostsBoard({ id: "own", label: "This Mac" }, own.paseo, tasks, options, null);
+      return null;
+    });
+
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null, React.createElement(SidebarProbe, { tick: 0 }), React.createElement(BoardProbe, { tick: 0 })));
+    });
+    await settle();
+    try {
+      expect(counts.running).toBe(2);
+      expect(board.tasks.byId.has("studio-a")).toBe(true);
+
+      // Only the board re-renders while online on connB (sidebar memo skips render).
+      raw = connB.paseo;
+      await act(async () => {
+        renderer.update(React.createElement(React.Fragment, null, React.createElement(SidebarProbe, { tick: 0 }), React.createElement(BoardProbe, { tick: 1 })));
+      });
+      await settle();
+      expect(board.tasks.byId.has("studio-b")).toBe(true);
+
+      // Host drops offline, then both re-render -> sidebar adopts latest online-committed connB instead of staying on stale connA.
+      status = "offline";
+      await act(async () => {
+        renderer.update(React.createElement(React.Fragment, null, React.createElement(SidebarProbe, { tick: 1 }), React.createElement(BoardProbe, { tick: 2 })));
+      });
+      await settle();
+      expect(counts.running).toBe(2);
+      expect(counts.needsInput).toBe(1);
+      expect(cardApi(own.paseo, counts.questions?.[0])).toBe(remoteApi(connB.paseo));
+      expect(cardApi(board.paseo, board.tasks.byId.get("studio-b"))).toBe(remoteApi(connB.paseo));
     } finally {
       await act(() => renderer.unmount());
       setHostsApiForTests(null);

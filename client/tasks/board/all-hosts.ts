@@ -2,8 +2,8 @@ import { useInsertionEffect, useMemo, useRef } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { HostScope, TaskHost, TaskHostBadge, TaskHostConnection } from "../model";
-import { markRemoteTasksApi, routeAgentsApi, useHostsTasks, type TasksHandle, type TasksOptions } from "../data";
-import { hostCalls, mergeHosts, ownerOf, type HostPart } from "../data/all-hosts";
+import { markRemoteTasksApi, routeAgentsApi, useHostsCountSummary, useHostsTasks, useTaskCounts, type CountLanesSnapshot, type CountScope, type SidebarCounts, type TasksHandle, type TasksOptions } from "../data";
+import { hostCalls, mergeHostCounts, mergeHosts, ownerOf, type CountHostPart, type HostPart } from "../data/all-hosts";
 import { freshRemoteApi, remoteApi } from "../data/remote-api";
 import { hostApi, setHostApi } from "../data/route-owner";
 import { hostBadgeOf, useHostBadges } from "./host-badges";
@@ -46,8 +46,9 @@ let hostsApi: HostsApi = hostApiOfClient();
 /** Tests stand in for the host's hosts. */
 export function setHostsApiForTests(next: HostsApi | null): void {
   hostsApi = next ?? hostApiOfClient();
+  sharedSeen.clear();
+  sharedOnlineCommitSeq = 0;
 }
-
 const NO_HOSTS: readonly ConfiguredHost[] = [];
 
 /** Whether this Paseo lets the board read other hosts. */
@@ -70,14 +71,55 @@ export function useConfiguredHosts(): readonly ConfiguredHost[] {
  * with it a new store.
  */
 const borrowed = new Map<string, { raw: PaseoApi; api: PaseoApi }>();
+/**
+ * Committed remote connections held by mounted observers (sidebar / board),
+ * keyed by `serverId` -> `Map<observer, { api, commitSeq }>`. Each online
+ * commit increments `sharedOnlineCommitSeq`, so if one observer (e.g. the
+ * board) commits a newer reconnected API B while another (e.g. the sidebar)
+ * still held an older API A before the host went offline again, both resolve
+ * to the latest committed connection B as long as a holder still retains it.
+ */
+const sharedSeen = new Map<string, Map<object, { api: PaseoApi; commitSeq: number }>>();
+let sharedOnlineCommitSeq = 0;
+
+function latestCommittedSharedApi(serverId: string): PaseoApi | undefined {
+  const holders = sharedSeen.get(serverId);
+  if (!holders || holders.size === 0) return undefined;
+  let best: { api: PaseoApi; commitSeq: number } | undefined;
+  for (const entry of holders.values()) {
+    if (!best || entry.commitSeq > best.commitSeq) best = entry;
+  }
+  return best?.api;
+}
+
+function recordSharedSeen(observer: object, serverId: string, api: PaseoApi, online: boolean): void {
+  let holders = sharedSeen.get(serverId);
+  if (!holders) sharedSeen.set(serverId, (holders = new Map()));
+  const existing = holders.get(observer);
+  if (online) {
+    // Re-use commitSeq when re-committing the exact same API already recorded at the head,
+    // otherwise stamp a new monotonic sequence so newer online connections win.
+    const already = [...holders.values()].find((entry) => entry.api === api);
+    const commitSeq = already ? already.commitSeq : ++sharedOnlineCommitSeq;
+    holders.set(observer, { api, commitSeq });
+  } else if (!existing || existing.api !== api) {
+    const inherited = [...holders.values()].find((entry) => entry.api === api);
+    holders.set(observer, { api, commitSeq: inherited?.commitSeq ?? 0 });
+  }
+}
+
+function releaseSharedSeen(observer: object): void {
+  for (const [serverId, holders] of [...sharedSeen]) {
+    holders.delete(observer);
+    if (holders.size === 0) sharedSeen.delete(serverId);
+  }
+}
 
 /**
- * `seen`: each host this board has shown online since it mounted, with the
- * API the screen showed it through (recorded once a render commits). An
- * offline host keeps that API, and only that one: a board mounted anew does
- * not know what became of a host meanwhile (taken off the configuration and
- * added back under its id, say), and an API a render React dropped was never
- * shown, so the board shows nothing of the host until it is back.
+ * `seen`: each host this observer (or another still-mounted observer) has shown
+ * committed online. While offline, prefer the latest online-committed API still
+ * held by any mounted observer so sidebar and board stay on the same snapshot
+ * even if only one of them observed a reconnect before the host dropped again.
  */
 function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, PaseoApi>): PaseoApi | undefined {
   const get = hostsApi.getPaseoClient;
@@ -94,7 +136,7 @@ function borrow(serverId: string, online: boolean, seen: ReadonlyMap<string, Pas
       // Not connected after all: the last API, if any.
     }
   }
-  return seen.get(serverId);
+  return latestCommittedSharedApi(serverId) ?? seen.get(serverId);
 }
 
 /**
@@ -176,6 +218,7 @@ function forgetRemovedHosts(configured: readonly ConfiguredHost[]): void {
   const ids = new Set(configured.map((host) => host.serverId));
   for (const id of [...borrowed.keys()]) if (!ids.has(id)) borrowed.delete(id);
   for (const id of [...cardApis.keys()]) if (!ids.has(id)) cardApis.delete(id);
+  for (const id of [...sharedSeen.keys()]) if (!ids.has(id)) sharedSeen.delete(id);
 }
 
 interface RouteState {
@@ -255,8 +298,8 @@ export function useAllHostsBoard(
   // connection holds, and a new one after it replaced the connection, which
   // the host list alone does not always show.
   const next: Remote[] = [];
+  const observer = useRef({}).current;
   const seen = useRef(new Map<string, PaseoApi>()).current;
-  // Each host's pill follows its badge in Paseo; read only while another host may join the board.
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
   if (canShowAllHosts()) {
     for (const host of others) {
@@ -296,12 +339,14 @@ export function useAllHostsBoard(
     const all = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...off];
     return all.length ? all : NO_OFF_BOARD;
   }, [ownHidden, own.id, tasks, off]);
+  useInsertionEffect(() => () => releaseSharedSeen(observer), [observer]);
   useInsertionEffect(() => {
     commitCardApis(remotes);
     remotes.forEach((remote) => {
-      if (remote.host.online) seen.set(remote.host.id, remote.api);
+      seen.set(remote.host.id, remote.api);
+      recordSharedSeen(observer, remote.host.id, remote.api, remote.host.online);
     });
-  }, [remotes, seen]);
+  }, [observer, remotes, seen]);
   useInsertionEffect(() => {
     if (!canShowAllHosts()) return;
     forgetRemovedHosts(configured);
@@ -335,4 +380,74 @@ export function useAllHostsBoard(
   }, [routing, parts, shownRemotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
   return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
+}
+
+const NO_API_LIST: readonly PaseoApi[] = [];
+
+/**
+ * The sidebar's counts across every configured host, mirroring `useAllHostsBoard`:
+ * - When Paseo has no other configured host (or does not expose `useHosts` / `getPaseoClient`),
+ *   falls back directly to `useTaskCounts(paseo, review, scope, true)` without extra subscriptions.
+ * - When other hosts exist, subscribes to every host's active count lanes with lightweight
+ *   sidebar demand (`board: false, done: false, attention: review`), merges them with the same
+ *   host precedence and deduplication as `mergeHosts`, and applies `scope` (including `scope.filters.hosts`).
+ */
+export function useAllHostsCounts(
+  own: { id: string; label: string },
+  paseo: PaseoApi,
+  review: boolean,
+  scope: CountScope,
+): SidebarCounts {
+  const configured = useConfiguredHosts();
+  const others = useMemo(() => configured.filter((host) => host.serverId !== own.id), [configured, own.id]);
+  const observer = useRef({}).current;
+  const seen = useRef(new Map<string, PaseoApi>()).current;
+  const badges = useHostBadges(canShowAllHosts() && others.length > 0);
+  const next: Remote[] = [];
+  if (canShowAllHosts()) {
+    for (const host of others) {
+      const online = host.status === "online";
+      const api = borrow(host.serverId, online, seen);
+      if (api) next.push({ host: hostObject(host.serverId, host.label || host.serverId, false, online, hostBadgeOf(badges, host.serverId, host), host.activeConnection, cardsApi(host.serverId, api, online)), api });
+    }
+  }
+  const remotes = useSameList(next.length === 0 ? NO_REMOTES : next, sameRemote)!;
+  const ownHidden = scope.filters.hosts != null && !scope.filters.hosts.own;
+  const merging = remotes.length > 0 || ownHidden;
+  const allApis = useSameList(merging ? [paseo, ...remotes.map((remote) => remote.api)] : NO_API_LIST, Object.is)!;
+  const ownSummary = configured.find((host) => host.serverId === own.id);
+  const ownHost = hostObject(own.id, own.label, true, ownSummary?.status === undefined || ownSummary.status === "online", hostBadgeOf(badges, own.id, ownSummary), ownSummary?.activeConnection);
+  const project = useMemo(() => (snapshots: readonly CountLanesSnapshot[], previous: SidebarCounts | null): SidebarCounts | null => {
+    if (!merging) return null;
+    const ownSnapshot = snapshots[0];
+    if (!ownSnapshot || snapshots.length !== remotes.length + 1) return null;
+    const parts: CountHostPart[] = [
+      { host: ownHost, counts: ownSnapshot, ...(ownHidden ? { hidden: true } : null) },
+      ...remotes.map((remote, index) => ({ host: remote.host, counts: snapshots[index + 1]! })),
+    ];
+    return mergeHostCounts(parts, scope, previous, previous?.questions);
+  }, [merging, ownHost, ownHidden, remotes, scope]);
+  const laneOptions = useMemo(() => ({ doneWindow: scope.doneWindow, showArchived: scope.showArchived }), [scope.doneWindow, scope.showArchived]);
+  // Keep own host's subscription continuously active across single <-> multi-host
+  // transitions (`useTaskCounts` keeps the subscription alive even while `readSnapshot`
+  // is false during merging) so removing the last remote host never drops own store's
+  // consumer count to 0 (preserving cached cards if own is offline) and never triggers
+  // redundant re-renders while merging.
+  const singleCounts = useTaskCounts(paseo, review, scope, true, !merging);
+  const merged = useHostsCountSummary<SidebarCounts | null>(allApis, review, project, laneOptions);
+  useInsertionEffect(() => () => releaseSharedSeen(observer), [observer]);
+  useInsertionEffect(() => {
+    commitCardApis(remotes);
+    remotes.forEach((remote) => {
+      seen.set(remote.host.id, remote.api);
+      recordSharedSeen(observer, remote.host.id, remote.api, remote.host.online);
+    });
+  }, [observer, remotes, seen]);
+  useInsertionEffect(() => {
+    if (!canShowAllHosts()) return;
+    forgetRemovedHosts(configured);
+    const ids = new Set(configured.map((host) => host.serverId));
+    for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
+  }, [configured, seen]);
+  return merged ?? singleCounts;
 }

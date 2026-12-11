@@ -243,20 +243,29 @@ const clearRequests = new Map<string, number>();
 
 // A route can be restored long after a tap. Keep the target in memory and
 // consume it only when the matching route reaches the board on the same host.
-const openRequests = new Map<string, { token: string; agentId: string }>();
+export interface BoardOpenTarget {
+  agentId: string;
+  /** Another host's server id when opening a remote task; absent for the board's own host. */
+  serverId?: string;
+}
+const openRequests = new Map<string, { token: string; target: BoardOpenTarget }>();
 let nextOpenRequest = 0;
 
-export function requestBoardOpen(hostId: string, agentId: string): string {
+export function requestBoardOpen(hostId: string, agentId: string, serverId?: string): string {
   const token = `${Date.now()}-${++nextOpenRequest}`;
-  openRequests.set(hostId, { token, agentId });
+  openRequests.set(hostId, { token, target: serverId ? { agentId, serverId } : { agentId } });
   return token;
 }
 
 export function consumeBoardOpen(hostId: string, token: string | undefined): string | undefined {
+  return consumeBoardOpenTarget(hostId, token)?.agentId;
+}
+
+export function consumeBoardOpenTarget(hostId: string, token: string | undefined): BoardOpenTarget | undefined {
   const request = openRequests.get(hostId);
   if (!request || request.token !== token) return undefined;
   openRequests.delete(hostId);
-  return request.agentId;
+  return request.target;
 }
 
 /**

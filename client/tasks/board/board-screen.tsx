@@ -20,7 +20,7 @@ import { PhoneBoard } from "./phone-board";
 import { BOARD_STRINGS } from "./strings";
 import { useBoard, type BoardLayoutHandlers } from "./use-board";
 import { TaskQuestionDialog } from "../cards/question-dialog";
-import { consumeBoardOpen } from "./params";
+import { consumeBoardOpenTarget } from "./params";
 import { openedTask } from "../data";
 
 /**
@@ -44,14 +44,18 @@ export function TasksBoardScreen(props: PluginScreenProps) {
   const paseo = usePaseo();
   const token = props.params.openRequest;
   useEffect(() => {
-    const agentId = consumeBoardOpen(props.host.id, token);
-    if (!agentId) return;
+    const target = consumeBoardOpenTarget(props.host.id, token);
+    if (!target) return;
     if (!navigation) {
       toast.error(language === "zh" ? "无法打开任务：当前客户端不支持导航" : "Cannot open task: navigation is unavailable in this client");
       return;
     }
-    navigation.openAgent({ agentId });
-    openedTask(paseo, agentId);
+    if (target.serverId) {
+      navigation.openAgent({ agentId: target.agentId, serverId: target.serverId });
+      return;
+    }
+    navigation.openAgent({ agentId: target.agentId });
+    openedTask(paseo, target.agentId);
   }, [props.host.id, token, navigation, toast, language, paseo]);
   const store = useTasksEnabledStore();
   // Off, as the startup read or the settings page said: say so, and read nothing more.

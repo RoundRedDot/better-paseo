@@ -8741,6 +8741,22 @@ describe("Tasks sidebar entry", () => {
     }
   });
 
+  it("opens a remote host's question agent with serverId and does not clear own-host unread marks", async () => {
+    const clearer = vi.fn(async () => {});
+    data.setUnreadClearer(clearer);
+    try {
+      const token = requestBoardOpen("host-1", "remote-q", "studio");
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(TasksBoardScreen, { theme, host: { id: "host-1", label: "Local" }, layout: { compact: true, platform: "ios" }, params: { openRequest: token }, navigation: { openAgent, openWorkspace: vi.fn() } } as never));
+        await Promise.resolve();
+      });
+      expect(openAgent).toHaveBeenCalledWith({ agentId: "remote-q", serverId: "studio" });
+      expect(clearer).not.toHaveBeenCalled();
+    } finally {
+      data.setUnreadClearer(null);
+    }
+  });
+
   it("draws needs input, running and review in that order with their lane icons", () => {
     host.counts = { running: 3, needsInput: 1, review: 2, done: 4 };
     const row = entry(null);
