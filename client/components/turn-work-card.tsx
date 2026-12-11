@@ -211,16 +211,6 @@ interface CardProps {
   flushBottom?: boolean;
 }
 
-/** What every details block a turn's work card opens starts with. */
-export function workDetailsPrefix(agentId: string, workKey: string): string {
-  return `${agentId}:work:${workKey}:`;
-}
-
-/** The details block a turn's work card opens for its steps. */
-export function workStepsId(agentId: string, workKey: string): string {
-  return `${workDetailsPrefix(agentId, workKey)}steps`;
-}
-
 export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, store, tokens, compact, flushBottom = false }: CardProps) {
   const { language } = useEnhancerPreferences();
   const text = STRINGS[resolveLanguage(language)] ?? STRINGS.en;
@@ -234,7 +224,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // The running card redraws with each live update; the turn's first thought rarely changes.
   const intent = useMemo(() => firstLine(work.intent), [work.intent]);
   const entry = useMemo<BlockEntry>(() => ({
-    id: workStepsId(agentId, work.key), agentId, at, kind: "tool", seq: 0,
+    id: `${agentId}:work:${work.key}:steps`, agentId, at, kind: "tool", seq: 0,
     mounted: true, navigable: false, hasBody: true, title: `${label} · ${summary}`, titleMono: false,
     subtitle: [], icon: "Hammer", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
     render: () => <WorkDetails agentId={agentId} at={at} workKey={work.key} calls={work.calls} intent={intent} text={text} tokens={tokens} compact={compact} />,
@@ -694,7 +684,7 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
       setInlinePath((current) => current === file.path ? null : file.path);
       return;
     }
-    const id = `${workDetailsPrefix(agentId, work.key)}file:${file.path}`;
+    const id = `${agentId}:work:${work.key}:file:${file.path}`;
     const calls = file.callIds.map((callId) => items.get(callId)).filter((item): item is ToolCallTimelineItem => Boolean(item));
     const count = fileCount(file, items, store);
     const entry: BlockEntry = {

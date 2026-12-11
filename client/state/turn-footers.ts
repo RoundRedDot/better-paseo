@@ -501,7 +501,10 @@ export function createTurnFooterStore(
       (!dependsOnLive || cached.liveRevision === liveRevision)) return cached.work;
     let next: TurnWork | null = null;
     if (span && (anchor.kind === "live" || (span.reply !== null && owns(span.reply.text)))) {
-      const collected = collectTurnWork(workEntries, span, key, live, liveThinking, passThroughTools);
+      // The running card's key names its turn: details opened from one turn's card stay that turn's,
+      // and the next turn's card, under another key, never takes them over.
+      const workKey = anchor.kind === "live" ? `${key}:${Date.parse(workEntries[span.start]!.timestamp)}` : key;
+      const collected = collectTurnWork(workEntries, span, workKey, live, liveThinking, passThroughTools);
       if (anchor.kind === "reply") {
         const footer = get(anchor.at, anchor.text);
         if (footer && footer.durationMs !== null) collected.durationMs = footer.durationMs;

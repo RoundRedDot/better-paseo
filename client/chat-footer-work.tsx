@@ -14,8 +14,13 @@
  * newest prompt card is the turn's (`state/latest-prompt.ts`). The row and
  * the footer read the same update, so the card moves between them in one
  * commit: on Fabric a footer that let go a commit later showed two cards for
- * a frame. Rows also report drawing it (`state/running-card-holders.ts`), for
- * any case those stores miss.
+ * a frame. The stores keep a row that has gone, so once the rows have
+ * reported what they draw (`state/running-card-holders.ts`) and none draws the
+ * card, the footer sets the stores' answer aside until it changes.
+ *
+ * The card's details belong to its turn: the running card's key names the
+ * turn (`state/turn-footers.ts`), so the next turn's card never takes over a
+ * panel opened from this one.
  *
  * A row taking the card over can land a few commits after the previous one
  * let it go, so the footer waits `FOOTER_SHOW_DELAY_MS` before it draws the
@@ -27,13 +32,12 @@ import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useAgent } from "@getpaseo/plugin/client";
 import { StyleSheet, View } from "react-native";
 import { useThemeTokens } from "./components/theme-tokens";
-import { TurnWorkCard, workDetailsPrefix } from "./components/turn-work-card";
+import { TurnWorkCard } from "./components/turn-work-card";
 import { itemRootFont } from "./components/host-font-escape";
 import { pluginRoot } from "./components/focus-ring";
 import { surfaceProps } from "./components/view-props";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
-import { detailsApi, readDetails } from "./details/details-store";
 import { useEnhancerPreferences } from "./preferences";
 import { useLiveTurnWork } from "./live-renderers";
 import { runningCardHeld, useRunningCardHeld } from "./state/running-card-holders";
@@ -111,7 +115,6 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
   const taken = useRowDrawsCard(agentId, since);
   const shown = useSustained(live.work !== null && !taken, running, since ?? -1, FOOTER_SHOW_DELAY_MS);
   useLayoutEffect(() => { drawn.current = shown; });
-  useCloseOrphanedDetails(agentId, live.work, shown, taken, running && fold);
   return (
     <>
       {/* A chat with no plugin row has nothing else to read the plugin's settings. */}
@@ -120,44 +123,6 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
     </>
   );
 });
-
-/**
- * The turn whose card each agent's footer drew last. Module state: the
- * details store outlives the chat, so the footer must know the turn after a
- * remount too.
- */
-const footerTurns = new Map<string, { key: string; since: number }>();
-
-/**
- * The footer's card going for good with no row taking it over (the turn
- * ended with no reply the plugin draws, the level changed, or the next turn
- * began, also while the chat was away) takes the details it opened along:
- * its steps, or a file's changes. Those stayed open under the running card's
- * IDs, and the next turn's card, under the same IDs, opened them again by
- * itself. `loading`: the turn may still be on its way (a remount reads it
- * again), so no card is not yet an answer.
- */
-function useCloseOrphanedDetails(agentId: string, work: { key: string; since: number } | null, shown: boolean, taken: boolean,
-  loading: boolean): void {
-  const key = work?.key ?? null;
-  const since = work?.since ?? null;
-  useEffect(() => {
-    const previous = footerTurns.get(agentId);
-    const current = key !== null && since !== null ? { key, since } : null;
-    if (previous && current && previous.key === current.key && previous.since === current.since) {
-      // The same turn: a row has its card now, or the footer is about to draw it again.
-      if (taken && !shown) footerTurns.delete(agentId);
-      return;
-    }
-    if (previous && !current && loading) return;
-    footerTurns.delete(agentId);
-    if (previous) {
-      const openId = readDetails(agentId).openId;
-      if (openId?.startsWith(workDetailsPrefix(agentId, previous.key))) detailsApi.close(agentId);
-    }
-    if (shown && current) footerTurns.set(agentId, current);
-  }, [agentId, key, since, shown, taken, loading]);
-}
 
 function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItemProps, "agentId" | "theme" | "layout"> & {
   work: NonNullable<ReturnType<typeof useLiveTurnWork>["work"]>;
