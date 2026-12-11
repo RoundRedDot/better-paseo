@@ -72,7 +72,7 @@ function setup(initial: TimelineEntry[]) {
   const agentId = `footer-work-${++agentSeq}`;
   let entries = initial;
   let handler: Parameters<PaseoAgentTimelineHandle["subscribe"]>[0] | null = null;
-  const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: async () => {} });
+  const release = Object.assign(vi.fn(), { ready: Promise.resolve(), subscriptionId: "s", release: vi.fn(async () => {}) });
   let gate: Promise<void> | null = null;
   const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => { if (gate) await gate; return page(entries); });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
@@ -80,6 +80,8 @@ function setup(initial: TimelineEntry[]) {
   const emit = (event: PaseoAgentTimelineEvent["event"]) => handler?.({ agentId, event } as PaseoAgentTimelineEvent);
   return {
     agentId,
+    /** Whether the timeline subscription has been let go. */
+    released: () => release.mock.calls.length + release.release.mock.calls.length > 0,
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** Reads wait until the returned function runs. */
     holdReads() { let open!: () => void; gate = new Promise((resolve) => { open = resolve; }); return () => { gate = null; open(); }; },
@@ -273,6 +275,8 @@ describe("running work card in the chat footer", () => {
       });
       await act(flush);
       expect(placed(renderer).footer).toHaveLength(0);
+      // An idle chat's footer reads nothing.
+      expect(harness.released()).toBe(true);
     } finally { await act(async () => renderer.unmount()); }
   });
 
@@ -388,6 +392,33 @@ describe("running work card in the chat footer", () => {
         expect(placed(renderer).footer).toHaveLength(0);
         expect(readDetails(harness.agentId).openId).toBe(closes ? null : id);
       } finally { await act(async () => renderer.unmount()); }
+    }
+  });
+
+  it("keeps or closes its details across the chat going away, by whether the turn is the same", async () => {
+    for (const nextTurn of [false, true]) {
+      runtime.agent = { ...runtime.agent, status: "running" };
+      const first = [prompt(1, "a"), call(shell("c0", "completed", 0), 2, "a")];
+      const harness = setup(first);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      const id = `${harness.agentId}:work:${placed(renderer).footer[0]!.props.work.key}:steps`;
+      await act(async () => detailsApi.open(harness.agentId, id, { independent: true, navigable: false }));
+      // The chat goes away (another chat opened); the details store keeps the panel's ID.
+      await act(async () => renderer.unmount());
+      if (nextTurn) harness.setEntries([...first, prompt(4, "b"), call(shell("c1", "completed", 0), 5, "b")]);
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      try {
+        expect(readDetails(harness.agentId).openId).toBe(nextTurn ? null : id);
+        await act(pastDelay);
+        expect(placed(renderer).footer.map((card) => card.props.work.since)).toEqual([nextTurn ? 4000 : 1000]);
+      } finally {
+        await act(async () => renderer.unmount());
+        await act(async () => detailsApi.close(harness.agentId));
+      }
     }
   });
 
