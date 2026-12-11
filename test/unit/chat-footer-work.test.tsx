@@ -637,14 +637,16 @@ describe("running work card in the chat footer", () => {
     await act(flush);
     await act(pastDelay);
     try {
-      // x completes at row 4, after a reply at row 3; the read draws the completion on x's row, which ends at 2.
+      // x streams at row 4 and completes at row 5, after a reply at row 3. The read the stream asks for draws
+      // the completion on x's row, which ends at 2: the stream's row is older than the read, and goes.
       harness.setEntries([prompt(1, "t"), call(shell("x", "completed", 0), 2, "t"), reply(3, "Looking", "t")]);
-      harness.setEndSeq(4);
-      const raw = { ...shell("x", "completed", 0), detail: { type: "unknown", input: null, output: null } } as ToolCallTimelineItem;
-      await act(async () => { harness.live(raw, "t", 4); });
+      harness.setEndSeq(5);
+      await act(async () => { harness.live(shell("x", "running"), "t", 4); });
       await act(flush);
       await act(pastDelay);
-      expect(placed(renderer).footer.map((card) => card.props.work.steps.map((step: { callId: string }) => step.callId))).toEqual([["x"]]);
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work.current).toBeNull();
+      expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
     } finally { await act(async () => renderer.unmount()); }
   });
 
@@ -821,21 +823,26 @@ describe("running work card in the chat footer", () => {
   });
 
   it("keeps a call's known detail when its completion comes without one", async () => {
-    const harness = setup([prompt(1, "t"), call(shell("x", "running"), 2, "t")]);
-    let renderer!: TestRenderer.ReactTestRenderer;
-    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
-    await act(flush);
-    await act(pastDelay);
-    try {
-      const reads = harness.reads();
-      const raw = { ...shell("x", "completed", 0), detail: { type: "unknown", input: null, output: null } } as ToolCallTimelineItem;
-      await act(async () => { harness.live(raw, "t"); });
+    for (const known of ["read", "live"] as const) {
+      runtime.agent = { ...runtime.agent, status: "running" };
+      // The detail is known from the read's row, or only from the call's earlier live update.
+      const harness = setup([prompt(1, "t"), known === "read" ? call(shell("x", "running"), 2, "t") : call(shell("c0", "completed", 0), 2, "t")]);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
       await act(flush);
-      expect(harness.reads()).toBe(reads);
-      const [work] = placed(renderer).footer.map((card) => card.props.work);
-      expect(work.current).toBeNull();
-      expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
-    } finally { await act(async () => renderer.unmount()); }
+      await act(pastDelay);
+      try {
+        if (known === "live") await act(async () => { harness.live(shell("x", "running"), "t"); });
+        const reads = harness.reads();
+        const raw = { ...shell("x", "completed", 0), detail: { type: "unknown", input: null, output: null } } as ToolCallTimelineItem;
+        await act(async () => { harness.live(raw, "t"); });
+        await act(flush);
+        expect(harness.reads()).toBe(reads);
+        const [work] = placed(renderer).footer.map((card) => card.props.work);
+        expect(work.current).toBeNull();
+        expect(work.steps.map((step: { callId: string }) => step.callId)).toEqual(known === "read" ? ["x"] : ["c0", "x"]);
+      } finally { await act(async () => renderer.unmount()); }
+    }
   });
 
   it("names the running command again when the call's command changes", async () => {
