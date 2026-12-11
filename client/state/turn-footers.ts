@@ -468,6 +468,16 @@ export function createTurnFooterStore(
     return pending;
   }
 
+  /**
+   * Something retains the store again after nothing did. Meanwhile the store kept only its subscription:
+   * reads in flight went on unpublished, turn events read nothing, and the tail page other stores of the
+   * agent cached may predate both. Nothing it holds is known to be current, so it reads afresh, setting
+   * aside any read in flight. Rows mounting in the same commit share that one read.
+   */
+  function resume() {
+    void refresh();
+  }
+
   function refresh(): Promise<void> {
     pageReader.invalidate();
     generation++;
@@ -758,6 +768,7 @@ export function createTurnFooterStore(
      * The product card does not call this.
      */
     retainLive() {
+      const resumed = !retained();
       liveRetains++;
       connect();
       // Calls went uncopied since the last read: read past them. The tail page is shared by every store of
@@ -772,7 +783,8 @@ export function createTurnFooterStore(
       }
       // A read in flight, or one given up, has not published its entries: ask, and the read that lands
       // keeps asking only if its own entries need more (`dirty`).
-      if (missed || pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
+      if (resumed) resume();
+      else if (missed || pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
       // The running card passes from row to row as rows arrive: the row
       // giving it up releases in the same commit the next row retains. The
       // release waits for that commit to finish, so the store neither drops
@@ -804,11 +816,13 @@ export function createTurnFooterStore(
       return () => { observers--; disconnect(); };
     },
     retain(at: number, text: string) {
+      const resumed = !retained();
       const target = { at, text };
       targets.add(target);
       connect();
       // As for `retainLive`: the published entries say nothing of a read in flight or given up.
-      if (pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
+      if (resumed) resume();
+      else if (pending || readForLive || !entries.length || needsOlder(entries, fromStart)) void request();
       return () => {
         targets.delete(target);
         disconnect();

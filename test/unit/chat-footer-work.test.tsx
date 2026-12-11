@@ -48,6 +48,7 @@ import { TurnWorkCard } from "../../client/components/turn-work-card";
 import { ChatFooterWork, FOOTER_SHOW_DELAY_MS } from "../../client/chat-footer-work";
 import { useHoldRunningCard, useRunningCardHeld } from "../../client/state/running-card-holders";
 import { resetTimelineTailsForTests } from "../../client/timeline-tail";
+import { getAgentTimelinePageReader } from "../../client/state/agent-timeline-page-reader";
 import { updateEnhancerPreferences } from "../../client/preferences";
 import { detailsApi, MARKER_LINGER_MS, readDetails } from "../../client/details/details-store";
 import { DisclosureHeader } from "../../client/ui/disclosure-header";
@@ -1150,6 +1151,67 @@ describe("running work card in the chat footer", () => {
     } finally {
       await act(async () => renderer?.unmount());
       updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
+  it("sets aside a read from before a turn change that came while nothing retained the store", async () => {
+    const before = [prompt(1, "old"), reply(2, "Old answer", "old"), prompt(3, "t"), call(shell("x", "running"), 4, "t"),
+      reply(5, "Working", "t")];
+    const harness = setup(before);
+    harness.setActiveTurn("t");
+    // The first read awaits the earlier turn's records.
+    let answer!: () => void;
+    runtime.rpc = () => new Promise((resolve) => { answer = () => resolve(null); });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 5, "Working", "streaming"))); });
+      await act(flush);
+      // Only the streaming reply observes at the detailed level when the turn is canceled and the next begins.
+      await level("detailed");
+      harness.setEntries([...before, prompt(6, "u")]);
+      harness.setActiveTurn("u");
+      await act(async () => {
+        harness.emit({ type: "turn_canceled", provider: "codex", turnId: "t" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit({ type: "turn_started", provider: "codex", turnId: "u" } as PaseoAgentTimelineEvent["event"]);
+      });
+      await level("standard");
+      runtime.rpc = () => Promise.resolve(null);
+      await act(async () => answer());
+      await act(flush);
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      expect([...rows, ...inFooter].flatMap(callIds)).toEqual([]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
+  it("does not take a tail page another store cached before it subscribed", async () => {
+    const turn = [prompt(1, "t"), call(shell("x", "running"), 2, "t")];
+    const harness = setup(turn);
+    // Another store of the agent (message senders) reads and keeps the tail while x runs.
+    const reader = getAgentTimelinePageReader(runtime.api as object, harness.agentId);
+    const timeline = (runtime.api as { agents: { ref: (id: string) => { timeline: never } } }).agents.ref(harness.agentId).timeline;
+    const stop = reader.observe(timeline);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await reader.tail(timeline);
+      // x finishes while the footer store has no subscription to hear it.
+      harness.setEntries([prompt(1, "t"), { ...call(shell("x", "completed", 0), 2, "t"), seqEnd: 3 }]);
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work?.current).toBeNull();
+      expect(work?.steps.map((step: { callId: string }) => step.callId)).toEqual(["x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      stop();
     }
   });
 
