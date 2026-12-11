@@ -60,6 +60,13 @@ describe("localPath", () => {
     expect(localPath("/tmp/%E0%A4%A.md")).toBeNull();
   });
 
+  it("preserves explicit file selectors without treating anchored URLs as local files", () => {
+    expect(localPath("notes.md:12-19", true)).toBe("notes.md:12-19");
+    expect(localPath("notes.md#L12", true)).toBe("notes.md#L12");
+    expect(localPath("https://example.com/notes.md#L12", true)).toBeNull();
+    expect(localPath("mailto:docs@example.com#L12", true)).toBeNull();
+  });
+
   it("refuses network shares and device paths (issue #25)", () => {
     expect(localPath("\\\\server\\share\\a.png")).toBeNull();
     expect(localPath("\\\\?\\UNC\\server\\share\\a.png")).toBeNull();

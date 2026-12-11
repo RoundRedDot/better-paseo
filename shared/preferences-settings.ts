@@ -166,6 +166,7 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   assistantMarkdown: flag(true),
   liveUiReplies: flag(true),
   showReplyFooter: flag(true),
+  fileOpeningMode: z.enum(["better-paseo", "paseo"]).catch("better-paseo"),
   passThroughTools: z.string().trim().max(PASS_THROUGH_TOOLS_MAX_LENGTH).catch(""),
   googleFavicons: flag(false),
   linkTitles: flag(true),

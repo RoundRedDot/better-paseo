@@ -183,6 +183,46 @@ describe("inline path theme color", () => {
 });
 
 describe("iOS Markdown prose", () => {
+  it.each(["web", "ios"])("opens the Markdown destination and inline line range in the native viewer on %s", async (platform) => {
+    os.__rnMockOS = platform;
+    const openFile = vi.fn(() => true);
+    const openUrl = vi.spyOn(Linking, "openURL");
+    const openDesktopUrl = vi.fn();
+    vi.stubGlobal("paseoDesktop", { opener: { openUrl: openDesktopUrl } });
+    const docs = "https://example.com/docs.md#L12";
+    const source = "[`label.ts`](main.ts#L11-L19) and `src/app.ts:23-25` plus [Docs](" + docs + ")";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { renderer = TestRenderer.create(React.createElement(MarkdownView, {
+      text: source, tokens, variant: "document", openFile,
+    })); });
+    try {
+      await act(async () => {
+        if (platform === "ios") {
+          const press = native(renderer)[0]!.props.onLinkPress;
+          press({ nativeEvent: { url: "bc-prose://0" } });
+          press({ nativeEvent: { url: "bc-prose://path/1" } });
+          press({ nativeEvent: { url: "bc-prose://2" } });
+        } else {
+          const pressPath = (label: string) => renderer.root.findAll((node) =>
+            node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!.props.onPress();
+          pressPath("main.ts#L11-L19");
+          pressPath("src/app.ts");
+          const webLink = renderer.root.findAll((node) =>
+            node.props.dataSet?.bclinkhref === docs && typeof node.props.onPress === "function")[0]!;
+          webLink.props.onPress();
+        }
+      });
+      expect(openFile.mock.calls).toEqual([["main.ts#L11-L19"], ["src/app.ts:23-25"]]);
+      expect(platform === "web" ? openDesktopUrl : openUrl).toHaveBeenCalledWith(docs);
+      expect(openPath).not.toHaveBeenCalled();
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => renderer.unmount());
+      openUrl.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("uses one selectable EnrichedMarkdown view across all inline runs, with existing reading styles", async () => {
     const renderer = await render("See **bold** and *italic* with `value`.");
     expect(native(renderer)).toHaveLength(1);

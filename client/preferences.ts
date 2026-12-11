@@ -163,6 +163,8 @@ export interface EnhancerPreferences {
   liveUiReplies: boolean;
   /** The plugin's footer under a completed turn's final reply. Paseo 0.17.5 and later draw their own below it. */
   showReplyFooter: boolean;
+  /** Which renderer handles replies containing local files. */
+  fileOpeningMode: StoredPreferences["fileOpeningMode"];
   /** Tool names and MCP server names whose calls stay with the host or another plugin. */
   passThroughTools: string;
   /**
@@ -266,6 +268,7 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   // by default; without one Paseo shows ordinary Markdown.
   liveUiReplies: true,
   showReplyFooter: true,
+  fileOpeningMode: "better-paseo",
   passThroughTools: "",
   googleFavicons: false,
   linkTitles: true,

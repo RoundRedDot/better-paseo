@@ -5,6 +5,7 @@ import { inlineText } from "./inline-text";
 import { localImagePath, localPath } from "./local-path";
 import { lexBlock } from "../lex";
 import { parseWebLink } from "../../../tools/web-link";
+import { splitFileLocation } from "../../../paths/file-location";
 import { publicHost } from "../../../../shared/public-host";
 import { hasMentionInline, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
 
@@ -73,7 +74,7 @@ function code(text: string): string {
 }
 
 /** Re-emit parsed runs, preserving our literal HTML, breaks, image labels and path actions. */
-function proseWriter(favicon?: FaviconPolicy) {
+function proseWriter(favicon?: FaviconPolicy, nativeFileLinks = false) {
   const links: ProseLink[] = [];
   const hosts: string[] = [];
   const seenHosts = new Set<string>();
@@ -100,23 +101,26 @@ function proseWriter(favicon?: FaviconPolicy) {
   };
   // Links are bold (the native link style has no weight): a label is wrapped
   // once, and `bold` drops the markers of a `strong` inside it.
-  const walk = (runs: readonly Token[] = [], bold = false): string => (normalizeMentionInlineBreaks(runs) ?? []).map((token): string => {
+  const walk = (runs: readonly Token[] = [], bold = false, inNativeLinkLabel = false): string =>
+    (normalizeMentionInlineBreaks(runs) ?? []).map((token): string => {
     switch (token.type) {
-      case "text": return token.tokens ? walk(token.tokens, bold) : escapeProse(softBreaks(decodeEntities(token.text)));
+      case "text": return token.tokens ? walk(token.tokens, bold, inNativeLinkLabel) : escapeProse(softBreaks(decodeEntities(token.text)));
       case "escape": return escapeProse(token.text);
       case "br": return "\n";
       case "html": return escapeProse(token.raw);
       case "mention": return escapeProse(mentionLabel(token as unknown as MentionToken));
       case "codespan": {
         const label = code(token.text);
-        return isPathLike(token.text) ? link(bold ? label : `**${label}**`, "path", token.text) : label;
+        const path = isPathLike(token.text) || (nativeFileLinks && isPathLike(splitFileLocation(token.text).path));
+        return path && !inNativeLinkLabel ? link(bold ? label : `**${label}**`, "path", token.text) : label;
       }
-      case "strong": return bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
-      case "em": return `_${walk(token.tokens, bold)}_`;
-      case "del": return `~~${walk(token.tokens, bold)}~~`;
+      case "strong": return bold ? walk(token.tokens, true, inNativeLinkLabel) : `**${walk(token.tokens, true, inNativeLinkLabel)}**`;
+      case "em": return `_${walk(token.tokens, bold, inNativeLinkLabel)}_`;
+      case "del": return `~~${walk(token.tokens, bold, inNativeLinkLabel)}~~`;
       case "link": {
-        const path = localPath(token.href);
-        const label = bold ? walk(token.tokens, true) : `**${walk(token.tokens, true)}**`;
+        const path = localPath(token.href, nativeFileLinks);
+        const labelText = walk(token.tokens, true, nativeFileLinks);
+        const label = bold ? labelText : `**${labelText}**`;
         if (path !== null) return link(label, "file", path, inlineText(token.tokens));
         return lead(token.href) + link(label, "url", token.href);
       }
@@ -132,8 +136,8 @@ function proseWriter(favicon?: FaviconPolicy) {
   return { inline: walk, links, hosts };
 }
 
-export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
-  const writer = proseWriter(favicon);
+export function nativeProseSource(tokens: readonly Token[], favicon?: FaviconPolicy, nativeFileLinks = false): NativeProseSource {
+  const writer = proseWriter(favicon, nativeFileLinks);
   return { markdown: writer.inline(tokens), links: writer.links, hosts: writer.hosts };
 }
 
@@ -157,8 +161,8 @@ export function nativeList(token: Token): boolean {
     item.tokens.every((child) => child.type === "space" || nativeParagraphs([child])));
 }
 
-export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPolicy): NativeProseSource {
-  const writer = proseWriter(favicon);
+export function nativeBlockSource(tokens: readonly Token[], favicon?: FaviconPolicy, nativeFileLinks = false): NativeProseSource {
+  const writer = proseWriter(favicon, nativeFileLinks);
   const blocks = (runs: readonly Token[]): string => runs.map((token): string => {
     if (token.type === "space") return "";
     if (token.type === "list") return (token as Tokens.List).items.map((item, index) => {
