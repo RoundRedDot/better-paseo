@@ -78,7 +78,7 @@ describe("mcpServiceIcon", () => {
     ["mcp__supabase__execute_sql", "brand:supabase"],
     ["mcp__stripe__create_customer", "brand:stripe"],
     ["mcp__mongodb__find", "brand:mongodb"],
-    ["mcp__paseo__browser_click", "brand:Paseo"],
+    ["mcp__paseo__list_terminals", "brand:Paseo"],
     ["mcp__plugin_context7_context7__query-docs", "LibraryBig"],
     ["mcp__sequential-thinking__sequentialthinking", "Lightbulb"],
     ["mcp__time__get_current_time", "Clock"],
