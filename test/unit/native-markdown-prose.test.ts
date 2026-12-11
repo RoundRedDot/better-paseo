@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Lexer } from "../../client/vendor/marked";
-import { nativeProseSource, escapeProse, groupNativeParagraphs, nativeBlockSource, nativeList } from "../../client/components/markdown/render/native-prose-source";
+import { nativeProseSource, escapeProse, escapeStandaloneProse, groupNativeParagraphs, nativeBlockSource, nativeList } from "../../client/components/markdown/render/native-prose-source";
 
 const copy = vi.hoisted(() => vi.fn(async () => true));
 const readText = vi.hoisted(() => vi.fn(async ({ path }: { path: string }) => ({ path, text: "file contents" as string | null, bytes: 13 as number | null, error: null as string | null, errorKind: undefined as "missing" | undefined })));
@@ -13,17 +13,37 @@ vi.mock("../../client/ui/use-input-capabilities", () => ({
 }));
 vi.mock("react-native", async () => ({ ...await import("./helpers/rn-mock"), UIManager: { hasViewManagerConfig: () => true } }));
 vi.mock("../../client/ui/use-copy", () => ({ useCopy: () => ({ copy }) }));
+const hostMarkdownControl = vi.hoisted(() => ({
+  available: false,
+  renders: 0,
+  throwError: null as Error | null,
+  onRender: null as (() => void) | null,
+}));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
-  return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
-    Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error: toastError }) };
+  const HostMarkdown = (props: { children: string }) => {
+    hostMarkdownControl.renders += 1;
+    hostMarkdownControl.onRender?.();
+    if (hostMarkdownControl.throwError) throw hostMarkdownControl.throwError;
+    return React.createElement("HostMarkdown", props);
+  };
+  return {
+    Icon: (props: object) => React.createElement("Icon", props),
+    ScrollView: rn.ScrollView,
+    Modal: rn.View,
+    TextInput: rn.TextInput,
+    useToast: () => ({ error: toastError }),
+    get Markdown() {
+      return hostMarkdownControl.available ? HostMarkdown : undefined;
+    },
+  };
 });
 const openExternalUrl = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: (rpc?: { name?: string }) => rpc?.name === "file.text" ? readText : rpc?.name === "file.reveal" ? openPath : async () => null, usePaseo: () => null, openExternalUrl }));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { MarkdownView } = await import("../../client/components/markdown/markdown-view");
-const { MarkdownProse } = await import("../../client/components/markdown/render/prose");
+const { MarkdownProse, resetNativeProseWarmupForTests } = await import("../../client/components/markdown/render/prose");
 const { buildStyles, variantMetrics } = await import("../../client/components/markdown/render/styles");
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { PathContext } = await import("../../client/ui/path-text");
@@ -31,7 +51,16 @@ const { Linking } = await import("react-native");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const os = globalThis as { __rnMockOS?: string };
-afterEach(() => { os.__rnMockOS = undefined; input.hover = false; vi.clearAllMocks(); });
+afterEach(() => {
+  os.__rnMockOS = undefined;
+  input.hover = false;
+  hostMarkdownControl.available = false;
+  hostMarkdownControl.renders = 0;
+  hostMarkdownControl.throwError = null;
+  hostMarkdownControl.onRender = null;
+  resetNativeProseWarmupForTests();
+  vi.clearAllMocks();
+});
 const colors = { surface0: "#181818", surface1: "#222222", surface2: "#333333", border: "#444444",
   foreground: "#eeeeee", foregroundMuted: "#999999", accent: "#6688ff", accentForeground: "#ffffff",
   statusSuccess: "#00aa00", statusWarning: "#ffaa00", statusDanger: "#ff0000" };
@@ -49,6 +78,7 @@ describe("native prose source", () => {
     const source = nativeProseSource(inline("&lt;b&gt;literal&lt;/b&gt; &amp; &#35; title <b>x</b>"));
     expect(source.markdown).toBe("\\<b\\>literal\\</b\\> \\& \\# title \\<b\\>x\\</b\\>");
     expect(escapeProse("# heading\n- item\n```code\n[link](x)")).toBe("\\# heading\n\\- item\n\\`\\`\\`code\n\\[link\\]\\(x\\)");
+    expect(escapeStandaloneProse("    indented()\n\ttabbed()\n  two")).toBe("\u00a0\u00a0\u00a0\u00a0indented\\(\\)\n\u00a0\u00a0\u00a0\u00a0tabbed\\(\\)\n  two");
   });
   it("retains backticks and boundary spaces in code spans", () => {
     expect(nativeProseSource([{ type: "codespan", raw: "", text: "`x`" }]).markdown).toBe("`` `x` ``");
@@ -433,6 +463,123 @@ describe("iOS Markdown prose", () => {
     await act(async () => renderer.update(React.createElement(MarkdownView, { text: source, tokens, variant: "document" })));
     expect(native(renderer)).toHaveLength(0);
     expect(renderer.root.findAll((node) => String(node.type) === "Text")[0]!.props).toBe(first);
+    await act(async () => renderer.unmount());
+  });
+});
+
+describe("iOS EnrichedMarkdown warm-up and boundary fallback", () => {
+  it("falls back before warm-up, warms host Markdown once, and then switches to EnrichedMarkdown", async () => {
+    os.__rnMockOS = "ios";
+    hostMarkdownControl.available = true;
+    let viewConfigRegistered = false;
+    const events: string[] = [];
+    hostMarkdownControl.onRender = () => {
+      viewConfigRegistered = true;
+      events.push("warmup");
+    };
+    const GuardedEnrichedMarkdown = (props: Record<string, unknown>) => {
+      if (!viewConfigRegistered) {
+        throw new Error("View config getter callback for component `EnrichedMarkdown` must be a function (received `undefined`).");
+      }
+      events.push("native");
+      return React.createElement("EnrichedMarkdown", props);
+    };
+    resetNativeProseWarmupForTests(GuardedEnrichedMarkdown);
+
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(MarkdownView, { text: "First **paragraph**.\n\nSecond paragraph.", tokens, variant: "document" }));
+    });
+
+    expect(hostMarkdownControl.renders).toBe(1);
+    expect(events[0]).toBe("warmup");
+    expect(events).toContain("native");
+    expect(native(renderer)).toHaveLength(2);
+    expect(renderer.root.findAll((node) => String(node.type) === "HostMarkdown")).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
+  it("catches a missing EnrichedMarkdown view config and degrades to ProseText instead of crashing", async () => {
+    os.__rnMockOS = "ios";
+    hostMarkdownControl.available = false;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const MissingEnrichedMarkdown = () => {
+      throw new Error("View config getter callback for component `EnrichedMarkdown` must be a function (received `undefined`).");
+    };
+    resetNativeProseWarmupForTests(MissingEnrichedMarkdown);
+
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(MarkdownProse, {
+          context,
+          style: context.styles.paragraph,
+          tokens: inline("Fallback **copy**"),
+        }));
+      });
+      expect(native(renderer)).toHaveLength(0);
+      expect(JSON.stringify(renderer.toJSON())).toContain("Fallback ");
+      expect(JSON.stringify(renderer.toJSON())).toContain("copy");
+    } finally {
+      await act(async () => renderer?.unmount());
+      consoleError.mockRestore();
+    }
+  });
+
+  it("stays on ProseText fallback when host Markdown warm-up throws", async () => {
+    os.__rnMockOS = "ios";
+    hostMarkdownControl.available = true;
+    hostMarkdownControl.throwError = new Error("host markdown exploded");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ForbiddenEnrichedMarkdown = () => {
+      throw new Error("should not mount EnrichedMarkdown after failed warmup");
+    };
+    resetNativeProseWarmupForTests(ForbiddenEnrichedMarkdown);
+
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(MarkdownProse, {
+          context,
+          style: context.styles.paragraph,
+          tokens: inline("Still readable"),
+        }));
+      });
+      expect(hostMarkdownControl.renders).toBeGreaterThan(0);
+      const rendersAfterFail = hostMarkdownControl.renders;
+      expect(native(renderer)).toHaveLength(0);
+      expect(JSON.stringify(renderer.toJSON())).toContain("Still readable");
+      // Subsequent mounts must not retry a failed warm-up.
+      let second!: ReturnType<typeof TestRenderer.create>;
+      await act(async () => {
+        second = TestRenderer.create(React.createElement(MarkdownProse, {
+          context,
+          style: context.styles.paragraph,
+          tokens: inline("Second block"),
+        }));
+      });
+      expect(hostMarkdownControl.renders).toBe(rendersAfterFail);
+      expect(native(second)).toHaveLength(0);
+      await act(async () => second.unmount());
+    } finally {
+      await act(async () => renderer?.unmount());
+      consoleError.mockRestore();
+    }
+  });
+
+  it("keeps line-clamped prose on ProseText instead of EnrichedMarkdown", async () => {
+    os.__rnMockOS = "ios";
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(MarkdownProse, {
+        context,
+        style: context.styles.paragraph,
+        numberOfLines: 2,
+        tokens: inline("Clamped **heading**"),
+      }));
+    });
+    expect(native(renderer)).toHaveLength(0);
+    expect(JSON.stringify(renderer.toJSON())).toContain("Clamped ");
     await act(async () => renderer.unmount());
   });
 });

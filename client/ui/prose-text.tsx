@@ -15,44 +15,61 @@ import {
 } from "react";
 import { Platform, StyleSheet, Text, UIManager, type TextProps, type TextStyle } from "react-native";
 import { contentTextProps, contentTextStyle } from "./content-text";
+import { createErrorBoundary } from "./error-boundary";
 import { selectionColorProps } from "../components/text-selection";
-
 /**
- * Prose that iOS can select a range of.
+ * Prose that iOS can select a range of on older hosts that still ship
+ * `react-native-uitextview` (`RNUITextView` / `RNUITextViewChild`).
  *
- * On iOS a `<Text selectable>` long press offers one "Copy" for the whole run:
- * no cursor, no handles, no partial selection. Paseo's own Markdown avoids
- * this with react-native-uitextview, a UITextView-backed text, and the host
- * app registers its two native components (`RNUITextView`, `RNUITextViewChild`)
- * when its stream view loads. A plugin cannot bundle native code, but it can
- * render a registered native component by name, so on iOS prose goes through
- * the same pair: the root is one UITextView, and every run inside it is a
- * child that adds a styled fragment to the root's attributed string.
+ * Paseo 0.12+ removed `react-native-uitextview` in favor of
+ * `react-native-enriched-markdown`, so on current hosts `hasViewManagerConfig`
+ * is false and `ProseText` renders plain `<Text selectable>`. If an older or
+ * custom host exposes the native view manager but has not registered its JS
+ * view config (e.g. Bridgeless + Metro inlineRequires), `NativeTextBoundary`
+ * catches the missing-view-config invariant and degrades permanently to plain
+ * `<Text selectable>` instead of crashing the surface.
  *
- * Web and Android keep `<Text selectable>`, which already selects ranges.
+ * Web and Android always keep `<Text selectable>`, which already selects ranges.
  */
 
-const ROOT = "RNUITextView" as unknown as ElementType;
+let ROOT: ElementType = "RNUITextView" as unknown as ElementType;
 const CHILD = "RNUITextViewChild" as unknown as ElementType;
 
 let nativeChecked: boolean | undefined;
+let nativeUnavailable = false;
 
+/** Test-only reset for `ProseText` native availability and root element type. */
+export function resetProseTextForTests(rootElement?: ElementType) {
+  nativeChecked = undefined;
+  nativeUnavailable = false;
+  ROOT = rootElement ?? ("RNUITextView" as unknown as ElementType);
+}
 /**
- * Whether the host has the UITextView pair. Every host on SDK 0.11 does; the
- * check keeps an older or stripped host on plain `Text` instead of an
- * "unimplemented component" box.
+ * Whether the host has the UITextView pair and has not failed view-config
+ * lookup. Keeps newer/stripped hosts and lazy-loaded Bridgeless hosts on plain
+ * `Text` instead of throwing an invariant violation.
  */
 function nativeProse(): boolean {
-  if (Platform.OS !== "ios") return false;
+  if (Platform.OS !== "ios" || nativeUnavailable) return false;
   if (nativeChecked === undefined) {
     try {
-      nativeChecked = UIManager.hasViewManagerConfig(ROOT as unknown as string);
+      nativeChecked = UIManager.hasViewManagerConfig("RNUITextView");
     } catch {
       nativeChecked = false;
     }
   }
   return nativeChecked;
 }
+
+function isMissingViewConfig(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message.includes("View config getter callback") || message.includes("View config not found");
+}
+
+const NativeTextBoundary = createErrorBoundary({
+  shouldCatch: isMissingViewConfig,
+  onCatch: () => { nativeUnavailable = true; },
+});
 
 interface Run {
   style: TextStyle;
@@ -186,9 +203,17 @@ export function ProseText({ style, children, ...rest }: TextProps) {
     </ROOT>
   );
   return (
-    <RunContext.Provider value={run}>
-      {redraw ? <RedrawAtRest redraw={redraw} signature={textSignature(style, children)}>{root}</RedrawAtRest> : root}
-    </RunContext.Provider>
+    <NativeTextBoundary
+      fallback={() => (
+        <Text selectable style={[style, contentTextStyle()]} {...selectionColorProps()} {...rest} {...contentTextProps()}>
+          {children}
+        </Text>
+      )}
+    >
+      <RunContext.Provider value={run}>
+        {redraw ? <RedrawAtRest redraw={redraw} signature={textSignature(style, children)}>{root}</RedrawAtRest> : root}
+      </RunContext.Provider>
+    </NativeTextBoundary>
   );
 }
 

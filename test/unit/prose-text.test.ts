@@ -100,6 +100,31 @@ describe("ProseText on iOS", () => {
     expect(root.type).toBe("Text");
     expect(root.props.selectable).toBe(true);
   });
+
+  it("degrades to selectable Text when RNUITextView throws a missing view config invariant", async () => {
+    const loaded = await load(true);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const MissingRoot = () => {
+      throw new Error("View config getter callback for component `RNUITextView` must be a function (received `undefined`).");
+    };
+    loaded.resetProseTextForTests(MissingRoot);
+    let renderer!: ReturnType<typeof loaded.TestRenderer.create>;
+    try {
+      await loaded.act(async () => {
+        renderer = loaded.TestRenderer.create(
+          React.createElement(loaded.ProseText, { style: { fontSize: 15 } }, "Fallback text"),
+        );
+      });
+      const root = renderer.toJSON() as unknown as Node;
+      expect(root.type).toBe("Text");
+      expect(root.props.selectable).toBe(true);
+      expect(JSON.stringify(root)).toContain("Fallback text");
+    } finally {
+      await loaded.act(async () => renderer?.unmount());
+      loaded.resetProseTextForTests();
+      consoleError.mockRestore();
+    }
+  });
 });
 
 describe("ProseText in a drawer sliding in on iOS", () => {
