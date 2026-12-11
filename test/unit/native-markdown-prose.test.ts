@@ -152,9 +152,11 @@ describe("inline path theme color", () => {
 });
 
 describe("iOS Markdown prose", () => {
-  it("uses one selectable native view across all inline runs, with existing reading styles", async () => {
+  it("uses one selectable EnrichedMarkdown view across all inline runs, with existing reading styles", async () => {
     const renderer = await render("See **bold** and *italic* with `value`.");
     expect(native(renderer)).toHaveLength(1);
+    expect(String(native(renderer)[0]!.type)).toBe("EnrichedMarkdown");
+    expect(renderer.root.findAll((node) => String(node.type) === "EnrichedMarkdownText")).toHaveLength(0);
     expect(native(renderer)[0]!.props).toMatchObject({ selectable: true, enableLinkPreview: false,
       enableBlockContextMenu: false, streamingAnimation: false, allowTrailingMargin: false,
       markdownStyle: { paragraph: { color: tokens.foreground, marginBottom: variantMetrics("document", tokens.typography.content.size).blockGap },
@@ -165,7 +167,7 @@ describe("iOS Markdown prose", () => {
   it("covers headings, lists and quotes without replacing the table's cell renderer", async () => {
     const renderer = await render("# Heading\n\n- list **body**\n\n> quoted body\n\n| col |\n| --- |\n| cell |");
     expect(native(renderer).map((node) => node.props.markdown)).toEqual(["Heading", "- list **body**", "quoted body"]);
-    expect(String(native(renderer)[1]!.type)).toBe("EnrichedMarkdown");
+    expect(native(renderer).map((node) => String(node.type))).toEqual(["EnrichedMarkdown", "EnrichedMarkdown", "EnrichedMarkdown"]);
     expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.testID === "markdown-table-cell")).toHaveLength(2);
     await act(async () => renderer.unmount());
   });

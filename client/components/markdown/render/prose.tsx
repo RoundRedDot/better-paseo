@@ -20,10 +20,11 @@ import { linkFaviconSize } from "./inline";
 import { faviconFailed, faviconLoaded, faviconSource, prefetchFavicon, siteFaviconUrl, useFaviconSites } from "../../favicon-cache";
 import { webLinkSites, type FaviconPolicy } from "./native-prose-source";
 
-// Paseo 0.12 registers this Fabric component and its view config before rendering plugins.
-// Use the host's native view without bundling a second Markdown runtime or native library.
-const NativeProse = "EnrichedMarkdownText" as unknown as ElementType;
-const NativeListProse = "EnrichedMarkdown" as unknown as ElementType;
+// Paseo 0.20 enables Metro inlineRequires and always renders Markdown with `flavor="github"`,
+// so only `EnrichedMarkdown` is guaranteed to register its Fabric view config on startup;
+// `EnrichedMarkdownText` is never evaluated unless CommonMark renders, throwing an invariant
+// violation when mounted by string name. Use `EnrichedMarkdown` for all iOS native prose.
+const NativeProse = "EnrichedMarkdown" as unknown as ElementType;
 const FLAGS = { latexMath: false, hardSoftBreaks: true, preserveBlankLines: true };
 const GROUP_FLAGS = { ...FLAGS, preserveBlankLines: false };
 
@@ -111,8 +112,6 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
   const markdown = prefix ? escapeProse(prefix) + source.markdown : source.markdown;
   const unordered = blockTokens?.some((token) => token.type === "list" && !(token as Tokens.List).ordered) ?? false;
   const markdownStyle = useMemo(() => nativeStyle(style, context, gap, unordered), [style, context, gap, unordered]);
-  // The host uses the GFM container for lists; its native block layout owns wrapping.
-  const Component = blockTokens?.some((token) => token.type === "list") ? NativeListProse : NativeProse;
   const props = { ...rest, markdown, markdownStyle, style: [style, { backgroundColor: "transparent" }],
     // Fabric processes this ColorValue before UIKit applies it as tintColor.
     selectionColor: context.tokens.textSelectionTint,
@@ -122,8 +121,8 @@ function IOSProse({ context, tokens, text, prefix, style, blockTokens, gap, ...r
     selectionMenuConfig: { copyAsMarkdown: false, copyImageUrl: false, copyLabel: "Copy" } };
   // Ordinary prose carries no clipboard controllers, effects, or path-context subscriptions.
   return source.links.some((link) => link.kind !== "url")
-    ? <IOSProseWithPaths component={Component} nativeProps={props} source={source} context={context} />
-    : <Component {...props} onLinkPress={({ nativeEvent }: LinkEvent) => {
+    ? <IOSProseWithPaths component={NativeProse} nativeProps={props} source={source} context={context} />
+    : <NativeProse {...props} onLinkPress={({ nativeEvent }: LinkEvent) => {
       selection?.cancel();
       const link = source.links[linkIndex(nativeEvent.url)];
       if (link?.kind === "url") openLink(link.target);

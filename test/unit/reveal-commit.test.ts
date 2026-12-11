@@ -140,7 +140,7 @@ describe("reveal and the commit that brings the text", () => {
       await act(async () => { header.props.onPress(); });
       expect(revealCalls.some((call) => call.text === latest && call.phase === "streaming")).toBe(true);
       expect(os === "ios"
-        ? renderer.root.findAll((node) => String(node.type) === "EnrichedMarkdownText").map(nativeProseText).join("")
+        ? renderer.root.findAll((node) => String(node.type) === "EnrichedMarkdown").map(nativeProseText).join("")
         : JSON.stringify(renderer.toJSON())).toContain("The first sentence is complete.");
       const copy = renderer.root.findAll((node) => node.props.label === "Copy thought" && typeof node.props.text === "function")[0]!;
       expect(copy.props.text()).toBe(latest);
