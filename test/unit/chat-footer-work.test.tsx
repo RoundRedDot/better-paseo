@@ -1252,6 +1252,64 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("shows no step of a turn that changed while retained, once the read it asked for was given up", async () => {
+    const turn = [prompt(1, "a"), call(shell("x", "completed", 0), 2, "a"), reply(3, "Working", "a")];
+    const harness = setup(turn);
+    harness.setActiveTurn("a");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Working", "streaming"))); });
+      await act(flush);
+      await act(pastDelay);
+      const all = () => { const { footer: inFooter, rows } = placed(renderer); return [...rows, ...inFooter].flatMap(callIds); };
+      expect(all()).toEqual(["x"]);
+      // Turn a is canceled and b begins while the card retains the store; the read that asks for is slow.
+      const landTurn = harness.holdRead();
+      harness.setEntries([...turn, prompt(4, "b")]);
+      harness.setActiveTurn("b");
+      await act(async () => {
+        harness.emit({ type: "turn_canceled", provider: "codex", turnId: "a" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit({ type: "turn_started", provider: "codex", turnId: "b" } as PaseoAgentTimelineEvent["event"]);
+      });
+      // The detailed level lets go of the store before it lands, so it is given up.
+      await level("detailed");
+      await act(async () => landTurn());
+      await act(flush);
+      // Back at the standard level, before the fresh read lands.
+      const land = harness.holdRead();
+      await level("standard");
+      await act(pastDelay);
+      expect(all()).toEqual([]);
+      await act(async () => land());
+      await act(flush);
+      expect(all()).toEqual([]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
+  it("pages back for the running turn when the tail page opens on a message sent mid-turn", async () => {
+    const steer = entry({ type: "user_message", text: "also check the docs", messageId: "m3" }, 3, 3000, "t");
+    const harness = setup([steer, call(shell("c1", "running"), 4, "t")]);
+    harness.setActiveTurn("t");
+    // The turn's prompt and first step are on the page before the tail.
+    harness.holdOlder([prompt(1, "t"), call(shell("early", "completed", 0), 2, "t")])();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const [work] = placed(renderer).footer.map((card) => card.props.work);
+      expect(work?.steps.map((step: { callId: string }) => step.callId)).toEqual(["early"]);
+      expect(work?.current?.callId).toBe("c1");
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
   it("waits no more than thirty seconds between retries", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const harness = setup([]);

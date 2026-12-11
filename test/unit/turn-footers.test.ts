@@ -526,6 +526,26 @@ describe("shared turn footer timeline", () => {
     unobserve();
   });
 
+  it("keeps the published footers when a read fails after the last row let go", async () => {
+    const { store, refetch, emit } = setup();
+    store.setRunning(false);
+    const unobserve = store.observe();
+    const stop = store.retain(3000, "first");
+    await store.refresh();
+    expect(store.get(3000, "first")?.durationMs).toBe(2000);
+    let fail!: () => void;
+    refetch.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error("read failed")); }));
+    emit({ type: "turn_completed", provider: "codex", turnId: "two" } as PaseoAgentTimelineEvent["event"]);
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    // The row scrolls away; only an observer is left when the read fails.
+    stop();
+    await Promise.resolve();
+    fail();
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.get(3000, "first")?.durationMs).toBe(2000);
+    unobserve();
+  });
+
   it("keeps agents isolated even when their reply text and timestamp match", async () => {
     const first = setup([prompt(1), reply(3, "same")]);
     const second = setup([prompt(2), reply(3, "same")]);

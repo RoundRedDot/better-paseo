@@ -163,7 +163,11 @@ function activeWindowIsCut(items: Entry[], atStart: boolean): boolean {
   for (let index = 1; index < items.length; index++) {
     if (startsTurn(items[index - 1]!, items[index]!)) start = index;
   }
-  return start === 0 && items[0]!.item.type !== "user_message";
+  if (start !== 0) return false;
+  // The page is one turn. It opens the turn only at a prompt the daemon named no turn for: a message the user
+  // sent mid-turn (a steer) carries the turn's ID just as its prompt does, so the turn may begin further back.
+  const first = items[0]!;
+  return first.item.type !== "user_message" || first.turnId !== undefined;
 }
 
 /** The recorded turns' starts and ends that fall in the loaded span. */
@@ -245,6 +249,8 @@ export function createTurnFooterStore(
   // A turn began or ended while nothing retained the store, so no read followed: the last published read's
   // running turn may be over. The running card shows nothing until a read is published.
   let liveStale = false;
+  // A turn began or ended since the last published read: a read set aside by resuming may have held it.
+  let turnUnread = false;
   let boundAtNextRead = true;
   let liveRevision = 0;
   let liveThinking = false;
@@ -296,14 +302,9 @@ export function createTurnFooterStore(
   }
 
   async function read(ticket: number): Promise<void> {
-    // Whether the read is still wanted. One given up because nothing retains the store any more is asked for
-    // again, past any read in flight, when something retains it next (`retainLive`, `retain`).
-    const wanted = () => {
-      if (ticket !== generation) return false;
-      if (retained()) return true;
-      readForLive = true;
-      return false;
-    };
+    // Whether the read is still wanted. One given up because nothing retains the store any more is read
+    // afresh when something retains it next (`resume`).
+    const wanted = () => ticket === generation && retained();
     const timeline = source();
     let page = await pageReader.tail(timeline);
     // Every row the daemon recorded before it answered: the last row drawn can end before it, when the
@@ -416,6 +417,7 @@ export function createTurnFooterStore(
     // The read now holds every call the subscription delivered before it.
     highestSeq = Math.max(highestSeq, readTo);
     readSeq = readTo;
+    turnUnread = false;
     if (liveStale) {
       liveStale = false;
       liveRevision++;
@@ -452,7 +454,9 @@ export function createTurnFooterStore(
           const ticket = generation;
           try { await read(ticket); }
           catch {
-            if (ticket === generation) {
+            // A read nothing retains any more fails unpublished, as it would have landed: the next retainer
+            // reads afresh (`resume`).
+            if (ticket === generation && retained()) {
               entries = [];
               workEntries = [];
               footers = new Map();
@@ -482,7 +486,16 @@ export function createTurnFooterStore(
    * aside any read in flight. Rows mounting in the same commit share that one read.
    */
   function resume() {
+    // The read a turn event asked for may have been given up when nothing retained the store any more.
+    if (turnUnread) markLiveStale();
     void refresh();
+  }
+
+  function markLiveStale() {
+    if (liveStale) return;
+    liveStale = true;
+    liveRevision++;
+    workListeners.get(workAnchorKey({ kind: "live" }))?.forEach((listener) => listener());
   }
 
   function refresh(): Promise<void> {
@@ -556,12 +569,9 @@ export function createTurnFooterStore(
           if (dropped) liveRevision++;
         }
         noteLiveThinking(false);
+        turnUnread = true;
         if (retained()) void refresh();
-        else if (!liveStale) {
-          liveStale = true;
-          liveRevision++;
-          workListeners.get(workAnchorKey({ kind: "live" }))?.forEach((listener) => listener());
-        }
+        else markLiveStale();
       }
     });
   }
@@ -589,6 +599,7 @@ export function createTurnFooterStore(
     readSeq = -1;
     liveThinking = false;
     liveStale = false;
+    turnUnread = false;
     works.clear();
     lineCounts.clear();
     // Turns may end unheard until the store subscribes again: their records are asked for afresh.
