@@ -751,9 +751,11 @@ export function createTurnFooterStore(
       connect();
       // Calls went uncopied since the last read: read past them. The tail page is shared by every store of
       // the agent and kept until a turn event, so it may predate them too, whether or not this store has read.
+      // A read in flight may have read its tail before them, and clears `dirty` once it lands: ask past it.
       const missed = missedSeq > readSeq;
       if (missed) {
         missedSeq = -1;
+        readForLive = true;
         pageReader.invalidate();
       }
       if (missed || !entries.length || needsOlder(entries, fromStart)) void request();

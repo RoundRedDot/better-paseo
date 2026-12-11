@@ -82,16 +82,24 @@ function setup(initial: TimelineEntry[]) {
   let endSeq: number | null = null;
   // The agent snapshot a read carries, when the test names the running turn.
   let agent: TimelinePage["agent"] = null;
+  // Rows before the tail page, read with a `before` request that can be held.
+  let older: TimelineEntry[] = [];
+  let olderGate: Promise<void> | null = null;
   // Reads held one by one, in the order they go out.
   const queued: Array<{ gate: Promise<void>; answerAsSent: boolean }> = [];
-  const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => {
+  const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async (options) => {
+    if (options?.direction === "before") {
+      if (olderGate) await olderGate;
+      return page(older, { agent });
+    }
     // A stale read answers with the timeline as it was when the read went out.
     const sent = entries;
     const own = queued.shift();
     const answerAsSent = own ? own.answerAsSent : stale;
     if (own) await own.gate;
     else if (gate) await gate;
-    return page(answerAsSent ? sent : entries, { agent, ...(endSeq === null ? {} : { endCursor: { epoch: "e", seq: endSeq } }) });
+    return page(answerAsSent ? sent : entries, { agent, hasOlder: older.length > 0,
+      ...(endSeq === null ? {} : { endCursor: { epoch: "e", seq: endSeq } }) });
   });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
   runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) }, providers: { listModels: async () => catalog } };
@@ -107,6 +115,13 @@ function setup(initial: TimelineEntry[]) {
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** The daemon's newest row, past the last row a read draws. */
     setEndSeq(seq: number | null) { endSeq = seq; },
+    /** Rows before the tail page; `before` reads wait until the returned function runs. */
+    holdOlder(rows: TimelineEntry[]) {
+      let open!: () => void;
+      older = rows;
+      olderGate = new Promise((resolve) => { open = resolve; });
+      return () => { olderGate = null; open(); };
+    },
     /** Reads say the agent runs this turn. */
     setActiveTurn(turnId: string) { agent = { status: "running", activeTurn: { turnId } } as unknown as TimelinePage["agent"]; },
     /** The next read fails. */
@@ -997,6 +1012,39 @@ describe("running work card in the chat footer", () => {
       await act(pastDelay);
       const { footer: inFooter, rows } = placed(renderer);
       expect([...rows, ...inFooter].flatMap(callIds)).toEqual(["c0", "x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
+  it("reads again for a call skipped while a read was paging back", async () => {
+    const turn = [prompt(3, "t"), call(shell("c0", "completed", 0), 4, "t")];
+    const harness = setup(turn);
+    // The earlier reply lies before the tail page, so every read pages back for it.
+    const earlier = [prompt(1, "old"), reply(2, "Old answer", "old")];
+    harness.holdOlder(earlier)();
+    updateEnhancerPreferences({ timelineLevel: "detailed" });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 2, "Old answer", "complete"))); });
+      await act(flush);
+      // x starts past the read, which reads again; its tail page answers, and its page back is held.
+      const landOlder = harness.holdOlder(earlier);
+      harness.setEntries([...turn, call(shell("x", "running"), 5, "t")]);
+      await act(async () => { harness.live(shell("x", "running"), "t", 5); });
+      await act(flush);
+      // x finishes after that tail page answered, while no running card listens.
+      harness.setEntries([...turn, { ...call(shell("x", "completed", 0), 5, "t"), seqEnd: 6 }]);
+      await act(async () => { harness.live(shell("x", "completed", 0), "t", 6); });
+      await act(async () => { updateEnhancerPreferences({ timelineLevel: "standard" }); });
+      await act(async () => landOlder());
+      await act(flush);
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      const cards = [...rows, ...inFooter];
+      expect(cards.map((card) => card.props.work.current)).toEqual([null]);
+      expect(cards.flatMap(callIds)).toEqual(["c0", "x"]);
     } finally {
       await act(async () => renderer?.unmount());
       updateEnhancerPreferences({ timelineLevel: "standard" });
