@@ -213,8 +213,8 @@ export function createTurnFooterStore(
   // Turn work (`turn-work.ts`): how the last read split its entries, the
   // calls the subscription delivered since, and each card's last result.
   let split: TurnSplitState = { running: false, activeTurnId: null, fromStart: false };
-  // The entries as of the last published read: a read assigns `entries`
-  // before its footers settle, and the cards follow the footers.
+  // The entries as of the last published read, which the cards follow. A read assigns them with `entries`
+  // once its footers settle; it splits the store's entries from them nowhere else.
   let workEntries: Entry[] = [];
   /** The timeline epoch `workEntries` came from: their sequence numbers count within it. */
   let workScope = "";
@@ -314,12 +314,13 @@ export function createTurnFooterStore(
       items = [...page.entries, ...items];
     }
     if (ticket !== generation || !retained()) return;
-    entries = items;
-    fromStart = !page.hasOlder;
+    // Kept local until the read is published: a read given up after awaiting the record must leave the
+    // store as it was, or the next retainer would take the unpublished entries for a read it has.
+    const atStart = !page.hasOlder;
     const isRunning = snapshot ? snapshot.status === "running" : running === true;
     const activeTurnId = snapshot?.activeTurn?.turnId ?? null;
     const build = (marks?: TurnMarks) => {
-      const completed = completedTurnFooters(items, isRunning, activeTurnId, { marks, fromStart, dropped: droppedByHost });
+      const completed = completedTurnFooters(items, isRunning, activeTurnId, { marks, fromStart: atStart, dropped: droppedByHost });
       const latest = completed[completed.length - 1];
       // The daemon retains the latest usage even when a window missed completion.
       // Attach it only to the settled tail turn whose prompt matches its snapshot.
@@ -391,6 +392,8 @@ export function createTurnFooterStore(
       if (!at) next.set(footer.at, at = new Map());
       at.set(footer.text, value);
     }
+    entries = items;
+    fromStart = atStart;
     footers = next;
     split = { running: isRunning, activeTurnId, marks, fromStart };
     workEntries = items;

@@ -12,6 +12,8 @@ const runtime = vi.hoisted(() => ({
   agent: { status: "running", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium" },
   listeners: new Set<() => void>(),
   api: {} as unknown,
+  // The turn usage RPC the store awaits for each read's turn records.
+  rpc: (() => Promise.resolve(null)) as (...args: unknown[]) => Promise<unknown>,
 }));
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
@@ -22,7 +24,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
     () => selector(runtime.agent),
   ),
   usePaseo: () => runtime.api,
-  useRpc: () => () => Promise.resolve(null),
+  useRpc: () => (...args: unknown[]) => runtime.rpc(...args),
   useWorkspace: () => null,
   useSettings: () => ({ data: undefined, status: "loading" }),
 }));
@@ -187,7 +189,11 @@ function setStatus(status: "running" | "idle") {
   for (const listener of runtime.listeners) listener();
 }
 
-beforeEach(() => { runtime.agent = { ...runtime.agent, status: "running" }; resetTimelineTailsForTests(); });
+beforeEach(() => {
+  runtime.agent = { ...runtime.agent, status: "running" };
+  runtime.rpc = () => Promise.resolve(null);
+  resetTimelineTailsForTests();
+});
 afterEach(() => { expect(runtime.listeners.size).toBe(0); });
 
 describe("running work card in the chat footer", () => {
@@ -1079,6 +1085,36 @@ describe("running work card in the chat footer", () => {
       const cards = [...rows, ...inFooter];
       expect(cards.map((card) => card.props.work.current)).toEqual([null]);
       expect(cards.flatMap(callIds)).toEqual(["a", "x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
+  it("keeps nothing of a read given up while it awaited the turn records", async () => {
+    const harness = setup([prompt(1, "old"), reply(2, "Old answer", "old"), prompt(3, "t"),
+      call(shell("x", "completed", 0), 4, "t"), reply(5, "Working", "t")]);
+    harness.setActiveTurn("t");
+    // The earlier turn's usage is asked for, and the answer is slow.
+    let answer!: () => void;
+    runtime.rpc = () => new Promise((resolve) => { answer = () => resolve(null); });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 5, "Working", "streaming"))); });
+      await act(flush);
+      // Nothing retains the store at the detailed level when the records arrive, so the read is given up.
+      await level("detailed");
+      runtime.rpc = () => Promise.resolve(null);
+      await act(async () => answer());
+      await act(flush);
+      await level("standard");
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      expect([...rows, ...inFooter].flatMap(callIds)).toEqual(["x"]);
     } finally {
       await act(async () => renderer?.unmount());
       updateEnhancerPreferences({ timelineLevel: "standard" });
