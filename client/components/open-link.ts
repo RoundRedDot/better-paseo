@@ -1,9 +1,10 @@
+import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Linking, Platform } from "react-native";
 
 /**
- * Opens an http(s) link the way the host does.
+ * Delegates `paseo:` links to the host for validation and in-app routing.
  *
- * Three sinks, in the host's own order of preference
+ * For http(s) and mailto links, use the existing platform openers
  * (`app/src/utils/open-external-url.ts`):
  *
  * 1. On Electron the desktop bridge (`window.paseoDesktop.opener.openUrl`,
@@ -13,7 +14,7 @@ import { Linking, Platform } from "react-native";
  * 2. On plain web, `window.open` with `noopener,noreferrer`.
  * 3. On native, `Linking.openURL`.
  *
- * The scheme allowlist mirrors the host's: a link in a model's reply is
+ * The allowlist limits direct platform opens: a link in a model's reply is
  * untrusted input, and `javascript:` or `file:` must never reach a sink.
  */
 const ALLOWED = new Set(["http:", "https:", "mailto:"]);
@@ -22,16 +23,20 @@ interface DesktopOpener {
   opener?: { openUrl?: (url: string) => unknown };
 }
 
-function allowed(url: string): boolean {
-  try {
-    return ALLOWED.has(new URL(url).protocol);
-  } catch {
-    return false;
-  }
-}
-
 export function openLink(url: string): void {
-  if (!allowed(url)) return;
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    return;
+  }
+
+  if (protocol === "paseo:") {
+    void openExternalUrl(url).catch((error) => console.warn("Could not open Paseo link", error));
+    return;
+  }
+
+  if (!ALLOWED.has(protocol)) return;
 
   if (Platform.OS === "web") {
     const bridge = (globalThis as { paseoDesktop?: DesktopOpener }).paseoDesktop;

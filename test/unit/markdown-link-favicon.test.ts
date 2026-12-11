@@ -12,7 +12,10 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return { Icon: (props: object) => React.createElement("Icon", props), ScrollView: rn.ScrollView,
     Modal: rn.View, TextInput: rn.TextInput, useToast: () => ({ error() {} }) };
 });
-vi.mock("@getpaseo/plugin/client", () => ({ useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null }));
+vi.mock("@getpaseo/plugin/client", () => ({
+  useSettings: () => ({ data: undefined }), useRpc: () => async () => null, usePaseo: () => null,
+  openExternalUrl: vi.fn(async () => {}),
+}));
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { PathContext } = await import("../../client/ui/path-text");
@@ -21,6 +24,7 @@ const { buildStyles, variantMetrics } = await import("../../client/components/ma
 const { buildThemeTokens } = await import("../../client/components/theme-tokens");
 const { linkHoverRule, ensureLinkHoverStyle } = await import("../../client/components/markdown/render/link-hover");
 const { Linking, Image } = await import("react-native");
+const { openExternalUrl } = await import("@getpaseo/plugin/client");
 const cache = await import("../../client/components/favicon-cache");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,6 +114,18 @@ describe("prose web links", () => {
     expect(flat(links(renderer)[0]!.props.style).opacity).toBeUndefined();
     expect(open).toHaveBeenCalledWith("https://example.com/docs");
     await act(async () => renderer.unmount());
+  });
+
+  it("hands a reply's Paseo agent link to the host opener", async () => {
+    os.__rnMockOS = "web";
+    const url = "paseo://h/example-host/agent/example-agent";
+    const renderer = await render(`[Open agent](${url})`);
+    try {
+      await act(async () => { links(renderer)[0]!.props.onPress(); });
+      expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(url);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
 
   it("marks web links for the page's hover rule instead of holding hover state", async () => {
