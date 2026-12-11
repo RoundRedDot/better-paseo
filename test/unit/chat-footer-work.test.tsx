@@ -90,7 +90,9 @@ function setup(initial: TimelineEntry[]) {
   });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
   runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) }, providers: { listModels: async () => catalog } };
-  const emit = (event: PaseoAgentTimelineEvent["event"]) => handler?.({ agentId, event } as PaseoAgentTimelineEvent);
+  // `seq`: the timeline row the daemon recorded the event as.
+  const emit = (event: PaseoAgentTimelineEvent["event"], seq?: number) =>
+    handler?.({ agentId, event, ...(seq === undefined ? {} : { seq, epoch: "e" }) } as PaseoAgentTimelineEvent);
   return {
     agentId,
     /** Whether the timeline subscription has been let go. */
@@ -113,8 +115,8 @@ function setup(initial: TimelineEntry[]) {
       gate = new Promise((resolve) => { open = resolve; });
       return () => { gate = null; stale = false; open(); };
     },
-    live: (item: ToolCallTimelineItem, turnId: string) =>
-      emit({ type: "timeline", provider: "codex", item, turnId } as PaseoAgentTimelineEvent["event"]),
+    live: (item: ToolCallTimelineItem, turnId: string, seq?: number) =>
+      emit({ type: "timeline", provider: "codex", item, turnId } as PaseoAgentTimelineEvent["event"], seq),
     emit,
   };
 }
@@ -524,7 +526,40 @@ describe("running work card in the chat footer", () => {
     } finally { await act(async () => renderer.unmount()); }
   });
 
+  const turnEvent = (type: "turn_completed" | "turn_started", turnId?: string) =>
+    ({ type, provider: "codex", ...(turnId ? { turnId } : {}) }) as PaseoAgentTimelineEvent["event"];
+  const callIds = (card: TestRenderer.ReactTestInstance) => card.props.work.calls.map((item: ToolCallTimelineItem) => item.callId);
+
   it("keeps the next turn's calls off the ended turn's card while the turn change is read", async () => {
+    for (const named of [true, false]) {
+      runtime.agent = { ...runtime.agent, status: "running" };
+      // Entries that name their turn, and entries that do not.
+      const first = named ? [prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")]
+        : [entry({ type: "user_message", text: "prompt 1", messageId: "m1" }, 1, 1000), entry(shell("old", "completed", 0), 2, 2000)];
+      const harness = setup(first);
+      let renderer!: TestRenderer.ReactTestRenderer;
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      try {
+        expect(placed(renderer).footer).toHaveLength(1);
+        const land = harness.holdReads();
+        await act(async () => {
+          harness.emit(turnEvent("turn_completed", named ? "a" : undefined));
+          harness.emit(turnEvent("turn_started", named ? "b" : undefined));
+        });
+        harness.setEntries([...first, prompt(3, "b"), call(shell("new", "completed", 0), 4, "b")]);
+        await act(async () => { harness.live(shell("new", "completed", 0), "b", 4); });
+        expect(placed(renderer).footer.flatMap(callIds)).toEqual(["old"]);
+        await act(async () => land());
+        await act(flush);
+        await act(pastDelay);
+        expect(placed(renderer).footer.map(callIds)).toEqual([["new"]]);
+      } finally { await act(async () => renderer.unmount()); }
+    }
+  });
+
+  it("keeps the ended turn's last step, heard only live, on its own card", async () => {
     const first = [prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")];
     const harness = setup(first);
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -532,24 +567,21 @@ describe("running work card in the chat footer", () => {
     await act(flush);
     await act(pastDelay);
     try {
-      expect(placed(renderer).footer).toHaveLength(1);
-      const land = harness.holdReads(true);
+      await act(async () => { harness.live(shell("late", "completed", 0), "a", 3); });
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["old", "late"]);
+      const land = harness.holdReads();
       await act(async () => {
-        harness.emit({ type: "turn_completed", provider: "codex", turnId: "a" } as PaseoAgentTimelineEvent["event"]);
-        harness.emit({ type: "turn_started", provider: "codex", turnId: "b" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit(turnEvent("turn_completed", "a"));
+        harness.emit(turnEvent("turn_started", "b"));
       });
-      harness.setEntries([...first, call(shell("new", "completed", 0), 3, "b")]);
-      await act(async () => { harness.live(shell("new", "completed", 0), "b"); });
-      const steps = () => placed(renderer).footer.map((card) => card.props.work.steps.map((step: { callId: string }) => step.callId));
-      expect(steps().flat()).not.toContain("new");
-      await act(async () => land());
-      await act(flush);
-      await act(pastDelay);
-      expect(steps()).toEqual([["new"]]);
+      await act(async () => { harness.live(shell("new", "completed", 0), "b", 5); });
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["old", "late"]);
+      land();
     } finally { await act(async () => renderer.unmount()); }
   });
 
-  it("keeps the next turn's calls off the ended turn's card when its entries name no turn", async () => {
+  it("reads once more for the next turn's first call when the read after the turn change found nothing of it", async () => {
+    // Entries that do not name their turn: the read alone cannot tell the ended turn from a running one.
     const first = [entry({ type: "user_message", text: "prompt 1", messageId: "m1" }, 1, 1000), entry(shell("old", "completed", 0), 2, 2000)];
     const harness = setup(first);
     let renderer!: TestRenderer.ReactTestRenderer;
@@ -557,35 +589,52 @@ describe("running work card in the chat footer", () => {
     await act(flush);
     await act(pastDelay);
     try {
-      expect(placed(renderer).footer).toHaveLength(1);
-      const land = harness.holdReads();
+      // The read the turn change asks for lands before the next turn has a row.
       await act(async () => {
-        harness.emit({ type: "turn_completed", provider: "codex" } as PaseoAgentTimelineEvent["event"]);
-        harness.emit({ type: "turn_started", provider: "codex" } as PaseoAgentTimelineEvent["event"]);
+        harness.emit(turnEvent("turn_completed"));
+        harness.emit(turnEvent("turn_started"));
       });
-      harness.setEntries([...first, entry(shell("new", "completed", 0), 3, 3000)]);
-      await act(async () => { harness.emit({ type: "timeline", provider: "codex", item: shell("new", "completed", 0) } as PaseoAgentTimelineEvent["event"]); });
-      const steps = () => placed(renderer).footer.map((card) => card.props.work.steps.map((step: { callId: string }) => step.callId));
-      expect(steps().flat()).not.toContain("new");
+      await act(flush);
+      const before = harness.reads();
+      harness.setEntries([...first, entry({ type: "user_message", text: "prompt 3", messageId: "m3" }, 3, 3000),
+        entry(shell("new", "completed", 0), 4, 4000)]);
+      const land = harness.holdRead();
+      await act(async () => { harness.emit({ type: "timeline", provider: "codex", item: shell("new", "completed", 0) } as PaseoAgentTimelineEvent["event"], 4); });
+      await act(flush);
+      expect(harness.reads() - before).toBe(1);
+      expect(placed(renderer).footer.flatMap(callIds)).not.toContain("new");
       await act(async () => land());
       await act(flush);
-      expect(harness.reads()).toBeGreaterThanOrEqual(2);
+      await act(pastDelay);
+      expect(placed(renderer).footer.map(callIds)).toEqual([["new"]]);
     } finally { await act(async () => renderer.unmount()); }
   });
 
-  it("takes a call off the running card once the daemon names another turn for it", async () => {
-    const harness = setup([prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")]);
+  it("reads again on its own after a read fails, with nothing else to ask for one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const turn = [prompt(1, "t"), call(edit("e1", "a.ts"), 2, "t")];
+    const harness = setup(turn);
     let renderer!: TestRenderer.ReactTestRenderer;
-    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
-    await act(flush);
-    await act(pastDelay);
     try {
-      const calls = () => placed(renderer).footer.flatMap((card) => card.props.work.calls.map((item: ToolCallTimelineItem) => item.callId));
-      await act(async () => { harness.emit({ type: "timeline", provider: "codex", item: shell("x", "running") } as PaseoAgentTimelineEvent["event"]); });
-      expect(calls()).toContain("x");
-      await act(async () => { harness.live(shell("x", "running"), "b"); });
-      expect(calls()).not.toContain("x");
-    } finally { await act(async () => renderer.unmount()); }
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Fixed it.", "complete"))); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      harness.setEntries([...turn, reply(3, "Fixed it.", "t")]);
+      // Every read the turn's end asks for fails once.
+      harness.failNextRead();
+      harness.failNextRead();
+      await act(async () => { setStatus("idle"); harness.emit(turnEvent("turn_completed", "t")); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(placed(renderer).rows).toHaveLength(0);
+      const failed = harness.reads();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+      expect(harness.reads()).toBe(failed + 1);
+      expect(placed(renderer).rows.map((card) => card.props.work.running)).toEqual([false]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(harness.reads()).toBe(failed + 1);
+    } finally {
+      await act(async () => renderer.unmount());
+      vi.useRealTimers();
+    }
   });
 
   it("leaves the details with their turn when the row holding its card goes on to the next turn's", async () => {
@@ -615,6 +664,41 @@ describe("running work card in the chat footer", () => {
       const next = placed(renderer).rows.map((row) => stepsId(harness.agentId, row));
       expect(next).toHaveLength(1);
       expect(next[0]).not.toBe(id);
+      expect(readDetails(harness.agentId).openId).toBe(id);
+    } finally {
+      await act(async () => renderer.unmount());
+      await act(async () => detailsApi.close(harness.agentId));
+    }
+  });
+
+  it("leaves the details with their turn when the row holding its card goes on to another turn's settled card", async () => {
+    const first = [prompt(1, "a"), call(shell("old", "completed", 0), 2, "a")];
+    const harness = setup(first);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const card = placed(renderer).footer[0]!;
+      const id = stepsId(harness.agentId, card);
+      await act(async () => card.findAllByType(DisclosureHeader)[0]!.props.onToggle());
+      expect(readDetails(harness.agentId).openId).toBe(id);
+      // The next turn starts and ends while the reads are slow; its final reply takes the card it finds.
+      const land = harness.holdReads();
+      await act(async () => {
+        harness.emit(turnEvent("turn_completed", "a"));
+        harness.emit(turnEvent("turn_started", "b"));
+      });
+      await act(async () => renderer.update(chat(harness.agentId, replyRow(harness.agentId, 5, "B done", "complete"))));
+      await act(flush);
+      expect(placed(renderer).rows.map((row) => stepsId(harness.agentId, row))).toEqual([id]);
+      harness.setEntries([...first, prompt(3, "b"), call(shell("new", "completed", 0), 4, "b"), reply(5, "B done", "b")]);
+      await act(async () => { harness.emit(turnEvent("turn_completed", "b")); setStatus("idle"); });
+      await act(async () => land());
+      await act(flush);
+      const next = placed(renderer).rows;
+      expect(next.map((row) => row.props.work.running)).toEqual([false]);
+      expect(stepsId(harness.agentId, next[0]!)).not.toBe(id);
       expect(readDetails(harness.agentId).openId).toBe(id);
     } finally {
       await act(async () => renderer.unmount());

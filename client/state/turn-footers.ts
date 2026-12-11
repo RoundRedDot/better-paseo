@@ -43,6 +43,9 @@ interface TurnIndex {
  * reloads from the provider has none, so the end time does the matching.
  */
 const RECORD_EARLY_MS = 5_000;
+/** A failed read tries again after this, doubling each time, `READ_RETRIES` times. */
+const READ_RETRY_MS = 1_000;
+const READ_RETRIES = 3;
 const RECORD_LATE_MS = 10 * 60_000;
 
 export interface RecordedTurnData {
@@ -191,6 +194,9 @@ export function createTurnFooterStore(
   let generation = 0;
   let dirty = false;
   let pending: Promise<void> | null = null;
+  // A failed read tries again on its own: an agent that has stopped sends nothing else that would.
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retries = 0;
   const coverage = new WeakMap<Entry[], Map<number, Map<string, boolean>>>();
   // Turn work (`turn-work.ts`): how the last read split its entries, the
   // calls the subscription delivered since, and each card's last result.
@@ -206,14 +212,13 @@ export function createTurnFooterStore(
   const orphanCalls = new Set<string>();
   let readForLive = false;
   const live = new Map<string, ToolCallTimelineItem>();
-  // The turn each live call came with, when the daemon named one.
-  const liveTurns = new Map<string, string>();
-  // Turn events the subscription has delivered (`turnEra`), and how many of them the published read saw
-  // (`readEra`): the daemon answers a read with everything it sent before the answer. A live call keeps the
-  // era it arrived in; a call from after a turn event the read did not see is not the read's running turn's.
-  let turnEra = 0;
-  let readEra = 0;
-  const liveEras = new Map<string, number>();
+  // Where each live call sits in the timeline: the daemon numbers every row it records, and sends a turn's
+  // events in the order it records them. `highestSeq` is the newest row heard of, live or read; `endedAt`,
+  // what it was when the latest turn ended. A turn that ended holds no row after it, and a turn holds no
+  // row before its first, so a live call shows on a turn's card only between the two.
+  const liveSeqs = new Map<string, number>();
+  let highestSeq = -1;
+  let endedAt = -1;
   let liveRevision = 0;
   let liveThinking = false;
   let liveRetains = 0;
@@ -266,7 +271,6 @@ export function createTurnFooterStore(
   async function read(ticket: number): Promise<void> {
     const timeline = source();
     let page = await pageReader.tail(timeline);
-    const era = turnEra;
     const snapshot = page.agent;
     const hasNewer = page.hasNewer;
     const epoch = page.epoch;
@@ -364,10 +368,13 @@ export function createTurnFooterStore(
     split = { running: isRunning, activeTurnId, marks, fromStart };
     workEntries = items;
     workScope = `${epoch}:`;
-    readEra = era;
     index = null;
+    retries = 0;
     // The read now holds every call the subscription delivered before it.
+    const readTo = items.at(-1)?.seqEnd ?? -1;
+    highestSeq = Math.max(highestSeq, readTo);
     if (!isRunning) clearLive();
+    else for (const [callId, seq] of liveSeqs) if (seq <= readTo) { live.delete(callId); liveSeqs.delete(callId); }
     publish();
     if (ticket === generation && !needsOlder(entries, fromStart)) dirty = false;
   }
@@ -390,6 +397,15 @@ export function createTurnFooterStore(
               footers = new Map();
               index = null;
               publish();
+              if (retries < READ_RETRIES && retryTimer === null) {
+                retryTimer = setTimeout(() => {
+                  retryTimer = null;
+                  retries++;
+                  if (!retained()) return;
+                  pageReader.invalidate();
+                  void request();
+                }, READ_RETRY_MS * 2 ** retries);
+              }
             }
           }
         }
@@ -406,13 +422,16 @@ export function createTurnFooterStore(
 
   function connect() {
     if (unsubscribe) return;
-    unsubscribe = pageReader.observe(source(), ({ event }) => {
+    unsubscribe = pageReader.observe(source(), (payload) => {
+      const { event } = payload;
       if (event.type === "timeline") {
+        const seq = "seq" in payload && typeof payload.seq === "number" ? payload.seq : undefined;
+        if (seq !== undefined) highestSeq = Math.max(highestSeq, seq);
         if (event.item.type === "tool_call") {
-          noteLiveCall(event.item, event.turnId);
+          noteLiveCall(event.item, seq);
           // A read that landed before the turn's first item holds no running turn for the call to join,
           // or still shows the turn before it: read again, once per call, after any read in flight.
-          if (running === true && retained() && !joinsRunningTurn(event.turnId) && !orphanCalls.has(event.item.callId)) {
+          if (running === true && retained() && !joinsRunningTurn(seq) && !orphanCalls.has(event.item.callId)) {
             orphanCalls.add(event.item.callId);
             readForLive = true;
             pageReader.invalidate();
@@ -429,6 +448,9 @@ export function createTurnFooterStore(
         index = null;
         clearLive();
         orphanCalls.clear();
+        // A new epoch numbers its rows again.
+        highestSeq = -1;
+        endedAt = -1;
         liveThinking = false;
         liveRevision++;
         if (event.type === "replacement") usageByTurn.clear();
@@ -441,11 +463,17 @@ export function createTurnFooterStore(
         if (event.type === "turn_completed" && event.turnId && event.usage) {
           usageByTurn.set(event.turnId, { ...event.usage });
         }
-        // The server records every ended turn's timing, and usage on completion.
-        turnEra++;
         orphanCalls.clear();
-        if (event.type !== "turn_started") recordedStale = true;
-        else if (live.size) { clearLive(); liveRevision++; }
+        if (event.type !== "turn_started") {
+          // The server records every ended turn's timing, and usage on completion.
+          recordedStale = true;
+          endedAt = highestSeq;
+        } else {
+          // Calls placed in the timeline stay with their turn until a read holds them; the others go.
+          let dropped = false;
+          for (const callId of live.keys()) if (!liveSeqs.has(callId)) { live.delete(callId); dropped = true; }
+          if (dropped) liveRevision++;
+        }
         noteLiveThinking(false);
         if (retained()) void refresh();
       }
@@ -466,6 +494,11 @@ export function createTurnFooterStore(
     clearLive();
     orphanCalls.clear();
     readForLive = false;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+    retries = 0;
+    highestSeq = -1;
+    endedAt = -1;
     liveThinking = false;
     works.clear();
     lineCounts.clear();
@@ -473,40 +506,31 @@ export function createTurnFooterStore(
 
   function clearLive() {
     live.clear();
-    liveTurns.clear();
-    liveEras.clear();
+    liveSeqs.clear();
   }
 
-  /** The turn ID the span's entries carry, newest first: a turn's first entries can lack one. */
-  function spanTurnId(span: TurnSpan): string | undefined {
-    for (let at = span.end; at >= span.start; at--) {
-      const turnId = workEntries[at]!.turnId;
-      if (turnId) return turnId;
-    }
-    return undefined;
+  /** Whether a live call at `seq` belongs to `span`: not before its first row, nor after it ended. */
+  function inSpan(span: TurnSpan, seq: number | undefined): boolean {
+    if (seq === undefined) return true;
+    if (seq < workEntries[span.start]!.seqStart) return false;
+    return !(workEntries[span.end]!.seqEnd <= endedAt && seq > endedAt);
   }
 
   /**
-   * Whether a live call of `turnId` belongs to the running turn of the last
-   * read. Between a turn event and the read that follows it, the last read
-   * still shows the turn before, whether or not its entries name their turn;
-   * a call the daemon names another turn for is not that turn's either.
+   * Whether a live call at `seq` belongs to the running turn of the last
+   * read. Between a turn's end and the read that follows it, the last read
+   * still shows that turn as running; a call after the end is the next one's.
    */
-  function joinsRunningTurn(turnId: string | undefined): boolean {
-    if (readEra !== turnEra) return false;
+  function joinsRunningTurn(seq: number | undefined): boolean {
     const span = turnIndex().spans.at(-1);
-    if (!span?.active) return false;
-    const own = turnId ? spanTurnId(span) : undefined;
-    return !own || own === turnId;
+    return span?.active === true && inSpan(span, seq);
   }
 
-  /** The live calls of the span's turn: none from after a turn event its read did not see, or of another turn. */
+  /** The live calls of the span's turn. */
   function liveFor(span: TurnSpan): ReadonlyMap<string, ToolCallTimelineItem> {
-    const own = spanTurnId(span);
     let mine: Map<string, ToolCallTimelineItem> | null = null;
-    for (const callId of live.keys()) {
-      const turnId = liveTurns.get(callId);
-      if ((liveEras.get(callId) ?? readEra) <= readEra && (!own || !turnId || turnId === own)) continue;
+    for (const [callId, seq] of liveSeqs) {
+      if (inSpan(span, seq)) continue;
       mine ??= new Map(live);
       mine.delete(callId);
     }
@@ -552,17 +576,16 @@ export function createTurnFooterStore(
     workListeners.get(workAnchorKey({ kind: "live" }))?.forEach((listener) => listener());
   }
 
-  function noteLiveCall(item: ToolCallTimelineItem, turnId: string | undefined) {
+  function noteLiveCall(item: ToolCallTimelineItem, seq: number | undefined) {
     const listeners = workListeners.get(workAnchorKey({ kind: "live" }));
     // Nobody is drawing the running card, so the call's payload is not copied.
     if (!item.callId || !listeners?.size) return;
     const previous = live.get(item.callId);
-    const previousTurn = liveTurns.get(item.callId);
+    const previousSeq = liveSeqs.get(item.callId);
     live.set(item.callId, item);
-    if (!liveEras.has(item.callId)) liveEras.set(item.callId, turnEra);
-    if (turnId) liveTurns.set(item.callId, turnId);
-    // A call first heard without its turn and then with one can leave the card it joined.
-    if (previous && liveCallSignature(previous) === liveCallSignature(item) && liveTurns.get(item.callId) === previousTurn) return;
+    if (seq !== undefined) liveSeqs.set(item.callId, seq);
+    // An update is a new row: it can place the call after a turn's end.
+    if (previous && liveCallSignature(previous) === liveCallSignature(item) && liveSeqs.get(item.callId) === previousSeq) return;
     liveRevision++;
     listeners.forEach((listener) => listener());
   }

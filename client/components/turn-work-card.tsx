@@ -238,13 +238,13 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // the old one's place, so the panel keeps following the card.
   // A card settling in a row that did not draw the running card (the footer did, or the running card
   // left before the reply arrived) takes over the running card's open steps by the turn's key.
-  // A row whose running card turns into the next turn's running card leaves the panel with the turn it
-  // was opened from.
+  // Only the same turn's card does: a row whose card goes on to another turn's leaves the panel with the
+  // turn it was opened from.
   useLayoutEffect(() => {
     const held = registration.current;
     if (held?.id === entry.id) return;
     const openId = readDetails(agentId).openId;
-    const carry = held !== null ? openId === held.id && (!work.running || held.liveKey === work.liveKey)
+    const carry = held !== null ? openId === held.id && held.liveKey === work.liveKey
       : work.key !== work.liveKey && openId === `${agentId}:work:${work.liveKey}:steps`;
     registration.current = carry || getBlock(agentId, entry.id)
       ? { id: entry.id, liveKey: work.liveKey, handle: registerBlock(entry) } : null;
