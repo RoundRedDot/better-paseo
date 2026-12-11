@@ -979,6 +979,30 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("reads past a cached tail for a call finished while the level drew no card before the first read", async () => {
+    const turn = [prompt(1, "t"), call(shell("c0", "completed", 0), 2, "t"), reply(3, "Working", "t")];
+    const harness = setup(turn);
+    const land = harness.holdRead();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 3, "Working", "streaming"))); });
+      // The reply row keeps observing the timeline; the first read lands in the shared tail cache unused.
+      await act(async () => { updateEnhancerPreferences({ timelineLevel: "detailed" }); });
+      await act(async () => land());
+      await act(flush);
+      harness.setEntries([...turn, call(shell("x", "completed", 0), 4, "t")]);
+      await act(async () => { harness.live(shell("x", "completed", 0), "t", 4); });
+      await act(async () => { updateEnhancerPreferences({ timelineLevel: "standard" }); });
+      await act(flush);
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      expect([...rows, ...inFooter].flatMap(callIds)).toEqual(["c0", "x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
   it("waits no more than thirty seconds between retries", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const harness = setup([]);

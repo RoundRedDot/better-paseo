@@ -612,15 +612,6 @@ export function createTurnFooterStore(
     return span !== undefined && inSpan(span, seq, turnId);
   }
 
-  /** A running card that mounts after calls went unrecorded reads again, unless the last read holds them. */
-  function catchUpLive() {
-    if (missedSeq <= readSeq || running !== true || !retained()) return;
-    missedSeq = -1;
-    readForLive = true;
-    pageReader.invalidate();
-    void request();
-  }
-
   /** The live calls of the span's turn. */
   function liveFor(span: TurnSpan): ReadonlyMap<string, ToolCallTimelineItem> {
     let mine: Map<string, ToolCallTimelineItem> | null = null;
@@ -675,7 +666,7 @@ export function createTurnFooterStore(
     const listeners = workListeners.get(workAnchorKey({ kind: "live" }));
     if (!item.callId) return;
     // Nobody is drawing the running card, so the call's payload is not copied; a card that mounts later
-    // reads again for it (`catchUpLive`). A retained card is about to subscribe, so it keeps the call.
+    // reads again for it (`retainLive`). A retained card is about to subscribe, so it keeps the call.
     if (!listeners?.size && liveRetains === 0) {
       if (seq !== undefined) missedSeq = Math.max(missedSeq, seq);
       return;
@@ -758,8 +749,14 @@ export function createTurnFooterStore(
     retainLive() {
       liveRetains++;
       connect();
-      if (!entries.length || needsOlder(entries, fromStart)) void request();
-      else catchUpLive();
+      // Calls went uncopied since the last read: read past them. The tail page is shared by every store of
+      // the agent and kept until a turn event, so it may predate them too, whether or not this store has read.
+      const missed = missedSeq > readSeq;
+      if (missed) {
+        missedSeq = -1;
+        pageReader.invalidate();
+      }
+      if (missed || !entries.length || needsOlder(entries, fromStart)) void request();
       // The running card passes from row to row as rows arrive: the row
       // giving it up releases in the same commit the next row retains. The
       // release waits for that commit to finish, so the store neither drops
