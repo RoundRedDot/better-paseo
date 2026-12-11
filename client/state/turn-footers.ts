@@ -752,9 +752,10 @@ export function createTurnFooterStore(
       // Calls went uncopied since the last read: read past them. The tail page is shared by every store of
       // the agent and kept until a turn event, so it may predate them too, whether or not this store has read.
       // A read in flight may have read its tail before them, and clears `dirty` once it lands: ask past it.
+      // The mark stays until a published read holds the row (`readSeq`): a read that lands while nothing
+      // retains is not published.
       const missed = missedSeq > readSeq;
       if (missed) {
-        missedSeq = -1;
         readForLive = true;
         pageReader.invalidate();
       }

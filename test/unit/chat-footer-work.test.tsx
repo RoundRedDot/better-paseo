@@ -1051,6 +1051,40 @@ describe("running work card in the chat footer", () => {
     }
   });
 
+  it("keeps asking for a skipped call until a read that holds it is published", async () => {
+    const turn = [prompt(1, "t"), call(shell("a", "completed", 0), 2, "t"), call(shell("x", "running"), 3, "t"), reply(4, "Working", "t")];
+    const harness = setup(turn);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    const level = async (timelineLevel: "standard" | "detailed") => {
+      await act(async () => { updateEnhancerPreferences({ timelineLevel }); });
+      await act(flush);
+    };
+    try {
+      // The streaming reply keeps the timeline subscription while the detailed level draws no running card.
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 4, "Working", "streaming"))); });
+      await act(flush);
+      await level("detailed");
+      harness.setEntries([...turn.slice(0, 2), { ...call(shell("x", "completed", 0), 3, "t"), seqEnd: 5 }, turn[3]!]);
+      harness.setEndSeq(5);
+      await act(async () => { harness.live(shell("x", "completed", 0), "t", 5); });
+      // The catch-up read is slow, and the level goes back before it lands: nobody retains, so it is not published.
+      const land = harness.holdRead();
+      await level("standard");
+      await level("detailed");
+      await act(async () => land());
+      await act(flush);
+      await level("standard");
+      await act(pastDelay);
+      const { footer: inFooter, rows } = placed(renderer);
+      const cards = [...rows, ...inFooter];
+      expect(cards.map((card) => card.props.work.current)).toEqual([null]);
+      expect(cards.flatMap(callIds)).toEqual(["a", "x"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
+  });
+
   it("waits no more than thirty seconds between retries", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const harness = setup([]);
