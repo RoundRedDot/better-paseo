@@ -88,7 +88,14 @@ describe("update_steps", () => {
       expect(list()).toHaveLength(1);
       expect(text(list()[0]!)).toContain("Compare install paths");
       expect(text(view.root)).not.toContain('"status"');
+      // The switch sits once, in the card's header actions.
+      const header = () => view.root.find((node) => node.props.testID === "timeline-row-actions");
+      const labelled = (root: ReactTestInstance, label: string) =>
+        root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
+      expect(labelled(view.root, "Show raw data")).toHaveLength(1);
+      expect(labelled(header(), "Show raw data")).toHaveLength(1);
       act(() => button(view.root, "Show raw data").props.onPress());
+      expect(labelled(header(), "Show steps")).toHaveLength(1);
       expect(list()).toHaveLength(0);
       expect(text(view.root)).toContain("Input");
       act(() => button(view.root, "Show steps").props.onPress());

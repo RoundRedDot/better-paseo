@@ -53,7 +53,7 @@ import { TYPE, UI_SCALE, blockProseBase } from "../ui/tokens/typography";
 import { codeSurface } from "./host-font-escape";
 import { toolCopyPlan, type ResolvePath } from "../tools/copy";
 import type { CopyAction, CopyActionId, CopyPlan } from "../copy/content";
-import { ToolbarCopyButton, ToolbarGroup, TooltipAlignContext, ToolbarFoldButton } from "../ui/toolbar-button";
+import { ToolbarButton, ToolbarCopyButton, ToolbarGroup, TooltipAlignContext, ToolbarFoldButton } from "../ui/toolbar-button";
 import { readMcpName, stringifyValue, type ToolCallView, type ToolKind } from "../tools/classify";
 import { summarizeToolCall, summarizeToolGroup } from "../tools/group";
 import { toolHasDetail } from "../tools/detail";
@@ -353,15 +353,26 @@ function ToolCalloutContent({
     result: translatedToolField(translations.result),
   }) : data;
   const copies = useMemo(() => previewCopyActions(toolCopyPlan(data, resolvePath)), [data, resolvePath]);
-  const actionCount = copies.length + Number(Boolean(translationAction));
+  // A laid-out Paseo row or a step list swaps for the call as it came; the
+  // switch sits in the opened card's header, as it does in a preview's toolbar.
+  const stepList = useMemo(() => groupCalls ? undefined : readStepList(data), [data, groupCalls]);
+  const rawToggle = expanded && !groupCalls && Boolean(data.activity?.raw || stepList);
+  const [rawView, setRawView] = useState(false);
+  const showsRaw = rawToggle && rawView;
+  const toggleRaw = useCallback(() => setRawView((value) => !value), []);
+  const rawButton = rawToggle ? <ToolbarButton timelineAction checked={showsRaw} onPress={toggleRaw} tokens={tokens}
+    icon={stepList ? (showsRaw ? "ListChecks" : "FileJson") : showsRaw ? "LayoutList" : "Code"}
+    label={stepList ? (showsRaw ? "Show steps" : "Show raw data") : showsRaw ? "Show formatted view" : "Show raw text"} /> : null;
+  const actionCount = copies.length + Number(Boolean(translationAction)) + Number(rawToggle);
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
   const { shown, folded } = timelineCard && actionCount > TIMELINE_CARD_ACTION_SLOTS
-    ? foldCopies(copies, TIMELINE_CARD_ACTION_SLOTS - Number(Boolean(translationAction))) : { shown: copies, folded: [] };
+    ? foldCopies(copies, TIMELINE_CARD_ACTION_SLOTS - Number(Boolean(translationAction)) - Number(rawToggle)) : { shown: copies, folded: [] };
   const overflowItems = folded.map(({ id, label, text }) => ({
     label, icon: COPY_ICON[id], text, copy: () => void copy(text, { feedback: "toast", label }),
   }));
   const actionsOnTouch = Boolean(translationAction);
   const actions = actionCount ? <>
+    {rawButton}
     <CopyButtons actions={shown} tokens={tokens} />
     {overflowItems.length ? <CopyOverflowMenu timeline items={overflowItems} tokens={tokens} onOpenChange={setCopyMenuOpen} /> : null}
     {translationAction ? <InlineTranslateButtonWithTokens state={translationAction} tokens={tokens} testID="tool-card-translate" timeline /> : null}
@@ -467,7 +478,7 @@ function ToolCalloutContent({
       metaLead={metaLead}
       actions={actions}
       actionsOnTouch={actionsOnTouch}
-      actionsActive={inlineTranslationLoading(translationAction) || copyMenuOpen}
+      actionsActive={inlineTranslationLoading(translationAction) || copyMenuOpen || rawToggle}
       onLongPress={viewsImage ? openViewer : capabilities.touch ? onLongPress : undefined}
       accessibilityLabel={[verb, displayTarget, ...summaryMeta].filter(Boolean).join(" ")}
       onPreviewOpen={requestImage}
@@ -513,6 +524,8 @@ function ToolCalloutContent({
         ) : (
           <ToolBody
             data={bodyData}
+            inToggle={rawToggle}
+            raw={showsRaw}
             questionTranslationAgentId={timelineCard ? selectionScope?.agentId : undefined}
             tokens={tokens}
             compact={compact}
@@ -1135,7 +1148,7 @@ function ToolBody(props: ToolBodyProps) {
   return <ToolBodyInner {...props} />;
 }
 
-function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
+function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, displayPath, preview = false, raw = false, inToggle = false, onViewImage, questionTranslationAgentId }: ToolBodyProps) {
   // In the phone drawer, its pinch zoom: the styles and every child below read these.
   const tokens = useZoomedTokens(given);
   const styles = useBodyStyles(tokens, compact);
@@ -1149,7 +1162,7 @@ function ToolBodyInner({ data, tokens: given, compact, imageFile, revealFile, di
   }
   const steps = raw ? undefined : readStepList(data);
   if (steps) {
-    return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={compact}
+    return <StepListView key={data.callId ?? data.id} steps={steps} tokens={tokens} compact={compact} bare={inToggle}
       translationAgentId={questionTranslationAgentId}
       rawBody={<ToolBody data={data} tokens={tokens} compact={compact} preview={preview} raw />} />;
   }

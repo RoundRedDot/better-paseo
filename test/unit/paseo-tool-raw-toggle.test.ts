@@ -31,6 +31,12 @@ function text(node: ReactTestInstance): string {
 function button(root: ReactTestInstance, label: string) {
   return root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
 }
+const toggles = (root: ReactTestInstance, label: string) =>
+  root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
+function inHeader(root: ReactTestInstance, label: string) {
+  const header = root.find((node) => node.props.testID === "timeline-row-actions");
+  return header.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label).length === 1;
+}
 const hasButton = (root: ReactTestInstance, label: string) =>
   root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label).length > 0;
 
@@ -60,7 +66,12 @@ describe("a Paseo tool row's raw text", () => {
     act(() => { view = TestRenderer.create(React.createElement(ToolCallout, { data: hosts(), tokens, defaultExpanded: true })); });
     try {
       expect(text(view.root)).not.toContain("hosts_count=0");
+      // One switch, in the card's header next to the copy buttons, not above the body.
+      expect(toggles(view.root, "Show raw text")).toHaveLength(1);
+      expect(inHeader(view.root, "Show raw text")).toBe(true);
       act(() => button(view.root, "Show raw text").props.onPress());
+      expect(toggles(view.root, "Show formatted view")).toHaveLength(1);
+      expect(inHeader(view.root, "Show formatted view")).toBe(true);
       expect(text(view.root)).toContain("hosts_count=0");
       expect(text(view.root)).toContain("Output");
       act(() => button(view.root, "Show formatted view").props.onPress());

@@ -12,7 +12,7 @@ import { AlwaysWrapPreview, HoverPreviewBody } from "../ui/hover-preview";
  * with a toolbar button that swaps it for the call's raw JSON and back, as a
  * question card does.
  */
-export function StepListView({ steps, tokens, compact = false, rawBody, renderHeader, running = false, translationAgentId }: {
+export function StepListView({ steps, tokens, compact = false, rawBody, renderHeader, running = false, translationAgentId, bare = false }: {
   steps: TaskListData;
   tokens: ExtendedThemeTokens;
   compact?: boolean;
@@ -22,15 +22,19 @@ export function StepListView({ steps, tokens, compact = false, rawBody, renderHe
   renderHeader?(controls: ReactNode): ReactNode;
   running?: boolean;
   translationAgentId?: string;
+  /** The switch lives in the opened card's header; draw the list alone. */
+  bare?: boolean;
 }) {
   const [raw, setRaw] = useState(false);
   const controls = <ToolbarGroup style={styles.controls}>
     <ToolbarFoldButton icon={raw ? "ListChecks" : "FileJson"} label={raw ? "Show steps" : "Show raw data"}
       checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
   </ToolbarGroup>;
-  const body = raw ? rawBody : <View testID="step-list">
+  const list = <View testID="step-list">
     <TaskList data={steps} tokens={tokens} compact={compact} full translationAgentId={translationAgentId} />
   </View>;
+  if (bare) return list;
+  const body = raw ? rawBody : list;
   return <AlwaysWrapPreview>
     {renderHeader ? renderHeader(controls) : <TooltipAlignContext.Provider value="start"><TimelineToolbarContext.Provider value>{controls}</TimelineToolbarContext.Provider></TooltipAlignContext.Provider>}
     {renderHeader ? <HoverPreviewBody streaming={running}>{body}</HoverPreviewBody> : body}
