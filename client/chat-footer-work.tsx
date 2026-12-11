@@ -46,6 +46,7 @@ import { useTimelineTailAt } from "./timeline-tail";
 import { standardFoldActive } from "./tools/standard-fold";
 import { PathContext, usePathContextValue } from "./ui/path-text";
 import { useHeldRow } from "./ui/hidden-row";
+import { useSelectionActions } from "./components/selection-actions";
 import { PreferenceSyncSlot } from "./state/preference-sync-slot";
 import type { ChatFooterItemProps } from "./host-chat-footer";
 
@@ -60,8 +61,8 @@ const ROW_INSET = 8;
  * then as long as `open` stays true for the same `turn`; false as soon as
  * `open` is false, and again waiting when the turn changes.
  */
-function useSustained(open: boolean, start: boolean, turn: number, delayMs: number): boolean {
-  const [sustained, setSustained] = useState<number | null>(null);
+function useSustained(open: boolean, start: boolean, turn: string, delayMs: number): boolean {
+  const [sustained, setSustained] = useState<string | null>(null);
   useEffect(() => {
     if (!open) {
       setSustained(null);
@@ -113,7 +114,7 @@ const ChatFooterWorkBody = memo(function ChatFooterWorkBody({ agentId, theme, la
   const live = useLiveTurnWork(agentId, Number.POSITIVE_INFINITY, fold && (running || drawn.current));
   const since = live.work?.since ?? null;
   const taken = useRowDrawsCard(agentId, since);
-  const shown = useSustained(live.work !== null && !taken, running, since ?? -1, FOOTER_SHOW_DELAY_MS);
+  const shown = useSustained(live.work !== null && !taken, running, live.work?.key ?? "", FOOTER_SHOW_DELAY_MS);
   useLayoutEffect(() => { drawn.current = shown; });
   return (
     <>
@@ -130,6 +131,8 @@ function FooterCard({ agentId, theme, layout, work, store }: Pick<ChatFooterItem
 }) {
   const preferences = useEnhancerPreferences();
   const tokens = useThemeTokens(theme, preferences, layout.platform);
+  // As every row does: a chat whose only plugin surface is this card still gets the selection toolbar.
+  useSelectionActions(tokens, preferences.selectionActions);
   const paths = usePathContextValue(agentId);
   const at = work.since;
   const placement = useMemo(() => ({ agentId, at, kind: "tool" as BlockKind }), [agentId, at]);

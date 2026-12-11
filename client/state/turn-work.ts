@@ -30,6 +30,8 @@ export interface WorkFile {
 
 export interface TurnWork {
   key: string;
+  /** The key this turn's running card has, or had (`liveWorkKey`): a settled card takes over details it opened. */
+  liveKey: string;
   running: boolean;
   /** The read reached the turn's start, so its steps and files are all here. */
   complete: boolean;
@@ -124,6 +126,16 @@ function pendingStep(item: ToolCallTimelineItem): { verb: WorkVerb; target: stri
  * than the entries, in arrival order. `thinking`: the subscription's newest
  * item is a thought, which the standard level does not draw.
  */
+/**
+ * The running card's key for the turn starting at `first`: its turn ID, or
+ * else the first item's place in the timeline. Not its timestamp: the host
+ * moves a call's timestamp to when it finished, and a turn without a prompt
+ * starts with a call.
+ */
+export function liveWorkKey(first: Entry): string {
+  return first.turnId ? `live:${first.turnId}` : `live:s${first.seqStart}`;
+}
+
 export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: string,
   live?: ReadonlyMap<string, ToolCallTimelineItem>, thinking = false, passThroughTools = ""): TurnWork {
   const calls = new Map<string, ToolCallTimelineItem>();
@@ -160,6 +172,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
   const duration = span.prompt && !span.active ? lastAt - span.prompt.at : NaN;
   return {
     key,
+    liveKey: liveWorkKey(entries[span.start]!),
     running: span.active,
     complete: span.whole,
     durationMs: Number.isFinite(duration) && duration >= 0 ? duration : null,
@@ -178,7 +191,7 @@ export function collectTurnWork(entries: readonly Entry[], span: TurnSpan, key: 
 /** What a card's subscribers compare: members' status and kind, and the running command. */
 export function workSignature(work: TurnWork | null): string {
   if (!work) return "";
-  return [work.running, work.complete, work.durationMs, work.since, work.current?.callId ?? "", work.current?.verb ?? "",
+  return [work.key, work.running, work.complete, work.durationMs, work.since, work.current?.callId ?? "", work.current?.verb ?? "",
     work.thinking, work.intent?.length ?? -1, work.toolCalls,
     ...work.steps.map((step) => `${step.callId}:${step.verb}:${step.filePath ?? ""}`)].join("|");
 }

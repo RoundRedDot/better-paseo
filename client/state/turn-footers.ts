@@ -7,7 +7,7 @@ import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTi
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
-import { collectTurnWork, liveCallSignature, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
+import { collectTurnWork, liveCallSignature, liveWorkKey, splitTurns, workSignature, type TurnSpan, type TurnWork } from "./turn-work";
 
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch" | "subscribe">;
 interface Target { at: number; text: string }
@@ -388,7 +388,15 @@ export function createTurnFooterStore(
     if (unsubscribe) return;
     unsubscribe = pageReader.observe(source(), ({ event }) => {
       if (event.type === "timeline") {
-        if (event.item.type === "tool_call") noteLiveCall(event.item);
+        if (event.item.type === "tool_call") {
+          noteLiveCall(event.item);
+          // A read that landed before the turn's first item holds no running turn for the call to join.
+          // Read again after any read in flight, without dropping it: a burst of calls costs one more read.
+          if (running === true && retained() && !turnIndex().spans.at(-1)?.active) {
+            pageReader.invalidate();
+            void request();
+          }
+        }
         noteLiveThinking(event.item.type === "reasoning");
         return;
       }
@@ -503,7 +511,7 @@ export function createTurnFooterStore(
     if (span && (anchor.kind === "live" || (span.reply !== null && owns(span.reply.text)))) {
       // The running card's key names its turn: details opened from one turn's card stay that turn's,
       // and the next turn's card, under another key, never takes them over.
-      const workKey = anchor.kind === "live" ? `${key}:${Date.parse(workEntries[span.start]!.timestamp)}` : key;
+      const workKey = anchor.kind === "live" ? liveWorkKey(workEntries[span.start]!) : key;
       const collected = collectTurnWork(workEntries, span, workKey, live, liveThinking, passThroughTools);
       if (anchor.kind === "reply") {
         const footer = get(anchor.at, anchor.text);

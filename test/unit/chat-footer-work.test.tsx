@@ -82,6 +82,8 @@ function setup(initial: TimelineEntry[]) {
     agentId,
     /** Whether the timeline subscription has been let go. */
     released: () => release.mock.calls.length + release.release.mock.calls.length > 0,
+    /** Reads of the timeline so far. */
+    reads: () => refetch.mock.calls.length,
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** Reads wait until the returned function runs. */
     holdReads() { let open!: () => void; gate = new Promise((resolve) => { open = resolve; }); return () => { gate = null; open(); }; },
@@ -388,6 +390,50 @@ describe("running work card in the chat footer", () => {
         await act(async () => detailsApi.close(harness.agentId));
       }
     }
+  });
+
+  it("keeps the card's key when the host moves the turn's first call to when it finished", async () => {
+    // A turn with no prompt (a background run) starts with a call.
+    const harness = setup([call(shell("c0", "running"), 1, "bg")]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      const key = placed(renderer).footer[0]!.props.work.key;
+      await act(async () => renderer.unmount());
+      harness.setEntries([entry(shell("c0", "completed", 0), 1, 3000, "bg")]);
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer.map((card) => card.props.work.key)).toEqual([key]);
+      // Without a turn ID, the call's place in the timeline names the turn, not its time.
+      const untagged = setup([entry(shell("u0", "running"), 1, 1000)]);
+      await act(async () => renderer.update(chat(untagged.agentId)));
+      await act(flush);
+      await act(pastDelay);
+      const first = placed(renderer).footer[0]!.props.work.key;
+      await act(async () => renderer.unmount());
+      untagged.setEntries([entry(shell("u0", "completed", 0), 1, 3000)]);
+      await act(async () => { renderer = TestRenderer.create(chat(untagged.agentId)); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer.map((card) => card.props.work.key)).toEqual([first]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("draws the card when the turn's first call arrives after a read that found nothing of it", async () => {
+    const harness = setup([]);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    try {
+      harness.setEntries([call(shell("c0", "completed", 0), 1, "bg")]);
+      await act(async () => { harness.live(shell("c0", "completed", 0), "bg"); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer.map((card) => card.props.work.running)).toEqual([true]);
+    } finally { await act(async () => renderer.unmount()); }
   });
 
   it("lets the card go when the turn ends", async () => {

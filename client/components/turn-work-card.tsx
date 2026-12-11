@@ -236,10 +236,14 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // same card under a new id (the running card settling, `live` → the reply's
   // key) takes the open panel along: it registers the new id and opens it in
   // the old one's place, so the panel keeps following the card.
+  // A card settling in a row that did not draw the running card (the footer did, or the running card
+  // left before the reply arrived) takes over the running card's open steps by the turn's key.
   useLayoutEffect(() => {
     const held = registration.current;
     if (held?.id === entry.id) return;
-    const carry = held !== null && readDetails(agentId).openId === held.id;
+    const openId = readDetails(agentId).openId;
+    const carry = held !== null ? openId === held.id
+      : work.key !== work.liveKey && openId === `${agentId}:work:${work.liveKey}:steps`;
     registration.current = carry || getBlock(agentId, entry.id) ? { id: entry.id, handle: registerBlock(entry) } : null;
     if (carry) detailsApi.open(agentId, entry.id, { independent: true, navigable: false });
     held?.handle.release();
@@ -695,9 +699,10 @@ function FileCard({ agentId, at, work, store, text, tokens, compact }: {
       render: () => <FileChanges agentId={agentId} at={at} calls={calls} tokens={tokens} compact={compact} />,
       copies: () => [],
     };
-    const existing = registrations.current.get(file.path);
+    // By ID: the card's key changes as it settles, and an update under another ID is ignored.
+    const existing = registrations.current.get(id);
     if (existing) existing.update(entry);
-    else registrations.current.set(file.path, registerBlock(entry));
+    else registrations.current.set(id, registerBlock(entry));
     detailsApi.open(agentId, id, { navigable: false });
   }, [agentId, at, blockDetails, compact, items, pathContext.home, setOpen, store, tokens, work.key]);
 

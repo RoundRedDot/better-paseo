@@ -618,6 +618,40 @@ describe("turn work card", () => {
     expect(getBlock("agent", "agent:work:r:10000:done:steps")?.title).toBe("工作过程 · 7 步 · 7 次工具调用 · 读取了文件 · 编辑了文件 · 运行了命令");
   });
 
+  it("opens a file's changes again after the card settled under another key", () => {
+    const entries = [entry({ type: "user_message", text: "fix" }, 1), entry(edit("e1", "a.ts"), 2)];
+    const span = splitTurns(entries, { running: true, activeTurnId: null, fromStart: true })[0]!;
+    const running = collectTurnWork(entries, span, "live:s1");
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    const draw = (work: typeof running) => act(() => { renderer.update(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={work}
+      store={store} tokens={tokens} compact={false} /></>); });
+    draw(running);
+    pressText("查看变更");
+    expect(openId).toBe("agent:work:live:s1:file:a.ts");
+    act(() => detailsApi.close("agent"));
+    draw(turn());
+    pressText("查看变更");
+    expect(openId).toBe("agent:work:r:10000:done:file:a.ts");
+    // The settled key's block, not the running one's: an update under another ID was dropped.
+    expect(getBlock("agent", openId!)?.title).toBe("a.ts");
+  });
+
+  it("takes over the running card's open steps when a new card settles the turn", () => {
+    // The footer drew the running card and it left before the final reply arrived.
+    const settled = turn();
+    act(() => renderer.unmount());
+    act(() => { detailsApi.open("agent", `agent:work:${settled.liveKey}:steps`, { independent: true, navigable: false }); });
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    act(() => { renderer = TestRenderer.create(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={settled} store={store} tokens={tokens} compact={false} /></>); });
+    expect(openId).toBe("agent:work:r:10000:done:steps");
+    expect(getBlock("agent", openId!)).not.toBeNull();
+    // Another turn's open steps stay where they are.
+    act(() => renderer.unmount());
+    act(() => { detailsApi.open("agent", "agent:work:live:s99:steps", { independent: true, navigable: false }); });
+    act(() => { renderer = TestRenderer.create(<><Probe /><TurnWorkCard agentId="agent" at={10000} work={settled} store={store} tokens={tokens} compact={false} /></>); });
+    expect(openId).toBe("agent:work:live:s99:steps");
+  });
+
   it("closes the file card again, and keeps the choice across a remount", () => {
     pressText("已编辑 4 个文件");
     expect(texts()).toContain("a.ts");
