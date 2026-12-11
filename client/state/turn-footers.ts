@@ -238,6 +238,10 @@ export function createTurnFooterStore(
   const liveTurns = new Map<string, string>();
   let highestSeq = -1;
   let bounds: number[] = [];
+  // The newest row of a call skipped while nobody drew the running card, and the newest row the last
+  // published read holds: a running card that mounts after a skip reads again if the read lacks it.
+  let missedSeq = -1;
+  let readSeq = -1;
   let boundAtNextRead = true;
   let liveRevision = 0;
   let liveThinking = false;
@@ -397,6 +401,7 @@ export function createTurnFooterStore(
     retryTimer = null;
     // The read now holds every call the subscription delivered before it.
     highestSeq = Math.max(highestSeq, readTo);
+    readSeq = readTo;
     if (boundAtNextRead) {
       boundAtNextRead = false;
       addBound(readTo);
@@ -491,6 +496,8 @@ export function createTurnFooterStore(
         // A new epoch numbers its rows again, and the subscription may have missed a turn change.
         highestSeq = -1;
         bounds = [];
+        missedSeq = -1;
+        readSeq = -1;
         boundAtNextRead = true;
         liveThinking = false;
         liveRevision++;
@@ -545,6 +552,8 @@ export function createTurnFooterStore(
     retries = 0;
     highestSeq = -1;
     bounds = [];
+    missedSeq = -1;
+    readSeq = -1;
     liveThinking = false;
     works.clear();
     lineCounts.clear();
@@ -587,10 +596,29 @@ export function createTurnFooterStore(
     return bound === undefined || seq <= bound;
   }
 
+  /**
+   * The running turn of the last read. Not always the last span: a canceled turn's late update to a call ID
+   * the running turn used again lands at the end of the timeline, under the canceled turn's ID.
+   */
+  function runningSpan(): TurnSpan | undefined {
+    const { spans } = turnIndex();
+    for (let at = spans.length - 1; at >= 0; at--) if (spans[at]!.active) return spans[at];
+    return undefined;
+  }
+
   /** Whether a live call belongs to the running turn of the last read; one that does not asks for a read. */
   function joinsRunningTurn(seq: number | undefined, turnId: string | undefined): boolean {
-    const span = turnIndex().spans.at(-1);
-    return span?.active === true && inSpan(span, seq, turnId);
+    const span = runningSpan();
+    return span !== undefined && inSpan(span, seq, turnId);
+  }
+
+  /** A running card that mounts after calls went unrecorded reads again, unless the last read holds them. */
+  function catchUpLive() {
+    if (missedSeq <= readSeq || running !== true || !retained()) return;
+    missedSeq = -1;
+    readForLive = true;
+    pageReader.invalidate();
+    void request();
   }
 
   /** The live calls of the span's turn. */
@@ -645,21 +673,26 @@ export function createTurnFooterStore(
 
   function noteLiveCall(item: ToolCallTimelineItem, seq: number | undefined, turnId: string | undefined) {
     const listeners = workListeners.get(workAnchorKey({ kind: "live" }));
-    // Nobody is drawing the running card, so the call's payload is not copied.
-    if (!item.callId || !listeners?.size) return;
+    if (!item.callId) return;
+    // Nobody is drawing the running card, so the call's payload is not copied; a card that mounts later
+    // reads again for it (`catchUpLive`). A retained card is about to subscribe, so it keeps the call.
+    if (!listeners?.size && liveRetains === 0) {
+      if (seq !== undefined) missedSeq = Math.max(missedSeq, seq);
+      return;
+    }
     const key = liveKeyOf(item.callId, turnId);
     const previous = live.get(key);
-    const running = previous ? turnIndex().spans.at(-1) : undefined;
-    const placedBefore = running ? inSpan(running, liveSeqs.get(key), liveTurns.get(key)) : null;
+    const turn = previous ? runningSpan() : undefined;
+    const placedBefore = turn ? inSpan(turn, liveSeqs.get(key), liveTurns.get(key)) : null;
     const merged = mergeToolCall(previous, item);
     live.set(key, merged);
     if (seq !== undefined) liveSeqs.set(key, seq);
     if (turnId) liveTurns.set(key, turnId);
     // An update is a new row, which can place the call past a turn's end; streamed output alone changes nothing.
     if (previous && liveCallSignature(previous) === liveCallSignature(merged) &&
-      (!running || inSpan(running, liveSeqs.get(key), liveTurns.get(key)) === placedBefore)) return;
+      (!turn || inSpan(turn, liveSeqs.get(key), liveTurns.get(key)) === placedBefore)) return;
     liveRevision++;
-    listeners.forEach((listener) => listener());
+    listeners?.forEach((listener) => listener());
   }
 
   /**
@@ -669,9 +702,8 @@ export function createTurnFooterStore(
   function work(anchor: WorkAnchor, owns: (text: string) => boolean, passThroughTools = ""): TurnWork | null {
     const key = workAnchorKey(anchor);
     const cached = works.get(key);
-    const { spans, byReply } = turnIndex();
-    const span = anchor.kind === "reply" ? byReply.get(key) :
-      spans[spans.length - 1]?.active ? spans[spans.length - 1] : undefined;
+    const { byReply } = turnIndex();
+    const span = anchor.kind === "reply" ? byReply.get(key) : runningSpan();
     const dependsOnLive = anchor.kind === "live" || (span?.active ?? false);
     if (cached && cached.entries === workEntries && cached.owns === owns && cached.passThroughTools === passThroughTools &&
       (!dependsOnLive || cached.liveRevision === liveRevision)) return cached.work;
@@ -727,6 +759,7 @@ export function createTurnFooterStore(
       liveRetains++;
       connect();
       if (!entries.length || needsOlder(entries, fromStart)) void request();
+      else catchUpLive();
       // The running card passes from row to row as rows arrive: the row
       // giving it up releases in the same commit the next row retains. The
       // release waits for that commit to finish, so the store neither drops

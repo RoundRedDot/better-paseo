@@ -129,6 +129,25 @@ describe("turn work card", () => {
     })).toEqual([width, width]);
   });
 
+  it("counts lines again for a call ID the next turn uses again", () => {
+    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
+    const turnOf = (first: number, diff: string) => {
+      const entries = [entry({ type: "user_message", text: "fix" }, first),
+        entry(tool("e1", { type: "edit", filePath: "a.ts", unifiedDiff: diff }), first + 1),
+        entry({ type: "assistant_message", text: "done" }, first + 2)];
+      const span = splitTurns(entries, { running: false, activeTurnId: null, fromStart: true })[0]!;
+      return collectTurnWork(entries, span, `r:${(first + 2) * 1000}:done`);
+    };
+    const draw = (work: ReturnType<typeof turnOf>) => act(() => {
+      renderer.update(<TurnWorkCard agentId="agent" at={10000} work={work} store={store} tokens={tokens} compact={false} />);
+    });
+    draw(turnOf(1, "@@\n-a\n+b\n+c"));
+    expect(texts()).toContain("+2");
+    draw(turnOf(11, "@@\n+x\n+y\n+z"));
+    expect(texts()).toContain("+3");
+    expect(texts()).not.toContain("+2");
+  });
+
   it("uses the same translucent highlight for the file header", () => {
     const header = () => renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "work-files:agent");
     act(() => header().props.onHoverIn());

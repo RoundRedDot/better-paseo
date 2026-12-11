@@ -6,7 +6,7 @@ import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle, PaseoProviderMo
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import "./helpers/quiet-renderer";
 import { Dimensions } from "./helpers/rn-mock";
-import { timelineEntry as entry, timelinePage as page, type TimelineEntry } from "./helpers/turn-timeline";
+import { timelineEntry as entry, timelinePage as page, type TimelineEntry, type TimelinePage } from "./helpers/turn-timeline";
 
 const runtime = vi.hoisted(() => ({
   agent: { status: "running", cwd: "/workspace", provider: "codex", model: "sol", thinkingOptionId: "medium" },
@@ -80,6 +80,8 @@ function setup(initial: TimelineEntry[]) {
   let stale = false;
   // The newest row the daemon recorded, when the read's rows end before it.
   let endSeq: number | null = null;
+  // The agent snapshot a read carries, when the test names the running turn.
+  let agent: TimelinePage["agent"] = null;
   // Reads held one by one, in the order they go out.
   const queued: Array<{ gate: Promise<void>; answerAsSent: boolean }> = [];
   const refetch = vi.fn<PaseoAgentTimelineHandle["refetch"]>(async () => {
@@ -89,7 +91,7 @@ function setup(initial: TimelineEntry[]) {
     const answerAsSent = own ? own.answerAsSent : stale;
     if (own) await own.gate;
     else if (gate) await gate;
-    return page(answerAsSent ? sent : entries, endSeq === null ? {} : { endCursor: { epoch: "e", seq: endSeq } });
+    return page(answerAsSent ? sent : entries, { agent, ...(endSeq === null ? {} : { endCursor: { epoch: "e", seq: endSeq } }) });
   });
   const subscribe = vi.fn<PaseoAgentTimelineHandle["subscribe"]>((next) => { handler = next; return release; });
   runtime.api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) }, providers: { listModels: async () => catalog } };
@@ -105,6 +107,8 @@ function setup(initial: TimelineEntry[]) {
     setEntries(next: TimelineEntry[]) { entries = next; },
     /** The daemon's newest row, past the last row a read draws. */
     setEndSeq(seq: number | null) { endSeq = seq; },
+    /** Reads say the agent runs this turn. */
+    setActiveTurn(turnId: string) { agent = { status: "running", activeTurn: { turnId } } as unknown as TimelinePage["agent"]; },
     /** The next read fails. */
     failNextRead() { refetch.mockRejectedValueOnce(new Error("read failed")); },
     /** The next read not yet held waits until the returned function runs. */
@@ -924,6 +928,55 @@ describe("running work card in the chat footer", () => {
       await act(async () => { harness.live(shell("old", "failed"), "a", 6); });
       expect(placed(renderer).footer.flatMap(callIds)).toEqual(["current", "mid"]);
     } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("keeps the running turn's card when a canceled turn's late update lands after it", async () => {
+    // The provider used call ID x in both turns. The daemon folds an update into the newest row of its call ID,
+    // which is the running turn's, so the canceled turn's late failure lands at the end, under its own turn.
+    const turns = [prompt(1, "a"), call(shell("x", "running"), 2, "a"), prompt(3, "b"),
+      call(shell("y", "completed", 0), 4, "b"), call(shell("x", "running"), 5, "b")];
+    const harness = setup(turns);
+    harness.setActiveTurn("b");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(chat(harness.agentId)); });
+    await act(flush);
+    await act(pastDelay);
+    try {
+      expect(placed(renderer).footer.map((card) => card.props.work.current?.callId)).toEqual(["x"]);
+      harness.setEntries([...turns, call(shell("x", "failed"), 6, "a")]);
+      await act(async () => { harness.live(shell("x", "failed"), "a", 6); });
+      await act(flush);
+      const [card] = placed(renderer).footer;
+      expect(card?.props.work.current?.callId).toBe("x");
+      expect(card?.props.work.steps.map((step: { callId: string }) => step.callId)).toEqual(["y"]);
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it("reads again for steps finished while the level drew no running card", async () => {
+    const turn = [prompt(1, "old"), reply(2, "Old answer", "old"), prompt(3, "t"), call(shell("c0", "completed", 0), 4, "t")];
+    const harness = setup(turn);
+    updateEnhancerPreferences({ timelineLevel: "detailed" });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    try {
+      // The earlier reply's row keeps the store reading while the detailed level draws no running card.
+      await act(async () => { renderer = TestRenderer.create(chat(harness.agentId, replyRow(harness.agentId, 2, "Old answer", "complete"))); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer).toHaveLength(0);
+      // c1 is past the first read's last row, so it asks for a read; c2, past that one, joins the turn unread.
+      harness.setEntries([...turn, call(shell("c1", "completed", 0), 5, "t")]);
+      await act(async () => { harness.live(shell("c1", "completed", 0), "t", 5); });
+      await act(flush);
+      harness.setEntries([...turn, call(shell("c1", "completed", 0), 5, "t"), call(shell("c2", "completed", 0), 6, "t")]);
+      await act(async () => { harness.live(shell("c2", "completed", 0), "t", 6); });
+      await act(async () => { updateEnhancerPreferences({ timelineLevel: "standard" }); });
+      await act(flush);
+      await act(pastDelay);
+      expect(placed(renderer).footer.flatMap(callIds)).toEqual(["c0", "c1", "c2"]);
+    } finally {
+      await act(async () => renderer?.unmount());
+      updateEnhancerPreferences({ timelineLevel: "standard" });
+    }
   });
 
   it("waits no more than thirty seconds between retries", async () => {
