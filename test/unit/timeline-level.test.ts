@@ -41,3 +41,14 @@ describe("timeline levels", () => {
     expect(showToolAtLevel(item, "simple")).toBe(true);
   });
 });
+
+it("uses MCP identity before built-in names at filtered levels", () => {
+  const item = { ...call("other", { type: "unknown", input: {}, output: null }), mcp: { server: "paseo", tool: "create_agent" } };
+  expect(showToolAtLevel(item, "standard")).toBe(true);
+  for (const name of ["ask", "apply_patch", "paseo.create_agent", "create_plan"]) {
+    const unrelated = { ...item, name, mcp: { server: "docs", tool: "create_agent" } };
+    expect(showToolAtLevel(unrelated, "standard")).toBe(false);
+    expect(showToolAtLevel(unrelated, "simple")).toBe(false);
+    expect(showToolAtLevel(unrelated, "detailed")).toBe(true);
+  }
+});

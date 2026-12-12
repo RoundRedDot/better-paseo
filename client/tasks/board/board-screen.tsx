@@ -19,6 +19,7 @@ import { boardIsCompact } from "./navigation";
 import { PhoneBoard } from "./phone-board";
 import { BOARD_STRINGS } from "./strings";
 import { useBoard, type BoardLayoutHandlers } from "./use-board";
+import { BoardProjectIcons } from "../cards/project-icon";
 import { TaskQuestionDialog } from "../cards/question-dialog";
 import { consumeBoardOpenTarget } from "./params";
 import { openedTask } from "../data";
@@ -109,8 +110,10 @@ function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | n
       <View {...pluginRoot} style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}>
         <SearchCoverageProvider cancelled={board.searchCancelled} setCancelled={board.setSearchCancelled} cancelText={board.strings.cancelSearch} resumeText={board.strings.resumeSearch} stoppedText={board.strings.searchStopped} status={board.searchStatus} historyLoading={board.searchHistoryLoading} historyError={board.tasks.historyError} retryHistory={board.tasks.clearHistoryError} historyLoadingText={board.strings.historyLoading} historyFailedText={board.strings.historyFailed} query={board.params.query} strings={board.fullConversationSearch ? board.strings.conversationSearchCoverage : board.strings.searchCoverage} fullConversation={board.fullConversationSearch} onFullConversationChange={board.setFullConversationSearch} fullConversationLabel={board.strings.fullConversationSearch} fullConversationShortLabel={board.strings.fullConversationShort} fullConversationHint={board.strings.fullConversationHint(board.fullConversationSearch)}>
           <MenuBoundsContext.Provider value={rootRef}>
-            {layout}
-            <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
+            <BoardProjectIcons hostId={board.hostId}>
+              {layout}
+              <TaskQuestionDialog store={board.questionDialog} paseo={board.paseo} cardById={board.cardById} cardOn={board.cardOn} submit={board.submitQuestions} compact={compact} onOpen={board.callbacks.onOpen} theme={props.theme} language={board.language} />
+            </BoardProjectIcons>
           </MenuBoundsContext.Provider>
         </SearchCoverageProvider>
       </View>

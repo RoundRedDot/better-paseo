@@ -11,6 +11,7 @@ import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { liftStyle, scaleStyle, surfaceLift, type LiftSize, type PressInput } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { TaskCardView, taskTokens, type CardCallbacks } from "../cards";
+import { useCardIconRequest } from "../cards/project-icon";
 import { panelChrome } from "../cards/panel";
 import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
@@ -556,7 +557,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   }, [register, card.id]);
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
-  const projectId = card.location.projectIcon === null ? card.location.projectId : null;
+  const projectId = useCardIconRequest(card, props.fields.project);
   // Asked of the card's own host: another host's project id means nothing to this one's daemon.
   const iconHost = card.host;
   const iconHostKey = hostKeyOf(card);

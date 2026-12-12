@@ -11,7 +11,7 @@ import {
   DEFAULT_WEB_MONO_STACK,
   NATIVE_DEFAULT_MONO,
   interfaceFamily,
-  readHostTypography,
+  needsHostAppearance,
   resolveTypography,
   type Typography,
   type TypographyPlatform,
@@ -503,11 +503,7 @@ export function useThemeTokens(
 ): ExtendedThemeTokens {
   const key = themeKey(theme);
   const resolvedPlatform = platform ?? STATIC_PLATFORM;
-  // Plan D10 level 2: Paseo's Appearance settings, while the host shares no
-  // typography. Web reads localStorage; iOS and Android read AsyncStorage.
-  // The value keeps its identity until it changes. H1 takes precedence and
-  // the hook stops reading.
-  const appearance = useHostAppearance(readHostTypography(theme) === null, theme);
+  const appearance = useHostAppearance(needsHostAppearance(theme, resolvedPlatform), theme);
   // The drawer's pinch zoom is no part of the tokens: saving it must not
   // restyle every row of the timeline.
   const drawn = useRef(preferences);

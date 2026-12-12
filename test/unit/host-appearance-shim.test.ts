@@ -75,6 +75,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("subscribes only when appearance can supply a missing size or the web mono stack", async () => {
+  const { useThemeTokens } = await import("../../client/components/theme-tokens");
+  const { DEFAULT_PREFERENCES } = await import("../../client/preferences");
+  const add = vi.fn();
+  vi.stubGlobal("addEventListener", add);
+  vi.stubGlobal("removeEventListener", vi.fn());
+  function Row({ platform, code }: { platform: "ios" | "android" | "web"; code?: number }) {
+    useThemeTokens({ colors: {
+      surface0: "#ffffff", surface1: "#f6f6f7", surface2: "#ececee", border: "#e2e2e6",
+      foreground: "#1b1b1f", foregroundMuted: "#6b6b75", accent: "#3b6fe0", accentForeground: "#ffffff",
+      statusSuccess: "#1f8a5b", statusWarning: "#a36a00", statusDanger: "#d23c3c",
+    }, fontSize: { base: 14, content: 16, code } } as never, DEFAULT_PREFERENCES, platform);
+    return null;
+  }
+  try {
+    for (const platform of ["ios", "android", "web"] as const) {
+      for (const code of [13, undefined]) {
+        add.mockClear();
+        let node!: ReturnType<typeof TestRenderer.create>;
+        act(() => { node = TestRenderer.create(React.createElement(Row, { platform, code })); });
+        const subscriptions = add.mock.calls.filter(([name]) => name === "storage").length;
+        act(() => node.unmount());
+        expect(subscriptions).toBe(platform === "web" || !code ? 1 : 0);
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("parsing Paseo's app settings", () => {
   it("reads a valid font and size", () => {
     expect(parseAppSettings(settings({ monoFontFamily: "JetBrains Mono", codeFontSize: 13 }))).toEqual({

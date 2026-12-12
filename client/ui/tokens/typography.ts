@@ -261,6 +261,13 @@ export function hostFontSizes(theme: unknown) {
   return (theme as { fontSize?: { base: number; content: number; code: number } } | null)?.fontSize;
 }
 
+/** Web still needs the saved monospace family even with a complete size scale. */
+export function needsHostAppearance(theme: unknown, platform: TypographyPlatform): boolean {
+  if (readHostTypography(theme)) return false;
+  const sizes = hostFontSizes(theme);
+  return platform === "web" || !sizes || !size(sizes.base) || !size(sizes.content) || !size(sizes.code);
+}
+
 function size(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }

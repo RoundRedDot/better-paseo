@@ -47,6 +47,7 @@ import {
   NATIVE_MONO_CHOICES,
   TYPE,
   readHostTypography,
+  needsHostAppearance,
 } from "./ui/tokens/typography";
 import { usePreferenceSettings } from "./state/preference-sync-slot";
 import { useCopy } from "./ui/use-copy";
@@ -860,7 +861,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
   const compact = layout?.compact ?? native;
   const hostTypography = useMemo(() => readHostTypography(theme) !== null, [theme]);
   // Content size follows Paseo's Appearance settings on native as well as web.
-  const appearance = useHostAppearance(!hostTypography, theme);
+  const appearance = useHostAppearance(needsHostAppearance(theme, platform), theme);
   const tokens = useMemo(
     () => {
       ensureEmbeddedFonts(preferences, platform);

@@ -1,7 +1,8 @@
 import { HostProjectIcon } from "./host-icons";
-import React from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 import { Image, Text, View } from "react-native";
-import type { TaskLocation } from "../model";
+import { useProjects } from "@getpaseo/plugin/client";
+import type { TaskCard, TaskLocation } from "../model";
 
 /**
  * Paseo's project icon (v0.12.0 `components/project-icon-view.tsx`,
@@ -57,8 +58,36 @@ export function projectViewKey(location: ProjectIconLocation, hostId?: string | 
 /** What the icon reads: a card's location, or a filter row's project. */
 export type ProjectIconLocation = Pick<TaskLocation, "projectId" | "projectKey" | "projectName" | "projectIcon"> & { projectPathForeign?: boolean };
 
+const BoardHost = createContext<string | undefined>(undefined);
+const IconProjects = createContext<ReadonlySet<string>>(new Set());
+
+/** Share one host projection across the board. A project needs a root for Paseo to fetch its icon. */
+export function BoardProjectIcons({ hostId, children }: { hostId: string; children: React.ReactNode }) {
+  if (!HostProjectIcon) return children;
+  return <BoardHost.Provider value={hostId}><KnownProjects>{children}</KnownProjects></BoardHost.Provider>;
+}
+
+function KnownProjects({ children }: { children: React.ReactNode }) {
+  const refs = useProjects({ where: (project) => !!project.rootPath.trim() });
+  const projects = useMemo(() => new Set(refs.map((ref) => JSON.stringify([ref.hostId, ref.id]))), [refs]);
+  return <IconProjects.Provider value={projects}>{children}</IconProjects.Provider>;
+}
+
+/** Subtask corner marks still need the plugin's sampled image colour. */
+export function useCardIconRequest(card: TaskCard, showProject: boolean): string | null {
+  const boardHost = useContext(BoardHost);
+  const hostId = card.host?.id ?? boardHost;
+  const projects = useContext(IconProjects);
+  const { projectId, projectName, projectIcon } = card.location;
+  if (projectIcon !== null || !projectId) return null;
+  if (!showProject || !projectName || card.parent || card.subagent || card.archived || card.host?.online === false) return projectId;
+  return hostId && projects.has(JSON.stringify([hostId, projectId])) ? null : projectId;
+}
+
 export function ProjectIcon(props: { location: ProjectIconLocation; size: number; hostId?: string | null }) {
-  const { location, hostId, size } = props;
+  const { location, size } = props;
+  const boardHost = useContext(BoardHost);
+  const hostId = props.hostId ?? boardHost;
   // Foreign filter groups carry the board host, not the project's owner.
   if (HostProjectIcon && hostId && location.projectId && !location.projectPathForeign && !location.projectIcon) {
     return <HostProjectIcon project={{ hostId, id: location.projectId }} displayName={location.projectName ?? undefined} size={size} />;
@@ -67,7 +96,7 @@ export function ProjectIcon(props: { location: ProjectIconLocation; size: number
 }
 
 function ProjectIconContent(props: { location: ProjectIconLocation; size: number; hostId?: string | null }) {
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = useState(false);
   const { location, size } = props;
   if (location.projectIcon && !failed) {
     return <Image source={{ uri: location.projectIcon }} onError={() => setFailed(true)} style={{ width: size, height: size }} testID="project-icon-image" />;

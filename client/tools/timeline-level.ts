@@ -1,3 +1,4 @@
+import { mcpIdentity } from "./mcp-identity";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { TimelineLevel } from "../preferences";
 import { classifyTool } from "./classify";
@@ -43,11 +44,12 @@ function isCursorThinkPlan(item: ToolCallTimelineItem): boolean {
  */
 export function showToolAtLevel(item: ToolCallTimelineItem, level: TimelineLevel, foldEdits = false): boolean {
   if (level === "detailed") return true;
-  const name = item.name.toLowerCase();
+  const mcp = mcpIdentity(item);
+  const name = mcp ? "" : item.name.toLowerCase();
   if (name === "agent_message" || AGENT_NOTICE_NAMES.has(name) || QUESTION_NAMES.has(name) || Array.isArray(item.metadata?.questions)) return true;
-  if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || cursorPlanTitle(item) || isCursorThinkPlan(item)) return true;
+  if (item.detail.type === "plan" || PLAN_NAMES.has(name) || isCursorPlanTitle(name.trim()) || (!mcp && (cursorPlanTitle(item) || isCursorThinkPlan(item)))) return true;
   if (level === "simple" && name !== "hub") return false;
-  const tool = classifyTool({ name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });
+  const tool = classifyTool({ mcp, name: item.name, status: item.status, detail: item.detail, error: typeof item.error === "string" ? item.error : undefined });
   // The hub jobs row also feeds the existing background-work card.
   if (tool.hub?.kind === "jobs") return true;
   if (level === "simple") return false;

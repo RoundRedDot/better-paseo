@@ -129,3 +129,14 @@ describe("tool cards", () => {
     }
   });
 });
+
+it("hands off structured identities even when the display name differs", () => {
+  const item = { ...call("Alias"), mcp: { server: "Media", tool: "Show" } };
+  for (const passThroughTools of ["media", "media.show", "media / show", "mcp__media__show", "alias"]) {
+    expect(transformToolCallAt({ item, phase: "complete" }, { ...DEFAULT_PREFERENCES, passThroughTools })).toBeUndefined();
+  }
+  const bots = { ...item, mcp: { server: "bots", tool: "show_card" } };
+  expect(transformToolCallAt({ item: bots, phase: "streaming" }, DEFAULT_PREFERENCES)).toBeUndefined();
+  const other = { ...item, name: "bots.show_card" };
+  expect(transformToolCallAt({ item: other, phase: "complete" }, DEFAULT_PREFERENCES)).toBeDefined();
+});
