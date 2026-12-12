@@ -1,5 +1,5 @@
 import React, { useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, type TextStyle, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useHover } from "../../ui/use-hover";
 import { StatusIcon } from "../cards";
@@ -23,8 +23,11 @@ interface OverviewProps {
 
 const ICON_SIZE = 13;
 const LABEL_GAP = 4;
-const CELL_GAP = 4;
+const COUNT_GAP = 8;
 const labelStyle = { fontSize: HOST_FONT.sm, lineHeight: HOST_LINE.sm };
+const historyCountStyle: TextStyle = { fontSize: HOST_FONT.base, lineHeight: HOST_LINE.base, fontWeight: "600", fontVariant: ["tabular-nums"] };
+
+const activeCountStyle: TextStyle = { ...historyCountStyle, fontSize: HOST_FONT.xl, lineHeight: HOST_LINE.xl };
 
 // Let Paseo's :focus-visible rule decide when to draw the ring.
 function overviewOutline(color: string) {
@@ -43,11 +46,6 @@ export function SidebarOverview(props: OverviewProps) {
     : strings.name;
   const toggle = props.hideSubtasks ? strings.showSubtasks : strings.hideSubtasks;
   const inset = 12;
-  const active = lanes.filter((lane) => !isHistoryLane(lane));
-  const [rowWidth, setRowWidth] = useState(0);
-  const [labelWidth, setLabelWidth] = useState(0);
-  const cellWidth = (rowWidth - CELL_GAP * (active.length - 1)) / active.length;
-  const hideLabels = rowWidth > 0 && labelWidth + ICON_SIZE + LABEL_GAP > cellWidth;
   const rootRef = useRef<View>(null);
   const { hovered } = useHover(onOpen ? rootRef : undefined);
   const lift = surfaceLift(hovered, false, false, "card");
@@ -98,32 +96,46 @@ export function SidebarOverview(props: OverviewProps) {
           )}
         </Pressable>
       </View>
-      <View
-        pointerEvents="box-none"
-        onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
-        style={{ flexDirection: "row", gap: CELL_GAP }}
-      >
-        {/* Measure the widest single-line label even when the visible row has only icons. */}
-        <View
-          pointerEvents="none"
-          aria-hidden
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          onLayout={(event) => setLabelWidth(event.nativeEvent.layout.width)}
-          style={{ position: "absolute", left: 0, top: 0, opacity: 0 }}
-        >
-          {active.map((lane) => <Text key={lane} numberOfLines={1} style={labelStyle}>{strings.lanes[lane]}</Text>)}
-        </View>
-        {active.map((lane) => <OverviewCell key={lane} {...props} labelColor={labelColor} lane={lane} hideLabel={hideLabels} />)}
-      </View>
-      <View pointerEvents="box-none" style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-        {lanes.filter(isHistoryLane).map((lane) => <OverviewCell key={lane} {...props} labelColor={labelColor} lane={lane} />)}
-      </View>
+      <OverviewRow {...props} lanes={lanes.filter((lane) => !isHistoryLane(lane))} labelColor={labelColor} />
+      <OverviewRow {...props} lanes={lanes.filter(isHistoryLane)} labelColor={labelColor} history />
     </View>
   );
 }
 
-function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; hideLabel?: boolean; labelColor: string }) {
+function OverviewRow({ lanes, history, ...props }: OverviewProps & { lanes: LaneId[]; labelColor: string; history?: boolean }) {
+  const [rowWidth, setRowWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const gap = history ? 8 : 4;
+  const cellWidth = (rowWidth - gap * (lanes.length - 1)) / lanes.length;
+  const hideLabel = rowWidth > 0 && contentWidth + ICON_SIZE + LABEL_GAP > cellWidth;
+  return (
+    <View
+      pointerEvents="box-none"
+      onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: "row", gap, marginTop: history ? 8 : 0 }}
+    >
+      {/* Only history counts share the label line. Measure each pair even when labels are hidden. */}
+      <View
+        pointerEvents="none"
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onLayout={(event) => setContentWidth(event.nativeEvent.layout.width)}
+        style={{ position: "absolute", left: 0, top: 0, opacity: 0 }}
+      >
+        {lanes.map((lane) => (
+          <View key={lane} style={{ flexDirection: "row", gap: COUNT_GAP }}>
+            <Text numberOfLines={1} style={labelStyle}>{BOARD_STRINGS[props.language].lanes[lane]}</Text>
+            {history && <Text numberOfLines={1} style={historyCountStyle}>{props.counts[lane] ?? "–"}</Text>}
+          </View>
+        ))}
+      </View>
+      {lanes.map((lane) => <OverviewCell key={lane} {...props} lane={lane} hideLabel={hideLabel} />)}
+    </View>
+  );
+}
+
+function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; hideLabel: boolean; labelColor: string }) {
   const { hovered, hoverProps } = useHover();
   const { foreground, foregroundMuted, card } = useTaskTokens(theme);
   const history = isHistoryLane(lane);
@@ -140,19 +152,19 @@ function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, co
       style={({ pressed }) => ({
         ...overviewOutline(foregroundMuted),
         flexBasis: 0, flexGrow: 1, minHeight: compact ? 44 : 32,
-        flexDirection: history ? "row" : "column", flexWrap: history ? "wrap" : "nowrap",
-        alignItems: "center", alignContent: "center", justifyContent: "center", paddingVertical: 4,
-        columnGap: 8, rowGap: 2, borderRadius: 8,
+        flexDirection: history ? "row" : "column",
+        alignItems: "center", justifyContent: "center", paddingVertical: 4,
+        columnGap: COUNT_GAP, rowGap: 2, borderRadius: 8,
         backgroundColor: pressed ? card.segmentOn : onOpen && hovered ? card.controlHover : history ? card.pillFill : undefined,
       })}
     >
       <View style={{ maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: LABEL_GAP }}>
         <StatusIcon theme={theme} kind={LANE_STATUS[lane]} size={ICON_SIZE} animated={false} />
         {!hideLabel && (
-          <Text numberOfLines={history ? undefined : 1} style={{ ...labelStyle, flexShrink: 1, textAlign: "center", color: labelColor }}>{label}</Text>
+          <Text numberOfLines={1} style={{ ...labelStyle, flexShrink: 1, textAlign: "center", color: labelColor }}>{label}</Text>
         )}
       </View>
-      <Text style={{ fontSize: history ? HOST_FONT.base : HOST_FONT.xl, lineHeight: history ? HOST_LINE.base : HOST_LINE.xl, color: foreground, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{count}</Text>
+      <Text numberOfLines={1} style={{ ...(history ? historyCountStyle : activeCountStyle), color: foreground }}>{count}</Text>
     </Pressable>
   );
 }

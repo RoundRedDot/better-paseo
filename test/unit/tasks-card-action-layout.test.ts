@@ -56,7 +56,7 @@ import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 
 describe("sidebar overview", () => {
-  it.each(["zh", "en"] as const)("hides active labels together when narrow or enlarged and restores them on resize (%s)", async (language) => {
+  it.each(["zh", "en"] as const)("hides the labels in each row together when narrow or enlarged and restores them on resize (%s)", async (language) => {
     const onOpen = vi.fn();
     const counts = { needs_input: 0, running: 3, review: 1, done: 12, archived: 68 };
     await act(async () => {
@@ -72,8 +72,7 @@ describe("sidebar overview", () => {
       for (const lane of ["needs_input", "running", "review", "done", "archived"] as const) {
         const button = cell(lane);
         const texts = button.findAll((node) => String(node.type) === "Text").flatMap((node) => node.children);
-        const iconOnly = hidden && lane !== "done" && lane !== "archived";
-        expect(texts).toEqual(iconOnly ? [String(counts[lane])] : [labels[lane], String(counts[lane])]);
+        expect(texts).toEqual(hidden ? [String(counts[lane])] : [labels[lane], String(counts[lane])]);
         expect(button.props.accessibilityLabel).toBe(labels[lane] + " " + counts[lane]);
       }
       if (hidden) {
@@ -82,6 +81,38 @@ describe("sidebar overview", () => {
         expect(Math.abs(icon.left + icon.width / 2 - button.left - button.width / 2)).toBeLessThanOrEqual(1);
         cell("running").props.onPress();
         expect(onOpen).toHaveBeenCalledWith("running");
+      }
+    }
+  });
+
+  it("keeps both history actions on one line as counts grow or the archived lane is hidden", async () => {
+    const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const onOpen = vi.fn();
+    for (const [width, archived, hidden] of [[230, 0, false], [230, 1234, true], [180, 0, true], [180, undefined, false]] as const) {
+      const element = React.createElement(SidebarOverview, {
+        theme: THEME, language: "en", compact: true, hideSubtasks: false, onOpen,
+        counts: { needs_input: 0, running: 3, review: 1, done: 1, archived },
+      });
+      await act(async () => {
+        if (renderer) renderer.update(element);
+        else renderer = TestRenderer.create(element);
+      });
+      const frames = await settleHostLayout(() => host("sidebar-overview"), { width, wrapText: true });
+      for (const lane of ["done", "archived"] as const) {
+        if (lane === "archived" && archived === undefined) continue;
+        const button = host("sidebar-overview-" + lane);
+        const icon = frames.get(host("status-" + lane))!;
+        const texts = button.findAll((node) => String(node.type) === "Text");
+        const count = frames.get(texts.at(-1)!)!;
+        const cell = frames.get(button)!;
+        expect(texts).toHaveLength(hidden ? 1 : 2);
+        expect(Math.abs(icon.top + icon.height / 2 - count.top - count.height / 2)).toBeLessThanOrEqual(1);
+        expect(icon.left).toBeGreaterThanOrEqual(cell.left);
+        expect(count.left + count.width).toBeLessThanOrEqual(cell.left + cell.width);
+        if (hidden) {
+          button.props.onPress();
+          expect(onOpen).toHaveBeenCalledWith(lane);
+        }
       }
     }
   });
