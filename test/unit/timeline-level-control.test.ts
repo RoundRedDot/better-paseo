@@ -4,20 +4,29 @@ import { vi } from "vitest";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const mockedAgentWorkspaces: Record<string, string | null> = { a1: "w1" };
+const agentRead = vi.fn();
+const toast = { show: vi.fn(), error: vi.fn() };
 vi.mock("@getpaseo/plugin/client", () => ({
-  useAgent: (agentId: string, select: (agent: { id: string; workspaceId: string | null }) => unknown) =>
-    select({ id: agentId, workspaceId: mockedAgentWorkspaces[agentId] ?? null }),
+  useAgent: (agentId: string, select: (agent: { id: string; workspaceId: string | null }) => unknown) => {
+    agentRead(agentId);
+    return select({ id: agentId, workspaceId: mockedAgentWorkspaces[agentId] ?? null });
+  },
 }));
-vi.mock("@getpaseo/plugin/client/ui", () => ({ Icon: (props: unknown) => React.createElement("Icon", props as never), useToast: () => ({ show() {}, error() {} }) }));
+vi.mock("@getpaseo/plugin/client/ui", () => ({
+  ComposerPill: (props: unknown) => React.createElement("ComposerPill", props as never),
+  Icon: (props: unknown) => React.createElement("Icon", props as never),
+  useToast: () => toast,
+}));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import { afterEach, describe, expect, it } from "vitest";
 import { StyleSheet } from "react-native";
 import { MENU } from "../../client/ui/menu/menu-model";
-import type { PluginButton, PluginComposerPillContribution } from "@getpaseo/plugin/client";
+import type { PluginButton, PluginComposerPillContribution, PluginPopoverProps } from "@getpaseo/plugin/client";
 import {
   AGENT_PILL_PAGE,
   createTimelineLevelControl,
   installTimelineLevelControl,
+  legacyPillRequest,
   parseTimelineLevelArgument,
   setTimelineLevelToast,
   timelineLevelButton,
@@ -131,6 +140,83 @@ function menuItems(button: PluginButton, close = () => {}, compact = false) {
 
 afterEach(() => {
   resetEnhancerPreferences();
+  setTimelineLevelToast(null);
+  vi.clearAllMocks();
+});
+
+describe("declarative agent steps pill", () => {
+  type Item = { id: string; title: string; Component: React.ComponentType<{ openPopover(content: React.ComponentType<PluginPopoverProps>): void }> };
+
+  function itemClient() {
+    const items = new Set<Item>();
+    const addComposerPillItem = vi.fn((item: Item) => {
+      items.add(item);
+      return () => { items.delete(item); };
+    });
+    return { ...fakeClient(), paseo: fakePaseo([{ id: "a1", workspaceId: "w1" }]), items, addComposerPillItem };
+  }
+
+  it.each([false, true])("uses one registration without seeding or reading agents (preload=%s)", (preloadPills) => {
+    updateEnhancerPreferences({ language: "en" });
+    const client = itemClient();
+    const remove = installTimelineLevelControl(client as never, { preloadPills });
+    expect(client.paseo.calls).toEqual([]);
+    expect(client.items.size).toBe(1);
+    expect(legacyPillRequest("a1")).toBeNull();
+    const [item] = client.items;
+    expect(item).toMatchObject({ id: "better-paseo-timeline-level", title: "Agent steps" });
+    const openPopover = vi.fn();
+    const command = client.commands.find((entry) => entry.name === "bp-timeline")!;
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(React.createElement(item!.Component, { openPopover })); });
+    const pill = () => renderer.root.findByType("ComposerPill" as never).props;
+    expect(pill()).toMatchObject({ label: "Standard", title: "Agent steps", icon: "ListCollapse" });
+    const first = pill();
+    act(() => updateEnhancerPreferences({ chatEnabled: false }));
+    expect(pill()).toBe(first);
+    act(() => command.onSubmit({ args: "3", agent: { id: "a1", workspaceId: "w1" } } as never));
+    expect(pill().label).toBe("Detailed");
+    expect(toast.show).toHaveBeenCalledWith("Agent steps: Detailed");
+    command.onSubmit({ args: "0", agent: { id: "a1", workspaceId: "w1" } } as never);
+    expect(toast.error).toHaveBeenCalledWith("/bp-timeline 1 simple | 2 standard | 3 detailed");
+    expect(client.pills).toEqual([]);
+    expect(client.addComposerPillItem).toHaveBeenCalledTimes(1);
+    expect(agentRead).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+    updateEnhancerPreferences({ language: "zh" });
+    expect([...client.items].map((item) => item.title)).toEqual(["工作过程"]);
+    remove();
+    expect(client.items.size).toBe(0);
+    expect(command.removed).toBe(true);
+    updateEnhancerPreferences({ language: "en" });
+    expect(client.items.size).toBe(0);
+  });
+
+  it("opens the same menu from an empty chat and confirms changes without a timeline row", () => {
+    updateEnhancerPreferences({ language: "zh" });
+    const client = itemClient();
+    const remove = installTimelineLevelControl(client as never);
+    const [item] = client.items;
+    expect(item).toBeDefined();
+    const openPopover = vi.fn();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(React.createElement(item!.Component, { openPopover })); });
+    const pill = () => renderer.root.findByType("ComposerPill" as never).props;
+    pill().onPress();
+    const close = vi.fn();
+    const Content = openPopover.mock.calls[0]![0];
+    let menu!: TestRenderer.ReactTestRenderer;
+    act(() => { menu = TestRenderer.create(React.createElement(Content, { theme: MENU_THEME, layout: { compact: true }, close })); });
+    const levels = menu.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityRole === "radio");
+    act(() => levels[0]!.props.onPress());
+    expect(close).toHaveBeenCalledOnce();
+    expect(pill().label).toBe("简洁");
+    expect(toast.show).toHaveBeenCalledWith("工作过程：简洁");
+    menu.root.findByProps({ accessibilityLabel: "聊天设置" }).props.onPress();
+    expect(client.opened).toEqual(["chat-presentation"]);
+    act(() => { renderer.unmount(); menu.unmount(); });
+    remove();
+  });
 });
 
 describe("timeline level pill", () => {
@@ -482,12 +568,11 @@ describe("agent steps pills before the chat opens", () => {
     await settle();
     expect(paseo.calls).toEqual([]);
     expect(client.pills).toHaveLength(0);
-    const { create, act } = await import("react-test-renderer");
-    const React = await import("react");
-    const { useTimelineLevelPill } = await import("../../client/timeline-level-control");
-    const Row = ({ agentId }: { agentId: string }) => { useTimelineLevelPill(agentId); return null; };
-    await act(async () => { create(React.createElement(Row, { agentId: "a1" })); });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(legacyPillRequest("a1")!); });
+    expect(agentRead).toHaveBeenCalledWith("a1");
     expect(client.pills.map((pill) => pill.contribution.agentId)).toEqual(["a1"]);
+    act(() => renderer.unmount());
     remove();
   });
 });

@@ -37,7 +37,7 @@ import { standardFoldActive } from "./tools/standard-fold";
 import { useHoldRunningCard } from "./state/running-card-holders";
 import { setPromptUsage, usePromptUsage } from "./state/prompt-usage";
 import { useAgentMessageSender } from "./state/agent-message-senders";
-import { useTimelineLevelPill } from "./timeline-level-control";
+import { legacyPillRequest } from "./timeline-level-control";
 import { useFooterModel } from "./state/footer-model";
 import { useDetectHostTurnFooter, useHostDrawsTurnFooter } from "./state/host-turn-footer";
 import { type AssistantRowData } from "./assistant-transform";
@@ -188,9 +188,7 @@ function BlockPlacement({ agentId, timestamp, kind, children }: {
   const value = useMemo(() => ({ agentId, at, kind }), [agentId, at, kind]);
   // Work held back until the chat has drawn waits for the first row (`startup-settled.ts`).
   useEffect(noteTimelineRowShown, []);
-  // The agent's Agent steps pill (`timeline-level-control.ts`).
-  useTimelineLevelPill(agentId);
-  return <BlockPlacementContext.Provider value={value}>{children}</BlockPlacementContext.Provider>;
+  return <BlockPlacementContext.Provider value={value}>{legacyPillRequest(agentId)}{children}</BlockPlacementContext.Provider>;
 }
 
 function LiveToolCallRendererBody(props: PluginTimelineItemProps<LiveToolCallPayload>) {

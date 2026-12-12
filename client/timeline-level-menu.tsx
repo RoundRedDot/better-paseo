@@ -1,7 +1,7 @@
 import { pluginRoot } from "./components/focus-ring";
 import React from "react";
 import { View } from "react-native";
-import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
+import type { PluginPopoverProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { updateEnhancerPreferences, useEnhancerPreferences, type TimelineLevel } from "./preferences";
 import { SwitchTrack } from "./ui/switch-track";
@@ -14,16 +14,18 @@ import { TIMELINE_LEVEL_ICONS, TIMELINE_LEVELS, timelineLevelStrings } from "./t
 /** A finger's row on phones. */
 const TOUCH_ROW = 44;
 
+type LevelMenuProps = Pick<PluginPopoverProps, "theme" | "layout" | "close"> & { select(level: TimelineLevel): void; openSettings(): void };
+
 /**
  * The timeline level pill's menu. The host draws the popover; its rows are
  * the plugin's one menu row (`ui/menu/cascade-menu.tsx`), as a task card's
  * or a timeline row's menu draws them.
  */
-export function TimelineLevelMenu(props: PluginButtonContentProps & { select(level: TimelineLevel): void; openSettings(): void }) {
+export function TimelineLevelMenu(props: LevelMenuProps) {
   return <TasksTypography theme={props.theme}><LevelMenu {...props} /></TasksTypography>;
 }
 
-function LevelMenu(props: PluginButtonContentProps & { select(level: TimelineLevel): void; openSettings(): void }) {
+function LevelMenu(props: LevelMenuProps) {
   const preferences = useEnhancerPreferences();
   const text = timelineLevelStrings(preferences);
   const theme = props.theme as PluginTheme;

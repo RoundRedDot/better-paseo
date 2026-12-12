@@ -325,8 +325,7 @@ export default function contribute(client: PluginClientContext) {
   // Debug only: `/bp-perf on|off|reset|dump [label]` for hosts without a console.
   const removePerfCommand = client.addSlashCommand(perfSlashCommand);
 
-  // General → Agent steps from the chat: a composer pill per agent (seeded once
-  // on web, lazy on native from timeline rows), and `/bp-timeline` for any agent.
+  // General → Agent steps from the chat: a composer pill and `/bp-timeline`.
   const removeTimelineLevelControl = installTimelineLevelControl(client);
   // Paseo 0.20.3+: the running work card under the chat when no row can hold it.
   const removeChatFooterWork = chatFooterHost(client)?.addChatFooterItem({ id: "running-work", Component: ChatFooterWork });
