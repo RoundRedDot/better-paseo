@@ -479,7 +479,7 @@ const kb = (text) => `${(Buffer.byteLength(text) / 1024).toFixed(0)} KB`;
  */
 export const INSTALL_PRUNE = [
   ".github", "client", "docs", "index.client.tsx", "licenses", "node_modules", "package-lock.json",
-  "scripts", "test", "tools", "vitest.config.ts", "vitest.integration.config.ts", "vitest.markdown.config.ts",
+  "scripts", "skills", "test", "tools", "vitest.config.ts", "vitest.integration.config.ts", "vitest.markdown.config.ts",
 ];
 
 /** What a managed install keeps: what Paseo reads, the build's outputs, and the license and read-me files. */
