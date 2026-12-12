@@ -56,7 +56,9 @@ const folder = vi.hoisted(() => ({
   reveal: vi.fn<(_input: { cwd: string; path: string }) => Promise<{ revealed: string | null; error: string | null }>>(),
   paseo: {},
 }));
+const workspace = vi.hoisted(() => ({ useLayout: undefined as ReturnType<typeof vi.fn> | undefined }));
 vi.mock("@getpaseo/plugin/client", async (original) => ({
+  get useWorkspaceLayout() { return workspace.useLayout; },
   ...await original<object>(),
   useRpc: () => folder.reveal,
   usePaseo: () => folder.paseo,
@@ -4964,6 +4966,50 @@ describe("TaskDetailCards", () => {
     expect(flat(busy.props.style)).toMatchObject({ opacity: 0.6 });
     expect(icons(busy)).not.toContain("Power");
     expect(hostByTestId(tree.root, "detail-stop-spinner")).toBeTruthy();
+  });
+
+  it("uses only the selected local workspace for the open tab hint", async () => {
+    vi.stubGlobal("__rnMockOS", "web");
+    const base = sample("sample-running");
+    const layout = { tabs: [{ panelId: "paseo/agent", params: { agentId: base.id } }] };
+    const useLayout = vi.fn((_id: string, select: (value: typeof layout) => boolean) => select(layout));
+    workspace.useLayout = useLayout;
+    const bar = (card: TaskCard, sidebar = true) => React.createElement(DetailActionBar, {
+      card, theme: LIGHT, language: "zh", strings: BOARD_STRINGS.zh.sidebar, onOpen: vi.fn(), sidebar,
+    });
+    try {
+      const desk = await render(bar({ ...base, openTab: false }));
+      const hint = () => hostByTestId(desk.root, "detail-bar-open").props.dataSet?.bctip;
+      expect(hint()).toBe("已打开");
+      expect(useLayout).toHaveBeenCalledWith(base.location.workspaceId, expect.any(Function));
+      await act(async () => desk.update(bar({ ...base, id: "another", openTab: true })));
+      expect(hint()).toBeUndefined();
+      const agentTab = layout.tabs.pop()!;
+      await act(async () => desk.update(bar(base)));
+      expect(hint()).toBeUndefined();
+      layout.tabs.push({ ...agentTab, panelId: "another/panel" });
+      await act(async () => desk.update(bar(base)));
+      expect(hint()).toBeUndefined();
+      const header = await render(details(base, { onOpen: vi.fn() }));
+      expect(texts(hostByTestId(header.root, "detail-actions"))).not.toContain("已打开");
+      useLayout.mockClear();
+      await act(async () => desk.update(bar({ ...base, location: { ...base.location, workspaceId: null } })));
+      expect(hint()).toBe("已打开");
+      const remote = { ...base, host: { id: "other", label: "Other", local: false, online: true } };
+      await act(async () => desk.update(bar(remote)));
+      expect(hint()).toBe("已打开");
+      await act(async () => desk.update(bar({ ...remote, openTab: false })));
+      expect(hint()).toBeUndefined();
+      await act(async () => desk.update(bar(base, false)));
+      expect(hint()).toBeUndefined();
+      expect(useLayout).not.toHaveBeenCalled();
+      workspace.useLayout = undefined;
+      await act(async () => desk.update(bar(base)));
+      expect(hint()).toBe("已打开");
+    } finally {
+      workspace.useLayout = undefined;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("leads the desktop header's actions with Open and ends the touch header's with it", async () => {

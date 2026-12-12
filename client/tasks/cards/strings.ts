@@ -231,7 +231,7 @@ const en = {
     locate: "Show on board",
     copied: "Copied",
     archived: "Archived",
-    tabOpen: "Open",
+    tabOpen: "Already open",
     expand: (title: string) => `Expand ${title}`,
     collapse: (title: string) => `Collapse ${title}`,
     timeline: {

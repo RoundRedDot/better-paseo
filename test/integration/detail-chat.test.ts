@@ -179,6 +179,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         const scroll = (await messages.boundingBox())!;
         expect(frame.height).toBe(32);
         expect(scroll.y + scroll.height - frame.y - frame.height).toBeCloseTo(12, 0);
+        const button = page.getByTestId("detail-bar-open");
+        expect(await button.getAttribute("data-bctip")).toBeNull();
         await open.click();
         await chat.getByText(/Entry 79/).first().waitFor({ timeout: 15_000 });
         const scrollable = () => chat.evaluate((root) => Array.from(root.querySelectorAll("div")).some((node) =>
@@ -189,6 +191,24 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId("detail-chat-page").waitFor({ state: "hidden", timeout: 10_000 });
         await expect.poll(async () => (await client.daemon.fetchAgent(history.id))?.agent.requiresAttention, { timeout: 10_000 }).toBe(false);
         expect(await unread()).toBe(true);
+        const tab = page.getByTestId(`workspace-tab-agent_${history.id}`);
+        const returnToDetails = async () => {
+          await page.getByTestId("plugin-sidebar-better-paseo-tasks").click();
+          await page.getByTestId(`task-card-${history.id}`).getByTestId("task-card-title").click({ timeout: 15000 });
+          await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor({ timeout: 8000 });
+        };
+        await tab.waitFor({ timeout: 10000 });
+        await returnToDetails();
+        await button.hover();
+        await page.getByTestId("board-tip").getByText("Already open", { exact: true }).waitFor({ timeout: 3000 });
+        await capture("tab-open");
+        await button.click();
+        await tab.click({ button: "middle", timeout: 10000 });
+        await tab.waitFor({ state: "detached", timeout: 8000 });
+        await returnToDetails();
+        // Closing the agent tab archives this fixture, so its Open action goes away.
+        await page.getByTestId("detail-bar-unarchive").waitFor({ timeout: 8000 });
+        expect(await button.count()).toBe(0);
       }
       expect(errors).toEqual([]);
     } catch (error) {

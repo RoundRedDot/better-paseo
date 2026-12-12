@@ -5,6 +5,7 @@ import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, us
 import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChromeState } from "./detail-chrome";
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
+import * as pluginClient from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useCodexProvider } from "../../state/provider-family";
 import { Icon, ScrollView as SheetScrollView, useToast } from "@getpaseo/plugin/client/ui";
@@ -847,18 +848,22 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   // Open tab takes the row's room: first on desktop, last on touch, where the
   // phone's bar and the cards end with it too. Its label is the card's.
   const openButton = ownOpen ? (
-    <OutlineButton
-      label={cardText.openTab}
-      look="primary"
-      hint={card.openTab ? <OpenHint tokens={tokens} label={cardText.details.tabOpen} /> : null}
-      trailing="ArrowUpRight"
-      height={m.button}
-      font={m.font}
-      tokens={tokens}
-      grow
-      onPress={() => openOnHost(card.id, card, props.onOpen)}
-      testID="detail-open"
-    />
+    <TabStatus card={card}>
+      {(open) => (
+        <OutlineButton
+          label={cardText.openTab}
+          look="primary"
+          hint={open ? <OpenHint tokens={tokens} label={cardText.details.tabOpen} /> : null}
+          trailing="ArrowUpRight"
+          height={m.button}
+          font={m.font}
+          tokens={tokens}
+          grow
+          onPress={() => openOnHost(card.id, card, props.onOpen)}
+          testID="detail-open"
+        />
+      )}
+    </TabStatus>
   ) : null;
   // An archived task has no Open tab (Paseo would show another tab), so Unarchive takes its place.
   const remoteUnarchiveBlock = remoteUnarchiveBlocked(card);
@@ -2251,6 +2256,26 @@ export function RoundIcon(props: { icon: string; label: string; size: number; ic
   );
 }
 
+// The build SDK predates the workspace layout selector. A layout belongs to the installation's host.
+type LayoutSelector = (id: string, select: (state: { tabs: readonly { panelId: string; params: { agentId?: string } }[] }) => boolean) => boolean;
+type TabStatusProps = { card: TaskCard; children(open: boolean): React.ReactElement };
+
+function TabStatus({ card, children }: TabStatusProps) {
+  const workspaceId = card.location.workspaceId;
+  if (!workspaceId || remoteCard(card) || !("useWorkspaceLayout" in pluginClient)) return children(card.openTab);
+  const useLayout = (pluginClient as typeof pluginClient & { useWorkspaceLayout?: LayoutSelector }).useWorkspaceLayout;
+  if (!useLayout) return children(card.openTab);
+  return <LocalTabStatus workspaceId={workspaceId} agentId={card.id} useLayout={useLayout}>{children}</LocalTabStatus>;
+}
+
+function LocalTabStatus({ workspaceId, agentId, useLayout, children }: Pick<TabStatusProps, "children"> & {
+  workspaceId: string; agentId: string; useLayout: LayoutSelector;
+}) {
+  const open = useLayout(workspaceId, (state) => state.tabs.some((tab) =>
+    tab.panelId === "paseo/agent" && tab.params.agentId === agentId));
+  return children(open);
+}
+
 function OpenHint(props: { tokens: TaskTokens; label: string }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -2401,6 +2426,8 @@ export function DetailActionBar(props: {
   const open = () => openOnHost(card.id, card, onOpen);
   const cardText = cardStrings(props.language);
   const openText = cardText.openTab;
+  const tabHint = Platform.OS === "web" && (props.sidebar || props.controlsOnly) && ownOpen
+    ? { card, text: cardText.details.tabOpen } : undefined;
   // Deny first, allow last: the main button sits under the thumb.
   const ordered = [...respond].sort((a, b) => (a.action.behavior === "allow" ? 1 : 0) - (b.action.behavior === "allow" ? 1 : 0));
   const pairedOpen = !!props.onClose && (ownOpen || parentOpens) && !answer;
@@ -2411,7 +2438,7 @@ export function DetailActionBar(props: {
       <ActionRow testID="detail-question-controls" style={{ marginTop: 12, justifyContent: "flex-end" }}>
         {stop && props.stop ? <BarButton tokens={tokens} sidebar={props.sidebar} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" /> : null}
         {showOpen && parentOpens ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="CornerLeftUp" label={cardText.openParent} grow={false} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" /> : null}
-        {showOpen && ownOpen ? <BarButton tokens={tokens} sidebar={props.sidebar} arrow label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
+        {showOpen && ownOpen ? <OpenBarButton tokens={tokens} sidebar={props.sidebar} arrow tabHint={tabHint} label={openText} grow={false} onPress={open} testID="detail-bar-open" /> : null}
         {props.onClose ? <BarButton tokens={tokens} sidebar={props.sidebar} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
       </ActionRow>
     );
@@ -2437,7 +2464,7 @@ export function DetailActionBar(props: {
           {stop && props.stop ? (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon={props.stop.phase === "confirming" ? CONFIRM_STOP_ICON : "Power"} look="danger" label={stop} busy={props.stop.phase === "stopping"} grow={false} onPress={props.stop.onPress} testID="detail-bar-stop" />
           ) : null}
-          {ownOpen && !answer && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow label={openText} square onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !answer && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow tabHint={tabHint} label={openText} square onPress={open} testID="detail-bar-open" /> : null}
           {!ownOpen && parentOpens && !answer && !pairedOpen ? (
             <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} square onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
@@ -2497,7 +2524,7 @@ export function DetailActionBar(props: {
           {parentOpens ? (
             pairedOpen && !ownOpen ? null : <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} icon="CornerLeftUp" label={cardText.openParent} grow={pairedOpen ? false : undefined} onPress={() => openParentOf(card, onOpen)} testID="detail-bar-open-parent" />
           ) : null}
-          {ownOpen && !pairedOpen ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow label={openText} onPress={open} testID="detail-bar-open" /> : null}
+          {ownOpen && !pairedOpen ? <OpenBarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} look="primary" keepLabel={false} arrow tabHint={tabHint} label={openText} onPress={open} testID="detail-bar-open" /> : null}
           {unarchive ? (() => {
             const block = remoteUnarchiveBlocked(card);
             const tip = block === "archived" ? cardText.details.unarchiveSwitchHost : block === "missing_workspace" ? cardText.details.unarchiveSwitchHostGeneric : undefined;
@@ -2516,13 +2543,13 @@ export function DetailActionBar(props: {
           })() : null}
         </>
       )}
-      {pairedOpen && props.onClose ? <SheetOpenClose tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
+      {pairedOpen && props.onClose ? <SheetOpenClose tabHint={tabHint} tokens={tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} openLabel={ownOpen ? openText : cardText.openParent} parent={!ownOpen} onOpen={ownOpen ? open : () => openParentOf(card, onOpen)} closeLabel={props.strings.close} onClose={props.onClose} /> : props.onClose ? <BarButton smallTablet={props.smallTablet} sidebar={props.sidebar} tokens={tokens} icon="X" label={props.strings.close} grow={false} onPress={props.onClose} testID="detail-bar-close" /> : null}
     </ActionRow>
   );
 }
 
 /** Share the space left by other actions, while preserving each icon's minimum width. */
-function SheetOpenClose(props: { tokens: TaskTokens; sidebar?: boolean; smallTablet?: boolean; openLabel: string; parent: boolean; onOpen(): void; closeLabel: string; onClose(): void }) {
+function SheetOpenClose(props: { tabHint?: TabHint; tokens: TaskTokens; sidebar?: boolean; smallTablet?: boolean; openLabel: string; parent: boolean; onOpen(): void; closeLabel: string; onClose(): void }) {
   const scale = useTasksFontScale();
   const minimum = taskControlHeight(Platform.OS === "web" ? 34 : 36, scale);
   const inset = Platform.OS === "web" ? 0 : 4;
@@ -2532,7 +2559,7 @@ function SheetOpenClose(props: { tokens: TaskTokens; sidebar?: boolean; smallTab
   const openWidth = closeWidth === undefined ? undefined : available - closeWidth;
   return (
     <View testID="detail-open-close" onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: minimum * 2 + 8, paddingVertical: inset, gap: 8 }}>
-      <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="primary" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} label={props.openLabel} width={openWidth} onPress={props.onOpen} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
+      <OpenBarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} look="primary" keepLabel={false} icon={props.parent ? "CornerLeftUp" : undefined} arrow={!props.parent} tabHint={props.tabHint} label={props.openLabel} width={openWidth} onPress={props.onOpen} testID={props.parent ? "detail-bar-open-parent" : "detail-bar-open"} />
       <BarButton tokens={props.tokens} sidebar={props.sidebar} smallTablet={props.smallTablet} icon="X" label={props.closeLabel} width={closeWidth} onPress={props.onClose} testID="detail-bar-close" />
     </View>
   );
@@ -2548,6 +2575,15 @@ function readable(card: TaskCard, stop: string | null, read: DetailRead | null |
 /** A done task of our own, not a provider subagent: Mark unread is offered for it. */
 function unreadable(card: TaskCard): boolean {
   return card.lane === "done" && !card.archived && !card.subagent;
+}
+
+type TabHint = { card: TaskCard; text: string };
+
+function OpenBarButton({ tabHint, ...props }: React.ComponentProps<typeof BarButton> & { tabHint?: TabHint }) {
+  if (!tabHint) return <BarButton {...props} />;
+  return <TabStatus card={tabHint.card}>{(open) => (
+    <BarButton {...props} tip={open ? tabHint.text : undefined} />
+  )}</TabStatus>;
 }
 
 /**
