@@ -2453,7 +2453,17 @@ describe("Tasks board, desktop", () => {
     await select("sample-running");
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
-    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    const open = hostsById("detail-chat-open")[0]!;
+    if (!phone) {
+      const tokens = taskTokens(theme);
+      const fill = () => StyleSheet.flatten(open.props.style).backgroundColor;
+      expect(fill()).toBe("transparent");
+      act(() => open.props.onHoverIn());
+      expect(fill()).toBe(hoverFill(tokens.card.background, tokens.foreground, true, false));
+      act(() => open.props.onHoverOut());
+      expect(fill()).toBe("transparent");
+    }
+    await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
     const info = hostsById("detail-chat-info")[0]!;
     const hint = "Preview · Keeps unread status";

@@ -44,7 +44,7 @@ interface LinkProps {
   onPress(): void;
 }
 
-export function ChatLink({ label, testID, tokens, onPress }: LinkProps) {
+function ChatLink({ label, testID, tokens, onPress }: LinkProps) {
   return (
     <Pressable accessibilityRole="button" testID={testID} onPress={onPress}
       style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, justifyContent: "center", alignItems: "center", opacity: pressed ? 0.6 : 1 })}>

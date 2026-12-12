@@ -1,4 +1,4 @@
-import { ChatLink, DetailChat } from "./detail-chat";
+import { DetailChat } from "./detail-chat";
 import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
@@ -470,8 +470,13 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
   }, [chrome, tabs, scrollHeader]);
   if (props.tabs) {
     const chatLink = chatHost ? (
-      <ChatLink label={props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
-        testID="detail-chat-open" tokens={tokens} onPress={() => props.chat?.setPreview(true)} />
+      <HoverControl base={tokens.card.background} foreground={tokens.foreground} accessibilityRole="button"
+        testID="detail-chat-open" onPress={() => props.chat?.setPreview(true)}
+        style={{ alignSelf: "center", minHeight: 44, paddingHorizontal: 12, justifyContent: "center", borderRadius: 6 }}>
+        <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>
+          {props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
+        </Text>
+      </HoverControl>
     ) : null;
     const chat = props.chat?.preview && chatHost ? (
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}

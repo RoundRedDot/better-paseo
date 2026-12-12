@@ -64,6 +64,17 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       expect(await chat.count()).toBe(0);
       await open.scrollIntoViewIfNeeded();
       await capture("summary");
+      if (desktop) {
+        const background = () => open.evaluate((node) => getComputedStyle(node).backgroundColor);
+        const rest = await background();
+        const frame = await open.boundingBox();
+        await open.hover();
+        await expect.poll(background).not.toBe(rest);
+        expect(await open.boundingBox()).toEqual(frame);
+        await capture("open-hover");
+        await page.mouse.move(0, 0);
+        await expect.poll(background).toBe(rest);
+      }
       await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
       await capture("preview");
