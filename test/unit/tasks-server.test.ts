@@ -625,6 +625,27 @@ describe("Tasks server read RPC", () => {
     expect(reads.map(r => r.agentId).sort()).toEqual(["parent", ...["a", "b"].map(id => "parent/" + JSON.stringify([id, updatedAt]))]);
   });
 
+  it("merges provider occurrences when two parent reads finish in reverse order", async () => {
+    let finish!: () => void;
+    const blocked = new Promise<void>(resolve => { finish = resolve; });
+    const { host, clearAgentAttention } = fakeHost(async () => {});
+    clearAgentAttention.mockImplementationOnce(() => blocked);
+    const handlers = await registerHandlers(host);
+    const times = ["2026-10-22T09:20:00.000Z", "2026-10-22T09:21:00.000Z"];
+    const read = (updatedAt: string) => invoke(handlers, "tasks.read", {
+      agentIds: ["parent"], failures: [{ id: "child", updatedAt }],
+    });
+    const first = read(times[0]!);
+    await vi.waitFor(() => expect(clearAgentAttention).toHaveBeenCalledTimes(1));
+    await read(times[1]!);
+    finish();
+    await first;
+    const { reads } = await invoke<{ reads: { agentId: string; failureKeys?: string[] }[] }>(await registerHandlers(host), "tasks.reads", {});
+    const keys = times.map(at => "parent/" + JSON.stringify(["child", at]));
+    expect(reads.find(mark => mark.agentId === "parent")?.failureKeys?.sort()).toEqual(keys);
+    expect(reads.map(mark => mark.agentId)).toEqual(expect.arrayContaining(keys));
+  });
+
   it("reports the capability and clears the agents' attention over one connection", async () => {
     const { host, clearAgentAttention, close } = fakeHost(async () => {});
     const handlers = await registerHandlers(host);

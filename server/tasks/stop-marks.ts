@@ -99,8 +99,12 @@ export function createStopMarks(path: string, now: () => number = Date.now, keyP
       await load();
       const at = new Date(now()).toISOString();
       for (const agentId of typeof ids === "string" ? [ids] : ids) {
+        // Reads from two devices can finish in reverse order. Keep both sets
+        // until the parent's next turn, archive or explicit mark-unread.
+        const previous = marks.get(agentId)?.failureKeys;
+        const confirmed = failureKeys && previous ? [...new Set([...previous, ...failureKeys])] : failureKeys;
         marks.delete(agentId);
-        marks.set(agentId, { agentId, stoppedAt: at, ...(failureKeys ? { failureKeys } : {}) });
+        marks.set(agentId, { agentId, stoppedAt: at, ...(confirmed ? { failureKeys: confirmed } : {}) });
       }
       prune();
       await persist();
