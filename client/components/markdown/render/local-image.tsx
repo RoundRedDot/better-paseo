@@ -21,6 +21,8 @@ import { unselectable } from "../../selection";
 import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { dismissSelections, holdSelection } from "./selection-taps";
 import { resolveLanguage } from "../../../i18n/settings-strings";
+import { nativeMenuProps } from "../../use-block-context-menu";
+import { useShownImageUri } from "../../shown-image-uri";
 type ImageContext = Pick<RenderContext, "tokens" | "imagePaths" | "onRevealPath">;
 
 /** In place of an image on another machine: its path, which this machine cannot read. */
@@ -67,6 +69,10 @@ function TimelineImage({ path, file, gallery, context }: {
   const activePath = selection?.paths[selection.index];
   const loaded = useImageFile(activePath === path ? undefined : activePath, paths.cwd ?? null);
   const activeFile = activePath === path ? file : loaded;
+  // The viewer shows what the thumbnail shows: one blob URL for both when the data URI needs one.
+  const shownUri = useShownImageUri(file?.dataUri ?? undefined);
+  const shownLoaded = useShownImageUri(activePath === path ? undefined : loaded?.dataUri ?? undefined);
+  const activeUri = activePath === path ? shownUri : shownLoaded;
   const hoverRef = useRef<View>(null);
   const { hovered, hoverProps } = useHover(hoverRef);
   const { hovered: buttonHovered, hoverProps: buttonHoverProps } = useHover();
@@ -132,7 +138,7 @@ function TimelineImage({ path, file, gallery, context }: {
       >
         {uri ? (
           <>
-            <View testID="timeline-image-frame" style={[styles.thumbnail, { borderColor: tokens.v2.border }]}>
+            <View testID="timeline-image-frame" {...nativeMenuProps} style={[styles.thumbnail, { borderColor: tokens.v2.border }]}>
               <Pressable {...(Platform.OS === "web" ? undefined : hoverProps)} accessibilityLabel={openLabel} accessibilityRole="button" onPress={open}
                 onLongPress={Platform.OS === "web" ? undefined : () => { dismissSelections(); setMenuOpen(true); }}
                 onFocus={Platform.OS === "web" ? (event) => {
@@ -140,7 +146,7 @@ function TimelineImage({ path, file, gallery, context }: {
                   setKeyFocused(node.matches(":focus-visible"));
                 } : undefined}
                 onBlur={() => setKeyFocused(false)} style={[styles.fill, Platform.OS === "web" && styles.zoomCursor]}>
-                <Image source={{ uri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
+                <Image source={{ uri: shownUri }} resizeMode="contain" style={styles.fill} accessibilityLabel={path} />
               </Pressable>
             </View>
             {showExpand ? (
@@ -178,7 +184,7 @@ function TimelineImage({ path, file, gallery, context }: {
         )}
       </View>
       {selection && activePath !== undefined ? (
-        <ImageViewer open onClose={() => setSelection(null)} uri={activeFile?.dataUri ?? ""}
+        <ImageViewer open onClose={() => setSelection(null)} uri={activeUri ?? ""}
           width={activeFile?.width ?? null} height={activeFile?.height ?? null} label={activePath} tokens={tokens}
           path={formatPath(activePath, paths).absolutePath}
           onReveal={onRevealPath ? () => onRevealPath(activePath) : undefined}
