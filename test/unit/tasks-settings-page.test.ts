@@ -379,7 +379,7 @@ describe("Tasks half of the settings page", () => {
     expect(bottomInset).toBe(13); // 12pt padding plus the card border.
     expect(frame.left).toBe(2); // Keep the existing host-facing margins.
     expect(frame.left + frame.width).toBe(width - 2);
-    expect(left!.left - frame.left).toBe(17);
+    expect(left!.left - frame.left).toBe(bottomInset);
     expect(title.left).toBe(left!.left);
     expect(frames.get(byTestID(r, "sidebar-overview-subtasks")[0]!)!.height).toBeGreaterThanOrEqual(44);
     expect(byTestID(r, "sidebar-overview-open")).toHaveLength(0);

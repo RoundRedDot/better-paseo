@@ -35,11 +35,11 @@ export function SidebarOverview(props: OverviewProps) {
     ? strings.total(lanes.reduce((sum, lane) => sum + counts[lane]!, 0))
     : strings.name;
   const toggle = props.hideSubtasks ? strings.showSubtasks : strings.hideSubtasks;
-  const verticalInset = 12;
+  const inset = 12;
   const surface = useHover();
   const subtasks = useHover();
   return (
-    <View testID="sidebar-overview" style={{ marginHorizontal: compact ? 2 : 8, marginVertical: 4, paddingHorizontal: compact ? 16 : 12, paddingBottom: verticalInset, borderRadius: 12, borderWidth: 1, borderColor: card.border, backgroundColor: card.background, ...(Platform.OS === "web" ? { boxShadow: card.shadow } : null) }}>
+    <View testID="sidebar-overview" style={{ marginHorizontal: compact ? 2 : 8, marginVertical: 4, paddingHorizontal: inset, paddingBottom: inset, borderRadius: 12, borderWidth: 1, borderColor: card.border, backgroundColor: card.background, ...(Platform.OS === "web" ? { boxShadow: card.shadow } : null) }}>
       {/* Keep the surface behind the controls so each action has its own touch and keyboard target. */}
       {onOpen && (
         <Pressable
@@ -54,7 +54,7 @@ export function SidebarOverview(props: OverviewProps) {
           })}
         />
       )}
-      <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", paddingTop: verticalInset, paddingBottom: compact ? verticalInset : 8, rowGap: 12, columnGap: 8 }}>
+      <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", paddingTop: inset, paddingBottom: compact ? inset : 8, rowGap: 12, columnGap: 8 }}>
         <View pointerEvents="none" aria-hidden={!!onOpen}>
           <Text testID="sidebar-overview-total" style={{ fontSize: HOST_FONT.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: foreground, fontVariant: ["tabular-nums"] }}>{total}</Text>
         </View>
