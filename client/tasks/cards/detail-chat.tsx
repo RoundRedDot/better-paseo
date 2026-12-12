@@ -1,4 +1,4 @@
-import React, { type ComponentType, useCallback, useState } from "react";
+import React, { type ComponentType, useCallback, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
 import { useHover } from "../../ui/use-hover";
@@ -10,7 +10,7 @@ import { openOnHost, type TaskCard, type TaskHost } from "../model";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { withAlpha } from "../../components/theme-tokens";
 import { BrandMark } from "./brand-mark";
-import { tipProps } from "./card-hints";
+import { BoardTips, tipProps } from "./card-hints";
 import { ContextRing, formatTokenCount } from "./context-ring";
 import { contextRatio } from "./format";
 import { modeIcon, THINKING_ICON } from "./mode-icons";
@@ -41,15 +41,16 @@ export function chatTarget(card: TaskCard, boardHost?: string) {
 
 interface LinkProps {
   label: string;
+  tip?: string;
   testID: string;
   tokens: TaskTokens;
   onPress(): void;
 }
 
-function ChatLink({ label, testID, tokens, onPress }: LinkProps) {
+function ChatLink({ label, tip, testID, tokens, onPress }: LinkProps) {
   const { hovered, hoverProps } = useHover();
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} {...hoverProps}
+    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} {...tipProps(tip)} {...hoverProps}
       style={{ minHeight: 44, paddingHorizontal: 4, justifyContent: "center", alignItems: "center" }}>
       {({ pressed }) => (
         <View pointerEvents="none" testID={`${testID}-fill`} style={{ minHeight: 32, paddingHorizontal: 8, justifyContent: "center", borderRadius: 6,
@@ -106,6 +107,7 @@ export function DetailChat(props: {
   onBack(): void;
   onOpen?(id: string, via?: TaskHost): void;
 }) {
+  const pageRef = useRef<View>(null);
   const [showInfo, setShowInfo] = useState(false);
   const { card, tokens, zh, onBack, phone, hostId } = props;
   const renderPreviewHeader = useCallback((facts: ChatFacts) => (
@@ -114,9 +116,10 @@ export function DetailChat(props: {
   if (!AgentChat) return null;
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const content = (
-    <View testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
+    <View ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
-        <ChatLink label={zh ? "← 消息" : "← Messages"} testID="detail-chat-back" tokens={tokens} onPress={onBack} />
+        <ChatLink label={zh ? "← 消息" : "← Messages"} tip={zh ? "返回消息 (Backspace / Esc)" : "Back to messages (Backspace / Esc)"}
+          testID="detail-chat-back" tokens={tokens} onPress={onBack} />
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
         <Pressable testID="detail-chat-info" accessibilityRole="button" accessibilityLabel={hint}
           {...tipProps(showInfo ? undefined : hint)}
@@ -144,6 +147,8 @@ export function DetailChat(props: {
           }} />
         </View>
       ) : null}
+      {/* The compact modal lives outside the board’s tip layer. */}
+      {phone && Platform.OS === "web" ? <BoardTips root={pageRef} theme={props.theme} color={tokens.foreground} /> : null}
     </View>
   );
   if (!phone) return content;

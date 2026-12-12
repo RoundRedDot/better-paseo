@@ -2477,6 +2477,7 @@ describe("Tasks board, desktop", () => {
     for (const id of ["detail-chat-back", "detail-chat-tab"]) {
       const link = hostsById(id)[0]!;
       expect(link.props.style.minHeight).toBe(44);
+      expect(link.props.dataSet?.bctip).toBe(!phone && id === "detail-chat-back" ? "Back to messages (Backspace / Esc)" : undefined);
       const fill = () => hostsById(`${id}-fill`)[0]!.props.style.backgroundColor;
       expect(fill()).toBe("transparent");
       act(() => link.props.onHoverIn());

@@ -125,6 +125,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await capture(action + "-pressed");
         await page.mouse.up();
       };
+      const back = page.getByTestId("detail-chat-back");
+      const backTip = page.getByTestId("board-tip").filter({ hasText: "Back to messages (Backspace / Esc)" });
+      await back.hover();
+      await backTip.waitFor({ timeout: 3000 });
+      await capture("back-tip");
+      await page.mouse.move(width / 2, 450);
+      await backTip.waitFor({ state: "hidden", timeout: 3000 });
       for (const key of ["Backspace", "Escape"]) {
         await page.keyboard.press(key);
         await chat.waitFor({ state: "detached", timeout: 5000 });
