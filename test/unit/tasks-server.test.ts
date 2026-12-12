@@ -621,6 +621,7 @@ describe("Tasks server read RPC", () => {
     await invoke(handlers, "tasks.read", { agentIds: ["parent"], failures: [{ id: "b", updatedAt }] });
     expect(clearAgentAttention).toHaveBeenCalledWith(["parent"]);
     const { reads } = await invoke<{ reads: { agentId: string }[] }>(await registerHandlers(host), "tasks.reads", {});
+    expect(reads.find(r => r.agentId === "parent")).toMatchObject({ failureKeys: ["parent/" + JSON.stringify(["b", updatedAt])] });
     expect(reads.map(r => r.agentId).sort()).toEqual(["parent", ...["a", "b"].map(id => "parent/" + JSON.stringify([id, updatedAt]))]);
   });
 

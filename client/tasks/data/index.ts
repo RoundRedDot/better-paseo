@@ -639,7 +639,7 @@ export function setSubagentLoader(next: SubagentLoader | null): void {
 }
 
 /** `tasks.reads`: the agents marked read from a board, with when. */
-export type ReadMarksLoader = () => Promise<Array<{ agentId: string; readAt: string }>>;
+export type ReadMarksLoader = () => Promise<Array<{ agentId: string; readAt: string; failureKeys?: string[] }>>;
 
 let readMarksLoader: ReadMarksLoader | null = null;
 
@@ -749,7 +749,7 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard, seen: boole
  * failed and moves it to review. A parent still at work keeps its lane;
  * its rows say what failed.
  */
-export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined, reads?: ReadonlyMap<string, number>): TaskCard {
+export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined, reads?: ReadonlyMap<string, unknown>): TaskCard {
   const shown = shownSubagents(subagents);
   if (shown.length === 0) return card;
   const failed = shown.filter((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(card.timing.lastUserMessageAt)).length;
@@ -1380,7 +1380,7 @@ function createStore(api: PaseoApi): TaskStore {
   let subagentTimer: ReturnType<typeof setTimeout> | null = null;
   let subagentReading = false;
   /** The server's read marks (`tasks.reads`), as epoch ms by agent. */
-  const readMarks = new Map<string, number>();
+  const readMarks = new Map<string, { at: number; failureKeys?: string[] }>();
   /** The server's unread marks (`tasks.unreads`), as epoch ms by agent. */
   const unreadMarks = new Map<string, number>();
   /** Agents the board opened whose unread clear is still out (`openedAgent`). */
@@ -1861,7 +1861,7 @@ function createStore(api: PaseoApi): TaskStore {
     const childIds = childrenByParent.get(id);
     // Clearing attention can finish after another failure. Only the occurrences
     // included in the read may leave review, even if its timestamp is later.
-    const readAt = failsBySubagent(id, base.timing.lastUserMessageAt) ? undefined : readMarks.get(id);
+    const readAt = failsBySubagent(id, base.timing.lastUserMessageAt) ? undefined : readMarks.get(id)?.at;
     const turn = lastTurns.get(id);
     const lookup = turnTokenLookups.get(id);
     const usage = withRecordedTokens(base, lookup?.updatedAt === base.timing.updatedAt ? lookup.turn : undefined, turn);
@@ -3154,10 +3154,12 @@ function createStore(api: PaseoApi): TaskStore {
 
   /** Keep the same failed parents for sidebar counts and the full board. */
   function failsBySubagent(id: string, lastUserMessageAt: string | null): boolean {
-    const readAt = readMarks.get(id);
+    const mark = readMarks.get(id);
+    // Older clients only recorded a timestamp. An explicit empty list means
+    // the user saw no failures, so a late arrival must still surface.
     return subagentsByParent.get(id)?.some(subagent => subagent.status === "failed"
       && epoch(subagent.updatedAt) > epoch(lastUserMessageAt)
-      && (readAt === undefined || epoch(subagent.updatedAt) > readAt || !readMarks.has(subagentReadKey(id, subagent)))) ?? false;
+      && (!mark || epoch(subagent.updatedAt) > mark.at || mark.failureKeys?.includes(subagentReadKey(id, subagent)) === false)) ?? false;
   }
 
   /** The latest failure the board knows the time of: the last turn's error, or a provider subagent's. */
@@ -3210,17 +3212,20 @@ function createStore(api: PaseoApi): TaskStore {
       const marks = await loader();
       if (run !== generation || request < appliedReadRequest) return;
       appliedReadRequest = request;
-      const next = new Map<string, number>();
+      const next = new Map<string, { at: number; failureKeys?: string[] }>();
       for (const mark of marks) {
         const at = Date.parse(mark.readAt);
-        if (Number.isFinite(at)) next.set(mark.agentId, at);
+        if (Number.isFinite(at)) next.set(mark.agentId, { at, failureKeys: mark.failureKeys });
       }
       const changed = new Set<string>();
-      for (const [id, at] of next) if (readMarks.get(id) !== at) changed.add(id.split("/", 1)[0]!);
+      for (const [id, mark] of next) {
+        const previous = readMarks.get(id);
+        if (previous?.at !== mark.at || JSON.stringify(previous.failureKeys) !== JSON.stringify(mark.failureKeys)) changed.add(id.split("/", 1)[0]!);
+      }
       for (const id of readMarks.keys()) if (!next.has(id)) changed.add(id.split("/", 1)[0]!);
       if (changed.size === 0) return;
       readMarks.clear();
-      for (const [id, at] of next) readMarks.set(id, at);
+      for (const [id, mark] of next) readMarks.set(id, mark);
       batchUpdates(() => {
         for (const id of changed) {
           refreshFinalCard(id);

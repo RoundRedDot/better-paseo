@@ -39,7 +39,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, readKey, remoteCard, remoteUnarchiveBlocked, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -1090,7 +1090,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
               // An unread card's green; a failed card's stays plain, as on the card.
               look={card.status === "failed" ? "plain" : "read"}
               label={cardText.markRead}
-              busy={read.pending(card.id)}
+              busy={read.pending(readKey(card))}
               height={m.button}
               font={m.font}
               tokens={tokens}
@@ -2515,7 +2515,7 @@ export function DetailActionBar(props: {
               icon="CheckCheck"
               look={card.status === "failed" ? "plain" : "read"}
               label={cardText.markRead}
-              busy={read.pending(card.id)}
+              busy={read.pending(readKey(card))}
               grow={!ownOpen && !parentOpens}
               onPress={() => read.press(card)}
               testID="detail-bar-read"

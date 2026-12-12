@@ -539,9 +539,10 @@ export function registerTasksServer(
   server.handle(tasksReadRpc, async ({ agentIds, failures }) => {
     const result = await markRead(host, agentIds);
     if (result.ok) {
-      if (failures?.length) await subagentReads.mark(failures.map(failure => subagentReadKey(agentIds[0]!, failure)));
+      const failureKeys = failures?.map(failure => subagentReadKey(agentIds[0]!, failure));
+      if (failureKeys?.length) await subagentReads.mark(failureKeys);
       for (const agentId of agentIds) {
-        await reads.mark(agentId);
+        await reads.mark(agentId, failureKeys);
         await unreads.clear(agentId);
       }
     }
@@ -573,7 +574,7 @@ export function registerTasksServer(
   });
   server.handle(tasksProjectIconsRpc, async ({ projectIds }) => ({ icons: await readProjectIcons(host, projectIds) }));
   server.handle(tasksReadsRpc, async () => ({
-    reads: [...await reads.list(), ...await subagentReads.list()].map(({ agentId, stoppedAt }) => ({ agentId, readAt: stoppedAt })),
+    reads: [...await reads.list(), ...await subagentReads.list()].map(({ stoppedAt, ...mark }) => ({ ...mark, readAt: stoppedAt })),
   }));
   server.handle(tasksStopRpc, async ({ agentIds }, { paseo }) => {
     const cli = await resolveCli();

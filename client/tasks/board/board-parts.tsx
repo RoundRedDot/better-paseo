@@ -17,7 +17,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import { hostKeyOf, remoteCard, taskKey, type LaneId, type TaskCard } from "../model";
+import { hostKeyOf, readKey, remoteCard, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -460,9 +460,9 @@ export function CardCell(props: CardCellProps) {
       subtasksExpanded={board.expandedSubtasks.has(taskKey(card))}
       setSubtasksExpanded={board.setSubtasksExpanded}
       permissionButtons={board.buttonsFor(card)}
-      // Stop and the marks are kept by bare id on the board's own host.
+      // Stop and the marks belong to the board's own host.
       stopPhase={remoteCard(card) ? "idle" : board.stop.phase(card.id)}
-      readPending={!remoteCard(card) && board.read.pending(card.id)}
+      readPending={card.readable === true && !remoteCard(card) && board.read.pending(readKey(card))}
       unreadPending={!remoteCard(card) && (board.unread?.pending(card.id) ?? false)}
       unarchiveAvailable={board.unarchive.availableOn(card.host)}
       unarchivePending={board.unarchive.pending(card.id, card.host)}

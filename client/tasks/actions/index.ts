@@ -4,7 +4,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
 import { tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
-import { taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
+import { readKey, taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
 import { activeStopChildren, stopTargets } from "./stop-targets";
@@ -587,7 +587,7 @@ const READ_RPC_TIMEOUT_MS = 15_000;
  * (per `isReadable`) within READ_VERIFY_MS. Either failure is an error toast.
  */
 export function useReadControl(options: {
-  isReadable?: (agentId: string) => boolean;
+  isReadable?: (card: TaskCard) => boolean;
   /** The server took the read: the board reads its marks again, so a failed card moves too. */
   onRead?: (agentId: string) => void;
   toast?: Pick<ReturnType<typeof useToast>, "error">;
@@ -604,7 +604,7 @@ export function useReadControl(options: {
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const pendingRef = useRef<ReadonlySet<string>>(pendingIds);
   /** Reads the daemon accepted, until their card leaves review. */
-  const verifyingRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const verifyingRef = useRef(new Map<string, { card: TaskCard; timer: ReturnType<typeof setTimeout> }>());
   const mountedRef = useRef(false);
   const latest = useRef({ capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead });
   latest.current = { capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead };
@@ -623,7 +623,7 @@ export function useReadControl(options: {
     const verifying = verifyingRef.current;
     return () => {
       mountedRef.current = false;
-      for (const timer of verifying.values()) clearTimeout(timer);
+      for (const { timer } of verifying.values()) clearTimeout(timer);
       verifying.clear();
     };
   }, []);
@@ -637,57 +637,59 @@ export function useReadControl(options: {
     latest.current.toast.error(zh ? `标为已读失败：${detail}` : `Could not mark as read: ${detail}`);
   }, []);
 
-  const settle = useCallback((agentId: string) => {
-    const timer = verifyingRef.current.get(agentId);
-    if (timer === undefined) return;
-    clearTimeout(timer);
-    verifyingRef.current.delete(agentId);
+  const settle = useCallback((key: string) => {
+    const check = verifyingRef.current.get(key);
+    if (!check) return;
+    clearTimeout(check.timer);
+    verifyingRef.current.delete(key);
     if (!mountedRef.current) return;
-    if (latest.current.isReadable?.(agentId) === true) {
+    if (latest.current.isReadable?.(check.card) === true) {
       failed(latest.current.language === "zh" ? "任务仍在待查看。" : "the task is still to review.");
     }
-    setPending(agentId, false);
+    setPending(key, false);
   }, [failed, setPending]);
 
   const reconcile = useCallback(() => {
-    for (const agentId of [...verifyingRef.current.keys()]) {
-      if (latest.current.isReadable?.(agentId) !== true) settle(agentId);
+    for (const [key, check] of verifyingRef.current) {
+      if (latest.current.isReadable?.(check.card) !== true) settle(key);
     }
   }, [settle]);
 
   const press = useCallback((card: TaskCard) => {
-    if (!available || card.readable !== true || pendingRef.current.has(card.id)) return;
+    if (!available || card.readable !== true) return;
+    const key = readKey(card);
+    if (pendingRef.current.has(key)) return;
     const agentId = card.id;
-    setPending(agentId, true);
+    setPending(key, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
     const send = () => {
       if (card.subagent) {
         return latest.current.readSubagent({ parentAgentId: card.parent!.id, id: agentId, updatedAt: card.timing.updatedAt });
       }
-      const failures = card.children.flatMap(child => child.kind === "provider" && child.lane === "review" && child.timing
+      const failures = card.children.flatMap(child => child.kind === "provider" && child.status === "failed" && child.timing
         ? [{ id: child.id, updatedAt: child.timing.updatedAt }] : []);
-      return latest.current.readRpc({ agentIds: [agentId], ...(failures.length ? { failures } : {}) });
+      return latest.current.readRpc({ agentIds: [agentId], failures });
     };
     void withTimeout(Promise.resolve().then(send), READ_RPC_TIMEOUT_MS, timeoutMessage)
       .then((result) => {
         if (!mountedRef.current) return;
         if (!result.ok) {
           failed(result.error ?? (latest.current.language === "zh" ? "未知错误。" : "Unknown error."));
-          setPending(agentId, false);
+          setPending(key, false);
           return;
         }
         latest.current.onRead?.(agentId);
-        if (latest.current.isReadable?.(agentId) !== true) {
-          setPending(agentId, false);
+        if (latest.current.isReadable?.(card) !== true) {
+          setPending(key, false);
           return;
         }
         // Accepted, but the card is still in review: wait for its update.
-        verifyingRef.current.set(agentId, setTimeout(() => settle(agentId), READ_VERIFY_MS));
+        verifyingRef.current.set(key, { card, timer: setTimeout(() => settle(key), READ_VERIFY_MS) });
       })
       .catch((error: unknown) => {
         if (!mountedRef.current) return;
         failed(shortError(error));
-        setPending(agentId, false);
+        setPending(key, false);
       });
   }, [available, failed, setPending, settle]);
 

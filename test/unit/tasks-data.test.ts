@@ -5900,7 +5900,7 @@ describe("Tasks data store", () => {
     it("reads only the selected provider failure and rejects stale read snapshots", async () => {
       const failures = [subagent("a"), subagent("b"), subagent("c", { status: "running" })];
       setSubagentLoader(async () => ({ version: "1", subagents: failures }));
-      const marks: { agentId: string; readAt: string }[] = [];
+      const marks: { agentId: string; readAt: string; failureKeys?: string[] }[] = [];
       const loader = vi.fn(async () => marks);
       setReadMarksLoader(loader);
       const fake = createFakePaseo({
@@ -6083,12 +6083,30 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("keeps the timestamp semantics of a parent read before provider reads were supported", async () => {
+      setReadMarksLoader(async () => [{ agentId: "parent", readAt: "2026-10-22T09:21:00.000Z" }]);
+      setSubagentLoader(async () => ({ version: "1", subagents: [subagent("a")] }));
+      const fake = createFakePaseo({
+        agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT })],
+        workspaces: [workspace()],
+      });
+      const mounted = await mountTasks(fake, "all");
+      try {
+        await act(async () => { await vi.waitFor(() => expect(mounted.current.byId.get("parent")?.children).toHaveLength(1)); });
+        expect(mounted.current.byId.get("parent")?.lane).toBe("done");
+      } finally {
+        mounted.unmount();
+        setReadMarksLoader(null);
+        setSubagentLoader(null);
+      }
+    });
+
     it.each([true, false])("keeps a failure that arrived during a parent read in review (history: %s)", async (history) => {
       const first = subagent("a");
       const retry = { ...first, updatedAt: "2026-10-22T09:20:00.000Z" };
       const readAt = "2026-10-22T09:21:00.000Z";
       const ack = (child: ProviderSubagent) => ({ agentId: "parent/" + JSON.stringify([child.id, child.updatedAt]), readAt });
-      const marks: { agentId: string; readAt: string }[] = [];
+      const marks: { agentId: string; readAt: string; failureKeys?: string[] }[] = [];
       setReadMarksLoader(async () => marks);
       setSubagentLoader(async () => ({ version: "2", subagents: [retry] }));
       const fake = createFakePaseo({
@@ -6099,10 +6117,13 @@ describe("Tasks data store", () => {
       try {
         await act(async () => { await vi.waitFor(() => expect(mounted.current.byId.get("parent")?.lane).toBe("review")); });
         // The daemon finishes clearing attention after the newer provider snapshot.
-        marks.push({ agentId: "parent", readAt }, ack(first));
+        marks.push({ agentId: "parent", readAt, failureKeys: [ack(first).agentId] }, ack(first));
         await act(async () => mounted.current.refreshReads());
         expect(withSubagentCards(mounted.current.lanes).review.cards.map(card => card.id).sort()).toEqual(["a", "parent"]);
         marks.push(ack(retry));
+        await act(async () => mounted.current.refreshReads());
+        expect(mounted.current.byId.get("parent")?.lane).toBe("review");
+        marks[0]!.failureKeys = [ack(retry).agentId];
         await act(async () => mounted.current.refreshReads());
         expect(withSubagentCards(mounted.current.lanes).review.cards).toHaveLength(0);
       } finally {

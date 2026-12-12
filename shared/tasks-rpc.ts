@@ -87,7 +87,7 @@ export const tasksReadRpc = defineRpc({
 export const tasksReadsRpc = defineRpc({
   name: "tasks.reads",
   input: z.object({}),
-  output: z.object({ reads: z.array(z.object({ agentId: z.string(), readAt: z.string() })) }),
+  output: z.object({ reads: z.array(z.object({ agentId: z.string(), readAt: z.string(), failureKeys: z.array(z.string()).optional() })) }),
 });
 
 /**

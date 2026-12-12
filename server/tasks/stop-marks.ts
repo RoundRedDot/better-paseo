@@ -11,10 +11,10 @@ export const STOPS_KEPT = 500;
 export const STOP_MARK_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const fileSchema = z.object({
-  stops: z.array(z.object({ agentId: z.string(), stoppedAt: z.string() })),
+  stops: z.array(z.object({ agentId: z.string(), stoppedAt: z.string(), failureKeys: z.array(z.string()).optional() })),
 });
 
-export type StopMark = { agentId: string; stoppedAt: string };
+export type StopMark = z.output<typeof fileSchema>["stops"][number];
 
 export function stopMarksPath(): string {
   return join(pluginDataDir(), "tasks-stops.json");
@@ -42,13 +42,13 @@ export function unreadMarksPath(): string {
  * corrupt file reads as no marks.
  */
 export function createStopMarks(path: string, now: () => number = Date.now, keyPattern = AGENT_ID_PATTERN) {
-  const marks = new Map<string, string>();
+  const marks = new Map<string, StopMark>();
   let loaded: Promise<void> | null = null;
   let writes: Promise<unknown> = Promise.resolve();
 
   const prune = () => {
     const oldest = now() - STOP_MARK_MAX_AGE_MS;
-    for (const [agentId, stoppedAt] of marks) {
+    for (const [agentId, { stoppedAt }] of marks) {
       if (!(Date.parse(stoppedAt) > oldest)) marks.delete(agentId);
     }
     while (marks.size > STOPS_KEPT) marks.delete(marks.keys().next().value as string);
@@ -63,7 +63,7 @@ export function createStopMarks(path: string, now: () => number = Date.now, keyP
           // Entries are written oldest first; a repeat keeps the later place.
           if (keyPattern.test(stop.agentId) && Number.isFinite(Date.parse(stop.stoppedAt))) {
             marks.delete(stop.agentId);
-            marks.set(stop.agentId, stop.stoppedAt);
+            marks.set(stop.agentId, stop);
           }
         }
       } catch {
@@ -79,7 +79,7 @@ export function createStopMarks(path: string, now: () => number = Date.now, keyP
       try {
         const temp = `${path}.${process.pid}.tmp`;
         await mkdir(dirname(path), { recursive: true });
-        await writeFile(temp, JSON.stringify({ stops: [...marks].map(([agentId, stoppedAt]) => ({ agentId, stoppedAt })) }));
+        await writeFile(temp, JSON.stringify({ stops: [...marks.values()] }));
         await rename(temp, path);
       } catch {
         // A mark that misses the disk is still held in memory.
@@ -93,14 +93,14 @@ export function createStopMarks(path: string, now: () => number = Date.now, keyP
     async list(): Promise<StopMark[]> {
       await load();
       prune();
-      return [...marks].map(([agentId, stoppedAt]) => ({ agentId, stoppedAt }));
+      return [...marks.values()];
     },
-    async mark(ids: string | string[]): Promise<void> {
+    async mark(ids: string | string[], failureKeys?: string[]): Promise<void> {
       await load();
       const at = new Date(now()).toISOString();
       for (const agentId of typeof ids === "string" ? [ids] : ids) {
         marks.delete(agentId);
-        marks.set(agentId, at);
+        marks.set(agentId, { agentId, stoppedAt: at, ...(failureKeys ? { failureKeys } : {}) });
       }
       prune();
       await persist();

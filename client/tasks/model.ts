@@ -1,3 +1,4 @@
+import { subagentReadKey } from "../../shared/subagent-read";
 import type { TaskAvailability } from "../../shared/task-availability";
 
 /**
@@ -335,6 +336,11 @@ export interface TaskHostBadge {
  */
 export function remoteCard(card: { host?: TaskHost }): boolean {
   return card.host !== undefined && !card.host.local;
+}
+
+/** A provider child ID is local to its parent and may be reused on retry. */
+export function readKey(card: TaskCard): string {
+  return card.subagent ? subagentReadKey(card.parent!.id, { id: card.id, updatedAt: card.timing.updatedAt }) : card.id;
 }
 
 export function canFocusHost(card: TaskCard): card is TaskCard & { host: TaskHost } {

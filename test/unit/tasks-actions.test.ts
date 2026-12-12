@@ -19,6 +19,7 @@ import {
   type StopControl,
   type UnarchiveControl,
 } from "../../client/tasks/actions";
+import { readKey } from "../../client/tasks/model";
 import type { TaskCard, TaskPermission, TaskPermissionAction } from "../../client/tasks/model";
 import { stopTargets } from "../../client/tasks/actions/stop-targets";
 import { createFakePaseo, makeAgent } from "./helpers/fake-paseo";
@@ -1043,7 +1044,7 @@ describe("Tasks read control", () => {
   const onRead = vi.fn();
 
   function ReadProbe() {
-    control = useReadControl({ isReadable: (agentId) => readable.has(agentId), onRead });
+    control = useReadControl({ isReadable: (task) => readable.has(readKey(task)), onRead });
     return React.createElement("probe");
   }
 
@@ -1087,6 +1088,27 @@ describe("Tasks read control", () => {
     expect(mocks.read).not.toHaveBeenCalled();
   });
 
+  it("tracks pending reads by parent and failure occurrence even when child IDs repeat", async () => {
+    mocks.subagentRead.mockClear().mockResolvedValue({ ok: true, error: null });
+    const failed = (parent: string, updatedAt: string) => ({ ...card("a"), subagent: { subtitle: null },
+      parent: { id: parent }, timing: { updatedAt } } as TaskCard);
+    const first = failed("first", "2026-10-22T09:20:00.000Z");
+    const other = failed("other", first.timing.updatedAt);
+    const retry = failed("first", "2026-10-22T09:21:00.000Z");
+    readable.add(readKey(other));
+    await mount();
+    await act(async () => {
+      current().press(first);
+      current().press(first);
+      current().press(other);
+      current().press(retry);
+    });
+    expect(mocks.subagentRead).toHaveBeenCalledTimes(3);
+    expect(current().pending(readKey(first))).toBe(false);
+    expect(current().pending(readKey(other))).toBe(true);
+    expect(current().pending(readKey(retry))).toBe(false);
+  });
+
   it("routes a provider read separately and includes only visible failures on a parent read", async () => {
     mocks.subagentRead.mockResolvedValue({ ok: true, error: null });
     await mount();
@@ -1096,7 +1118,7 @@ describe("Tasks read control", () => {
     expect(mocks.subagentRead).toHaveBeenCalledWith({ parentAgentId: "parent", id: "a", updatedAt: timing.updatedAt });
     expect(mocks.read).not.toHaveBeenCalled();
     await act(async () => current().press({ ...card("parent"), children: [
-      { id: "b", kind: "provider", lane: "review", timing },
+      { id: "b", kind: "provider", status: "failed", lane: "review", timing },
       { id: "c", kind: "provider", lane: "running", timing },
       { id: "agent", lane: "review", timing },
     ] } as TaskCard));
@@ -1112,7 +1134,7 @@ describe("Tasks read control", () => {
       current().press(card("agent-a"));
       await flush();
     });
-    expect(mocks.read).toHaveBeenCalledWith({ agentIds: ["agent-a"] });
+    expect(mocks.read).toHaveBeenCalledWith({ agentIds: ["agent-a"], failures: [] });
     // The board reads the marks again, so a failure the attention does not carry moves too.
     expect(onRead).toHaveBeenCalledWith("agent-a");
     expect(current().pending("agent-a")).toBe(true);

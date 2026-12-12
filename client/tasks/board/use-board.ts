@@ -430,9 +430,16 @@ export function useBoard(
     return card && hostKeyOf(card) === null ? card : undefined;
   }, isActive, toast });
   // The own task, read in the own host's store on screen (`acting`), on the board or left out by the host filter since the press.
-  const isReadable = useCallback((agentId: string) => {
-    const card = acting.current.own.byId.get(agentId) ?? subagentCardsRef.current.get(agentId);
-    return card !== undefined && hostKeyOf(card) === null && card.readable === true;
+  const isReadable = useCallback((pressed: TaskCard) => {
+    const card = acting.current.own.byId.get(pressed.subagent ? pressed.parent!.id : pressed.id);
+    if (!card || hostKeyOf(card) !== null) return false;
+    if (pressed.subagent) {
+      return card.children.some(child => child.kind === "provider" && child.id === pressed.id
+        && child.lane === "review" && child.timing?.updatedAt === pressed.timing.updatedAt);
+    }
+    // A new failure can keep the parent in review after a successful read.
+    return card.readable === true && !card.children.some(child => child.kind === "provider" && child.lane === "review"
+      && !pressed.children.some(old => old.kind === "provider" && old.id === child.id && old.timing?.updatedAt === child.timing?.updatedAt));
   }, []);
   const afterMarks = useCallback(() => {
     latest.current.tasks.refreshReads();
