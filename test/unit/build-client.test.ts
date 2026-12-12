@@ -178,19 +178,22 @@ describe("install build", () => {
     expect(manifest.build.at(-1)).toEqual(["node", "scripts/build-client.mjs", "--install"]);
   });
 
-  it("stops esbuild before pruning staging and allows time for its executable to unlock", async () => {
+  it("builds from gitFiles and stops esbuild before pruning staging so its executable can unlock", async () => {
     const { INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
     const temp = mkdtempSync(path.join(tmpdir(), "bp-install-"));
     try {
       const checkout = path.join(realpathSync(temp), "plugins/.staging/0f8fad5b-d9cb-469f-a165-70867728950e/checkout");
       mkdirSync(checkout, { recursive: true });
-      for (const entry of ["client", "server", "shared", "licenses", "index.client.tsx", "package.json", "tsconfig.json"]) {
+      const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { gitFiles: string[]; icon: string };
+      // Paseo includes the manifest automatically, then checks out only the selected paths.
+      for (const entry of ["paseo-plugin.json", ...manifest.gitFiles]) {
         cpSync(path.join(root, entry), path.join(checkout, entry), { recursive: true });
       }
-      mkdirSync(path.join(checkout, "scripts"));
+      for (const entry of ["test", "docs", "tools", "skills"]) {
+        expect(existsSync(path.join(checkout, entry)), entry).toBe(false);
+      }
       const script = path.join(checkout, "scripts/build-client.mjs");
-      cpSync(path.join(root, "scripts/build-client.mjs"), script);
-      const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8")) as {
+      const lock = JSON.parse(readFileSync(path.join(checkout, "package-lock.json"), "utf8")) as {
         packages: Record<string, { dev?: boolean; os?: string[]; cpu?: string[] }>;
       };
       for (const [dir, pkg] of Object.entries(lock.packages)) {
@@ -263,7 +266,12 @@ describe("install build", () => {
       expect(run.error).toBeUndefined();
       expect(run.status, run.stderr).toBe(0);
       expect(readdirSync(checkout).filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
-      expect(existsSync(path.join(checkout, "index.client.ts"))).toBe(true);
+      for (const entry of [
+        "index.client.ts", "index.server.ts", "tsconfig.json", "package.json", manifest.icon,
+        "LICENSE", "THIRD-PARTY-NOTICES.txt", "assets/tool-marks/pinky-LICENSE.txt", "assets/tool-marks/pinky-face-large.svg",
+      ]) {
+        expect(existsSync(path.join(checkout, entry)), entry).toBe(true);
+      }
     } finally {
       rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }

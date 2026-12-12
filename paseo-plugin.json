@@ -27,5 +27,24 @@
       "scripts/build-client.mjs",
       "--install"
     ]
+  ],
+  "gitFiles": [
+    "index.client.tsx",
+    "index.server.ts",
+    "client",
+    "server",
+    "shared",
+    "assets/icon.png",
+    "assets/tool-marks/pinky-LICENSE.txt",
+    "assets/tool-marks/pinky-face-large.svg",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "scripts/build-client.mjs",
+    "licenses/highlight-grammars-themes.txt",
+    "LICENSE",
+    "OVERVIEW.md",
+    "README.md",
+    "README-zh.md"
   ]
 }
