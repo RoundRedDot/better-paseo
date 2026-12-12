@@ -13,6 +13,7 @@ import { copyOpenerFallback, fileOpenError } from "../../i18n/file-open-error";
 import { PathContext } from "../../ui/path-text";
 import { pathRootsFor } from "../../paths/format-path";
 import { openLink } from "../../components/open-link";
+import { replyImagePaths } from "../../components/markdown/render/local-path";
 import { MarkdownView } from "../../components/markdown/markdown-view";
 import { ScrollStickyContext, useScrollSticky, type StickyScroll } from "../../ui/scroll-sticky";
 import { DETAILS_BREAKPOINTS } from "../../details/layout-model";
@@ -2042,7 +2043,13 @@ function TimelineTextBody(props: Inner & {
   const streaming = props.streaming === true;
   const changes = useTextChanges(props.card.id, props.flash === true && !streaming && first?.prompt.state === "ready" ? first.prompt.text : null);
   const flashOpacity = useFlash(changes, 0, 1);
-  const { reveal: onRevealPath } = React.useContext(PathContext);
+  const paths = React.useContext(PathContext);
+  const reply = id === "detail-message" && first?.prompt.state === "ready" ? first.prompt.text : null;
+  const imagePaths = useMemo(() => {
+    if (!reply || !codex || paths.foreign || props.card.subagent) return paths;
+    const imageBatch = replyImagePaths(reply, codex);
+    return imageBatch.length ? { ...paths, agentId: props.card.id, imageBatch } : paths;
+  }, [paths, reply, codex, props.card.id, props.card.subagent]);
   const renderText = useMemo(() => query ? (text: string) => highlightText(text, query, tokens.isDark) : undefined, [query, tokens.isDark]);
   if (!first) return null;
   const tabletSidebar = props.touch === true && props.tabs === true && Math.min(window.width, window.height) >= DETAILS_BREAKPOINTS.drawerEnter;
@@ -2073,7 +2080,9 @@ function TimelineTextBody(props: Inner & {
   const translationStreaming = inlineTranslationStreaming(props.translation);
   const lines = errorLines(text);
   const long = lines.length > PROMPT_LINES || text.length > 600;
-  const markdown = <MarkdownView text={text} codexDirectives={codex} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={onRevealPath} />;
+  const markdown = <PathContext.Provider value={imagePaths}>
+    <MarkdownView text={text} codexDirectives={codex} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+  </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
       <View style={inlineTranslationPending(props.translation) ? { opacity: 0.55 } : undefined}>
