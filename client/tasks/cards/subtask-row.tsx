@@ -34,6 +34,7 @@ export interface SubtaskRowProps extends TimeSource {
   language: TasksLanguage;
   /** Touch targets grow; structure, typography and metadata stay the same. */
   touch: boolean;
+  minHeight?: number;
   backdrop: string;
   muted?: boolean;
   animated?: boolean;
@@ -51,6 +52,17 @@ export interface SubtaskRowProps extends TimeSource {
   onContextMenu?(point: { x: number; y: number }): void;
   titleUpdates?: TitleUpdateControl;
   unifiedUndo?: boolean;
+}
+
+const META_GAP = 2;
+const rowPadding = (touch: boolean) => touch ? 10 : 7;
+const rowTarget = (touch: boolean, scale: number) => taskControlHeight(touch ? 44 : 32, scale);
+
+// Reserve both lines even for sparse rows so the viewport holds the same count at any scroll offset.
+export function scrollingSubtaskHeight(touch: boolean, scale: number, fontScale: number): number {
+  const line = Math.round(HOST_LINE.smRead * scale);
+  const twoLines = 2 * Math.ceil(line * Math.max(1, fontScale)) + META_GAP;
+  return Math.max(rowTarget(touch, scale), twoLines + 2 * rowPadding(touch));
 }
 
 export function SubtaskRow(props: SubtaskRowProps) {
@@ -101,8 +113,8 @@ export function SubtaskRow(props: SubtaskRowProps) {
       {...(web ? null : hoverProps)}
       testID={`${prefix}-${child.id}`}
       style={{
-        minHeight: taskControlHeight(touch ? 44 : 32, scale),
-        paddingVertical: touch ? 10 : 7,
+        minHeight: props.minHeight ?? rowTarget(touch, scale),
+        paddingVertical: rowPadding(touch),
         marginHorizontal: -6,
         paddingHorizontal: 6,
         borderRadius: 6,
@@ -115,7 +127,7 @@ export function SubtaskRow(props: SubtaskRowProps) {
       <View style={{ width: 18, height: line, flexShrink: 0, alignItems: "center", justifyContent: "center" }} testID={`${prefix}-status-${child.id}`} {...hintProps(props.statusHint)}>
         <ChildMark child={child} tokens={tokens} theme={props.theme} backdrop={fill} animated={props.animated} />
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }} testID={`${prefix}-content-${child.id}`}>
+      <View style={{ flex: 1, minWidth: 0, gap: META_GAP }} testID={`${prefix}-content-${child.id}`}>
         <View testID={`${prefix}-title-row-${child.id}`} style={{ flexDirection: "row", alignItems: "center", gap: child.kind === "provider" ? 6 : 0, marginRight: props.onOpen ? target + 8 : undefined }}>
         {child.kind === "provider" ? <SubagentLabel language={props.language} tokens={tokens} testID={`${prefix}-session-label-${child.id}`} /> : null}
         {updatingTitle ? <View style={{ flex: 1, minWidth: 0 }} testID={`${prefix}-title-${child.id}`}><TitleLoading title={shownTitle} titleLines={1} mutedColor={tokens.foregroundMuted} highlightColor={tokens.isDark ? tokens.foreground : mix(fill, tokens.foregroundMuted, 0.45)} animated={props.animated} accessibilityLabel={cardStrings(props.language).autoTitlePending} style={{ fontSize: F.sm, lineHeight: HOST_LINE.smRead }} /></View> : <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0, fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: props.muted ? tokens.foregroundMuted : tokens.foreground }} testID={`${prefix}-title-${child.id}`}>

@@ -1,7 +1,7 @@
 import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { TaskText as Text, HOST_LINE, HOST_FONT as F, laneTitle, TASK_MONO, useTasksFontScale, taskControlHeight } from "../typography";
@@ -38,7 +38,8 @@ import { TitleUndo } from "./title-undo";
 import { useRevealedTitle } from "./title-reveal";
 import type { TodoSummary } from "../data/todo-summary";
 import { TodoRow } from "./todo-row";
-import { SubtaskRow } from "./subtask-row";
+import { detailScrollProps } from "./detail-scrollbar";
+import { scrollingSubtaskHeight, SubtaskRow } from "./subtask-row";
 import { SubagentLabel } from "./subagent-label";
 import { prepareSubtaskToggle, SubtaskPanel } from "./subtask-panel";
 import { subtaskFinished } from "./details-format";
@@ -594,6 +595,26 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
       style={({ pressed }) => [{ width: props.size, height: props.size, borderRadius: props.size / 2, alignItems: "center", justifyContent: "center", backgroundColor: hoverFill(props.background, props.tokens.foreground, hovered, pressed, "transparent") }, webTransition]}>
       <Icon name="X" size={props.iconSize} color={props.color} />
     </Pressable>
+  );
+}
+
+const VISIBLE_SUBTASKS = 8;
+
+function CardSubtasks({ style, rowHeight, children }: { style: StyleProp<ViewStyle>; rowHeight?: number; children: ReactNode }) {
+  return (
+    <View style={style} testID="task-card-subtasks">
+      {rowHeight ? (
+        <ScrollView
+          testID="task-card-subtasks-scroll"
+          nestedScrollEnabled
+          {...detailScrollProps("inset")}
+          style={{ flexGrow: 0, marginHorizontal: -6, maxHeight: rowHeight * VISIBLE_SUBTASKS }}
+          contentContainerStyle={{ paddingHorizontal: 6 }}
+        >
+          {children}
+        </ScrollView>
+      ) : children}
+    </View>
   );
 }
 
@@ -1657,10 +1678,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   ) : null;
 
   const mixedChildren = card.children.some((child) => !subtaskFinished(child));
+  const rowHeight = card.children.length > VISIBLE_SUBTASKS ? scrollingSubtaskHeight(compact || TOUCH, scale, fontScale) : undefined;
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated}>
-        <View style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]} testID="task-card-subtasks">
+        <CardSubtasks rowHeight={rowHeight} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}
@@ -1669,6 +1691,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               theme={theme}
               tokens={tokens}
               touch={compact || TOUCH}
+              minHeight={rowHeight}
               muted={mixedChildren && child.status === "done"}
               openLabel={child.kind === "provider" ? strings.openParentTab : strings.openInWorkspace}
               accessibilityLabel={`${child.title} ${strings.status[child.status]}`}
@@ -1685,7 +1708,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
             />
           ))}
-        </View>
+        </CardSubtasks>
       </SubtaskPanel>
     ) : null;
 

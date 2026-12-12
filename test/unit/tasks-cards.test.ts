@@ -3166,6 +3166,35 @@ describe("TaskCardView actions", () => {
     expect(texts(hostByTestId(tree.root, "subtask-time-sample-child-3"))).toEqual(["1m · 10-19 16:57"]);
   });
 
+  it.each([false, true])("scrolls expanded cards only beyond eight subtasks (compact=%s)", async (compact) => {
+    const card = sample("sample-running");
+    const children: TaskChild[] = Array.from({ length: 9 }, (_, i) => ({ ...card.children[0]!, id: `row-${i}` }));
+    children[8] = { id: "sparse", title: "No metadata", status: "done" };
+    const onReveal = vi.fn();
+    const element = (count: number, factor = 1) => React.createElement(TasksTypographyScale, {
+      factor, children: cardElement({ ...card, children: children.slice(0, count) }, {
+        compact, subtasksExpanded: true, animated: false, onReveal,
+      }),
+    });
+    const tree = await render(element(8));
+    const scrolls = () => hostByTestId(tree.root, "task-card-subtasks").findAll((node) => String(node.type) === "ScrollView");
+    expect(scrolls()).toHaveLength(0);
+    for (const [factor, height] of [[1, 58], [1.5, 76]] as const) {
+      await act(async () => tree.update(element(9, factor)));
+      expect(scrolls()).toHaveLength(1);
+      const scroll = scrolls()[0]!;
+      expect(scroll.props).toMatchObject({ nestedScrollEnabled: true, showsVerticalScrollIndicator: true });
+      expect(flat(scroll.props.style).maxHeight).toBe(8 * height);
+      expect(scroll.findAllByType(SubtaskRow).map((row) => row.props.child.id)).toEqual(children.map((child) => child.id));
+      for (const child of children) expect(flat(hostByTestId(scroll, `subtask-${child.id}`).props.style).minHeight).toBe(height);
+    }
+    await act(async () => hostByTestId(tree.root, "subtask-sparse").props.onPress());
+    expect(onReveal).toHaveBeenCalledWith("sparse", card.id);
+    await act(async () => tree.update(element(8)));
+    expect(scrolls()).toHaveLength(0);
+    expect(tree.root.findAllByType(SubtaskRow)).toHaveLength(8);
+  });
+
   it.each([false, true])("prepares native subtask layout before updating board expansion (expanded=%s)", async (expanded) => {
     const card = sample("sample-running");
     const onSubtasksExpandedChange = vi.fn((id: string, next: boolean) => {
