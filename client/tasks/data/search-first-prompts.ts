@@ -111,7 +111,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   // The reads under way, each with the store it reads into: at most four take a slot.
   const requests = useRef(new Map<Promise<void>, object>());
   const enqueue = useRef<((cards: readonly TaskCard[]) => void) | null>(null);
-  const wake = useRef<(() => void) | null>(null);
+  const wake = useRef<((invalidated?: TaskCard) => void) | null>(null);
   // Card identities also change on token updates. Only eligibility or a new prompt
   // should restart the queue (a previously empty timeline may now have a message).
   const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, storeKey(api, card), searchTimelineEligible(card, (id) => byId.get(id)), timelineParent(card), card.timing.lastUserMessageAt])), [api, cards, byId]);
@@ -134,7 +134,9 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     if (freed) wake.current?.();
     // Each retained callback needs its own binding in the Hermes bundle.
     cards.forEach((card) => {
-      promptsOf(card).claim(card.id, owner, () => latestActive.current && canContinueSearchRead(api, card, cardById));
+      const prompts = promptsOf(card);
+      prompts.claim(card.id, owner, () => latestActive.current && canContinueSearchRead(api, card, cardById));
+      if (!card.subagent && prompts.read(card.id).state === "idle") wake.current?.(card);
     });
   }, [active, cards, revision, api, owner]);
   useEffect(() => {
@@ -168,7 +170,14 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
         startRead(id, card);
       }
     };
-    wake.current = work;
+    wake.current = (invalidated) => {
+      // A missed rewind invalidates a cached prompt even if the card's timestamps do not change.
+      if (invalidated) {
+        if (!seen.has(invalidated.id) || queue.has(invalidated.id) || !eligible(invalidated)) return;
+        queue.set(invalidated.id, invalidated);
+      }
+      work();
+    };
     enqueue.current = (next) => {
       for (const id of seen.keys()) if (!eligible(shownCards.current.get(id))) {
         seen.delete(id);

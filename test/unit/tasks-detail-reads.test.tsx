@@ -187,6 +187,32 @@ describe("detail timeline reads", () => {
     act(() => renderer.unmount());
   });
 
+  it.each(["subscription_restored", "replacement", "reopen"])("refreshes a prompt retired during a gap (%s)", async (gap) => {
+    let notify!: (update: unknown) => void;
+    const subscribe = (listener: typeof notify) => {
+      notify = listener;
+      return Object.assign(() => {}, { ready: Promise.resolve() });
+    };
+    let rows = PAGE.entries;
+    const refetch = vi.fn(async (_input: { direction: string }) => ({ ...PAGE, entries: rows }));
+    const board = { visible: true, paseo: { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } } as unknown as BoardController;
+    const task = card("missed", false);
+    let reads!: ReturnType<typeof useDetailReads>;
+    function Probe({ shown }: { shown: boolean }) { reads = useDetailReads(board, shown ? task : undefined); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe shown />); });
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "First prompt" });
+    if (gap === "reopen") await act(async () => renderer.update(<Probe shown={false} />));
+    rows = [{ ...PAGE.entries[0]!, seqStart: 5, seqEnd: 5, item: { type: "user_message", text: "Asked while offline" } }];
+    if (gap === "reopen") await act(async () => renderer.update(<Probe shown />));
+    else await act(async () => notify({ agentId: task.id, event: { type: gap } }));
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "Asked while offline" });
+    expect(reads.humanMessage?.prompt).toEqual({ state: "first" });
+    expect(reads.lastMessage?.prompt).toEqual({ state: "none" });
+    expect(refetch.mock.calls.filter(([input]) => input.direction === "after")).toHaveLength(2);
+    act(() => renderer.unmount());
+  });
+
   it("re-reads the sent message when the reply moves to another epoch", async () => {
     let epoch = "history";
     const refetch = vi.fn(async () => ({ ...PAGE, epoch, endCursor: { epoch, seq: 3 } }));

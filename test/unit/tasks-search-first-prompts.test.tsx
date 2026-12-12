@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 
+import { useTodoSummary } from "../../client/tasks/data/todo-summary";
 import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
 import { retrySearchPrompt, useSearchFirstPrompts } from "../../client/tasks/data/search-first-prompts";
 import { setSubagentTimelineLoader } from "../../client/tasks/data/subagent-timeline";
@@ -216,6 +217,32 @@ describe("first-message search", () => {
     } finally {
       claim.mockRestore();
     }
+  });
+
+  it("requeues a missed rewind for an active search even with unchanged card timestamps", async () => {
+    const read = vi.fn().mockResolvedValueOnce(page("Dragonfruit before")).mockResolvedValue(page("Different prompt"));
+    const task = makeCard("rewound");
+    const mounted = mount(read, [task]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(mounted.shown()).toEqual([task.id]);
+    await act(async () => firstPromptStoreFor(mounted.api as never).onPromptChange(task.id, { type: "subscription_restored" }));
+    expect(mounted.current.messages.get(task.id)).toBe("Different prompt");
+    expect(mounted.shown()).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not invalidate a search hit just because its card starts watching Todos", async () => {
+    const task = makeCard("watch-result");
+    const read = vi.fn(async () => page("Dragonfruit"));
+    const subscribe = () => Object.assign(() => {}, { ready: Promise.resolve() });
+    const api = { agents: { ref: () => ({ timeline: { refetch: read, subscribe } }) } } as never;
+    const store = firstPromptStoreFor(api);
+    await store.request(task.id);
+    const hit = store.read(task.id);
+    function Cell() { useTodoSummary(api, task.id, true, true, false); return null; }
+    await act(async () => { renderer = TestRenderer.create(<Cell />); });
+    expect(store.read(task.id)).toBe(hit);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("shows loading while details read a cold card outside automatic search", async () => {

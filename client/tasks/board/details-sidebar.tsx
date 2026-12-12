@@ -1,7 +1,7 @@
 import { chatTarget } from "../cards/detail-chat";
 import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
-import { useTodoSummary } from "../data/todo-summary";
+import { useDetailTimeline } from "../data/todo-summary";
 import { selectionWithoutComposer } from "../../components/selection-actions";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -363,7 +363,7 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
   const shown = board.visible && !preview && agent !== undefined;
   // The card's own daemon, from the card as drawn: these reads start in layout effects, before the board commits its routing.
   const paseo = cardApi(board.paseo, agent);
-  const todo = useTodoSummary(paseo, agent?.id ?? "", shown);
+  const todo = useDetailTimeline(paseo, agent?.id ?? "", shown);
   const firstPrompt = useFirstPrompt(paseo, agent?.id ?? "", shown);
   const live = shown && turnRunning(agent) && agent.closed !== true;
   const lastMessage = useLastMessage(paseo, agent?.id ?? "", agent ? lastMessageVersion(agent) : "", shown, live);

@@ -27,7 +27,7 @@ const HEAD_LIMIT = 8;
 const IDLE: FirstPrompt = { state: "idle" };
 const LOADING: FirstPrompt = { state: "loading" };
 
-export type PromptChange = Rewind | { type: "user_message" };
+export type PromptChange = Rewind | { type: "user_message" | "subscription_restored" | "replacement" | "reopen" };
 
 interface Store {
   read(agentId: string): FirstPrompt;
@@ -136,11 +136,12 @@ export function createFirstPromptStore(api: Api): Store {
       if (event.type === "user_message") {
         // A new question can become the first while an empty head read is still in flight.
         if (seq !== undefined || (prompt.state !== "none" && prompt.state !== "loading")) return;
-      } else if (seq !== undefined && (seq < event.retireFromSeq || seq >= event.seq)) return;
+      }
+      if (event.type === "rewind" && seq !== undefined && (seq < event.retireFromSeq || seq >= event.seq)) return;
       epochs.delete(agentId);
       pending.delete(agentId);
-      // A retired first prompt leaves no earlier prompt. An unfinished read must start over.
-      set(agentId, seq === undefined ? IDLE : { state: "none" });
+      // Only a witnessed retirement proves the head is empty. A gap needs a fresh read.
+      set(agentId, event.type === "rewind" && seq !== undefined ? { state: "none" } : IDLE);
     },
     claim(agentId, owner, canRead) { owners.get(agentId)?.set(owner, canRead); },
     request(agentId, canRead, owner) {

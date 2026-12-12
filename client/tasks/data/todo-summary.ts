@@ -108,6 +108,7 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         }
         if (update.event.type === "subscription_restored") ready = true;
         if (update.event.type === "subscription_restored" || update.event.type === "replacement") {
+          onPromptChange?.(id, update.event);
           backfill();
           return;
         }
@@ -131,16 +132,26 @@ const stores = new WeakMap<object, ReturnType<typeof createTodoSummaryStore>>();
 const emptySubscribe = () => () => {};
 const emptyRead = () => null;
 
+function updateMessages(api: PaseoApi, id: string, event: PromptChange) {
+  firstPromptStoreFor(api).onPromptChange(id, event);
+  if (event.type === "user_message") return;
+  invalidateIdleReply(api, id);
+  invalidateLastHumanMessage(api, id);
+}
+
+/** Recheck the head on opening details, never on mounting a search result: the hit itself may depend on that head. */
+export function useDetailTimeline(api: PaseoApi, id: string, shown: boolean): TodoSummary | null {
+  useLayoutEffect(() => {
+    if (shown && firstPromptStoreFor(api).read(id).state === "ready") updateMessages(api, id, { type: "reopen" });
+  }, [api, id, shown]);
+  return useTodoSummary(api, id, shown);
+}
+
 export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {
   let store = api && stores.get(api);
   if (api && !store) {
     // Idle details read messages once. Reuse this watch instead of subscribing again.
-    store = createTodoSummaryStore(api, (agentId, event) => {
-      firstPromptStoreFor(api).onPromptChange(agentId, event);
-      if (event.type !== "rewind") return;
-      invalidateIdleReply(api, agentId);
-      invalidateLastHumanMessage(api, agentId);
-    });
+    store = createTodoSummaryStore(api, (agentId, event) => updateMessages(api, agentId, event));
     stores.set(api, store);
   }
   const summary = useSyncExternalStore(store && enabled ? (listener) => store.subscribe(id, listener) : emptySubscribe,
