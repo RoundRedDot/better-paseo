@@ -332,6 +332,7 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
     autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
     autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
     open: callbacks.onOpen && !card.subagent ? () => openOnHost(card.id, card, callbacks.onOpen) : undefined,
+    focusHost: callbacks.onFocusHost ? () => callbacks.onFocusHost?.(card) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
     revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, callbacks.onReveal) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,

@@ -78,6 +78,7 @@ export interface CardCallbacks {
    * `via`: the host of the card it was pressed on (the agent, or its parent, runs there); none for the board's own.
    */
   onOpen?(agentId: string, via?: TaskHost): void;
+  onFocusHost?(card: TaskCard): void;
   /**
    * Scroll the board to a card and highlight it (child → parent link).
    * `parentId`: a provider subagent's parent, whose tab opens instead while
@@ -1872,6 +1873,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
             autoTitlePending: updatingTitle,
             open: props.onOpen && ownTab ? () => openOnHost(card.id, card, props.onOpen) : undefined,
+            focusHost: props.onFocusHost ? () => props.onFocusHost?.(card) : undefined,
             openParent: parentOpens ? () => openParent(card, props.onOpen) : undefined,
             revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, props.onReveal) : undefined,
             // Stop asks in a dialog first: there is no button to arm.

@@ -1,6 +1,8 @@
 import { useHomeDirectory } from "../../state/home-directory";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
+import { confirmDialog } from "../../components/confirm-dialog";
+import { cardStrings } from "../cards/strings";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
 import { useTitleUpdateControl } from "../actions/title-update";
@@ -16,7 +18,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -242,6 +244,10 @@ export function restoredStops(
     (out ??= new Set(own)).add(agentId);
   }
   return out ?? own;
+}
+
+function supportsFocusHost(navigation: PluginScreenProps["navigation"]) {
+  return !!navigation && "supportsFocusHost" in navigation && navigation.supportsFocusHost === true;
 }
 
 function errorText(error: unknown): string {
@@ -681,6 +687,32 @@ export function useBoard(
   const requestProjectIcon = useCallback((projectId: string, card: { host?: TaskHost }) => acting.current.availability.tasks.requestProjectIcon(projectId, card), []);
   const buttonsFor = useCallback((card: TaskCard) => buttonsIn(card, language), [language]);
   const hasNavigation = props.navigation !== undefined;
+  const focusAvailable = supportsFocusHost(props.navigation);
+  const focusHost = useCallback((card: TaskCard) => {
+    if (!canFocusHost(card)) return;
+    const serverId = card.host.id;
+    const words = cardStrings(latest.current.language);
+    const title = words.focusTitle(card.host.label);
+    const run = () => {
+      // The host filter can change while the confirmation is open.
+      const shown = acting.current.availability.tasks.byId.get(card.id);
+      const navigation = latest.current.props.navigation;
+      if (!mountedRef.current || !shown || !canFocusHost(shown) || shown.host.id !== serverId) return;
+      if (!navigation || !supportsFocusHost(navigation)) return;
+      const target = { agentId: card.id, serverId, focusHost: true };
+      navigation.openAgent(target);
+    };
+    if (Platform.OS !== "web") {
+      Alert.alert(title, words.focusMessage, [
+        { text: words.cancelTitle, style: "cancel" },
+        { text: words.focusConfirm, onPress: run },
+      ]);
+      return;
+    }
+    void confirmDialog({ title, message: words.focusMessage, confirmLabel: words.focusConfirm, cancelLabel: words.cancelTitle })
+      .then((yes) => { if (yes) run(); })
+      .catch((error: unknown) => latest.current.toast.error(errorText(error)));
+  }, []);
   // Drafts and answered questions are kept per client, not per routing: picking hosts in the host filter keeps them, and the open dialog.
   const questionScope = cardApi(boardApi, undefined);
   const questionDialog = useMemo(() => questionDialogStore(questionScope).fork(), [questionScope]);
@@ -727,6 +759,7 @@ export function useBoard(
         void retryFirstPrompt(card);
       },
       onOpen: hasNavigation ? open : undefined,
+      onFocusHost: focusAvailable ? focusHost : undefined,
       // `via`: the host of the card pressed (its subtask row, or its parent link); none for the board's own.
       onReveal: (agentId, parentId, via) => {
         const host = hostKeyOf({ host: via });
@@ -777,7 +810,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, stopAvailable, readAvailable, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({

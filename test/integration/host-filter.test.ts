@@ -153,6 +153,68 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     await cardB.waitFor({ state: "detached", timeout: 30_000 });
     await cardA.waitFor({ timeout: 30_000 });
     await shot("own-only");
+
+    // Seed Paseo's own sidebar independently of the plugin's host picker.
+    await page.evaluate((id) => {
+      localStorage.setItem("sidebar-view", JSON.stringify({ version: 8, state: {
+        hostFilters: [id], projectFilters: ["work"], labelFilter: { labels: [""] },
+      } }));
+    }, serverId);
+    await page.reload();
+    await cardA.waitFor({ timeout: 30_000 });
+    await hostButton.click();
+    const remote = option(labels[entryB.serverId]!);
+    if (await remote.getAttribute("aria-checked") !== "true") await remote.click();
+    const local = option(labels[serverId]!);
+    if (await local.getAttribute("aria-checked") === "true") await local.click();
+    await page.keyboard.press("Escape");
+    await cardB.waitFor({ timeout: 30_000 });
+    await cardA.waitFor({ state: "detached", timeout: 10_000 });
+    const sidebar = () => page.evaluate(() => JSON.parse(localStorage.getItem("sidebar-view")!).state);
+    const initial = await sidebar();
+    expect(initial).toMatchObject({ hostFilters: [serverId], projectFilters: ["work"], labelFilter: { labels: [""] } });
+    const openMenu = async () => {
+      // Bringing the last lane into view can dismiss a menu during horizontal scrolling.
+      await cardB.scrollIntoViewIfNeeded();
+      const open = page.getByRole("menuitem", { name: "Open", exact: true });
+      await expect.poll(async () => {
+        if (!await open.isVisible()) await cardB.click({ button: "right", position: { x: 8, y: 10 } });
+        return open.isVisible();
+      }, { timeout: 5000 }).toBe(true);
+    };
+    const chooseFocus = async (accept: boolean) => {
+      await openMenu();
+      const item = page.getByText("Open and focus host…", { exact: true });
+      await item.waitFor({ timeout: 5000 });
+      await shot("focus-menu");
+      const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+        const message = dialog.message();
+        if (accept) await dialog.accept();
+        else await dialog.dismiss();
+        return message;
+      });
+      const [message] = await Promise.all([answer, item.click()]);
+      expect(message).toContain("Second host");
+      expect(message).toContain("project and label filters");
+    };
+    await chooseFocus(false);
+    expect(await sidebar()).toEqual(initial);
+    await cardB.waitFor();
+    await openMenu();
+    await page.getByRole("menuitem", { name: "Open", exact: true }).click({ timeout: 5000 });
+    await page.waitForURL((url) => url.pathname.includes("/h/" + entryB.serverId + "/"), { timeout: 10000 });
+    await shot("ordinary-open");
+    expect(await sidebar()).toEqual(initial);
+    await page.getByTestId("plugin-sidebar-better-paseo-tasks").click({ timeout: 8000 });
+    await cardB.waitFor({ timeout: 30_000 });
+    expect(await cardA.count()).toBe(0);
+    await chooseFocus(true);
+    await page.waitForURL((url) => url.pathname.includes("/h/" + entryB.serverId + "/"), { timeout: 10000 });
+    await expect.poll(sidebar).toMatchObject({ hostFilters: [entryB.serverId], projectFilters: [], labelFilter: { labels: [] } });
+    await page.getByTestId("plugin-sidebar-better-paseo-tasks").click({ timeout: 8000 });
+    await cardB.waitFor({ timeout: 30_000 });
+    expect(await cardA.count()).toBe(0);
+    await shot("focus-return");
     expect(errors).toEqual([]);
   }, 600_000);
   it("unarchives a task on the second host without touching the same id on the board's host", async () => {

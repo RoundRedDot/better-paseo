@@ -269,6 +269,7 @@ export function PhoneBoard(props: {
       titleUpdates: base.titleUpdates,
       onSearchPromptRetry: base.onSearchPromptRetry,
       onOpen: base.onOpen ? guard(base.onOpen) : undefined,
+      onFocusHost: base.onFocusHost ? guard(base.onFocusHost) : undefined,
       onReveal: guard(base.onReveal),
       // Absent without the host's CLI: a guarded no-op would still draw Stop on every card.
       onStop: base.onStop ? guard(base.onStop) : undefined,
