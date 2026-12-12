@@ -470,12 +470,13 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     });
   }, [chrome, tabs, scrollHeader]);
   if (props.tabs) {
+    const chatLabel = props.language === "zh" ? "查看完整对话" : "View full conversation";
     const chatLink = chatHost ? (
       <HoverControl base={tokens.card.background} foreground={tokens.foreground} accessibilityRole="button"
-        testID="detail-chat-open" hitSlop={{ top: 6, bottom: 6 }} onPress={() => props.chat?.setPreview(true)}
+        testID="detail-chat-open" {...tipProps(chatLabel)} hitSlop={{ top: 6, bottom: 6 }} onPress={() => props.chat?.setPreview(true)}
         style={{ alignSelf: "center", minHeight: 32, marginTop: 6, marginBottom: 12, paddingHorizontal: 12, justifyContent: "center", borderRadius: 6 }}>
         <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>
-          {props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
+          {`${chatLabel} →`}
         </Text>
       </HoverControl>
     ) : null;

@@ -2460,6 +2460,7 @@ describe("Tasks board, desktop", () => {
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
     const open = hostsById("detail-chat-open")[0]!;
+    expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation");
     const button = StyleSheet.flatten(open.props.style);
     expect(button).toMatchObject({ minHeight: 32, marginTop: 6, marginBottom: 12 });
     expect(button.minHeight + open.props.hitSlop.top + open.props.hitSlop.bottom).toBe(44);
@@ -2477,7 +2478,7 @@ describe("Tasks board, desktop", () => {
     for (const id of ["detail-chat-back", "detail-chat-tab"]) {
       const link = hostsById(id)[0]!;
       expect(link.props.style.minHeight).toBe(44);
-      expect(link.props.dataSet?.bctip).toBe(!phone && id === "detail-chat-back" ? "Back to messages (Backspace / Esc)" : undefined);
+      expect(link.props.dataSet?.bctip).toBe(phone ? undefined : id === "detail-chat-back" ? "Back to messages (Backspace / Esc)" : "Open in tab");
       const fill = () => hostsById(`${id}-fill`)[0]!.props.style.backgroundColor;
       expect(fill()).toBe("transparent");
       act(() => link.props.onHoverIn());

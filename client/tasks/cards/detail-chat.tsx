@@ -41,7 +41,7 @@ export function chatTarget(card: TaskCard, boardHost?: string) {
 
 interface LinkProps {
   label: string;
-  tip?: string;
+  tip: string;
   testID: string;
   tokens: TaskTokens;
   onPress(): void;
@@ -114,6 +114,7 @@ export function DetailChat(props: {
     <PreviewFacts facts={facts} provider={card.provider} hostId={hostId} tokens={tokens} />
   ), [card.provider, hostId, tokens]);
   if (!AgentChat) return null;
+  const tabLabel = zh ? "打开标签页" : "Open in tab";
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const content = (
     <View ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
@@ -141,7 +142,7 @@ export function DetailChat(props: {
       </View>
       {props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
-          <ChatLink label={zh ? "打开标签页 ↗" : "Open in tab ↗"} testID="detail-chat-tab" tokens={tokens} onPress={() => {
+          <ChatLink label={`${tabLabel} ↗`} tip={tabLabel} testID="detail-chat-tab" tokens={tokens} onPress={() => {
             onBack();
             openOnHost(card.id, card, props.onOpen);
           }} />

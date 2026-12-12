@@ -64,6 +64,11 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       expect(await chat.count()).toBe(0);
       await open.scrollIntoViewIfNeeded();
       await capture("summary");
+      await open.hover();
+      const openTip = page.getByTestId("board-tip").filter({ hasText: "View full conversation" });
+      await openTip.waitFor({ timeout: 3000 });
+      await page.mouse.move(0, 0);
+      await openTip.waitFor({ state: "hidden", timeout: 3000 });
       if (desktop) {
         const background = () => open.evaluate((node) => getComputedStyle(node).backgroundColor);
         const rest = await background();
@@ -125,6 +130,11 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await capture(action + "-pressed");
         await page.mouse.up();
       };
+      await page.getByTestId("detail-chat-tab").hover();
+      const tabTip = page.getByTestId("board-tip").filter({ hasText: "Open in tab" });
+      await tabTip.waitFor({ timeout: 3000 });
+      await page.mouse.move(width / 2, 450);
+      await tabTip.waitFor({ state: "hidden", timeout: 3000 });
       const back = page.getByTestId("detail-chat-back");
       const backTip = page.getByTestId("board-tip").filter({ hasText: "Back to messages (Backspace / Esc)" });
       await back.hover();
