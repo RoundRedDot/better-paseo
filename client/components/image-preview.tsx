@@ -23,6 +23,7 @@ import {
   usePreviewPanel,
 } from "../ui/hover-preview";
 import type { ImageFile } from "../image-file";
+import { useShownImageUri } from "./shown-image-uri";
 
 interface ImagePreviewProps {
   /** The path as the tool reported it, selector and all. */
@@ -279,9 +280,11 @@ export function ImagePreview({ path, file, tokens, onReveal, bleed = false, prev
   );
 
   const zoomCursor = Platform.OS === "web" ? ({ cursor: "zoom-in" } as never) : null;
-  const picture = file?.dataUri ? (
+  // The card and its viewer show the same URL: one blob URL for both when the data URI needs one.
+  const shownUri = useShownImageUri(file?.dataUri ?? undefined);
+  const picture = shownUri ? (
     <Image
-      source={{ uri: file.dataUri }}
+      source={{ uri: shownUri }}
       style={fillsPreview ? styles.fillImage : styles.fill}
       resizeMode="contain"
       accessibilityLabel={path}
@@ -392,11 +395,11 @@ export function ImagePreview({ path, file, tokens, onReveal, bleed = false, prev
           )}
         </View>
       ) : null}
-      {viewable && file?.dataUri ? (
+      {viewable && file && shownUri ? (
         <ImageViewer
           open={viewing}
           onClose={() => setViewing(false)}
-          uri={file.dataUri}
+          uri={shownUri}
           width={file.width ?? null}
           height={file.height ?? null}
           label={path}
