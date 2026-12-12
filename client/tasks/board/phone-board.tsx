@@ -355,6 +355,7 @@ export function PhoneBoard(props: {
   const selection = sheet?.kind === "details" ? sheet.selection : NO_SELECTION;
   // The task chosen, on its host: another host's same-id card is not it.
   const detailsCard = selectedCard(board, selection);
+  const chat = useDetailChat(board, detailsCard, true);
   const back = selection.back[selection.back.length - 1];
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
@@ -623,8 +624,12 @@ export function PhoneBoard(props: {
           </TasksTypography>
         </Modal.Content>
       </Modal>
-      <Modal title={strings.details} open={detailsCard !== undefined} onOpenChange={(open) => !open && setSheet(null)}>
+      {/* The host handles Escape on keydown. Leave the sheet up for the chat modal's Escape on keyup. */}
+      <Modal title={strings.details} open={detailsCard !== undefined} onOpenChange={(open) => {
+        if (!open && !(Platform.OS === "web" && chat.preview)) closeDetailsSheet();
+      }}>
         <DetailsSheetContent
+          chat={chat}
           card={detailsCard}
           board={board}
           theme={theme}
@@ -653,6 +658,7 @@ export function PhoneBoard(props: {
  * card scrolls; its actions stay pinned at the bottom, at thumb height.
  */
 interface DetailsSheetBodyProps {
+  chat: ReturnType<typeof useDetailChat>;
   card: TaskCard;
   board: BoardController;
   theme: PluginTheme;
@@ -707,7 +713,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const { card, board, theme, index } = props;
   const colors = theme.colors;
   useParentTitle(board, card);
-  const chat = useDetailChat(board, card, true);
+  const { chat } = props;
   const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
   const step = (delta: number) => {
     const next = delta < 0 ? props.previousId : props.nextId;

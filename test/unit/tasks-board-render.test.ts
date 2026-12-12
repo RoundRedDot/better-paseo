@@ -2526,6 +2526,42 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
   });
 
+  it.each(["Backspace", "Escape"])("returns only from the conversation to the same Messages tab with %s", async (key) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const browser = renderFocusBoard();
+    try {
+      const card = cards().find((node) => node.props.card.id === "sample-running")!;
+      await act(async () => card.props.onSelect(card.props.card));
+      const messages = hostsById("detail-tab-messages")[0]!;
+      Object.assign(browser.root, { querySelector: (selector: string) => {
+        const back = hostsById("detail-chat-back")[0];
+        return selector === '[data-testid="detail-chat-back"]' && back ? { click: back.props.onPress } : null;
+      } });
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      for (const active of [{ tagName: "INPUT", inBoard: true, blur() {} }, { isContentEditable: true, inBoard: true, blur() {} }, { inBoard: false }]) {
+        browser.doc.activeElement = active;
+        browser.key(key);
+        expect(hostsById("detail-chat")).toHaveLength(1);
+      }
+      browser.doc.activeElement = browser.root;
+      for (const flags of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { defaultPrevented: true }]) {
+        browser.key(key, false, flags);
+        expect(hostsById("detail-chat")).toHaveLength(1);
+      }
+      await act(async () => { expect(browser.key(key).preventDefault).toHaveBeenCalled(); });
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      browser.key(key, false, { repeat: true });
+      expect(browser.key("Backspace").preventDefault).not.toHaveBeenCalled();
+      expect(hostsById("detail-tab-messages")[0]).toBe(messages);
+      expect(messages.props.accessibilityState.selected).toBe(true);
+      expect(openAgent).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["button", "Escape"] as const)("restores the parent page after a child with %s", async (back) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const browser = renderFocusBoard();

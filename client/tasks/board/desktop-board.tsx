@@ -578,13 +578,16 @@ export function DesktopBoard(props: {
         event.preventDefault();
         return;
       }
-      if (event.key === "Escape" && now.open) {
+      if (now.open && (event.key === "Escape" || event.key === "Backspace")) {
+        if (event.isComposing || event.repeat || event.shiftKey) return;
+        if (event.key === "Backspace" && (now.menu || now.searchExpanded || root?.querySelector('[data-testid="sidebar-file-panel"]'))) return;
         const back = root?.querySelector<HTMLElement>('[data-testid="detail-chat-back"]');
         if (back) {
           event.preventDefault();
           back.click();
           return;
         }
+        if (event.key === "Backspace") return;
         const step = escapeStep(now.selection, now.floating);
         if (step) {
           event.preventDefault();

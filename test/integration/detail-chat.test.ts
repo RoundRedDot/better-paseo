@@ -125,10 +125,23 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await capture(action + "-pressed");
         await page.mouse.up();
       };
-      if (desktop) await page.keyboard.press("Escape");
-      else await pressLink("back");
-      await open.waitFor({ timeout: 8000 });
-      expect(await chat.count()).toBe(0);
+      for (const key of ["Backspace", "Escape"]) {
+        await page.keyboard.press(key);
+        await chat.waitFor({ state: "detached", timeout: 5000 });
+        await open.waitFor({ timeout: 5000 });
+        expect(await page.getByTestId("detail-title").innerText()).toContain(desktop ? "Review export" : "Build index");
+        if (desktop) expect(await unread()).toBe(true);
+        if (key === "Backspace" || !desktop) {
+          await open.click();
+          await chat.waitFor({ timeout: 8000 });
+          if (!desktop) await page.getByRole("dialog").filter({ has: chat }).waitFor({ timeout: 5000 });
+        }
+      }
+      if (!desktop) {
+        await pressLink("back");
+        await open.waitFor({ timeout: 8000 });
+        expect(await chat.count()).toBe(0);
+      }
       if (desktop) {
         const pending = await client.api.agents.create({
           config: { provider: "bp-lanes/lanes" }, cwd, title: "Check files", prompt: "hold:300 ask",

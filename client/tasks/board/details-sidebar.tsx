@@ -257,17 +257,17 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
   return keys.length === Object.keys(last).length && keys.every((key) => (key === "board" ? sameDetailsBoard(last.board, next.board) : last[key] === next[key]));
 });
 
-export function useDetailChat(board: BoardController, card: TaskCard, tabs: boolean) {
-  const host = tabs ? chatTarget(card, board.hostId) : undefined;
-  const target = host ? taskKey(card) : null;
+export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean) {
+  const host = tabs && card ? chatTarget(card, board.hostId) : undefined;
+  const target = host && card ? taskKey(card) : null;
   const [selected, select] = useState<string | null>(null);
   // A hidden board releases the embed, but only a different or unavailable task clears the choice.
   if (selected !== null && selected !== target) select(null);
-  return {
+  return useMemo(() => ({
     host: board.visible ? host : undefined,
     preview: selected !== null && selected === target,
     setPreview: (open: boolean) => select(open ? target : null),
-  };
+  }), [board.visible, host, selected, target]);
 }
 
 function SidebarDetailsView(props: SidebarDetailsProps) {

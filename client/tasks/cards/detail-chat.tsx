@@ -147,8 +147,19 @@ export function DetailChat(props: {
     </View>
   );
   if (!phone) return content;
+  const backKey = Platform.OS === "web" ? {
+    onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+      if (event.key !== "Backspace" || event.defaultPrevented || event.nativeEvent.isComposing || event.repeat) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onBack();
+    },
+  } : {};
   return (
-    <Modal visible statusBarTranslucent animationType="slide" onRequestClose={onBack} testID="detail-chat-modal">
+    <Modal {...backKey} visible statusBarTranslucent animationType="slide" onRequestClose={onBack} testID="detail-chat-modal">
       <SafeInset style={{ flex: 1, backgroundColor: tokens.card.background }}>
         <View style={{ flex: 1, paddingBottom: androidContentBottomPad(0) }}>{content}</View>
       </SafeInset>
