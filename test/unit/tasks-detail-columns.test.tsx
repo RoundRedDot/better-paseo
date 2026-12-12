@@ -34,6 +34,7 @@ vi.mock("../../client/components/markdown/markdown-view", () => ({
 }));
 import { PathContext } from "../../client/ui/path-text";
 
+import { chatTarget } from "../../client/tasks/cards/detail-chat";
 import { TaskDetailCards, type TaskDetailCardsProps } from "../../client/tasks/cards/detail-cards";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { taskTokens } from "../../client/tasks/cards/tokens";
@@ -554,7 +555,9 @@ describe("details columns", () => {
   });
 
   it("keeps the summary without a chat shortcut on hosts without AgentChat", async () => {
-    await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...props(true)} columns={false} tabs chatHostId="local" />); });
+    const base = props(true);
+    const chat = { host: chatTarget(base.card, "local"), preview: false, setPreview: vi.fn() };
+    await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...base} columns={false} tabs chat={chat} />); });
     const root = renderer!.root;
     expect(host(root, "detail-tab-messages")).toBeDefined();
     expect(root.findAllByProps({ testID: "detail-chat-open" })).toHaveLength(0);

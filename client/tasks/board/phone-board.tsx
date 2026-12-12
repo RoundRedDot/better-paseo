@@ -48,7 +48,7 @@ import { SearchQueryChip } from "./filter-bar";
 import { PhoneSearch } from "./phone-search";
 import { defaultLane, laneAfter, swallowsTap, swipeStep, tabsOverflow, type TabBox } from "./navigation";
 import { activeFilterCount, rememberLane, rememberedLane, rememberPhoneLaneOffset, rememberedPhoneLaneOffset, rememberPhoneTabsOffset, rememberedPhoneTabsOffset, resolveBoardParams } from "./params";
-import { sameDetailsBoard, useDetailReads, useParentTitle } from "./details-sidebar";
+import { sameDetailsBoard, useDetailChat, useDetailReads, useParentTitle } from "./details-sidebar";
 import { LANE_EMPTY_ICON, sortLabel } from "./strings";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
@@ -707,7 +707,8 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const { card, board, theme, index } = props;
   const colors = theme.colors;
   useParentTitle(board, card);
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
+  const chat = useDetailChat(board, card, true);
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
   const step = (delta: number) => {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost);
@@ -739,7 +740,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={taskKey(card)}
-          chatHostId={board.visible ? board.hostId : undefined}
+          chat={chat}
           // Translation reads the agent on this plugin's server's daemon: not another host's.
           translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
           searchQuery={board.params.query}

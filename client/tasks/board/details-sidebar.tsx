@@ -1,3 +1,4 @@
+import { chatTarget } from "../cards/detail-chat";
 import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useTodoSummary } from "../data/todo-summary";
@@ -256,18 +257,32 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
   return keys.length === Object.keys(last).length && keys.every((key) => (key === "board" ? sameDetailsBoard(last.board, next.board) : last[key] === next[key]));
 });
 
+export function useDetailChat(board: BoardController, card: TaskCard, tabs: boolean) {
+  const host = tabs ? chatTarget(card, board.hostId) : undefined;
+  const target = host ? taskKey(card) : null;
+  const [selected, select] = useState<string | null>(null);
+  // A hidden board releases the embed, but only a different or unavailable task clears the choice.
+  if (selected !== null && selected !== target) select(null);
+  return {
+    host: board.visible ? host : undefined,
+    preview: selected !== null && selected === target,
+    setPreview: (open: boolean) => select(open ? target : null),
+  };
+}
+
 function SidebarDetailsView(props: SidebarDetailsProps) {
   const { board, card, dispatch } = props;
   const strings = board.strings.sidebar;
   const notice: DetailNotice | null = props.shown
     ? null
     : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
+  const chat = useDetailChat(board, card, props.tabs);
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
   return (<>
     <PreferenceSyncSlot />
     <TaskDetailCards
       key={props.tabs ? taskKey(card) : undefined}
-      chatHostId={board.visible ? board.hostId : undefined}
+      chat={chat}
       // Translation reads the agent on this plugin's server's daemon: not another host's.
       translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
       {...detailActions(board, card)}
@@ -341,20 +356,20 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
  * a closed agent. Reading its timeline resumes it; opening the card is that
  * request, so the reader does not also press Load.
  */
-export function useDetailReads(board: BoardController, card: TaskCard | undefined) {
+export function useDetailReads(board: BoardController, card: TaskCard | undefined, preview = false) {
   const subagent = card?.subagent ? card : undefined;
   const agent = card && !card.subagent ? card : undefined;
-  const shown = agent !== undefined;
+  const shown = board.visible && !preview && agent !== undefined;
   // The card's own daemon, from the card as drawn: these reads start in layout effects, before the board commits its routing.
   const paseo = cardApi(board.paseo, agent);
-  const todo = useTodoSummary(paseo, agent?.id ?? "", shown && board.visible);
+  const todo = useTodoSummary(paseo, agent?.id ?? "", shown);
   const firstPrompt = useFirstPrompt(paseo, agent?.id ?? "", shown);
-  const live = board.visible && agent !== undefined && turnRunning(agent) && agent.closed !== true;
+  const live = shown && turnRunning(agent) && agent.closed !== true;
   const lastMessage = useLastMessage(paseo, agent?.id ?? "", agent ? lastMessageVersion(agent) : "", shown, live);
   const replyEpoch = lastMessage.prompt.state === "ready" ? lastMessage.prompt.position?.epoch : undefined;
   const humanMessage = useLastHumanMessage(paseo, agent?.id ?? "", agent ? `${lastHumanMessageVersion(agent)}|${replyEpoch ?? ""}` : "", shown);
   // The ledger is this plugin's server's: another host's running task has none here.
-  const sessionTokens = useSessionTokens(agent?.id ?? "", agent !== undefined && !remoteCard(agent) && turnRunning(agent) && agent.closed !== true);
+  const sessionTokens = useSessionTokens(agent?.id ?? "", live && !remoteCard(agent));
   const subagentReads = useSubagentTimeline(
     {
       id: subagent?.id ?? "",
@@ -365,7 +380,7 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
     // Read by this plugin's server, which knows its own host's agents only.
     subagent !== undefined && !remoteCard(subagent),
   );
-  const asking = agent?.lane === "needs_input" && agent.permission?.kind === "question" ? agent.permission : null;
+  const asking = shown && agent.lane === "needs_input" && agent.permission?.kind === "question" ? agent.permission : null;
   const questionRead = useQuestionContext(paseo, agent?.id ?? "", asking);
   const questionContext = asking && detailsShowNote(questionRead.context, lastMessage.prompt) ? questionRead : null;
   return subagent ? { ...subagentReads, humanMessage: null, sessionTokens: null, questionContext: null, todo: null } : { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo };

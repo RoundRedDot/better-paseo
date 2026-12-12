@@ -1,4 +1,4 @@
-import { ChatLink, chatTarget, DetailChat } from "./detail-chat";
+import { ChatLink, DetailChat } from "./detail-chat";
 import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
@@ -272,7 +272,7 @@ export interface TaskDetailCardsProps extends TimeSource {
    * card fills its parent.
    */
   columns?: boolean;
-  chatHostId?: string;
+  chat?: { host?: string; preview: boolean; setPreview(open: boolean): void };
   /** The sidebar separates task information and messages. */
   tabs?: boolean;
   /** Restore the selected page when returning to this card. */
@@ -356,9 +356,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     { tab: props.initialTab ?? "messages", infoVisited: props.initialTab === "info" },
   );
   const tab = tabState.tab;
-  const [preview, setPreview] = useState(false);
-  const chatHost = chatTarget(card, props.chatHostId);
-  if (preview && !chatHost) setPreview(false);
+  const chatHost = props.chat?.host;
   // What layout and scrolling decide (pinned tabs, edges, a page's least height): only the parts that show it draw again.
   const [chrome] = useState(createDetailChrome);
   // Each fixed tab keeps its own scroller, so both edges follow the page on screen.
@@ -473,11 +471,11 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
   if (props.tabs) {
     const chatLink = chatHost ? (
       <ChatLink label={props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
-        testID="detail-chat-open" tokens={tokens} onPress={() => setPreview(true)} />
+        testID="detail-chat-open" tokens={tokens} onPress={() => props.chat?.setPreview(true)} />
     ) : null;
-    const chat = preview && chatHost ? (
+    const chat = props.chat?.preview && chatHost ? (
       <DetailChat card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
-        onBack={() => setPreview(false)} onOpen={props.onOpen} />
+        onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const messages: DetailSection[] = order.filter((section) => section === "prompt" || section === "human" || section === "message");
     // Info mounts on its first visit, then stays. Mounted with the card, the

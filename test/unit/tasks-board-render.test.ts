@@ -154,7 +154,8 @@ vi.mock("../../client/tasks/board/filter-options", async (importOriginal) => {
   return { ...actual, buildFilterOptions: vi.fn(actual.buildFilterOptions) };
 });
 
-import { AccessibilityInfo, Animated, StyleSheet, View } from "react-native";
+import { setSessionTokensWatcher } from "../../client/tasks/data/session-tokens";
+import { AppState, AccessibilityInfo, Animated, StyleSheet, View } from "react-native";
 import { buildFilterOptions } from "../../client/tasks/board/filter-options";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { ProviderLogo } from "../../client/components/provider-logo";
@@ -2383,6 +2384,58 @@ describe("Tasks board, desktop", () => {
     expect(chatTarget({ ...card, host: { ...card.host!, online: false } }, "local")).toBeUndefined();
     expect(chatTarget({ ...card, archived: "agent" }, "local")).toBeUndefined();
     expect(chatTarget({ ...card, subagent: { subtitle: null } }, "local")).toBeUndefined();
+  });
+
+  it.each(["ios", "android"].flatMap((os) => [false, true].map((reply) => ({ os, reply }))))("suspends summary reads and restores the preview on $os (reply=$reply)", async ({ os, reply }) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const changes = new Set<(state: string) => void>();
+    const events = vi.spyOn(AppState, "addEventListener").mockImplementation(((type: string, fn: (state: string) => void) => {
+      if (type === "change") changes.add(fn);
+      return { remove: () => changes.delete(fn) };
+    }) as typeof AppState.addEventListener);
+    const change = (state: string) => act(async () => { changes.forEach((fn) => fn(state)); });
+    const timeline = paseo.agents.ref().timeline;
+    const read = vi.spyOn(timeline, "refetch");
+    const answer = (text: string) => read.mockResolvedValue({ error: null, entries: [{ seqStart: 0, item: { type: "assistant_message", text } }], epoch: "test", endCursor: null, window: { nextSeq: 1 } } as never);
+    if (reply) answer("Previous reply");
+    const release = vi.fn();
+    const watch = vi.spyOn(timeline, "subscribe").mockImplementation(() => Object.assign(release, { ready: Promise.resolve() }));
+    const ref = vi.spyOn(paseo.agents, "ref").mockReturnValue({ timeline });
+    const stop = vi.fn();
+    const tokens = vi.fn(() => stop);
+    setSessionTokensWatcher(tokens);
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(true)); });
+      layOut(390);
+      const row = cards().find((node) => node.props.card.id === "sample-running")!;
+      await act(async () => row.props.onSelect(row.props.card));
+      expect(tokens).toHaveBeenCalledTimes(1);
+      expect(watch).toHaveBeenCalled();
+      read.mockClear();
+      await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+      expect.soft(release).toHaveBeenCalled();
+      await change("background");
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect.soft(stop).toHaveBeenCalledTimes(1);
+      await change("active");
+      expect.soft(read).not.toHaveBeenCalled();
+      expect(hostsById("detail-chat")[0]?.props.agentId).toBe("sample-running");
+      answer("Fresh reply");
+      await act(async () => hostsById("detail-chat-back")[0]!.props.onPress());
+      expect(renderer!.root.findByType(TaskDetailCards).props.lastMessage.prompt).toMatchObject({ state: "ready", text: "Fresh reply" });
+      expect(tokens).toHaveBeenCalledTimes(2);
+      read.mockClear();
+      await change("background");
+      expect(read).not.toHaveBeenCalled();
+      expect(stop).toHaveBeenCalledTimes(2);
+      await change("active");
+      expect(hostsById("detail-chat")).toHaveLength(0);
+      expect(tokens).toHaveBeenCalledTimes(3);
+    } finally {
+      setSessionTokensWatcher(null);
+      ref.mockRestore();
+      events.mockRestore();
+    }
   });
 
   it.each(["web", "ios", "android"])("previews the selected conversation only on demand on %s", async (os) => {
@@ -7069,6 +7122,19 @@ describe("Tasks board, project icons", () => {
     });
     expect(requestProjectIcon()).not.toHaveBeenCalled();
     expect(hostsById("project-icon-generated")).toHaveLength(0);
+  });
+
+  it("requests each missing phone filter icon only when its group is expanded", async () => {
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, card: { ...DEFAULT_TASKS_SETTINGS.card, projectIcon: false } };
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
+    await act(async () => { renderer = TestRenderer.create(screen(true)); });
+    requestProjectIcon().mockClear();
+    act(() => hostsById("phone-more")[0]!.props.onPress());
+    expect(requestProjectIcon()).not.toHaveBeenCalled();
+    for (const group of ["projects", "workspaces"]) {
+      act(() => hostsById(`filter-sheet-${group}-toggle`)[0]!.props.onPress());
+      expect(requestProjectIcon().mock.calls).toEqual([["prj_sample"]]);
+    }
   });
 
   it("asks for the icons of the projects the project and workspace menus list", () => {

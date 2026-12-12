@@ -75,7 +75,6 @@ export function FilterSheetBody(props: {
   const { setParams, defaults } = board;
   const resolved = resolveBoardParams(board.params, defaults);
   const shown = shownFilterOptions(options, board.showEmptyGroups);
-  useRequestProjectIcons(iconlessProjects(shown.workspaceGroups), board.tasks.requestProjectIcon);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [workspacesOpen, setWorkspacesOpen] = useState(false);
@@ -93,6 +92,10 @@ export function FilterSheetBody(props: {
   const groups = searchWorkspaceGroups(shown.workspaceGroups, query);
   const home = useHomeDirectory();
   const projects = shown.projects.filter((project) => matchesSearch([project.label, project.group.projectPath, project.group.projectPath && !project.group.projectPathForeign ? shortenHome(project.group.projectPath, home) : null], searchWords(projectQuery)));
+  useRequestProjectIcons(iconlessProjects([
+    ...(projectsOpen ? projects.map((project) => project.group) : []),
+    ...(workspacesOpen ? groups : []),
+  ]), board.tasks.requestProjectIcon);
   // While searching, the workspaces fill the scroller at least, so their field
   // can stay at its top above the keyboard however few rows match.
   const holdTop = searching || query.trim() !== "";

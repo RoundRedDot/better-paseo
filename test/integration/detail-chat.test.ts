@@ -67,6 +67,15 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
       await capture("preview");
+      const visibility = (hidden: boolean) => page.evaluate((hide) => {
+        if (hide) Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        else Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+      await visibility(true);
+      await chat.waitFor({ state: "detached", timeout: 5000 });
+      await visibility(false);
+      await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
       expect(await chat.locator('textarea:visible, [contenteditable="true"]:visible').count()).toBe(0);
       if (desktop) expect(await unread()).toBe(true);
       if (desktop) await page.keyboard.press("Escape");
