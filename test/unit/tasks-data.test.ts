@@ -5890,7 +5890,7 @@ describe("Tasks data store", () => {
 
     it("keeps a later failure and another parent's matching child unread", () => {
       const failure = subagent("a");
-      const reads = new Map([["parent/" + JSON.stringify([failure.id, failure.updatedAt]), Date.now()]]);
+      const reads = new Map([["parent/" + JSON.stringify([failure.id, failure.updatedAt]), { at: Date.now() }]]);
       const parent = doneCard();
       expect(withSubagents(parent, [failure], reads).children[0]?.lane).toBe("done");
       expect(withSubagents(parent, [{ ...failure, updatedAt: "2026-10-22T09:20:00.000Z" }], reads).children[0]?.lane).toBe("review");
@@ -6083,6 +6083,15 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("keeps all 501 confirmed children read when individual marks are evicted", () => {
+      const children = Array.from({ length: 501 }, (_, i) => subagent(String(i)));
+      const failureKeys = children.map(child => "parent/" + JSON.stringify([child.id, child.updatedAt]));
+      const reads = new Map([["parent", { at: Date.now(), failureKeys }]]);
+      const card = withSubagents(doneCard(), [...children, subagent("new")], reads);
+      expect(card.children.filter(child => child.lane === "review").map(child => child.id)).toEqual(["new"]);
+      expect(card.children.filter(child => child.lane === "done")).toHaveLength(501);
+    });
+
     it("keeps the timestamp semantics of a parent read before provider reads were supported", async () => {
       setReadMarksLoader(async () => [{ agentId: "parent", readAt: "2026-10-22T09:21:00.000Z" }]);
       setSubagentLoader(async () => ({ version: "1", subagents: [subagent("a")] }));
@@ -6094,6 +6103,7 @@ describe("Tasks data store", () => {
       try {
         await act(async () => { await vi.waitFor(() => expect(mounted.current.byId.get("parent")?.children).toHaveLength(1)); });
         expect(mounted.current.byId.get("parent")?.lane).toBe("done");
+        expect(withSubagentCards(mounted.current.lanes).review.cards).toHaveLength(0);
       } finally {
         mounted.unmount();
         setReadMarksLoader(null);

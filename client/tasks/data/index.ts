@@ -743,13 +743,20 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard, seen: boole
   };
 }
 
+type ReadMark = { at: number; failureKeys?: string[] };
+
+/** Old reads only have a timestamp. An explicit empty list acknowledges no provider failures. */
+function parentReadCovers(mark: ReadMark | undefined, child: ProviderSubagent, key: string): boolean {
+  return mark !== undefined && epoch(child.updatedAt) <= mark.at && (mark.failureKeys === undefined || mark.failureKeys.includes(key));
+}
+
 /**
  * The card with its provider subagents: their rows after the Paseo
  * children, and a failure since the latest prompt marks a finished parent
  * failed and moves it to review. A parent still at work keeps its lane;
  * its rows say what failed.
  */
-export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined, reads?: ReadonlyMap<string, unknown>): TaskCard {
+export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined, reads?: ReadonlyMap<string, ReadMark>): TaskCard {
   const shown = shownSubagents(subagents);
   if (shown.length === 0) return card;
   const failed = shown.filter((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(card.timing.lastUserMessageAt)).length;
@@ -759,7 +766,10 @@ export function withSubagents(card: TaskCard, subagents: readonly ProviderSubage
     ...(failed > 0 && finished
       ? { lane: "review" as const, status: "failed" as const, error: card.error ?? subagentError(failed) }
       : null),
-    children: [...card.children, ...shown.map((subagent) => subagentChild(subagent, card, reads?.has(subagentReadKey(card.id, subagent)) === true))],
+    children: [...card.children, ...shown.map(subagent => {
+      const key = subagentReadKey(card.id, subagent);
+      return subagentChild(subagent, card, reads?.has(key) === true || parentReadCovers(reads?.get(card.id), subagent, key));
+    })],
   };
 }
 
@@ -1380,7 +1390,7 @@ function createStore(api: PaseoApi): TaskStore {
   let subagentTimer: ReturnType<typeof setTimeout> | null = null;
   let subagentReading = false;
   /** The server's read marks (`tasks.reads`), as epoch ms by agent. */
-  const readMarks = new Map<string, { at: number; failureKeys?: string[] }>();
+  const readMarks = new Map<string, ReadMark>();
   /** The server's unread marks (`tasks.unreads`), as epoch ms by agent. */
   const unreadMarks = new Map<string, number>();
   /** Agents the board opened whose unread clear is still out (`openedAgent`). */
@@ -3155,11 +3165,9 @@ function createStore(api: PaseoApi): TaskStore {
   /** Keep the same failed parents for sidebar counts and the full board. */
   function failsBySubagent(id: string, lastUserMessageAt: string | null): boolean {
     const mark = readMarks.get(id);
-    // Older clients only recorded a timestamp. An explicit empty list means
-    // the user saw no failures, so a late arrival must still surface.
     return subagentsByParent.get(id)?.some(subagent => subagent.status === "failed"
       && epoch(subagent.updatedAt) > epoch(lastUserMessageAt)
-      && (!mark || epoch(subagent.updatedAt) > mark.at || mark.failureKeys?.includes(subagentReadKey(id, subagent)) === false)) ?? false;
+      && !parentReadCovers(mark, subagent, subagentReadKey(id, subagent))) ?? false;
   }
 
   /** The latest failure the board knows the time of: the last turn's error, or a provider subagent's. */
@@ -3212,7 +3220,7 @@ function createStore(api: PaseoApi): TaskStore {
       const marks = await loader();
       if (run !== generation || request < appliedReadRequest) return;
       appliedReadRequest = request;
-      const next = new Map<string, { at: number; failureKeys?: string[] }>();
+      const next = new Map<string, ReadMark>();
       for (const mark of marks) {
         const at = Date.parse(mark.readAt);
         if (Number.isFinite(at)) next.set(mark.agentId, { at, failureKeys: mark.failureKeys });
