@@ -69,8 +69,9 @@ export interface TasksSettingsStrings {
   laneWidthHint: string;
   laneWidths: Record<LaneWidth, string>;
   sidebarTitle: string;
-  sidebarOverview: string;
-  sidebarOverviewHint: string;
+  sidebarStyle: string;
+  sidebarStyleHint: string;
+  sidebarStyles: Record<"overview" | "classic", string>;
   sidebarCount: string;
   sidebarCountHint: string;
   sidebarCounts: Record<SidebarCount, string>;
@@ -164,8 +165,9 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     laneWidthHint: "Saved on this device only. On desktop, web and tablets. Phones show one lane at a time.",
     laneWidths: { narrow: "Narrow", default: "Default", wide: "Wide" },
     sidebarTitle: "Sidebar",
-    sidebarOverview: "Task overview",
-    sidebarOverviewHint: "Show counts by lane on this device. Keeps board history loaded while the sidebar entry is mounted.",
+    sidebarStyle: "Sidebar style",
+    sidebarStyleHint: "Saved on this device only. Overview keeps task history loaded even when the board is closed.",
+    sidebarStyles: { overview: "Overview", classic: "Classic" },
     sidebarCount: "Sidebar entry count",
     sidebarCountHint: "Saved on this device only. Defaults to hidden on phones to avoid background subscriptions while the board is closed.",
     sidebarCounts: { all: "Waiting · Running · Review", "input-only": "Waiting only", none: "Hidden" },
@@ -256,8 +258,9 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     laneWidthHint: "用于桌面和非手机布局；仅保存在当前设备。",
     laneWidths: { narrow: "紧凑", default: "默认", wide: "宽松" },
     sidebarTitle: "侧边栏",
-    sidebarOverview: "任务概览",
-    sidebarOverviewHint: "在本设备按泳道显示任务数。即使看板已关闭，侧边栏入口仍会加载历史任务。",
+    sidebarStyle: "侧边栏样式",
+    sidebarStyleHint: "仅保存在当前设备。使用新版概览时，即使看板已关闭，侧边栏仍会加载历史任务。",
+    sidebarStyles: { overview: "新版概览", classic: "旧版计数" },
     sidebarCount: "侧边栏入口计数",
     sidebarCountHint: "仅保存在当前设备。手机端默认不显示，以减少看板关闭时的后台订阅流量。",
     sidebarCounts: { all: "待输入 · 运行中 · 待查看", "input-only": "只显示待输入", none: "不显示" },

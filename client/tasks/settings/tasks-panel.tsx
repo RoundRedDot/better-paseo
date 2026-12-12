@@ -443,9 +443,18 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
     <Section title={strings.sidebarTitle} look={look}>
       {overviewSupported ? <SettingRow
         first
-        title={strings.sidebarOverview}
-        description={strings.sidebarOverviewHint}
-        control={<Toggle label={strings.sidebarOverview} value={form.sidebarOverview} onChange={form.setSidebarOverview} look={look} />}
+        stacked
+        title={strings.sidebarStyle}
+        description={strings.sidebarStyleHint}
+        control={
+          <Segmented
+            label={strings.sidebarStyle}
+            value={form.sidebarOverview ? "overview" : "classic"}
+            options={options(["overview", "classic"], strings.sidebarStyles)}
+            onChange={(next) => void form.setSidebarOverview(next === "overview")}
+            look={look}
+          />
+        }
         look={look}
         below={form.sidebarOverview ? (
           <TasksTypography theme={theme}>
