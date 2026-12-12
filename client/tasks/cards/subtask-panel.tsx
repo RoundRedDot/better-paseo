@@ -7,6 +7,7 @@ interface SubtaskPanelProps {
   expanded: boolean;
   animated?: boolean;
   testID?: string;
+  rightBleed?: number;
   children: ReactNode;
 }
 
@@ -28,7 +29,7 @@ export function SubtaskPanel(props: SubtaskPanelProps) {
 }
 
 /** Fabric animates the layout transaction; JS never writes a height per frame. */
-function NativeSubtaskPanel({ expanded, still, children, testID = "task-card-subtasks-panel" }: PanelProps) {
+function NativeSubtaskPanel({ expanded, still, children, rightBleed = 6, testID = "task-card-subtasks-panel" }: PanelProps) {
   const [present, setPresent] = useState(expanded);
   const target = useRef(expanded);
   const opacity = useRef(new Animated.Value(expanded ? 1 : 0)).current;
@@ -71,17 +72,17 @@ function NativeSubtaskPanel({ expanded, still, children, testID = "task-card-sub
       pointerEvents={expanded ? "auto" : "none"}
       accessibilityElementsHidden={!expanded}
       importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
-      style={{ flexShrink: 0, marginHorizontal: -6, overflow: "hidden", height: expanded ? undefined : 0, opacity }}
+      style={{ flexShrink: 0, marginLeft: -6, marginRight: -rightBleed, overflow: "hidden", height: expanded ? undefined : 0, opacity }}
     >
       {expanded || present ? (
-        <View style={{ flexShrink: 0, marginHorizontal: 6 }}>{children}</View>
+        <View style={{ flexShrink: 0, marginLeft: 6, marginRight: rightBleed }}>{children}</View>
       ) : null}
     </Animated.View>
   );
 }
 
 /** CSS owns interpolation; only measurement and the exit boundary reach React. */
-function WebSubtaskPanel({ expanded, still, children, testID = "task-card-subtasks-panel" }: PanelProps) {
+function WebSubtaskPanel({ expanded, still, children, rightBleed = 6, testID = "task-card-subtasks-panel" }: PanelProps) {
   const [present, setPresent] = useState(expanded);
   const [height, setHeight] = useState<number | null>(null);
   const initialExpanded = useRef(expanded).current;
@@ -105,7 +106,8 @@ function WebSubtaskPanel({ expanded, still, children, testID = "task-card-subtas
       aria-hidden={!expanded || undefined}
       style={{
         flexShrink: 0,
-        marginHorizontal: -6,
+        marginLeft: -6,
+        marginRight: -rightBleed,
         overflow: "hidden",
         height: expanded && natural ? undefined : visible ? height! : 0,
         opacity: visible ? 1 : 0,
@@ -118,7 +120,7 @@ function WebSubtaskPanel({ expanded, still, children, testID = "task-card-subtas
         <View
           testID="task-card-subtasks-measure"
           onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
-          style={[{ marginHorizontal: 6 }, natural ? undefined : { position: "absolute", top: 0, left: 0, right: 0 }]}
+          style={[{ marginLeft: 6, marginRight: rightBleed }, natural ? undefined : { position: "absolute", top: 0, left: 0, right: 0 }]}
         >
           {children}
         </View>

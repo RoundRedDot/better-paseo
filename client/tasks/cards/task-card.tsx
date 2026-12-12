@@ -600,7 +600,12 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 
 const VISIBLE_SUBTASKS = 8;
 
-function CardSubtasks({ style, rowHeight, children }: { style: StyleProp<ViewStyle>; rowHeight?: number; children: ReactNode }) {
+function CardSubtasks({ style, rowHeight, rightBleed, children }: {
+  style: StyleProp<ViewStyle>;
+  rowHeight?: number;
+  rightBleed: number;
+  children: ReactNode;
+}) {
   return (
     <View style={style} testID="task-card-subtasks">
       {rowHeight ? (
@@ -608,8 +613,8 @@ function CardSubtasks({ style, rowHeight, children }: { style: StyleProp<ViewSty
           testID="task-card-subtasks-scroll"
           nestedScrollEnabled
           {...detailScrollProps("inset")}
-          style={{ flexGrow: 0, marginHorizontal: -6, maxHeight: rowHeight * VISIBLE_SUBTASKS }}
-          contentContainerStyle={{ paddingHorizontal: 6 }}
+          style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight: rowHeight * VISIBLE_SUBTASKS }}
+          contentContainerStyle={{ paddingLeft: 6, paddingRight: rightBleed }}
         >
           {children}
         </ScrollView>
@@ -1679,10 +1684,12 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
 
   const mixedChildren = card.children.some((child) => !subtaskFinished(child));
   const rowHeight = card.children.length > VISIBLE_SUBTASKS ? scrollingSubtaskHeight(compact || TOUCH, scale, fontScale) : undefined;
+  // Extend the clip and scroller together, then restore the row inset inside the scroller.
+  const rightBleed = m.padH - 1;
   const subtaskList =
     layout.subtasks ? (
-      <SubtaskPanel expanded={expanded} animated={props.animated}>
-        <CardSubtasks rowHeight={rowHeight} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
+      <SubtaskPanel expanded={expanded} animated={props.animated} rightBleed={rowHeight ? rightBleed : undefined}>
+        <CardSubtasks rowHeight={rowHeight} rightBleed={rightBleed} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}

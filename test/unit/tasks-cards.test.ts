@@ -3184,7 +3184,10 @@ describe("TaskCardView actions", () => {
       expect(scrolls()).toHaveLength(1);
       const scroll = scrolls()[0]!;
       expect(scroll.props).toMatchObject({ nestedScrollEnabled: true, showsVerticalScrollIndicator: true });
-      expect(flat(scroll.props.style).maxHeight).toBe(8 * height);
+      const rightBleed = compact ? 13 : 11;
+      expect(flat(hostByTestId(tree.root, "task-card-subtasks-panel").props.style).marginRight).toBe(-rightBleed);
+      expect(flat(scroll.props.style)).toMatchObject({ maxHeight: 8 * height, marginLeft: -6, marginRight: -rightBleed });
+      expect(flat(scroll.props.contentContainerStyle)).toMatchObject({ paddingLeft: 6, paddingRight: rightBleed });
       expect(scroll.findAllByType(SubtaskRow).map((row) => row.props.child.id)).toEqual(children.map((child) => child.id));
       for (const child of children) expect(flat(hostByTestId(scroll, `subtask-${child.id}`).props.style).minHeight).toBe(height);
     }
