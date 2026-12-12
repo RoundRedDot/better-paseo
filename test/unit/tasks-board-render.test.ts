@@ -3146,19 +3146,21 @@ describe("Tasks board, desktop", () => {
       renderer = TestRenderer.create(screen(false));
     });
     layOut(2000);
-    const lane = (id: string) => renderer!.root.find((node) => node.props.lane?.id === id && "flash" in node.props);
+    const timing = vi.spyOn(Animated, "timing");
+    const lane = (id: string) => renderer!.root.find((node) => node.props.lane?.id === id && "collapsed" in node.props);
     const stat = (id: string) => renderer!.root.findByProps({ testID: `sidebar-stat-${id}` });
     const collapse = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Collapse lane");
     act(() => collapse[1]!.props.onPress());
     expect(lane("running").props.collapsed).toBe(true);
     act(() => stat("running").props.onPress());
     expect(lane("running").props.collapsed).toBe(false);
-    expect(lane("running").props.flash).toMatchObject({ lane: "running", key: 1 });
-    expect(lane("review").props.flash).toBeNull();
+    const opacity = (id: string) => hostsById(`lane-flash-${id}`)[0]!.props.style.opacity;
+    expect(timing).toHaveBeenCalledWith(opacity("running"), expect.anything());
+    expect(timing).not.toHaveBeenCalledWith(opacity("review"), expect.anything());
     expect(cards().some((card) => card.props.focused)).toBe(false);
-    // Again: a new key flashes it again.
+    timing.mockClear();
     act(() => stat("running").props.onPress());
-    expect(lane("running").props.flash).toMatchObject({ key: 2 });
+    expect(timing).toHaveBeenCalledWith(opacity("running"), expect.anything());
   });
 
   it("shows a card only once it is clicked, and the next clicked card after it", () => {
@@ -7132,10 +7134,10 @@ describe("Tasks board, host theme", () => {
     const style = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style) as Record<string, unknown>;
     const views = renderer!.root.findAll((node) => (node.type as unknown) === "View");
     expect(style(views[0]!).backgroundColor).toBe(colors.surface0);
-    const panels = views.filter((node) => style(node).backgroundColor === panel);
+    const panels = LANE_ORDER.flatMap((id) => hostsById(`lane-surface-${id}`));
     expect(panels).toHaveLength(4);
     for (const lane of panels) {
-      expect(style(lane)).toMatchObject({ borderRadius: 5 });
+      expect(style(lane)).toMatchObject({ backgroundColor: panel, borderRadius: 5 });
       expect(style(lane).borderWidth).toBeUndefined();
       expect(style(lane).boxShadow).toBeUndefined();
     }
@@ -8927,6 +8929,59 @@ describe("Tasks sidebar entry", () => {
     act(() => surface.props.onPress());
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ screenId: "tasks" }));
+  });
+
+  it("flashes the visible overview or one category without reopening the current board", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    sidebarSupport.enabled = true;
+    const openScreen = vi.fn();
+    const sidebar = React.createElement(TasksSidebarEntry, {
+      theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" },
+      currentScreen: { screenId: "tasks", params: {} }, openScreen, openPopover: vi.fn(),
+    });
+    act(() => { renderer = TestRenderer.create(React.createElement(React.Fragment, null, sidebar, screen(false))); });
+    await act(async () => deviceTasksStore().update({ showArchived: true }));
+    layOut(2300);
+    const card = cards().find((node) => node.props.card.id === "sample-running")!;
+    act(() => card.props.onSelect(card.props.card));
+    expect(hostsById("detail-title")).toHaveLength(1);
+    const timing = vi.spyOn(Animated, "timing");
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const press = (id: string) => {
+      timing.mockClear();
+      const title = hostsById("detail-title")[0];
+      const rows = host.rowRenders;
+      act(() => hostsById(`sidebar-overview-${id}`)[0]!.props.onPress());
+      expect(openScreen).not.toHaveBeenCalled();
+      expect(handle.refresh).not.toHaveBeenCalled();
+      expect(hostsById("detail-title")[0]).toBe(title);
+      expect(host.rowRenders).toBe(rows);
+      return [...LANE_ORDER, "archived"].filter((lane) => {
+        const opacity = hostsById(`lane-flash-${lane}`)[0]!.props.style.opacity;
+        return timing.mock.calls.some(([value]) => value === opacity);
+      });
+    };
+    expect(press("open")).toEqual([...LANE_ORDER, "archived"]);
+    for (const lane of [...LANE_ORDER, "archived", "archived"]) expect(press(lane)).toEqual([lane]);
+    await act(async () => deviceTasksStore().update({ showArchived: false }));
+    act(() => { vi.advanceTimersByTime(MOTION.resizeMs); });
+    expect(hostsById("lane-archived")).toHaveLength(0);
+    timing.mockClear();
+    await act(async () => deviceTasksStore().update({ showArchived: true }));
+    const archived = hostsById("lane-flash-archived")[0]!.props.style.opacity;
+    expect(timing.mock.calls.some(([value]) => value === archived)).toBe(false);
+    // Two 300 pt lanes, their gap and two 12 pt edges. Scroll by one lane plus its gap.
+    layOut(632);
+    act(() => lanesScroll().props.onScroll({ nativeEvent: { contentOffset: { x: 308 } } }));
+    expect(press("open")).toEqual(["running", "review"]);
+  });
+
+  it("keeps host navigation to close the compact sidebar over an open board", () => {
+    sidebarSupport.enabled = true;
+    const open = vi.fn();
+    mountEntry("tasks", open, true, "ios");
+    act(() => hostsById("sidebar-overview-open")[0]!.props.onPress());
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ screenId: "tasks" }));
   });
 
   it("opens a lane from the overview, follows device filters and restores the original row", async () => {

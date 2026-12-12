@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useDeferredValue, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Animated, findNodeHandle, PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type FlatList as NativeFlatList, type TextInput as NativeTextInput } from "react-native";
 import { FlatList, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
@@ -443,7 +443,15 @@ export function DesktopBoard(props: {
     [setCollapsed, uncover, laneSizing],
   );
 
-  useSidebarLane(hostId, board.visible && boardWidth > 0, laneOrder, showLane);
+  useSidebarLane(hostId, board.visible && boardWidth > 0, laneOrder, showLane, () => {
+    setFlash((was) => ({ lane: null, inView, key: (was?.key ?? 0) + 1, delay: 0 }));
+  });
+
+  const flashFor = (id: LaneId) => {
+    if (!flash) return null;
+    const active = flash.lane === null ? flash.inView.includes(`|${id}|`) : flash.lane === id;
+    return active ? flash : null;
+  };
 
   // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
   const reveal = useCallback(
@@ -716,7 +724,7 @@ export function DesktopBoard(props: {
   // a lane out of the row's view shows its cards as they were for a moment,
   // so only the cards on screen mount in the switch's frame. A lane wanted in
   // view takes the board at once. The lane motion follows what the lanes show.
-  const wantedLanes = `${inView}${focus ? `|${focus.lane}|` : ""}${flash ? `|${flash.lane}|` : ""}${highlightedLane ? `|${highlightedLane}|` : ""}`;
+  const wantedLanes = `${inView}${focus ? `|${focus.lane}|` : ""}${flash?.lane ? `|${flash.lane}|` : ""}${highlightedLane ? `|${highlightedLane}|` : ""}`;
   const shownLanes = useOffscreenLanes(lanes, wantedLanes, { on: OFFSCREEN_LAG, churnLimit: LANE_CHURN_LIMIT ?? 0 });
   // The live lookup can advance before the deferred lanes on screen do.
   const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id, selection.host ?? null)?.lane;
@@ -859,7 +867,7 @@ export function DesktopBoard(props: {
                 contentContainerStyle={{ width: layout.contentWidth + coverRoom, gap: touch ? 0 : LANES.gap, paddingLeft: LANES.edge, paddingRight: LANES.edge + coverRoom, paddingTop: 4, paddingBottom: 12 }}
               >
                 {archivedSwitch.drawn.map((id, index) => (
-                  <React.Fragment key={id}>
+                  <LaneFlashContext.Provider key={id} value={flashFor(id)}>
                     {/* On touch the gap between two lanes is a blank to tap too, inside the scroll row. */}
                     {touch && index > 0 ? <LaneGap onPress={letGo} /> : null}
                     <DesktopLane
@@ -880,11 +888,10 @@ export function DesktopBoard(props: {
                       breathing={breathing}
                       room={laneRoom}
                       onBlank={touch ? letGo : undefined}
-                      flash={flash?.lane === id ? flash : null}
                       inView={wantedLanes.includes(`|${id}|`)}
                       hidden={board.hidden[id]}
                     />
-                  </React.Fragment>
+                  </LaneFlashContext.Provider>
                 ))}
               </ScrollView>
             ) : null}
@@ -1559,12 +1566,22 @@ const LANE_FILL_MS = MOTION.slideMs + MOTION.enterDelayMs;
  */
 const LANE_BATCH = 4;
 
-interface LaneFlash {
-  lane: LaneId;
+type LaneFlash = ({ lane: LaneId } | { lane: null; inView: string }) & {
   /** A new key flashes again. */
   key: number;
   /** Wait for the row's scroll before flashing. */
   delay: number;
+};
+
+// Only the background reads the flash, so pulsing every visible lane leaves its list alone.
+const LaneFlashContext = createContext<LaneFlash | null>(null);
+
+function LaneFlashFill({ id, color }: { id: LaneId; color: string }) {
+  const flash = useContext(LaneFlashContext);
+  // A lane mounted again (e.g. archived toggled back on) must not replay the last click.
+  const initialKey = useRef(flash?.key).current;
+  const opacity = useFlash(flash && flash.key !== initialKey ? flash.key : 0, flash?.delay ?? 0);
+  return <Animated.View pointerEvents="none" testID={`lane-flash-${id}`} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: color, opacity }} />;
 }
 
 const LANE_FLASH = {
@@ -1596,8 +1613,6 @@ interface DesktopLaneProps {
   room: LaneRoom;
   /** Touch only: a tap on the header or under the cards lets go of the selection (see `letGo`). */
   onBlank?(): void;
-  /** A stat pressed for this lane: its background flashes. */
-  flash: LaneFlash | null;
   /** In the row's view, or wanted there (focused, flashed, a card revealed): its cards draw now, not later. */
   inView: boolean;
   /** Its cards the filters leave out (`board.hidden`), passed alone so another lane's count does not draw this one again. */
@@ -1674,7 +1689,6 @@ function DesktopLaneView(props: DesktopLaneProps) {
   const [refreshing, setRefreshing] = useState(false);
   const scale = useTasksFontScale();
   const colors = theme.colors;
-  const flashOpacity = useFlash(props.flash?.key ?? 0, props.flash?.delay ?? 0);
   const palette = boardPalette(theme);
   const strings = board.strings;
   const ready = board.tasks.ready;
@@ -1769,6 +1783,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
       style={{ width: resized.width, flexShrink: 0, minHeight: 0, borderRadius: PANEL_RADIUS, overflow: "hidden" }}
     >
       <Animated.View testID={`lane-surface-${lane.id}`} style={{ width: shown, flex: 1, minHeight: 0, borderRadius: PANEL_RADIUS, backgroundColor: palette.panel, overflow: "hidden", transform: [{ translateX: slide }] }}>
+        <LaneFlashFill id={lane.id} color={colors.accent} />
         <LaneSwap key={props.collapsed ? "strip" : "list"} fade={resized.moving} width={shown}>
           {content}
         </LaneSwap>
@@ -1791,7 +1806,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           gap: 10,
           paddingVertical: 11,
           borderRadius: PANEL_RADIUS,
-          backgroundColor: pressed ? palette.panelHover : palette.panel,
+          backgroundColor: pressed ? palette.panelHover : undefined,
           boxShadow: surfaceLift(hovered, false).shadow ? taskTokens(theme).card.buttonShadowHover : undefined,
         })}
       >
@@ -1806,9 +1821,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
 
   const loadingFirst = !ready || !drawn || (lane.initialLoading && count === 0);
   return clip(
-    <View style={{ width: props.width, minHeight: 0, borderRadius: PANEL_RADIUS, backgroundColor: palette.panel, overflow: "hidden" }}>
-      {/* Under the header and the cards: only the lane's own fill flashes. */}
-      <Animated.View pointerEvents="none" testID={`lane-flash-${lane.id}`} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.accent, opacity: flashOpacity }} />
+    <View style={{ width: props.width, minHeight: 0, borderRadius: PANEL_RADIUS, overflow: "hidden" }}>
       <Pressable
         accessible={false}
         disabled={!props.onBlank}

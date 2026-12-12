@@ -286,6 +286,10 @@ function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings
         }}
         onOpen={(lane) => {
           if (lane === "needs_input" && props.onQuestion) return props.onQuestion();
+          if (!props.layout.compact && props.currentScreen?.screenId === SCREEN_ID) {
+            requestSidebarLane(host.id, lane ?? "overview");
+            return;
+          }
           requestSidebarLane(host.id, lane);
           props.openScreen({ screenId: SCREEN_ID, params: encodeBoardParams(lastBoardParams(host.id)) });
         }}
