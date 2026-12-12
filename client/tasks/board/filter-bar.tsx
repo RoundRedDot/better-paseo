@@ -34,6 +34,7 @@ import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
 import { useTasksLanguage } from "../i18n";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 import { LANES } from "./navigation";
+import { hostOwnsNavigation } from "./navigation-shortcuts";
 
 export type FilterMenu = "project" | "workspace" | "host" | "agent" | "label" | "sort" | "laneWidth" | `chips:${ChipGroupKind}`;
 
@@ -143,6 +144,8 @@ function DesktopToolbarView(props: {
   const colors = theme.colors;
   const strings = board.strings;
   const inlineSearch = props.width >= 960 * Math.max(1, scale);
+  // Host bindings can be changed or cleared. Arrows always move on the board.
+  const arrows = hostOwnsNavigation();
   // The query lives in the field whenever one is on screen: inline on a wide
   // board, or revealed by its button. A chip would repeat it and its clear ×.
   const fieldVisible = inlineSearch || props.searchOpen;
@@ -276,11 +279,11 @@ function DesktopToolbarView(props: {
       ) : <>
       {Platform.OS === "web" && props.keyHints ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <KeyCap label="J" theme={theme} />
-          <KeyCap label="K" theme={theme} />
+          <KeyCap label={arrows ? "↓" : "J"} theme={theme} />
+          <KeyCap label={arrows ? "↑" : "K"} theme={theme} />
           <KeyHint text={strings.keys.move} theme={theme} />
-          <KeyCap label="H" theme={theme} />
-          <KeyCap label="L" theme={theme} />
+          <KeyCap label={arrows ? "←" : "H"} theme={theme} />
+          <KeyCap label={arrows ? "→" : "L"} theme={theme} />
           <KeyHint text={strings.keys.lane} theme={theme} />
           <KeyCap label="↵" theme={theme} />
           <KeyHint text={strings.keys.open} theme={theme} />

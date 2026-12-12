@@ -23,6 +23,7 @@ import { TabletToolbar } from "./tablet-toolbar";
 import { buildFilterOptions } from "./filter-options";
 import { SWITCH_MS } from "../../ui/switch-track";
 import { LANES, boardKeyReducer, clampFocus, boardLaneLayout, type BoardFocus, type LaneShape } from "./navigation";
+import { BoardNavigationHandlers, hostOwnsNavigation, isBoardMoveKey, useBoardNavigationReady } from "./navigation-shortcuts";
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
@@ -540,23 +541,58 @@ export function DesktopBoard(props: {
     },
   };
 
+  const navigationReady = useBoardNavigationReady();
+  const keyTarget = useCallback(() => {
+    const root = rootRef.current as unknown as HTMLElement | null;
+    const active = document.activeElement as HTMLElement | null;
+    if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
+    if (active && active !== document.body && root && !root.contains(active)) return;
+    if (isTyping(active)) return;
+    const now = onScreen.current;
+    const domCard = focusedTaskCard(root);
+    // The card in focus, on its host: once another host's task holds its id, the keys act on nothing.
+    const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.host) : now.focus;
+    if (domCard && !keyFocus) return;
+    return { root, active, now, domCardId: domCard?.id, keyFocus };
+  }, [rootRef]);
+
+  const navigate = useCallback((key: string, target: NonNullable<ReturnType<typeof keyTarget>>) => {
+    const { root, now, keyFocus } = target;
+    const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id, now.selection.host ?? null) : null);
+    const result = boardKeyReducer(origin, key, now.shapes);
+    if (!result.handled) return false;
+    if (result.focus && result.effect !== "search") focusTaskBoard(root);
+    setFocus(result.focus);
+    if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key)) {
+      const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
+      if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card) });
+    }
+    if (result.effect === "search") {
+      if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
+      if (searchRef.current) searchRef.current.focus();
+    }
+    if (result.effect === "open" && result.focus) {
+      const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
+      if (card) openOnHost(card.id, card, now.board.callbacks.onOpen);
+    }
+    if (result.effect === "cancel") {
+      for (const id of LANE_ORDER) {
+        for (const card of now.board.lanes[id].cards) if (now.board.stop.phase(card.id) === "confirming") now.board.stop.cancel(card.id);
+      }
+    }
+    return true;
+  }, [scale]);
+
   // Keys on web: navigation, preview, search and the toolbar's switches. Only
   // while the board is on screen and focus is not somewhere else in the app.
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined" || !board.visible) return;
     const onKey = (event: KeyboardEvent, ownsActivation = false) => {
       if (event.metaKey || event.ctrlKey || event.altKey || (event.defaultPrevented && !ownsActivation)) return;
-      const root = rootRef.current as unknown as HTMLElement | null;
-      const active = document.activeElement as HTMLElement | null;
-      if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
-      if (active && active !== document.body && root && !root.contains(active)) return;
-      if (isTyping(active)) return;
-      const now = onScreen.current;
-      const domCard = focusedTaskCard(root);
-      const domCardId = domCard?.id ?? null;
-      // The card in focus, on its host: once another host's task holds its id, the keys act on nothing.
-      const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.host) : now.focus;
-      if (domCard && !keyFocus) return;
+      if (isBoardMoveKey(event.key) && (hostOwnsNavigation() || event.isComposing)) return;
+      const target = keyTarget();
+      if (!target) return;
+      const { root, active, now, domCardId, keyFocus } = target;
       // ".", Shift+F10 and ContextMenu open the card's menu; a letter of the
       // menu (U, N, A, R, ...) runs that row on the card in hand without it.
       const menuKey = (event.key === "." && !event.shiftKey) || (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
@@ -655,29 +691,7 @@ export function DesktopBoard(props: {
         }
         return;
       }
-      const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id, now.selection.host ?? null) : null);
-      const result = boardKeyReducer(origin, event.key, now.shapes);
-      if (!result.handled) return;
-      event.preventDefault();
-      if (result.focus && result.effect !== "search") focusTaskBoard(root);
-      setFocus(result.focus);
-      if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-        const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card) });
-      }
-      if (result.effect === "search") {
-        if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
-        if (searchRef.current) searchRef.current.focus();
-      }
-      if (result.effect === "open" && result.focus) {
-        const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-        if (card) openOnHost(card.id, card, now.board.callbacks.onOpen);
-      }
-      if (result.effect === "cancel") {
-        for (const id of LANE_ORDER) {
-          for (const card of now.board.lanes[id].cards) if (now.board.stop.phase(card.id) === "confirming") now.board.stop.cancel(card.id);
-        }
-      }
+      if (navigate(event.key, target)) event.preventDefault();
     };
     // The host's global shortcuts run at window capture and may cancel Space
     // before it reaches document. A card or the composite board owns its
@@ -716,7 +730,7 @@ export function DesktopBoard(props: {
       document.removeEventListener("keydown", onCaptureKey, true);
       document.removeEventListener("keydown", onKey);
     };
-  }, [board.visible, rootRef, showCard, scale]);
+  }, [board.visible, rootRef, showCard, keyTarget, navigate]);
 
   const breathing = useBreathing(!tasks.ready && board.visible);
   const reduced = useReducedMotion();
@@ -794,6 +808,11 @@ export function DesktopBoard(props: {
         if (searchRef.current?.isFocused() && String(event.nativeEvent.target) !== String(findNodeHandle(searchRef.current))) searchRef.current.blur();
         return false;
       } : undefined}>
+      {navigationReady ? <BoardNavigationHandlers active={live.visible && !menu && !filtersOpen} move={(key) => {
+        const target = keyTarget();
+        if (!target || target.root?.querySelector?.('[data-testid="desktop-more-menu"]')) return false;
+        return navigate(key, target);
+      }} /> : null}
       {touch ? <TabletToolbar
         board={live}
         theme={theme}

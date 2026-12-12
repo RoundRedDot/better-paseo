@@ -14,6 +14,7 @@ import {
 } from "./board/enabled";
 import { encodeBoardParams, lastBoardParams } from "./board/params";
 import { BOARD_STRINGS } from "./board/strings";
+import { registerBoardNavigation } from "./board/navigation-shortcuts";
 import { subscribeHostLanguage } from "../i18n/host-language";
 import { onTasksLanguageChange, resolveTasksLanguage } from "./i18n";
 import { SETTINGS_SCREEN_ID, setSettingsTab } from "../settings-tab";
@@ -75,8 +76,8 @@ export function contributeTasks(client: PluginClientContext): () => void {
   type OpenContext = Pick<PluginClientContext, "openScreen">;
   type Remove = () => void;
   const actions = client as PluginClientContext & {
-    addAction?(item: { id: string; title: string; icon: string; context: "global"; run(context: OpenContext): void }): Remove;
-    addKeybinding?(item: { action: string; combo: string }): Remove;
+    addAction?(item: { id: string; title: string; icon?: string; context: "global"; run?(context: OpenContext): void }): Remove;
+    addKeybinding?(item: { action: string; combo: string; when?: { scope: string } }): Remove;
     addCommandCenterItem(item: { id: string; action: string; keywords: string[] }): Remove;
   };
   const native = Platform.OS === "web" && typeof actions.addAction === "function" && typeof actions.addKeybinding === "function";
@@ -106,6 +107,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
   };
   const registerBoard = () => {
     const removeSidebar = client.addSidebarHeaderItem({ id: "tasks", title: BOARD_STRINGS[language].name, Component: TasksSidebarEntry });
+    const removeNavigation = registerBoardNavigation(actions, language);
     const store = native ? deviceTasksStore() : null;
     let useHost = usesHostShortcut(store?.current()?.openShortcut);
     let removeCommands = registerCommands(useHost);
@@ -118,6 +120,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     });
     return () => {
       unsubscribe?.();
+      removeNavigation?.();
       removeCommands();
       void removeSidebar();
     };
@@ -202,6 +205,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     unsubscribePreferences();
     unsubscribeHostLanguage();
     removeBoard?.();
+    setHostShortcuts(false);
     removeBoard = null;
     chunkNow()?.releaseBoardPrefetch();
     void removeScreen();

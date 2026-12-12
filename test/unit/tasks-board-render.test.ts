@@ -103,7 +103,25 @@ const paseo = vi.hoisted(() => ({
     subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }),
   } }) },
 }));
+type BoardActionHandler = () => void | { handled: false };
+const shortcuts = vi.hoisted(() => ({
+  actions: new Set<string>(),
+  bindings: new Map<string, { action: string; combo: string; when?: { scope: string } }>(),
+  handlers: new Map<string, BoardActionHandler>(),
+  focused: true,
+}));
 vi.mock("@getpaseo/plugin/client", () => ({
+  useActionScope: (scope: string, { active }: { active: boolean }) => shortcuts.focused && active ? scope : null,
+  useActionHandler: (action: string, handler: BoardActionHandler, { scope }: { scope: string | null }) => {
+    // Paseo checks the installation's action ids even when the scope is inactive.
+    if (!shortcuts.actions.has(action)) throw new Error(`Unknown action "${action}"`);
+    React.useLayoutEffect(() => {
+      if (!scope) return;
+      expect(shortcuts.bindings.get(action)?.when?.scope).toBe(scope);
+      shortcuts.handlers.set(action, handler);
+      return () => { shortcuts.handlers.delete(action); };
+    }, [action, handler, scope]);
+  },
   usePaseo: () => paseo,
   useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => {
     if (host.rpc) return host.rpc(contract.name, input);
@@ -186,7 +204,8 @@ import { BrandMark, DetailActionBar, PiMark, TagMark, TaskCardView, TaskDetailCa
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { deviceTasksStore } from "../../client/tasks/device-preferences";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
-import { resetTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
+import { resetTasksEnabled, setTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
+import { carrySettings } from "../../client/tasks/board/carry";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 import { asExitPlan } from "./helpers/plan-request";
 import { TitleLoading } from "../../client/tasks/cards/title-loading";
@@ -4647,9 +4666,124 @@ describe("Tasks board, desktop", () => {
     }
   });
 
+  it("lets the host own H/J/K/L only in the active board, even after a rebind or unassignment", async () => {
+    const noop = () => () => {};
+    const cleanup = contributeTasks({
+      addScreen: noop, addSidebarHeaderItem: noop, addCommandCenterItem: noop,
+      rpc: () => new Promise(() => {}),
+      addAction: ({ id }: { id: string }) => {
+        expect(shortcuts.actions.has(id)).toBe(false);
+        shortcuts.actions.add(id);
+        return () => {
+          expect(shortcuts.bindings.has(id)).toBe(false);
+          shortcuts.actions.delete(id);
+        };
+      },
+      addKeybinding: (binding: { action: string; combo: string; when?: { scope: string } }) => {
+        expect(shortcuts.actions.has(binding.action)).toBe(true);
+        shortcuts.bindings.set(binding.action, binding);
+        return () => { shortcuts.bindings.delete(binding.action); };
+      },
+    } as never);
+    try {
+      // A reconnect can render the carried board before the new installation registers actions.
+      host.settings = null;
+      carrySettings("host-1", DEFAULT_TASKS_SETTINGS);
+      const { doc, root, board, focus, key } = renderFocusBoard();
+      expect(shortcuts.handlers.size).toBe(0);
+      expect(key("j").preventDefault).not.toHaveBeenCalled();
+      act(() => setTasksEnabled(true));
+      const moves = () => [...shortcuts.bindings.values()].filter((binding) => binding.when?.scope === "tasks.board");
+      expect(moves().map((binding) => binding.combo).sort()).toEqual(["H", "J", "K", "L"]);
+      expect(shortcuts.handlers.size).toBe(4);
+      const dispatch = (combo: string) => {
+        const binding = moves().find((item) => item.combo === combo)!;
+        const handler = shortcuts.handlers.get(binding.action)!;
+        let result: ReturnType<BoardActionHandler> = undefined;
+        act(() => { result = handler(); });
+        return result;
+      };
+      const selected = cards().find((card) => card.props.card.id === "sample-running")!.props.card;
+      focus(selected.id);
+      act(() => cards().find((card) => card.props.card.id === selected.id)!.props.onSelect(selected));
+      dispatch("J");
+      const moved = cards().find((card) => card.props.focused)!.props.card;
+      expect(moved.id).not.toBe(selected.id);
+      expect(doc.activeElement).toBe(root);
+      expect(textOf(hostsById("detail-title")[0]!)).toBe(moved.title);
+      dispatch("K");
+      expect(textOf(hostsById("detail-title")[0]!)).toBe(selected.title);
+      dispatch("L");
+      expect(cards().find((card) => card.props.focused)!.props.card.lane).toBe("review");
+      // A held key repeats the action. Each invocation moves from the last committed focus.
+      dispatch("L");
+      expect(cards().find((card) => card.props.focused)!.props.card.lane).toBe("done");
+      dispatch("H");
+      dispatch("H");
+      expect(board().props["aria-activedescendant"]).toBe("task-card-sample-running");
+      moves().find((item) => item.combo === "J")!.combo = "X";
+      moves().find((item) => item.combo === "K")!.combo = "";
+      const toolbar = () => renderer!.root.findByType(DesktopToolbar);
+      expect(textOf(toolbar())).toContain("↓↑Move←→Lane");
+      expect(textOf(toolbar())).not.toContain("JKMoveHLLane");
+      for (const letter of ["h", "j", "k", "l"]) {
+        expect(key(letter).preventDefault).not.toHaveBeenCalled();
+        expect(key(letter, false, { isComposing: true }).preventDefault).not.toHaveBeenCalled();
+      }
+      dispatch("X");
+      expect(textOf(hostsById("detail-title")[0]!)).toBe(moved.title);
+      expect(key("ArrowUp").preventDefault).toHaveBeenCalledOnce();
+      expect(textOf(hostsById("detail-title")[0]!)).toBe(selected.title);
+      for (const active of [{ tagName: "INPUT", inBoard: true }, { isContentEditable: true, inBoard: true }, { inBoard: false }]) {
+        doc.activeElement = active;
+        expect(dispatch("X")).toEqual({ handled: false });
+      }
+      focus(selected.id, "another-host");
+      expect(dispatch("X")).toEqual({ handled: false });
+      focus(selected.id);
+      root.querySelector.mockReturnValueOnce({} as never);
+      expect(dispatch("X")).toEqual({ handled: false });
+      root.querySelector.mockReturnValueOnce(null).mockReturnValueOnce({} as never);
+      expect(dispatch("X")).toEqual({ handled: false });
+      expect(root.querySelector).toHaveBeenLastCalledWith('[data-testid="desktop-more-menu"]');
+      act(() => toolbar().props.setMenu("project"));
+      expect(shortcuts.handlers.size).toBe(0);
+      act(() => toolbar().props.setMenu(null));
+      expect(shortcuts.handlers.size).toBe(4);
+      for (const openShortcut of ["Mod+Alt+KeyJ", null]) {
+        await act(async () => { await deviceTasksStore().update({ openShortcut }); });
+        expect(shortcuts.actions.has("tasks.open")).toBe(false);
+        expect(shortcuts.handlers.size).toBe(4);
+      }
+      shortcuts.focused = false;
+      act(() => renderer!.update(screen(false)));
+      expect(shortcuts.handlers.size).toBe(0);
+      expect(key("j").preventDefault).not.toHaveBeenCalled();
+      shortcuts.focused = true;
+      act(() => renderer!.update(screen(false)));
+      expect(shortcuts.handlers.size).toBe(4);
+      act(() => setTasksEnabled(false));
+      expect(shortcuts.handlers.size).toBe(0);
+      expect(shortcuts.actions.size).toBe(0);
+      act(() => setTasksEnabled(true));
+      expect(shortcuts.handlers.size).toBe(4);
+      layOut(600);
+      expect(textOf(toolbar())).not.toContain("↓↑Move");
+      act(() => hostsById("toolbar-filters")[0]!.props.onPress());
+      expect(shortcuts.handlers.size).toBe(0);
+    } finally {
+      shortcuts.focused = true;
+      act(() => { renderer?.unmount(); cleanup(); });
+      renderer = undefined;
+      vi.unstubAllGlobals();
+    }
+    expect(shortcuts.handlers.size + shortcuts.actions.size + shortcuts.bindings.size).toBe(0);
+  });
+
   it("hands DOM focus to the board during navigation, and releases virtual focus to Tab and inner controls", () => {
     try {
       const { doc, root, board, focus, key } = renderFocusBoard();
+      expect(key("j", false, { isComposing: true }).preventDefault).not.toHaveBeenCalled();
       expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.dataSet?.bcroot === "")).toHaveLength(1);
       const selected = cards().find((card) => card.props.card.id === "sample-running")!.props.card;
       focus(selected.id);
@@ -4945,6 +5079,7 @@ describe("Tasks board, desktop", () => {
     layOut(1600);
     const toolbar = () => textOf(renderer!.root.findByType(DesktopToolbar));
     const strings = BOARD_STRINGS[language];
+    expect(toolbar()).toContain(`JK${strings.keys.move}HL${strings.keys.lane}`);
     expect(toolbar()).toContain(`↵${strings.keys.open}${strings.keys.space}${strings.keys.preview}/${strings.keys.search}`);
     layOut(800);
     expect(toolbar()).not.toContain(strings.keys.space);
