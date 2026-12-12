@@ -1,7 +1,7 @@
 const sidebarSupport = vi.hoisted(() => ({ enabled: true }));
 vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
 vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/example" }));
-import { measureHostTree, settleHostLayout } from "./helpers/yoga-host-layout";
+import { hostChildren, measureHostTree, settleHostLayout } from "./helpers/yoga-host-layout";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import type { AgentUpdate } from "../../shared/agent-updates";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
@@ -350,6 +350,39 @@ describe("Tasks half of the settings page", () => {
     expect(cells[3]!.top).toBeGreaterThan(cells[0]!.top);
     expect(cells[4]!.top).toBe(cells[3]!.top);
     expect(cells[3]!.width).toBeGreaterThan(cells[0]!.width);
+    act(() => r.unmount());
+  });
+
+  it.each([["zh", 370], ["en", 304]] as const)("centers both history actions and aligns the %s phone card insets", async (language, width) => {
+    state.language = language;
+    makeSettings({ values: STOCK_SETTINGS });
+    const r = panel(true);
+    await act(async () => deviceTasksStore().update({ showArchived: true }));
+    const card = byTestID(r, "sidebar-overview")[0]!;
+    const frames = await settleHostLayout(() => card, { width, wrapText: true });
+    const frame = frames.get(card)!;
+    const history = ["done", "archived"].map((lane) => byTestID(r, "sidebar-overview-" + lane)[0]!);
+    for (const button of history) {
+      const cell = frames.get(button)!;
+      expect(cell.height).toBeGreaterThanOrEqual(44);
+      for (const child of hostChildren(button)) {
+        const item = frames.get(child)!;
+        expect(Math.abs(item.top + item.height / 2 - cell.top - cell.height / 2)).toBeLessThanOrEqual(1);
+      }
+    }
+    const [left, right] = history.map((button) => frames.get(button)!);
+    expect(right!.left - left!.left - left!.width).toBeCloseTo(8, 0);
+    expect(left!.left - frame.left).toBe(frame.left + frame.width - right!.left - right!.width);
+    const bottomInset = frame.top + frame.height - left!.top - left!.height;
+    const title = frames.get(byTestID(r, "sidebar-overview-total")[0]!)!;
+    expect(title.top - frame.top).toBe(bottomInset);
+    expect(bottomInset).toBe(13); // 12pt padding plus the card border.
+    expect(frame.left).toBe(2); // Keep the existing host-facing margins.
+    expect(frame.left + frame.width).toBe(width - 2);
+    expect(left!.left - frame.left).toBe(17);
+    expect(title.left).toBe(left!.left);
+    expect(frames.get(byTestID(r, "sidebar-overview-subtasks")[0]!)!.height).toBeGreaterThanOrEqual(44);
+    expect(byTestID(r, "sidebar-overview-open")).toHaveLength(0);
     act(() => r.unmount());
   });
 

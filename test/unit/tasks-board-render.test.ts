@@ -8903,11 +8903,30 @@ describe("Tasks sidebar entry", () => {
     sidebarSupport.enabled = true;
     mountEntry(null);
     await act(async () => deviceTasksStore().update({ showArchived: true }));
-    for (const id of ["subtasks", "needs_input", "running", "review", "done", "archived"]) {
+    for (const id of ["open", "subtasks", "needs_input", "running", "review", "done", "archived"]) {
       const style = StyleSheet.flatten(hostsById(`sidebar-overview-${id}`)[0]!.props.style);
       expect(style).toMatchObject({ outlineColor: taskTokens(theme).foregroundMuted, outlineWidth: 1, outlineOffset: 1 });
       expect(style.outlineStyle).toBeUndefined();
     }
+  });
+
+  it("opens the board from the card surface and highlights the subtask toggle independently", () => {
+    const open = vi.fn();
+    sidebarSupport.enabled = true;
+    mountEntry(null, open);
+    const surface = hostsById("sidebar-overview-open")[0]!;
+    const toggle = hostsById("sidebar-overview-subtasks")[0]!;
+    const fill = () => StyleSheet.flatten(hostsById("sidebar-overview-subtasks-fill")[0]!.props.style).backgroundColor;
+    expect(surface.props.style).toMatchObject({ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 });
+    expect(surface.children).toHaveLength(0);
+    act(() => toggle.props.onHoverIn());
+    expect(fill()).toBe(taskTokens(theme).card.controlHover);
+    expect(surface.props.style.backgroundColor).toBeUndefined();
+    act(() => toggle.props.onHoverOut());
+    expect(fill()).toBeUndefined();
+    act(() => surface.props.onPress());
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ screenId: "tasks" }));
   });
 
   it("opens a lane from the overview, follows device filters and restores the original row", async () => {
