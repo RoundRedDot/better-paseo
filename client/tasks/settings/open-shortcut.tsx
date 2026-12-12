@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { PlainButton, SettingRow, settingsTextStyle, type PageLook } from "../../settings-controls";
-import { captureTasksShortcut, isShortcutMac } from "../open-shortcut";
+import { captureTasksShortcut, isShortcutMac, supportsHostShortcuts, usesHostShortcut } from "../open-shortcut";
 import { DEFAULT_OPEN_TASKS_SHORTCUT, shortcutFromEvent, shortcutLabel } from "../shortcut-model";
 import type { TasksSettingsStrings } from "./strings";
 
@@ -28,6 +28,9 @@ export function OpenTasksShortcut({ value, ready, onChange, look, strings }: {
     return () => { stop(); window.removeEventListener("blur", cancel); };
   }, [recording, onChange]);
   if (Platform.OS !== "web") return null;
+  if (ready && usesHostShortcut(value)) {
+    return <SettingRow title={strings.openShortcut} description={strings.hostShortcutHint} look={look} control={null} />;
+  }
   return (
     <SettingRow
       title={strings.openShortcut}
@@ -42,7 +45,7 @@ export function OpenTasksShortcut({ value, ready, onChange, look, strings }: {
           <PlainButton label={recording ? strings.resetCancel : strings.shortcutRecord} onPress={() => setRecording(!recording)} disabled={!ready} look={look} />
           {!recording ? <>
             <PlainButton label={strings.shortcutClear} onPress={() => void onChange(null)} disabled={!ready || value === null} look={look} />
-            <PlainButton label={strings.shortcutDefault} onPress={() => void onChange(DEFAULT_OPEN_TASKS_SHORTCUT)} disabled={!ready || value === DEFAULT_OPEN_TASKS_SHORTCUT} look={look} />
+            <PlainButton label={supportsHostShortcuts() ? strings.useHostShortcut : strings.shortcutDefault} onPress={() => void onChange(DEFAULT_OPEN_TASKS_SHORTCUT)} disabled={!ready || value === DEFAULT_OPEN_TASKS_SHORTCUT} look={look} />
           </> : null}
         </View>
       }

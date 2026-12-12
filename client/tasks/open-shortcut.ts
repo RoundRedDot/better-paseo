@@ -1,6 +1,21 @@
 import { Platform } from "react-native";
 import type { DeviceTasksStore } from "./device-store";
-import { shortcutFromEvent } from "./shortcut-model";
+import { DEFAULT_OPEN_TASKS_SHORTCUT, shortcutFromEvent } from "./shortcut-model";
+
+// The settings chunk and registration share this module within each host bundle.
+let hostShortcuts = false;
+
+export function setHostShortcuts(available: boolean): void {
+  hostShortcuts = available;
+}
+
+export function supportsHostShortcuts(): boolean {
+  return hostShortcuts;
+}
+
+export function usesHostShortcut(value: string | null | undefined): boolean {
+  return hostShortcuts && value === DEFAULT_OPEN_TASKS_SHORTCUT;
+}
 
 interface PlatformHints {
   userAgent?: string;

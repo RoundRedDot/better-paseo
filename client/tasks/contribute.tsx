@@ -30,7 +30,7 @@ import {
 import { loadMark } from "../debug/load-marks";
 import { deviceTasksStore } from "./device-preferences";
 import { deviceBoardPreferences } from "./device-store";
-import { bindTasksShortcut } from "./open-shortcut";
+import { bindTasksShortcut, setHostShortcuts, usesHostShortcut } from "./open-shortcut";
 
 /** The board's screen id; `openScreen({ screenId: TASKS_SCREEN_ID })` opens it. */
 export const TASKS_SCREEN_ID = "tasks";
@@ -71,33 +71,55 @@ export function contributeTasks(client: PluginClientContext): () => void {
   };
   syncLanguage();
 
+  // The pinned SDK predates the host's action registry.
+  type OpenContext = Pick<PluginClientContext, "openScreen">;
+  type Remove = () => void;
+  const actions = client as PluginClientContext & {
+    addAction?(item: { id: string; title: string; icon: string; context: "global"; run(context: OpenContext): void }): Remove;
+    addKeybinding?(item: { action: string; combo: string }): Remove;
+    addCommandCenterItem(item: { id: string; action: string; keywords: string[] }): Remove;
+  };
+  const native = Platform.OS === "web" && typeof actions.addAction === "function" && typeof actions.addKeybinding === "function";
+  setHostShortcuts(native);
+  const open = (context: OpenContext) => {
+    const chunk = chunkNow();
+    if (chunk) chunk.prefetchBoardFromCommand();
+    else requestChunk();
+    context.openScreen(boardRoute());
+  };
+  const registerCommands = (useHost: boolean) => {
+    const command = { id: "open-tasks", keywords: KEYWORDS };
+    const label = { title: BOARD_STRINGS[language].openBoard, icon: "SquareKanban", context: "global" as const };
+    if (useHost) {
+      const action = "tasks.open";
+      const removeAction = actions.addAction!({ ...label, id: action, run: open });
+      const removeBinding = actions.addKeybinding!({ action, combo: "Mod+Shift+Y" });
+      const removeCommand = actions.addCommandCenterItem({ ...command, action });
+      return () => { removeCommand(); removeBinding(); removeAction(); };
+    }
+    const unbind = bindTasksShortcut(deviceTasksStore, () => {
+      requestChunk();
+      client.openScreen(boardRoute());
+    });
+    const removeCommand = client.addCommandCenterItem({ ...command, ...label, onSelect: open });
+    return () => { unbind(); void removeCommand(); };
+  };
   const registerBoard = () => {
-    const titles = BOARD_STRINGS[language];
-    const cleanups = [
-      bindTasksShortcut(deviceTasksStore, () => {
-        requestChunk();
-        client.openScreen(boardRoute());
-      }),
-      client.addSidebarHeaderItem({ id: "tasks", title: titles.name, Component: TasksSidebarEntry }),
-      client.addCommandCenterItem({
-        id: "open-tasks",
-        title: titles.openBoard,
-        icon: "SquareKanban",
-        keywords: KEYWORDS,
-        context: "global",
-        // The context names no host; this bundle runs per host, so the last board shown is this host's.
-        // The board's requests leave before its screen mounts (`prefetch.ts`).
-        onSelect: (context) => {
-          // A cold chunk is fetched now: the board is on its way.
-          const chunk = chunkNow();
-          if (chunk) chunk.prefetchBoardFromCommand();
-          else requestChunk();
-          context.openScreen(boardRoute());
-        },
-      }),
-    ];
+    const removeSidebar = client.addSidebarHeaderItem({ id: "tasks", title: BOARD_STRINGS[language].name, Component: TasksSidebarEntry });
+    const store = native ? deviceTasksStore() : null;
+    let useHost = usesHostShortcut(store?.current()?.openShortcut);
+    let removeCommands = registerCommands(useHost);
+    const unsubscribe = store?.subscribe(() => {
+      const next = usesHostShortcut(store.current()?.openShortcut);
+      if (next === useHost) return;
+      removeCommands();
+      useHost = next;
+      removeCommands = registerCommands(next);
+    });
     return () => {
-      for (const cleanup of cleanups) void cleanup();
+      unsubscribe?.();
+      removeCommands();
+      void removeSidebar();
     };
   };
 

@@ -816,8 +816,9 @@ a failed parent stays in to review.
 The board is on by default. Its switch heads both tabs of the settings page, and the Tasks tab
 follows it with a live preview of the board. Turned off, there is no sidebar entry or Command Center item, no agent
 subscription, and the board's code is not fetched. On web and desktop, Cmd+Shift+Y (Ctrl+Shift+Y
-off the Mac) opens the board; the shortcut can be changed or cleared in the Tasks settings and is
-kept per device. Its options are listed under [Tasks board settings](#tasks-board-settings).
+off the Mac) opens the board by default. Change or clear **Open Tasks** in Paseo → Settings →
+Shortcuts on supported clients. Existing custom or cleared shortcuts stay in Tasks settings
+until you choose **Manage in Paseo**. Older clients keep the built-in recorder. Its options are listed under [Tasks board settings](#tasks-board-settings).
 
 ### Cards
 
@@ -1056,7 +1057,7 @@ agent API is required.
 | Group | Setting | Default | Effect |
 | --- | --- | --- | --- |
 | Tasks board | Enable the Tasks board | On | Adds Tasks to the sidebar and the Command Center. Off, there is no entry, no agent subscription, and the board's code is not fetched. |
-| Tasks board | Quickly open the Tasks board | Cmd/Ctrl+Shift+Y | Web and desktop: the shortcut that opens the board while Paseo is focused. Change or clear it; saved on this device only. |
+| Tasks board | Quickly open the Tasks board | Cmd/Ctrl+Shift+Y | Web and desktop: the shortcut that opens the board while Paseo is focused. Use Paseo → Settings → Shortcuts when available. Existing custom or cleared shortcuts stay here until you choose Manage in Paseo. |
 | Tasks board | Show the archived lane | On | A lane after Done with archived tasks and those of archived workspaces, in the done window. Also a switch on the board's toolbar. Off, the board asks the daemon for no archived agent. Saved on this device only. |
 | Cards | Card density | Standard | Minimal, Standard or Full sets every field switch at once; editing one switch makes it Custom. |
 | Cards | Fields | Standard's set | Agent brand mark, model, thinking level, project, project icon, workspace name, branch, Git status, folder, full path, labels, linked PR, timer or finish time, context usage ring, plan capsule and subtask summary. Standard leaves Git status, full path and linked PR off; Minimal keeps model, thinking and the timer. |

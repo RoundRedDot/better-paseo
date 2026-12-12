@@ -209,3 +209,48 @@ describe("Tasks chunk timing, components", () => {
     expect(source.requestChunkLater).not.toHaveBeenCalled();
   });
 });
+
+it("switches between one native Tasks action and the existing device binding without duplicates", async () => {
+  vi.stubGlobal("__rnMockOS", "web");
+  vi.stubGlobal("window", new EventTarget());
+  const { deviceTasksStore } = await import("../../client/tasks/device-preferences");
+  const store = deviceTasksStore();
+  const { deviceBoardPreferences } = await import("../../client/tasks/device-store");
+  store.load(deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board));
+  const hooks = new Map<string, { run?(context: { openScreen(route: unknown): void }): void; onSelect?: unknown; combo?: string }>();
+  const add = (key: string) => (item: object) => {
+    expect(hooks.has(key)).toBe(false);
+    hooks.set(key, item);
+    return () => { hooks.delete(key); };
+  };
+  const client = { ...plugin(true).value, addAction: add("action"), addKeybinding: add("binding"), addCommandCenterItem: add("command") };
+  const cleanup = contributeTasks(client as never);
+  try {
+    await flush();
+    expect(hooks.get("binding")).toEqual({ action: "tasks.open", combo: "Mod+Shift+Y" });
+    expect(hooks.get("command")).toMatchObject({ id: "open-tasks", action: "tasks.open" });
+    expect(hooks.get("command")).not.toHaveProperty("onSelect");
+    const openScreen = vi.fn();
+    hooks.get("action")!.run!({ openScreen });
+    expect(openScreen).toHaveBeenCalledTimes(1);
+    expect(source.requestChunk).toHaveBeenCalledTimes(1);
+    const action = hooks.get("action");
+    await store.update({ showArchived: false });
+    expect(hooks.get("action")).toBe(action);
+    for (const openShortcut of ["Mod+Alt+KeyJ", null]) {
+      await store.update({ openShortcut });
+      expect([...hooks.keys()]).toEqual(["command"]);
+      expect(hooks.get("command")!.onSelect).toBeTypeOf("function");
+    }
+    await store.update({ openShortcut: "Mod+Shift+KeyY" });
+    expect(hooks.get("binding")!.combo).toBe("Mod+Shift+Y");
+    setTasksEnabled(false);
+    expect(hooks.size).toBe(0);
+    setTasksEnabled(true);
+    expect(hooks.size).toBe(3);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+  expect(hooks.size).toBe(0);
+});

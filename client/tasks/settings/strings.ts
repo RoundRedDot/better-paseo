@@ -18,6 +18,8 @@ export interface TasksSettingsStrings {
   enabledConfirmHint: string;
   openBoard: string;
   openShortcut: string;
+  hostShortcutHint: string;
+  useHostShortcut: string;
   shortcutHint: string;
   shortcutRecord: string;
   shortcutRecording: string;
@@ -94,6 +96,8 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     enabledConfirmHint: "Leave Settings to see it, or open the board from here.",
     openBoard: "Open board",
     openShortcut: "Quickly open the Tasks board",
+    hostShortcutHint: "With Tasks enabled, change or clear Open Tasks in Paseo → Settings → Shortcuts.",
+    useHostShortcut: "Manage in Paseo",
     shortcutHint: "Works while Paseo is focused and Tasks is enabled. Saved on this device only. Choose a combination not used by Paseo or your system.",
     shortcutRecord: "Change shortcut",
     shortcutRecording: "Press a key with Command, Ctrl or Option / Alt. Escape cancels.",
@@ -182,6 +186,8 @@ export const TASKS_SETTINGS_STRINGS: Readonly<Record<TasksLanguage, TasksSetting
     enabledConfirmHint: "退出设置即可看到，也可以直接从这里打开看板。",
     openBoard: "打开看板",
     openShortcut: "快速打开任务面板",
+    hostShortcutHint: "启用看板后，可在 Paseo 设置 → 快捷键中修改或清除「打开任务」的快捷键。",
+    useHostShortcut: "改用 Paseo 管理",
     shortcutHint: "Paseo 窗口有焦点且任务看板启用时生效，仅保存在当前设备。请选择未被 Paseo 或系统占用的组合键。",
     shortcutRecord: "修改快捷键",
     shortcutRecording: "请按下包含 Command、Ctrl 或 Option / Alt 的组合键；Esc 取消。",

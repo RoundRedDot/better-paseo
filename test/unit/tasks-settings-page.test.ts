@@ -1310,3 +1310,24 @@ it.each([false, true])("keeps translation settings, which the Tasks board also u
     resetEnhancerPreferences();
   }
 });
+
+it.each(["Mod+Alt+KeyJ", null])("keeps the device shortcut %s until the user chooses Paseo", async (openShortcut) => {
+  vi.stubGlobal("__rnMockOS", "web");
+  const { setHostShortcuts } = await import("../../client/tasks/open-shortcut");
+  setHostShortcuts(true);
+  const api = makeSettings();
+  const r = panel();
+  try {
+    await act(async () => deviceTasksStore().update({ openShortcut }));
+    expect(byTestID(r, "tasks-open-shortcut")).toHaveLength(1);
+    expect(deviceTasksStore().current()?.openShortcut).toBe(openShortcut);
+    await act(async () => button(r, "Manage in Paseo").props.onPress());
+    expect(textOf(r.root)).toContain("Settings → Shortcuts");
+    expect(byTestID(r, "tasks-open-shortcut")).toHaveLength(0);
+    expect(api.save).not.toHaveBeenCalled();
+  } finally {
+    act(() => r.unmount());
+    setHostShortcuts(false);
+    vi.unstubAllGlobals();
+  }
+});
