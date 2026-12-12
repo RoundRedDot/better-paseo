@@ -739,6 +739,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
         <TaskDetailCards
           key={taskKey(card)}
+          chatHostId={board.visible ? board.hostId : undefined}
           // Translation reads the agent on this plugin's server's daemon: not another host's.
           translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
           searchQuery={board.params.query}

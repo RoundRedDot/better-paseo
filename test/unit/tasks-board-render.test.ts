@@ -1,3 +1,4 @@
+import { chatTarget } from "../../client/tasks/cards/detail-chat";
 import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
 import { resetAgentUpdatesForTests } from "../../client/agent-updates";
@@ -52,6 +53,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     return {
       Icon: (props: Props) => React.createElement("Icon", { name: props.name, icon: props.icon, size: props.size, color: props.color }),
       FlatList,
+      AgentChat: (props: Props) => React.createElement("AgentChat", props),
       Modal,
       ScrollView: rn.ScrollView,
       TextInput: rn.TextInput,
@@ -2372,6 +2374,42 @@ describe("Tasks board, desktop", () => {
       handle.lanes = saved.lanes;
       handle.byId = saved.byId;
     }
+  });
+
+  it("targets the card host and excludes offline, archived and provider-only tasks", () => {
+    const card = { id: "same-id", host: { id: "other", online: true } } as TaskCard;
+    expect(chatTarget(card, "local")).toBe("other");
+    expect(chatTarget(card, undefined)).toBeUndefined();
+    expect(chatTarget({ ...card, host: { ...card.host!, online: false } }, "local")).toBeUndefined();
+    expect(chatTarget({ ...card, archived: "agent" }, "local")).toBeUndefined();
+    expect(chatTarget({ ...card, subagent: { subtitle: null } }, "local")).toBeUndefined();
+  });
+
+  it.each(["web", "ios", "android"])("previews the selected conversation only on demand on %s", async (os) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const phone = os !== "web";
+    await act(async () => { renderer = TestRenderer.create(screen(phone)); });
+    layOut(phone ? 390 : 1440);
+    const select = async (id: string) => {
+      const row = cards().find((node) => node.props.card.id === id)!;
+      await act(async () => row.props.onSelect(row.props.card));
+    };
+    await select("sample-running");
+    const messages = hostsById("detail-tab-messages")[0]!;
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
+    expect(openAgent).not.toHaveBeenCalled();
+    await act(async () => {
+      if (phone) hostsById("detail-chat-modal")[0]!.props.onRequestClose();
+      else hostsById("detail-chat-back")[0]!.props.onPress();
+    });
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]).toBe(messages);
+    await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
+    await select(cards().find((node) => node.props.card.id !== "sample-running")!.props.card.id);
+    expect(hostsById("detail-chat")).toHaveLength(0);
+    expect(hostsById("detail-tab-messages")[0]!.props.accessibilityState.selected).toBe(true);
   });
 
   it.each(["button", "Escape"] as const)("restores the parent page after a child with %s", async (back) => {

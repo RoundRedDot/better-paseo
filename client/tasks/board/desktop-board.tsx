@@ -579,6 +579,12 @@ export function DesktopBoard(props: {
         return;
       }
       if (event.key === "Escape" && now.open) {
+        const back = root?.querySelector<HTMLElement>('[data-testid="detail-chat-back"]');
+        if (back) {
+          event.preventDefault();
+          back.click();
+          return;
+        }
         const step = escapeStep(now.selection, now.floating);
         if (step) {
           event.preventDefault();

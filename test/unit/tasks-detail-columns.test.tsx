@@ -534,6 +534,13 @@ describe("details columns", () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 85, animated: false });
   });
 
+  it("keeps the summary without a chat shortcut on hosts without AgentChat", async () => {
+    await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...props(true)} columns={false} tabs chatHostId="local" />); });
+    const root = renderer!.root;
+    expect(host(root, "detail-tab-messages")).toBeDefined();
+    expect(root.findAllByProps({ testID: "detail-chat-open" })).toHaveLength(0);
+  });
+
   it("keeps the shared header and actions outside independently mounted tab scrollers", async () => {
     await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...props(true)} columns={false} tabs />); });
     const root = renderer!.root;

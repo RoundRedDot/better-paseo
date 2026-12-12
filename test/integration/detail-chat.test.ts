@@ -1,0 +1,117 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Browser } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pluginCopy } from "./helpers/plugin-copy";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+
+describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the Tasks board", () => {
+  let web: Awaited<ReturnType<typeof serveWebHost>>;
+  let daemon: PrivateDaemon;
+  let browser: Browser;
+  let plugin: string;
+  let id: string;
+  let running: string;
+  let cwd: string;
+
+  beforeAll(async () => {
+    web = await serveWebHost();
+    daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
+    await daemon.start();
+    await installDirectoryPlugin(daemon, path.resolve(__dirname, "lane-provider"), "bp-lanes");
+    plugin = pluginCopy(process.env.BP_DETAIL_CHAT_PLUGIN_REF);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+    cwd = path.join(daemon.home, "work");
+    fs.mkdirSync(cwd);
+    const setup = await connect(daemon.host);
+    try {
+      id = (await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Review export", prompt: "translation-test-echo Export ready" })).id;
+      running = (await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Build index", prompt: "Indexing wait" })).id;
+    } finally {
+      await setup.close();
+    }
+    browser = await launchChrome();
+  }, 600_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await web?.close();
+    await daemon?.dispose();
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  });
+
+  it.each([1600, 390])("previews a real conversation without a composer at width %i", async (width) => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width, height: 900 });
+    const client = await connect(daemon.host);
+    const capture = async (name: string) => {
+      if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, `chat-${width}-${name}.png`) });
+    };
+    try {
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      const desktop = width > 600;
+      const card = page.getByTestId(`task-card-${desktop ? id : running}`);
+      const unread = async () => (await client.daemon.fetchAgent(id))?.agent.requiresAttention;
+      await card.waitFor({ timeout: 30_000 });
+      if (desktop) expect(await unread()).toBe(true);
+      await card.click();
+      const chat = page.getByTestId("detail-chat");
+      const open = page.getByTestId("detail-chat-open");
+      await open.waitFor({ timeout: 12_000 });
+      expect(await chat.count()).toBe(0);
+      await open.scrollIntoViewIfNeeded();
+      await capture("summary");
+      await open.click();
+      await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
+      await capture("preview");
+      expect(await chat.locator('textarea:visible, [contenteditable="true"]:visible').count()).toBe(0);
+      if (desktop) expect(await unread()).toBe(true);
+      if (desktop) await page.keyboard.press("Escape");
+      else await page.getByTestId("detail-chat-back").click();
+      await open.waitFor({ timeout: 8000 });
+      expect(await chat.count()).toBe(0);
+      if (desktop) {
+        const pending = await client.api.agents.create({
+          config: { provider: "bp-lanes/lanes" }, cwd, title: "Check files", prompt: "hold:300 ask",
+        });
+        await page.getByTestId("lane-needs_input").getByTestId(`task-card-${pending.id}`).getByText("Check files", { exact: true }).click({ timeout: 15_000 });
+        await page.getByTestId("detail-title").filter({ hasText: "Check files" }).waitFor({ timeout: 8000 });
+        await open.click();
+        await chat.getByText(/echo lanes|Run echo/).first().waitFor({ timeout: 12_000 });
+        await capture("permission");
+        await chat.getByText(/^(Deny|Reject)$/).first().click({ timeout: 5000 });
+        await chat.getByText("done", { exact: true }).first().waitFor({ timeout: 12_000 });
+        await card.getByText("Review export", { exact: true }).click();
+        await open.waitFor({ timeout: 8000 });
+        expect(await chat.count()).toBe(0);
+
+        const history = await client.api.agents.create({
+          config: { provider: "bp-lanes/lanes" }, cwd, title: "Long history",
+          prompt: "translation-test-echo\n" + Array.from({ length: 80 }, (_, i) => `Entry ${i} of the report`).join("\n"),
+        });
+        await page.getByTestId("lane-review").getByTestId(`task-card-${history.id}`).getByTestId("task-card-title").click();
+        await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor();
+        await open.click();
+        await chat.getByText(/Entry 79/).first().waitFor({ timeout: 15_000 });
+        const scrollable = () => chat.evaluate((root) => Array.from(root.querySelectorAll("div")).some((node) =>
+          node.scrollHeight > node.clientHeight + 200 && ["auto", "scroll"].includes(getComputedStyle(node).overflowY)));
+        await expect.poll(scrollable).toBe(true);
+        expect((await client.daemon.fetchAgent(history.id))?.agent.requiresAttention).toBe(true);
+        await page.getByTestId("detail-chat-tab").click();
+        await page.getByTestId("detail-chat-page").waitFor({ state: "hidden", timeout: 10_000 });
+        await expect.poll(async () => (await client.daemon.fetchAgent(history.id))?.agent.requiresAttention, { timeout: 10_000 }).toBe(false);
+        expect(await unread()).toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } catch (error) {
+      await capture("error");
+      throw new Error(`${String(error)}; ${errors.join(" | ")}; ${(await page.locator("body").innerText()).slice(-550)}`);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  }, 240_000);
+});

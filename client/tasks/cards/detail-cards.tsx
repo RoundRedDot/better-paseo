@@ -1,3 +1,4 @@
+import { ChatLink, chatTarget, DetailChat } from "./detail-chat";
 import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
@@ -270,6 +271,7 @@ export interface TaskDetailCardsProps extends TimeSource {
    * card fills its parent.
    */
   columns?: boolean;
+  chatHostId?: string;
   /** The sidebar separates task information and messages. */
   tabs?: boolean;
   /** Restore the selected page when returning to this card. */
@@ -353,6 +355,9 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     { tab: props.initialTab ?? "messages", infoVisited: props.initialTab === "info" },
   );
   const tab = tabState.tab;
+  const [preview, setPreview] = useState(false);
+  const chatHost = chatTarget(card, props.chatHostId);
+  if (preview && !chatHost) setPreview(false);
   // What layout and scrolling decide (pinned tabs, edges, a page's least height): only the parts that show it draw again.
   const [chrome] = useState(createDetailChrome);
   // Each fixed tab keeps its own scroller, so both edges follow the page on screen.
@@ -465,6 +470,14 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     });
   }, [chrome, tabs, scrollHeader]);
   if (props.tabs) {
+    const chatLink = chatHost ? (
+      <ChatLink label={props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
+        testID="detail-chat-open" tokens={tokens} onPress={() => setPreview(true)} />
+    ) : null;
+    const chat = preview && chatHost ? (
+      <DetailChat card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
+        onBack={() => setPreview(false)} onOpen={props.onOpen} />
+    ) : null;
     const messages: DetailSection[] = order.filter((section) => section === "prompt" || section === "human" || section === "message");
     // Info mounts on its first visit, then stays. Mounted with the card, the
     // hidden page took about a third of a touch card's render on an Android
@@ -495,8 +508,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     );
     // The phone sheet's card stands further in: its indicator takes that whole margin, clear of the card's edge.
     const parked = outsideIndicator(props.sheetToggle != null || props.indicatorOutside === true, props.indicatorOutside ? SHEET_DETAIL_CARD_INSET : undefined);
-    return (
-      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
+    const summary = (
+      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }, chat && !props.compact ? { display: "none" } : null]}>
         {props.scrollHeader ? (
           <>
           <DetailStatusRow {...props} m={m} tokens={tokens} now={now} time={time} fixed />
@@ -555,6 +568,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
               >
                 {(id === "info" ? info : messages).map((section, index) => sectionView(section, index > 0))}
                 {id === "messages" ? pendingQuestions : null}
+                {id === "messages" ? chatLink : null}
               </DetailTabPage>
             ))}
           </SheetScrollView>
@@ -577,6 +591,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
                   <ScrollStickyContext.Provider value={messagesSticky.value}>
                     {messages.map((section, index) => sectionView(section, index > 0))}
                     {pendingQuestions}
+                    {chatLink}
                   </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
@@ -590,6 +605,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         ) : null}
       </View>
     );
+    // Keep each summary scroller mounted while the host owns the conversation.
+    return <>{summary}{chat}</>;
   }
   if (props.columns) {
     return (
