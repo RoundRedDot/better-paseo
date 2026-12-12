@@ -1,3 +1,4 @@
+const preferences = vi.hoisted(() => ({ compactRowSpacing: false, uiFont: "system" }));
 const toast = vi.hoisted(() => ({ error: () => {} }));
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +11,7 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", () => ({ useToast: () => toast, Icon: () => null }));
 vi.mock("@getpaseo/plugin/client", () => ({ useAgent: () => undefined, useWorkspace: () => undefined, usePaseo: () => null, useRpc: () => () => Promise.resolve(null) }));
 vi.mock("../../client/preferences", async (original) => ({ ...await original<object>(),
-  useEnhancerPreferences: () => ({ compactRowSpacing: false, uiFont: "system" }) }));
+  useEnhancerPreferences: () => preferences }));
 vi.mock("../../client/components/theme-tokens", async (original) => ({ ...await original<object>(),
   useThemeTokens: () => ({ typography: { block: { rowHeight: { desktop: 26, compact: 28 } } } }) }));
 vi.mock("../../client/components/selection-actions", () => ({ useSelectionActions() {} }));
@@ -25,12 +26,13 @@ vi.mock("../../client/components/task-list", () => ({
   useTaskListPanel: () => ({ open: false, close() {} }),
 }));
 vi.mock("../../client/components/task-activity-row", () => ({
-  TaskActivityRow: () => React.createElement("View", { testID: "old-summary", style: { height: 100 } }),
+  TaskActivityRow: () => React.createElement("View", { testID: "old-summary", style: { height: preferences.compactRowSpacing ? 28 : 100 } }),
 }));
 
 await import("./helpers/quiet-renderer");
 const { default: TestRenderer, act } = await import("react-test-renderer");
 const { LiveTodoRenderer, LiveToolCallRenderer } = await import("../../client/live-renderers");
+const { useTimelineEntry } = await import("../../client/timeline-order");
 const { resetHostRowGap, noteRowGap } = await import("../../client/host-row-gap");
 const { View } = await import("./helpers/rn-mock");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,8 +42,8 @@ const at = Date.parse("2026-11-06T03:04:51.298Z");
 const frame = { host: { id: "local", label: "Local" }, theme: { colors: {} } as never,
   layout: { compact: false, platform: "web" as const } };
 
-function todo(agentId: string, key: string, timestamp: number, items = completed) {
-  const props: PluginTimelineItemProps<LiveTodoPayload> = { ...frame, agentId, timestamp: new Date(timestamp),
+function todo(agentId: string, key: string, timestamp: number, items = completed, layout: PluginTimelineItemProps["layout"] = frame.layout) {
+  const props: PluginTimelineItemProps<LiveTodoPayload> = { ...frame, layout, agentId, timestamp: new Date(timestamp),
     item: { type: "plugin", kind: "omp-todo", version: 1, data: { items, phase: "complete" } } };
   return <LiveTodoRenderer {...props} key={key} />;
 }
@@ -57,7 +59,7 @@ function tool(agentId: string, timestamp = at) {
   return <LiveToolCallRenderer {...props} key="grok" />;
 }
 
-afterEach(() => { resetHostRowGap(); delete (globalThis as { __rnMockOS?: string }).__rnMockOS; });
+afterEach(() => { preferences.compactRowSpacing = false; resetHostRowGap(); delete (globalThis as { __rnMockOS?: string }).__rnMockOS; });
 
 describe("Grok plan host-slot layout", () => {
   it.each([
@@ -168,4 +170,56 @@ describe("checklist empty siblings on a host whose spacing is not known yet", ()
       expect(frames.get(nextRow)!.top - listBox.top - listBox.height).toBe(gap);
     } finally { await act(async () => renderer.unmount()); }
   });
+});
+
+function Reply({ agent }: { agent: string }) {
+  useTimelineEntry(agent, at + 5000, "reply");
+  return <View testID="reply" style={{ height: 22 }} />;
+}
+
+it.each(["ios", "android"] as const)("keeps compact progress rows, checklist and reply apart across duplicate mounts on %s", async (platform) => {
+  (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+  preferences.compactRowSpacing = true;
+  noteRowGap(4);
+  const agent = `compact-${platform}`;
+  const rows = completed.map((_, i) => todo(agent, String(i), at + i * 1000, completed.slice(0, i + 1), { compact: true, platform }));
+  const tree = (duplicate: boolean) => <View>
+    {/* A second copy of the conversation, same column but scrolled elsewhere. */}
+    {duplicate && <View style={{ position: "absolute", top: 400, left: 0, width: 353 }}>
+      {rows.map((row) => <View key={row.key} style={{ marginBottom: 16 }}>{row}</View>)}
+    </View>}
+    <View>
+      {rows.map((row) => <View key={row.key} style={{ marginBottom: 16 }}>{row}</View>)}
+      <Reply agent={agent} />
+    </View>
+  </View>;
+  let boxes = new Map<unknown, Frame>();
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  await act(async () => {
+    renderer = TestRenderer.create(tree(true), { createNodeMock(element) {
+      const ref = (element.props as { ref?: unknown }).ref;
+      return { measureInWindow(callback: (x: number, y: number, width: number, height: number) => void) {
+        const box = boxes.get(ref);
+        if (box) callback(box.left, box.top, box.width, box.height);
+      } };
+    } });
+  });
+  try {
+    for (const duplicate of [true, false]) {
+      if (!duplicate) await act(async () => renderer.update(tree(false)));
+      let frames = measureHostTree(renderer.root, { width: 353 });
+      for (let pass = 0; pass < 8; pass++) {
+        boxes = new Map([...frames].filter(([node]) => node.props.ref).map(([node, box]) => [node.props.ref, box]));
+        await act(async () => { for (const [node, box] of frames) node.props.onLayout?.({ nativeEvent: { layout: box } }); });
+        const next = measureHostTree(renderer.root, { width: 353 });
+        if (JSON.stringify([...frames.values()]) === JSON.stringify([...next.values()])) break;
+        frames = next;
+        expect(pass).toBeLessThan(7);
+      }
+      const drawn = [...frames].filter(([node]) => ["old-summary", "checklist", "reply"].includes(node.props.testID))
+        .map(([, box]) => box).sort((a, b) => a.top - b.top);
+      expect(drawn).toHaveLength(5);
+      expect.soft(drawn.slice(1).map((box, i) => box.top - drawn[i]!.top - drawn[i]!.height)).toEqual([4, 4, 4, 4]);
+    }
+  } finally { await act(async () => renderer.unmount()); }
 });

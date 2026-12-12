@@ -235,6 +235,20 @@ describe("live todo timeline", () => {
     act(() => renderer.unmount());
   });
 
+  it("only reclaims consecutive empty slots beside the drawing item", () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    resetHostRowGap();
+    let renderer!: Renderer;
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(React.Fragment, null,
+        ...["owner", "adjacent", "remote-a", "remote-b"].map((key) => todo("separate", key, 2000, firstDone))),
+      { createNodeMock: drawnAt({ top: 100, height: 120 }, { top: 236, height: 0 },
+        { top: 400, height: 0 }, { top: 416, height: 0 }) });
+    });
+    expect(rootStyles(renderer)[0]).toEqual([0, -16]);
+    act(() => renderer.unmount());
+  });
+
   it("draws a split update in its highest item on an inverted native list", () => {
     // The native list mounts bottom-up and each cell lies over the ones below
     // it. Drawn by the lowest item, the checklist's top slid under its
@@ -289,8 +303,8 @@ describe("live todo timeline", () => {
         todo("short-agent", "u3", 3000, secondDone)),
       { createNodeMock: drawnAt(
         { top: 0, height: 28 },
-        { top: 44, height: 28 }, { top: 88, height: 0 }, { top: 104, height: 0 },
-        { top: 120, height: 120 },
+        { top: 32, height: 28 }, { top: 64, height: 0 }, { top: 80, height: 0 },
+        { top: 96, height: 120 },
       ) });
     });
     expect(rows(renderer)).toHaveLength(2);

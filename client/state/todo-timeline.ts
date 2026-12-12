@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "react-native";
 import { viewBox, type ViewBox } from "../timeline-order";
-import { classifyRowGap, hostStacksRows } from "../host-row-gap";
+import { hostStacksRows } from "../host-row-gap";
 
 /**
  * One checklist per update, not one per change.
@@ -206,65 +206,43 @@ function siblingCount(agentId: string, self: Entry): number {
 }
 
 /**
- * `EmptyGapTakeBack` for `self`, which already takes `taken` (as last
- * drawn): the margin above moved it up, so its own top is read back where it
- * was, and the margin below pulled its siblings up by as much. A sibling in
- * another column (a second pane) or with no size (a hidden pane) is not
- * beside it.
- *
- * A host that stacks work items (Paseo 0.18, getpaseo/paseo#6602) hangs no gap
- * under the empty siblings, and taking 16pt back for each pulled the rows under
- * the checklist into it. Where the host stands is read off the siblings
- * themselves (`siblingGap`): at the standard level every tool row is folded,
- * so the rows that answer it elsewhere (`probeRowGap`) may never be drawn.
+ * A second mount of this conversation can put the same update in the same
+ * column at another scroll position. Only a contiguous run of zero-height
+ * slots one host gap apart belongs to this row. A stacking host has none.
  */
+function adjacentGaps(distances: number[]): number {
+  let total = 0;
+  for (const distance of distances.sort((a, b) => a - b)) {
+    if (Math.abs(distance - total - HOST_ITEM_GAP) <= 1) total += HOST_ITEM_GAP;
+  }
+  return total;
+}
+
 function measureEmptyGaps(agentId: string, self: Entry, taken: EmptyGapTakeBack, reserved: number): EmptyGapTakeBack {
   const own = self.measure?.() ?? null;
-  if (!own) return NO_TAKE_BACK;
+  if (!own || hostStacksRows()) return NO_TAKE_BACK;
+  // Measure from the wrapper edges: the top margin moved the drawing item
+  // up, and both bottom margins pulled the slots below it up.
   const top = own.top + taken.above;
-  const above: ViewBox[] = [];
-  const below: ViewBox[] = [];
+  const bottom = own.top + own.height - taken.below - reserved;
+  const above: number[] = [];
+  const below: number[] = [];
   for (const other of agents.get(agentId)?.mounted ?? []) {
     if (other === self || other.at !== self.at || other.key !== self.key) continue;
     const box = other.measure?.() ?? null;
-    if (!box || Math.abs(box.left - own.left) > 1 || Math.abs(box.width - own.width) > 1) continue;
-    (box.top < top ? above : below).push(box);
-  }
-  // Read again on every layout and kept to this checklist: a cell a virtual
-  // list has not placed yet must not decide the host for every row in the app.
-  const gap = siblingGap(own, taken, above, below);
-  const stacks = (gap === null ? null : classifyRowGap(gap)) ?? hostStacksRows();
-  if (stacks) {
-    self.emptyGaps = NO_TAKE_BACK;
-    return NO_TAKE_BACK;
+    if (!box || box.height !== 0 || Math.abs(box.left - own.left) > 1 || Math.abs(box.width - own.width) > 1) continue;
+    if (box.top < top) above.push(top - box.top);
+    else below.push(box.top - bottom);
   }
   // Unmounting a sibling does not remove its cached cell from a virtual list.
   // Giving its gap back resized this row, which could bring the sibling into
   // the window again and repeat forever through the host's resizeItem.
   // The item's own take-back (`reserved`) comes out of the same height.
   const room = Math.max(0, own.height - reserved);
-  const takeBelow = Math.min(Math.max(below.length * HOST_ITEM_GAP, self.emptyGaps?.below ?? 0), room);
-  const takeAbove = Math.min(Math.max(above.length * HOST_ITEM_GAP, self.emptyGaps?.above ?? 0), room - takeBelow);
+  const takeBelow = Math.min(Math.max(adjacentGaps(below), self.emptyGaps?.below ?? 0), room);
+  const takeAbove = Math.min(Math.max(adjacentGaps(above), self.emptyGaps?.above ?? 0), room - takeBelow);
   self.emptyGaps = takeAbove === 0 && takeBelow === 0 ? NO_TAKE_BACK : { above: takeAbove, below: takeBelow };
   return self.emptyGaps;
-}
-
-/**
- * The host's gap under an empty sibling, as drawn: between two siblings on
- * one side, where neither takes anything back, or else between this item and
- * its one sibling, with the margin this item took added back. Null with no
- * sibling beside it.
- */
-function siblingGap(own: ViewBox, taken: EmptyGapTakeBack, above: ViewBox[], below: ViewBox[]): number | null {
-  const byTop = (a: ViewBox, b: ViewBox) => a.top - b.top;
-  for (const side of [below, above]) {
-    if (side.length < 2) continue;
-    const [first, second] = [...side].sort(byTop);
-    return second!.top - (first!.top + first!.height);
-  }
-  if (below.length === 1) return below[0]!.top - (own.top + own.height - taken.below);
-  if (above.length === 1) return own.top + taken.above - (above[0]!.top + above[0]!.height);
-  return null;
 }
 
 /** The list of the update before `at`, or null when none is known. */
