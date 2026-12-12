@@ -48,7 +48,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the context details card, i
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   });
 
-  it("paints over the lane's filter hint below the card", async () => {
+  it("keeps the whole tip visible over the filter hint and inside the lane", async () => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1600, height: 1000 });
     await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
     await allowPlugin(page, 60_000);
@@ -64,32 +64,43 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the context details card, i
     });
     const lane = await card.evaluate((node) => node.closest('[data-testid^="lane-surface-"]')?.getAttribute("data-testid")?.slice("lane-surface-".length) ?? null);
     await page.getByTestId(`lane-filter-hint-${lane}`).waitFor({ timeout: 30_000 });
-    await ring.hover();
-    const details = page.getByTestId("task-card-context-details");
-    await details.waitFor();
-    if (OUT) await page.screenshot({ path: `${OUT}/details.png` });
-
-    // Every point of the details card below the card's bottom edge belongs to the details card. It takes
-    // no pointer events, which hit testing would see through, so it takes them for this check only.
-    const covered = await page.evaluate(([cardId]) => {
-      const card = document.querySelector(`[data-testid="task-card-${cardId}"]`)!.getBoundingClientRect();
-      const box = document.querySelector('[data-testid="task-card-context-details"]')!;
-      const probe = document.createElement("style");
-      probe.textContent = '[data-testid="task-card-context-details"], [data-testid="task-card-context-details"] * { pointer-events: auto !important; }';
-      document.head.append(probe);
-      const rect = box.getBoundingClientRect();
-      const out: string[] = [];
-      for (let y = Math.max(rect.top, card.bottom) + 4; y < rect.bottom - 2; y += 6) {
-        for (let x = rect.left + 4; x < rect.right - 2; x += 12) {
-          const hit = document.elementFromPoint(x, y);
-          if (hit && !box.contains(hit)) out.push(`${Math.round(x)},${Math.round(y)} ${hit.closest("[data-testid]")?.getAttribute("data-testid") ?? hit.tagName}`);
-        }
+    for (const size of ["short", "long"]) {
+      if (size === "long") {
+        // Simulate a model and effort label filling the row, with the ring at the far right.
+        await card.getByTestId("pill-model").evaluate((pill) => {
+          pill.style.width = "100%";
+          pill.style.justifyContent = "flex-end";
+        });
       }
-      probe.remove();
-      return { below: rect.bottom > card.bottom, out };
-    }, [ringId]);
-    expect(covered.below).toBe(true);
-    expect(covered.out).toEqual([]);
+      await ring.hover();
+      const details = page.getByTestId("task-card-context-details");
+      await details.waitFor();
+      if (OUT) await page.screenshot({ path: `${OUT}/details-${size}.png` });
+
+      // Check the entire tip, including its right edge and the area below the card. It takes
+      // no pointer events, which hit testing would see through, so it takes them for this check only.
+      const covered = await page.evaluate(([cardId]) => {
+        const card = document.querySelector(`[data-testid="task-card-${cardId}"]`)!.getBoundingClientRect();
+        const box = document.querySelector('[data-testid="task-card-context-details"]')!;
+        const probe = document.createElement("style");
+        probe.textContent = '[data-testid="task-card-context-details"], [data-testid="task-card-context-details"] * { pointer-events: auto !important; }';
+        document.head.append(probe);
+        const rect = box.getBoundingClientRect();
+        const out: string[] = [];
+        for (let y = rect.top + 5; y < rect.bottom - 2; y += 6) {
+          for (let x = rect.left + 4; x < rect.right - 2; x += 12) {
+            const hit = document.elementFromPoint(x, y);
+            if (!box.contains(hit)) out.push(`${Math.round(x)},${Math.round(y)} ${hit?.closest("[data-testid]")?.getAttribute("data-testid") ?? hit?.tagName}`);
+          }
+        }
+        probe.remove();
+        return { below: rect.bottom > card.bottom, out };
+      }, [ringId]);
+      expect(covered.below).toBe(true);
+      expect(covered.out).toEqual([]);
+      await page.mouse.move(0, 0);
+      await details.waitFor({ state: "hidden" });
+    }
     expect(errors).toEqual([]);
   }, 600_000);
 });

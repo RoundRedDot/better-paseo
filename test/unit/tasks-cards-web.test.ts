@@ -1320,6 +1320,19 @@ describe("TaskCardView hover layout", () => {
 });
 
 describe("TaskCardView hover hints", () => {
+  it("positions context details inside both short and long model pills", async () => {
+    const renderer = await render(React.createElement(TaskCardView, props("sample-running")));
+    const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const ring = host("task-card-context");
+    await act(async () => ring.props.onHoverIn());
+    const tip = host("task-card-context-details").props.style;
+    expect(ring.props.style.position).toBe("static");
+    expect(tip.left).toBe(`max(0px, 100% - ${tip.width}px)`);
+    expect(tip.top).toBe("50%");
+    expect(tip.marginTop).toBe(ring.props.style.height / 2 + 6);
+    await act(async () => renderer.unmount());
+  });
+
   /** A card root that records its DOM listeners, for the hint layer's delegation. */
   function fakeCard(testID: string) {
     const listeners = new Map<string, (event: unknown) => void>();

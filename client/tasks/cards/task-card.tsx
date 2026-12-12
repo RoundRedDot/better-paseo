@@ -904,7 +904,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         compact={compact}
         line={line}
         nudge={hasHistory ? 0 : ringNudge(m, line, scale)}
-        opensRight={inPill}
+        inPill={inPill}
         context={card.context}
         ratio={ratio}
         cost={card.usage?.totalCostUsd ?? null}
@@ -2221,8 +2221,7 @@ function ContextMeter(props: {
   compact: boolean;
   line: number;
   nudge: number;
-  /** In the agent pill, near the card's left: the details open rightwards, over the card, not past its left edge. */
-  opensRight?: boolean;
+  inPill?: boolean;
   context: NonNullable<TaskCard["context"]>;
   ratio: number;
   cost: number | null;
@@ -2242,25 +2241,30 @@ function ContextMeter(props: {
   const color = tone === "danger" ? tokens.danger : tone === "warning" ? tokens.warning : tokens.foregroundMuted;
   const percent = Math.round(props.ratio * 100);
   const cost = formatSessionCost(props.cost);
+  const lineHeight = Math.round(props.line * scale);
+  // On web the model pill starts the row. Anchor to it so a long label
+  // moves the tip left under the ring without crossing either lane edge.
+  const anchorToPill = WEB && props.inPill;
+  const tipWidth = 180;
   return (
     <Pressable
       accessibilityRole="image"
       accessibilityLabel={`${strings.contextWindow} ${strings.contextUsed(percent)}`}
       focusable={false}
       {...hoverProps}
-      style={{ height: Math.round(props.line * scale), justifyContent: "center", marginRight: -props.nudge }}
+      style={{ position: anchorToPill ? "static" : "relative", height: lineHeight, justifyContent: "center", marginRight: -props.nudge }}
       testID="task-card-context"
     >
       {/* In the pill it takes the pill icons' size: the card's ring outweighs the text beside it. */}
-      <ContextRing ratio={props.ratio} color={color} track={withAlpha(tokens.foregroundMuted, 0.25)} variant={props.opensRight ? "subtask" : "card"} />
+      <ContextRing ratio={props.ratio} color={color} track={withAlpha(tokens.foregroundMuted, 0.25)} variant={props.inPill ? "subtask" : "card"} />
       {open ? (
         <View
           pointerEvents="none"
           style={{
             position: "absolute",
-            ...(props.opensRight ? { left: -8 } : { right: -8 }),
-            top: Math.round(props.line * scale) + 6,
-            minWidth: 180,
+            ...(anchorToPill
+              ? { left: `max(0px, 100% - ${tipWidth}px)`, width: tipWidth, top: "50%", marginTop: lineHeight / 2 + 6 }
+              : { ...(props.inPill ? { left: -8 } : { right: -8 }), top: lineHeight + 6, minWidth: tipWidth }),
             paddingHorizontal: 8,
             paddingVertical: 8,
             gap: 4,
