@@ -16,7 +16,7 @@ import { activeFilterCount, resolveBoardParams, toggleItem } from "./params";
 import { sortLabel } from "./strings";
 import { PROJECT_MENU_WIDTH, agentMenuSections, chipGroupMenuSections, hostMenuSections, labelMenuSections, laneWidthMenuSections, projectMenuSections, sortMenuSections, workspaceMenuSections } from "./board-menus";
 import { CascadeMenu, MenuBoundsContext } from "../../ui/menu/cascade-menu";
-import { MENU_EDGE, menuWidth, type MenuSection } from "../../ui/menu/menu-model";
+import { MENU_EDGE, menuWidth, type MenuItem, type MenuSection } from "../../ui/menu/menu-model";
 import { LABEL_GAP, nextBarLayout, type BarBoxes, type BarLayout, type Box } from "./label-fit";
 import type { BoardController } from "./use-board";
 import { LaneWidthMark } from "./lane-width-mark";
@@ -601,11 +601,18 @@ function DesktopFilterBarView(props: {
       testID="archived-lane-toggle"
     />
   );
-  // At most three switches beside the lane width: the empty groups' sits in the top row, and at the foot of the menus it trims.
-  const withEmptyGroups = (sections: MenuSection[]): MenuSection[] => [
-    ...sections,
-    { key: "empty-groups", items: [{ key: "empty-groups", label: strings.emptyGroups.row, icon: emptyGroupsIcon(board.showEmptyGroups), checked: board.showEmptyGroups, keepOpen: true, onSelect: () => board.setShowEmptyGroups(!board.showEmptyGroups) }] },
-  ];
+  const filterFooter = (field: "hosts" | "providers" | "labels" | "workspaceIds"): MenuItem[] => {
+    const reset: MenuItem = {
+      key: "reset", label: strings.reset, keepOpen: true, disabled: !params[field].length,
+      onSelect: () => setParams((p) => ({ ...p, [field]: [] })),
+    };
+    if (field === "hosts") return [reset];
+    return [{
+      key: "empty-groups", label: strings.emptyGroups.row, icon: emptyGroupsIcon(board.showEmptyGroups),
+      accessibilityRole: "menuitemcheckbox", checked: board.showEmptyGroups, keepOpen: true,
+      onSelect: () => board.setShowEmptyGroups(!board.showEmptyGroups),
+    }, reset];
+  };
   const subtasksSwitch = (
     <BarSwitch
       icon={resolved.filters.hideSubtasks ? "ListTree" : "Network"}
@@ -648,6 +655,7 @@ function DesktopFilterBarView(props: {
             <MenuButton icon={FILTER_ICONS.host} label={words.host} compact={compact} tip={tip(words.host, strings.tips.host)} open={menu === "host"} onPress={() => toggle("host")} theme={theme} testID="filter-bar-host">
               <CascadeMenu
                 sections={hostMenuSections(shown.hosts ?? [], theme, strings, (id) => setParams((p) => ({ ...p, hosts: toggleItem(p.hosts, id) })))}
+                footer={filterFooter("hosts")}
                 theme={theme}
                 width={menuWidth(240, scale, window.width - MENU_EDGE * 2)}
                 top={toolbarButtonSize(scale) + 6}
@@ -658,7 +666,8 @@ function DesktopFilterBarView(props: {
           ) : null}
           <MenuButton icon={FILTER_ICONS.agent} label={words.agent} compact={compact} tip={tip(words.agent, strings.tips.agent)} open={menu === "agent"} onPress={() => toggle("agent")} theme={theme}>
             <CascadeMenu
-              sections={withEmptyGroups(agentMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, providers: toggleItem(p.providers, id) }))))}
+              sections={agentMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, providers: toggleItem(p.providers, id) })))}
+              footer={filterFooter("providers")}
               theme={theme}
               width={menuWidth(240, scale, window.width - MENU_EDGE * 2)}
               top={toolbarButtonSize(scale) + 6}
@@ -669,6 +678,7 @@ function DesktopFilterBarView(props: {
           <MenuButton icon={FILTER_ICONS.label} label={words.label} compact={compact} tip={tip(words.label, strings.tips.labels)} open={menu === "label"} onPress={() => toggle("label")} theme={theme}>
             <CascadeMenu
               sections={labelMenuSections(shown, theme, strings, (id) => setParams((p) => ({ ...p, labels: toggleItem(p.labels, id) })))}
+              footer={filterFooter("labels")}
               theme={theme}
               width={menuWidth(200, scale, window.width - MENU_EDGE * 2)}
               top={toolbarButtonSize(scale) + 6}
@@ -678,7 +688,8 @@ function DesktopFilterBarView(props: {
           </MenuButton>
           <MenuButton icon={FILTER_ICONS.project} label={words.project} compact={compact} tip={tip(words.project, strings.tips.project)} open={menu === "project"} onPress={() => toggle("project")} theme={theme}>
             <CascadeMenu
-              sections={withEmptyGroups(projectMenuSections(shown, strings, board.hostId, (project) => setParams((p) => toggleProject(p, project)), home))}
+              sections={projectMenuSections(shown, strings, board.hostId, (project) => setParams((p) => toggleProject(p, project)), home)}
+              footer={filterFooter("workspaceIds")}
               theme={theme}
               width={menuWidth(PROJECT_MENU_WIDTH, scale, window.width - MENU_EDGE * 2)}
               top={toolbarButtonSize(scale) + 6}
@@ -689,7 +700,8 @@ function DesktopFilterBarView(props: {
           </MenuButton>
           <MenuButton icon={FILTER_ICONS.workspace} label={words.workspace} compact={compact} tip={tip(words.workspace, strings.tips.workspace)} open={menu === "workspace"} onPress={() => toggle("workspace")} theme={theme}>
             <CascadeMenu
-              sections={withEmptyGroups(workspaceMenuSections(shown, theme, strings, board.hostId, (id) => setParams((p) => ({ ...p, workspaceIds: toggleItem(p.workspaceIds, id) }))))}
+              sections={workspaceMenuSections(shown, theme, strings, board.hostId, (id) => setParams((p) => ({ ...p, workspaceIds: toggleItem(p.workspaceIds, id) })))}
+              footer={filterFooter("workspaceIds")}
               theme={theme}
               width={menuWidth(260, scale, window.width - MENU_EDGE * 2)}
               top={toolbarButtonSize(scale) + 6}

@@ -6706,7 +6706,22 @@ describe("Tasks board, tablet filters", () => {
     expect(lastBoardParams("host-1").doneWindow).toBe("all");
   });
 
-  it.each(["Agent", "project", "workspace"])("lists the sidebar's groups with no active task until the %s menu's switch hides them, and saves it", async (menu) => {
+  it.each([["Agent", "providers"], ["label", "labels"], ["project", "workspaceIds"], ["workspace", "workspaceIds"]] as const)("resets only the %s filter, including hidden picks", (menu, field) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    act(() => { renderer = TestRenderer.create(screen(false, { agent: "codex", label: "frontend", ws: "wks_sample", q: "test" })); });
+    layOut(2400);
+    act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.dataSet?.bctip === `Filter by ${menu}`).props.onPress());
+    const search = hostsById("menu-search")[0];
+    if (search) act(() => search.find((node) => (node.type as unknown) === "TextInput").props.onChangeText("no-such-result"));
+    const picks = { providers: ["codex"], labels: ["frontend"], workspaceIds: ["wks_sample"], query: "test" };
+    act(() => menuOption("Reset").props.onPress());
+    expect(lastBoardParams("host-1")).toMatchObject({ ...picks, [field]: [] });
+    expect(menuOption("Show all").props.accessibilityState.checked).toBe(true);
+    expect(menuOption("Reset").props.disabled).toBe(true);
+    if (search) expect(search.find((node) => (node.type as unknown) === "TextInput").props.value).toBe("no-such-result");
+  });
+
+  it.each(["Agent", "label", "project", "workspace"])("lists the sidebar's groups with no active task until the %s menu's switch hides them, and saves it", async (menu) => {
     const handle = (data as unknown as { __handle: { providers: object[] } }).__handle;
     const saved = handle.providers;
     handle.providers = [...saved, { id: "pi", label: "Pi" }];
@@ -6724,7 +6739,7 @@ describe("Tasks board, tablet filters", () => {
       const icon = () => toggle().findAll((node) => (node.type as unknown) === "Icon")[0]!.props.name;
       const groups = () => renderer!.root.findByProps({ testID: "sidebar-groups" });
       const rows = () => groups().findAll((node) => node.props.accessibilityRole === "checkbox" && typeof node.props.onPress === "function").map((node) => node.props.accessibilityLabel);
-      expect(rowsOf().at(-1)).toBe(toggle());
+      expect(rowsOf().slice(-2).map(textOf)).toEqual(["Show all", "Reset"]);
       expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
       expect(icon()).toBe("Layers");
       // Busy first, the empty ones after them.
@@ -7998,22 +8013,22 @@ describe("Tasks board, phone", () => {
     expect(control().refreshing).toBe(false);
   });
 
-  it("opens the filter sheet with the sort first from the header's sort pill, and with the switches first from the filters button", () => {
+  it("opens the filter sheet with the sort first from the header's sort pill, and with the time range first from the filters button", () => {
     const order = () => {
       const scroll = renderer!.root.find((node) => (node.type as unknown) === "ScrollView" && node.props.testID === "filter-sheet-scroll");
       const text = textOf(scroll);
-      return { sort: text.indexOf("Sort"), switches: text.indexOf(BOARD_STRINGS.en.emptyGroups.row), workspace: text.indexOf("Workspace") };
+      return { sort: text.indexOf("Sort"), range: text.indexOf("Time range"), workspace: text.indexOf("Workspace") };
     };
     act(() => {
       renderer = TestRenderer.create(screen(true, { sort: "branch-desc" }));
     });
     act(() => renderer!.root.find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "phone-sort-hint").props.onPress());
     expect(order().sort).toBeGreaterThanOrEqual(0);
-    expect(order().sort).toBeLessThan(order().switches);
+    expect(order().sort).toBeLessThan(order().range);
     expect(renderer!.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "filter-sheet-sort")).toHaveLength(1);
     act(() => renderer!.root.find((node) => (node.type as unknown) === "Modal").props.onOpenChange?.(false));
     act(() => pressable("More").props.onPress());
-    expect(order().switches).toBeLessThan(order().sort);
+    expect(order().range).toBeLessThan(order().sort);
     expect(order().workspace).toBeLessThan(order().sort);
   });
 
@@ -8023,7 +8038,9 @@ describe("Tasks board, phone", () => {
     });
     act(() => pressable("More").props.onPress());
     const scroll = renderer!.root.find((node) => (node.type as unknown) === "ScrollView" && node.props.testID === "filter-sheet-scroll");
-    const switches = () => scroll.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "switch");
+    const switches = () => hostsById("filter-sheet-empty-groups");
+    expect(scroll.findAll((node) => node.props.testID === "filter-sheet-empty-groups")).toHaveLength(0);
+    expect(switches()[0]!.props.accessibilityRole).toBe("switch");
     expect(switches()).toHaveLength(1);
     expect(switches().map((node) => node.props.accessibilityState)).toEqual([{ checked: true }]);
     act(() => switches()[0]!.props.onPress());
@@ -8031,7 +8048,7 @@ describe("Tasks board, phone", () => {
     expect(switches().flatMap((node) => node.findAll((child) => (child.type as unknown) === "Icon" && child.props.name === "Check"))).toHaveLength(0);
   });
 
-  it("places the expanded time range after the switch and keeps Reset in the footer", () => {
+  it("keeps Show all and Reset below the scrolling filters", () => {
     act(() => {
       renderer = TestRenderer.create(screen(true));
     });
@@ -8040,8 +8057,9 @@ describe("Tasks board, phone", () => {
     const text = textOf(scroll);
     const at = (label: string) => text.indexOf(label);
     expect(at(BOARD_STRINGS.en.refreshTasks)).toBe(-1);
-    expect(at(BOARD_STRINGS.en.emptyGroups.row)).toBeGreaterThanOrEqual(0);
-    expect(at(BOARD_STRINGS.en.emptyGroups.row)).toBeLessThan(at("Time range"));
+    expect(at(BOARD_STRINGS.en.emptyGroups.row)).toBe(-1);
+    expect(hostParentOf(hostsById("filter-sheet-visibility")[0]!)).toBe(hostParentOf(scroll));
+    expect(textOf(hostsById("filter-sheet-visibility")[0]!)).toContain(BOARD_STRINGS.en.emptyGroups.row);
     expect(at("Time range")).toBeLessThan(at("Agent"));
     expect(at("Agent")).toBeLessThan(at("Labels"));
     expect(at("Labels")).toBeLessThan(at("Project"));
@@ -8121,7 +8139,7 @@ describe("Tasks board, phone", () => {
       expect(textOf(button())).toContain("Includes groups with no tasks on the board");
       expect(icon()).toBe("Layers");
       const sheet = () => renderer!.root.find((node) => (node.type as unknown) === "ScrollView" && node.props.testID === "filter-sheet-scroll");
-      expect(sheet().findAll((node) => node === button())).toHaveLength(1);
+      expect(sheet().findAll((node) => node === button())).toHaveLength(0);
       const chips = () => sheet().findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "checkbox").map(textOf);
       act(() => hostsById("filter-sheet-workspaces-toggle")[0]!.props.onPress());
       expect(chips()).toEqual(expect.arrayContaining(["idle-branch0", "Pi", "unused0"]));
@@ -9324,6 +9342,8 @@ describe("the host filter on the desktop bar", () => {
     expect(lastBoardParams("host-1").hosts).toEqual(["studio"]);
     expect(menuOption("Host studio").props["aria-checked"]).toBe(true);
     expect(textOf(hostButton()[0]!)).toContain(`${BOARD_STRINGS.en.host} · 1`);
+    act(() => menuOption("Reset").props.onPress());
+    expect(lastBoardParams("host-1").hosts).toEqual([]);
   });
 
   it("unarchives the pressed host's copy, even when the board's own CLI is unavailable", async () => {

@@ -143,17 +143,6 @@ export function FilterSheetBody(props: {
               testID="filter-sheet-archived"
             />
           ) : null}
-          {props.showEmptyGroupsToggle ? (
-            <ToggleRow
-              icon={emptyGroupsIcon(board.showEmptyGroups)}
-              label={strings.emptyGroups.sheetLabel(board.showEmptyGroups)}
-              hint={strings.emptyGroups.hint(board.showEmptyGroups)}
-              on={board.showEmptyGroups}
-              theme={theme}
-              onPress={() => board.setShowEmptyGroups(!board.showEmptyGroups)}
-              testID="filter-sheet-empty-groups"
-            />
-          ) : null}
           {props.phone || props.tablet ? range : null}
           {props.laneWidth ? (
             <>
@@ -278,6 +267,19 @@ export function FilterSheetBody(props: {
           {sortFirst || props.tablet ? null : sort}
         </View>
       </ScrollView>
+      {props.showEmptyGroupsToggle ? (
+        <View testID="filter-sheet-visibility" style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: colors.surface2 }}>
+          <ToggleRow
+            icon={emptyGroupsIcon(board.showEmptyGroups)}
+            label={strings.emptyGroups.sheetLabel(board.showEmptyGroups)}
+            hint={strings.emptyGroups.hint(board.showEmptyGroups)}
+            on={board.showEmptyGroups}
+            theme={theme}
+            onPress={() => board.setShowEmptyGroups(!board.showEmptyGroups)}
+            testID="filter-sheet-empty-groups"
+          />
+        </View>
+      ) : null}
       <View testID="filter-sheet-footer" style={[sheetFooterStyle(colors.surface2), { paddingHorizontal: inset }]}>
         <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
           accessibilityRole="button"

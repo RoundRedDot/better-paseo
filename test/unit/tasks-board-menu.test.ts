@@ -18,7 +18,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 
 import { Dimensions, StyleSheet } from "react-native";
 import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
-import { MENU, MENU_EDGE, MENU_FOCUS, filterMenuSections, layoutMenu, menuChrome, menuRowHeight, menuWidth, menuKeyReducer, panelMaxHeight, selectableItems, submenuPlacement, type MenuItem, type MenuSection } from "../../client/ui/menu/menu-model";
+import { MENU, MENU_EDGE, MENU_FOCUS, filterMenuSections, layoutMenu, menuChrome, menuRowHeight, menuSearchHeight, menuWidth, menuKeyReducer, panelMaxHeight, selectableItems, submenuPlacement, type MenuItem, type MenuSection } from "../../client/ui/menu/menu-model";
 import { SORT_GROUPS, SORT_ICONS, projectMenuSections, sortMenuSections } from "../../client/tasks/board/board-menus";
 import { SORT_KEYS, type BoardSort } from "../../client/tasks/board/sort";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
@@ -249,6 +249,7 @@ describe("CascadeMenu", () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   const close = vi.fn();
@@ -874,6 +875,27 @@ describe("CascadeMenu", () => {
       expect(clearButton()).toHaveLength(0);
     });
 
+    it.each(["web", "ios", "android"])("pins actions outside long lists and empty search results on %s", (os) => {
+      vi.stubGlobal("__rnMockOS", os);
+      const reset = vi.fn();
+      const footer = [{ key: "show", label: "Show all", checked: true }, { key: "reset", label: "Reset", keepOpen: true, onSelect: reset }];
+      const sections = [{ key: "all", items: Array.from({ length: 20 }, (_, at) => ({ key: String(at), label: `Row ${at}` })) }];
+      act(() => {
+        renderer = TestRenderer.create(React.createElement(CascadeMenu, { sections, footer, theme: theme(LIGHT), width: 280, top: 34, align: "left", onClose: close, search: labels }));
+      });
+      const panel = renderer!.root.findByProps({ testID: "menu-panel" });
+      const actions = panel.findByProps({ testID: "menu-footer" });
+      expect(actions.parent?.props.testID).toBe("menu-panel");
+      if (os !== "android") {
+        const list = panel.find((node) => (node.type as unknown) === "ScrollView");
+        expect(StyleSheet.flatten(list.props.style).maxHeight).toBe(MENU.maxHeight - menuSearchHeight() - MENU.rowHeight - MENU.padV * 2 - 1);
+      }
+      type("missing");
+      expect(rows()).toEqual([labels.empty, "Show all", "Reset"]);
+      act(() => row("Reset").props.onPress());
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
     it("holds the field above the rows' scroll, and counts it in the panel's height", () => {
       const many: MenuSection[] = [{ key: "all", items: Array.from({ length: 20 }, (_, at) => ({ key: `k${at}`, label: `Row ${at}` })) }];
       renderSearch(many);
@@ -906,7 +928,7 @@ describe("CascadeMenu", () => {
       try {
         act(() => {
           renderer = TestRenderer.create(
-            React.createElement(CascadeMenu, { sections: projects(), theme: theme(LIGHT), width: 300, top: 34, align: "left", onClose: close, search: labels }),
+            React.createElement(CascadeMenu, { sections: projects(), footer: [{ key: "show", label: "Show all", keepOpen: true, onSelect: () => picked("show") }], theme: theme(LIGHT), width: 300, top: 34, align: "left", onClose: close, search: labels }),
             { createNodeMock: (element) => ((element.type as unknown) === "TextInput" ? { focus } : {}) },
           );
         });
@@ -921,6 +943,12 @@ describe("CascadeMenu", () => {
         expect(picked).toHaveBeenCalledWith("html-video");
         expect(close).not.toHaveBeenCalled();
         expect(focus).toHaveBeenCalled();
+        type("missing");
+        press("Enter");
+        expect(picked).toHaveBeenCalledOnce();
+        press("ArrowDown");
+        press("Enter");
+        expect(picked).toHaveBeenLastCalledWith("show");
         expect(press("Escape").preventDefault).toHaveBeenCalled();
         expect(input().props.value).toBe("");
         expect(close).not.toHaveBeenCalled();

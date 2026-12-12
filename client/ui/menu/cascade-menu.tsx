@@ -41,6 +41,8 @@ type Measurable = { measureInWindow?(callback: (x: number, y: number, width: num
 
 export interface CascadeMenuProps {
   sections: MenuSection[];
+  /** Single-line actions below the scrolling, searchable rows. */
+  footer?: MenuItem[];
   theme: PluginTheme;
   width: number;
   /** An owner's measured available height, when smaller than the board. */
@@ -97,6 +99,8 @@ export function CascadeMenu(props: CascadeMenuProps) {
   const headerHeight = search ? menuSearchHeight(scale) : 0;
   const layout = layoutMenu(sections, scale);
   const topItems = layout.rows.map((row) => row.item);
+  const footerHeight = props.footer?.length ? Math.max(...props.footer.map((item) => menuRowHeight(item, scale))) + MENU.padV * 2 + 1 : 0;
+  for (const item of props.footer ?? []) if (!item.disabled) topItems.push(item);
   const [focus, setFocus] = useState<MenuFocus>(() => (props.initialKey ? menuKeyReducer(MENU_FOCUS, props.initialKey, topItems, null).focus : MENU_FOCUS));
   const [scrollY, setScrollY] = useState(0);
   const openItem = focus.open !== null ? topItems[focus.open] : undefined;
@@ -143,8 +147,9 @@ export function CascadeMenu(props: CascadeMenuProps) {
   const changeQuery = useCallback((text: string) => {
     clearTimer();
     setQuery(text);
-    setFocus({ ...MENU_FOCUS, top: text.trim() ? 0 : -1 });
-  }, []);
+    const match = text.trim() && filterMenuSections(props.sections, text).length > 0;
+    setFocus({ ...MENU_FOCUS, top: match ? 0 : -1 });
+  }, [props.sections]);
 
   const ownsKeys = props.ownsKeys === true;
   const latest = useRef({ focus, topItems, subItems, onClose, query, searching: !!search, ownsKeys });
@@ -253,7 +258,9 @@ export function CascadeMenu(props: CascadeMenuProps) {
         onScroll={topItems.some((item) => item.submenu) ? setScrollY : undefined}
         nativeScroll={props.nativeScroll}
         maxHeight={maxHeight}
-        scrolls={layout.height + headerHeight > maxHeight}
+        scrolls={layout.height + headerHeight + footerHeight > maxHeight}
+        footer={props.footer}
+        footerHeight={footerHeight}
         header={
           search ? <MenuSearch inputRef={searchRef} value={query} onChange={changeQuery} labels={search} theme={theme} chrome={chrome} /> : null
         }
@@ -371,12 +378,30 @@ function MenuPanel(props: {
   /** Held above the rows, out of their scroll: the search field. */
   header?: ReactNode;
   headerHeight?: number;
+  footer?: MenuItem[];
+  footerHeight?: number;
 }) {
   const { chrome, theme } = props;
   const scale = useTasksFontScale();
   const reducedMotion = useReducedMotion();
   const colors = theme.colors;
   let index = -1;
+  const renderItem = (item: MenuItem, footer = false) => {
+    const at = item.disabled ? -1 : ++index;
+    return (
+      <MenuRow
+        key={item.key}
+        item={item}
+        footer={footer}
+        fitContent={props.fitContent}
+        theme={theme}
+        chrome={chrome}
+        active={at >= 0 && (at === props.active || at === props.open)}
+        onHover={() => at >= 0 && props.onHover(at)}
+        onPress={() => at >= 0 && props.onPress(at)}
+      />
+    );
+  };
   const body = props.sections.map((section, at) => (
     <View key={section.key}>
       {at > 0 ? (
@@ -391,21 +416,7 @@ function MenuPanel(props: {
           </Text>
         </View>
       ) : null}
-      {section.items.map((item) => {
-        const at = item.disabled ? -1 : ++index;
-        return (
-          <MenuRow
-            key={item.key}
-            item={item}
-            fitContent={props.fitContent}
-            theme={theme}
-            chrome={chrome}
-            active={at >= 0 && (at === props.active || at === props.open)}
-            onHover={() => at >= 0 && props.onHover(at)}
-            onPress={() => at >= 0 && props.onPress(at)}
-          />
-        );
-      })}
+      {section.items.map((item) => renderItem(item))}
     </View>
   ));
   const frame = {
@@ -422,11 +433,18 @@ function MenuPanel(props: {
     : null;
   const header = props.header ?? null;
   const headerHeight = header ? props.headerHeight ?? 0 : 0;
+  const footer = props.footer?.length ? (
+    <View testID="menu-footer" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", borderTopWidth: 1, borderTopColor: chrome.border, paddingVertical: MENU.padV }}>
+      {props.footer.map((item) => renderItem(item, true))}
+    </View>
+  ) : null;
+  const bodyHeight = Math.max(0, (props.maxHeight ?? MENU.maxHeight) - headerHeight - (props.footerHeight ?? 0));
   if (!props.scrolls) {
     return (
-      <View testID={props.testID ?? "menu-panel"} style={[frame, header ? { paddingTop: 0 } : null, entrance]}>
+      <View testID={props.testID ?? "menu-panel"} style={[frame, header ? { paddingTop: 0 } : null, footer ? { paddingBottom: 0 } : null, entrance]}>
         {header}
         {body}
+        {footer}
       </View>
     );
   }
@@ -439,7 +457,8 @@ function MenuPanel(props: {
         contentHeight={layoutMenu(props.sections, scale).height}
         onScroll={props.onScroll}
         header={header}
-        headerHeight={headerHeight}
+        footer={footer}
+        bodyHeight={bodyHeight}
       >
         {body}
       </DragScroll>
@@ -449,7 +468,7 @@ function MenuPanel(props: {
     <View testID={props.testID ?? "menu-panel"} style={[frame, { paddingVertical: 0, maxHeight: props.maxHeight ?? MENU.maxHeight, overflow: "hidden" }, entrance]}>
       {header}
       <ScrollView
-        style={{ maxHeight: (props.maxHeight ?? MENU.maxHeight) - headerHeight }}
+        style={{ maxHeight: bodyHeight }}
         contentContainerStyle={{ paddingVertical: MENU.padV }}
         // Scrolls only when taller than its room; Android drew a track beside it always.
         showsVerticalScrollIndicator={false}
@@ -459,6 +478,7 @@ function MenuPanel(props: {
       >
         {body}
       </ScrollView>
+      {footer}
     </View>
   );
 }
@@ -494,11 +514,12 @@ function DragScroll(props: {
   onScroll?(y: number): void;
   /** Held above the rows, out of the drag's travel. */
   header?: ReactNode;
-  headerHeight?: number;
+  footer?: ReactNode;
+  bodyHeight: number;
   children: ReactNode;
 }) {
   const [offset, setOffset] = useState(0);
-  const range = Math.max(0, props.contentHeight - (props.maxHeight - (props.headerHeight ?? 0)));
+  const range = Math.max(0, props.contentHeight - props.bodyHeight);
   const start = useRef(0);
   const shown = Math.min(offset, range);
   const latest = useRef({ shown, range, onScroll: props.onScroll });
@@ -525,14 +546,9 @@ function DragScroll(props: {
       onResponderMove={(event: Drag) => moveTo(start.current - event.nativeEvent.pageY)}
       onResponderTerminationRequest={() => false}
     >
-      {props.header ? (
-        <>
-          {props.header}
-          <View style={{ maxHeight: props.maxHeight - (props.headerHeight ?? 0), overflow: "hidden" }}>{content}</View>
-        </>
-      ) : (
-        content
-      )}
+      {props.header}
+      {props.header || props.footer ? <View style={{ maxHeight: props.bodyHeight, overflow: "hidden" }}>{content}</View> : content}
+      {props.footer}
     </View>
   );
 }
@@ -564,7 +580,7 @@ export function MenuItemRow({ item, theme, pressable }: {
     onHover={() => setHovered(true)} onHoverOut={() => setHovered(false)} onPress={() => item.onSelect?.()} />;
 }
 
-function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onHoverOut?(): void; onPress(): void; pressable?: object }) {
+function MenuRow(props: { item: MenuItem; footer?: boolean; fitContent?: boolean; theme: PluginTheme; chrome: MenuChrome; active: boolean; onHover(): void; onHoverOut?(): void; onPress(): void; pressable?: object }) {
   const { item, chrome } = props;
   const scale = useTasksFontScale();
   const colors = props.theme.colors;
@@ -594,6 +610,7 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
       onPress={props.onPress}
       style={{
         height: menuRowHeight(item, scale),
+        ...(props.footer && item.checked !== undefined ? { flex: 1 } : null),
         marginHorizontal: MENU.inset,
         paddingHorizontal: 8,
         borderRadius: MENU.rowRadius,
@@ -621,7 +638,7 @@ function MenuRow(props: { item: MenuItem; fitContent?: boolean; theme: PluginThe
           {item.trailing}
         </View>
       ) : (
-        <Text numberOfLines={1} style={{ flex: 1, flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
+        <Text numberOfLines={1} style={{ ...(props.footer ? { flexShrink: 1 } : { flex: 1 }), flexBasis: props.fitContent ? "auto" : undefined, marginEnd: props.fitContent ? Math.round(32 * Math.max(1, scale)) : undefined, minWidth: 0, fontSize: MENU.fontSize, lineHeight: MENU.lineHeight, color: labelColor }}>
           {item.label}
         </Text>
       )}
