@@ -206,6 +206,33 @@ describe("detail timeline reads", () => {
     act(() => renderer.unmount());
   });
 
+  it.each(["error", "none"])("revalidates both tails on reopen even when the previous head was %s", async (state) => {
+    let reopened = false;
+    const refetch = async ({ direction }: { direction: string }) => {
+      if (reopened) return { ...PAGE, entries: [PAGE.entries[0]!] };
+      if (direction !== "after") return PAGE;
+      return { ...PAGE, entries: [], error: state === "error" ? "read failed" : null };
+    };
+    const subscribe = () => Object.assign(() => {}, { ready: Promise.resolve() });
+    const board = { visible: true, paseo: { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } } as unknown as BoardController;
+    const task = card("independent-tails", false);
+    let reads!: ReturnType<typeof useDetailReads>;
+    function Probe({ shown }: { shown: boolean }) { reads = useDetailReads(board, shown ? task : undefined); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe shown />); });
+    expect(reads.firstPrompt?.prompt.state).toBe(state);
+    expect(reads.humanMessage?.prompt).toMatchObject({ text: "Last sent" });
+    expect(reads.lastMessage?.prompt).toMatchObject({ text: "Last reply" });
+    await act(async () => renderer.update(<Probe shown={false} />));
+    // Another client rewound while no one was watching and the card version stayed unchanged.
+    reopened = true;
+    await act(async () => renderer.update(<Probe shown />));
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "First prompt" });
+    expect(reads.lastMessage?.prompt).toEqual({ state: "none" });
+    expect(reads.humanMessage?.prompt).toEqual({ state: "first" });
+    act(() => renderer.unmount());
+  });
+
   it.each(["subscription_restored", "replacement", "reopen"])("refreshes a prompt retired during a gap (%s)", async (gap) => {
     let notify!: (update: unknown) => void;
     const subscribe = (listener: typeof notify) => {

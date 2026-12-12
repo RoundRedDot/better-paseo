@@ -51,7 +51,7 @@ interface Entry<V> {
 }
 
 interface Store<V extends Value = LastMessage> {
-  invalidate(agentId: string): void;
+  invalidate(agentId: string, reopening?: boolean): void;
   read(agentId: string): V;
   /** What `read` returns right after `request(agentId, version)`: the same object, without reading or changing anything. */
   readRequested(agentId: string, version: string): V;
@@ -75,7 +75,10 @@ export function createLastMessageStore<V extends Value = LastMessage>(api: Api, 
     for (const listener of [...listeners]) listener();
   };
   return {
-    invalidate(agentId) {
+    invalidate(agentId, reopening = false) {
+      const entry = entries.get(agentId);
+      // Empty results already retry on open. Keep them visible until that read finishes.
+      if (reopening && entry?.value.state === "none" && !entry.pending) return;
       if (entries.delete(agentId)) notify();
     },
     read: (agentId) => entries.get(agentId)?.value ?? (IDLE as V),
@@ -220,9 +223,10 @@ export function createLiveLastMessageStore(api: LiveApi) {
     });
   };
   return {
-    invalidateIdle(id: string) {
+    invalidateIdle(id: string, reopening = false) {
       const entry = entries.get(id);
       if (!entry || entry.observers) return;
+      if (reopening && entry.value.state === "none" && !entry.pending) return;
       entry.ticket++;
       entries.delete(id);
       notify();
@@ -300,8 +304,8 @@ function storeFor(api: PaseoApi) {
   return store;
 }
 
-export function invalidateIdleReply(api: PaseoApi, id: string) {
-  stores.get(api)?.invalidateIdle(id);
+export function invalidateIdleReply(api: PaseoApi, id: string, reopening = false) {
+  stores.get(api)?.invalidateIdle(id, reopening);
 }
 
 /** The visible running reply observes live chunks. Otherwise `auto` reads the tail once, including an agent the daemon has not loaded. */

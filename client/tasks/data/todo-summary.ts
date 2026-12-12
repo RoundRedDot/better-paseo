@@ -156,12 +156,10 @@ function updateMessages(api: PaseoApi, id: string, event: PromptChange) {
 export function useDetailTimeline(api: PaseoApi, id: string, shown: boolean): TodoSummary | null {
   useLayoutEffect(() => {
     if (!shown) return;
-    const state = firstPromptStoreFor(api).read(id).state;
     const release = watchPrompts(api, id, true);
-    if (state === "ready" || state === "loading") {
-      invalidateIdleReply(api, id);
-      invalidateLastHumanMessage(api, id);
-    }
+    // Either tail can be cached even if the independent head read failed.
+    invalidateIdleReply(api, id, true);
+    invalidateLastHumanMessage(api, id, true);
     return release;
   }, [api, id, shown]);
   return useTodoSummary(api, id, shown, false);

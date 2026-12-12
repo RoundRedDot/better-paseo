@@ -84,8 +84,8 @@ function storeFor(api: PaseoApi | Api) {
   return store;
 }
 
-export function invalidateLastHumanMessage(api: PaseoApi, id: string) {
-  stores.get(api)?.invalidate(id);
+export function invalidateLastHumanMessage(api: PaseoApi, id: string, reopening = false) {
+  stores.get(api)?.invalidate(id, reopening);
 }
 
 /**
