@@ -92,6 +92,7 @@ import { permissionButtons } from "../../client/tasks/actions";
 import { formatFooterStamp } from "../../client/ui/time";
 import type { TaskCard } from "../../client/tasks/model";
 import { DetailActionBar, TaskCardView, TaskDetailCards, taskTokens, type TaskCardViewProps } from "../../client/tasks/cards";
+import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { CardButton } from "../../client/tasks/cards/action-buttons";
 import { ActionRow } from "../../client/tasks/cards/action-row";
@@ -182,6 +183,27 @@ async function render(element: React.ReactElement) {
   });
   return renderer;
 }
+
+it("lifts the sidebar overview like a task card while its controls hover independently", async () => {
+  const { card, borderStrong } = taskTokens(THEME);
+  const renderer = await render(React.createElement(SidebarOverview, {
+    theme: THEME, language: "en", compact: false, hideSubtasks: false,
+    counts: { needs_input: 0, running: 3, review: 1, done: 12, archived: 68 }, onOpen: vi.fn(), onToggle: vi.fn(),
+  }));
+  const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+  const style = () => host("sidebar-overview").props.style;
+  const hover = hovers.get("sidebar-overview")!;
+  expect(hover).toBeDefined();
+  await act(async () => hover.enter());
+  expect(style()).toMatchObject({ borderColor: borderStrong, boxShadow: card.shadowHover, backgroundColor: card.background });
+  expect(host("sidebar-overview-open").props.style.backgroundColor).toBeUndefined();
+  await act(async () => host("sidebar-overview-subtasks").props.onHoverIn());
+  expect(host("sidebar-overview-subtasks-fill").props.style.backgroundColor).toBe(card.controlHover);
+  expect(style().boxShadow).toBe(card.shadowHover);
+  await act(async () => hover.leave());
+  expect(style()).toMatchObject({ borderColor: card.border, boxShadow: card.shadow, backgroundColor: card.background });
+  await act(async () => renderer.unmount());
+});
 
 describe("TaskCardView on web", () => {
   it("keeps question answers below the divider and the open action above it", async () => {

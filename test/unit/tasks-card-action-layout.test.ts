@@ -52,7 +52,40 @@ import { cardStrings } from "../../client/tasks/cards/strings";
 import { estimateTextWidth, hostChildren, measureHostTree, settleHostLayout, wrapLines, type Frame } from "./helpers/yoga-host-layout";
 import { resetActionWidths } from "../../client/tasks/cards/action-row";
 import { DetailActionBar, TaskDetailCards } from "../../client/tasks/cards/detail-cards";
+import { SidebarOverview } from "../../client/tasks/board/sidebar-overview";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
+
+describe("sidebar overview", () => {
+  it.each(["zh", "en"] as const)("hides active labels together when narrow or enlarged and restores them on resize (%s)", async (language) => {
+    const onOpen = vi.fn();
+    const counts = { needs_input: 0, running: 3, review: 1, done: 12, archived: 68 };
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(SidebarOverview, {
+        theme: THEME, language, compact: true, hideSubtasks: false, counts, onOpen,
+      }));
+    });
+    const host = (id: string) => renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const cell = (lane: string) => host("sidebar-overview-" + lane);
+    const labels = BOARD_STRINGS[language].lanes;
+    for (const [width, textScale, hidden] of [[360, 1, false], [180, 1, true], [270, 1.9, true], [270, 1, false]] as const) {
+      const frames = await settleHostLayout(() => host("sidebar-overview"), { width, textScale, wrapText: true });
+      for (const lane of ["needs_input", "running", "review", "done", "archived"] as const) {
+        const button = cell(lane);
+        const texts = button.findAll((node) => String(node.type) === "Text").flatMap((node) => node.children);
+        const iconOnly = hidden && lane !== "done" && lane !== "archived";
+        expect(texts).toEqual(iconOnly ? [String(counts[lane])] : [labels[lane], String(counts[lane])]);
+        expect(button.props.accessibilityLabel).toBe(labels[lane] + " " + counts[lane]);
+      }
+      if (hidden) {
+        const icon = frames.get(host("status-running"))!;
+        const button = frames.get(cell("running"))!;
+        expect(Math.abs(icon.left + icon.width / 2 - button.left - button.width / 2)).toBeLessThanOrEqual(1);
+        cell("running").props.onPress();
+        expect(onOpen).toHaveBeenCalledWith("running");
+      }
+    }
+  });
+});
 
 const NOW = Date.parse("2026-10-20T09:00:00.000Z");
 const THEME = {

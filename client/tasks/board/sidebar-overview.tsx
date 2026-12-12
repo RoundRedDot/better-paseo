@@ -1,8 +1,10 @@
-import React, { type ReactNode } from "react";
+import React, { useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useHover } from "../../ui/use-hover";
 import { StatusIcon } from "../cards";
+import { webTransition } from "../cards/action-style";
+import { surfaceLift } from "../cards/surface-lift";
 import { readableOn, useTaskTokens } from "../cards/tokens";
 import { boardLaneOrder, isHistoryLane, LANE_STATUS, type LaneId } from "../model";
 import { HOST_FONT, HOST_LINE, TaskText as Text } from "../typography";
@@ -19,6 +21,11 @@ interface OverviewProps {
   onToggle?(): void;
 }
 
+const ICON_SIZE = 13;
+const LABEL_GAP = 4;
+const CELL_GAP = 4;
+const labelStyle = { fontSize: HOST_FONT.sm, lineHeight: HOST_LINE.sm };
+
 // Let Paseo's :focus-visible rule decide when to draw the ring.
 function overviewOutline(color: string) {
   return Platform.OS === "web" ? { outlineColor: color, outlineWidth: 1, outlineOffset: 1 } : null;
@@ -28,7 +35,7 @@ function overviewOutline(color: string) {
 export function SidebarOverview(props: OverviewProps) {
   const { theme, language, counts, compact, onOpen } = props;
   const strings = BOARD_STRINGS[language];
-  const { card, foreground, foregroundMuted } = useTaskTokens(theme);
+  const { card, foreground, foregroundMuted, borderStrong } = useTaskTokens(theme);
   const labelColor = readableOn(foregroundMuted, [card.background, card.controlHover, card.segmentOn], foreground);
   const lanes = boardLaneOrder(counts.archived !== undefined);
   const total = lanes.every((lane) => counts[lane] != null)
@@ -36,21 +43,36 @@ export function SidebarOverview(props: OverviewProps) {
     : strings.name;
   const toggle = props.hideSubtasks ? strings.showSubtasks : strings.hideSubtasks;
   const inset = 12;
-  const surface = useHover();
+  const active = lanes.filter((lane) => !isHistoryLane(lane));
+  const [rowWidth, setRowWidth] = useState(0);
+  const [labelWidth, setLabelWidth] = useState(0);
+  const cellWidth = (rowWidth - CELL_GAP * (active.length - 1)) / active.length;
+  const hideLabels = rowWidth > 0 && labelWidth + ICON_SIZE + LABEL_GAP > cellWidth;
+  const rootRef = useRef<View>(null);
+  const { hovered } = useHover(onOpen ? rootRef : undefined);
+  const lift = surfaceLift(hovered, false, false, "card");
   const subtasks = useHover();
   return (
-    <View testID="sidebar-overview" style={{ marginHorizontal: compact ? 2 : 8, marginVertical: 4, paddingHorizontal: inset, paddingBottom: inset, borderRadius: 12, borderWidth: 1, borderColor: card.border, backgroundColor: card.background, ...(Platform.OS === "web" ? { boxShadow: card.shadow } : null) }}>
+    <View
+      ref={rootRef}
+      testID="sidebar-overview"
+      style={{
+        marginHorizontal: compact ? 2 : 8, marginVertical: 4, paddingHorizontal: inset, paddingBottom: inset,
+        borderRadius: 12, borderWidth: 1, borderColor: lift.line ? borderStrong : card.border,
+        backgroundColor: card.background,
+        ...(Platform.OS === "web" ? { ...webTransition, boxShadow: lift.shadow ? card.shadowHover : card.shadow } : null),
+      }}
+    >
       {/* Keep the surface behind the controls so each action has its own touch and keyboard target. */}
       {onOpen && (
         <Pressable
-          {...surface.hoverProps}
           testID="sidebar-overview-open"
           accessibilityRole="button"
           accessibilityLabel={total}
           onPress={() => onOpen()}
           style={({ pressed }) => ({
             ...StyleSheet.absoluteFill, ...overviewOutline(foregroundMuted), borderRadius: 12,
-            backgroundColor: pressed ? card.controlHover : surface.hovered ? card.hoverBackground : undefined,
+            backgroundColor: pressed ? card.controlHover : undefined,
           })}
         />
       )}
@@ -76,8 +98,23 @@ export function SidebarOverview(props: OverviewProps) {
           )}
         </Pressable>
       </View>
-      <View pointerEvents="box-none" style={{ flexDirection: "row", gap: 4 }}>
-        {lanes.filter((lane) => !isHistoryLane(lane)).map((lane) => <OverviewCell key={lane} {...props} labelColor={labelColor} lane={lane} />)}
+      <View
+        pointerEvents="box-none"
+        onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
+        style={{ flexDirection: "row", gap: CELL_GAP }}
+      >
+        {/* Measure the widest single-line label even when the visible row has only icons. */}
+        <View
+          pointerEvents="none"
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onLayout={(event) => setLabelWidth(event.nativeEvent.layout.width)}
+          style={{ position: "absolute", left: 0, top: 0, opacity: 0 }}
+        >
+          {active.map((lane) => <Text key={lane} numberOfLines={1} style={labelStyle}>{strings.lanes[lane]}</Text>)}
+        </View>
+        {active.map((lane) => <OverviewCell key={lane} {...props} labelColor={labelColor} lane={lane} hideLabel={hideLabels} />)}
       </View>
       <View pointerEvents="box-none" style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
         {lanes.filter(isHistoryLane).map((lane) => <OverviewCell key={lane} {...props} labelColor={labelColor} lane={lane} />)}
@@ -86,7 +123,7 @@ export function SidebarOverview(props: OverviewProps) {
   );
 }
 
-function OverviewCell({ lane, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; labelColor: string }) {
+function OverviewCell({ lane, hideLabel, labelColor, theme, language, counts, compact, onOpen }: OverviewProps & { lane: LaneId; hideLabel?: boolean; labelColor: string }) {
   const { hovered, hoverProps } = useHover();
   const { foreground, foregroundMuted, card } = useTaskTokens(theme);
   const history = isHistoryLane(lane);
@@ -109,9 +146,11 @@ function OverviewCell({ lane, labelColor, theme, language, counts, compact, onOp
         backgroundColor: pressed ? card.segmentOn : onOpen && hovered ? card.controlHover : history ? card.pillFill : undefined,
       })}
     >
-      <View style={{ maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <StatusIcon theme={theme} kind={LANE_STATUS[lane]} size={13} animated={false} />
-        <Text style={{ flexShrink: 1, textAlign: "center", color: labelColor, fontSize: HOST_FONT.sm, lineHeight: HOST_LINE.sm }}>{label}</Text>
+      <View style={{ maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: LABEL_GAP }}>
+        <StatusIcon theme={theme} kind={LANE_STATUS[lane]} size={ICON_SIZE} animated={false} />
+        {!hideLabel && (
+          <Text numberOfLines={history ? undefined : 1} style={{ ...labelStyle, flexShrink: 1, textAlign: "center", color: labelColor }}>{label}</Text>
+        )}
       </View>
       <Text style={{ fontSize: history ? HOST_FONT.base : HOST_FONT.xl, lineHeight: history ? HOST_LINE.base : HOST_LINE.xl, color: foreground, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{count}</Text>
     </Pressable>
