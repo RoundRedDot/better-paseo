@@ -45,11 +45,12 @@ function setScreen(width: number, height: number) {
   vi.spyOn(Dimensions, "get").mockReturnValue({ width, height, scale: 3, fontScale: 1 });
 }
 
-async function openMenu(options: { trigger: Box; count: number; compact: boolean }) {
+async function openMenu(options: { trigger: Box; count: number; compact: boolean; folded?: number }) {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+  const fold = options.folded ? { label: "More models", choices: choices(options.count + options.folded).slice(options.count) } : undefined;
   await act(async () => {
     renderer = TestRenderer.create(
-      <ChoiceMenuSelect value="m0" selected={null} choices={choices(options.count)} onChange={() => {}} look={look(options.compact)} label={LABEL} />,
+      <ChoiceMenuSelect value="m0" selected={null} choices={choices(options.count)} fold={fold} onChange={() => {}} look={look(options.compact)} label={LABEL} />,
       {
         createNodeMock: (element) => (element.props as { accessibilityLabel?: string; accessibilityRole?: string }).accessibilityLabel === LABEL
           && (element.props as { accessibilityRole?: string }).accessibilityRole === "button"
@@ -108,6 +109,31 @@ afterEach(() => {
 });
 
 describe("ChoiceMenuSelect placement", () => {
+  it("exposes both fold states to React Native Web and native accessibility", async () => {
+    os = "web";
+    setScreen(1280, 720);
+    await openMenu({ trigger: { x: 400, y: 200, width: 240, height: 36 }, count: 2, folded: 2, compact: false });
+    const button = renderer!.root.find((node) => node.props.accessibilityRole === "button" && node.props.accessibilityLabel === "More models");
+    expect(button.props).toMatchObject({ "aria-expanded": false, accessibilityState: { expanded: false } });
+    await act(async () => button.props.onPress());
+    expect(button.props).toMatchObject({ "aria-expanded": true, accessibilityState: { expanded: true } });
+    await act(async () => button.props.onPress());
+    expect(button.props).toMatchObject({ "aria-expanded": false, accessibilityState: { expanded: false } });
+  });
+
+  it("counts the fold button and repositions the expanded list inside the phone safe area", async () => {
+    setScreen(390, 844);
+    resetSafeInsets({ top: 59, bottom: 34 });
+    await openMenu({ trigger: { x: 16, y: 600, width: 220, height: 44 }, count: 2, folded: 18, compact: true });
+    expect(card()).toMatchObject({ top: 648, height: 3 * ROW.phone + PAD });
+    const button = renderer!.root.find((node) => node.props.accessibilityRole === "button" && node.props.accessibilityLabel === "More models");
+    await act(async () => button.props.onPress());
+    const box = card()!;
+    expectInside(box, 59, 844 - 34);
+    expect(box.top + box.height).toBeLessThanOrEqual(600);
+    expectScrolls(box, 20, ROW.phone);
+  });
+
   it("keeps a long phone list between the status bar and the home indicator when it opens upward", async () => {
     setScreen(390, 844);
     resetSafeInsets({ top: 59, bottom: 34 });

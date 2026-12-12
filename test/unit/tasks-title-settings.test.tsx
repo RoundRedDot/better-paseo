@@ -54,6 +54,9 @@ async function mount(extra: object = {}) {
 }
 const flushSave = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(500); }); };
 const customToggle = () => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel === "自定义自动标题模型");
+const menuButton = (name: string) => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button" && node.props.accessibilityLabel === name);
+const menuOptions = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "radio");
+const optionNames = () => menuOptions().map((row) => row.props.accessibilityLabel);
 
 const promptInput = () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "title-prompt-edit-input");
 const openPrompt = async () => { await act(async () => tree.root.findByProps({ accessibilityLabel: "编辑 Prompt" }).props.onPress()); };
@@ -169,6 +172,7 @@ describe("automatic title settings", () => {
   it.each([false, true])("selects the first available provider and its first model when enabling custom models (compact: %s)", async (compact) => {
     state.catalog.mockImplementation(async ({ provider }: { provider: string }) => ({
       providers: ["cursor", "codex", "claude"],
+      shownModels: ["second"],
       models: provider === "codex" ? [
         { id: "first", label: "First model", thinkingOptions: [], defaultThinkingOptionId: null },
         { id: "second", label: "Second model", thinkingOptions: [], defaultThinkingOptionId: null },
@@ -274,7 +278,7 @@ describe("automatic title settings", () => {
   it.each([false, true])("selects the first available model on provider change (compact: %s)", async (compact) => {
     const settings = await mount({ values: titleGenerationSettingsSchema.parse({ customModel: true, disableThinking: false, provider: "claude", model: "haiku", thinkingOptionId: "off" }) });
     await act(async () => tree.update(<TitleGenerationSettings look={{ ...look, compact }} />));
-    state.catalog.mockResolvedValueOnce({ providers: ["claude", "codex"], models: [
+    state.catalog.mockResolvedValueOnce({ providers: ["claude", "codex"], shownModels: ["second"], models: [
       { id: "first", label: "First model", thinkingOptions: [], defaultThinkingOptionId: null },
       { id: "second", label: "Second model", thinkingOptions: [], defaultThinkingOptionId: null },
     ], error: null });
@@ -397,6 +401,63 @@ describe("automatic title settings", () => {
     expect(radios()).toHaveLength(0);
     await flushSave();
     expect(settings.save).toHaveBeenLastCalledWith(expect.objectContaining({ model: "sonnet", thinkingOptionId: "" }), "r1");
+  });
+
+  it.each([false, true])("orders the host's chosen models first and lets users select the rest (compact: %s)", async (compact) => {
+    state.catalog.mockResolvedValue({ providers: ["claude"], shownModels: ["gone", "old", "haiku"], models: [
+      { id: "haiku", label: "Haiku", thinkingOptions: [] },
+      { id: "other", label: "Other", thinkingOptions: [{ id: "low", label: "Low" }] },
+      { id: "old", label: "Older", legacy: true, thinkingOptions: [] },
+      { id: "last", label: "Last", legacy: true, thinkingOptions: [] },
+    ], error: null });
+    const settings = await mount();
+    await act(async () => tree.update(<TitleGenerationSettings look={{ ...look, compact }} />));
+    await act(async () => menuButton("模型").props.onPress());
+    expect(optionNames()).toEqual(["Older", "Haiku"]);
+    expect(menuButton("更多模型").props.accessibilityState.expanded).toBe(false);
+    await act(async () => menuButton("更多模型").props.onPress());
+    expect(optionNames()).toEqual(["Older", "Haiku", "Other", "Last"]);
+    await flushSave();
+    expect(settings.save).not.toHaveBeenCalled();
+    await act(async () => menuOptions()[2]!.props.onPress());
+    expect(optionNames()).toEqual([]);
+    await flushSave();
+    expect(settings.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: "other", thinkingOptionId: "low" }), "r1");
+    await act(async () => menuButton("模型").props.onPress());
+    expect(menuButton("更多模型").props.accessibilityState.expanded).toBe(true);
+    expect(menuOptions()[2]!.props.accessibilityState.checked).toBe(true);
+  });
+
+  it("shows a selected older model and its thinking level when the host's picks are stale", async () => {
+    state.language = "en";
+    state.catalog.mockResolvedValue({ providers: ["claude"], shownModels: ["gone"], models: [
+      { id: "haiku", label: "Haiku", legacy: true, thinkingOptions: [{ id: "low", label: "Low" }] },
+      { id: "current", label: "Current", thinkingOptions: [] },
+    ], error: null });
+    const settings = await mount({ values: titleGenerationSettingsSchema.parse({ customModel: true, disableThinking: false, provider: "claude", model: "haiku", thinkingOptionId: "low" }) });
+    await act(async () => menuButton("Refresh models").props.onPress());
+    expect(menuButton("Thinking level").props.accessibilityValue.text).toBe("Low");
+    await act(async () => menuButton("Model").props.onPress());
+    expect(optionNames()).toEqual(["Current", "Haiku"]);
+    expect(menuOptions()[1]!.props.accessibilityState.checked).toBe(true);
+    await act(async () => menuButton("Older models").props.onPress());
+    expect(optionNames()).toEqual(["Current"]);
+    await flushSave();
+    expect(settings.save).not.toHaveBeenCalled();
+  });
+
+  it("keeps all-legacy catalogs flat and a missing saved model available", async () => {
+    state.catalog.mockResolvedValue({ providers: ["claude"], models: [
+      { id: "a", label: "A", legacy: true, thinkingOptions: [] },
+      { id: "b", label: "B", legacy: true, thinkingOptions: [] },
+    ], error: null });
+    const settings = await mount();
+    await act(async () => menuButton("模型").props.onPress());
+    expect(optionNames()).toEqual(["A", "B", "haiku"]);
+    expect(menuOptions()[2]!.props.accessibilityState.checked).toBe(true);
+    expect(tree.root.findAllByProps({ accessibilityLabel: "旧版模型" })).toHaveLength(0);
+    await flushSave();
+    expect(settings.save).not.toHaveBeenCalled();
   });
 
   it("puts the footer inside the card after the rows in display order", async () => {

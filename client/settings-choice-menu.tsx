@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useSafeInsets, type Insets } from "./details/shell/safe-area";
-import { type PageLook } from "./settings-controls";
+import { settingsTextStyle, type PageLook } from "./settings-controls";
 import { SelectOption, SelectTrigger, selectMenuSurface, selectOptionHeight } from "./settings-select";
 
 /**
@@ -14,6 +15,11 @@ export interface MenuChoice {
   name: string;
   logo: React.ReactNode;
   status?: string;
+}
+
+export interface MenuFold {
+  label: string;
+  choices: readonly MenuChoice[];
 }
 
 interface Anchor { x: number; y: number; width: number; height: number }
@@ -69,6 +75,7 @@ export function ChoiceMenuSelect({
   value,
   selected,
   choices,
+  fold,
   onChange,
   look,
   label,
@@ -78,6 +85,7 @@ export function ChoiceMenuSelect({
   /** The closed control's face; null shows `label`'s placeholder without a logo. */
   selected: MenuChoice | null;
   choices: readonly MenuChoice[];
+  fold?: MenuFold;
   onChange(next: string): void;
   look: PageLook;
   /** The control's name, the setting title. */
@@ -109,6 +117,7 @@ export function ChoiceMenuSelect({
         <ChoiceMenu
           anchor={anchor}
           choices={choices}
+          fold={fold}
           value={value}
           label={label}
           look={look}
@@ -126,6 +135,7 @@ export function ChoiceMenuSelect({
 function ChoiceMenu({
   anchor,
   choices,
+  fold,
   value,
   label,
   look,
@@ -134,6 +144,7 @@ function ChoiceMenu({
 }: {
   anchor: Anchor;
   choices: readonly MenuChoice[];
+  fold?: MenuFold;
   value: string;
   label: string;
   look: PageLook;
@@ -143,13 +154,15 @@ function ChoiceMenu({
   const { tokens, compact } = look;
   const window = useWindowDimensions();
   const layer = useRef<View>(null);
+  const [expanded, setExpanded] = useState(() => fold?.choices.some((item) => item.value === value) ?? false);
   // Null on native until its probe has laid out once (web reads zero); the
   // menu stays invisible and untouchable until then.
   const [insets, insetProbe] = useSafeInsets();
   const rowHeight = selectOptionHeight(compact);
   const width = Math.min(Math.max(anchor.width, 220), Math.max(160, window.width - 16));
   const left = Math.max(8, Math.min(anchor.x, window.width - width - 8));
-  const place = placeChoiceMenu(anchor, window.height, insets ?? { top: 0, bottom: 0 }, choices.length * rowHeight + 12, rowHeight);
+  const rows = choices.length + (fold ? 1 + (expanded ? fold.choices.length : 0) : 0);
+  const place = placeChoiceMenu(anchor, window.height, insets ?? { top: 0, bottom: 0 }, rows * rowHeight + 12, rowHeight);
   useLayoutEffect(() => {
     if (Platform.OS !== "web") return;
     const node = layer.current as unknown as HTMLElement | null;
@@ -169,6 +182,17 @@ function ChoiceMenu({
       try { node.hidePopover(); } catch { /* already closed */ }
     };
   }, [onClose]);
+  const option = (choice: MenuChoice) => (
+    <SelectOption
+      key={choice.value}
+      look={look}
+      name={choice.name}
+      logo={choice.logo}
+      status={choice.status}
+      selected={choice.value === value}
+      onPress={() => onSelect(choice.value)}
+    />
+  );
   const content = (
     <View
       ref={layer}
@@ -195,18 +219,16 @@ function ChoiceMenu({
       >
         <ScrollView contentContainerStyle={styles.menuPad} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
           <View accessibilityRole="radiogroup" accessibilityLabel={label}>
-            {choices.map((choice) => (
-              <SelectOption
-                key={choice.value}
-                look={look}
-                name={choice.name}
-                logo={choice.logo}
-                status={choice.status}
-                selected={choice.value === value}
-                onPress={() => onSelect(choice.value)}
-              />
-            ))}
+            {choices.map(option)}
           </View>
+          {fold ? <>
+            <Pressable accessibilityRole="button" accessibilityLabel={fold.label} accessibilityState={{ expanded }} aria-expanded={expanded}
+              onPress={() => setExpanded(!expanded)} style={[styles.fold, { height: rowHeight }]}>
+              <Text numberOfLines={1} style={[settingsTextStyle(tokens, -1), { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, flexShrink: 1 }]}>{fold.label}</Text>
+              <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={tokens.foregroundMuted} />
+            </Pressable>
+            {expanded ? <View accessibilityRole="radiogroup" accessibilityLabel={fold.label}>{fold.choices.map(option)}</View> : null}
+          </> : null}
         </ScrollView>
       </View>
     </View>
@@ -218,4 +240,5 @@ function ChoiceMenu({
 
 const styles = StyleSheet.create({
   menuPad: { paddingVertical: 6 },
+  fold: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14 },
 });

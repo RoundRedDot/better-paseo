@@ -3,8 +3,10 @@ import { z } from "zod";
 export const modelCatalogSchema = z.object({
   providers: z.array(z.string()),
   providerLabels: z.record(z.string(), z.string()).default({}),
+  shownModels: z.array(z.string()).optional(),
   models: z.array(z.object({
     id: z.string(), label: z.string(),
+    legacy: z.boolean().optional(),
     thinkingOptions: z.array(z.object({ id: z.string(), label: z.string() })),
     defaultThinkingOptionId: z.string().nullable(),
   })),

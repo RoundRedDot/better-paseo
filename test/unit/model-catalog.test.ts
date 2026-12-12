@@ -28,4 +28,19 @@ describe("shared model catalog", () => {
     const paseo = { providers: { snapshot: async () => ({ entries: [{ provider: "claude", enabled: true }] }), listModels: async () => ({ error: "Unavailable", models: null }) } } as unknown as PaseoApi;
     expect(await readModelCatalog(paseo, "claude")).toMatchObject({ models: [], error: "Unavailable" });
   });
+
+  it("passes the requested provider's model preferences through the RPC without changing the default order", async () => {
+    const paseo = { providers: {
+      snapshot: async () => ({ entries: [
+        { provider: "claude", enabled: true, shownModels: ["other"] },
+        { provider: "codex", enabled: true, shownModels: ["old", "first"] },
+      ] }),
+      listModels: async () => ({ models: [
+        { id: "first", label: "First" }, { id: "old", label: "Older", legacy: true },
+        { id: "hidden", label: "Hidden", isSelectable: false, legacy: true },
+      ] }),
+    } } as unknown as PaseoApi;
+    const catalog = titleModelsRpc.output.parse(await readModelCatalog(paseo, "codex"));
+    expect(catalog).toMatchObject({ shownModels: ["old", "first"], models: [{ id: "first" }, { id: "old", legacy: true }] });
+  });
 });

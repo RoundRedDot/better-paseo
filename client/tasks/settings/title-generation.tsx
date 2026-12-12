@@ -36,13 +36,7 @@ const WORDS = {
 };
 
 type TitleModels = ZodOutput<typeof titleModelsRpc.output>;
-interface TitleCatalog {
-  providers: string[];
-  providerLabels: Record<string, string>;
-  models: TitleModels["models"];
-  loading: boolean;
-  error: string | null;
-}
+type TitleCatalog = TitleModels & { loading: boolean };
 
 const NO_CATALOG: TitleCatalog = { providers: [], providerLabels: {}, models: [], loading: false, error: null };
 
@@ -71,7 +65,7 @@ function readTitleCatalog(provider: string, load: () => Promise<TitleModels>): P
   publishTitleCatalog(provider, { ...(titleCatalogs.get(provider) ?? NO_CATALOG), loading: true, error: null });
   return Promise.resolve().then(load).then((result) => {
     if (!latest()) return null;
-    publishTitleCatalog(provider, { providers: result.providers, providerLabels: result.providerLabels ?? {}, models: result.models, loading: false, error: result.error });
+    publishTitleCatalog(provider, { ...result, providerLabels: result.providerLabels ?? {}, loading: false });
     return result;
   }, (failure: unknown) => {
     if (latest()) publishTitleCatalog(provider, { ...(titleCatalogs.get(provider) ?? NO_CATALOG), loading: false, error: failure instanceof Error ? failure.message : String(failure) });
@@ -195,7 +189,7 @@ export function TitleGenerationSettings({ look }: { look: PageLook }) {
         {draft.customModel ? <>
           <ModelSettingsControls look={look} language={language} provider={draft.provider} model={draft.model} thinkingOptionId={draft.thinkingOptionId}
             disableThinking={draft.disableThinking} disabledThinkingLabel={words.automaticThinking} disabled={settings.saving || switchingProvider} loading={loading}
-            providers={catalog.providers} providerLabels={catalog.providerLabels} models={catalog.models}
+            providers={catalog.providers} providerLabels={catalog.providerLabels} models={catalog.models} shownModels={catalog.shownModels}
             onProvider={(provider) => void selectProvider(provider)}
             onModel={(model) => setDraft((current) => ({ ...current, ...modelSelection(catalog.models.find((item) => item.id === model), current.thinkingOptionId) }))}
             onThinking={(thinkingOptionId) => setDraft((current) => ({ ...current, thinkingOptionId }))} onRefresh={() => {
