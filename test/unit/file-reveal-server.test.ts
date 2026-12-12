@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
@@ -652,6 +652,34 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const escaped = await image({ cwd: workspaceA, path: "shots/escape.png" }, context) as Record<string, unknown>;
     expect(escaped.dataUri).toBeNull();
     expect(escaped.error).toBeTruthy();
+  });
+
+  it("limits opt-in screenshot previews to the configured workspace, directory and filename prefix", async () => {
+    const image = await revealHandler("file.image");
+    const configDir = join(root, "preview-home", "plugin-data", "better-paseo");
+    const config = join(configDir, "screenshot-directories.json");
+    await mkdir(configDir, { recursive: true });
+    const read = (path: string, cwd = workspaceA) => image({ cwd, path }) as Promise<Record<string, unknown>>;
+    const shot = join(outsideDir, "shot-one.png");
+    await writeFile(shot, PNG_1PX);
+    await writeFile(join(outsideDir, "shot-invalid.png"), "plain text");
+    await symlink(join(outsideDir, "secret.png"), join(outsideDir, "shot-link.png"));
+    await mkdir(join(outsideDir, "nested"));
+    await writeFile(join(outsideDir, "nested", "shot-one.png"), PNG_1PX);
+    vi.stubEnv("PASEO_HOME", join(root, "preview-home"));
+    try {
+      await writeFile(config, JSON.stringify([{ workspace: await realpath(workspaceA), directory: await realpath(outsideDir), prefix: "shot-" }]));
+      expect((await read(shot)).dataUri).toMatch(/^data:image\/png;base64,/);
+      expect((await read(shot, workspaceB)).dataUri).toBeNull();
+      for (const name of ["secret.png", "shot-link.png", "nested/shot-one.png", "shot-invalid.png"]) {
+        expect((await read(join(outsideDir, name))).dataUri).toBeNull();
+      }
+      expect((await read("../outside/shot-one.png")).dataUri).toBeNull();
+      await writeFile(config, "{");
+      expect((await read(shot)).dataUri).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("allows Paseo materialized provider images in PASEO_HOME/paseo-attachments and legacy tmpdir, while refusing symlinks or arbitrary files there", async () => {

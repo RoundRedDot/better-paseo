@@ -415,6 +415,7 @@ Oh My Pi 的 `hub` 工具和它的 GitHub 设备调用按工具名识别，有�
 ### 回复
 
 - Markdown 由插件绘制：标题、列表、任务列表、引用、高亮代码块和本地图片。提供「文档」「紧凑」「终端」三种样式。
+- 如需预览工作区外的 PNG 截图，可在守护进程所在机器的 `$PASEO_HOME/plugin-data/better-paseo/screenshot-directories.json` 中写入 JSON 数组（默认主目录为 `~/.paseo`）。例如 `[{"workspace":"/projects/demo","directory":"/screens/demo","prefix":"run-"}]` 允许该工作区的回复通过绝对路径自动预览指定目录下的 `run-*.png`，不含子目录。两个目录均填写解析软链接后的绝对路径。仅在截图专用目录中使用空前缀。删除配置文件即可关闭额外读取。
 - 未标语言、标为 Markdown 或纯文本的代码块可在最大化预览窗口中打开，并在渲染后的 Markdown 和原始文本间切换、复制源码；原始文本视图使用「自动换行」设置。
 - 表格有列线、表头底色和圆角外框；单元格比正文小一号、行距更紧，列宽按等宽数字和中文字宽估算。
 - 每张表格左上角都有复制按钮。网页和桌面上，悬停（触屏上长按）会展开「复制为 Markdown」和「复制为图片」，后者复制表格画出来的样子；直接点按复制 Markdown 源码。iOS 和 Android 上点按复制 Markdown。
