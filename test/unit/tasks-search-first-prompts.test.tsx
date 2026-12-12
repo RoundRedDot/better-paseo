@@ -220,6 +220,34 @@ describe("first-message search", () => {
     }
   });
 
+  it("resubscribes on retry after the first observation failed without reopening search", async () => {
+    let emit!: (update: unknown) => void;
+    const release = vi.fn();
+    const subscribe = vi.fn((listener: typeof emit) => {
+      emit = listener;
+      return Object.assign(release, { ready: Promise.resolve() });
+    }).mockImplementationOnce(() => Object.assign(vi.fn(), { ready: Promise.reject(new Error("offline")) }));
+    const refetch = vi.fn(async () => page("Dragonfruit"));
+    const api = { agents: { ref: () => ({ timeline: { subscribe, refetch } }) } } as never;
+    const task = makeCard("retry-search");
+    const lanes = lanesFor([task]);
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api, lanes, "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(current.status.prompt(task)).toMatchObject({ state: "error" });
+    expect(subscribe).toHaveBeenCalledOnce();
+    expect(refetch).not.toHaveBeenCalled();
+    await act(async () => { await current.retryCard(task); });
+    expect(current.messages.get(task.id)).toBe("Dragonfruit");
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(refetch).toHaveBeenCalledOnce();
+    await act(async () => emit({ event: { type: "subscription_restored" } }));
+    expect(refetch).toHaveBeenCalledTimes(2);
+    act(() => { renderer!.unmount(); renderer = null; });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("discards a details request still in flight across a gap before search observes the task", async () => {
     let ready!: () => void;
     const barrier = new Promise<void>((resolve) => { ready = resolve; });
@@ -345,7 +373,7 @@ describe("first-message search", () => {
     const store = firstPromptStoreFor(mounted.api as never);
     await act(async () => { await store.request(task.id); });
     // The open details keep observing the same timeline while search joins.
-    const closeDetails = store.observe(task.id, Promise.resolve());
+    const closeDetails = store.observe(task.id, () => Promise.resolve());
     let refresh!: Promise<void>;
     act(() => { refresh = store.request(task.id); });
     expect(store.readForDetails(task.id)).toEqual({ state: "none" });

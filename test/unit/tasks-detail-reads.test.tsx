@@ -125,6 +125,37 @@ describe("detail timeline reads", () => {
     act(() => renderer.unmount());
   });
 
+  it("retries a failed initial subscription in place and observes later rewinds", async () => {
+    let emit!: (update: unknown) => void;
+    const release = vi.fn();
+    const subscribe = vi.fn((callback: typeof emit) => {
+      emit = callback;
+      return Object.assign(release, { ready: Promise.resolve() });
+    }).mockImplementationOnce(() => Object.assign(vi.fn(), { ready: Promise.reject(new Error("offline")) }));
+    let entries = PAGE.entries;
+    const refetch = async () => ({ ...PAGE, entries });
+    const board = { visible: true, paseo: { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } } as unknown as BoardController;
+    const task = card("retry-open", false);
+    let reads!: ReturnType<typeof useDetailReads>;
+    function Probe() { reads = useDetailReads(board, task); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe />); });
+    expect(reads.firstPrompt!.prompt.state).toBe("error");
+    expect(subscribe).toHaveBeenCalledOnce();
+    // The second turn was rewound during the outage. Tail reads had succeeded before it.
+    entries = [PAGE.entries[0]!];
+    await act(async () => { reads.firstPrompt!.load(); });
+    expect(reads.firstPrompt!.prompt).toMatchObject({ text: "First prompt" });
+    expect(reads.lastMessage!.prompt.state).toBe("none");
+    expect(reads.humanMessage!.prompt.state).toBe("first");
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    entries = [];
+    await act(async () => emit({ event: { type: "rewind", epoch: "history", retireFromSeq: 1, seq: 4 } }));
+    expect(reads.firstPrompt!.prompt.state).toBe("none");
+    act(() => renderer.unmount());
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("attaches the details watch before reading history and shares its readiness with the head read", async () => {
     let ready!: () => void;
     const barrier = new Promise<void>((resolve) => { ready = resolve; });

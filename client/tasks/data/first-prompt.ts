@@ -36,7 +36,7 @@ interface Store {
   readRequestedForDetails(agentId: string): FirstPrompt;
   /** What `read` returns right after `request(agentId)`: the same object, without reading or changing anything. */
   readRequested(agentId: string): FirstPrompt;
-  observe(agentId: string, ready: Promise<void>): () => void;
+  observe(agentId: string, ready: () => Promise<void>): () => void;
   request(agentId: string, canRead?: () => boolean, owner?: object): Promise<void>;
   onPromptChange(agentId: string, event: PromptChange): void;
   claim(agentId: string, owner: object, canRead: () => boolean): void;
@@ -69,7 +69,7 @@ export function createFirstPromptStore(api: Api): Store {
   const anchors = new WeakMap<FirstPrompt, number>();
   const empty = new Map<string, FirstPrompt>();
   const listeners = new Set<() => void>();
-  const observations = new Map<string, { ready: Promise<void>; readers: number }>();
+  const observations = new Map<string, { ready: () => Promise<void>; readers: number }>();
   const pending = new Map<string, Promise<void>>();
   const owners = new Map<string, Map<object, () => boolean>>();
   const epochs = new Map<string, object>();
@@ -84,11 +84,11 @@ export function createFirstPromptStore(api: Api): Store {
     for (const listener of [...listeners]) listener();
     changedAny();
   };
-  const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt, observed?: Promise<void>) => {
+  const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt, observed?: () => Promise<void>) => {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
     try {
       // Live events are not replayed. Start the head read only once observation is established.
-      if (observed) await observed;
+      if (observed) await observed();
       let cursor: NonNullable<Parameters<PaseoAgentTimelineHandle["refetch"]>[0]>["cursor"];
       // One handle for every page: a cursor is one daemon's, and a routed API
       // could send a later page to another host once the card has left it.

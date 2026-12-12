@@ -32,10 +32,11 @@ export function summarizePlan(text: string): TodoSummary | null {
   return { source: "plan", completed: items.filter((item) => item.completed).length, total: items.length, items: items.slice(0, 12) };
 }
 
+type MessageChange = PromptChange | { type: "observation_retried" };
 type PlanIdentity = { callId: string; turnId?: string | null };
 
-export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: PromptChange) => void) {
-  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; plan?: PlanIdentity; listeners: Set<() => void>; release?: (() => void) & { ready: Promise<void> }; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
+export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: MessageChange) => void) {
+  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; plan?: PlanIdentity; listeners: Set<() => void>; release?: (() => void) & { ready: Promise<void> }; interrupted?: boolean; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
     if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
@@ -56,6 +57,88 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
     if (++entry.historyWatchers === 1) entry.backfill?.();
     return () => { entry.historyWatchers -= 1; };
   };
+  const ensureReady = (id: string) => {
+    const entry = entryFor(id);
+    if (entry.release) return entry.release.ready;
+    const timeline = api.agents.ref(id).timeline;
+    let active = true;
+    let ready = false;
+    let request = 0;
+    const refresh = async () => {
+      if (!ready || !active || !entry.historyWatchers) return;
+      const ticket = ++request;
+      const revision = entry.revision;
+      const canContinue = () => active && entry.historyWatchers > 0 && ticket === request && entry.revision === revision;
+      let cursor: Cursor;
+      for (let pageNumber = 0; pageNumber < 25 && canContinue(); pageNumber += 1) {
+        const page = await timeline.refetch({ direction: cursor ? "before" : "tail", projection: "projected", limit: 40, ...(cursor ? { cursor } : {}) });
+        if (!canContinue() || page.error || page.reset && cursor) return;
+        const row = [...page.entries].reverse().find((candidate) => candidate.item.type === "todo" || candidate.item.type === "tool_call" && candidate.item.detail?.type === "plan");
+        if (row) {
+          if (row.item.type === "todo") set(id, summarizeTodo(row.item), row.seqStart, page.epoch);
+          else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text), row.seqStart, page.epoch, { callId: row.item.callId, turnId: row.turnId });
+          return;
+        }
+        if (!page.hasOlder) { set(id, null); return; }
+        if (!page.startCursor || cursor && (cursor.epoch !== page.startCursor.epoch || page.startCursor.seq >= cursor.seq)) return;
+        cursor = page.startCursor;
+      }
+      if (canContinue()) set(id, null);
+    };
+    const backfill = () => { void refresh().catch(() => {}); };
+    // The SDK releases failed observations. The next reader establishes a new one.
+    const failed = () => {
+      if (!active) return;
+      active = false;
+      entry.interrupted = true;
+      entry.release = undefined;
+      entry.backfill = undefined;
+    };
+    const subscription = timeline.subscribe((update) => {
+      if (update.event.type === "error") return failed();
+      const rewind = timelineRewind(update.event);
+      if (rewind) {
+        entry.revision++;
+        if (entry.epoch !== rewind.epoch || entry.seq === undefined ||
+            (entry.seq >= rewind.retireFromSeq && entry.seq < rewind.seq)) set(id, null);
+        onPromptChange?.(id, rewind);
+        backfill();
+        return;
+      }
+      if (update.event.type === "subscription_restored") ready = true;
+      if (update.event.type === "subscription_restored" || update.event.type === "replacement") {
+        onPromptChange?.(id, update.event);
+        backfill();
+        return;
+      }
+      if (update.event.type !== "timeline") return;
+      const item = update.event.item;
+      if (item.type === "user_message") onPromptChange?.(id, item);
+      if (item.type !== "todo" && !(item.type === "tool_call" && item.detail?.type === "plan")) return;
+      entry.revision += 1;
+      const seq = "seq" in update ? update.seq : undefined;
+      const epoch = "epoch" in update ? update.epoch : undefined;
+      if (item.type === "todo") set(id, summarizeTodo(item), seq, epoch);
+      else if (item.type === "tool_call" && item.detail?.type === "plan") {
+        // A later prompt can dismiss this plan. Projection keeps the original tool row's anchor.
+        const plan = { callId: item.callId, turnId: update.event.turnId };
+        const samePlan = entry.epoch === epoch && entry.plan && entry.plan.callId === plan.callId && entry.plan.turnId === plan.turnId;
+        set(id, summarizePlan(item.detail.text), samePlan ? entry.seq : seq, epoch, plan);
+      }
+    });
+    entry.release = Object.assign(() => { active = false; subscription(); }, { ready: subscription.ready });
+    entry.backfill = backfill;
+    void subscription.ready.then(() => {
+      if (!active) return;
+      ready = true;
+      if (entry.interrupted) {
+        entry.interrupted = false;
+        onPromptChange?.(id, { type: "observation_retried" });
+      }
+      backfill();
+    }, failed);
+    return subscription.ready;
+  };
   return {
     read: (id: string) => entryFor(id).value,
     subscribe(id: string, listener: () => void) {
@@ -75,68 +158,8 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         entry.release = undefined;
         entry.backfill = undefined;
       };
-      if (entry.release) return Object.assign(unwatch, { ready: entry.release.ready });
-      const timeline = api.agents.ref(id).timeline;
-      let active = true;
-      let ready = false;
-      let request = 0;
-      const refresh = async () => {
-        if (!ready || !active || !entry.historyWatchers) return;
-        const ticket = ++request;
-        const revision = entry.revision;
-        const canContinue = () => active && entry.historyWatchers > 0 && ticket === request && entry.revision === revision;
-        let cursor: Cursor;
-        for (let pageNumber = 0; pageNumber < 25 && canContinue(); pageNumber += 1) {
-          const page = await timeline.refetch({ direction: cursor ? "before" : "tail", projection: "projected", limit: 40, ...(cursor ? { cursor } : {}) });
-          if (!canContinue() || page.error || page.reset && cursor) return;
-          const row = [...page.entries].reverse().find((candidate) => candidate.item.type === "todo" || candidate.item.type === "tool_call" && candidate.item.detail?.type === "plan");
-          if (row) {
-            if (row.item.type === "todo") set(id, summarizeTodo(row.item), row.seqStart, page.epoch);
-            else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text), row.seqStart, page.epoch, { callId: row.item.callId, turnId: row.turnId });
-            return;
-          }
-          if (!page.hasOlder) { set(id, null); return; }
-          if (!page.startCursor || cursor && (cursor.epoch !== page.startCursor.epoch || page.startCursor.seq >= cursor.seq)) return;
-          cursor = page.startCursor;
-        }
-        if (canContinue()) set(id, null);
-      };
-      const backfill = () => { void refresh().catch(() => {}); };
-      const subscription = timeline.subscribe((update) => {
-        const rewind = timelineRewind(update.event);
-        if (rewind) {
-          entry.revision++;
-          if (entry.epoch !== rewind.epoch || entry.seq === undefined ||
-              (entry.seq >= rewind.retireFromSeq && entry.seq < rewind.seq)) set(id, null);
-          onPromptChange?.(id, rewind);
-          backfill();
-          return;
-        }
-        if (update.event.type === "subscription_restored") ready = true;
-        if (update.event.type === "subscription_restored" || update.event.type === "replacement") {
-          onPromptChange?.(id, update.event);
-          backfill();
-          return;
-        }
-        if (update.event.type !== "timeline") return;
-        const item = update.event.item;
-        if (item.type === "user_message") onPromptChange?.(id, item);
-        if (item.type !== "todo" && !(item.type === "tool_call" && item.detail?.type === "plan")) return;
-        entry.revision += 1;
-        const seq = "seq" in update ? update.seq : undefined;
-        const epoch = "epoch" in update ? update.epoch : undefined;
-        if (item.type === "todo") set(id, summarizeTodo(item), seq, epoch);
-        else if (item.type === "tool_call" && item.detail?.type === "plan") {
-          // A later prompt can dismiss this plan. Projection keeps the original tool row's anchor.
-          const plan = { callId: item.callId, turnId: update.event.turnId };
-          const samePlan = entry.epoch === epoch && entry.plan && entry.plan.callId === plan.callId && entry.plan.turnId === plan.turnId;
-          set(id, summarizePlan(item.detail.text), samePlan ? entry.seq : seq, epoch, plan);
-        }
-      });
-      entry.release = Object.assign(() => { active = false; subscription(); }, { ready: subscription.ready });
-      entry.backfill = backfill;
-      void subscription.ready.then(() => { ready = true; backfill(); }).catch(() => {});
-      return Object.assign(unwatch, { ready: subscription.ready });
+      ensureReady(id);
+      return Object.assign(unwatch, { ready: () => ensureReady(id) });
     },
   };
 }
@@ -145,8 +168,11 @@ const stores = new WeakMap<object, ReturnType<typeof createTodoSummaryStore>>();
 const emptySubscribe = () => () => {};
 const emptyRead = () => null;
 
-function updateMessages(api: PaseoApi, id: string, event: PromptChange) {
-  firstPromptStoreFor(api).onPromptChange(id, event);
+function updateMessages(api: PaseoApi, id: string, event: MessageChange) {
+  // A pending head retry already waits on this new subscription. The tails do not.
+  const prompts = firstPromptStoreFor(api);
+  if (event.type !== "observation_retried") prompts.onPromptChange(id, event);
+  else if (prompts.read(id).state !== "loading") prompts.onPromptChange(id, { type: "reopen" });
   if (event.type === "user_message") return;
   invalidateIdleReply(api, id);
   invalidateLastHumanMessage(api, id);
