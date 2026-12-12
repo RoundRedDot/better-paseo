@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -230,7 +231,7 @@ export function CardContextMenu(props: {
       <Modal title={props.card.title} open onOpenChange={(open) => !open && props.onClose()}>
         <Modal.Content contentContainerStyle={{ paddingVertical: 8, paddingHorizontal: SHEET_SURFACE_INSET, gap: 0 }}>
           <TasksTypography theme={props.theme}>
-            <View testID="task-card-menu">
+            <View {...pluginRoot} testID="task-card-menu">
               {sections.map((section, index) => (
                 <View key={section.key} style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 6, paddingTop: 6, marginHorizontal: -SHEET_SURFACE_INSET, paddingHorizontal: SHEET_SURFACE_INSET } : undefined}>
                   {section.items.flatMap((item) => item.submenu ? item.submenu.flatMap((group) => group.items) : [item]).map((item) => {

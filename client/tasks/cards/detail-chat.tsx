@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import React, { type ComponentType, useCallback, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
@@ -117,7 +118,7 @@ export function DetailChat(props: {
   const tabLabel = zh ? "打开标签页" : "Open in tab";
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const content = (
-    <View ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
+    <View {...pluginRoot} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
         <ChatLink label={zh ? "← 消息" : "← Messages"} tip={zh ? "返回消息 (Backspace / Esc)" : "Back to messages (Backspace / Esc)"}
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />

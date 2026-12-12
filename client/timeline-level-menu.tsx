@@ -1,3 +1,4 @@
+import { pluginRoot } from "./components/focus-ring";
 import React from "react";
 import { View } from "react-native";
 import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
@@ -52,7 +53,7 @@ function LevelMenu(props: PluginButtonContentProps & { select(level: TimelineLev
   const levelRows = preferences.chatEnabled ? <>{title}{levels}<View testID="chat-switch-divider"><MenuSeparator color={border} /></View></> : null;
   return (
     // Paseo 0.20 hands plugin popovers a raw canvas with no host padding; keep the menu's own vertical inset.
-    <View testID="timeline-level-menu" style={compact ? undefined : { paddingVertical: MENU.padV }}>
+    <View {...pluginRoot} testID="timeline-level-menu" style={compact ? undefined : { paddingVertical: MENU.padV }}>
       {levelRows}
       {chatRow}
       {settings}

@@ -559,7 +559,7 @@ ${SYNCED_LOADER_FRAMES[0].map((opacity, index) => `.activity-dot:nth-child(${ind
 .btn:hover { background-color: var(--bc-bar-hover); }
 .btn:active { background-color: var(--bc-bar-pressed); }
 .btn:focus { outline: none; }
-.btn:focus-visible { box-shadow: 0 0 0 2px var(--bc-bar-ring); }
+.btn:focus-visible { outline: 1px solid var(--bc-bar-icon); outline-offset: 2px; }
 .btn svg {
   width: ${FLOAT.iconSize}px;
   height: ${FLOAT.iconSize}px;
@@ -1165,7 +1165,6 @@ function createBar(actions: BarActions, standalone = false, original = ""): Bar 
       host.style.setProperty("--bc-bar-done", tokens.success);
       host.style.setProperty("--bc-bar-hover", floatHover(tokens));
       host.style.setProperty("--bc-bar-pressed", floatPressed(tokens));
-      host.style.setProperty("--bc-bar-ring", tokens.accent);
       host.style.setProperty("--bc-bar-accent", tokens.accent);
       host.style.setProperty("--bc-bar-border", tokens.v2.border);
       host.style.setProperty("--bc-panel-mono", tokens.fontMono);

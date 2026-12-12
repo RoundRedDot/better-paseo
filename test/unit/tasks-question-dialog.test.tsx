@@ -160,10 +160,10 @@ describe("task question dialog", () => {
     expect(input().props.style.at(-1).borderColor).toBe(theme.colors.border);
     const renders = modalRenders.count;
     await act(async () => input().props.onFocus());
-    expect(input().props.style.at(-1).borderColor).toBe(theme.colors.accent);
+    expect(input().props.style.at(-1).borderColor).toBe(theme.colors.foregroundMuted);
     await act(async () => input().props.onChangeText("Hello"));
     expect(input().props.value).toBe("Hello");
-    expect(input().props.style.at(-1).borderColor).toBe(theme.colors.accent);
+    expect(input().props.style.at(-1).borderColor).toBe(theme.colors.foregroundMuted);
     expect(modalRenders.count).toBe(renders);
     await act(async () => input().props.onBlur());
     expect(input().props.style.at(-1).borderColor).toBe(theme.colors.border);

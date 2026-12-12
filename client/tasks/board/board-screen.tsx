@@ -126,7 +126,7 @@ function BoardOff(props: PluginScreenProps) {
   const colors = props.theme.colors;
   const open = tasksSettingsOpener();
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: colors.surface0 }}>
+    <View {...pluginRoot} style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: colors.surface0 }}>
       <View style={{ maxWidth: 360, alignItems: "center", gap: 8 }}>
         <Icon name="SquareKanban" size={20} color={colors.foregroundMuted} />
         <Text style={{ fontSize: F.lg, fontWeight: "600", color: colors.foreground, textAlign: "center" }}>{strings.boardOff}</Text>

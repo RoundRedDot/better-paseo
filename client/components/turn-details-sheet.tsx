@@ -1,3 +1,4 @@
+import { pluginRoot } from "./focus-ring";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -58,7 +59,7 @@ export function TurnDetailsSheet({ agentName, modelId, modelName, thinkingLabel,
   const groups = ([["Model", model], ["Time", time], ["Tokens", usageRows]] as const).filter(([, rows]) => rows.length > 0);
   const muted = { color: tokens.foregroundMuted, fontFamily: tokens.fontUi };
   return (
-    <View testID="footer-details-table" style={styles.body}>
+    <View {...pluginRoot} testID="footer-details-table" style={styles.body}>
       {groups.map(([title, rows]) => (
         <View key={title} testID={`footer-group-${title}`} style={styles.group}>
           <Text style={[styles.groupTitle, unselectable, muted]}>{toolbarLabel(title, language)}</Text>

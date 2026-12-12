@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_DETAIL_CARD_INSET, SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import { selectionWithoutComposer } from "../../components/selection-actions";
@@ -733,7 +734,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const bodyRef = useRef<View>(null);
   const stepper = index >= 0 && props.count > 1;
   return (
-    <View ref={bodyRef} style={{ flex: 1, minHeight: 0 }}>
+    <View {...pluginRoot} ref={bodyRef} style={{ flex: 1, minHeight: 0 }}>
       <PreferenceSyncSlot />
       {stepper ? (
         <View style={{ minHeight: 40, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">

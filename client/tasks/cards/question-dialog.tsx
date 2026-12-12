@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
@@ -53,7 +54,7 @@ export function TaskQuestionDialog(props: {
   const index = cards.findIndex((card) => card.id === state?.agentId && sameHost(card, state));
   return <Modal title={cardStrings(props.language).questions.title} open onOpenChange={(open) => { if (!open) props.store.close(); }}>
     <Modal.Content scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0, padding: 0, gap: 0 }}>
-      {cards.length > 1 && index >= 0 ? <View testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 }}>
+      {cards.length > 1 && index >= 0 ? <View {...pluginRoot} testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 }}>
         <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} testID="task-question-previous-card" accessibilityRole="button" accessibilityLabel={props.language === "zh" ? "上一个任务" : "Previous task"} disabled={index === 0 || state?.pending} onPress={() => props.store.open(cards[index - 1]!)}><Icon name="ChevronLeft" size={18} color={props.theme.colors.foregroundMuted} /></HoverControl>
         <Text style={{ color: props.theme.colors.foregroundMuted }}>{props.language === "zh" ? `任务 ${index + 1} / ${cards.length}` : `Task ${index + 1} / ${cards.length}`}</Text>
         <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} testID="task-question-next-card" accessibilityRole="button" accessibilityLabel={props.language === "zh" ? "下一个任务" : "Next task"} disabled={index === cards.length - 1 || state?.pending} onPress={() => props.store.open(cards[index + 1]!)}><Icon name="ChevronRight" size={18} color={props.theme.colors.foregroundMuted} /></HoverControl>
@@ -254,7 +255,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               })}
               {questionTextInput(q) ? <QuestionTextInput testID={`task-question-input-${index}`} accessibilityLabel={q.question} placeholder={q.placeholder ?? (q.options.length ? words.other : words.text)}
                 value={state.draft.texts[index] ?? ""} editable={!disabled} secureTextEntry={q.isSecret} multiline={!q.isSecret}
-                borderColor={colors.border} focusColor={colors.accent}
+                borderColor={colors.border} focusColor={colors.foregroundMuted}
                 onFocusChange={setInputFocused} onReveal={revealInput}
                 autoCorrect={!q.isSecret} autoCapitalize="none"
                 onChangeText={(value) => props.store.change({ texts: { ...state.draft.texts, [index]: value }, selections: q.multiSelect ? state.draft.selections : { ...state.draft.selections, [index]: [] } })}
@@ -270,7 +271,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             {state.submitted ? <Text accessibilityLiveRegion="polite" style={prose}>{words.sent}</Text> : null}
           </>;
   return <TasksTypography theme={props.theme}>
-        <View ref={tipRoot} testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
+        <View {...pluginRoot} ref={tipRoot} testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
           {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
           <View testID="task-question-actions" style={sheet ? { ...sheetFooterStyle(colors.surface2), flexWrap: "wrap", paddingBottom: 16 } : { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             {multiple && !props.compact ? <Text testID="task-question-answer-count" style={[meta, { alignSelf: "center", marginRight: "auto" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
@@ -319,7 +320,7 @@ function QuestionTextInput({ borderColor, focusColor, onFocusChange, onReveal, s
     return () => { subscription.remove(); shown.remove(); };
   }, [focused, onFocusChange, onReveal]);
   return <TextInput {...props} ref={input} onFocus={() => { setFocused(true); onFocusChange(true); onReveal(); }} onBlur={() => { setFocused(false); onFocusChange(false); }}
-    style={[style, { borderColor: focused ? focusColor : borderColor }]} />;
+    style={[style, Platform.OS === "web" ? { outlineStyle: "none" } as object : null, { borderColor: focused ? focusColor : borderColor }]} />;
 }
 
 function QuestionPreview({ text, language, color, accent, background }: { text: string; language: TasksLanguage; color: string; accent: string; background: string }) {

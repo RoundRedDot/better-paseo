@@ -1,3 +1,4 @@
+import { pluginRoot } from "../components/focus-ring";
 import { SHEET_EDGE, sheetIconRowInset } from "../ui/tokens/sheet";
 import React, { useContext, useMemo, useState, type ReactNode } from "react";
 import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -94,7 +95,7 @@ export function SelectionTranslationPanel({ view, original, tokens, onRetry, onC
   const muted = tokens.foregroundSubtle ?? tokens.foregroundMuted;
   const running = view.status === "running" || view.status === "settings-loading";
   return (
-    <View testID="selection-translation-panel" style={[styles.panel, (resized || sheet) && { flex: 1, minHeight: 0 }, sheet && styles.sheetPanel]}>
+    <View {...pluginRoot} testID="selection-translation-panel" style={[styles.panel, (resized || sheet) && { flex: 1, minHeight: 0 }, sheet && styles.sheetPanel]}>
       <View testID="translation-header" style={sheet ? [styles.header, styles.sheetHeader] : styles.header}>
         <View style={{ flex: 1 }} />
         <ToolbarMetricsContext.Provider value={TRANSLATION_TOOLBAR_METRICS}>

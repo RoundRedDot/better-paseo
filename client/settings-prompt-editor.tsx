@@ -1,3 +1,4 @@
+import { pluginRoot } from "./components/focus-ring";
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING, sheetButtonStyle, sheetFooterStyle } from "./ui/tokens/sheet";
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -46,7 +47,7 @@ export function PromptEditorModal({
   return (
     <Modal title={title} open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Modal.Content scrollable={!mobile} contentContainerStyle={mobile ? styles.nativeContent : undefined}>
-        <View style={mobile ? styles.fill : styles.desktopBody}>
+        <View {...pluginRoot} style={mobile ? styles.fill : styles.desktopBody}>
           {mobile ? (
             <ScrollView style={styles.fill} contentContainerStyle={styles.nativeInputWrap} keyboardShouldPersistTaps="handled">
               {input}

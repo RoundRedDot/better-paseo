@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import { radiusV2 } from "../../components/theme-tokens";
 import { useHomeDirectory } from "../../state/home-directory";
@@ -112,7 +113,7 @@ export function FilterSheetBody(props: {
     </View>
   );
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View {...pluginRoot} style={{ flex: 1, minHeight: 0 }}>
       <ScrollView
         ref={scrollRef}
         {...detailScrollProps("inset")}

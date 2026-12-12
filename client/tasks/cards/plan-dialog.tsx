@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE } from "../../ui/tokens/sheet";
 import React from "react";
 import { Platform, Pressable, View, type GestureResponderEvent } from "react-native";
@@ -68,7 +69,7 @@ export function TaskPlanDialog(props: {
   return (
     <Modal title={cardStrings(props.language).planRequest} open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <Modal.Content contentContainerStyle={props.touch ? { paddingHorizontal: SHEET_EDGE } : undefined}>
-        <View testID="task-plan-dialog">
+        <View {...pluginRoot} testID="task-plan-dialog">
           <HoverPreviewContext.Provider value>
             <MarkdownView text={props.text} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={size} />
           </HoverPreviewContext.Provider>

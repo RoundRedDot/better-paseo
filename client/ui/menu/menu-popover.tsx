@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import React, { useContext, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -63,7 +64,7 @@ export function MenuPopover(props: {
   };
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onShow={measure} onRequestClose={props.onClose}>
-      <View ref={stageRef} collapsable={false} testID={`${id}-stage`} onLayout={measure} style={{ flex: 1 }}>
+      <View {...pluginRoot} ref={stageRef} collapsable={false} testID={`${id}-stage`} onLayout={measure} style={{ flex: 1 }}>
         <Pressable accessibilityLabel={props.closeLabel} testID={`${id}-backdrop`} onPress={props.onClose} style={StyleSheet.absoluteFill} />
         <View accessibilityViewIsModal onAccessibilityEscape={props.onClose} pointerEvents={frame ? "box-none" : "none"} testID={`${id}-popover`}
           // Android only routes native scroll touches through ancestors whose bounds contain them.

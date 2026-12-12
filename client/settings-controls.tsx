@@ -53,6 +53,7 @@ export function Toggle({
   return (
     <Pressable
       accessibilityRole="switch"
+      style={{ borderRadius: 12 }}
       // React Native Web does not map `accessibilityState.checked` onto a
       // Pressable, so the ARIA attribute is set directly as well.
       aria-checked={value}

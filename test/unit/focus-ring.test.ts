@@ -1,5 +1,5 @@
 /**
- * Pointer focus loses the host's focus ring, keyboard focus keeps it
+ * Pointer focus hides the outline, keyboard focus gets a neutral one
  * (`client/components/focus-ring.ts`). Paseo draws its ring for
  * `*:focus-visible`, and Chromium starts matching that on a clicked element at
  * the next key press, so the modality is recorded when focus arrives.
@@ -117,10 +117,17 @@ afterEach(() => {
 });
 
 describe("pointer focus ring", () => {
-  it("installs one rule that outranks the host's *:focus-visible, scoped to plugin roots", () => {
+  it("uses the card outline for keyboard focus on plugin roots and their children only", () => {
     const { doc, remove } = setup();
     const rules = [...doc.styles.values()].map((style) => style.textContent).join("\n");
     expect(rules).toContain(`[${PLUGIN_ROOT_ATTRIBUTE}] [${POINTER_FOCUS_ATTRIBUTE}]:focus-visible`);
+    expect(rules).toContain(`[${PLUGIN_ROOT_ATTRIBUTE}]:focus-visible,\n[${PLUGIN_ROOT_ATTRIBUTE}] :focus-visible {`);
+    expect(rules).toContain("outline-color: var(--colors-foreground-muted, #71717a)");
+    expect(rules).toContain("outline-width: 1px");
+    expect(rules).toContain("outline-offset: 2px");
+    expect(rules).toContain('[role="switch"]');
+    expect(rules).toContain('[role="menuitem"]');
+    expect(rules).toContain("outline-style: solid");
     expect(rules).toContain("outline: none");
     expect(rules).not.toContain("!important");
     remove();

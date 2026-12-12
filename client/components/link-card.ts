@@ -69,7 +69,7 @@ ${previewPanelCss({ head: ".head", button: ".btn" })}
 .btn:hover, .btn:focus-visible { background-color: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); }
 .btn:active { background-color: color-mix(in srgb, var(--fg) 14%, transparent); color: var(--fg); }
 .btn:focus { outline: none; }
-.btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.btn:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 .btn svg { flex: none; }
 .btn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
   padding: 4px 6px; border: 0; border-radius: 4px; background: var(--bg); color: var(--fg);
@@ -86,7 +86,7 @@ ${previewPanelCss({ head: ".head", button: ".btn" })}
 .go:hover { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px);
   background-size: 5px 0.5px; background-repeat: repeat-x; background-position: 0 100%; }
 .go:focus { outline: none; }
-.go:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.go:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 
 .message { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 .message[data-tone="error"] { color: var(--danger); }
@@ -249,7 +249,6 @@ function themeVars(tokens: ExtendedThemeTokens): Array<[string, string]> {
     ["--border", tokens.v2.border], ["--head-bg", previewHeaderLook(tokens).backgroundColor],
     ["--shadow", edgeShadow(edge, floatShadow(tokens))], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
-    ["--ring", tokens.accent],
     ["--tip-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest)], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
 }

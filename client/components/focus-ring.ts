@@ -15,14 +15,23 @@ export const POINTER_FOCUS_ATTRIBUTE = "data-bcpointer";
 export const pluginRoot = { dataSet: { bcroot: "" } } as unknown as ViewProps;
 
 /**
- * The host's ring stays for keyboard focus; only focus a pointer gave one of
- * our elements loses it. Three attribute selectors outweigh the host's
- * `*:focus-visible` (one pseudo-class), with no `!important`.
+ * Use the same muted outline as task cards, scoped to our surfaces. Leave
+ * outline-style to the host so fields with a custom border keep that treatment.
  */
-const RULES = `[${PLUGIN_ROOT_ATTRIBUTE}] [${POINTER_FOCUS_ATTRIBUTE}]:focus-visible,
+const RULES = `[${PLUGIN_ROOT_ATTRIBUTE}]:focus-visible,
+[${PLUGIN_ROOT_ATTRIBUTE}] :focus-visible {
+  outline-color: var(--colors-foreground-muted, #71717a);
+  outline-width: 1px;
+  outline-offset: 2px;
+}
+/* Paseo omits menu items and expects a host-specific track inside switches. */
+[${PLUGIN_ROOT_ATTRIBUTE}] :where([role="switch"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):not([aria-disabled="true"]):focus-visible {
+  outline-style: solid;
+}
+[${PLUGIN_ROOT_ATTRIBUTE}] [${POINTER_FOCUS_ATTRIBUTE}]:focus-visible,
 [${PLUGIN_ROOT_ATTRIBUTE}][${POINTER_FOCUS_ATTRIBUTE}]:focus-visible { outline: none; }`;
 
-/** Where the caret shows focus: a field keeps the host's own treatment. */
+/** A field keeps its focus hint even after a pointer press. */
 function isTextEntry(element: Element): boolean {
   return (
     element.tagName === "INPUT" ||
@@ -47,7 +56,7 @@ function isTextEntry(element: Element): boolean {
  * arrives under a pointer press is tagged with `data-bcpointer` until the
  * element loses it, and the rule above hides the ring for tagged elements of
  * ours only. Tab and other keyboard focus are never tagged, so keyboard users
- * keep the host's ring, and the host's own controls are untouched. A key
+ * keep the neutral ring, and the host's own controls are untouched. A key
  * press forgets the pending pointer target, so focus that a key moves later
  * (Tab, Shift+Tab back to the same row) is keyboard focus again.
  *

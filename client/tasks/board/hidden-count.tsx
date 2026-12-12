@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import { scrollEdgeShadow } from "../../ui/tokens/float";
 import React, { useLayoutEffect, useRef, useState } from "react";
@@ -88,7 +89,7 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
   const dot = statusMarkSize(14) / 2;
   const body = <>
     <Text style={{ color: theme.colors.foregroundMuted }}>{language === "zh" ? "当前筛选或搜索隐藏了以下任务。" : "The current filters or search hide these tasks."}</Text>
-    {groups.map((group) => <View key={group.lane} testID={`hidden-tasks-${group.lane}`} style={{ gap: 8 }}>
+    {groups.map((group) => <View {...pluginRoot} key={group.lane} testID={`hidden-tasks-${group.lane}`} style={{ gap: 8 }}>
       <HoverControl base={theme.colors.surface0} foreground={theme.colors.foreground} testID={`hidden-tasks-toggle-${group.lane}`} accessibilityRole="button" accessibilityLabel={`${group.label} · ${group.tasks.length}`} accessibilityState={{ expanded: !collapsed.has(group.lane) }} onPress={() => setCollapsed((previous) => {
         const next = new Set(previous);
         if (next.has(group.lane)) next.delete(group.lane);
@@ -122,7 +123,7 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
     {open ? <Modal title={title} open onOpenChange={setOpen}>
       <Modal.Content scrollable={!onClearFilters} contentContainerStyle={onClearFilters ? { paddingHorizontal: 0, paddingTop: 0, paddingBottom: compact ? 16 : 24, gap: 0, flex: 1, minHeight: 0 } : { gap: 16, ...(touch && { paddingHorizontal: SHEET_EDGE }) }}>
         {onClearFilters ? <ScrollView testID="hidden-tasks-scroll" onLayout={(event) => { scrollMetrics.current.viewport = event.nativeEvent.layout.height; updateShadow(); }} onContentSizeChange={(_width, height) => { scrollMetrics.current.content = height; updateShadow(); }} onScroll={(event) => { scrollMetrics.current.offset = event.nativeEvent.contentOffset.y; updateShadow(); }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: touch ? SHEET_EDGE : 24, paddingTop: 20, paddingBottom: 16, gap: 16 }}>{body}</ScrollView> : body}
-        {onClearFilters ? <View testID="hidden-tasks-actions" style={{ ...sheetFooterStyle(touch ? theme.colors.surface2 : theme.colors.border), paddingHorizontal: touch ? SHEET_EDGE : 24, backgroundColor: theme.colors.surface0, boxShadow: hasMore ? scrollEdgeShadow(taskTokens(theme).isDark, "up") : undefined, flexDirection: "row", ...(touch ? null : { justifyContent: "flex-end" }) }}>
+        {onClearFilters ? <View {...pluginRoot} testID="hidden-tasks-actions" style={{ ...sheetFooterStyle(touch ? theme.colors.surface2 : theme.colors.border), paddingHorizontal: touch ? SHEET_EDGE : 24, backgroundColor: theme.colors.surface0, boxShadow: hasMore ? scrollEdgeShadow(taskTokens(theme).isDark, "up") : undefined, flexDirection: "row", ...(touch ? null : { justifyContent: "flex-end" }) }}>
           <Pressable testID="hidden-tasks-clear-filters" accessibilityRole="button" accessibilityLabel={clearLabel} onPress={() => { setOpen(false); onClearFilters(); }} style={touch ? sheetButtonStyle({ minHeight: taskControlHeight(44, scale), accent: theme.colors.accent, surface2: theme.colors.surface2 }) : { minHeight: taskControlHeight(32, scale), paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: theme.colors.accent }}>
             <Text style={{ fontSize: HOST_FONT.base, lineHeight: HOST_LINE.base, color: touch ? theme.colors.foreground : theme.colors.accentForeground }}>{clearLabel}</Text>
           </Pressable>

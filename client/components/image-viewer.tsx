@@ -1,3 +1,4 @@
+import { pluginRoot } from "./focus-ring";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -454,7 +455,7 @@ function ViewerBody({ onClose, uri, width, height, label, tokens, path, onReveal
   });
 
   return (
-    <View ref={rootRef} testID="image-viewer-layer" style={styles.root}>
+    <View {...pluginRoot} ref={rootRef} testID="image-viewer-layer" style={styles.root}>
       <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: backdropOpacity }]} />
       <SafeInset style={styles.safe}>
         <View style={styles.stage}>

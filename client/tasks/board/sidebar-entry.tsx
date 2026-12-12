@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -74,7 +75,7 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
 function TasksRow(props: PluginSidebarItemProps & { label: string; trailing?: ReactNode }) {
   const intent = useBoardIntent(usePaseo());
   return (
-    <View {...intent}>
+    <View {...pluginRoot} {...intent}>
       <SidebarRow
         icon="SquareKanban"
         label={props.label}
@@ -267,7 +268,7 @@ function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings
   const ready = tasks.ready && !tasks.error;
   const history = ready && !tasks.historyError && tasks.settled !== false && !tasks.historyBlocked;
   return (
-    <View {...intent}>
+    <View {...pluginRoot} {...intent}>
       <SidebarOverview
         theme={theme}
         language={language}

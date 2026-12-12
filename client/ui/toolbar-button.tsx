@@ -1,3 +1,4 @@
+import { pluginRoot } from "../components/focus-ring";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle, type StyleProp, type ViewProps, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -433,10 +434,10 @@ export function AnchoredToolbarDetails({ anchor, close, children, tokens, width 
   }, [movable, bounds, Boolean(origin)]);
   return (
     <Modal visible transparent animationType="none" onRequestClose={close} onShow={() => { setShown(true); measure(); }} statusBarTranslucent>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close preview"
+      <Pressable {...pluginRoot} accessibilityRole="button" accessibilityLabel="Close preview"
         onPress={close} style={StyleSheet.absoluteFill} />
       <SafeInset pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-        <View ref={stageRef} collapsable={false} testID="toolbar-details-stage" pointerEvents="box-none"
+        <View {...pluginRoot} ref={stageRef} collapsable={false} testID="toolbar-details-stage" pointerEvents="box-none"
           onLayout={measure} style={{ flex: 1 }}>
           <View ref={panelRef} testID="toolbar-details-panel" accessibilityViewIsModal
             pointerEvents={origin ? "auto" : "none"} accessibilityElementsHidden={!origin}

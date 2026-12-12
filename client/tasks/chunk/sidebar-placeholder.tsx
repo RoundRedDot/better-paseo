@@ -1,3 +1,4 @@
+import { pluginRoot } from "../../components/focus-ring";
 import React from "react";
 import { Platform, View } from "react-native";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
@@ -33,7 +34,7 @@ export function TasksSidebarPlaceholder(props: PluginSidebarItemProps) {
     ? { onPointerEnter: requestChunk, onFocus: requestChunk }
     : { onTouchStart: requestChunk };
   return (
-    <View {...intent}>
+    <View {...pluginRoot} {...intent}>
       <SidebarRow
         icon="SquareKanban"
         label={BOARD_STRINGS[language].name}
