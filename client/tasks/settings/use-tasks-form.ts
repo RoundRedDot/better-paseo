@@ -99,7 +99,7 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     setLocalError(null);
     // The board fields, title lines and sidebar count reset; clearing sidebarCount lets
     // the device follow the layout default again (hidden on phones, shared default elsewhere).
-    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), openShortcut, sidebarCount: null }, [...DEVICE_BOARD_FIELDS, "titleLines", "sidebarCount"]); }
+    try { await device.restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), openShortcut, sidebarCount: null, sidebarOverview: false }, [...DEVICE_BOARD_FIELDS, "titleLines", "sidebarCount", "sidebarOverview"]); }
     catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); return; }
     if (enabled === null) await reset();
     else if (shared.status === "ready" && revision !== null && !saving) {
@@ -133,6 +133,11 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     try { await device.update({ openShortcut }); }
     catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); }
   }, [device.update]);
+  const setSidebarOverview = useCallback(async (sidebarOverview: boolean) => {
+    setLocalError(null);
+    try { await device.update({ sidebarOverview }); }
+    catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); }
+  }, [device.update]);
   const setTitleLines = useCallback(async (titleLines: CardTitleLineCount) => {
     setLocalError(null);
     try { await device.update({ titleLines }); }
@@ -144,7 +149,7 @@ export function useTasksForm(layout?: { compact?: boolean; platform?: string }) 
     if (enabled === false) setTurnedOnHere(false);
   }, [enabled]);
 
-  return { settings, openShortcut, shortcutReady: device.ready, setOpenShortcut, titleLines: device.titleLines, setTitleLines, localError: localError ?? device.error, conflict, commit, setEnabled, restoreDefaults, restoreCardDefaults, restoreBoardDefaults, turnedOn: turnedOn && enabled === true };
+  return { settings, sidebarOverview: device.values?.sidebarOverview === true, setSidebarOverview, openShortcut, shortcutReady: device.ready, setOpenShortcut, titleLines: device.titleLines, setTitleLines, localError: localError ?? device.error, conflict, commit, setEnabled, restoreDefaults, restoreCardDefaults, restoreBoardDefaults, turnedOn: turnedOn && enabled === true };
 }
 
 export type TasksForm = ReturnType<typeof useTasksForm>;

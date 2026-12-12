@@ -1,3 +1,5 @@
+const sidebarSupport = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
 import { chatTarget } from "../../client/tasks/cards/detail-chat";
 import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
@@ -170,7 +172,7 @@ import { createLaneMotionStore, LaneMotionLayer, LaneMotionProvider } from "../.
 import { TasksSidebarEntry } from "../../client/tasks/board/sidebar-entry";
 import { setHostsApiForTests } from "../../client/tasks/board/all-hosts";
 import { contributeTasks } from "../../client/tasks/contribute";
-import { boardClearCount, consumeBoardOpen, encodeBoardParams, lastBoardParams, rememberBoardParams, rememberBoardRoute, rememberCollapsed, rememberLane, rememberedCollapsed, requestBoardClear, requestBoardOpen, resetBoardSessions, EMPTY_PARAMS, type BoardParams } from "../../client/tasks/board/params";
+import { boardClearCount, consumeBoardOpen, encodeBoardParams, lastBoardParams, rememberBoardParams, rememberBoardRoute, rememberCollapsed, rememberLane, rememberedLane, rememberedCollapsed, requestBoardClear, requestBoardOpen, resetBoardSessions, EMPTY_PARAMS, type BoardParams } from "../../client/tasks/board/params";
 import { TabletToolbar } from "../../client/tasks/board/tablet-toolbar";
 import { DesktopFilterBar as DesktopFilterBarMemo, DesktopToolbar as DesktopToolbarMemo } from "../../client/tasks/board/filter-bar";
 import { LaneWidthMark } from "../../client/tasks/board/lane-width-mark";
@@ -8878,6 +8880,54 @@ describe("Tasks board, phone lane swipe and the host's pans", () => {
 });
 
 describe("Tasks sidebar entry", () => {
+  it("keeps a saved overview dormant on an older app without loading board history", async () => {
+    sidebarSupport.enabled = false;
+    const tasks = vi.spyOn(data, "useTasks");
+    try {
+      const row = entry(null);
+      await act(async () => deviceTasksStore().update({ sidebarOverview: true, sidebarCount: "input-only" }));
+      expect(textOf(row)).toBe("1");
+      expect(hostsById("sidebar-overview")).toHaveLength(0);
+      expect(tasks).not.toHaveBeenCalled();
+    } finally {
+      sidebarSupport.enabled = true;
+    }
+  });
+
+  it("uses a muted keyboard outline that fits between adjacent overview buttons on web", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    entry(null);
+    await act(async () => deviceTasksStore().update({ sidebarOverview: true, showArchived: true }));
+    for (const id of ["subtasks", "needs_input", "running", "review", "done", "archived"]) {
+      const style = StyleSheet.flatten(hostsById(`sidebar-overview-${id}`)[0]!.props.style);
+      expect(style).toMatchObject({ outlineColor: taskTokens(theme).foregroundMuted, outlineWidth: 1, outlineOffset: 1 });
+      expect(style.outlineStyle).toBeUndefined();
+    }
+  });
+
+  it("opens a lane from the overview, follows device filters and restores the original row", async () => {
+    const open = vi.fn();
+    entry(null, open);
+    const store = deviceTasksStore();
+    await act(async () => store.update({ sidebarOverview: true, showArchived: true, hideSubtasks: false }));
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    for (const lane of Object.values(handle.lanes)) {
+      expect(textOf(hostsById(`sidebar-overview-${lane.id}`)[0]!)).toContain(String(lane.cards.length));
+    }
+    await act(async () => hostsById("sidebar-overview-subtasks")[0]!.props.onPress());
+    expect(store.snapshot().values?.hideSubtasks).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => store.update({ showArchived: false }));
+    expect(hostsById("sidebar-overview-archived")).toHaveLength(0);
+    act(() => hostsById("sidebar-overview-done")[0]!.props.onPress());
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ screenId: "tasks" }));
+    act(() => { renderer!.unmount(); renderer = TestRenderer.create(screen(true)); });
+    expect(rememberedLane("host-1")).toBe("done");
+    act(() => renderer!.unmount());
+    await act(async () => store.update({ sidebarOverview: false }));
+    expect(textOf(entry(null))).toBe("122");
+  });
+
   function entry(screenId: string | null, openScreen = vi.fn(), compact = false) {
     act(() => {
       renderer = TestRenderer.create(

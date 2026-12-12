@@ -1,5 +1,7 @@
+const sidebarSupport = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
 vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => "/Users/example" }));
-import { measureHostTree } from "./helpers/yoga-host-layout";
+import { measureHostTree, settleHostLayout } from "./helpers/yoga-host-layout";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import type { AgentUpdate } from "../../shared/agent-updates";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
@@ -328,6 +330,55 @@ describe("Tasks half of the settings page", () => {
     await act(async () => byLabel(r, "Show the archived lane").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values?.showArchived).toBe(true);
+  });
+
+  it.each([["zh", 252], ["en", 260], ["zh", 360], ["en", 390]] as const)("keeps overview labels inside the %s sidebar at %i", async (language, width) => {
+    state.language = language;
+    makeSettings({ values: STOCK_SETTINGS });
+    const r = panel(false);
+    await act(async () => deviceTasksStore().update({ sidebarOverview: true, showArchived: true }));
+    const frames = await settleHostLayout(() => byTestID(r, "sidebar-overview")[0]!, { width, wrapText: true });
+    const cells = ["needs_input", "running", "review", "done", "archived"].map((lane) => frames.get(byTestID(r, "sidebar-overview-" + lane)[0]!)!);
+    for (const cell of cells) {
+      expect(cell.left).toBeGreaterThanOrEqual(0);
+      expect(cell.left + cell.width).toBeLessThanOrEqual(width);
+      expect(cell.width).toBeGreaterThanOrEqual(44);
+    }
+    expect(new Set(cells.slice(0, 3).map((cell) => cell.top)).size).toBe(1);
+    expect(cells[3]!.top).toBeGreaterThan(cells[0]!.top);
+    expect(cells[4]!.top).toBe(cells[3]!.top);
+    expect(cells[3]!.width).toBeGreaterThan(cells[0]!.width);
+    act(() => r.unmount());
+  });
+
+  it("keeps the legacy settings and preview with a saved overview on an older app", async () => {
+    sidebarSupport.enabled = false;
+    try {
+      makeSettings();
+      const r = panel(false);
+      await act(async () => deviceTasksStore().update({ sidebarOverview: true }));
+      expect(byTestID(r, "tasks-sidebar-preview")).toHaveLength(1);
+      expect(byTestID(r, "sidebar-overview")).toHaveLength(0);
+      expect(textOf(r.root)).not.toContain("Task overview");
+      act(() => r.unmount());
+    } finally {
+      sidebarSupport.enabled = true;
+    }
+  });
+
+  it("previews the sidebar overview locally and restores the old count mode", async () => {
+    const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "input-only" } } });
+    const r = panel(false);
+    const toggle = () => byLabel(r, "Task overview").props.onPress();
+    await act(async () => toggle());
+    expect(byTestID(r, "sidebar-overview").length).toBe(1);
+    expect(byTestID(r, "sidebar-overview-archived")).toHaveLength(0);
+    await act(async () => byLabel(r, "Show the archived lane").props.onPress());
+    expect(byTestID(r, "sidebar-overview-archived")).toHaveLength(1);
+    expect(api.save).not.toHaveBeenCalled();
+    await act(async () => toggle());
+    expect(byTestID(r, "tasks-sidebar-preview-needs_input")).toHaveLength(1);
+    expect(byTestID(r, "tasks-sidebar-preview-running")).toHaveLength(0);
   });
 
   it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", (count, expected) => {

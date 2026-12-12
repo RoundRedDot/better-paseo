@@ -47,6 +47,7 @@ import { SearchCoverageItems } from "./search-coverage";
 import { SearchQueryChip } from "./filter-bar";
 import { PhoneSearch } from "./phone-search";
 import { defaultLane, laneAfter, swallowsTap, swipeStep, tabsOverflow, type TabBox } from "./navigation";
+import { useSidebarLane } from "./sidebar-lane";
 import { activeFilterCount, rememberLane, rememberedLane, rememberPhoneLaneOffset, rememberedPhoneLaneOffset, rememberPhoneTabsOffset, rememberedPhoneTabsOffset, resolveBoardParams } from "./params";
 import { sameDetailsBoard, useDetailChat, useDetailReads, useParentTitle } from "./details-sidebar";
 import { LANE_EMPTY_ICON, sortLabel } from "./strings";
@@ -174,6 +175,8 @@ export function PhoneBoard(props: {
     },
     [board.lanes, chosen, laneOrder, hostId, reduced, enterOpacity, enterX, leaveOpacity, leaveX],
   );
+
+  useSidebarLane(hostId, board.visible, laneOrder, select);
 
   // Swipes. On iOS and Android the lanes are pages of a native horizontal
   // pager: its pan takes a horizontal drag at the platform's touch slop,

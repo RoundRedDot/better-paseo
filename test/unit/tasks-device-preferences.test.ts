@@ -9,6 +9,19 @@ function disk(initial: string | null = null) {
 }
 
 describe("device Tasks preferences", () => {
+  it("keeps the legacy count readable when the sidebar overview is enabled", async () => {
+    const storage = disk(JSON.stringify({ ...defaults, sidebarCount: "input-only" }));
+    const store = createDeviceTasksStore(storage);
+    store.load(defaults);
+    expect(store.snapshot().values?.sidebarOverview).toBeUndefined();
+    await store.update({ sidebarOverview: true });
+    const restarted = createDeviceTasksStore(storage);
+    restarted.load(defaults);
+    expect(restarted.snapshot().values).toMatchObject({ sidebarCount: "input-only", sidebarOverview: true });
+    await restarted.update({ sidebarOverview: false });
+    expect(restarted.snapshot().values?.sidebarCount).toBe("input-only");
+  });
+
   it("migrates the host fields once, persists them, and ignores subsequent host changes", async () => {
     const storage = disk();
     const store = createDeviceTasksStore(storage);

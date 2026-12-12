@@ -50,6 +50,7 @@ import {
   type SidebarPreference,
 } from "./sidebar-model";
 import { BoardSheet, type BoardSheetHandle } from "./board-sheet";
+import { useSidebarLane } from "./sidebar-lane";
 import { activeFilterCount, rememberCollapsed, rememberedCollapsed } from "./params";
 import { FilterSheetBody } from "./filter-sheet";
 import { sortsLoadedOnly } from "./sort";
@@ -441,6 +442,8 @@ export function DesktopBoard(props: {
     },
     [setCollapsed, uncover, laneSizing],
   );
+
+  useSidebarLane(hostId, board.visible && boardWidth > 0, laneOrder, showLane);
 
   // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
   const reveal = useCallback(

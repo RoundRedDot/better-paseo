@@ -4,10 +4,10 @@ import { Platform, Pressable, View } from "react-native";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
-import { type CountScope } from "../data";
+import { filterLanes, useTasks, withSubagentCards, type CountScope } from "../data";
 import { firstPromptStoreFor, firstPromptsVersion, subscribeFirstPrompts } from "../data/first-prompt";
 import { subagentFirstPrompts } from "../data/subagent-timeline";
 import { conversationSearchFor } from "../data/search-conversations";
@@ -16,7 +16,10 @@ import { useDeviceTasksPreferences } from "../device-preferences";
 import { LANE_STATUS, hostKeyOf, remoteCard, type TaskCard } from "../model";
 import { HOST_FONT, TaskText as Text, TasksTypography } from "../typography";
 import { useTasksLanguage } from "../i18n";
-import { canShowAllHosts, useAllHostsCounts, useConfiguredHosts } from "./all-hosts";
+import { useSidebarOverviewSupport } from "./sidebar-version";
+import { SidebarOverview } from "./sidebar-overview";
+import { requestSidebarLane } from "./sidebar-lane";
+import { canShowAllHosts, useAllHostsBoard, useAllHostsCounts, useConfiguredHosts } from "./all-hosts";
 import { useTasksSettings } from "./enabled";
 import { sidebarCountParts, sidebarCountText, type SidebarCountPart } from "./navigation";
 import { encodeBoardParams, hostScope, lastBoardParams, pickedHosts, rememberBoardParams, rememberBoardRoute, requestBoardClear, requestBoardOpen, resolveBoardParams, subscribeBoardParams } from "./params";
@@ -46,6 +49,7 @@ const SCREEN_ID = "tasks";
  * item only in providers, so a null item leaves no gap.
  */
 export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?: ReactNode }) {
+  const overviewSupported = useSidebarOverviewSupport();
   const shared = useTasksSettings(props.host.id);
   const device = useDeviceTasksPreferences(shared, { compact: props.layout.compact, platform: props.layout.platform });
   const settings = device.settings ?? shared;
@@ -56,9 +60,10 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
   // "none" override (or compact native default) never flashes an unwanted subscription (#94).
   if (!device.ready && !device.error) return <TasksRow {...props} label={BOARD_STRINGS[language].name} />;
   loadMark("sidebar.full");
-  const mode = settings.sidebar.count;
+  const overview = overviewSupported && device.values?.sidebarOverview === true;
+  const mode = overview ? "all" : settings.sidebar.count;
   const label = BOARD_STRINGS[language].name;
-  return mode === "none" ? <TasksRow {...props} label={label} /> : <CountedTasksRow {...props} label={label} mode={mode} settings={settings} />;
+  return mode === "none" ? <TasksRow {...props} label={label} /> : <CountedTasksRow {...props} label={label} mode={mode} settings={settings} overview={overview} />;
 }
 
 /**
@@ -126,7 +131,7 @@ function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSett
 }
 
 /** Needs input, running and review, in the board's lane order, as the board's filters leave them; needs input in the warning colour. */
-function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: Exclude<SidebarCount, "none">; settings: TasksSettings }) {
+function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: Exclude<SidebarCount, "none">; settings: TasksSettings; overview: boolean }) {
   const paseo = usePaseo();
   const scope = useBoardCountScope(paseo, props.host.id, props.settings);
   const counts = useAllHostsCounts(props.host, paseo, props.mode === "all", scope);
@@ -176,31 +181,37 @@ function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: 
   }, [hint]);
   const colors = props.theme.colors;
   const warning = useTaskTokens(props.theme).status.warning;
+  const hiddenControl = hidden.length > 0 ? <HiddenCount tasks={hidden} theme={props.theme} language={language} fields={effectiveCard(props.settings, props.layout.compact)} compact={props.layout.compact} hostId={props.host.id} clearLabel={BOARD_STRINGS[language].clearFilters} onClearFilters={() => {
+    const cleared = clearedParams(lastBoardParams(props.host.id));
+    // The store keeps the sidebar's own counts honest; an open board cannot
+    // take new props, so it applies the request itself.
+    rememberBoardParams(props.host.id, cleared);
+    requestBoardClear(props.host.id);
+    if (props.currentScreen?.screenId !== SCREEN_ID) {
+      const route = encodeBoardParams(cleared);
+      // A newly mounted board restores this route before reading the session.
+      rememberBoardRoute(props.host.id, route, cleared);
+      props.openScreen({ screenId: SCREEN_ID, params: route });
+    }
+  }} /> : null;
   const trailing =
-    parts.length > 0 || hidden.length > 0 ? (
+    !props.overview && (parts.length > 0 || hidden.length > 0) ? (
       // The host's row scales its own label with the interface size; the counts follow the same ramp.
       <TasksTypography theme={props.theme}>
         <View ref={countsAnchor} testID="sidebar-counts-area" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6, marginVertical: -6, paddingLeft: 16, marginLeft: -16, paddingRight: 8, marginRight: -8 }}>
-          {hidden.length > 0 ? <HiddenCount tasks={hidden} theme={props.theme} language={language} fields={effectiveCard(props.settings, props.layout.compact)} compact={props.layout.compact} hostId={props.host.id} clearLabel={BOARD_STRINGS[language].clearFilters} onClearFilters={() => {
-            const cleared = clearedParams(lastBoardParams(props.host.id));
-            // The store keeps the sidebar's own counts honest; an open board cannot
-            // take new props, so it applies the request itself.
-            rememberBoardParams(props.host.id, cleared);
-            requestBoardClear(props.host.id);
-            if (props.currentScreen?.screenId !== SCREEN_ID) {
-              const route = encodeBoardParams(cleared);
-              // A newly mounted board restores this route before reading the session.
-              rememberBoardRoute(props.host.id, route, cleared);
-              props.openScreen({ screenId: SCREEN_ID, params: route });
-            }
-          }} /> : null}
+          {hiddenControl}
           <View accessibilityLabel={sidebarCountText(parts, language)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             {parts.map((part) => part.lane === "needs_input" && cards.length ? <Pressable key={part.lane} testID="sidebar-open-questions" accessibilityRole="button" accessibilityLabel={language === "zh" ? "查看待回答问题" : "View questions"} onPress={(event) => { event.stopPropagation(); dialog.open(cards[0]!); }}><SidebarCountIndicator part={part} theme={props.theme} language={language} color={warning} /></Pressable> : <SidebarCountIndicator key={part.lane} part={part} theme={props.theme} language={language} color={part.lane === "needs_input" ? warning : colors.foregroundMuted} />)}
           </View>
         </View>
       </TasksTypography>
     ) : undefined;
-  return <><TasksRow {...props} trailing={trailing} /><TaskQuestionDialog store={dialog} paseo={paseo} cardById={(id) => renderedQuestions.find((card) => card.id === id)} cardOn={(id, host) => renderedQuestions.find((card) => card.id === id && hostKeyOf(card) === host)} submit={submit} cards={cards} compact={props.layout.compact} theme={props.theme} language={language} onOpen={(id, via) => {
+  const entry = props.overview ? (
+    <TasksTypography theme={props.theme}>
+      <OverviewEntry {...props} scope={scope} hidden={hiddenControl} onQuestion={cards.length ? () => dialog.open(cards[0]!) : undefined} />
+    </TasksTypography>
+  ) : <TasksRow {...props} trailing={trailing} />;
+  return <>{entry}<TaskQuestionDialog store={dialog} paseo={paseo} cardById={(id) => renderedQuestions.find((card) => card.id === id)} cardOn={(id, host) => renderedQuestions.find((card) => card.id === id && hostKeyOf(card) === host)} submit={submit} cards={cards} compact={props.layout.compact} theme={props.theme} language={language} onOpen={(id, via) => {
     const host = hostKeyOf({ host: via });
     const card = findCardOn(id, host);
     const agentId = card?.subagent ? card.parent?.id ?? id : id;
@@ -223,4 +234,62 @@ function SidebarCountIndicator({ part, theme, language, color }: { part: Sidebar
     <StatusIcon kind={LANE_STATUS[part.lane]} size={14} theme={theme} />
     <Text style={{ fontSize: HOST_FONT.sm, ...(part.lane === "needs_input" ? { fontWeight: "600" as const } : null), color, fontVariant: ["tabular-nums"] }}>{part.count}</Text>
   </View>;
+}
+
+/** Only the opt-in overview keeps history subscribed. Use the board's loaded pages and filters. */
+function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings; scope: CountScope; hidden: ReactNode; onQuestion?: () => void }) {
+  const { host, scope, settings, theme } = props;
+  const paseo = usePaseo();
+  const toast = useToast();
+  const language = useTasksLanguage();
+  const intent = useBoardIntent(paseo);
+  const { update } = useDeviceTasksPreferences(settings);
+  const options = useMemo(() => ({
+    includeDone: true,
+    includeArchived: settings.board.showArchived,
+    doneWindow: scope.doneWindow ?? settings.board.doneWindow,
+  }), [scope.doneWindow, settings.board.doneWindow, settings.board.showArchived]);
+  const own = useTasks(paseo, options);
+  const { tasks } = useAllHostsBoard(host, paseo, own, options, scope.filters.hosts ?? null);
+  const lanes = useMemo(() => {
+    const all = withSubagentCards(tasks.lanes);
+    const messages = new Map<string, string>();
+    if (scope.firstMessage) {
+      for (const lane of Object.values(all)) {
+        for (const card of lane.cards) {
+          const text = scope.firstMessage(card);
+          if (text !== undefined) messages.set(card.id, text);
+        }
+      }
+    }
+    return filterLanes(all, scope.filters, messages, scope.home);
+  }, [tasks.lanes, scope]);
+  const ready = tasks.ready && !tasks.error;
+  const history = ready && !tasks.historyError && tasks.settled !== false && !tasks.historyBlocked;
+  return (
+    <View {...intent}>
+      <SidebarOverview
+        theme={theme}
+        language={language}
+        compact={props.layout.compact}
+        hideSubtasks={scope.filters.hideSubtasks}
+        hidden={props.hidden}
+        counts={{
+          needs_input: ready ? lanes.needs_input.cards.length : null,
+          running: ready ? lanes.running.cards.length : null,
+          review: ready ? lanes.review.cards.length : null,
+          done: history && !lanes.done.initialLoading ? lanes.done.cards.length : null,
+          archived: options.includeArchived ? (history && !lanes.archived.initialLoading ? lanes.archived.cards.length : null) : undefined,
+        }}
+        onToggle={() => {
+          void update({ hideSubtasks: !scope.filters.hideSubtasks }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)));
+        }}
+        onOpen={(lane) => {
+          if (lane === "needs_input" && props.onQuestion) return props.onQuestion();
+          requestSidebarLane(host.id, lane);
+          props.openScreen({ screenId: SCREEN_ID, params: encodeBoardParams(lastBoardParams(host.id)) });
+        }}
+      />
+    </View>
+  );
 }

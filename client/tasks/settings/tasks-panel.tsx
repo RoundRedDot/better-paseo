@@ -27,6 +27,8 @@ import { HOST_FONT, TaskText, TasksTypography } from "../typography";
 import { StatusIcon } from "../cards";
 import { taskTokens } from "../cards/tokens";
 import { LANE_STATUS } from "../model";
+import { useSidebarOverviewSupport } from "../board/sidebar-version";
+import { SidebarOverview } from "../board/sidebar-overview";
 import { sidebarCountParts, sidebarCountText } from "../board/navigation";
 import { BOARD_STRINGS } from "../board/strings";
 import { tasksBoardOpener } from "../board/enabled";
@@ -293,6 +295,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
   const { strings, language } = useStrings();
   const form = useTasksForm({ compact: layout?.compact ?? look.compact, platform: layout?.platform });
   const { settings, commit, titleLines, setTitleLines } = form;
+  const overviewSupported = useSidebarOverviewSupport();
   const switchSection = (
     <View style={styles.section}>
       <Group look={look}>
@@ -438,7 +441,23 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
 
   const sidebar = (
     <Section title={strings.sidebarTitle} look={look}>
-      <SettingRow
+      {overviewSupported ? <SettingRow
+        first
+        title={strings.sidebarOverview}
+        description={strings.sidebarOverviewHint}
+        control={<Toggle label={strings.sidebarOverview} value={form.sidebarOverview} onChange={form.setSidebarOverview} look={look} />}
+        look={look}
+        below={form.sidebarOverview ? (
+          <TasksTypography theme={theme}>
+            <View style={{ maxWidth: 390 }}>
+              <SidebarOverview theme={theme} language={language} compact={look.compact} hideSubtasks={values.board.hideSubtasks}
+                counts={{ needs_input: 0, running: 2, review: 2, done: 16, archived: values.board.showArchived ? 65 : undefined }} />
+            </View>
+          </TasksTypography>
+        ) : null}
+      /> : null}
+      {!overviewSupported || !form.sidebarOverview ? <SettingRow
+        first={!overviewSupported}
         title={strings.sidebarCount}
         description={strings.sidebarCountHint}
         control={
@@ -451,7 +470,6 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
           />
         }
         look={look}
-        first
         stacked
         below={
           <TasksTypography theme={theme}>
@@ -472,7 +490,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
             </View>
           </TasksTypography>
         }
-      />
+      /> : null}
     </Section>
   );
 
