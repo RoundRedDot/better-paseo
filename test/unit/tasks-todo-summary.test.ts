@@ -104,6 +104,38 @@ describe("task card todo summary", () => {
     stop();
   });
 
+  it("drops a retired Todo immediately, even on a card without history reads", async () => {
+    const f = fixture();
+    const stop = f.store.watch("parent", false);
+    await Promise.resolve();
+    f.emit({ type: "timeline", item: todo(2, 3) });
+    expect(f.store.read("parent")?.completed).toBe(2);
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 5 });
+    expect(f.store.read("parent")).toBeNull();
+    expect(f.timeline.refetch).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("discards a pre-rewind page and favors a live Todo over the new history", async () => {
+    const f = fixture();
+    let finish!: (page: unknown) => void;
+    let next!: (page: unknown) => void;
+    f.timeline.refetch.mockResolvedValueOnce({ entries: [], hasOlder: true, startCursor: { epoch: "e", seq: 40 } })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { next = resolve; }));
+    const stop = f.store.watch("parent");
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 81 });
+    finish({ entries: [{ item: todo(2, 3) }], hasOlder: false });
+    await Promise.resolve();
+    expect(f.store.read("parent")).toBeNull();
+    f.emit({ type: "timeline", item: todo(1, 2) });
+    next({ entries: [{ item: todo(0, 2) }], hasOlder: false });
+    await Promise.resolve();
+    expect(f.store.read("parent")?.completed).toBe(1);
+    stop();
+  });
+
   it("refreshes after reconnect and keeps a shared subscription until the last watcher leaves", async () => {
     const f = fixture();
     f.timeline.refetch.mockResolvedValueOnce({ entries: [{ item: todo(1, 2) }], hasOlder: false })

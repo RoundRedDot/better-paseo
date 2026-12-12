@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "rea
 import type { PaseoApi, PaseoAgentTimelineEvent, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { agentMessageSchema, type AgentMessage } from "../tools/agent-message";
-import { createAgentTimelinePageReader, getAgentTimelinePageReader, isAgentTimelinePageInvalidation,
+import { createAgentTimelinePageReader, getAgentTimelinePageReader, isAgentTimelinePageInvalidation, timelineRewind,
   type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 
 type Timeline = Pick<PaseoAgentTimelineHandle, "refetch" | "subscribe">;
@@ -35,6 +35,7 @@ export function createAgentMessageSenderStore(source: () => Timeline,
   const searched = new Set<string>();
   const listeners = new Set<() => void>();
   let covered: Covered | null = null;
+  let revision = 0;
   let dirty = false;
   let pending: Promise<void> | null = null;
   let stopObserving: (() => void) | null = null;
@@ -49,9 +50,10 @@ export function createAgentMessageSenderStore(source: () => Timeline,
     return changed;
   };
 
-  async function read(ids: string[]): Promise<boolean> {
+  async function read(ids: string[], ticket: number): Promise<boolean> {
     const timeline = source();
     const tail = await pageReader.tail(timeline);
+    if (ticket !== revision) return false;
     if (tail.error) throw new Error(tail.error);
     let changed = absorb(tail.entries);
     if (!tail.startCursor || !tail.endCursor) {
@@ -67,6 +69,7 @@ export function createAgentMessageSenderStore(source: () => Timeline,
     while (!covered.complete && ids.some((id) => !senders.has(id))) {
       const cursor: Cursor = covered.start;
       const page = await pageReader.before(timeline, cursor);
+      if (ticket !== revision) return false;
       if (page.error || page.reset || page.staleCursor || page.gap || page.epoch !== cursor.epoch ||
         !page.startCursor || page.startCursor.seq >= cursor.seq) {
         covered = null;
@@ -86,8 +89,10 @@ export function createAgentMessageSenderStore(source: () => Timeline,
         const ids = unresolved();
         if (!ids.length) break;
         let changed = false;
-        try { changed = await read(ids); }
+        const ticket = revision;
+        try { changed = await read(ids, ticket); }
         catch { /* The rows keep their senderless look. */ }
+        if (ticket !== revision) continue;
         for (const id of ids) if (!senders.has(id)) searched.add(id);
         if (changed) for (const listener of listeners) listener();
       }
@@ -99,7 +104,8 @@ export function createAgentMessageSenderStore(source: () => Timeline,
 
   function onTimelineEvent(event: PaseoAgentTimelineEvent) {
     if (!isAgentTimelinePageInvalidation(event)) return;
-    if (event.event.type === "replacement" || event.event.type === "subscription_restored") {
+    if (timelineRewind(event.event) || event.event.type === "replacement" || event.event.type === "subscription_restored") {
+      revision++;
       covered = null;
       searched.clear();
       if (senders.size) {

@@ -84,6 +84,29 @@ describe("agent message senders", () => {
     expect(store.get(callId)?.sender).toEqual({ id: "a", title: "Agent a" });
   });
 
+  it("clears retired senders and ignores a page from before the rewind", async () => {
+    const { store, refetch, replace, emit, settle } = setup(60, { 60: "retired", 5: "kept" });
+    const release = store.retain("paseo-agent-message:60");
+    await settle();
+    expect(store.get("paseo-agent-message:60")?.sender.id).toBe("retired");
+    let finish!: () => void;
+    refetch.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(page([message(5, "kept"), message(9, "retired")]));
+    }));
+    store.retain("paseo-agent-message:5");
+    await settle();
+    expect(refetch.mock.calls.at(-1)?.[0]?.direction).toBe("before");
+    replace([message(5, "kept")]);
+    emit({ type: "rewind", epoch: "e", retireFromSeq: 9, seq: 61 } as unknown as PaseoAgentTimelineEvent["event"]);
+    release();
+    finish();
+    await settle();
+    expect(store.get("paseo-agent-message:60")).toBeNull();
+    expect(store.get("paseo-agent-message:9")).toBeNull();
+    expect(store.get("paseo-agent-message:5")?.sender.id).toBe("kept");
+    expect(refetch).toHaveBeenCalledTimes(3);
+  });
+
   it("keeps a row senderless when the read fails", async () => {
     const { store, refetch, settle } = setup(10, { 5: "a" });
     refetch.mockRejectedValueOnce(new Error("offline"));

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PaseoAgentTimelineHandle, PaseoApi } from "@getpaseo/client";
+import type { Rewind } from "../../state/agent-timeline-page-reader";
 
 /**
  * The prompt a task started from, for the details card. The snapshot carries
@@ -26,6 +27,8 @@ const HEAD_LIMIT = 8;
 const IDLE: FirstPrompt = { state: "idle" };
 const LOADING: FirstPrompt = { state: "loading" };
 
+export type PromptChange = Rewind | { type: "user_message" };
+
 interface Store {
   read(agentId: string): FirstPrompt;
   /** Details keep the last empty result visible while a retry is in flight. */
@@ -34,6 +37,7 @@ interface Store {
   /** What `read` returns right after `request(agentId)`: the same object, without reading or changing anything. */
   readRequested(agentId: string): FirstPrompt;
   request(agentId: string, canRead?: () => boolean, owner?: object): Promise<void>;
+  onPromptChange(agentId: string, event: PromptChange): void;
   claim(agentId: string, owner: object, canRead: () => boolean): void;
   release(owner: object): void;
   retain(agentId: string): void;
@@ -61,13 +65,14 @@ export function firstPromptsVersion(): number {
 
 export function createFirstPromptStore(api: Api): Store {
   const prompts = new Map<string, FirstPrompt>();
+  const anchors = new WeakMap<FirstPrompt, number>();
   const empty = new Map<string, FirstPrompt>();
   const listeners = new Set<() => void>();
   const pending = new Map<string, Promise<void>>();
   const owners = new Map<string, Map<object, () => boolean>>();
   const epochs = new Map<string, object>();
   let revision = 0;
-  // Found once is found for good; a miss or a failure is asked again on the next open. One read at a time.
+  // Keep a found prompt until it is retired. Retry a miss or failure on the next open.
   const starts = (agentId: string) => prompts.get(agentId)?.state !== "ready" && !pending.has(agentId);
   const set = (agentId: string, value: FirstPrompt) => {
     prompts.set(agentId, value);
@@ -96,8 +101,11 @@ export function createFirstPromptStore(api: Api): Store {
         if (page.error) return save(firstPromptError(page.error));
         if (page.reset && cursor) return save({ state: "error" });
         // An empty first user message is still the first; never substitute a later prompt.
-        if (page.entries.some((entry) => entry.item.type === "user_message")) {
-          return save(firstPromptMessage(page.entries) ?? { state: "none" });
+        const first = page.entries.find((entry) => entry.item.type === "user_message");
+        if (first) {
+          const prompt = firstPromptMessage([first]) ?? { state: "none" as const };
+          anchors.set(prompt, first.seqStart);
+          return save(prompt);
         }
         if (!page.hasNewer) return save({ state: "none" });
         const next = page.endCursor;
@@ -121,6 +129,19 @@ export function createFirstPromptStore(api: Api): Store {
       return starts(agentId) ? LOADING : value ?? IDLE;
     },
     readRequested: (agentId) => (starts(agentId) ? LOADING : prompts.get(agentId) ?? IDLE),
+    onPromptChange(agentId, event) {
+      const prompt = prompts.get(agentId);
+      if (!prompt) return;
+      const seq = anchors.get(prompt);
+      if (event.type === "user_message") {
+        // A new question can become the first while an empty head read is still in flight.
+        if (seq !== undefined || (prompt.state !== "none" && prompt.state !== "loading")) return;
+      } else if (seq !== undefined && (seq < event.retireFromSeq || seq >= event.seq)) return;
+      epochs.delete(agentId);
+      pending.delete(agentId);
+      // A retired first prompt leaves no earlier prompt. An unfinished read must start over.
+      set(agentId, seq === undefined ? IDLE : { state: "none" });
+    },
     claim(agentId, owner, canRead) { owners.get(agentId)?.set(owner, canRead); },
     request(agentId, canRead, owner) {
       if (!owner) owners.delete(agentId);
@@ -199,6 +220,6 @@ export function useFirstPrompt(api: PaseoApi, agentId: string, auto: boolean): {
   useLayoutEffect(() => {
     if (auto) store.request(agentId);
     asked.current = auto ? { store, agentId } : null;
-  }, [store, agentId, auto]);
+  }, [store, agentId, auto, prompt === IDLE]);
   return { prompt, load: () => store.request(agentId) };
 }

@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 
+import { timelineRewind } from "../../state/agent-timeline-page-reader";
+import { firstPromptStoreFor, type PromptChange } from "./first-prompt";
+import { invalidateLastHumanMessage } from "./last-human-message";
+import { invalidateIdleReply } from "./last-message";
 import type { TodoTask } from "../../state/todo-timeline";
 
 export interface TodoSummary { completed: number; total: number; items: readonly TodoTask[]; source?: "plan" }
@@ -28,7 +32,7 @@ export function summarizePlan(text: string): TodoSummary | null {
   return { source: "plan", completed: items.filter((item) => item.completed).length, total: items.length, items: items.slice(0, 12) };
 }
 
-export function createTodoSummaryStore(api: Api) {
+export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: PromptChange) => void) {
   const entries = new Map<string, { value: TodoSummary | null; listeners: Set<() => void>; release?: () => void; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
@@ -94,6 +98,14 @@ export function createTodoSummaryStore(api: Api) {
       };
       const backfill = () => { void refresh().catch(() => {}); };
       const subscription = timeline.subscribe((update) => {
+        const rewind = timelineRewind(update.event);
+        if (rewind) {
+          entry.revision++;
+          set(id, null);
+          onPromptChange?.(id, rewind);
+          backfill();
+          return;
+        }
         if (update.event.type === "subscription_restored") ready = true;
         if (update.event.type === "subscription_restored" || update.event.type === "replacement") {
           backfill();
@@ -101,6 +113,7 @@ export function createTodoSummaryStore(api: Api) {
         }
         if (update.event.type !== "timeline") return;
         const item = update.event.item;
+        if (item.type === "user_message") onPromptChange?.(id, item);
         if (item.type !== "todo" && !(item.type === "tool_call" && item.detail?.type === "plan")) return;
         entry.revision += 1;
         if (item.type === "todo") set(id, summarizeTodo(item));
@@ -120,7 +133,16 @@ const emptyRead = () => null;
 
 export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {
   let store = api && stores.get(api);
-  if (api && !store) { store = createTodoSummaryStore(api); stores.set(api, store); }
+  if (api && !store) {
+    // Idle details read messages once. Reuse this watch instead of subscribing again.
+    store = createTodoSummaryStore(api, (agentId, event) => {
+      firstPromptStoreFor(api).onPromptChange(agentId, event);
+      if (event.type !== "rewind") return;
+      invalidateIdleReply(api, agentId);
+      invalidateLastHumanMessage(api, agentId);
+    });
+    stores.set(api, store);
+  }
   const summary = useSyncExternalStore(store && enabled ? (listener) => store.subscribe(id, listener) : emptySubscribe,
     store && enabled ? () => store.read(id) : emptyRead, emptyRead);
   useEffect(() => store && enabled && watch ? store.watch(id, false) : undefined, [store, id, enabled, watch]);

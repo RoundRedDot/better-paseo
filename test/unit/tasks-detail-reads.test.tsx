@@ -125,6 +125,68 @@ describe("detail timeline reads", () => {
     act(() => renderer.unmount());
   });
 
+  it("updates an idle task from its existing Todo subscription when history rewinds without another turn", async () => {
+    let notify!: (update: unknown) => void;
+    const subscribe = vi.fn((listener: typeof notify) => {
+      notify = listener;
+      return Object.assign(() => {}, { ready: Promise.resolve() });
+    });
+    let rows = PAGE.entries;
+    const refetch = vi.fn(async (_input: { direction: string }) => ({ ...PAGE, entries: rows }));
+    const api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } };
+    const board = { paseo: api, visible: true } as unknown as BoardController;
+    const task = card("idle", false);
+    let reads!: ReturnType<typeof useDetailReads>;
+    function Probe() { reads = useDetailReads(board, task); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe />); });
+    expect(reads.lastMessage?.prompt).toMatchObject({ text: "Last reply" });
+    const headReads = () => refetch.mock.calls.filter(([input]) => input.direction === "after").length;
+    rows = rows.slice(0, 1);
+    await act(async () => notify({ agentId: task.id, event: { type: "rewind", epoch: "history", retireFromSeq: 2, seq: 4 } }));
+    expect(reads.lastMessage?.prompt).toMatchObject({ state: "none" });
+    expect(reads.humanMessage?.prompt).toEqual({ state: "first" });
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "First prompt" });
+    expect(headReads()).toBe(1);
+    rows = [];
+    await act(async () => notify({ agentId: task.id, event: { type: "rewind", epoch: "history", retireFromSeq: 1, seq: 5 } }));
+    expect(reads.firstPrompt?.prompt).toEqual({ state: "none" });
+    expect(reads.humanMessage?.prompt).toEqual({ state: "none" });
+    const sent = { ...PAGE.entries[0]!, seqStart: 6, seqEnd: 6, item: { type: "user_message", text: "Replacement prompt" } };
+    rows = [sent];
+    await act(async () => notify({ agentId: task.id, epoch: "history", seq: 6, event: { type: "timeline", item: sent.item } }));
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "Replacement prompt" });
+    expect(headReads()).toBe(2);
+    expect(subscribe).toHaveBeenCalledOnce();
+    act(() => renderer.unmount());
+  });
+
+  it("keeps a new first prompt when both head reads around a rewind finish late", async () => {
+    let notify!: (update: unknown) => void;
+    const subscribe = (listener: typeof notify) => {
+      notify = listener;
+      return Object.assign(() => {}, { ready: Promise.resolve() });
+    };
+    const delayed: ((page: typeof PAGE) => void)[] = [];
+    const sent = { ...PAGE.entries[0]!, seqStart: 5, seqEnd: 5, item: { type: "user_message", text: "New question" } };
+    const refetch = async ({ direction }: { direction: string }) => {
+      if (direction === "after" && delayed.length < 2) return new Promise<typeof PAGE>((resolve) => delayed.push(resolve));
+      return { ...PAGE, entries: [sent] };
+    };
+    const board = { visible: true, paseo: { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } } as unknown as BoardController;
+    const task = card("pending", false);
+    let reads!: ReturnType<typeof useDetailReads>;
+    function Probe() { reads = useDetailReads(board, task); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => notify({ agentId: task.id, event: { type: "rewind", epoch: "history", retireFromSeq: 1, seq: 4 } }));
+    expect(delayed).toHaveLength(2);
+    await act(async () => notify({ agentId: task.id, epoch: "history", seq: 5, event: { type: "timeline", item: sent.item } }));
+    await act(async () => { delayed[1]!({ ...PAGE, entries: [] }); delayed[0]!(PAGE); });
+    expect(reads.firstPrompt?.prompt).toMatchObject({ text: "New question" });
+    act(() => renderer.unmount());
+  });
+
   it("re-reads the sent message when the reply moves to another epoch", async () => {
     let epoch = "history";
     const refetch = vi.fn(async () => ({ ...PAGE, epoch, endCursor: { epoch, seq: 3 } }));

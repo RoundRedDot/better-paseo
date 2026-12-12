@@ -583,6 +583,25 @@ describe("shared turn footer timeline", () => {
     stop();
   });
 
+  it("drops a retired reply and ignores its pending read in the same epoch", async () => {
+    const { store, refetch, replace, emit } = setup();
+    const stop = store.retain(3000, "first");
+    await store.refresh();
+    expect(store.get(5000, "second")).not.toBeNull();
+    let finish!: (page: TimelinePage) => void;
+    refetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = store.refresh();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    replace(turns().slice(0, 3));
+    emit({ type: "rewind", epoch: "e", retireFromSeq: 4, seq: 6 } as unknown as PaseoAgentTimelineEvent["event"]);
+    expect(store.get(5000, "second")).toBeNull();
+    finish(page(turns()));
+    await pending;
+    expect(store.get(5000, "second")).toBeNull();
+    expect(store.get(3000, "first")?.durationMs).toBe(2000);
+    stop();
+  });
+
   it("invalidates removed history on replacement and releases its subscription", async () => {
     const { store, replace, emit, release } = setup();
     store.setRunning(false);

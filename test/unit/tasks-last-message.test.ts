@@ -118,7 +118,10 @@ function liveApi(pages: unknown[], ready = Promise.resolve()) {
       event: { type: "timeline", provider: "codex", turnId: options.turnId ?? "t1", item: { type: options.type ?? "assistant_message", text, messageId: options.messageId === null ? undefined : options.messageId ?? "m1" } } });
   };
   const event = (type: string, id = "a") => handlers.get(id)?.({ agentId: id, event: { type } });
-  return { api, refetch, subscribe, releases, emit, event };
+  const rewind = (seq: number, retireFromSeq: number) => handlers.get("a")?.({
+    agentId: "a", event: { type: "rewind", epoch: "e1", seq, retireFromSeq },
+  });
+  return { api, refetch, subscribe, releases, emit, event, rewind };
 }
 
 describe("streaming last reply", () => {
@@ -262,6 +265,25 @@ describe("streaming last reply", () => {
     live.event("turn_completed");
     await flush();
     expect(store.read("a")).toMatchObject({ text: "Final" });
+    release();
+  });
+
+  it("forgets the old reply and its buffered chunks across consecutive rewinds", async () => {
+    let finish!: (value: unknown) => void;
+    const live = liveApi([snapshot("Retired", 8), new Promise((done) => { finish = done; }), snapshot("Kept", 12)]);
+    const store = createLiveLastMessageStore(live.api as never);
+    const release = store.watch("a");
+    store.request("a", "v1");
+    await flush();
+    live.rewind(9, 8);
+    live.emit(10, " discarded");
+    expect(store.read("a")).toEqual({ state: "loading" });
+    live.rewind(11, 10);
+    await flush();
+    finish(snapshot("Discarded", 10));
+    await flush();
+    expect(store.read("a")).toMatchObject({ text: "Kept" });
+    expect(live.refetch).toHaveBeenCalledTimes(3);
     release();
   });
 

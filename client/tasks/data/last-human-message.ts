@@ -84,6 +84,10 @@ function storeFor(api: PaseoApi | Api) {
   return store;
 }
 
+export function invalidateLastHumanMessage(api: PaseoApi, id: string) {
+  stores.get(api)?.invalidate(id);
+}
+
 /**
  * A card's last message from a person. `auto` reads it as the card shows and
  * again when someone sends; otherwise it waits for `load()`. Reading a
@@ -98,6 +102,6 @@ export function useLastHumanMessage(api: PaseoApi, agentId: string, version: str
   useLayoutEffect(() => {
     if (auto) store.request(agentId, version);
     asked.current = auto ? { store, agentId, version } : null;
-  }, [store, agentId, version, auto]);
+  }, [store, agentId, version, auto, prompt.state === "idle"]);
   return { prompt, load: () => store.request(agentId, version) };
 }

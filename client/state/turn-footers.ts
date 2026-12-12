@@ -3,7 +3,7 @@ import type { PaseoApi, PaseoAgentTimelineHandle } from "@getpaseo/client";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import { useRpc } from "@getpaseo/plugin/client";
 import { turnUsageRpc, type RecordedTurn, type SessionTurnModel } from "../../shared/turn-usage-rpc";
-import { createAgentTimelinePageReader, getAgentTimelinePageReader, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
+import { createAgentTimelinePageReader, getAgentTimelinePageReader, timelineRewind, type AgentTimelinePageReader } from "./agent-timeline-page-reader";
 import { completedTurnFooters, startsTurn, type CompletedTurnFooter, type Entry, type TurnMarks } from "./turn-duration";
 import { hostDropsItem } from "../tools/host-dropped";
 import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
@@ -368,6 +368,7 @@ export function createTurnFooterStore(
       recordedSince = since;
       try {
         const loaded = await loadRecorded(since);
+        if (!wanted()) { recordedStale = true; return; }
         if (Array.isArray(loaded)) {
           recorded = loaded;
           sessionModels = [];
@@ -528,7 +529,18 @@ export function createTurnFooterStore(
         noteLiveThinking(event.item.type === "reasoning");
         return;
       }
-      if (event.type === "replacement" || event.type === "subscription_restored") {
+      const rewind = timelineRewind(event);
+      if (rewind || event.type === "replacement" || event.type === "subscription_restored") {
+        if (rewind) {
+          // Keep live usage for earlier turns that survived the rewind.
+          for (const row of entries) {
+            if (row.turnId && row.seqStart >= rewind.retireFromSeq && row.seqStart < rewind.seq) usageByTurn.delete(row.turnId);
+          }
+          recorded = [];
+          sessionModels = [];
+          works.clear();
+          lineCounts.clear();
+        }
         entries = [];
         workEntries = [];
         footers = new Map();

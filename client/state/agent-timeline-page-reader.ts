@@ -6,8 +6,15 @@ type TimelineListener = (event: PaseoAgentTimelineEvent) => void;
 export type AgentTimelinePage = Awaited<ReturnType<PaseoAgentTimelineHandle["refetch"]>>;
 type Cursor = NonNullable<AgentTimelinePage["startCursor"]>;
 
+// Since Paseo 0.19 a rewind retires [retireFromSeq, seq) without changing the epoch.
+export type Rewind = { type: "rewind"; epoch: string; retireFromSeq: number; seq: number };
+
+export function timelineRewind(event: PaseoAgentTimelineEvent["event"] | Rewind) {
+  return event.type === "rewind" ? event : null;
+}
+
 const INVALIDATING_EVENT_TYPES = new Set([
-  "error", "replacement", "subscription_restored", "turn_started", "turn_completed", "turn_failed", "turn_canceled",
+  "error", "replacement", "rewind", "subscription_restored", "turn_started", "turn_completed", "turn_failed", "turn_canceled",
 ]);
 
 export function isAgentTimelinePageInvalidation(event: PaseoAgentTimelineEvent): boolean {
