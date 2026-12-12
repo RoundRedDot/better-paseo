@@ -32,17 +32,20 @@ export function summarizePlan(text: string): TodoSummary | null {
   return { source: "plan", completed: items.filter((item) => item.completed).length, total: items.length, items: items.slice(0, 12) };
 }
 
+type PlanIdentity = { callId: string; turnId?: string | null };
+
 export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: PromptChange) => void) {
-  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; listeners: Set<() => void>; release?: (() => void) & { ready: Promise<void> }; backfill?: () => void; revision: number; watchers: number; searchers: number; historyWatchers: number }>();
+  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; plan?: PlanIdentity; listeners: Set<() => void>; release?: (() => void) & { ready: Promise<void> }; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
-    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, searchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
+    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
     return entry;
   };
-  const set = (id: string, value: TodoSummary | null, seq?: number, epoch?: string) => {
+  const set = (id: string, value: TodoSummary | null, seq?: number, epoch?: string, plan?: PlanIdentity) => {
     const entry = entryFor(id);
     entry.seq = seq;
     entry.epoch = epoch;
+    entry.plan = plan;
     if (entry.value === null && value === null) return;
     if (entry.value && value && JSON.stringify(entry.value) === JSON.stringify(value)) return;
     entry.value = value;
@@ -61,20 +64,18 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
       return () => { entry.listeners.delete(listener); };
     },
     allowHistory,
-    watch(id: string, history = true, search = false) {
+    watch(id: string, history = true) {
       const entry = entryFor(id);
       entry.watchers += 1;
       const disallow = history ? allowHistory(id) : undefined;
-      const firstSearch = search && ++entry.searchers === 1;
       const unwatch = () => {
         disallow?.();
-        if (search) entry.searchers--;
         if (--entry.watchers > 0) return;
         entry.release?.();
         entry.release = undefined;
         entry.backfill = undefined;
       };
-      if (entry.release) return Object.assign(unwatch, { ready: entry.release.ready, firstSearch });
+      if (entry.release) return Object.assign(unwatch, { ready: entry.release.ready });
       const timeline = api.agents.ref(id).timeline;
       let active = true;
       let ready = false;
@@ -91,7 +92,7 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
           const row = [...page.entries].reverse().find((candidate) => candidate.item.type === "todo" || candidate.item.type === "tool_call" && candidate.item.detail?.type === "plan");
           if (row) {
             if (row.item.type === "todo") set(id, summarizeTodo(row.item), row.seqStart, page.epoch);
-            else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text), row.seqStart, page.epoch);
+            else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text), row.seqStart, page.epoch, { callId: row.item.callId, turnId: row.turnId });
             return;
           }
           if (!page.hasOlder) { set(id, null); return; }
@@ -125,12 +126,17 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         const seq = "seq" in update ? update.seq : undefined;
         const epoch = "epoch" in update ? update.epoch : undefined;
         if (item.type === "todo") set(id, summarizeTodo(item), seq, epoch);
-        else if (item.type === "tool_call" && item.detail?.type === "plan") set(id, summarizePlan(item.detail.text), seq, epoch);
+        else if (item.type === "tool_call" && item.detail?.type === "plan") {
+          // A later prompt can dismiss this plan. Projection keeps the original tool row's anchor.
+          const plan = { callId: item.callId, turnId: update.event.turnId };
+          const samePlan = entry.epoch === epoch && entry.plan && entry.plan.callId === plan.callId && entry.plan.turnId === plan.turnId;
+          set(id, summarizePlan(item.detail.text), samePlan ? entry.seq : seq, epoch, plan);
+        }
       });
       entry.release = Object.assign(() => { active = false; subscription(); }, { ready: subscription.ready });
       entry.backfill = backfill;
       void subscription.ready.then(() => { ready = true; backfill(); }).catch(() => {});
-      return Object.assign(unwatch, { ready: subscription.ready, firstSearch });
+      return Object.assign(unwatch, { ready: subscription.ready });
     },
   };
 }
@@ -146,12 +152,19 @@ function updateMessages(api: PaseoApi, id: string, event: PromptChange) {
   invalidateLastHumanMessage(api, id);
 }
 
-/** Recheck the head on opening details, never on mounting a search result: the hit itself may depend on that head. */
+/** Attach before the details' layout effects send history requests on the same connection. */
 export function useDetailTimeline(api: PaseoApi, id: string, shown: boolean): TodoSummary | null {
   useLayoutEffect(() => {
-    if (shown && firstPromptStoreFor(api).read(id).state === "ready") updateMessages(api, id, { type: "reopen" });
+    if (!shown) return;
+    const state = firstPromptStoreFor(api).read(id).state;
+    const release = watchPrompts(api, id, true);
+    if (state === "ready" || state === "loading") {
+      invalidateIdleReply(api, id);
+      invalidateLastHumanMessage(api, id);
+    }
+    return release;
   }, [api, id, shown]);
-  return useTodoSummary(api, id, shown);
+  return useTodoSummary(api, id, shown, false);
 }
 
 function storeFor(api: PaseoApi) {
@@ -163,12 +176,15 @@ function storeFor(api: PaseoApi) {
   return store;
 }
 
-/** Share a card's live watch while searching, without asking for its Todo history. */
+/** A card mounting for a search hit must not invalidate that hit. Only details and search own head reads. */
+function watchPrompts(api: PaseoApi, id: string, history: boolean) {
+  const watch = storeFor(api).watch(id, history);
+  const release = firstPromptStoreFor(api).observe(id, watch.ready);
+  return () => { release(); watch(); };
+}
+
 export function watchSearchPrompt(api: PaseoApi, id: string) {
-  const watch = storeFor(api).watch(id, false, true);
-  const prompts = firstPromptStoreFor(api);
-  if (watch.firstSearch && prompts.read(id).state === "ready") prompts.onPromptChange(id, { type: "reopen" });
-  return watch;
+  return watchPrompts(api, id, false);
 }
 
 export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {

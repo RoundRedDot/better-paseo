@@ -146,7 +146,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     let started = false;
     const queue = new Map<string, TaskCard>();
     const seen = new Map<string, string>();
-    const watches = new Map<string, { api: PaseoApi; release: ReturnType<typeof watchSearchPrompt> }>();
+    const watches = new Map<string, { api: PaseoApi; release: () => void }>();
     const eligible = (card: TaskCard | undefined) => searchTimelineEligible(card, cardById);
     const startRead = (id: string, card: TaskCard) => {
       const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, cardById);
@@ -157,7 +157,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       }
       const prompts = promptsOf(card);
       if (prompts.read(id).state === "ready") return;
-      const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner, watches.get(id)!.release.ready);
+      const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner);
       requests.current.set(request, prompts);
       void request.finally(() => {
         requests.current.delete(request);

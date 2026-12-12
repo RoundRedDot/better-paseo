@@ -36,7 +36,8 @@ interface Store {
   readRequestedForDetails(agentId: string): FirstPrompt;
   /** What `read` returns right after `request(agentId)`: the same object, without reading or changing anything. */
   readRequested(agentId: string): FirstPrompt;
-  request(agentId: string, canRead?: () => boolean, owner?: object, observed?: Promise<void>): Promise<void>;
+  observe(agentId: string, ready: Promise<void>): () => void;
+  request(agentId: string, canRead?: () => boolean, owner?: object): Promise<void>;
   onPromptChange(agentId: string, event: PromptChange): void;
   claim(agentId: string, owner: object, canRead: () => boolean): void;
   release(owner: object): void;
@@ -68,6 +69,7 @@ export function createFirstPromptStore(api: Api): Store {
   const anchors = new WeakMap<FirstPrompt, number>();
   const empty = new Map<string, FirstPrompt>();
   const listeners = new Set<() => void>();
+  const observations = new Map<string, { ready: Promise<void>; readers: number }>();
   const pending = new Map<string, Promise<void>>();
   const owners = new Map<string, Map<object, () => boolean>>();
   const epochs = new Map<string, object>();
@@ -85,7 +87,7 @@ export function createFirstPromptStore(api: Api): Store {
   const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt, observed?: Promise<void>) => {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
     try {
-      // Live events are not replayed. A search must cover the gap before its watch was ready.
+      // Live events are not replayed. Start the head read only once observation is established.
       if (observed) await observed;
       let cursor: NonNullable<Parameters<PaseoAgentTimelineHandle["refetch"]>[0]>["cursor"];
       // One handle for every page: a cursor is one daemon's, and a routed API
@@ -146,7 +148,17 @@ export function createFirstPromptStore(api: Api): Store {
       set(agentId, event.type === "rewind" && seq !== undefined ? { state: "none" } : IDLE);
     },
     claim(agentId, owner, canRead) { owners.get(agentId)?.set(owner, canRead); },
-    request(agentId, canRead, owner, observed) {
+    observe(agentId, ready) {
+      const observation = observations.get(agentId) ?? { ready, readers: 0 };
+      if (++observation.readers === 1) {
+        observations.set(agentId, observation);
+        // A page sent during the previous visit can still be in flight after a missed rewind.
+        const state = prompts.get(agentId)?.state;
+        if (state === "ready" || state === "loading") this.onPromptChange(agentId, { type: "reopen" });
+      }
+      return () => { if (--observation.readers === 0) observations.delete(agentId); };
+    },
+    request(agentId, canRead, owner) {
       if (!owner) owners.delete(agentId);
       if (owner && canRead) owners.get(agentId)?.set(owner, canRead);
       const previous = prompts.get(agentId);
@@ -157,7 +169,7 @@ export function createFirstPromptStore(api: Api): Store {
       epochs.set(agentId, epoch);
       const canContinue = owner && owners.get(agentId)?.has(owner) && canRead ? () => !owners.has(agentId) || [...owners.get(agentId)!.values()].some((allowed) => allowed()) : canRead;
       const interrupted = owner ? previous ?? IDLE : { state: "error" as const };
-      const request = read(agentId, canContinue, epoch, interrupted, observed).finally(() => { if (pending.get(agentId) === request) { pending.delete(agentId); epochs.delete(agentId); } });
+      const request = read(agentId, canContinue, epoch, interrupted, observations.get(agentId)?.ready).finally(() => { if (pending.get(agentId) === request) { pending.delete(agentId); epochs.delete(agentId); } });
       pending.set(agentId, request);
       return request;
     },

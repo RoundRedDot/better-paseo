@@ -115,13 +115,32 @@ describe("detail timeline reads", () => {
     expect(refetch).not.toHaveBeenCalled();
 
     await act(async () => { renderer.update(<Probe card={card("closed-1", true)} />); });
-    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["after", "tail", "tail", "tail", "tail"]);
+    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["tail", "tail", "tail", "after", "tail"]);
     expect(reads!.firstPrompt?.prompt).toEqual({ state: "ready", text: "First prompt", timestamp: "2026-10-25T08:13:00Z" });
     expect(reads!.humanMessage?.prompt).toEqual({ state: "ready", text: "Last sent", timestamp: "2026-10-25T09:00:00Z", position: { epoch: "history", seq: 2 } });
     expect(reads!.lastMessage?.prompt).toEqual({ state: "ready", text: "Last reply", timestamp: "2026-10-25T09:01:00Z", position: { epoch: "history", seq: 3 } });
 
     await act(async () => { renderer.update(<Probe card={undefined} />); });
     expect(refetch).toHaveBeenCalledTimes(5);
+    act(() => renderer.unmount());
+  });
+
+  it("attaches the details watch before reading history and shares its readiness with the head read", async () => {
+    let ready!: () => void;
+    const barrier = new Promise<void>((resolve) => { ready = resolve; });
+    const subscribe = vi.fn(() => Object.assign(() => {}, { ready: barrier }));
+    const refetch = vi.fn(async (_options: { direction: string }) => PAGE);
+    const board = { visible: true, paseo: { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } } as unknown as BoardController;
+    const task = card("observe-first", false);
+    function Probe() { useDetailReads(board, task); return null; }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = TestRenderer.create(<Probe />); });
+    expect(subscribe.mock.invocationCallOrder[0]).toBeLessThan(refetch.mock.invocationCallOrder[0]!);
+    const heads = () => refetch.mock.calls.filter(([options]) => options.direction === "after");
+    expect(heads()).toHaveLength(0);
+    await act(async () => ready());
+    expect(heads()).toHaveLength(1);
+    expect(subscribe).toHaveBeenCalledOnce();
     act(() => renderer.unmount());
   });
 
@@ -244,9 +263,9 @@ describe("detail timeline reads", () => {
     let renderer!: ReactTestRenderer;
     act(() => { renderer = TestRenderer.create(<Probe card={undefined} />); });
     seen.length = 0;
-    // Opening it: the reads start in the same commit, and the first render already shows them loading.
+    // All three show loading immediately. The head request waits for the watch to be ready.
     act(() => renderer.update(<Probe card={card("closed-2", true)} />));
-    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["after", "tail", "tail"]);
+    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["tail", "tail"]);
     expect(seen).toEqual([["loading", "loading", "loading"]]);
     await act(async () => {});
     expect(seen.at(-1)).toEqual(["ready", "ready", "ready"]);
@@ -262,7 +281,7 @@ describe("detail timeline reads", () => {
     }
     let renderer!: ReactTestRenderer;
     await act(async () => { renderer = TestRenderer.create(<Probe />); });
-    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["after", "tail", "tail", "tail", "tail"]);
+    expect(refetch.mock.calls.map(([options]) => options.direction)).toEqual(["tail", "tail", "tail", "after", "tail"]);
     act(() => renderer.unmount());
   });
 });

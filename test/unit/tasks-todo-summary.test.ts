@@ -8,6 +8,10 @@ function todo(completed: number, total: number) {
   return { type: "todo", items: Array.from({ length: total }, (_, index) => ({ text: `Task ${index}`, completed: index < completed })) };
 }
 
+function planApproval(status: "running" | "completed") {
+  return { type: "tool_call", name: "plan_approval", callId: "p1", status, error: null, detail: { type: "plan", text: "1. Inspect\n2. Test" } };
+}
+
 function fixture() {
   let deliver: (event: unknown) => void = () => {};
   const release = vi.fn();
@@ -126,8 +130,47 @@ describe("task card todo summary", () => {
     f.emit({ type: "rewind", epoch: "e", retireFromSeq: 5, seq: 10 });
     expect(f.store.read("parent")).toBe(first);
     // Identical text at a new position belongs to the new turn.
-    f.emit({ type: "timeline", item }, 12);
+    f.emit({ type: "timeline", item, turnId: "next" }, 12);
     f.emit({ type: "rewind", epoch: "e", retireFromSeq: 12, seq: 15 });
+    expect(f.store.read("parent")).toBeNull();
+    expect(f.timeline.refetch).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it.each(["live", "history"] as const)("keeps the original %s plan anchor when a later prompt dismisses it", async (source) => {
+    const f = fixture();
+    const stop = f.store.watch("parent", false);
+    await Promise.resolve();
+    const proposal = { turnId: "t1", item: planApproval("running") };
+    if (source === "history") {
+      f.timeline.refetch.mockResolvedValueOnce({ epoch: "e", entries: [{ ...proposal, seqStart: 2, seqEnd: 2 }], hasOlder: false });
+      const closeDetails = f.store.watch("parent");
+      await vi.waitFor(() => expect(f.store.read("parent")?.total).toBe(2));
+      closeDetails();
+    } else f.emit({ type: "timeline", ...proposal }, 2);
+    const first = f.store.read("parent");
+    expect(first).toMatchObject({ source: "plan", total: 2 });
+    // Codex reports the previous proposal's outcome after the new prompt was recorded.
+    f.emit({ type: "timeline", turnId: "t2", item: { type: "user_message", text: "Revise" } }, 3);
+    f.emit({ type: "timeline", turnId: "t1", item: planApproval("completed") }, 4);
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 5 });
+    expect(f.store.read("parent")).toBe(first);
+    expect(f.timeline.refetch).toHaveBeenCalledTimes(source === "history" ? 1 : 0);
+    stop();
+  });
+
+  it("does not share a plan anchor across turns that reuse a call ID", async () => {
+    const f = fixture();
+    const stop = f.store.watch("parent", false);
+    await Promise.resolve();
+    f.emit({ type: "timeline", turnId: "t1", item: planApproval("running") }, 2);
+    f.emit({ type: "timeline", turnId: "t2", item: { type: "user_message", text: "Revise" } }, 3);
+    f.emit({ type: "timeline", turnId: "t2", item: planApproval("running") }, 4);
+    f.emit({ type: "timeline", turnId: "t3", item: { type: "user_message", text: "Reconsider" } }, 5);
+    f.emit({ type: "timeline", turnId: "t2", item: planApproval("completed") }, 6);
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 5, seq: 7 });
+    expect(f.store.read("parent")).toMatchObject({ source: "plan", total: 2 });
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 8 });
     expect(f.store.read("parent")).toBeNull();
     expect(f.timeline.refetch).not.toHaveBeenCalled();
     stop();

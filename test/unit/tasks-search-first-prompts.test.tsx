@@ -220,6 +220,29 @@ describe("first-message search", () => {
     }
   });
 
+  it("discards a details request still in flight across a gap before search observes the task", async () => {
+    let ready!: () => void;
+    const barrier = new Promise<void>((resolve) => { ready = resolve; });
+    const subscribe = vi.fn(() => Object.assign(() => {}, { ready: barrier }));
+    let finish!: (value: unknown) => void;
+    const refetch = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValue(page("New question"));
+    const api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } as never;
+    const task = makeCard("old-details-request");
+    const pending = firstPromptStoreFor(api).request(task.id);
+    const lanes = lanesFor([task]);
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api, lanes, "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    // Details closed. Another client rewound while the old page was already on its way.
+    await act(async () => { finish(page("Old Dragonfruit")); await pending; });
+    expect(refetch).toHaveBeenCalledOnce();
+    await act(async () => ready());
+    expect(current.messages.get(task.id)).toBe("New question");
+    expect(refetch).toHaveBeenCalledTimes(2);
+  });
+
   it.each([true, false])("reads only after observation starts, including a retired details hit (cached=%s)", async (cached) => {
     let ready!: () => void;
     const barrier = new Promise<void>((resolve) => { ready = resolve; });
@@ -321,6 +344,8 @@ describe("first-message search", () => {
     const mounted = mount(read, [task], "");
     const store = firstPromptStoreFor(mounted.api as never);
     await act(async () => { await store.request(task.id); });
+    // The open details keep observing the same timeline while search joins.
+    const closeDetails = store.observe(task.id, Promise.resolve());
     let refresh!: Promise<void>;
     act(() => { refresh = store.request(task.id); });
     expect(store.readForDetails(task.id)).toEqual({ state: "none" });
@@ -331,6 +356,7 @@ describe("first-message search", () => {
     await act(async () => { finish(page("Dragonfruit")); await refresh; });
     expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 1 });
     expect(mounted.shown()).toContain(task.id);
+    closeDetails();
   });
   it("keeps a cached prompt while another search still uses it", async () => {
     const read = vi.fn(async () => page("Dragonfruit"));
