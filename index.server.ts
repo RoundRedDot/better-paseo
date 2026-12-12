@@ -402,7 +402,7 @@ export default function contribute(server: PluginServerContext) {
         if (!input.agentId || !context?.paseo) return denied;
         const agent = (await context.paseo.agents.ref(input.agentId).refresh())?.agent;
         if (!agent || agent.cwd !== input.cwd) return denied;
-        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch);
+        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt);
         if (!bytes) return denied;
         const version = "codex:" + createHash("sha256").update(bytes).digest("hex");
         if (input.known === version) return { ...empty, error: null, version, unchanged: true };

@@ -5,6 +5,7 @@ import type { PathDisplayMode, PathRoot } from "../paths/format-path";
 export interface PathContextValue {
   roots: readonly PathRoot[];
   agentId?: string;
+  imageReplyAt?: number;
   imageBatch?: readonly string[];
   cwd?: string;
   home?: string;

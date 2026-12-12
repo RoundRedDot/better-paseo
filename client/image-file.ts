@@ -8,7 +8,7 @@ import { perfCount, probeImageRpc } from "./debug/perf";
 
 type ImageRpcResult = ZodOutput<typeof imageRpc.output>;
 /**
- * Cards share one read per agent, cwd, path and ordered reply gallery.
+ * Cards share one read per agent, cwd, path, ordered gallery and reply time.
  * Kept while a card holds it or the RPC is out, then dropped. The
  * drawn file itself outlives it in `keptImages`.
  */
@@ -29,8 +29,8 @@ const imageReads = new Map<string, ImageRead>();
 const imageListeners = new Map<string, Set<() => void>>();
 const newlyStartedImageReads = new WeakSet<Promise<unknown>>();
 
-const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[]) =>
-  JSON.stringify([agentId, cwd, path, imageBatch]);
+const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[], imageReplyAt?: number) =>
+  JSON.stringify([agentId, cwd, path, imageBatch, imageReplyAt]);
 
 /**
  * Drawn images kept after their cards unmount, most recently read last.
@@ -104,11 +104,12 @@ export async function readShownImage(
   path: string,
   agentId?: string,
   imageBatch?: readonly string[],
+  imageReplyAt?: number,
 ): Promise<ImageFile> {
-  const key = imageKey(cwd ?? "", path, agentId, imageBatch);
+  const key = imageKey(cwd ?? "", path, agentId, imageBatch, imageReplyAt);
   const shown = imageReads.get(key)?.file ?? keptImages.get(key)?.file;
   if (shown?.dataUri) return shown;
-  const result = await load({ cwd: cwd ?? "", path, agentId, imageBatch });
+  const result = await load({ cwd: cwd ?? "", path, agentId, imageBatch, imageReplyAt });
   return { dataUri: result.dataUri, width: result.width, height: result.height, bytes: result.bytes, error: result.error };
 }
 
@@ -175,11 +176,11 @@ function endsInImageExtension(path: string): boolean {
 export function useImageFile(given: string | undefined, cwd: string | null): ImageFile | null {
   const rpcLoad = useRpc(imageRpc);
   // Another machine's path (another host's task): this plugin's server would read the same path on its own.
-  const { agentId, imageBatch, foreign } = useContext(PathContext);
+  const { agentId, imageBatch, imageReplyAt, foreign } = useContext(PathContext);
   const path = foreign ? undefined : given;
   const load = useCallback(
     (input: Parameters<typeof rpcLoad>[0]) => {
-      const key = imageKey(input.cwd, input.path, input.agentId, input.imageBatch);
+      const key = imageKey(input.cwd, input.path, input.agentId, input.imageBatch, input.imageReplyAt);
       const shared = imageReads.get(key);
       let commit!: () => void;
       const committed = new Promise<void>((resolve) => { commit = resolve; });
@@ -235,7 +236,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
     [rpcLoad],
   );
   const wanted = path !== undefined && isImagePath(path);
-  const key = wanted ? imageKey(cwd ?? "", path, agentId, imageBatch) : null;
+  const key = wanted ? imageKey(cwd ?? "", path, agentId, imageBatch, imageReplyAt) : null;
   // Which read this card has been handed. The file itself stays in the
   // shared read, and a card shows it only from its own delivery commit on.
   // A fresh token per delivery, so a repeat delivery still commits and releases the next joiner.
@@ -267,7 +268,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
     let frame: number | null = null;
     setDelivered(null);
     const requestCwd = cwd ?? "";
-    const { key: readKey, entry, afterCommit, commit } = load({ cwd: requestCwd, path, agentId, imageBatch });
+    const { key: readKey, entry, afterCommit, commit } = load({ cwd: requestCwd, path, agentId, imageBatch, imageReplyAt });
     // One growing card per commit: batching shared consumers raised history
     // CLS from 0.257 to 0.583 and made that commit heavier. The starter stays
     // immediate; each joiner waits for the previous commit, then one frame.
@@ -297,7 +298,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
       entry.holders -= 1;
       dropImageRead(readKey, entry);
     };
-  }, [load, path, cwd, agentId, imageBatch, wanted]);
+  }, [load, path, cwd, agentId, imageBatch, imageReplyAt, wanted]);
 
   return file;
 }

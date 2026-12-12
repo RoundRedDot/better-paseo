@@ -696,7 +696,7 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read(first)).resolves.toMatchObject(denied);
       await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", other));
       await expect(read(first)).resolves.toMatchObject(denied);
-      const batch = (imageBatch: string[]) => image({ cwd: workspaceA, path: first, agentId: "a", imageBatch }, context);
+      const batch = (imageBatch: string[], imageReplyAt?: number) => image({ cwd: workspaceA, path: first, agentId: "a", imageBatch, imageReplyAt }, context);
       await write(call, viewed(first), viewed(second), result("one", uri, other),
         { ...call, payload: { ...call.payload, call_id: "two" } }, viewed(second), viewed(first), result("two", uri, other));
       await expect(batch([first, second])).resolves.toMatchObject({ dataUri: uri, error: null });
@@ -707,6 +707,17 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(batch([first])).resolves.toMatchObject({ dataUri: uri, error: null });
       await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", other));
       await expect(batch([first])).resolves.toMatchObject(denied);
+      const at = Date.parse("2026-10-16T12:01:00Z");
+      const preview = (ms: number) => ({ ...viewed(first), timestamp: new Date(at + ms).toISOString() });
+      const next = { ...call, payload: { ...call.payload, call_id: "two" } };
+      await write(call, preview(0), result("one", uri), next, preview(13000), result("two", other));
+      await expect(batch([first], at + 14)).resolves.toMatchObject({ dataUri: uri, error: null });
+      await expect(batch([first], at + 13012)).resolves.toMatchObject({ dataUri: other, error: null });
+      await expect(batch([first], at + 5000)).resolves.toMatchObject(denied);
+      await expect(batch([first, second], at + 14)).resolves.toMatchObject(denied);
+      await expect(batch([first])).resolves.toMatchObject(denied);
+      await write(call, preview(0), result("one", uri), next, preview(100), result("two", other));
+      await expect(batch([first], at + 110)).resolves.toMatchObject(denied);
       await write(call, viewed(first), result("one", uri));
       const archive = join(codex, "archived_sessions");
       await mkdir(archive);

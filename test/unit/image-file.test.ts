@@ -403,26 +403,29 @@ describe("useImageFile", () => {
     expect(fileFor(renderer, "shot")).toEqual(secondFile);
   });
 
-  it("keeps previews and quoted bytes separate for replies reusing a path", async () => {
+  it.each([
+    ["different galleries", undefined, undefined],
+    ["identical galleries", 10000, 23000],
+  ] as const)("keeps previews and quoted bytes separate for replies with %s", async (_, timeA, timeB) => {
     const path = "/tmp/shot.png";
     const before = [path, "/tmp/detail.png"];
-    const after = [...before].reverse();
+    const after = timeA === undefined ? [...before].reverse() : before;
     mockLoad.mockResolvedValueOnce({ ...firstResult, version: "v1" }).mockResolvedValueOnce(secondResult);
-    const view = (imageBatch: string[]) => React.createElement(PathContext.Provider, {
-      value: { agentId: "a", imageBatch, cwd: "/workspace", roots: [], mode: "relative" },
+    const view = (imageBatch: string[], imageReplyAt?: number) => React.createElement(PathContext.Provider, {
+      value: { agentId: "a", imageBatch, imageReplyAt, cwd: "/workspace", roots: [], mode: "relative" },
     }, consumers([{ id: "shot", cwd: "/workspace", path }]));
     let renderer!: ReactTestRenderer;
-    act(() => { renderer = TestRenderer.create(view(before)); });
+    act(() => { renderer = TestRenderer.create(view(before, timeA)); });
     renderers.add(renderer);
     await flushResolvedReads();
     expect(fileFor(renderer, "shot")).toEqual(firstFile);
-    act(() => renderer.update(view(after)));
+    act(() => renderer.update(view(after, timeB)));
     expect(fileFor(renderer, "shot")).toBeNull();
     await flushResolvedReads();
-    expect(mockLoad).toHaveBeenLastCalledWith({ agentId: "a", cwd: "/workspace", path, imageBatch: after });
+    expect(mockLoad).toHaveBeenLastCalledWith({ agentId: "a", cwd: "/workspace", path, imageBatch: after, imageReplyAt: timeB });
     expect(fileFor(renderer, "shot")).toEqual(secondFile);
-    await expect(readShownImage(mockLoad, "/workspace", path, "a", before)).resolves.toEqual(firstFile);
-    await expect(readShownImage(mockLoad, "/workspace", path, "a", after)).resolves.toEqual(secondFile);
+    await expect(readShownImage(mockLoad, "/workspace", path, "a", before, timeA)).resolves.toEqual(firstFile);
+    await expect(readShownImage(mockLoad, "/workspace", path, "a", after, timeB)).resolves.toEqual(secondFile);
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 

@@ -656,16 +656,16 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
     return tokens.some((token, index) =>
       replyTranslationCard(token) === "card" || (index !== leadingIndex && index !== anchorIndex && bleedsReplyGutter(token)));
   })();
-  const { cwd: imageCwd, agentId: imageAgentId, imageBatch } = useContext(PathContext);
+  const { cwd: imageCwd, agentId: imageAgentId, imageBatch, imageReplyAt } = useContext(PathContext);
   const loadImage = useRpc(imageRpc);
   // Quote on an image block attaches the images it shows, as pasting them would.
   const quoteImages = useMemo(() => imageOnly ? async () => {
     const paths = replyImagePaths(text, codexDirectives);
-    const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd ?? null, path, imageAgentId, imageBatch)
+    const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd ?? null, path, imageAgentId, imageBatch, imageReplyAt)
       .then((file) => file.dataUri ? dataUriFile(file.dataUri, path) : null)));
     const ready = files.filter((file): file is File => file !== null);
     return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
-  } : undefined, [imageOnly, text, codexDirectives, imageCwd, imageAgentId, imageBatch, loadImage]);
+  } : undefined, [imageOnly, text, codexDirectives, imageCwd, imageAgentId, imageBatch, imageReplyAt, loadImage]);
   const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
     style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
@@ -718,7 +718,7 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
     imagePathsRef.current = next;
     return next;
   }, [splitImagePaths, shown, codex]);
-  const replyPaths = useReplyPaths(imagePaths);
+  const replyPaths = useReplyPaths(imagePaths, timestamp.getTime());
   if (wholeShown) return null;
   const codexDirectives = codex;
   return <View {...surfaceProps(itemRootFont(preferences.uiFont), pluginRoot)} {...probe.viewProps}
@@ -737,9 +737,9 @@ function AssistantBlockRenderer({ item, theme, layout, agentId, timestamp, inlin
   </View>;
 }
 
-function useReplyPaths(imageBatch: readonly string[]) {
+function useReplyPaths(imageBatch: readonly string[], imageReplyAt: number) {
   const paths = useContext(PathContext);
-  return useMemo(() => imageBatch.length ? { ...paths, imageBatch } : paths, [paths, imageBatch]);
+  return useMemo(() => imageBatch.length ? { ...paths, imageBatch, imageReplyAt } : paths, [paths, imageBatch, imageReplyAt]);
 }
 
 const assistantBlockStyles = StyleSheet.create({
@@ -813,7 +813,7 @@ function LiveAssistantMessageRenderer({
     imagePathsRef.current = next;
     return next;
   }, [splitImagePaths, imageSource, codexDirectives]);
-  const replyPaths = useReplyPaths(imagePaths);
+  const replyPaths = useReplyPaths(imagePaths, timestamp.getTime());
   // A path in the prose reveals like a path in a tool card: one daemon RPC,
   // relative to the agent's directory.
   const revealPath = useRpc(revealPathRpc);

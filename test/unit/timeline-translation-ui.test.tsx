@@ -1193,6 +1193,7 @@ describe("timeline translation", () => {
     expect(text).not.toContain("~/shots/tool-output.png");
     if ("blockIndex" in data) expect(text).not.toContain("/tmp/second.png");
     expect(mocks.rpc).toHaveBeenCalledWith({ agentId: "agent-1", cwd: "", path: "/Users/me/shots/tool-output.png",
+      imageReplyAt: Date.parse("2026-11-19T10:00:00Z"),
       imageBatch: "blockIndex" in data ? ["/Users/me/shots/tool-output.png", "/tmp/second.png"] : ["/Users/me/shots/tool-output.png"],
     });
     expect(renderer!.root.findAll((node) => String(node.type) === "Image" && node.props.source?.uri === dataUri)).not.toHaveLength(0);
