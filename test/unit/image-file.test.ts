@@ -27,7 +27,7 @@ vi.mock("@getpaseo/plugin/client", async () => {
   };
 });
 
-import { KEPT_IMAGE_CHARS, resetKeptImages, useImageFile } from "../../client/image-file";
+import { KEPT_IMAGE_CHARS, readShownImage, resetKeptImages, useImageFile } from "../../client/image-file";
 import { disablePerf, enablePerf, perfSnapshot, resetPerf } from "../../client/debug/perf";
 import "./helpers/quiet-renderer";
 
@@ -401,6 +401,29 @@ describe("useImageFile", () => {
     await flushResolvedReads();
     expect(mockLoad).toHaveBeenLastCalledWith({ agentId: "b", cwd: "/workspace", path: "/tmp/shot.png" });
     expect(fileFor(renderer, "shot")).toEqual(secondFile);
+  });
+
+  it("keeps previews and quoted bytes separate for replies reusing a path", async () => {
+    const path = "/tmp/shot.png";
+    const before = [path, "/tmp/detail.png"];
+    const after = [...before].reverse();
+    mockLoad.mockResolvedValueOnce({ ...firstResult, version: "v1" }).mockResolvedValueOnce(secondResult);
+    const view = (imageBatch: string[]) => React.createElement(PathContext.Provider, {
+      value: { agentId: "a", imageBatch, cwd: "/workspace", roots: [], mode: "relative" },
+    }, consumers([{ id: "shot", cwd: "/workspace", path }]));
+    let renderer!: ReactTestRenderer;
+    act(() => { renderer = TestRenderer.create(view(before)); });
+    renderers.add(renderer);
+    await flushResolvedReads();
+    expect(fileFor(renderer, "shot")).toEqual(firstFile);
+    act(() => renderer.update(view(after)));
+    expect(fileFor(renderer, "shot")).toBeNull();
+    await flushResolvedReads();
+    expect(mockLoad).toHaveBeenLastCalledWith({ agentId: "a", cwd: "/workspace", path, imageBatch: after });
+    expect(fileFor(renderer, "shot")).toEqual(secondFile);
+    await expect(readShownImage(mockLoad, "/workspace", path, "a", before)).resolves.toEqual(firstFile);
+    await expect(readShownImage(mockLoad, "/workspace", path, "a", after)).resolves.toEqual(secondFile);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
   it("keeps different cwd and path pairs separate, including delimiter collisions", async () => {

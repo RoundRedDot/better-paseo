@@ -17,20 +17,23 @@ interface RolloutRow {
 /**
  * Codex records ImageView paths between an exec call and its output. The
  * output carries the pixels in display order, even after a temp file moves.
- * Never open the recorded paths. Reject overlapping calls, unequal counts
- * and repeated paths rather than guessing which picture the reply showed.
+ * Never open the recorded paths. When versions differ, only a complete
+ * ordered gallery can disambiguate them.
  */
-export async function readCodexImage(agent: SessionAgent, target: string, mime: string, limit: number): Promise<Buffer | null> {
+export async function readCodexImage(agent: SessionAgent, target: string, mime: string, limit: number, imageBatch?: readonly string[]): Promise<Buffer | null> {
   const session = agent.persistence?.sessionId;
   if (agent.provider !== "codex" || !session) return null;
-  const rollout = await findCodexRollout(agent.createdAt, session);
+  const rollout = await findCodexRollout(agent.createdAt, session, { includeArchived: true });
   if (!rollout) return null;
   const url = pathToFileURL(target).href;
   const file = await open(rollout, "r");
   let call: string | undefined;
   let count = 0;
   let index = -1;
+  let batchMatches = false;
+  let exact: Buffer | null = null;
   let found: Buffer | null = null;
+  let conflict = false;
   try {
     for await (const line of file.readLines()) {
       // Avoid parsing unrelated tool outputs (which can contain large images).
@@ -46,7 +49,9 @@ export async function readCodexImage(agent: SessionAgent, target: string, mime: 
       const part = row.payload;
       if (!part) continue;
       if (row.type === "response_item" && part.type === "custom_tool_call") {
+        if (call && index >= 0) return null;
         call = !call && part.name === "exec" ? part.call_id : undefined;
+        batchMatches = !!imageBatch;
         count = 0;
         index = -1;
         continue;
@@ -54,8 +59,12 @@ export async function readCodexImage(agent: SessionAgent, target: string, mime: 
       if (!call) continue;
       if (row.type === "event_msg" && part.type === "item_completed" && part.item?.type === "ImageView") {
         if (part.thread_id !== session) return null;
+        const expected = imageBatch?.[count];
+        if (!expected || (part.item.path !== expected && part.item.path !== pathToFileURL(expected).href)) {
+          batchMatches = false;
+        }
         if (part.item.path === url || part.item.path === target) {
-          if (found || index !== -1) return null;
+          if (index !== -1) return null;
           index = count;
         }
         count++;
@@ -72,10 +81,17 @@ export async function readCodexImage(agent: SessionAgent, target: string, mime: 
       if (images.length !== count || !uri?.startsWith(prefix)) return null;
       const encoded = uri.slice(prefix.length);
       if (encoded.length > Math.ceil(limit / 3) * 4) throw new Error("Too large to preview");
-      found = Buffer.from(encoded, "base64");
-      if (!found.length || found.toString("base64") !== encoded) return null;
+      const bytes = Buffer.from(encoded, "base64");
+      if (!bytes.length || bytes.toString("base64") !== encoded) return null;
+      if (batchMatches && imageBatch?.length === count) {
+        if (exact && !exact.equals(bytes)) return null;
+        exact = bytes;
+      }
+      if (found && !found.equals(bytes)) conflict = true;
+      found = bytes;
     }
-    return found;
+    if (index >= 0 && call) return null;
+    return exact ?? (conflict ? null : found);
   } finally {
     await file.close();
   }

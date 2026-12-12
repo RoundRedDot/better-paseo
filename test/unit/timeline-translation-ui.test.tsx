@@ -1192,7 +1192,9 @@ describe("timeline translation", () => {
     const text = collectTexts(renderer!.root).join(" ");
     expect(text).not.toContain("~/shots/tool-output.png");
     if ("blockIndex" in data) expect(text).not.toContain("/tmp/second.png");
-    expect(mocks.rpc).toHaveBeenCalledWith({ agentId: "agent-1", cwd: "", path: "/Users/me/shots/tool-output.png" });
+    expect(mocks.rpc).toHaveBeenCalledWith({ agentId: "agent-1", cwd: "", path: "/Users/me/shots/tool-output.png",
+      imageBatch: "blockIndex" in data ? ["/Users/me/shots/tool-output.png", "/tmp/second.png"] : ["/Users/me/shots/tool-output.png"],
+    });
     expect(renderer!.root.findAll((node) => String(node.type) === "Image" && node.props.source?.uri === dataUri)).not.toHaveLength(0);
     expect(slot()).toHaveLength(0);
     await act(async () => {

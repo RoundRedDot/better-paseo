@@ -137,7 +137,9 @@ async function names(dir: string): Promise<string[]> {
   }
 }
 
-export async function findCodexRollout(createdAt: string, sessionId: string, codexDir = process.env.CODEX_HOME ?? join(homedir(), ".codex")): Promise<string | null> {
+export async function findCodexRollout(createdAt: string, sessionId: string,
+  { codexDir = process.env.CODEX_HOME ?? join(homedir(), ".codex"), includeArchived = false } = {},
+): Promise<string | null> {
   if (!SESSION_ID.test(sessionId)) return null;
   const sessions = join(codexDir, "sessions");
   const suffix = `-${sessionId}.jsonl`;
@@ -150,6 +152,10 @@ export async function findCodexRollout(createdAt: string, sessionId: string, cod
   for (const shift of Number.isFinite(created) ? [0, -1, 1] : []) {
     const path = await pick(join(sessions, ...localDay(created, shift)));
     if (path) return path;
+  }
+  if (includeArchived) {
+    const archived = await pick(join(codexDir, "archived_sessions"));
+    if (archived) return archived;
   }
   for (const year of (await names(sessions)).sort().reverse()) {
     for (const month of (await names(join(sessions, year))).sort().reverse()) {
@@ -230,7 +236,7 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
   }
 
   async function codex(agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
-    const path = await locate(`codex:${sessionId}`, () => findCodexRollout(agent.createdAt, sessionId, codexDir));
+    const path = await locate(`codex:${sessionId}`, () => findCodexRollout(agent.createdAt, sessionId, { codexDir }));
     if (!path) return null;
     const state = await readTail(path, codexTails, () => ({ counts: null }), foldCodex);
     // Gone (archived and compressed): look again.

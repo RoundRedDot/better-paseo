@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -696,6 +696,22 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read(first)).resolves.toMatchObject(denied);
       await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", other));
       await expect(read(first)).resolves.toMatchObject(denied);
+      const batch = (imageBatch: string[]) => image({ cwd: workspaceA, path: first, agentId: "a", imageBatch }, context);
+      await write(call, viewed(first), viewed(second), result("one", uri, other),
+        { ...call, payload: { ...call.payload, call_id: "two" } }, viewed(second), viewed(first), result("two", uri, other));
+      await expect(batch([first, second])).resolves.toMatchObject({ dataUri: uri, error: null });
+      await expect(batch([second, first])).resolves.toMatchObject({ dataUri: other, error: null });
+      await expect(batch([first])).resolves.toMatchObject(denied);
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", uri));
+      await expect(batch([first])).resolves.toMatchObject({ dataUri: uri, error: null });
+      await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", other));
+      await expect(batch([first])).resolves.toMatchObject(denied);
+      await write(call, viewed(first), result("one", uri));
+      const archive = join(codex, "archived_sessions");
+      await mkdir(archive);
+      await rename(rollout, join(archive, "rollout-test-thread.jsonl"));
+      await expect(batch([first])).resolves.toMatchObject({ dataUri: uri, error: null });
     } finally {
       vi.unstubAllEnvs();
     }

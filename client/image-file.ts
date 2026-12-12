@@ -8,8 +8,8 @@ import { perfCount, probeImageRpc } from "./debug/perf";
 
 type ImageRpcResult = ZodOutput<typeof imageRpc.output>;
 /**
- * One read of one agent/cwd/path combination and its result, shared by every card that
- * shows it. Kept while a card holds it or the RPC is out, then dropped. The
+ * Cards share one read per agent, cwd, path and ordered reply gallery.
+ * Kept while a card holds it or the RPC is out, then dropped. The
  * drawn file itself outlives it in `keptImages`.
  */
 interface ImageRead {
@@ -29,7 +29,8 @@ const imageReads = new Map<string, ImageRead>();
 const imageListeners = new Map<string, Set<() => void>>();
 const newlyStartedImageReads = new WeakSet<Promise<unknown>>();
 
-const imageKey = (cwd: string, path: string, agentId?: string) => JSON.stringify([agentId, cwd, path]);
+const imageKey = (cwd: string, path: string, agentId?: string, imageBatch?: readonly string[]) =>
+  JSON.stringify([agentId, cwd, path, imageBatch]);
 
 /**
  * Drawn images kept after their cards unmount, most recently read last.
@@ -98,15 +99,16 @@ function dropImageRead(key: string, entry: ImageRead): void {
  * (Quote): the card's own read or the kept copy, else a fresh read.
  */
 export async function readShownImage(
-  load: (input: { cwd: string; path: string; agentId?: string }) => Promise<ImageRpcResult>,
+  load: (input: ZodOutput<typeof imageRpc.input>) => Promise<ImageRpcResult>,
   cwd: string | null,
   path: string,
   agentId?: string,
+  imageBatch?: readonly string[],
 ): Promise<ImageFile> {
-  const key = imageKey(cwd ?? "", path, agentId);
+  const key = imageKey(cwd ?? "", path, agentId, imageBatch);
   const shown = imageReads.get(key)?.file ?? keptImages.get(key)?.file;
   if (shown?.dataUri) return shown;
-  const result = await load({ cwd: cwd ?? "", path, agentId });
+  const result = await load({ cwd: cwd ?? "", path, agentId, imageBatch });
   return { dataUri: result.dataUri, width: result.width, height: result.height, bytes: result.bytes, error: result.error };
 }
 
@@ -173,11 +175,11 @@ function endsInImageExtension(path: string): boolean {
 export function useImageFile(given: string | undefined, cwd: string | null): ImageFile | null {
   const rpcLoad = useRpc(imageRpc);
   // Another machine's path (another host's task): this plugin's server would read the same path on its own.
-  const { agentId, foreign } = useContext(PathContext);
+  const { agentId, imageBatch, foreign } = useContext(PathContext);
   const path = foreign ? undefined : given;
   const load = useCallback(
     (input: Parameters<typeof rpcLoad>[0]) => {
-      const key = imageKey(input.cwd, input.path, input.agentId);
+      const key = imageKey(input.cwd, input.path, input.agentId, input.imageBatch);
       const shared = imageReads.get(key);
       let commit!: () => void;
       const committed = new Promise<void>((resolve) => { commit = resolve; });
@@ -233,7 +235,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
     [rpcLoad],
   );
   const wanted = path !== undefined && isImagePath(path);
-  const key = wanted ? imageKey(cwd ?? "", path, agentId) : null;
+  const key = wanted ? imageKey(cwd ?? "", path, agentId, imageBatch) : null;
   // Which read this card has been handed. The file itself stays in the
   // shared read, and a card shows it only from its own delivery commit on.
   // A fresh token per delivery, so a repeat delivery still commits and releases the next joiner.
@@ -265,7 +267,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
     let frame: number | null = null;
     setDelivered(null);
     const requestCwd = cwd ?? "";
-    const { key: readKey, entry, afterCommit, commit } = load({ cwd: requestCwd, path, agentId });
+    const { key: readKey, entry, afterCommit, commit } = load({ cwd: requestCwd, path, agentId, imageBatch });
     // One growing card per commit: batching shared consumers raised history
     // CLS from 0.257 to 0.583 and made that commit heavier. The starter stays
     // immediate; each joiner waits for the previous commit, then one frame.
@@ -295,7 +297,7 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
       entry.holders -= 1;
       dropImageRead(readKey, entry);
     };
-  }, [load, path, cwd, agentId, wanted]);
+  }, [load, path, cwd, agentId, imageBatch, wanted]);
 
   return file;
 }
