@@ -4,6 +4,7 @@ import type { PathDisplayMode, PathRoot } from "../paths/format-path";
 /** Where paths are made relative to, for one renderer (plan §3.9 item 3). */
 export interface PathContextValue {
   roots: readonly PathRoot[];
+  agentId?: string;
   cwd?: string;
   home?: string;
   mode: PathDisplayMode;

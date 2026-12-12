@@ -137,6 +137,31 @@ async function names(dir: string): Promise<string[]> {
   }
 }
 
+export async function findCodexRollout(createdAt: string, sessionId: string, codexDir = process.env.CODEX_HOME ?? join(homedir(), ".codex")): Promise<string | null> {
+  if (!SESSION_ID.test(sessionId)) return null;
+  const sessions = join(codexDir, "sessions");
+  const suffix = `-${sessionId}.jsonl`;
+  const pick = async (dir: string) => {
+    const name = (await names(dir)).find((entry) => entry.endsWith(suffix));
+    return name ? join(dir, name) : null;
+  };
+  // Rollouts sit under the local day they began: look there first, then everywhere, newest first.
+  const created = Date.parse(createdAt);
+  for (const shift of Number.isFinite(created) ? [0, -1, 1] : []) {
+    const path = await pick(join(sessions, ...localDay(created, shift)));
+    if (path) return path;
+  }
+  for (const year of (await names(sessions)).sort().reverse()) {
+    for (const month of (await names(join(sessions, year))).sort().reverse()) {
+      for (const day of (await names(join(sessions, year, month))).sort().reverse()) {
+        const path = await pick(join(sessions, year, month, day));
+        if (path) return path;
+      }
+    }
+  }
+  return null;
+}
+
 export function createSessionTokenReader(options: { claudeDir?: string; codexDir?: string; now?: () => number } = {}) {
   const now = options.now ?? Date.now;
   const claudeDir = options.claudeDir ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
@@ -181,32 +206,6 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
     });
   }
 
-  function codexFile(createdAt: string, sessionId: string): Promise<string | null> {
-    return locate(`codex:${sessionId}`, async () => {
-      const sessions = join(codexDir, "sessions");
-      const suffix = `-${sessionId}.jsonl`;
-      const pick = async (dir: string) => {
-        const name = (await names(dir)).find((entry) => entry.endsWith(suffix));
-        return name ? join(dir, name) : null;
-      };
-      // Rollouts sit under the local day they began: look there first, then everywhere, newest first.
-      const created = Date.parse(createdAt);
-      for (const shift of Number.isFinite(created) ? [0, -1, 1] : []) {
-        const path = await pick(join(sessions, ...localDay(created, shift)));
-        if (path) return path;
-      }
-      for (const year of (await names(sessions)).sort().reverse()) {
-        for (const month of (await names(join(sessions, year))).sort().reverse()) {
-          for (const day of (await names(join(sessions, year, month))).sort().reverse()) {
-            const path = await pick(join(sessions, year, month, day));
-            if (path) return path;
-          }
-        }
-      }
-      return null;
-    });
-  }
-
   async function claude(agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
     const main = await claudeFile(agent.cwd, sessionId);
     if (!main) return null;
@@ -231,7 +230,7 @@ export function createSessionTokenReader(options: { claudeDir?: string; codexDir
   }
 
   async function codex(agent: SessionAgent, sessionId: string): Promise<SessionTokens | null> {
-    const path = await codexFile(agent.createdAt, sessionId);
+    const path = await locate(`codex:${sessionId}`, () => findCodexRollout(agent.createdAt, sessionId, codexDir));
     if (!path) return null;
     const state = await readTail(path, codexTails, () => ({ counts: null }), foldCodex);
     // Gone (archived and compressed): look again.

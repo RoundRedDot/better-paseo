@@ -56,13 +56,14 @@ export function usePathContextValue(
   const home = useHomeDirectory();
   return useMemo(
     () => ({
+      agentId,
       roots: pathRootsFor({ directory, projectRootPath, projectDisplayName, cwd }),
       cwd,
       home,
       mode,
       reveal,
     }),
-    [cwd, directory, projectRootPath, projectDisplayName, mode, reveal, home],
+    [agentId, cwd, directory, projectRootPath, projectDisplayName, mode, reveal, home],
   );
 }
 

@@ -1,4 +1,5 @@
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
@@ -652,6 +653,52 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const escaped = await image({ cwd: workspaceA, path: "shots/escape.png" }, context) as Record<string, unknown>;
     expect(escaped.dataUri).toBeNull();
     expect(escaped.error).toBeTruthy();
+  });
+
+  it("recovers only matching Codex ImageView outputs, in order, without reading outside files", async () => {
+    const codex = join(root, "codex");
+    const day = join(codex, "sessions", "2026", "10", "16");
+    await mkdir(day, { recursive: true });
+    const rollout = join(day, "rollout-test-thread.jsonl");
+    const first = join(tmpdir(), "acme-moved.png");
+    const second = join(outsideDir, "secret.png");
+    const viewed = (path: string) => ({ type: "event_msg", payload: {
+      type: "item_completed", thread_id: "thread", item: { type: "ImageView", path: pathToFileURL(path).href },
+    } });
+    const call = { type: "response_item", payload: { type: "custom_tool_call", name: "exec", call_id: "one" } };
+    const uri = "data:image/png;base64," + PNG_1PX.toString("base64");
+    const other = "data:image/png;base64," + Buffer.concat([PNG_1PX, Buffer.of(1)]).toString("base64");
+    const result = (id: string, ...images: string[]) => ({ type: "response_item", payload: {
+      type: "custom_tool_call_output", call_id: id, output: [
+        { type: "input_text", text: "Output:" }, ...images.map(image_url => ({ type: "input_image", image_url })),
+      ],
+    } });
+    const write = (...rows: unknown[]) => writeFile(rollout, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+    const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-16T12:00:00Z", persistence: { sessionId: "thread" } };
+    const context = { paseo: { agents: { ref: (id: string) => ({ refresh: async () => ({ agent: id === "a" ? agent : null }) }) } } };
+    vi.stubEnv("CODEX_HOME", codex);
+    try {
+      const image = await revealHandler("file.image");
+      const read = (path: string, agentId = "a", cwd = workspaceA) => image({ cwd, path, agentId }, context);
+      const denied = { dataUri: null, error: "Image is outside the workspace" };
+      await write(call, viewed(first), viewed(second), { type: "token_usage_record" }, result("one", uri, other));
+      await expect(read(first)).resolves.toMatchObject({ dataUri: uri, width: 1, height: 1, bytes: PNG_1PX.length, error: null });
+      await expect(read(second)).resolves.toMatchObject({ dataUri: other, error: null });
+      await expect(read(first, "b")).resolves.toMatchObject(denied);
+      await expect(read(first, "a", workspaceB)).resolves.toMatchObject(denied);
+      await expect(read(join(tmpdir(), "acme-other.png"))).resolves.toMatchObject(denied);
+      const spaced = join(outsideDir, "moved shot.png");
+      await write(call, viewed(spaced), result("one", uri));
+      await expect(read(spaced)).resolves.toMatchObject({ dataUri: uri, error: null });
+      await write(call, viewed(first), result("two", uri));
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await write(call, viewed(first), viewed(second), result("one", uri));
+      await expect(read(first)).resolves.toMatchObject(denied);
+      await write(call, viewed(first), result("one", uri), call, viewed(first), result("one", other));
+      await expect(read(first)).resolves.toMatchObject(denied);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("allows Paseo materialized provider images in PASEO_HOME/paseo-attachments and legacy tmpdir, while refusing symlinks or arbitrary files there", async () => {

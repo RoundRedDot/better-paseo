@@ -656,16 +656,16 @@ function InlineReplyBlock({ state, replyKey, theme, tokens: given, compact, text
     return tokens.some((token, index) =>
       replyTranslationCard(token) === "card" || (index !== leadingIndex && index !== anchorIndex && bleedsReplyGutter(token)));
   })();
-  const imageCwd = useContext(PathContext).cwd ?? null;
+  const { cwd: imageCwd, agentId: imageAgentId } = useContext(PathContext);
   const loadImage = useRpc(imageRpc);
   // Quote on an image block attaches the images it shows, as pasting them would.
   const quoteImages = useMemo(() => imageOnly ? async () => {
     const paths = replyImagePaths(text, codexDirectives);
-    const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd, path)
+    const files = await Promise.all(paths.map((path) => readShownImage(loadImage, imageCwd ?? null, path, imageAgentId)
       .then((file) => file.dataUri ? dataUriFile(file.dataUri, path) : null)));
     const ready = files.filter((file): file is File => file !== null);
     return ready.length > 0 && pasteImagesIntoComposer(ready, rootRef.current as unknown as Element | null);
-  } : undefined, [imageOnly, text, codexDirectives, imageCwd, loadImage]);
+  } : undefined, [imageOnly, text, codexDirectives, imageCwd, imageAgentId, loadImage]);
   const translateSlot = useMemo(() => (enabled && (!actionBelow || state.active) ? <View testID="reply-translation-slot" {...focusProps}
     style={[{ opacity: showTranslateSlot ? 1 : 0 }, actionBelow ? { alignSelf: "flex-end", marginRight: -gutter } : !actionInProse && { position: "absolute", right: 0, top }]}
     pointerEvents={showTranslateSlot ? "auto" : "none"}>
