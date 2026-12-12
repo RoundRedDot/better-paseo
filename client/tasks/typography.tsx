@@ -2,7 +2,7 @@ import React, { createContext, useContext, useMemo, type ReactNode, type Ref } f
 import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useHostAppearance } from "../ui/tokens/host-appearance-shim";
-import { readHostTypography } from "../ui/tokens/typography";
+import { hostFontSizes, readHostTypography } from "../ui/tokens/typography";
 
 /** The face for branches, paths and commands. */
 export const TASK_MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "ui-monospace, SFMono-Regular, Menlo, monospace" });
@@ -30,7 +30,7 @@ const TasksFontScale = createContext({ scale: 1, adjustment: 1 });
 
 /** One appearance subscription for the whole board, including memoized cards. */
 export function TasksTypography({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
-  const ui = readHostTypography(theme)?.fontSize?.ui;
+  const ui = hostFontSizes(theme)?.base ?? readHostTypography(theme)?.fontSize?.ui;
   const appearance = useHostAppearance(ui === undefined, theme);
   const scale = (ui ?? appearance?.uiBaseFontSize ?? HOST_DEFAULT_UI) / HOST_FONT.base;
   const value = useMemo(() => ({ scale, adjustment: 1 }), [scale]);

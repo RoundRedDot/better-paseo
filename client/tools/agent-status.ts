@@ -1,3 +1,5 @@
+import { mcpLabel } from "./mcp-identity";
+
 /** The supervisor's fixed notification format, not free-form response prose. */
 export type AgentStatus = "message" | "finished" | "errored" | "needs permission" | "was closed" | "was canceled";
 
@@ -115,7 +117,7 @@ export function readPermission(request: Record<string, unknown>, requestId?: str
   const command = text(input?.command) ?? text(detail?.command) ??
     (questions || plan || !input || !Object.keys(input).length ? undefined : JSON.stringify(input, null, 2));
   return { requestId: requestId ?? text(request.id), kind, name: text(request.name),
-    title: text(request.title) ?? text(request.name), description: text(request.description), command, plan, questions,
+    title: text(request.title) ?? mcpLabel(request) ?? text(request.name), description: text(request.description), command, plan, questions,
     actions: readActions(request.actions), input };
 }
 

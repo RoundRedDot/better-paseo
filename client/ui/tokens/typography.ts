@@ -256,6 +256,11 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/** Paseo 0.21 exposes sizes independently of font families and line heights. */
+export function hostFontSizes(theme: unknown) {
+  return (theme as { fontSize?: { base: number; content: number; code: number } } | null)?.fontSize;
+}
+
 function size(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
@@ -333,6 +338,7 @@ export function resolveTypography(
   appearance: HostAppearance | null = null,
 ): Typography {
   const host = readHostTypography(theme);
+  const sizes = hostFontSizes(theme);
   const web = platform === "web";
   const paseoAppearance = web && host === null ? appearance : null;
 
@@ -361,9 +367,9 @@ export function resolveTypography(
   const codeSize =
     prefs.codeFontSize !== null
       ? Math.min(CODE_SIZE.max, Math.max(CODE_SIZE.min, Math.round(prefs.codeFontSize)))
-      : (host?.fontSize?.code ?? paseoAppearance?.codeFontSize ?? CODE_SIZE.default);
+      : (sizes?.code ?? host?.fontSize?.code ?? paseoAppearance?.codeFontSize ?? CODE_SIZE.default);
   const codeLineHeight =
-    prefs.codeFontSize === null && host?.fontSize?.code && host.lineHeight?.code
+    prefs.codeFontSize === null && codeSize === host?.fontSize?.code && host.lineHeight?.code
       ? host.lineHeight.code
       : lineHeightFor(codeSize);
 
@@ -385,12 +391,12 @@ export function resolveTypography(
   // platform default. Android must not keep a fixed 16: that ignores the
   // content-size control and, with the system font scale, draws much larger.
   const contentSize =
-    host?.fontSize?.content ??
+    sizes?.content ?? host?.fontSize?.content ??
     appearance?.contentFontSize ??
     (web ? CONTENT_SIZE.web : CONTENT_SIZE.native);
 
   return {
-    ui: { family: uiFamily, size: host?.fontSize?.ui ?? appearance?.uiBaseFontSize ?? TYPE.setting.desktop.size, scale: UI_SCALE },
+    ui: { family: uiFamily, size: sizes?.base ?? host?.fontSize?.ui ?? appearance?.uiBaseFontSize ?? TYPE.setting.desktop.size, scale: UI_SCALE },
     content: { size: contentSize, lineHeight: lineHeightFor(contentSize) },
     mono: { family, size: codeSize, lineHeight: codeLineHeight, source: monoSource(host, paseoAppearance) },
     block: blockMetrics(prefs.blockFontSize ?? BLOCK_FONT_SIZE_DEFAULT),
@@ -417,14 +423,15 @@ function monoSource(host: HostTypography | null, appearance: HostAppearance | nu
 /** A string that changes exactly when `resolveTypography`'s host input does. */
 export function hostTypographyKey(theme: unknown): string {
   const host = readHostTypography(theme);
-  if (!host) return "";
+  const sizes = hostFontSizes(theme);
+  if (!host && !sizes) return "";
   return [
-    host.fontFamily?.ui,
-    host.fontFamily?.mono,
-    host.fontSize?.ui,
-    host.fontSize?.content,
-    host.fontSize?.code,
-    host.lineHeight?.code,
+    host?.fontFamily?.ui,
+    host?.fontFamily?.mono,
+    sizes?.base ?? host?.fontSize?.ui,
+    sizes?.content ?? host?.fontSize?.content,
+    sizes?.code ?? host?.fontSize?.code,
+    host?.lineHeight?.code,
   ].join("|");
 }
 

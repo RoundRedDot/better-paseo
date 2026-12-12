@@ -1,3 +1,4 @@
+import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";
@@ -412,7 +413,7 @@ export function cardLayout(card: TaskCard, fields: CardSettings, compact: boolea
   const projectAvatar = project && fields.projectIcon;
   return {
     modelPill: compact || fields.provider || fields.model,
-    brand: card.providerMark !== null && (compact || fields.provider),
+    brand: (card.providerMark !== null || !!HostProviderIcon) && (compact || fields.provider),
     model: !!card.modelLabel && (compact || fields.model),
     thinking: !!card.thinkingLabel && (compact || fields.thinking),
     project,
@@ -960,7 +961,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           style={{ width: iconSlot, alignItems: "center" }}
           {...hintProps(location.projectName ? hint("project", () => pair(strings.hint.project, location.projectName!)) : undefined)}
         >
-          <ProjectIcon location={location} size={m.icon} hostId={props.hostId} />
+          <ProjectIcon location={location} size={m.icon} hostId={host?.id ?? props.hostId} />
         </View>
       ) : null}
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }} onLayout={query ? (event) => { fit("row")?.(event); setMetaWidth(event.nativeEvent.layout.width); } : fit("row")} testID="task-card-meta-body">
@@ -1127,7 +1128,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         // The row rises above the footer, but wrapped siblings stack inside that row.
         style={ringOpen ? { zIndex: 1 } : undefined}
         solid={agentColors}
-        lead={layout.brand ? <BrandMark provider={card.provider} size={m.pillIcon} tokens={tokens} /> : undefined}
+        lead={layout.brand ? <BrandMark provider={card.provider} hostId={card.host?.id} size={m.pillIcon} tokens={tokens} /> : undefined}
         icon={subagent?.icon ?? undefined}
         label={model}
         accessibilityLabel={thinking && !facts ? `${name} ${thinking}` : name}

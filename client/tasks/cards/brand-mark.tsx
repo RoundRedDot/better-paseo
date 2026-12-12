@@ -1,3 +1,4 @@
+import { HostProviderIcon } from "./host-icons";
 import React from "react";
 import { View } from "react-native";
 import { normalizeProvider, ProviderLogo, providerBrand } from "../../components/provider-logo";
@@ -64,7 +65,12 @@ export function brandTint(provider: string): string | null {
  * configured near-white or indigo would vanish or mislead. With `mono`,
  * every mark is a silhouette in that one colour.
  */
-export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string }) {
+export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string; hostId?: string }) {
+  if (HostProviderIcon && !multicolour(props.provider)) {
+    const brand = providerBrand(props.provider);
+    const color = props.mono ?? (brand.monochrome ? props.tokens.foreground : brand.color);
+    return <HostProviderIcon provider={props.provider} hostId={props.hostId} size={props.size} color={color} />;
+  }
   if (props.mono) return <ProviderLogo provider={props.provider} size={props.size} color={props.mono} />;
   if (multicolour(props.provider)) return <PiMark size={props.size} />;
   const brand = providerBrand(props.provider);

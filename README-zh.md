@@ -16,7 +16,7 @@
 
 > Better Paseo fork 自 [ABorakati/beautiful-chat](https://github.com/ABorakati/beautiful-chat)，从 `42b61d8`（2026-09-23）接着开发。除 Eval、Ask、Task 和审批卡片外，Beautiful Chat 原有的卡片都还在；当前的 Paseo 不会把这几类内容交给插件（见[限制与兼容性](docs/limitations-zh.md)）。本文介绍这个 fork 新增的功能和它的性能表现。
 
-> **版本要求：** 需要 Paseo `>=0.14.0`。安装命令：`paseo plugin install roundreddot/better-paseo`（详见[安装指南](docs/install-zh.md)）。
+> **版本要求：** 需要 Paseo `>=0.17.0`。安装命令：`paseo plugin install roundreddot/better-paseo`（详见[安装指南](docs/install-zh.md)）。
 
 ## 亮点
 

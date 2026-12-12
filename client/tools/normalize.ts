@@ -71,6 +71,10 @@ function readAntigravityMcp(payload: ToolCallPayload, detail: Record<string, unk
 
 export function normalizeForeignTool(payload: ToolCallPayload): ToolCallPayload {
   const detail = record(payload.detail);
+  // ACP can provide the tool identity and only a text response, without raw input or output.
+  if (payload.mcp && detail?.type === "plain_text") {
+    return { ...payload, detail: { type: "unknown", output: detail.text } };
+  }
   if (payload.name === "call_mcp_tool" && detail?.type === "shell") return readAntigravityMcp(payload, detail) ?? payload;
   if (!detail || detail.type !== "unknown") return payload;
   const input = record(detail.input);
@@ -85,6 +89,7 @@ export function normalizeForeignTool(payload: ToolCallPayload): ToolCallPayload 
       return { ...payload, name: "task", detail: { ...detail, input: rest } };
     }
   }
+  if (payload.mcp) return payload;
   // OpenCode names Paseo's tools `paseo_<tool>` and answers in plain text.
   const paseo = /^paseo_([a-z_]+)$/.exec(payload.name);
   if (paseo) return mcpCall(payload, "paseo", paseo[1]!, input, asContent(text(detail.output)));

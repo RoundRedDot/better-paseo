@@ -145,7 +145,8 @@ describe("install build", () => {
     for (const entry of [".git", "paseo-plugin.json", "package.json", "tsconfig.json", "index.server.ts", "index.client.ts", "server", "shared", "assets", "THIRD-PARTY-NOTICES.txt"]) {
       expect(INSTALL_KEEP).toContain(entry);
     }
-    const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string };
+    const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string; requirements: { paseo: string } };
+    expect(manifest.requirements.paseo).toBe(">=0.17.0");
     expect(INSTALL_KEEP).toContain(manifest.icon!.split("/")[0]);
   });
 

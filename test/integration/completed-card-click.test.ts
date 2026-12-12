@@ -4,7 +4,7 @@ import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
-import { connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 
 describe.skipIf(!paseoBin() || !webHostAvailable())("opening a completed card in the Tasks board", () => {
   let web: Awaited<ReturnType<typeof serveWebHost>>;
@@ -44,7 +44,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("opening a completed card in
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1800, height: 1050 });
     const statuses: string[] = [];
     const pending: Array<() => void> = [];
-    let holdIdle = true;
+    let holdRestore = true;
+    let storedReply = false;
     let clicked = false;
     const port = new URL(`ws://${daemon.host}`).port;
     await page.routeWebSocket((url) => url.port === port, (socket) => {
@@ -52,15 +53,19 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("opening a completed card in
       server.onMessage((frame) => {
         if (clicked && typeof frame === "string") {
           const { message } = JSON.parse(frame);
+          // Since Paseo 0.19 a stored timeline can be read without starting the agent.
+          if (message?.type === "fetch_agent_timeline_response" && message.payload.agent?.id === id
+            && message.payload.agent.status === "closed" && !message.payload.error) storedReply = true;
           const agent = message?.type === "agent_update" && message.payload.kind === "upsert" ? message.payload.agent : null;
           if (agent?.id === id && statuses.at(-1) !== agent.status) statuses.push(agent.status);
         }
         // Keep FIFO ordering across all three lane subscriptions and the detail requests.
-        if (holdIdle && (pending.length > 0 || statuses.at(-1) === "idle")) pending.push(() => socket.send(frame));
+        if (holdRestore && (pending.length > 0 || storedReply || statuses.at(-1) === "idle")) pending.push(() => socket.send(frame));
         else socket.send(frame);
       });
     });
     await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await allowPlugin(page, 20_000);
     const card = page.getByTestId("lane-done").getByTestId(`task-card-${id}`);
     await card.waitFor();
 
@@ -80,10 +85,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("opening a completed card in
       }, id);
       clicked = true;
       await card.click();
-      await expect.poll(() => statuses, { timeout: 15_000 }).toEqual(["initializing", "idle"]);
+      await expect.poll(() => pending.length, { timeout: 15_000 }).toBeGreaterThan(0);
+      if (storedReply) expect(statuses).toEqual([]);
+      else expect(statuses).toEqual(["initializing", "idle"]);
       // Model a slow restore so the desktop board has time to paint its deferred lane update.
       await page.waitForTimeout(1500);
-      holdIdle = false;
+      holdRestore = false;
       for (const send of pending.splice(0)) send();
       await page.getByTestId("detail-title").filter({ hasText: title }).waitFor();
       await card.waitFor();

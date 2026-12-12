@@ -9,6 +9,7 @@
  *
  * Pure: no React, no host hooks.
  */
+import type { McpName } from "./mcp-identity";
 import { decodeHtmlEntities, parseListedLinks } from "./web-link";
 import type {
   GitHubToolData,
@@ -66,10 +67,7 @@ function asString(value: unknown): string | undefined {
 }
 
 /** An MCP call's server and tool, as read from its name. */
-export interface McpName {
-  server: string;
-  tool: string;
-}
+export type { McpName } from "./mcp-identity";
 
 /** OMP's bridge labels a call `server / tool` (`omp/agent.ts`). */
 const BRIDGED_MCP_NAME = /^([^\s/]+) \/ ([^\s/]+)$/;
@@ -249,6 +247,7 @@ export type ToolKind =
 
 /** What the transformer hands the renderer for one `tool_call` item. */
 export interface ToolCallPayload {
+  mcp?: McpName;
   agentMessage?: AgentMessage;
   name: string;
   status: string;
@@ -550,7 +549,8 @@ function readPlanOutcome(payload: ToolCallPayload): ToolCallView["planOutcome"] 
  */
 export function classifyTool(reported: ToolCallPayload): ToolCallView {
   const payload = normalizeForeignTool(reported);
-  const rawName = (payload.name || "").toLowerCase();
+  // A bare MCP tool can share a name with a built-in tool.
+  const rawName = payload.mcp ? "mcp" : (payload.name || "").toLowerCase();
   const detail = asRecord(payload.detail) ?? {};
   const detailType = typeof detail.type === "string" ? detail.type.toLowerCase() : "";
   const agentMessage = rawName === "agent_message" ? payload.agentMessage ?? senderlessAgentMessage(payload.detail)
@@ -565,7 +565,7 @@ export function classifyTool(reported: ToolCallPayload): ToolCallView {
     asRecord(detail.arguments) ??
     asRecord(detail.args) ??
     {}) as Record<string, unknown>;
-  const activity = readActivity({ name: payload.name, status: payload.status, detail, input, metadata: payload.metadata });
+  const activity = !payload.mcp && readActivity({ name: payload.name, status: payload.status, detail, input, metadata: payload.metadata });
   if (activity) return {
     id: `live-${rawName}`, tool: "activity", name: payload.name, callId: payload.callId, title: activity.verb,
     status: activity.failed ? "failed" : normalizeStatus(payload.status),
@@ -636,7 +636,7 @@ export function classifyTool(reported: ToolCallPayload): ToolCallView {
   const subAgentInput = detailType === "unknown" && (rawName === "agent" || rawName === "task") &&
     (asString(input.description) || asString(input.prompt)) ? input : undefined;
   const protocolKind = PROTOCOL_KINDS[detailType] ?? (subAgentInput ? "sub_agent" : undefined);
-  const mcpName = readMcpName(rawName, detailType, detail.output);
+  const mcpName = payload.mcp ?? readMcpName(rawName, detailType, detail.output);
   // Paseo's own tools arrive bare from OMP and under its MCP server elsewhere.
   const paseoTool = PASEO_TOOLS.has(rawName)
     ? rawName
@@ -687,7 +687,7 @@ export function classifyTool(reported: ToolCallPayload): ToolCallView {
       extra.text = asString(detail.text);
       extra.label = asString(detail.label);
     }
-  } else if (isGitCommand) {
+  } else if (isGitCommand && !payload.mcp) {
     toolKind = "git";
     title = command ? `$ ${command.trim().slice(0, 55)}` : "Git command";
   } else if (rawName === "read" || detailType === "read") {

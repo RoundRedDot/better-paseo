@@ -1,3 +1,4 @@
+import { HostProjectIcon } from "./host-icons";
 import React from "react";
 import { Image, Text, View } from "react-native";
 import type { TaskLocation } from "../model";
@@ -54,9 +55,14 @@ export function projectViewKey(location: ProjectIconLocation, hostId?: string | 
 }
 
 /** What the icon reads: a card's location, or a filter row's project. */
-export type ProjectIconLocation = Pick<TaskLocation, "projectId" | "projectKey" | "projectName" | "projectIcon">;
+export type ProjectIconLocation = Pick<TaskLocation, "projectId" | "projectKey" | "projectName" | "projectIcon"> & { projectPathForeign?: boolean };
 
 export function ProjectIcon(props: { location: ProjectIconLocation; size: number; hostId?: string | null }) {
+  const { location, hostId, size } = props;
+  // Foreign filter groups carry the board host, not the project's owner.
+  if (HostProjectIcon && hostId && location.projectId && !location.projectPathForeign && !location.projectIcon) {
+    return <HostProjectIcon project={{ hostId, id: location.projectId }} displayName={location.projectName ?? undefined} size={size} />;
+  }
   return <ProjectIconContent key={props.location.projectIcon} {...props} />;
 }
 

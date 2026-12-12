@@ -11,6 +11,7 @@ import {
   lineHeightFor,
   proseScale,
   readHostTypography,
+  hostTypographyKey,
   resolveTypography,
   type TypographyPlatform,
   type TypographyPreferences,
@@ -286,4 +287,14 @@ describe("interfaceFamily (plan §3.10 item 4)", () => {
       }
     }
   });
+});
+
+it.each(PLATFORMS)("reads public font sizes without dropping the chosen family on %s", (platform) => {
+  const theme = { fontSize: { base: 18, content: 20, code: 16 } };
+  const appearance = { monoFontFamily: "Fira Code", codeFontSize: 12, uiBaseFontSize: 13 };
+  const type = resolveTypography(theme, follow, platform, appearance);
+  expect([type.ui.size, type.content.size, type.mono.size]).toEqual([18, 20, 16]);
+  if (platform === "web") expect(type.mono.family).toContain("Fira Code");
+  expect(resolveTypography(theme, { ...follow, codeFontSize: 15 }, platform).mono.size).toBe(15);
+  expect(hostTypographyKey(theme)).not.toBe(hostTypographyKey({ fontSize: { ...theme.fontSize, base: 19 } }));
 });

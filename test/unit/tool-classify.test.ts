@@ -1,3 +1,5 @@
+import { transformToolCall } from "../../client/tools/transform";
+import { readPermission } from "../../client/tools/agent-status";
 import { describe, expect, it } from "vitest";
 import { classifyTool, type ToolCallPayload, type ToolKind } from "../../client/tools/classify";
 
@@ -333,4 +335,26 @@ describe("classifyTool", () => {
       "completed",
     );
   });
+});
+
+describe("host MCP identity", () => {
+  it.each(["read", "search", "mcp__old__lookup", "create_agent"])("prefers structured identity over %s", (name) => {
+    const mcp = { server: "acme__docs", tool: "findDocs" };
+    const item = { type: "tool_call", callId: "t", status: "completed", name, mcp, error: null,
+      detail: { type: "unknown", input: { q: "abc" }, output: "ok" } } as const;
+    const data = transformToolCall({ item, phase: "complete" })!.items[0]!.data as unknown as ToolCallPayload;
+    expect(classifyTool(data)).toMatchObject({ tool: "mcp", mcp: { ...mcp, arguments: { q: "abc" }, result: "ok" } });
+  });
+
+  it("keeps the permission target and descriptive prompt", () => {
+    const request = { kind: "tool", name: "search", mcp: { server: "docs", tool: "lookup" } };
+    expect(readPermission(request)).toMatchObject({ name: "search", title: "docs / lookup" });
+    expect(readPermission({ ...request, title: "Read private documents?" }).title).toBe("Read private documents?");
+  });
+});
+
+it("preserves the text of an ACP MCP answer with a generic display label", () => {
+  const mcp = { server: "docs", tool: "lookup" };
+  const view = classifyTool(call("other", { type: "plain_text", label: "Lookup", text: "Found it" }, { mcp }));
+  expect(view).toMatchObject({ tool: "mcp", mcp: { ...mcp, result: "Found it" } });
 });

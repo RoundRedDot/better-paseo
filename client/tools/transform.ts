@@ -4,6 +4,7 @@
  */
 import type { PluginTimelineTransformResult } from "@getpaseo/plugin";
 import type { CompactionTimelineItem, ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
+import { mcpIdentity } from "./mcp-identity";
 import { toolErrorText } from "./error-text";
 import { isUndrawnCall } from "./undrawn-call";
 import { timelineQuestionData } from "./user-questions";
@@ -74,6 +75,7 @@ export function transformToolCall({ item, phase }: {
   const taskNotification = item.name === "task_notification";
   // So does Codex polling a terminal it names nothing about.
   if (isUndrawnCall(item)) return { items: [] };
+  const mcp = mcpIdentity(item);
   const approved = item.metadata?.approved;
   const metadata = item.metadata;
   const questionData = timelineQuestionData(item);
@@ -87,6 +89,7 @@ export function transformToolCall({ item, phase }: {
         version: 1,
         data: {
           name: detail.type === "unknown" && planTitle ? planTitle : item.name,
+          ...(mcp ? { mcp: toJsonValue(mcp) } : {}),
           status: item.status,
           detail: toJsonValue(detail),
           ...(item.callId ? { callId: item.callId } : {}),

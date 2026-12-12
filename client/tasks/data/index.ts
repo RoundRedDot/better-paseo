@@ -1,3 +1,4 @@
+import { mcpLabel } from "../../tools/mcp-identity";
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
 import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
 import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
@@ -1124,7 +1125,7 @@ function buildBaseCard(
           kind: permission.kind === "tool" || permission.kind === "plan" || permission.kind === "question" || permission.kind === "mode"
             ? permission.kind
             : "other",
-          title: permission.title ?? permission.name,
+          title: permission.title ?? mcpLabel(permission) ?? permission.name,
           summary: firstPermissionSummary(permission),
           ...(plan ? { body: plan } : {}),
           ...(permission.kind === "question" ? { name: permission.name, callId: questionCallId(permission), questions: parseTaskQuestions(permission.input) } : {}),

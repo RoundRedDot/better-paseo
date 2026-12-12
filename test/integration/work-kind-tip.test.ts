@@ -54,7 +54,7 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     fs.mkdirSync(cwd, { recursive: true });
     connection = await connect(daemon.host, "better-paseo-work-kind-tip");
     const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "work kind tip",
-      prompt: "failcmd read:a.txt read:b.txt cmd reply:carded" });
+      prompt: "reply:First_host_row" });
     await settle(agent.id);
 
     browser = await launchChrome();
@@ -63,6 +63,11 @@ describe.skipIf(!runnable)("work card, in the real web client", () => {
     errors = connected.errors;
     await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
     await allowPlugin(page);
+    // Establish a separate lease holder before the work card mounts. A single turn
+    // can put both the work and its details layer in the same row on Paseo 0.21.
+    await page.getByText("First host row", { exact: true }).first().waitFor();
+    await connection.api.agents.ref(agent.id).send("failcmd read:a.txt read:b.txt cmd reply:carded");
+    await settle(agent.id);
     await page.getByText(TITLE).first().waitFor({ timeout: 120_000 }).catch(async (error: unknown) => {
       const debug = process.env.BP_WEB_HOST_DEBUG;
       if (debug) await page.screenshot({ path: path.join(debug, "work-kind-tip-missing.png") });

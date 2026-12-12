@@ -34,6 +34,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { useDisclosure } from "../state/disclosure-store";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
 import { resolveLanguage, type SettingsLanguage } from "../i18n/settings-strings";
+import { mcpIdentity } from "../tools/mcp-identity";
 import { classifyTool, REJECTED_TEXT, type ToolCallView } from "../tools/classify";
 import { toolErrorText } from "../tools/error-text";
 import { isQuestionTool, readUserQuestions, timelineQuestionData } from "../tools/user-questions";
@@ -148,7 +149,7 @@ export function workFilterKey(agentId: string, work: Pick<TurnWork, "key" | "cal
 
 /** A folded call as its own row would read it, a question's structured form included. */
 function viewOf(item: ToolCallTimelineItem): ToolCallView {
-  return classifyTool({ name: item.name, status: item.status, detail: item.detail as unknown as Record<string, unknown>,
+  return classifyTool({ name: item.name, mcp: mcpIdentity(item), status: item.status, detail: item.detail as unknown as Record<string, unknown>,
     callId: item.callId, error: toolErrorText(item.error), questionData: timelineQuestionData(item) });
 }
 

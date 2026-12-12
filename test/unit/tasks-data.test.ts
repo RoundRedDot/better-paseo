@@ -1783,6 +1783,18 @@ describe("Tasks data store", () => {
     } finally { mounted.unmount(); }
   });
 
+  it("labels an untitled MCP approval without changing its request id", async () => {
+    const request = { id: "approve", provider: "codex", name: "search", kind: "tool", mcp: { server: "docs", tool: "lookup" } } as const;
+    const fake = createFakePaseo({
+      agents: [activeAgent("asking", { provider: "codex", status: "running", pendingPermissions: [request] })],
+      workspaces: [workspace()],
+    });
+    const mounted = await mountTasks(fake, "24h", false);
+    try {
+      expect(mounted.current.byId.get("asking")!.permission).toMatchObject({ title: "docs / lookup", requestId: "approve" });
+    } finally { mounted.unmount(); }
+  });
+
   // Codex request_user_input (Plan mode) requires a description on each option, which a card cannot show.
   it("leaves a Codex question whose options carry descriptions to the agent tab", async () => {
     const fake = createFakePaseo({

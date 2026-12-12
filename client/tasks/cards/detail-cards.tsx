@@ -1,3 +1,4 @@
+import { HostProviderIcon } from "./host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useMemo, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailChrome, useDetailChrome, type DetailChrome, type DetailChromeState } from "./detail-chrome";
@@ -977,7 +978,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
           compact={props.compact}
           height={chipHeight}
           font={chipFont}
-          lead={card.providerMark !== null ? <BrandMark provider={card.provider} size={iconSize} tokens={tokens} /> : null}
+          lead={(card.providerMark !== null || !!HostProviderIcon) ? <BrandMark provider={card.provider} hostId={card.host?.id} size={iconSize} tokens={tokens} /> : null}
           // A provider subagent's model comes from its facts line; a line that names neither model nor effort stands in whole.
           text={card.modelLabel ?? (card.thinkingLabel ? null : card.subagent?.subtitle) ?? card.providerLabel}
           tip={pair(cardText.hint.model, card.modelLabel ? `${card.providerLabel} ${card.modelLabel}` : card.providerLabel)}
@@ -1525,7 +1526,7 @@ function Properties(props: Inner) {
     const notes: Note[] = [];
     if (location.projectName && location.workspaceName) notes.push({ text: location.workspaceName });
     if (kind) notes.push({ text: cardText.kind[kind] });
-    rows.push(<PropertyRow {...common} key="place" label={words.project} lead={<ProjectIcon location={location} size={16} />} value={placeName} strong hyphens lines={2} notes={notes} testID="detail-place" />);
+    rows.push(<PropertyRow {...common} key="place" label={words.project} lead={<ProjectIcon location={location} hostId={card.host?.id} size={16} />} value={placeName} strong hyphens lines={2} notes={notes} testID="detail-place" />);
   }
 
   if (location.branch) {
