@@ -579,6 +579,13 @@ only their whole names, so `github` and `timeline` stay out.
 
 - Markdown is drawn by the plugin with headings, lists, task lists, quotes, highlighted code blocks
   and local images. Three styles: **Document**, **Compact** and **Terminal**.
+- To preview PNG screenshots saved outside a workspace, put a JSON array in
+  `$PASEO_HOME/plugin-data/better-paseo/screenshot-directories.json` on the daemon
+  (default home `~/.paseo`). For example, `[{"workspace":"/projects/demo","directory":"/screens/demo","prefix":"run-"}]`
+  allows absolute image links to PNGs named `run-*.png` directly in that directory.
+  Use canonical absolute paths for both directories. Any reply in that workspace can trigger
+  a preview automatically. Use an empty prefix only in a dedicated screenshot directory.
+  Remove the file to disable these extra reads.
 - Unlabelled, Markdown and plain-text code fences can open a maximized preview window. Switch
   between rendered Markdown and raw text, copy the source, and use **Wrap lines** in raw-text mode.
   The window stays separate from the compact reply.

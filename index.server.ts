@@ -1,5 +1,5 @@
-import { open, realpath, stat, type FileHandle } from "node:fs/promises";
-import type { Stats } from "node:fs";
+import { constants, type Stats } from "node:fs";
+import { open, readFile, realpath, stat, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -212,6 +212,29 @@ async function resolveMaterializedProviderImage(target: string): Promise<string 
 }
 
 /**
+ * Optional daemon-local grants for screenshot tools. Match canonical directories
+ * literally so replacing a configured directory with a symlink cannot redirect a
+ * grant. Only direct children are eligible, never relative Markdown paths.
+ */
+async function resolveScreenshot(path: string, cwd: string): Promise<string | null> {
+  if (!isAbsolute(path) || !isAbsolute(cwd) || !/\.png$/i.test(path)) return null;
+  try {
+    const config = await readFile(join(pluginDataDir(), "screenshot-directories.json"), "utf8");
+    const rules: unknown = JSON.parse(config);
+    if (!Array.isArray(rules)) return null;
+    const [workspace, target] = await Promise.all([realpath(cwd), realpath(path)]);
+    if (target !== join(await realpath(dirname(path)), basename(path))) return null;
+    for (const rule of rules) {
+      if (rule?.workspace === workspace && rule.directory === dirname(target)
+        && typeof rule.prefix === "string" && basename(target).startsWith(rule.prefix)) return target;
+    }
+  } catch {
+    // Missing or malformed configuration grants nothing.
+  }
+  return null;
+}
+
+/**
  * Confines automatic reads (`file.image` and `file.stat`, triggered on mount
  * without a user click) to the agent's current working directory, including
  * after following symlinks.
@@ -393,17 +416,28 @@ export default function contribute(server: PluginServerContext) {
     try {
       const confined = await resolveInsideWorkspace(target, input.cwd)
         ?? await resolveMaterializedProviderImage(target);
-      if (!confined) return { ...empty, error: "Image is outside the workspace" };
-      const entry = await stat(confined);
+      const source = confined ?? (kind === "png" ? await resolveScreenshot(input.path.trim(), input.cwd) : null);
+      if (!source) return { ...empty, error: "Image is outside the workspace" };
+      const entry = await stat(source);
       if (!entry.isFile()) return { ...empty, error: "Not a file" };
       const version = `${entry.size}:${entry.mtimeMs}`;
       if (input.known === version) return { ...empty, error: null, version, unchanged: true };
 
-      handle = await open(confined, "r");
+      handle = await open(source, confined ? "r" : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      if (!confined) {
+        const opened = await handle.stat();
+        if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== entry.dev || opened.ino !== entry.ino
+          || opened.size !== entry.size || await realpath(source) !== source) {
+          return { ...empty, error: "Screenshot changed while opening" };
+        }
+      }
       const headerBuffer = Buffer.alloc(Math.min(4096, entry.size));
       const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
       const headerBytes = headerBuffer.subarray(0, bytesRead);
       const size = readImageSize(headerBytes, kind);
+      if (!confined && (!size || !headerBytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))) {
+        return { ...empty, error: "Invalid PNG screenshot" };
+      }
 
       if (entry.size > MAX_IMAGE_BYTES) {
         return {
