@@ -60,7 +60,7 @@ describe("full conversation switch", () => {
     const card = { ...sampleCards()[0]!, id: "target-task", closed: false, autoReadTimeline: true };
     const lanes = Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: id === card.lane ? [card] : [], hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
     const refetch = vi.fn(async () => ({ error: null, entries: [{ item: { type: "user_message", text: "first prompt" } }] }));
-    const api = { agents: { ref: () => ({ timeline: { refetch } }) } } as never;
+    const api = { agents: { ref: () => ({ timeline: { refetch, subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }) } }) } } as never;
     let resolve!: (page: ConversationSearchPage) => void;
     const load = vi.fn(() => new Promise<ConversationSearchPage>((done) => { resolve = done; }));
     setConversationSearchLoader(load);

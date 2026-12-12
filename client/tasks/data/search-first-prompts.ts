@@ -2,6 +2,7 @@ import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useSyncExt
 import type { PaseoApi } from "@getpaseo/client";
 import { type FirstPrompt, firstPromptStoreFor, firstPromptsVersion, subscribeFirstPrompts } from "./first-prompt";
 import { requestSubagentFirstPrompt, subagentFirstPrompts } from "./subagent-timeline";
+import { watchSearchPrompt } from "./todo-summary";
 import { cardApi } from "./route-owner";
 import { LANE_ORDER, remoteCard, sameHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 
@@ -145,12 +146,17 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     let started = false;
     const queue = new Map<string, TaskCard>();
     const seen = new Map<string, string>();
+    const watches = new Map<string, { api: PaseoApi; release: () => void }>();
     const eligible = (card: TaskCard | undefined) => searchTimelineEligible(card, cardById);
     const startRead = (id: string, card: TaskCard) => {
-      const prompts = promptsOf(card);
-      if (prompts.read(id).state === "ready") return;
       const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, cardById);
       if (!canRead()) { seen.delete(id); return; }
+      if (!card.subagent && !watches.has(id)) {
+        const host = cardApi(api, card);
+        watches.set(id, { api: host, release: watchSearchPrompt(host, id) });
+      }
+      const prompts = promptsOf(card);
+      if (prompts.read(id).state === "ready") return;
       const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner);
       requests.current.set(request, prompts);
       void request.finally(() => {
@@ -179,6 +185,12 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       work();
     };
     enqueue.current = (next) => {
+      for (const [id, watch] of watches) {
+        const card = shownCards.current.get(id);
+        if (card && !card.subagent && eligible(card) && watch.api === cardApi(api, card)) continue;
+        watch.release();
+        watches.delete(id);
+      }
       for (const id of seen.keys()) if (!eligible(shownCards.current.get(id))) {
         seen.delete(id);
         queue.delete(id);
@@ -193,7 +205,13 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
       work();
     };
     const timer = setTimeout(() => { started = true; work(); }, 200);
-    return () => { live = false; enqueue.current = null; wake.current = null; clearTimeout(timer); };
+    return () => {
+      live = false;
+      enqueue.current = null;
+      wake.current = null;
+      clearTimeout(timer);
+      for (const watch of watches.values()) watch.release();
+    };
   }, [api, active, enabled, owner]);
   useEffect(() => { enqueue.current?.(cards); }, [requestKey, api, active, enabled]);
 

@@ -15,6 +15,7 @@ import { setHostApi } from "../../client/tasks/data/route-owner";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const subscribeTimeline = () => Object.assign(() => {}, { ready: Promise.resolve() });
 const makeCard = (id: string, closed = false): TaskCard => ({ ...sampleCards()[0]!, id, closed, autoReadTimeline: !closed });
 const lanesFor = (cards: TaskCard[]) => Object.fromEntries(LANE_ORDER.map((id) => [id, { id, cards: cards.filter((card) => card.lane === id), hasMore: false, loading: false }])) as Record<LaneId, LaneModel>;
 const page = (text: string) => ({ error: null, entries: [
@@ -28,7 +29,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => { if (renderer) act(() => renderer!.unmount()); renderer = null; setSubagentTimelineLoader(null); vi.useRealTimers(); });
 
 function mount(refetch: (id: string) => Promise<unknown>, initialCards: TaskCard[], initialQuery = "dragonfruit") {
-  const api = { agents: { ref: (id: string) => ({ timeline: { refetch: () => refetch(id) } }) } };
+  const api = { agents: { ref: (id: string) => ({ timeline: { subscribe: subscribeTimeline, refetch: () => refetch(id) } }) } };
   let current!: ReturnType<typeof useSearchFirstPrompts>;
   let lanes = lanesFor(initialCards);
   let query = initialQuery;
@@ -49,10 +50,10 @@ describe("first-message search", () => {
   it("finishes a read for the card on screen, and queues no read for a task a render has yet to commit", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
-    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: remoteRead } }) } } as never);
     let answer!: (value: unknown) => void;
     const localRead = vi.fn((_id: string) => new Promise((resolve) => { answer = resolve; }));
-    const api = { agents: { ref: (id: string) => ({ timeline: { refetch: () => localRead(id) } }) } };
+    const api = { agents: { ref: (id: string) => ({ timeline: { subscribe: subscribeTimeline, refetch: () => localRead(id) } }) } };
     const own = makeCard("shared");
     const studios = { ...own, host: studio };
     let control!: ReturnType<typeof useSearchFirstPrompts>;
@@ -78,9 +79,9 @@ describe("first-message search", () => {
     vi.useRealTimers();
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
-    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: remoteRead } }) } } as never);
     const localRead = vi.fn(async (_id: string) => page("Dragonfruit here"));
-    const api = { agents: { ref: (id: string) => ({ timeline: { refetch: () => localRead(id) } }) } };
+    const api = { agents: { ref: (id: string) => ({ timeline: { subscribe: subscribeTimeline, refetch: () => localRead(id) } }) } };
     const own = makeCard("shared");
     const studios = { ...own, host: studio };
     let control!: ReturnType<typeof useSearchFirstPrompts>;
@@ -110,7 +111,7 @@ describe("first-message search", () => {
   it("reads a same-id card again when it now runs on another host, and never shows the other host's prompt for it", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const remoteRead = vi.fn(async () => page("Dragonfruit from Studio"));
-    setHostApi(studio, { agents: { ref: () => ({ timeline: { refetch: remoteRead } }) } } as never);
+    setHostApi(studio, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: remoteRead } }) } } as never);
     const localRead = vi.fn(async () => page("Dragonfruit here"));
     const remoteCard = { ...makeCard("shared"), host: studio };
     const mounted = mount(localRead, [remoteCard]);
@@ -131,9 +132,9 @@ describe("first-message search", () => {
     const back = { ...away };
     const awayRead = vi.fn(() => new Promise<never>(() => {}));
     const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
-    const awayApi = { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never;
+    const awayApi = { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: awayRead } }) } } as never;
     setHostApi(away, awayApi);
-    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: backRead } }) } } as never);
     // One card, its timing held: only its host object changes.
     const card = makeCard("studio-1");
     const mounted = mount(vi.fn(async () => page("Dragonfruit here")), [{ ...card, host: away }]);
@@ -153,8 +154,8 @@ describe("first-message search", () => {
     const back = { ...away };
     const awayRead = vi.fn(() => new Promise<never>(() => {}));
     const backRead = vi.fn(async () => page("Dragonfruit from Studio"));
-    setHostApi(away, { agents: { ref: () => ({ timeline: { refetch: awayRead } }) } } as never);
-    setHostApi(back, { agents: { ref: () => ({ timeline: { refetch: backRead } }) } } as never);
+    setHostApi(away, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: awayRead } }) } } as never);
+    setHostApi(back, { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: backRead } }) } } as never);
     // Four reads fill every slot, and never answer.
     const cards = ["s-1", "s-2", "s-3", "s-4"].map((id) => makeCard(id));
     const mounted = mount(vi.fn(async () => page("Dragonfruit here")), cards.map((card) => ({ ...card, host: away })));
@@ -184,8 +185,8 @@ describe("first-message search", () => {
     let calls = 0;
     const read = vi.fn(() => (++calls <= 4 ? new Promise<never>(() => {}) : Promise.resolve(page("Dragonfruit here"))));
     const cards = ["r-1", "r-2", "r-3", "r-4"].map((id) => makeCard(id));
-    const first = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
-    const second = { agents: { ref: () => ({ timeline: { refetch: read } }) } };
+    const first = { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: read } }) } };
+    const second = { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: read } }) } };
     let api: object = first;
     let current!: ReturnType<typeof useSearchFirstPrompts>;
     function Probe() { current = useSearchFirstPrompts(api as never, lanesFor(cards), "dragonfruit"); return null; }
@@ -217,6 +218,39 @@ describe("first-message search", () => {
     } finally {
       claim.mockRestore();
     }
+  });
+
+  it("watches first prompts without a plan field, sharing and releasing the card subscription", async () => {
+    let emit!: (update: unknown) => void;
+    const release = vi.fn();
+    const subscribe = vi.fn((listener: typeof emit) => { emit = listener; return Object.assign(release, { ready: Promise.resolve() }); });
+    let text = "Dragonfruit";
+    const refetch = vi.fn(async () => ({ entries: [{ seqStart: 2, item: { type: "user_message", text } }] }));
+    const api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } as never;
+    const task = makeCard("search-only");
+    const lanes = lanesFor([task, makeCard("closed", true)]);
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe({ plan, query }: { plan: boolean; query: string }) {
+      current = useSearchFirstPrompts(api, lanes, query);
+      useTodoSummary(api, task.id, plan, true, false);
+      return null;
+    }
+    act(() => { renderer = TestRenderer.create(<Probe plan={false} query="dragonfruit" />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(current.messages.get(task.id)).toBe("Dragonfruit");
+    expect(subscribe).toHaveBeenCalledOnce();
+    await act(async () => emit({ agentId: task.id, event: { type: "rewind", epoch: "e", retireFromSeq: 2, seq: 5 } }));
+    expect(current.messages.has(task.id)).toBe(false);
+    text = "New question";
+    await act(async () => emit({ agentId: task.id, epoch: "e", seq: 6, event: { type: "timeline", item: { type: "user_message", text } } }));
+    expect(current.messages.get(task.id)).toBe(text);
+    expect(refetch).toHaveBeenCalledTimes(2);
+    act(() => renderer!.update(<Probe plan query="dragonfruit" />));
+    expect(subscribe).toHaveBeenCalledOnce();
+    act(() => renderer!.update(<Probe plan query="" />));
+    expect(release).not.toHaveBeenCalled();
+    act(() => renderer!.update(<Probe plan={false} query="" />));
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it("requeues a missed rewind for an active search even with unchanged card timestamps", async () => {
@@ -277,7 +311,7 @@ describe("first-message search", () => {
   });
   it("keeps a cached prompt while another search still uses it", async () => {
     const read = vi.fn(async () => page("Dragonfruit"));
-    const api = { agents: { ref: () => ({ timeline: { refetch: read } }) } } as never;
+    const api = { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: read } }) } } as never;
     const cards = lanesFor([makeCard("shared")]);
     let a = "dragonfruit", b = "";
     let result!: ReturnType<typeof useSearchFirstPrompts>;
@@ -299,7 +333,7 @@ describe("first-message search", () => {
   it("keeps a shared in-flight prompt when its first search ends", async () => {
     let finish!: (value: unknown) => void;
     const read = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
-    const api = { agents: { ref: () => ({ timeline: { refetch: read } }) } } as never;
+    const api = { agents: { ref: () => ({ timeline: { subscribe: subscribeTimeline, refetch: read } }) } } as never;
     const cards = lanesFor([makeCard("shared-flight")]);
     let a = "dragonfruit", b = "dragonfruit";
     let result!: ReturnType<typeof useSearchFirstPrompts>;

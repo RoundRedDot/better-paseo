@@ -19,7 +19,7 @@ function fixture() {
     refetch: vi.fn(),
   };
   const api = { agents: { ref: () => ({ timeline }) } } as unknown as Parameters<typeof createTodoSummaryStore>[0];
-  return { api, timeline, release, emit: (event: unknown) => deliver({ event }), store: createTodoSummaryStore(api) };
+  return { api, timeline, release, emit: (event: unknown, seq?: number) => deliver({ event, seq, epoch: "e" }), store: createTodoSummaryStore(api) };
 }
 
 describe("task card todo summary", () => {
@@ -108,9 +108,26 @@ describe("task card todo summary", () => {
     const f = fixture();
     const stop = f.store.watch("parent", false);
     await Promise.resolve();
-    f.emit({ type: "timeline", item: todo(2, 3) });
+    f.emit({ type: "timeline", item: todo(2, 3) }, 4);
     expect(f.store.read("parent")?.completed).toBe(2);
     f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 5 });
+    expect(f.store.read("parent")).toBeNull();
+    expect(f.timeline.refetch).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it.each([todo(1, 2), { type: "tool_call", detail: { type: "plan", text: "1. Keep" } }])("keeps a surviving $type without reading history", async (item) => {
+    const f = fixture();
+    const stop = f.store.watch("parent", false);
+    await Promise.resolve();
+    f.emit({ type: "timeline", item }, 2);
+    const first = f.store.read("parent");
+    expect(first).not.toBeNull();
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 5, seq: 10 });
+    expect(f.store.read("parent")).toBe(first);
+    // Identical text at a new position belongs to the new turn.
+    f.emit({ type: "timeline", item }, 12);
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 12, seq: 15 });
     expect(f.store.read("parent")).toBeNull();
     expect(f.timeline.refetch).not.toHaveBeenCalled();
     stop();

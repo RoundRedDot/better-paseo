@@ -33,14 +33,16 @@ export function summarizePlan(text: string): TodoSummary | null {
 }
 
 export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: PromptChange) => void) {
-  const entries = new Map<string, { value: TodoSummary | null; listeners: Set<() => void>; release?: () => void; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
+  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; listeners: Set<() => void>; release?: () => void; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
     if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
     return entry;
   };
-  const set = (id: string, value: TodoSummary | null) => {
+  const set = (id: string, value: TodoSummary | null, seq?: number, epoch?: string) => {
     const entry = entryFor(id);
+    entry.seq = seq;
+    entry.epoch = epoch;
     if (entry.value === null && value === null) return;
     if (entry.value && value && JSON.stringify(entry.value) === JSON.stringify(value)) return;
     entry.value = value;
@@ -86,8 +88,8 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
           if (!canContinue() || page.error || page.reset && cursor) return;
           const row = [...page.entries].reverse().find((candidate) => candidate.item.type === "todo" || candidate.item.type === "tool_call" && candidate.item.detail?.type === "plan");
           if (row) {
-            if (row.item.type === "todo") set(id, summarizeTodo(row.item));
-            else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text));
+            if (row.item.type === "todo") set(id, summarizeTodo(row.item), row.seqStart, page.epoch);
+            else if (row.item.type === "tool_call" && row.item.detail?.type === "plan") set(id, summarizePlan(row.item.detail.text), row.seqStart, page.epoch);
             return;
           }
           if (!page.hasOlder) { set(id, null); return; }
@@ -101,7 +103,8 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         const rewind = timelineRewind(update.event);
         if (rewind) {
           entry.revision++;
-          set(id, null);
+          if (entry.epoch !== rewind.epoch || entry.seq === undefined ||
+              (entry.seq >= rewind.retireFromSeq && entry.seq < rewind.seq)) set(id, null);
           onPromptChange?.(id, rewind);
           backfill();
           return;
@@ -117,8 +120,10 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         if (item.type === "user_message") onPromptChange?.(id, item);
         if (item.type !== "todo" && !(item.type === "tool_call" && item.detail?.type === "plan")) return;
         entry.revision += 1;
-        if (item.type === "todo") set(id, summarizeTodo(item));
-        else if (item.type === "tool_call" && item.detail?.type === "plan") set(id, summarizePlan(item.detail.text));
+        const seq = "seq" in update ? update.seq : undefined;
+        const epoch = "epoch" in update ? update.epoch : undefined;
+        if (item.type === "todo") set(id, summarizeTodo(item), seq, epoch);
+        else if (item.type === "tool_call" && item.detail?.type === "plan") set(id, summarizePlan(item.detail.text), seq, epoch);
       });
       entry.release = () => { active = false; subscription(); };
       entry.backfill = backfill;
@@ -147,13 +152,22 @@ export function useDetailTimeline(api: PaseoApi, id: string, shown: boolean): To
   return useTodoSummary(api, id, shown);
 }
 
-export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {
-  let store = api && stores.get(api);
-  if (api && !store) {
-    // Idle details read messages once. Reuse this watch instead of subscribing again.
+function storeFor(api: PaseoApi) {
+  let store = stores.get(api);
+  if (!store) {
     store = createTodoSummaryStore(api, (agentId, event) => updateMessages(api, agentId, event));
     stores.set(api, store);
   }
+  return store;
+}
+
+/** Share a card's live watch while searching, without asking for its Todo history. */
+export function watchSearchPrompt(api: PaseoApi, id: string) {
+  return storeFor(api).watch(id, false);
+}
+
+export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {
+  const store = api && storeFor(api);
   const summary = useSyncExternalStore(store && enabled ? (listener) => store.subscribe(id, listener) : emptySubscribe,
     store && enabled ? () => store.read(id) : emptyRead, emptyRead);
   useEffect(() => store && enabled && watch ? store.watch(id, false) : undefined, [store, id, enabled, watch]);
