@@ -87,6 +87,7 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
   let plugin: string;
   let cwd: string;
   let page: Page;
+  let agentUrl: string;
   let errors: string[];
 
   /** Waits until the agent's turns, including a run it starts itself, have settled. */
@@ -151,7 +152,8 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
     const connected = await connectPage(browser, web.url, daemon.host, { width: 1400, height: 3000 });
     page = connected.page;
     errors = connected.errors;
-    await page.goto(`${web.url}/h/${connected.serverId}/agent/${agent.id}`);
+    agentUrl = `${web.url}/h/${connected.serverId}/agent/`;
+    await page.goto(agentUrl + agent.id);
     // Paseo 0.19 asks before it runs a plugin in the app; this checkout's copy is the one under test.
     const toolbars = page.locator('[data-testid="footer-toolbar"]');
     const allow = page.getByText("Allow", { exact: true });
@@ -294,6 +296,25 @@ describe.skipIf(!runnable)("reply footer over the host's turn footer, in the rea
       return { merged: first!.box.top - rows[edit]!.box.bottom, single: second!.box.top - first!.box.bottom };
     });
     expect(gaps.merged, JSON.stringify(gaps)).toBe(gaps.single);
+  });
+
+  it("keeps the footer tight when a resolved Codex question repeats after the reply", async () => {
+    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd,
+      title: "async question", prompt: "reply:proposal cmd question wait:100 boundary:waiting" });
+    await settle(agent.id);
+    await connection.api.agents.ref(agent.id).send("reply:accepted");
+    await settle(agent.id);
+    await page.evaluate(() => {
+      const key = "@paseo:app-settings";
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), chatDisplay: "full" }));
+    });
+    await page.goto(agentUrl + agent.id);
+    await page.getByText("waiting", { exact: true }).waitFor();
+    await page.waitForTimeout(2_000);
+    const at = await placement(page, "waiting");
+    expect(at.host!.top - at.plugin!.bottom).toBeCloseTo(GAP, 0);
+    expect(Number(at.correction)).toBe(0);
+    await expect.poll(() => page.getByText("Proceed?", { exact: true }).count()).toBe(1);
   });
 
   it("raises no page errors", () => {

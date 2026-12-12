@@ -142,6 +142,7 @@ vi.mock("../../client/components/turn-footer", () => ({ AssistantFooter: () => n
 vi.mock("../../client/timeline-tail", () => ({ textItemTailKey: (kind: string, at: number) => `${kind}:${at}`, useTextItemTailKey: () => ({ key: "reply-tail", previous: null }),
   useNoteTimelineItem: () => {}, useIsTimelineTail: () => false, useTimelineTailAt: () => null }));
 vi.mock("../../client/timeline-order", () => ({
+  useHiddenQuestion: () => false,
   useHasEntryAfter: () => false,
   useNextEntryIsRow: () => false,
   useChecklistBelow: () => ({ anythingBelow: false, rowBelow: false, boundaryBelow: false }),

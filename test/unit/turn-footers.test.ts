@@ -85,6 +85,15 @@ describe("completed turn footers", () => {
       expect(hostFooterUnderReply(rows, 1)).toBe(false);
       expect(hostFooterUnderReply(rows, 1, (row) => row.item.type === "tool_call")).toBe(true);
     });
+    it("identifies the repeated question only when it alone follows the reply", () => {
+      const question = { name: "request_user_input_async", callId: "q" };
+      const rows = [prompt(1, "t1"), call(2, question, "t1"), reply(3, "waiting", "t1")];
+      const footer = (...tail: TimelineEntry[]) => completedTurnFooters([...rows, ...tail, prompt(6, "t2")], false, null)[0]!;
+      expect(footer(call(4, question))).toMatchObject({ endsTurn: false, trailingQuestion: { callId: "q", at: 4000 } });
+      expect(footer(call(4, { ...question, callId: "other" })).trailingQuestion).toBeUndefined();
+      expect(footer(call(4, question), call(5)).trailingQuestion).toBeUndefined();
+      expect(footer(call(4), call(5, question)).trailingQuestion).toBeUndefined();
+    });
     it("ignores the recorded marks that split the plugin's own turns", () => {
       // The recorded end splits the plugin's turn after the reply; the host's list keeps the call in that turn.
       const rows = [prompt(1), reply(2, "a"), call(10)];

@@ -56,7 +56,7 @@ import { AssistantFooter } from "./components/turn-footer";
 import { SystemCard } from "./components/system-card";
 import { parseSystemEnvelope } from "./system-envelope";
 import { textItemTailKey, useIsTimelineTail, useNoteTimelineItem, useTextItemTailKey, useTimelineTailAt } from "./timeline-tail";
-import { useChecklistBelow, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
+import { useChecklistBelow, useHasEntryAfter, useHiddenQuestion, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, viewBox } from "./timeline-order";
 import { useHostStacksRows } from "./host-row-gap";
 import { BlockPlacementContext, type BlockKind } from "./details/contracts";
 import { DetailsHostSlot } from "./details/shell/details-host-slot";
@@ -1032,11 +1032,13 @@ const TurnFooter = memo(function TurnFooter({
   const paseo = usePaseo();
   const timing = useTurnFooter(paseo, agentId, at.getTime(), text, running, streaming);
   const shown = useEnhancerPreferences().showReplyFooter;
+  const hiddenQuestion = useHiddenQuestion(agentId, timing?.trailingQuestion);
   if (!timing || !shown) return null;
   return <CompletedReplyFooter agentId={agentId} replyAt={at.getTime()} text={text} theme={theme} at={new Date(timing.completedAt)} tokens={tokens}
     compact={compact} durationMs={timing.durationMs} startedAt={timing.startedAt} usage={timing.usage}
     turnModel={timing.model} turnThinkingOptionId={timing.thinkingOptionId}
-    hostFooterBelow={timing.endsTurn} takenBack={takenBack} />;
+    hostFooterBelow={timing.endsTurn || hiddenQuestion}
+    takenBack={takenBack - (hiddenQuestion ? HOST_ITEM_GAP : 0)} />;
 });
 
 /**

@@ -398,6 +398,7 @@ export function createTurnFooterStore(
       const previous = get(footer.at, footer.text);
       const value = previous?.completedAt === footer.completedAt && previous.startedAt === footer.startedAt &&
         previous.durationMs === footer.durationMs && previous.turnId === footer.turnId && previous.endsTurn === footer.endsTurn &&
+        previous.trailingQuestion?.callId === footer.trailingQuestion?.callId &&
         previous.usage === footer.usage && previous.model === footer.model &&
         previous.thinkingOptionId === footer.thinkingOptionId ? previous : footer;
       let at = next.get(footer.at);

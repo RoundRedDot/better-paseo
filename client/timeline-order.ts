@@ -1254,6 +1254,21 @@ export function useTimelineEntry(
   }, [agentId, at, kind, settledKey, view]);
 }
 
+/** Share the tool renderer's decision: a longer answer can itself be the visible copy. */
+export function useHiddenQuestion(agentId: string, question?: { callId: string; at: number }): boolean {
+  const watch = useCallback((notify: () => void) => question ? subscribe(agentId, notify) : () => {}, [agentId, question]);
+  const hidden = useCallback(() => {
+    const timeline = timelines.get(agentId);
+    if (!question || !timeline) return false;
+    toolSlots(timeline);
+    for (const entry of timeline.superseded) {
+      if (entry.tool?.callId === question.callId && entry.stamp === question.at) return true;
+    }
+    return false;
+  }, [agentId, question]);
+  return useSyncExternalStore(watch, hidden, notFollowed);
+}
+
 /** `nextEntryIsRow`, kept current as rows mount and unmount; pinned to false unless `follow`. */
 export function useNextEntryIsRow(agentId: string, at: number, kind: TimelineEntryKind, follow = true, view?: RefObject<unknown>): boolean {
   const getSnapshot = useCallback(
