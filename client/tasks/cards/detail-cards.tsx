@@ -484,6 +484,11 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
       <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
+    const sidebarChat = !props.compact && chat;
+    const openFromPreview: TaskDetailCardsProps["onOpen"] = props.onOpen && ((...args) => {
+      props.chat?.setPreview(false);
+      props.onOpen?.(...args);
+    });
     const messages: DetailSection[] = order.filter((section) => section === "prompt" || section === "human" || section === "message");
     // Info mounts on its first visit, then stays. Mounted with the card, the
     // hidden page took about a third of a touch card's render on an Android
@@ -514,8 +519,11 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     );
     // The phone sheet's card stands further in: its indicator takes that whole margin, clear of the card's edge.
     const parked = outsideIndicator(props.sheetToggle != null || props.indicatorOutside === true, props.indicatorOutside ? SHEET_DETAIL_CARD_INSET : undefined);
-    const summary = (
-      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }, chat && !props.compact ? { display: "none" } : null]}>
+    const SummaryBody = props.compact ? React.Fragment : View;
+    return <>
+      <View testID={props.testID ?? "detail-cards"} style={[tabletSheet ? { backgroundColor: tokens.card.background } : detailCardFrame(tokens), { flex: 1, minHeight: 0 }]}>
+        {/* Keep both scrollers mounted while the host owns the conversation. */}
+        <SummaryBody {...(props.compact ? {} : { style: { flex: 1, minHeight: 0, display: sidebarChat ? "none" : "flex" } as ViewStyle })}>
         {props.scrollHeader ? (
           <>
           <DetailStatusRow {...props} m={m} tokens={tokens} now={now} time={time} fixed />
@@ -604,15 +612,30 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
             </TabPages>
           </>
         )}
-        {props.actions !== false && !questionInHeader ? (
+        </SummaryBody>
+        {sidebarChat}
+        {props.actions !== false && (!questionInHeader || sidebarChat) ? (
           <SheetFoot card={tabletSheet ? undefined : { background: tokens.card.background, border: tokens.card.border, radius: DETAIL_CARD.radius }}>
-            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}><EdgeActionBar {...props} chrome={chrome} scrollHeader={scrollHeader} onClose={props.onSheetClose} sidebar horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : m === SHEET_CARD ? undefined : m.padH} smallTablet={tabletSheet && Platform.OS === "android"} /></View>
+            <View testID="detail-action-bar-frame" style={{ paddingBottom: tabletSheet && Platform.OS === "android" ? 6 : 10 }}>
+              <EdgeActionBar
+                {...props}
+                chrome={chrome}
+                scrollHeader={scrollHeader}
+                sidebar
+                horizontalInset={tabletSheet ? SHEET_SURFACE_PADDING : m === SHEET_CARD ? undefined : m.padH}
+                smallTablet={tabletSheet && Platform.OS === "android"}
+                onClose={props.onSheetClose}
+                onOpen={sidebarChat ? openFromPreview : props.onOpen}
+                // The embedded conversation already renders its own permission prompts.
+                permissionButtons={sidebarChat ? undefined : props.permissionButtons}
+                contentUnder={sidebarChat ? false : undefined}
+              />
+            </View>
           </SheetFoot>
         ) : null}
       </View>
-    );
-    // Keep each summary scroller mounted while the host owns the conversation.
-    return <>{summary}{chat}</>;
+      {props.compact ? chat : null}
+    </>;
   }
   if (props.columns) {
     return (
@@ -703,7 +726,7 @@ function DetailTabPage(props: { id: "info" | "messages"; chrome: DetailChrome; s
 export function EdgeActionBar(props: React.ComponentProps<typeof DetailActionBar> & { chrome: DetailChrome; scrollHeader: boolean }) {
   const { chrome, scrollHeader, ...bar } = props;
   const under = useDetailChrome(chrome, scrollHeader ? headerUnderBarOf : bodyUnderBarOf);
-  return <DetailActionBar {...bar} contentUnder={under} />;
+  return <DetailActionBar {...bar} contentUnder={bar.contentUnder ?? under} />;
 }
 
 function PendingQuestions({ padH, card, tokens, language, theme, compact, submit, source, context }: { padH: number; card: TaskCard; tokens: TaskTokens; language: TasksLanguage; theme: PluginTheme; compact?: boolean; submit?: (state: QuestionDialogState) => Promise<void>; source?: QuestionDialogStore; context?: { context: QuestionContext; retry(): void } | null }) {

@@ -2450,6 +2450,7 @@ describe("Tasks board, desktop", () => {
   it.each(["web", "ios", "android"])("previews the selected conversation only on demand on %s", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     const phone = os !== "web";
+    host.canStop = true;
     await act(async () => { renderer = TestRenderer.create(screen(phone)); });
     layOut(phone ? 390 : 1440);
     const select = async (id: string) => {
@@ -2459,6 +2460,7 @@ describe("Tasks board, desktop", () => {
     await select("sample-running");
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
+    const originalBar = hostsById("detail-action-bar")[0];
     const open = hostsById("detail-chat-open")[0]!;
     expect(open.props.dataSet?.bctip).toBe(phone ? undefined : "View full conversation");
     const button = StyleSheet.flatten(open.props.style);
@@ -2475,7 +2477,14 @@ describe("Tasks board, desktop", () => {
     }
     await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
-    for (const id of ["detail-chat-back", "detail-chat-tab"]) {
+    if (!phone) {
+      expect(hostsById("detail-chat-tab")).toHaveLength(0);
+      expect(hostsById("detail-action-bar")[0]).toBe(originalBar);
+      expect(hostsById("detail-bar-stop")).toHaveLength(1);
+      expect(hostsById("detail-bar-open")).toHaveLength(1);
+      expect(StyleSheet.flatten(hostsById("detail-cards")[0]!.props.style).display).not.toBe("none");
+    }
+    for (const id of phone ? ["detail-chat-back", "detail-chat-tab"] : ["detail-chat-back"]) {
       const link = hostsById(id)[0]!;
       expect(link.props.style.minHeight).toBe(44);
       expect(link.props.dataSet?.bctip).toBe(phone ? undefined : id === "detail-chat-back" ? "Back to messages (Backspace / Esc)" : "Open in tab");

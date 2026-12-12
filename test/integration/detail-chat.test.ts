@@ -80,8 +80,16 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.mouse.move(0, 0);
         await expect.poll(background).toBe(rest);
       }
+      const bar = page.getByTestId("detail-action-bar");
+      const originalBar = desktop ? await bar.boundingBox() : null;
       await open.click();
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
+      if (desktop) {
+        expect(originalBar).not.toBeNull();
+        expect(await bar.boundingBox()).toEqual(originalBar);
+        expect(await bar.getByTestId("detail-bar-read").isVisible()).toBe(true);
+        expect(await page.getByTestId("detail-chat-tab").count()).toBe(0);
+      }
       await capture("preview");
       const visibility = (hidden: boolean) => page.evaluate((hide) => {
         if (hide) Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
@@ -130,11 +138,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await capture(action + "-pressed");
         await page.mouse.up();
       };
-      await page.getByTestId("detail-chat-tab").hover();
-      const tabTip = page.getByTestId("board-tip").filter({ hasText: "Open in tab" });
-      await tabTip.waitFor({ timeout: 3000 });
-      await page.mouse.move(width / 2, 450);
-      await tabTip.waitFor({ state: "hidden", timeout: 3000 });
+      if (!desktop) {
+        await page.getByTestId("detail-chat-tab").hover();
+        const tabTip = page.getByTestId("board-tip").filter({ hasText: "Open in tab" });
+        await tabTip.waitFor({ timeout: 3000 });
+        await page.mouse.move(width / 2, 450);
+        await tabTip.waitFor({ state: "hidden", timeout: 3000 });
+      }
       const back = page.getByTestId("detail-chat-back");
       const backTip = page.getByTestId("board-tip").filter({ hasText: "Back to messages (Backspace / Esc)" });
       await back.hover();
@@ -160,6 +170,19 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(await chat.count()).toBe(0);
       }
       if (desktop) {
+        await page.getByTestId(`task-card-${running}`).getByTestId("task-card-title").click();
+        await page.getByTestId("detail-title").filter({ hasText: "Build index" }).waitFor();
+        const stop = bar.getByTestId("detail-bar-stop");
+        const stopFrame = await stop.boundingBox();
+        expect(stopFrame).not.toBeNull();
+        await open.click();
+        await chat.getByText(/Indexing/).first().waitFor({ timeout: 15_000 });
+        expect(await stop.boundingBox()).toEqual(stopFrame);
+        expect(await bar.getByTestId("detail-bar-open").isVisible()).toBe(true);
+        await capture("running");
+        await stop.click();
+        await stop.getByText(/Confirm/i).waitFor({ timeout: 3000 });
+        await back.click();
         const pending = await client.api.agents.create({
           config: { provider: "bp-lanes/lanes" }, cwd, title: "Check files", prompt: "hold:300 ask",
         });
@@ -167,6 +190,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         await page.getByTestId("detail-title").filter({ hasText: "Check files" }).waitFor({ timeout: 8000 });
         await open.click();
         await chat.getByText(/echo lanes|Run echo/).first().waitFor({ timeout: 12_000 });
+        expect(await bar.getByText(/^(Deny|Reject|Allow)$/).count()).toBe(0);
         await capture("permission");
         await chat.getByText(/^(Deny|Reject)$/).first().click({ timeout: 5000 });
         await chat.getByText("done", { exact: true }).first().waitFor({ timeout: 12_000 });
@@ -197,7 +221,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
           node.scrollHeight > node.clientHeight + 200 && ["auto", "scroll"].includes(getComputedStyle(node).overflowY)));
         await expect.poll(scrollable).toBe(true);
         expect((await client.daemon.fetchAgent(history.id))?.agent.requiresAttention).toBe(true);
-        await pressLink("tab");
+        await button.click();
         await page.getByTestId("detail-chat-page").waitFor({ state: "hidden", timeout: 10_000 });
         await expect.poll(async () => (await client.daemon.fetchAgent(history.id))?.agent.requiresAttention, { timeout: 10_000 }).toBe(false);
         expect(await unread()).toBe(true);

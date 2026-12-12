@@ -140,7 +140,7 @@ export function DetailChat(props: {
       <View style={{ flex: 1, minHeight: 0 }} onTouchStart={showInfo ? () => setShowInfo(false) : undefined}>
         <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
       </View>
-      {props.onOpen ? (
+      {phone && props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
           <ChatLink label={`${tabLabel} ↗`} tip={tabLabel} testID="detail-chat-tab" tokens={tokens} onPress={() => {
             onBack();
