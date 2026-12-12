@@ -3,6 +3,9 @@ import { Pressable, StyleSheet, type PressableProps, type StyleProp, type ViewSt
 import { useHover } from "../ui/use-hover";
 import { hoverFill } from "./hover-fill";
 
+/** Extend the fill into the surrounding gap without moving the inline label. */
+export const inlineTextStyle = { paddingHorizontal: 4, marginHorizontal: -4, paddingVertical: 2, marginVertical: -2, borderRadius: 6 };
+
 /** A non-card Tasks control with a theme-relative hover and press fill. */
 export function HoverControl({ base, foreground, rest = "transparent", style, disabled, ...props }: Omit<PressableProps, "style"> & {
   base: string;

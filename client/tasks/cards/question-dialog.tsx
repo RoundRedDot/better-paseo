@@ -18,7 +18,7 @@ import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { useQuestionContext, type QuestionContext } from "../data/question-context";
 import { QuestionContextNote } from "./question-context-note";
 import { QuestionSelectionMark } from "../../components/question-selection-mark";
-import { HoverControl } from "../hover-control";
+import { HoverControl, inlineTextStyle } from "../hover-control";
 import { BoardTips, tipProps } from "./card-hints";
 import { branchHint, hintLines, hostHint } from "./pill-hints";
 import { liftStyle, scaleStyle, surfaceLift } from "./surface-lift";
@@ -329,7 +329,7 @@ function QuestionPreview({ text, language, color, accent, background }: { text: 
   return <View style={{ gap: 4 }}>
     <Text testID="task-question-preview" numberOfLines={long && !expanded ? 4 : undefined} style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color }}>{text}</Text>
     {long ? <HoverControl base={background} foreground={color} testID="task-question-preview-toggle" accessibilityRole="button" accessibilityState={{ expanded }}
-      onPress={(event) => { event.stopPropagation(); setExpanded(!expanded); }} style={{ alignSelf: "flex-start", paddingVertical: 4 }}>
+      onPress={(event) => { event.stopPropagation(); setExpanded(!expanded); }} style={{ ...inlineTextStyle, alignSelf: "flex-start", paddingVertical: 4, marginVertical: 0 }}>
       <Text style={{ fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: accent }}>{expanded ? words.collapsePreview : words.expandPreview}</Text>
     </HoverControl> : null}
   </View>;

@@ -31,7 +31,7 @@ import { TaskText as Text, TASK_MONO as MONO, HOST_FONT as F, HOST_LINE, useTask
 import { HoverPreviewContext } from "../../ui/hover-preview";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
-import { HoverControl } from "../hover-control";
+import { HoverControl, inlineTextStyle } from "../hover-control";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { useInputCapabilities } from "../../ui/use-input-capabilities";
 import { useCopy } from "../../ui/use-copy";
@@ -961,7 +961,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
             {props.notice.text}
           </Text>
           {props.notice.action ? (
-            <HoverControl base={tokens.surface1} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(props.notice.action.label)} onPress={props.notice.action.onPress} hitSlop={6} style={{ minHeight: 24, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, alignItems: "center", justifyContent: "center" }}>
+            <HoverControl base={tokens.surface1} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(props.notice.action.label)} onPress={props.notice.action.onPress} hitSlop={6} style={{ minHeight: 24, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, alignItems: "center", justifyContent: "center" }}>
               <Text style={{ fontSize: small, fontWeight: "500", color: tokens.accentText }}>{props.notice.action.label}</Text>
             </HoverControl>
           ) : null}
@@ -1169,7 +1169,7 @@ function PermissionBlock(props: Inner) {
         </Text>
         {permission.remaining > 0 ? <Text style={{ fontSize: small, color: tokens.foregroundMuted }}>{words.moreRequests(permission.remaining)}</Text> : null}
         {permission.body ? (
-          <PlanViewButton unifiedHover tokens={tokens} language={props.language} lineHeight={HOST_LINE.base} onPress={() => setPlanOpen(permission.requestId)} testID="detail-view-plan" />
+          <PlanViewButton tokens={tokens} language={props.language} lineHeight={HOST_LINE.base} onPress={() => setPlanOpen(permission.requestId)} testID="detail-view-plan" />
         ) : null}
       </View>
       {permission.summary && permission.kind === "question" && (!props.touch || questionButton) ? (
@@ -2071,7 +2071,7 @@ function TimelineTextBody(props: Inner & {
       <View style={{ minHeight: props.touch ? 36 : 28, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", gap: 8 }} testID={`${id}-state`}>
         {note ? <Text style={{ flexShrink: 1, fontSize: small, color: tokens.foregroundMuted }}>{note}</Text> : null}
         {retry ? (
-          <HoverControl base={tokens.card.background} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(words.promptLoad)} onPress={first.load} hitSlop={6} testID={`${id}-load`}>
+          <HoverControl base={tokens.card.background} foreground={tokens.foreground} accessibilityRole="button" {...tipProps(words.promptLoad)} onPress={first.load} hitSlop={6} style={inlineTextStyle} testID={`${id}-load`}>
             <Text style={{ fontSize: small, fontWeight: "500", color: tokens.accentText }}>{words.promptLoad}</Text>
           </HoverControl>
         ) : null}

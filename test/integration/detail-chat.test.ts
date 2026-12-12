@@ -107,8 +107,26 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       }
       expect(await chat.locator('textarea:visible, [contenteditable="true"]:visible').count()).toBe(0);
       if (desktop) expect(await unread()).toBe(true);
+      const pressLink = async (action: "back" | "tab") => {
+        const button = page.getByTestId(`detail-chat-${action}`);
+        const fill = page.getByTestId(`detail-chat-${action}-fill`);
+        const background = () => fill.evaluate((node) => getComputedStyle(node).backgroundColor);
+        const frame = await button.boundingBox();
+        const rest = await background();
+        await button.hover();
+        await expect.poll(background).not.toBe(rest);
+        const hover = await background();
+        await capture(action + "-hover");
+        await page.mouse.down();
+        await expect.poll(background).not.toBe(hover);
+        expect(await background()).not.toBe(rest);
+        expect(await button.boundingBox()).toEqual(frame);
+        expect((await fill.boundingBox())!.height).toBe(32);
+        await capture(action + "-pressed");
+        await page.mouse.up();
+      };
       if (desktop) await page.keyboard.press("Escape");
-      else await page.getByTestId("detail-chat-back").click();
+      else await pressLink("back");
       await open.waitFor({ timeout: 8000 });
       expect(await chat.count()).toBe(0);
       if (desktop) {
@@ -147,7 +165,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
           node.scrollHeight > node.clientHeight + 200 && ["auto", "scroll"].includes(getComputedStyle(node).overflowY)));
         await expect.poll(scrollable).toBe(true);
         expect((await client.daemon.fetchAgent(history.id))?.agent.requiresAttention).toBe(true);
-        await page.getByTestId("detail-chat-tab").click();
+        await pressLink("tab");
         await page.getByTestId("detail-chat-page").waitFor({ state: "hidden", timeout: 10_000 });
         await expect.poll(async () => (await client.daemon.fetchAgent(history.id))?.agent.requiresAttention, { timeout: 10_000 }).toBe(false);
         expect(await unread()).toBe(true);

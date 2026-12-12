@@ -116,6 +116,25 @@ describe("card search rendering", () => {
     expect((firstMessageIcon!.icon as { svg: string }).svg).toContain('<circle cx="16" cy="16.5" r="3"/>');
   });
 
+  it("highlights retry and close independently and keeps their presses off the card", async () => {
+    const retry = vi.fn();
+    const root = await mount(<TaskCardView {...props} card={{ ...card, autoReadTimeline: true }} searchQuery="sche" searchPrompt={{ state: "error" }} onSearchPromptRetry={retry} />);
+    await act(async () => host(root, "task-search-summary-trigger").props.onPress({ stopPropagation() {} }));
+    for (const label of ["重试", "收起命中"]) {
+      const action = host(root, "task-search-expanded").find((node) => typeof node.type === "string" && node.props.accessibilityRole === "button" && (node.props.accessibilityLabel ?? text(node)) === label);
+      expect(action.props.style.backgroundColor).toBe("transparent");
+      act(() => action.props.onHoverIn());
+      expect(action.props.style.backgroundColor).not.toBe("transparent");
+      act(() => action.props.onHoverOut());
+      expect(action.props.style.backgroundColor).toBe("transparent");
+      const event = { stopPropagation: vi.fn() };
+      act(() => action.props.onPress(event));
+      expect(event.stopPropagation).toHaveBeenCalledOnce();
+    }
+    expect(retry).toHaveBeenCalledOnce();
+    expect(host(root, "task-search-summary-trigger").props.accessibilityState.expanded).toBe(false);
+  });
+
   it("does not offer a retry for a conversation with missing prerequisites", async () => {
     const root = await mount(<TaskCardView {...props} searchQuery="sche" searchPrompt={{ state: "error", unavailable: true, field: "conversation" }} onSearchPromptRetry={vi.fn()} />);
     expect(text(host(root, "task-search-prompt-note"))).toBe("会话内容无法读取");

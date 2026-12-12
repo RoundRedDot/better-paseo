@@ -1,6 +1,8 @@
 import React, { type ComponentType, useCallback, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
+import { useHover } from "../../ui/use-hover";
+import { hoverFill } from "../hover-fill";
 import { SafeInset } from "../../ui/safe-inset";
 import { androidContentBottomPad } from "../../details/shell/safe-area";
 import { HOST_FONT as F, HOST_LINE, TaskText as Text } from "../typography";
@@ -45,10 +47,16 @@ interface LinkProps {
 }
 
 function ChatLink({ label, testID, tokens, onPress }: LinkProps) {
+  const { hovered, hoverProps } = useHover();
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress}
-      style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, justifyContent: "center", alignItems: "center", opacity: pressed ? 0.6 : 1 })}>
-      <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>{label}</Text>
+    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} {...hoverProps}
+      style={{ minHeight: 44, paddingHorizontal: 4, justifyContent: "center", alignItems: "center" }}>
+      {({ pressed }) => (
+        <View pointerEvents="none" testID={`${testID}-fill`} style={{ minHeight: 32, paddingHorizontal: 8, justifyContent: "center", borderRadius: 6,
+          backgroundColor: hoverFill(tokens.card.background, tokens.foreground, hovered, pressed, "transparent") }}>
+          <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>{label}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }

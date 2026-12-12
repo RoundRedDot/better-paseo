@@ -547,6 +547,12 @@ describe("a real ExitPlanMode request on the board", () => {
       expect(labels(mounted.answers)).toEqual(["Reject", "Implement"]);
       expect(textOf(mounted.root)).toContain("Plan");
       expect(textOf(mounted.root)).not.toContain("ExitPlanMode");
+      const view = hostsById(surface.endsWith("card") ? "task-card-view-plan" : "detail-view-plan")[0]!;
+      act(() => view.props.onHoverIn());
+      const tokens = taskTokens(theme);
+      expect(view.props.style.backgroundColor).toBe(hoverFill(tokens.card.background, tokens.foreground, true, false));
+      act(() => view.props.onHoverOut());
+      expect(view.props.style.backgroundColor).toBe("transparent");
       if (surface.endsWith("card")) {
         // The divider says the plan waits for review; the task's Open sits above it (no Stop: this host has no CLI).
         expect(textOf(mounted.root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-question-divider"))).toContain("Awaiting review");
@@ -2468,6 +2474,17 @@ describe("Tasks board, desktop", () => {
     }
     await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
+    for (const id of ["detail-chat-back", "detail-chat-tab"]) {
+      const link = hostsById(id)[0]!;
+      expect(link.props.style.minHeight).toBe(44);
+      const fill = () => hostsById(`${id}-fill`)[0]!.props.style.backgroundColor;
+      expect(fill()).toBe("transparent");
+      act(() => link.props.onHoverIn());
+      const tokens = taskTokens(theme);
+      expect(fill()).toBe(hoverFill(tokens.card.background, tokens.foreground, true, false));
+      act(() => link.props.onHoverOut());
+      expect(fill()).toBe("transparent");
+    }
     const info = hostsById("detail-chat-info")[0]!;
     const hint = "Preview · Keeps unread status";
     expect(textOf(hostsById("detail-chat-page")[0]!)).not.toContain(hint);
@@ -9097,6 +9114,13 @@ describe("Tasks sidebar entry", () => {
     act(() => row.findAll((node) => node.props.testID === "hidden-tasks-count")[0]!.props.onPress());
     const modal = () => renderer!.root.findByType(Modal);
     const toggle = () => modal().findAll((node) => node.props.testID === "hidden-tasks-toggle-running" && (node.type as unknown) === "Pressable")[0]!;
+    const tokens = taskTokens(theme);
+    for (const control of [hostsById("hidden-tasks-count")[0]!, toggle()]) {
+      act(() => control.props.onHoverIn());
+      expect(control.props.style.backgroundColor).toBe(hoverFill(tokens.surface0, tokens.foreground, true, false));
+      act(() => control.props.onHoverOut());
+      expect(control.props.style.backgroundColor).toBe("transparent");
+    }
     expect(toggle().props.accessibilityState.expanded).toBe(true);
     act(() => toggle().props.onPress());
     expect(toggle().props.accessibilityState.expanded).toBe(false);

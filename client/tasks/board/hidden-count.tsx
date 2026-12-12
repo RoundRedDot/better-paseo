@@ -5,6 +5,9 @@ import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { CardSettings } from "../../../shared/tasks-settings";
+import { useHover } from "../../ui/use-hover";
+import { hoverFill } from "../hover-fill";
+import { HoverControl, inlineTextStyle } from "../hover-control";
 import { LANE_STATUS, taskKey, type TaskCard } from "../model";
 import { HOST_FONT, HOST_LINE, TaskText as Text, taskControlHeight, useTasksFontScale } from "../typography";
 import { StatusIcon, TaskCardView } from "../cards";
@@ -65,6 +68,7 @@ export function hiddenExampleCard(language: "en" | "zh"): TaskCard {
  * switch. Omitted in the settings preview, whose example card is not on a board.
  */
 export function HiddenCount({ tasks, theme, language, fields, compact = false, hostId, onClearFilters, clearLabel = language === "zh" ? "清除筛选" : "Clear filters" }: { tasks: readonly TaskCard[]; theme: PluginTheme; language: "en" | "zh"; fields: CardSettings; compact?: boolean; hostId?: string; onClearFilters?(): void; clearLabel?: string }) {
+  const { hovered, hoverProps } = useHover();
   const [open, setOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const scrollMetrics = useRef({ content: 0, viewport: 0, offset: 0 });
@@ -85,16 +89,16 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
   const body = <>
     <Text style={{ color: theme.colors.foregroundMuted }}>{language === "zh" ? "当前筛选或搜索隐藏了以下任务。" : "The current filters or search hide these tasks."}</Text>
     {groups.map((group) => <View key={group.lane} testID={`hidden-tasks-${group.lane}`} style={{ gap: 8 }}>
-      <Pressable testID={`hidden-tasks-toggle-${group.lane}`} accessibilityRole="button" accessibilityLabel={`${group.label} · ${group.tasks.length}`} accessibilityState={{ expanded: !collapsed.has(group.lane) }} onPress={() => setCollapsed((previous) => {
+      <HoverControl base={theme.colors.surface0} foreground={theme.colors.foreground} testID={`hidden-tasks-toggle-${group.lane}`} accessibilityRole="button" accessibilityLabel={`${group.label} · ${group.tasks.length}`} accessibilityState={{ expanded: !collapsed.has(group.lane) }} onPress={() => setCollapsed((previous) => {
         const next = new Set(previous);
         if (next.has(group.lane)) next.delete(group.lane);
         else next.add(group.lane);
         return next;
-      })} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      })} style={{ ...inlineTextStyle, flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Icon name={collapsed.has(group.lane) ? "ChevronRight" : "ChevronDown"} size={14} color={theme.colors.foregroundMuted} />
         <StatusIcon kind={LANE_STATUS[group.lane]} size={14} theme={theme} />
         <Text style={{ color: theme.colors.foregroundMuted, fontWeight: "600" }}>{group.label} · {group.tasks.length}</Text>
-      </Pressable>
+      </HoverControl>
       {/* Cards are surfaces: on a phone sheet they reach past the content line, the headings stay on it. */}
       {!collapsed.has(group.lane) ? <View style={{ gap: 8, ...(Platform.OS !== "web" && { marginHorizontal: SHEET_SURFACE_BLEED.marginHorizontal }) }}>{group.tasks.map((task) => <TaskCardView key={taskKey(task)} card={task} fields={fields} theme={theme} compact={compact} language={language} hostId={hostId} permissionButtons={[]} stopPhase="idle" focused={false} highlighted={false} onReveal={noop} />)}</View> : null}
     </View>)}
@@ -108,7 +112,8 @@ export function HiddenCount({ tasks, theme, language, fields, compact = false, h
     node?.setAttribute("title", `${label}\n${names}`);
   }, [label, names]);
   return <View {...(Platform.OS === "web" ? { onClick: (event: React.MouseEvent) => event.stopPropagation() } : {})}>
-    <Pressable ref={anchor} testID="hidden-tasks-count" accessibilityRole="button" accessibilityLabel={label} onPress={() => { scrollMetrics.current = { content: 0, viewport: 0, offset: 0 }; setHasMore(false); setOpen(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+    <Pressable ref={anchor} testID="hidden-tasks-count" accessibilityRole="button" accessibilityLabel={label} onPress={() => { scrollMetrics.current = { content: 0, viewport: 0, offset: 0 }; setHasMore(false); setOpen(true); }} hitSlop={8} {...hoverProps}
+      style={({ pressed }) => ({ ...inlineTextStyle, flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: hoverFill(theme.colors.surface0, theme.colors.foreground, hovered, pressed, "transparent") })}>
       <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center" }}>
         <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: taskTokens(theme).card.archiveBorder }} />
       </View>

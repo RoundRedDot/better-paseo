@@ -1,4 +1,4 @@
-import { HoverControl } from "../hover-control";
+import { HoverControl, inlineTextStyle } from "../hover-control";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated, Modal, Platform, Pressable, View, useWindowDimensions } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -99,7 +99,9 @@ export function SearchCoverageItems(props: { theme: PluginTheme; phone?: boolean
   const explanation = <View testID="search-coverage-popover" role="dialog" accessibilityLabel={strings.title} style={{ ...panelChrome(props.theme), borderRadius: 10, padding: 6 }}>
     <View style={{ paddingHorizontal: 8, paddingVertical: 4, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
       <Text style={{ fontSize: 12, fontWeight: "600", color: colors.foregroundMuted }}>{strings.title}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.close} onPress={() => setOpen(false)}><Text style={{ fontSize: 12, color: colors.foregroundMuted }}>{props.phone || Platform.OS !== "web" ? strings.close : "Esc"}</Text></Pressable>
+      <HoverControl base={colors.surface0} foreground={colors.foreground} accessibilityRole="button" accessibilityLabel={strings.close} onPress={() => setOpen(false)} style={inlineTextStyle}>
+        <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>{props.phone || Platform.OS !== "web" ? strings.close : "Esc"}</Text>
+      </HoverControl>
     </View>
     <View style={{ flexDirection: "row", gap: 8, paddingVertical: 7, paddingHorizontal: 8 }}>
       <View style={{ width: 15, height: 20, justifyContent: "center", alignItems: "center" }}><SearchSpinner size={13} color={colors.foregroundMuted} /></View>
@@ -114,7 +116,7 @@ export function SearchCoverageItems(props: { theme: PluginTheme; phone?: boolean
     {showsNotice && context.historyError ? <View testID="search-history-failure" style={{ flexDirection: "row", alignItems: "center", gap: props.compact ? 0 : 6, paddingHorizontal: props.compact ? 0 : 8 }}>
       {props.compact ? null : <Icon name="CircleAlert" size={15} color={danger} />}
       {!props.compact || props.compactLabels ? <Text numberOfLines={1} style={[textStyle, { flexShrink: 0 }]}>{props.compact ? props.compactLabels?.failed : context.historyFailedText}</Text> : null}
-      <HoverControl base={colors.surface0} foreground={colors.foreground} accessibilityRole="button" accessibilityLabel={strings.retry} accessibilityHint={props.compact ? context.historyFailedText : undefined} hitSlop={props.phone ? { top: 6, bottom: 6, left: 6, right: 6 } : undefined} onPress={context.retryHistory} style={{ minWidth: props.compact ? target : undefined, minHeight: props.compact ? target : props.phone ? 32 : 24, alignItems: "center", justifyContent: "center" }}>{props.compact ? <Icon name="RotateCw" size={14} color={danger} /> : <Text style={textStyle}>{strings.retry}</Text>}</HoverControl>
+      <HoverControl base={colors.surface0} foreground={colors.foreground} accessibilityRole="button" accessibilityLabel={strings.retry} accessibilityHint={props.compact ? context.historyFailedText : undefined} hitSlop={props.phone ? { top: 6, bottom: 6, left: 6, right: 6 } : undefined} onPress={context.retryHistory} style={{ ...(!props.compact && { borderRadius: 6, paddingHorizontal: 4, marginHorizontal: -4 }), minWidth: props.compact ? target : undefined, minHeight: props.compact ? target : props.phone ? 32 : 24, alignItems: "center", justifyContent: "center" }}>{props.compact ? <Icon name="RotateCw" size={14} color={danger} /> : <Text style={textStyle}>{strings.retry}</Text>}</HoverControl>
     </View> : null}
     {showsBadge && counts.pending && (!props.compact || !context.cancelled) ? <Pressable testID="search-coverage-loaded" accessibilityRole="button" accessibilityLabel={strings.loaded(counts.loaded)} accessibilityState={{ expanded: open }} hitSlop={props.phone ? { top: 6, bottom: 6 } : undefined} onPress={loadedPress.guard(toggle)} onPressIn={loadedPress.onPressIn} onPressOut={loadedPress.onPressOut} onTouchStart={loadedPress.onTouchStart} onTouchMove={loadedPress.onTouchMove} onTouchEnd={loadedPress.onTouchEnd} onTouchCancel={loadedPress.onTouchCancel} style={{ flexDirection: "row", alignItems: "center", gap: badge ? 5 : 6, paddingHorizontal: badge ? 2 : 8, height: props.compact ? target : badge ? 24 : "100%", borderRadius: badge ? 5 : 7, overflow: "hidden", backgroundColor: hoverFill(open ? colors.surface1 : colors.surface0, colors.foreground, hovered, loadedPress.pressed, open ? colors.surface1 : "transparent") }}>
       <SearchSpinner size={13} color={colors.foregroundMuted} />

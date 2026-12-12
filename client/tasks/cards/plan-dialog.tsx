@@ -25,7 +25,6 @@ export function PlanViewButton(props: {
   /** The title line's height: the button sits on its first line. */
   lineHeight: number;
   onPress(): void;
-  unifiedHover?: boolean;
   testID?: string;
 }) {
   const { hovered, hoverProps } = useHover();
@@ -42,7 +41,7 @@ export function PlanViewButton(props: {
         event.stopPropagation();
         props.onPress();
       }}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, minHeight: props.lineHeight, flexShrink: 0, borderRadius: 6, backgroundColor: props.unifiedHover ? hoverFill(props.tokens.card.background, props.tokens.foreground, hovered, pressed, "transparent") : "transparent" })}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, minHeight: props.lineHeight, flexShrink: 0, borderRadius: 6, backgroundColor: hoverFill(props.tokens.card.background, props.tokens.foreground, hovered, pressed, "transparent") })}
       testID={props.testID}
     >
       <Icon name="FileText" size={13} color={color} />

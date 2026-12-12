@@ -14,7 +14,7 @@ import { HoverPreviewContext } from "../../ui/hover-preview";
 import { PathContext } from "../../ui/path-context";
 import { useCopy } from "../../ui/use-copy";
 import { useHover } from "../../ui/use-hover";
-import { HoverControl } from "../hover-control";
+import { HoverControl, inlineTextStyle } from "../hover-control";
 import { hoverFill } from "../hover-fill";
 import type { QuestionContext } from "../data/question-context";
 import type { TasksLanguage } from "../i18n";
@@ -68,7 +68,7 @@ function NoteError(props: NoteProps) {
   return <View testID="task-question-note-error" style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28 }}>
     <Icon name="MessageSquareText" size={14} color={colors.foregroundMuted} />
     <Text style={meta}>{words.contextError}</Text>
-    <HoverControl base={colors.surface0} foreground={colors.foreground} {...tipProps(words.contextRetry)} accessibilityRole="button" onPress={props.read.retry} hitSlop={6} testID="task-question-note-retry" style={{ borderRadius: 6 }}>
+    <HoverControl base={colors.surface0} foreground={colors.foreground} {...tipProps(words.contextRetry)} accessibilityRole="button" onPress={props.read.retry} hitSlop={6} testID="task-question-note-retry" style={inlineTextStyle}>
       <Text style={[meta, { color: colors.accent, fontWeight: "600" }]}>{words.contextRetry}</Text>
     </HoverControl>
   </View>;
