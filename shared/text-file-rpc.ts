@@ -52,10 +52,9 @@ export type TextFileErrorKind = (typeof TEXT_FILE_ERROR_KINDS)[number];
 /**
  * Reads a text file so a link in a reply can open it in the details panel.
  *
- * Paseo's own bubble opens a file link in its file panel, but plugins cannot
- * reach that panel, and the client cannot reach the filesystem, so the daemon
- * side reads the file. The path resolves against the agent's directory, as
- * `file.reveal` and `file.image` do.
+ * The daemon resolves the path against the agent's directory. A link to
+ * specific lines can open in Paseo's file panel when both the requested
+ * path and its symlink target are in the chat's workspace.
  *
  * `text` is null whenever the file cannot be shown: missing, a folder, too
  * large, or not UTF-8 text. `errorKind` says which, `error` keeps the detail.
@@ -66,10 +65,12 @@ export const textFileRpc = defineRpc({
   input: z.object({
     cwd: z.string(),
     path: z.string(),
+    workspaceDirectory: z.string().optional(),
   }),
   output: z.object({
     /** The absolute path read, when the path resolved. */
     path: z.string().nullable(),
+    inWorkspace: z.boolean().optional(),
     text: z.string().nullable(),
     bytes: z.number().nullable(),
     error: z.string().nullable(),

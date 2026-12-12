@@ -36,6 +36,7 @@ interface Store {
   readRequestedForDetails(agentId: string): FirstPrompt;
   /** What `read` returns right after `request(agentId)`: the same object, without reading or changing anything. */
   readRequested(agentId: string): FirstPrompt;
+  isObserved(agentId: string): boolean;
   observe(agentId: string, ready: () => Promise<void>): () => void;
   request(agentId: string, canRead?: () => boolean, owner?: object): Promise<void>;
   onPromptChange(agentId: string, event: PromptChange): void;
@@ -50,8 +51,24 @@ interface Store {
 const anyListeners = new Set<() => void>();
 let anyRevision = 0;
 
-function changedAny(): void {
+let batching = false;
+
+/** Releasing a queue drops many watches in one commit. Publish only its final snapshot. */
+export function batchFirstPromptChanges(change: () => void): void {
+  if (batching) return change();
+  const before = anyRevision;
+  batching = true;
+  try {
+    change();
+  } finally {
+    batching = false;
+    if (before !== anyRevision) for (const listener of [...anyListeners]) listener();
+  }
+}
+
+export function notifyFirstPrompts(): void {
   anyRevision += 1;
+  if (batching) return;
   for (const listener of [...anyListeners]) listener();
 }
 
@@ -82,7 +99,7 @@ export function createFirstPromptStore(api: Api): Store {
     else if (value.state !== "loading") empty.delete(agentId);
     revision += 1;
     for (const listener of [...listeners]) listener();
-    changedAny();
+    notifyFirstPrompts();
   };
   const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt, observed?: () => Promise<void>) => {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
@@ -149,6 +166,7 @@ export function createFirstPromptStore(api: Api): Store {
       set(agentId, event.type === "rewind" && seq !== undefined ? { state: "none" } : IDLE);
     },
     claim(agentId, owner, canRead) { owners.get(agentId)?.set(owner, canRead); },
+    isObserved: (agentId) => observations.has(agentId),
     observe(agentId, ready) {
       const observation = observations.get(agentId) ?? { ready, readers: 0 };
       if (++observation.readers === 1) {
@@ -157,7 +175,12 @@ export function createFirstPromptStore(api: Api): Store {
         const state = prompts.get(agentId)?.state;
         if (state === "ready" || state === "loading") this.onPromptChange(agentId, { type: "reopen" });
       }
-      return () => { if (--observation.readers === 0) observations.delete(agentId); };
+      return () => {
+        if (--observation.readers > 0) return;
+        observations.delete(agentId);
+        // A queued search can no longer trust the details hit. Details still own their cache.
+        if (prompts.get(agentId)?.state === "ready") notifyFirstPrompts();
+      };
     },
     request(agentId, canRead, owner) {
       if (!owner) owners.delete(agentId);
@@ -185,7 +208,7 @@ export function createFirstPromptStore(api: Api): Store {
         epochs.delete(id);
         changed = true;
       }
-      if (changed) { revision++; for (const listener of [...listeners]) listener(); changedAny(); }
+      if (changed) { revision++; for (const listener of [...listeners]) listener(); notifyFirstPrompts(); }
     },
     version: () => revision,
     subscribe(listener) {

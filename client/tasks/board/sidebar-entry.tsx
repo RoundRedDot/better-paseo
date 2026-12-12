@@ -9,7 +9,8 @@ import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
 import { filterLanes, useTasks, withSubagentCards, type CountScope } from "../data";
-import { firstPromptStoreFor, firstPromptsVersion, subscribeFirstPrompts } from "../data/first-prompt";
+import { firstPromptsVersion, subscribeFirstPrompts } from "../data/first-prompt";
+import { searchPromptFor } from "../data/search-first-prompts";
 import { subagentFirstPrompts } from "../data/subagent-timeline";
 import { conversationSearchFor } from "../data/search-conversations";
 import { cardApi } from "../data/route-owner";
@@ -123,7 +124,7 @@ function useBoardCountScope(paseo: PaseoApi, hostId: string, settings: TasksSett
       if (conversations.query() === params.query.trim().toLowerCase()) {
         return remoteCard(card) ? undefined : conversations.messages().get(card.id);
       }
-      const prompt = (card.subagent ? subagentFirstPrompts : firstPromptStoreFor(cardApi(paseo, card))).read(card.id);
+      const prompt = searchPromptFor(paseo, card, params.query);
       return prompt.state === "ready" ? prompt.text : undefined;
     };
     return { filters, firstMessage, home, doneWindow: effectiveDoneWindow, showArchived };

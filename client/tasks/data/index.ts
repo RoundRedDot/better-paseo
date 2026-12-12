@@ -1008,6 +1008,11 @@ function pathTail(path: string): string | null {
   return parts.at(-1)?.replace(/\//g, "-") ?? null;
 }
 
+/** Paseo's getAgentWaitingOn. The 0.16 SDK only knows the total background count. */
+function waitingCount(agent: { waitingOn?: number; backgroundWork?: { count: number; runningCount?: number } }): number {
+  return agent.waitingOn ?? agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
+}
+
 function buildBaseCard(
   entry: AgentEntry,
   workspace: PaseoWorkspace | undefined,
@@ -1059,6 +1064,7 @@ function buildBaseCard(
   const pullRequest = workspace?.githubRuntime?.pullRequest;
   const permission = pendingPermissions[0];
   const plan = permission ? planText(permission) : null;
+  const waitingOn = isDone(agent) && !agent.activeTurn ? waitingCount(agent) : 0;
 
   return {
     id: agent.id,
@@ -1066,6 +1072,7 @@ function buildBaseCard(
     title: agent.title?.trim() || (resolveTasksLanguage() === "zh" ? "未命名" : "Untitled"),
     lane: classification.lane,
     status: classification.status,
+    ...(waitingOn ? { waitingOn } : null),
     provider: agent.provider,
     providerLabel: providerLabel(agent.provider),
     providerMark: markFor(agent.provider),

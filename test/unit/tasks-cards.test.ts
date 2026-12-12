@@ -3337,6 +3337,29 @@ describe("TaskDetailCards", () => {
   const details = (card: TaskCard, more: Record<string, unknown> = {}, language: "zh" | "en" = "zh") =>
     React.createElement(TaskDetailCards, { card, theme: LIGHT, now: NOW, language, strings: BOARD_STRINGS[language].sidebar, ...more });
 
+  it.each([
+    ["zh", 2, "等待 2 项完成"],
+    ["en", 1, "Waiting on 1 item"],
+  ] as const)("shares the waiting count between the card and details without adding its children (%s)", async (language, waitingOn, expected) => {
+    const card: TaskCard = { ...sample("sample-done"), lane: "running", status: "running", waitingOnSubtasks: true, children: sample("sample-running").children, waitingOn };
+    const tree = await render(cardElement(card, { language, compact: true }));
+    expect(hostByTestId(tree.root, `task-card-${card.id}`).props.accessibilityHint).toBe(expected);
+    await act(async () => tree.update(details(card, { touch: true }, language)));
+    expect(texts(hostByTestId(tree.root, "detail-status-row"))).toEqual([cardStrings(language).status.running, `${expected} · 5m 12s`]);
+  });
+
+  it("hides the waiting count behind a higher-priority status or a manual stop", async () => {
+    const settled = { ...sample("sample-done"), waitingOn: 2 };
+    const tree = await render(details(settled));
+    const status = () => texts(hostByTestId(tree.root, "detail-status-row")).join(" ");
+    expect(status()).toContain("等待 2 项完成");
+    for (const id of ["sample-running", "sample-input", "sample-failed", "sample-stopped", "sample-archived"]) {
+      const card = previewSampleCards(NOW).find((item) => item.id === id)!;
+      await act(async () => tree.update(details({ ...card, waitingOn: 2 })));
+      expect(status(), id).not.toContain("等待 2 项完成");
+    }
+  });
+
   it("uses identical shared rows in expanded cards, the sidebar and the mobile sheet", async () => {
     await act(async () => seedMarkBitmaps({ "lobe:codex": MARK_BITMAPS["lobe:codex"]!, "lobe:claude": MARK_BITMAPS["lobe:claude"]! }));
     const base = sample("sample-running");

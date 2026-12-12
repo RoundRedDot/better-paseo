@@ -258,6 +258,8 @@ export interface TaskCard {
    * while its own turn has ended. `turnRunning` tells the two apart.
    */
   waitingOnSubtasks?: boolean;
+  /** The daemon's count of pending work and agent notifications. It does not identify stop targets. */
+  waitingOn?: number;
   /** Some client reports an open tab for it (`paseo.open-agent-tab.*` is "true"). */
   openTab: boolean;
   /** Whether this agent itself can be stopped; active descendants have their own stop targets. */

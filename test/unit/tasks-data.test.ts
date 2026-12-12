@@ -117,6 +117,39 @@ async function mountTasks(fake: Fake, doneWindow: "24h" | "7d" | "all" = "24h", 
   return { get current() { return current; }, renderer, unmount: () => act(() => renderer.unmount()) };
 }
 
+it("projects the daemon's waiting count without making idle agents running or stoppable", async () => {
+  const waiting = { ...activeAgent("waiting"), waitingOn: 3, backgroundWork: { count: 5, runningCount: 2 } };
+  const agents = [
+    waiting,
+    { ...activeAgent("split"), backgroundWork: { count: 5, runningCount: 2 } },
+    { ...activeAgent("heartbeat"), backgroundWork: { count: 1, runningCount: 0, heartbeatCount: 1 } },
+    { ...activeAgent("legacy"), backgroundWork: { count: 4 } },
+    { ...activeAgent("stored", { status: "closed" }), waitingOn: 1 },
+    { ...activeAgent("active", { activeTurn: { turnId: "turn", startedAt: null } }), waitingOn: 1 },
+    { ...activeAgent("unread", { requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 },
+  ];
+  const fake = createFakePaseo({ agents, workspaces: [workspace()] });
+  const mounted = await mountTasks(fake, "all");
+  try {
+    const card = (id: string) => mounted.current.byId.get(id)!;
+    expect(card("waiting")).toMatchObject({ waitingOn: 3, lane: "done", status: "done", stoppable: false });
+    expect(card("waiting").waitingOnSubtasks).toBeUndefined();
+    expect(card("split").waitingOn).toBe(2);
+    expect(card("heartbeat").waitingOn).toBeUndefined();
+    expect(card("legacy").waitingOn).toBe(4);
+    expect(card("stored")).toMatchObject({ waitingOn: 1, closed: true, stoppable: false });
+    expect(card("active").waitingOn).toBeUndefined();
+    expect(card("unread")).toMatchObject({ waitingOn: 1, lane: "review", readable: true });
+    // A count can change without the timestamp or lifecycle changing.
+    const settled = { ...waiting, waitingOn: 0 };
+    await act(async () => fake.upsertAgent(settled));
+    expect(card("waiting").waitingOn).toBeUndefined();
+    expect(card("waiting").lane).toBe("done");
+  } finally {
+    mounted.unmount();
+  }
+});
+
 it("identifies scheduled agents from their own schedule label", async () => {
   const fake = createFakePaseo({
     agents: [

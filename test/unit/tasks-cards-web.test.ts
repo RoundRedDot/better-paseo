@@ -1501,6 +1501,9 @@ describe("TaskCardView hover hints", () => {
       await act(async () => renderer.update(React.createElement(TaskCardView, separate)));
       expect(texts(root.find((node) => typeof node.type === "string" && node.props.testID === "pill-thinking"))).toEqual(["Medium"]);
       expect(await show("thinking", { left: 112, top: 140, width: 40, height: 20 })).toBe("思考强度：Medium");
+      const waiting = { ...separate.card, waitingOnSubtasks: true, waitingOn: 2, stoppable: false };
+      await act(async () => renderer.update(React.createElement(TaskCardView, { ...separate, card: waiting })));
+      expect(await show("status", { left: 112, top: 80, width: 16, height: 20 })).toBe("状态：运行中\n等待 2 项完成");
       await act(async () => renderer.unmount());
       expect(listeners.size).toBe(0);
     } finally {

@@ -48,7 +48,7 @@ import type { FirstPrompt } from "../data/first-prompt";
 import type { LastHumanMessage } from "../data/last-human-message";
 import type { LastMessage } from "../data/last-message";
 import { formatClockTime, formatDuration, formatRelative, formatTokenTotal, since, tildePath } from "./format";
-import { cardStrings, requestTitle } from "./strings";
+import { cardStrings, requestTitle, waitingHint } from "./strings";
 import { PlanViewButton, TaskPlanDialog } from "./plan-dialog";
 import { taskTokens, type TaskTokens } from "./tokens";
 import { TagMark } from "./tag-mark";
@@ -1121,15 +1121,17 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
 function StatusSub(props: Inner & { small: number }) {
   const { card, tokens } = props;
   const running = turnRunning(card) && card.timing.turnStartedAt !== null;
+  const strings = cardStrings(props.language);
+  const waiting = waitingHint(card, strings);
   const text = useTime(props.time, (time) => {
     const ran = running ? since(card.timing.turnStartedAt, time) : null;
-    if (ran !== null) return cardStrings(props.language).details.turnClock(formatTurnClock(ran));
+    if (ran !== null) return strings.details.turnClock(formatTurnClock(ran));
     return cardTimer(card, props.now, props.language)?.text ?? "";
   });
-  if (!text) return null;
+  if (!text && !waiting) return null;
   return (
     <Text numberOfLines={2} style={{ flexShrink: 1, fontSize: props.small, color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }}>
-      {text}
+      {waiting ? [waiting, text].filter(Boolean).join(" · ") : text}
     </Text>
   );
 }

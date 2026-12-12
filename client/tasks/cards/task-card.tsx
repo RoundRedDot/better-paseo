@@ -56,7 +56,7 @@ import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { layoutMenu } from "../../ui/menu/menu-model";
 import { BUTTON_LINE, buttonOutline } from "../board/board-style";
 import { tipChrome } from "./panel";
-import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary } from "./strings";
+import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary, waitingHint } from "./strings";
 import { TagMark } from "./tag-mark";
 import { pillTint, readableOn, taskTokens, type TaskTokens } from "./tokens";
 import { mix, mixBorder, withAlpha } from "../../components/theme-tokens";
@@ -647,6 +647,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const preferred = useTasksLanguage();
   const language = props.language ?? preferred;
   const strings = cardStrings(language);
+  const waiting = waitingHint(card, strings);
   const toast = useToast();
   const [errorDismissed, dismissError] = useErrorDismissal(card);
   const titleUpdate = useTitleUpdateState(props.titleUpdates, card.id);
@@ -1089,7 +1090,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     >
       <View
         style={{ width: iconSlot, alignItems: "center" }}
-        {...hintProps(hint("status", () => lines(pair(strings.hint.status, card.stoppedManually ? strings.hint.stopped : strings.status[card.status]), card.subagent && strings.subagentCard)))}
+        {...hintProps(hint("status", () => lines(pair(strings.hint.status, card.stoppedManually ? strings.hint.stopped : strings.status[card.status]), waiting, card.subagent && strings.subagentCard)))}
       >
         <StatusIcon
           kind={card.stoppedManually ? "stopped" : card.status}
@@ -1846,7 +1847,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         nativeID={props.focusId}
         {...(WEB ? { dataSet: { bctaskcard: card.id, bctaskhost: hostKeyOf(card) ?? "" } } : null)}
         accessibilityLabel={card.title}
-        accessibilityHint={[card.subagent ? strings.subagentCard : null, query && searchHits.length ? `${strings.searchHits.count(searchHits.length, query)}: ${searchHits.map((hit) => `${strings.searchHits.fields[hit.field]}: ${hit.snippet}`).join("; ")}` : null].filter(Boolean).join(". ") || undefined}
+        accessibilityHint={[waiting, card.subagent ? strings.subagentCard : null, query && searchHits.length ? `${strings.searchHits.count(searchHits.length, query)}: ${searchHits.map((hit) => `${strings.searchHits.fields[hit.field]}: ${hit.snippet}`).join("; ")}` : null].filter(Boolean).join(". ") || undefined}
         onPress={cardPress.guard(pressBody)}
         onPressIn={cardPress.onPressIn}
         onPressOut={cardPress.onPressOut}

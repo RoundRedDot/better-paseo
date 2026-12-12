@@ -21,6 +21,7 @@ describe("first-message coverage counts", () => {
     const cards = [card("one"), card("two"), card("failed"), card("closed", true)];
     const byId = new Map(cards.map((item) => [item.id, item]));
     const store = firstPromptStoreFor(api);
+    for (const id of ["one", "two"]) store.observe(id, () => Promise.resolve());
     await Promise.all([store.request("one"), store.request("two"), store.request("failed")]);
     const status = createSearchCoverage(api, () => cards, () => true, (id) => byId.get(id));
     expect(status.read()).toEqual({ pending: 0, loaded: 2 });
@@ -38,8 +39,10 @@ describe("first-message coverage counts", () => {
     const cards = [card("one"), card("two")];
     const byId = new Map(cards.map((item) => [item.id, item]));
     const store = firstPromptStoreFor(api);
+    for (const id of ["one", "two"]) store.observe(id, () => Promise.resolve());
     void store.request("one");
     void store.request("two");
+    await Promise.resolve();
     const status = createSearchCoverage(api, () => cards, () => true, (id) => byId.get(id));
     const seen: Array<{ pending: number; loaded: number }> = [];
     const release = status.subscribe(() => seen.push(status.read()));

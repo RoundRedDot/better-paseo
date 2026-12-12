@@ -1,6 +1,7 @@
 import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
+import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
@@ -10,7 +11,7 @@ import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import type { RenderContext } from "../components/markdown/render/context";
-import { resolveLocalLink } from "../components/markdown/render/local-path";
+import { fileLocation, resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
 import { DetailsBodyScrolledContext, HoverPreviewBody, HoverPreviewHeader, PreviewActionsContext, PreviewChromeContext, usePanelWrap, type PreviewActions } from "../ui/hover-preview";
 import { TextZoomContext } from "../ui/text-zoom";
@@ -267,6 +268,12 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push }: Pr
  */
 export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
 
+// The build SDK predates Paseo 0.19. Without a selector the handle subscribes to no layout changes.
+type FileLayout = { open(target: { panelId: "paseo/file"; params: { path: string; lineStart: number; lineEnd?: number } }): void };
+const useFileLayout = "useWorkspaceLayout" in pluginClient && typeof pluginClient.useWorkspaceLayout === "function"
+  ? pluginClient.useWorkspaceLayout as (workspaceId: string) => FileLayout
+  : () => null;
+
 /**
  * Routes a file press to the enclosing task sidebar or timeline details panel.
  */
@@ -283,24 +290,27 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const toast = useToast();
   const pending = useRef<(() => boolean) | null>(null);
   const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
+  const workspace = !inPanel && !paths.foreign && placement?.kind === "activity" && timelineAgentId === paths.agentId ? paths.workspace : undefined;
+  const layout = useFileLayout(workspace?.id ?? "");
   useLayoutEffect(() => () => {
     pending.current?.();
     pending.current = null;
-  }, [timelineAgentId]);
+  }, [timelineAgentId, workspace?.id]);
   if (!sidebar && (!placement || !blockDetails)) return null;
   // Another machine's file: this plugin's server would read the same path on its own.
   if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
-  if (knownPath !== undefined && !textPreviewPath(knownPath, cwd)) return null;
+  if (knownPath !== undefined && !textPreviewTarget(knownPath, cwd)) return null;
   return (target, onMissing, onUnreadable) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
       return true;
     }
-    const textPath = textPreviewPath(target, cwd);
-    if (!textPath) return false;
+    const fileTarget = textPreviewTarget(target, cwd);
+    if (!fileTarget) return false;
+    const { path: textPath, lines } = fileTarget;
     const absolutePath = home && textPath.startsWith("~/") ? home + textPath.slice(1) : textPath;
     if (sidebar) {
       const path = resolveLocalLink(absolutePath, cwd);
@@ -311,7 +321,8 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     const { agentId, at } = placement;
     const claim = beginDetailsOpen(agentId);
     pending.current = claim;
-    void loadTextFile(absolutePath, (path) => read({ cwd, path })).then((file) => {
+    const workspaceDirectory = lines && layout && workspace?.directory;
+    void loadTextFile(absolutePath, (path) => read({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
       if (pending.current === claim) pending.current = null;
       if (!claim() || !file) return;
       if (file.status === "error") {
@@ -324,21 +335,27 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         return;
       }
       const shownPath = file.path || absolutePath;
+      if (lines && layout && workspace && file.inWorkspace) {
+        try {
+          layout.open({ panelId: "paseo/file", params: { path: shownPath, ...lines } });
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
       openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
     });
     return true;
   };
 }
 
-function textPreviewPath(target: string, cwd: string): string | null {
-  // `index.ts:12`, `index.ts:12-20`, `index.ts#L12-L20` name the file; the panel shows it whole.
-  const path = target
-    .replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "")
-    .replace(/(?::\d+){1,2}(?:-\d+)?$/, "");
+function textPreviewTarget(target: string, cwd: string) {
+  const location = fileLocation(target);
+  const { path } = location;
   if (!previewsAsText(path)) return null;
   // Without the agent's directory the daemon would resolve a relative path from its own.
   if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
-  return path;
+  return location;
 }
 
 function folderOf(path: string): string {

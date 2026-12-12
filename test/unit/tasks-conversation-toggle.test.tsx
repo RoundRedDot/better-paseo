@@ -95,7 +95,11 @@ describe("full conversation switch", () => {
     await act(async () => { resolve({ match: "later target reply", nextCursor: null, unavailable: false, error: null }); });
     expect(shown.get(card.id)).toBe("later target reply");
     act(() => nodes("search-full-conversation-toggle")[0]!.props.onPress());
+    // The full-conversation search released the first-prompt observation. Recheck before displaying it.
+    expect(shown.has(card.id)).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(shown.get(card.id)).toBe("first prompt");
+    expect(refetch).toHaveBeenCalledTimes(2);
     act(() => nodes("search-full-conversation-toggle")[0]!.props.onPress());
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     act(() => change(""));

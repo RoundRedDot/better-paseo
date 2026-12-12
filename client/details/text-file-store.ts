@@ -3,13 +3,14 @@ import type { TextFileErrorKind } from "../../shared/text-file-rpc";
 
 /** One file as the preview knows it. A reload keeps the text it had until the new one arrives. */
 type SettledTextFileState =
-  | { status: "ready"; text: string; bytes: number; path?: string | null }
+  | { status: "ready"; text: string; bytes: number; path?: string | null; inWorkspace?: boolean }
   | { status: "error"; text: null; error: string; errorKind: TextFileErrorKind | null; bytes: number | null; path?: string | null };
 
 export type TextFileState = { status: "loading"; text: string | null } | SettledTextFileState;
 
 export interface TextFileReply {
   path?: string | null;
+  inWorkspace?: boolean;
   text: string | null;
   bytes: number | null;
   error: string | null;
@@ -53,7 +54,7 @@ export function loadTextFile(path: string, read: (path: string) => Promise<TextF
   set(path, { status: "loading", text: previous?.text ?? null });
   return read(path).then(
     (reply): SettledTextFileState => reply && reply.text !== null
-      ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length, path: reply.path }
+      ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length, path: reply.path, inWorkspace: reply.inWorkspace }
       : { status: "error", text: null, path: reply?.path, error: reply?.error ?? "Could not read the file", errorKind: reply?.errorKind ?? null, bytes: reply?.bytes ?? null },
     (error: unknown): SettledTextFileState => ({ status: "error", text: null, error: error instanceof Error ? error.message : String(error), errorKind: null, bytes: null }),
   ).then((state) => {

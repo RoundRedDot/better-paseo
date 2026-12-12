@@ -364,9 +364,14 @@ export default function contribute(server: PluginServerContext) {
     }
     const target = isAbsolute(resolved.path) ? resolved.path : resolve(input.cwd, resolved.path);
     const result = await previewTextFile(target);
-    return "text" in result
-      ? { path: target, text: result.text, bytes: result.bytes, error: null }
-      : { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
+    if ("error" in result) {
+      return { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
+    }
+    // Paseo's file explorer checks both the requested path and its real path.
+    const root = input.workspaceDirectory;
+    const inWorkspace = root !== undefined && isAbsolute(root) && !isNetworkOrDevicePath(root) &&
+      isWithinDir(root, target) && await resolveInsideWorkspace(target, root) !== null;
+    return { path: target, text: result.text, bytes: result.bytes, error: null, ...(root && { inWorkspace }) };
   });
 
   server.handle(fileStatRpc, async (input) => {

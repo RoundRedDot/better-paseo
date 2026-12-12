@@ -9,15 +9,20 @@ import "./helpers/quiet-renderer";
 
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 const state = vi.hoisted(() => ({
-  read: vi.fn(async (_input: { cwd: string; path: string }) => ({ path: "", text: "# Plan\n\nBody text" as string | null, bytes: 18, error: null as string | null })),
+  read: vi.fn(async (input: { cwd: string; path: string; workspaceDirectory?: string }): Promise<TextFileReply & { path: string; bytes: number }> =>
+    ({ path: input.path, text: "# Plan\n\nBody text", bytes: 18, error: null, inWorkspace: Boolean(input.workspaceDirectory) })),
   browser: vi.fn(async () => ({ error: null })),
+  open: vi.fn(),
+  error: vi.fn(),
+  workspaceId: "",
+  layout: false,
   hover: false,
   copy: vi.fn(async (_text: string) => {}),
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: "Icon", TextInput: rn.TextInput, ScrollView: rn.ScrollView,
-    copyText: state.copy, useToast: () => ({ show() {}, error() {}, success() {} }) };
+    copyText: state.copy, useToast: () => ({ show() {}, error: state.error, success() {} }) };
 });
 vi.mock("../../client/ui/use-input-capabilities", async (actual) => ({
   ...(await actual<typeof import("../../client/ui/use-input-capabilities")>()),
@@ -26,7 +31,10 @@ vi.mock("../../client/ui/use-input-capabilities", async (actual) => ({
 const paseoHost = {};
 const readHome = vi.fn(async () => ({ home: "/home/alice" }));
 vi.mock("@getpaseo/plugin/client", () => ({
-  useAgent: () => undefined, useWorkspace: () => undefined,
+  useAgent: (_id: string, select: (agent: { workspaceId: string; cwd: string }) => unknown) =>
+    state.workspaceId ? select({ workspaceId: state.workspaceId, cwd: "/repo" }) : undefined,
+  useWorkspace: (id: string, select: (workspace: { directory: string }) => unknown) => id ? select({ directory: "/repo" }) : undefined,
+  useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown) => state.open(id, target) } : null,
   useRpc: (rpc?: { name?: string }) => {
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
@@ -45,7 +53,7 @@ import { detailsApi, readDetails } from "../../client/details/details-store";
 import { SidebarFileBleedContext, SidebarFilePanel, previewsAsText, useFilePreview } from "../../client/details/file-preview";
 import { getTextFile, loadTextFile, resetTextFiles, useTextFile, type TextFileReply } from "../../client/details/text-file-store";
 import { MAX_TEXT_BYTES, previewTextFile, readTextFile } from "../../server/text-file";
-import { PathContext, PathText } from "../../client/ui/path-text";
+import { PathContext, PathProvider, PathText } from "../../client/ui/path-text";
 import { PreviewActionsContext } from "../../client/ui/hover-preview";
 import { classifyTool } from "../../client/tools/classify";
 
@@ -145,6 +153,10 @@ describe("file links in the timeline", () => {
     state.read.mockClear();
     state.copy.mockClear();
     state.browser.mockClear();
+    state.open.mockClear();
+    state.error.mockClear();
+    state.workspaceId = "";
+    state.layout = false;
     state.hover = false;
     resetTextFiles();
     resetEnhancerPreferences();
@@ -425,6 +437,67 @@ describe("file links in the timeline", () => {
     expect(state.read).toHaveBeenCalledTimes(1);
     expect(state.copy).toHaveBeenCalledExactlyOnceWith("docs/shot.png");
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  const renderChat = (href: string, layout = true) => {
+    state.workspaceId = "chat-workspace";
+    state.layout = layout;
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    act(() => {
+      const children = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: `[Source](${href})`, tokens, variant: "document" }));
+      renderer = TestRenderer.create(React.createElement(PathProvider, { agentId: "file-agent", reveal, children }));
+    });
+  };
+
+  it.each([
+    ["index.ts", ":12", "/repo/index.ts", { lineStart: 12 }],
+    ["src/index.ts", ":12:3", "/repo/src/index.ts", { lineStart: 12 }],
+    ["/repo/index.ts", ":12-20", "/repo/index.ts", { lineStart: 12, lineEnd: 20 }],
+    ["file:///repo/a%20b.ts", "#L12C3-L20C5", "/repo/a b.ts", { lineStart: 12, lineEnd: 20 }],
+    ["index.ts", "#L12-L20", "/repo/index.ts", { lineStart: 12, lineEnd: 20 }],
+  ] as const)("opens %s%s at the requested lines in this chat's workspace", async (href, suffix, path, lines) => {
+    renderChat(href + suffix);
+    await pressLink(path + suffix);
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo" });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith("chat-workspace", { panelId: "paseo/file", params: { path, ...lines } });
+    expect(readDetails("file-agent").openId).toBeNull();
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it.each(["", ":0", "#L20-L12"])("keeps a link without a valid line in the preview (%s)", async (suffix) => {
+    renderChat(`/repo/index.ts${suffix}`);
+    await pressLink(`/repo/index.ts${suffix}`);
+    expect(state.open).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/index.ts");
+  });
+
+  it("keeps a line link in the details panel on a host without workspace layouts", async () => {
+    renderChat("/repo/index.ts#L12", false);
+    await pressLink("/repo/index.ts#L12");
+    expect(state.open).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/index.ts");
+  });
+
+  it.each([
+    ["/repo-main/index.ts", false],
+    ["/repo/index.ts", false],
+    ["/repo/index.ts", undefined],
+  ] as const)("keeps the preview when the server cannot confirm %s is inside the workspace (%s)", async (path, inWorkspace) => {
+    state.read.mockResolvedValueOnce({ path, text: "return;", bytes: 7, error: null, inWorkspace });
+    renderChat("/repo/index.ts#L12");
+    await pressLink("/repo/index.ts#L12");
+    expect(state.open).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBe(`file-agent:file:${path}`);
+  });
+
+  it("reports a failed workspace open without opening a second view", async () => {
+    state.open.mockImplementationOnce(() => { throw new Error("Panel unavailable"); });
+    renderChat("/repo/index.ts#L12");
+    await pressLink("/repo/index.ts#L12");
+    expect(state.error).toHaveBeenCalledExactlyOnceWith("Panel unavailable");
+    expect(readDetails("file-agent").openId).toBeNull();
   });
 
   it("strips line range and hash selectors when opening file links in the details panel", async () => {

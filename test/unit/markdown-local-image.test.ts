@@ -51,6 +51,11 @@ describe("localPath", () => {
   });
 
   it("leaves web, mail and in-page links alone", () => {
+    expect(localPath("https://example.com/a.ts:12")).toBeNull();
+    expect(localPath("mailto:user@example.com#L10")).toBeNull();
+    expect(localPath("javascript:12")).toBeNull();
+    expect(localPath("custom:plan.md:12")).toBeNull();
+    expect(localPath("example.app:12")).toBeNull();
     expect(localPath("https://example.com/a.md")).toBeNull();
     expect(localPath("mailto:me@example.com")).toBeNull();
     expect(localPath("javascript:alert(1)")).toBeNull();

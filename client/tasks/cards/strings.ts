@@ -1,5 +1,5 @@
 import type { TasksLanguage } from "../i18n";
-import type { PermissionKind, StatusKind, TaskPermission, WorkspaceKind } from "../model";
+import type { PermissionKind, StatusKind, TaskCard, TaskPermission, WorkspaceKind } from "../model";
 import { foldStrings } from "./fold-strings";
 
 /** The cards' own words; Chinese follows the prototype. */
@@ -100,6 +100,7 @@ const en = {
   contextTokens: (used: string, max: string) => `${used} / ${max} tokens`,
   sessionCost: (cost: string) => `Session cost ${cost}`,
   starting: "Starting",
+  waitingOn: (count: number) => `Waiting on ${count} ${count === 1 ? "item" : "items"}`,
   todoHint: (label: string, expanded: boolean) => `${label} · ${expanded ? "Click to collapse" : "Click to expand list"}`,
   subtasks: (total: number, parts: string) => `${total} ${total === 1 ? "subtask" : "subtasks"}: ${parts}`,
   status: {
@@ -373,6 +374,7 @@ const zh: CardStrings = {
   contextTokens: (used, max) => `${used} / ${max} tokens`,
   sessionCost: (cost) => `会话费用 ${cost}`,
   starting: "启动中",
+  waitingOn: (count) => `等待 ${count} 项完成`,
   todoHint: (label, expanded) => `${label} · ${expanded ? "点按收起" : "点按展开清单"}`,
   subtasks: (total, parts) => `${total} 个子任务：${parts}`,
   status: {
@@ -547,6 +549,13 @@ const zh: CardStrings = {
 
 export function cardStrings(language: TasksLanguage): CardStrings {
   return language === "zh" ? zh : en;
+}
+
+/** The count can include a subtask already listed on this card. Never add the two. */
+export function waitingHint(card: TaskCard, strings: CardStrings): string | null {
+  if (!card.waitingOn || card.stoppedManually || card.error) return null;
+  if (card.status !== "done" && card.status !== "unread" && !card.waitingOnSubtasks) return null;
+  return strings.waitingOn(card.waitingOn);
 }
 
 const STATUS_ORDER: readonly StatusKind[] = ["running", "needs_input", "unread", "failed", "done", "archived"];

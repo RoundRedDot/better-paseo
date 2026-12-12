@@ -57,13 +57,14 @@ export function usePathContextValue(
   return useMemo(
     () => ({
       agentId,
+      workspace: workspaceId && directory ? { id: workspaceId, directory } : undefined,
       roots: pathRootsFor({ directory, projectRootPath, projectDisplayName, cwd }),
       cwd,
       home,
       mode,
       reveal,
     }),
-    [agentId, cwd, directory, projectRootPath, projectDisplayName, mode, reveal, home],
+    [agentId, cwd, workspaceId, directory, projectRootPath, projectDisplayName, mode, reveal, home],
   );
 }
 

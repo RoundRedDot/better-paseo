@@ -771,6 +771,25 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("checks both the requested and real file paths for a workspace line jump without losing the preview", async () => {
+    const read = await revealHandler("file.text");
+    const workspaceDirectory = workspaceA;
+    const inside = join(workspaceA, "notes.txt");
+    const alias = join(workspaceA, "alias.txt");
+    await writeFile(inside, "local\n");
+    await symlink(inside, alias);
+    for (const path of [inside, alias]) {
+      await expect(read({ cwd: join(workspaceA, "shots"), path, workspaceDirectory })).resolves.toMatchObject({
+        path, text: "local\n", inWorkspace: true, error: null,
+      });
+    }
+    for (const path of [join(workspaceA, "escape.txt"), join(outsideDir, "secret.txt")]) {
+      await expect(read({ cwd: workspaceA, path, workspaceDirectory })).resolves.toMatchObject({
+        path, text: "secret\n", inWorkspace: false, error: null,
+      });
+    }
+  });
+
   it("keeps file.stat inside the current workspace, including after resolving symlinks", async () => {
     const fileStat = await revealHandler("file.stat");
     const listProjects = vi.fn(async () => ({

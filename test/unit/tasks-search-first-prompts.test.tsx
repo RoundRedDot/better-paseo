@@ -6,7 +6,7 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 
 import { useTodoSummary } from "../../client/tasks/data/todo-summary";
 import { firstPromptStoreFor } from "../../client/tasks/data/first-prompt";
-import { retrySearchPrompt, useSearchFirstPrompts } from "../../client/tasks/data/search-first-prompts";
+import { retrySearchPrompt, searchPromptFor, useSearchFirstPrompts } from "../../client/tasks/data/search-first-prompts";
 import { setSubagentTimelineLoader } from "../../client/tasks/data/subagent-timeline";
 import { filterLanes } from "../../client/tasks/data";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
@@ -275,6 +275,133 @@ describe("first-message search", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("hides a retired details hit through debounce and queueing, without waking a fifth task", async () => {
+    const finish: Array<() => void> = [];
+    const queued = makeCard("queued");
+    const cards = [...Array.from({ length: 4 }, (_, index) => makeCard(`blocker-${index}`)), queued];
+    let text = "Dragonfruit before rewind";
+    const read = vi.fn((id: string) => id === queued.id ? Promise.resolve(page(text))
+      : new Promise((resolve) => finish.push(() => resolve(page("other")))));
+    const mounted = mount(read, cards, "");
+    const store = firstPromptStoreFor(mounted.api as never);
+    const close = store.observe(queued.id, () => Promise.resolve());
+    await act(async () => { await store.request(queued.id); });
+    close();
+    text = "Replacement prompt";
+    read.mockClear();
+    mounted.update(cards, "dragonfruit");
+    expect(mounted.shown()).toEqual([]);
+    expect(mounted.current.status.prompt(queued).state).toBe("idle");
+    expect(mounted.current.status.read()).toEqual({ pending: 5, loaded: 0 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(mounted.shown()).toEqual([]);
+    expect(mounted.current.status.read()).toEqual({ pending: 5, loaded: 0 });
+    await act(async () => { finish[0]!(); });
+    expect(read).toHaveBeenCalledWith(queued.id);
+    expect(mounted.current.messages.get(queued.id)).toBe(text);
+    expect(mounted.current.status.read()).toEqual({ pending: 3, loaded: 2 });
+  });
+
+  it("keeps a queued hit only while a reader continuously observes its timeline", async () => {
+    const task = makeCard("open-details");
+    const mounted = mount(async () => page("Dragonfruit"), [task], "");
+    const store = firstPromptStoreFor(mounted.api as never);
+    const closeA = store.observe(task.id, () => Promise.resolve());
+    const closeB = store.observe(task.id, () => Promise.resolve());
+    await act(async () => { await store.request(task.id); });
+    mounted.update([task], "dragonfruit");
+    expect(mounted.shown()).toEqual([task.id]);
+    act(() => closeA());
+    expect(mounted.shown()).toEqual([task.id]);
+    act(() => closeB());
+    expect(mounted.shown()).toEqual([]);
+    expect(mounted.current.status.read()).toEqual({ pending: 1, loaded: 0 });
+    expect(store.readForDetails(task.id).state).toBe("ready");
+    mounted.update([{ ...task, closed: true }]);
+    expect(mounted.shown()).toEqual([task.id]);
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 1 });
+  });
+
+  it("stops with the same published hits on rows, filters and the sidebar, and rechecks on resume", async () => {
+    const tasks = Array.from({ length: 8 }, (_, index) => makeCard(`paused-${index}`));
+    const lanes = lanesFor(tasks);
+    let finish!: () => void;
+    const blocked = new Promise((resolve) => { finish = () => resolve(page("other")); });
+    const release = vi.fn();
+    let text = "Dragonfruit";
+    const api = { agents: { ref: (id: string) => ({ timeline: {
+      subscribe: () => Object.assign(release, { ready: Promise.resolve() }),
+      refetch: () => tasks.slice(0, 4).some((card) => card.id === id) ? Promise.resolve(page(text)) : blocked,
+    } }) } } as never;
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe({ enabled }: { enabled: boolean }) {
+      current = useSearchFirstPrompts(api, lanes, "dragonfruit", enabled);
+      return null;
+    }
+    act(() => { renderer = TestRenderer.create(<Probe enabled />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const first = tasks[0]!;
+    expect(current.messages.size).toBe(4);
+    const notify = vi.fn();
+    const stop = current.status.subscribe(notify);
+    try {
+      act(() => renderer!.update(<Probe enabled={false} />));
+      expect(release).toHaveBeenCalledTimes(8);
+      expect(current.messages.get(first.id)).toBe(text);
+      expect(current.status.prompt(first)).toMatchObject({ state: "ready", text });
+      expect(searchPromptFor(api, first, "dragonfruit")).toMatchObject({ state: "ready", text });
+      expect(searchPromptFor(api, first, "different").state).toBe("idle");
+      expect(notify.mock.calls.length).toBeLessThanOrEqual(2);
+      text = "Replacement";
+      act(() => renderer!.update(<Probe enabled />));
+      expect(current.messages.size).toBe(0);
+      expect(current.status.prompt(first).state).toBe("idle");
+      expect(searchPromptFor(api, first, "dragonfruit").state).toBe("idle");
+      await act(async () => { finish(); await vi.advanceTimersByTimeAsync(200); });
+      expect(current.messages.get(first.id)).toBe(text);
+    } finally {
+      stop();
+    }
+  });
+
+  it("publishes one change when several watches leave a search together", async () => {
+    const tasks = ["kept", "removed", "closed", "cold"].map((id) => makeCard(id));
+    const mounted = mount(async () => page("Dragonfruit"), tasks);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const changed = vi.fn();
+    const stop = mounted.current.status.subscribe(changed);
+    try {
+      mounted.update([tasks[0]!, { ...tasks[2]!, closed: true }, { ...tasks[3]!, autoReadTimeline: false }]);
+      expect(changed).toHaveBeenCalledOnce();
+      expect(mounted.shown()).toEqual(["kept", "closed", "cold"]);
+      expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 3 });
+    } finally {
+      stop();
+    }
+  });
+
+  it("shares the coverage pass across subscribers until the prompts or cards change", async () => {
+    const cards = [makeCard("one"), makeCard("two")];
+    const mounted = mount(async () => page("hello"), cards);
+    const { status } = mounted.current;
+    const reads = vi.spyOn(firstPromptStoreFor(mounted.api as never), "read");
+    try {
+      const initial = status.read();
+      expect(initial).toEqual({ pending: 2, loaded: 0 });
+      expect(status.read()).toBe(initial);
+      expect(reads).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(status.read()).toEqual({ pending: 0, loaded: 2 });
+      mounted.update([cards[0]!]);
+      expect(status.read()).toEqual({ pending: 0, loaded: 1 });
+      mounted.update([cards[0]!], "");
+      expect(status.read()).toEqual({ pending: 0, loaded: 0 });
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   it("discards a details request still in flight across a gap before search observes the task", async () => {
     let ready!: () => void;
     const barrier = new Promise<void>((resolve) => { ready = resolve; });
@@ -406,10 +533,10 @@ describe("first-message search", () => {
     expect(store.readForDetails(task.id)).toEqual({ state: "none" });
     mounted.update([task], "dragonfruit");
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(mounted.current.coverage).toEqual({ pending: 1, loaded: 0 });
+    expect(mounted.current.status.read()).toEqual({ pending: 1, loaded: 0 });
     expect(read).toHaveBeenCalledTimes(2);
     await act(async () => { finish(page("Dragonfruit")); await refresh; });
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 1 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 1 });
     expect(mounted.shown()).toContain(task.id);
     closeDetails();
   });
@@ -479,7 +606,7 @@ describe("first-message search", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(read).not.toHaveBeenCalled();
     expect(subRead).not.toHaveBeenCalled();
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 1 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 1 });
     expect(mounted.shown()).toEqual([cached.id]);
     expect(mounted.current.status.prompt(parent)).toMatchObject({ state: "error", unavailable: true });
     await act(async () => { await retrySearchPrompt(mounted.api as never, parent, () => parent); });
@@ -528,12 +655,12 @@ describe("first-message search", () => {
     await act(async () => { await firstPromptStoreFor(mounted.api as never).request("cached"); });
     read.mockClear();
     mounted.update([cached, closed, loaded], "dragonfruit");
-    expect(mounted.current.coverage).toEqual({ pending: 1, loaded: 1 });
+    expect(mounted.current.status.read()).toEqual({ pending: 1, loaded: 1 });
     expect(mounted.shown()).toEqual(["cached"]);
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(read.mock.calls).toEqual([["loaded"]]);
     expect(mounted.shown()).toEqual(["cached", "loaded"]);
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 2 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 2 });
     expect(firstPromptStoreFor(mounted.api as never).read("loaded")).toMatchObject({ state: "ready", text: "First line\nFresh Dragonfruit" });
     mounted.update([cached, closed, loaded], "only in");
     expect(mounted.shown()).toEqual([]);
@@ -554,7 +681,7 @@ describe("first-message search", () => {
     mounted.update(cards, "");
     await act(async () => { finish.forEach((resolve) => resolve()); await vi.advanceTimersByTimeAsync(500); });
     expect(read).toHaveBeenCalledTimes(4);
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 0 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 0 });
     expect(mounted.current.messages.size).toBe(0);
   });
 
@@ -564,7 +691,7 @@ describe("first-message search", () => {
     const cards = [makeCard("loaded")];
     const mounted = mount(read, cards);
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 0 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 0 });
     mounted.update(cards, "");
     mounted.update(cards, "dragonfruit");
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
@@ -586,6 +713,6 @@ describe("first-message search", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(load.mock.calls).toEqual([[{ subagentId: "loaded-sub", parentAgentId: parent.id, direction: "after", limit: 8 }]]);
     expect(mounted.shown()).toEqual(["loaded-sub"]);
-    expect(mounted.current.coverage).toEqual({ pending: 0, loaded: 2 });
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 2 });
   });
 });

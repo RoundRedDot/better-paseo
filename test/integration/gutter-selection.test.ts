@@ -4,7 +4,7 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
-import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable, webHostVersion } from "./helpers/web-host";
 
 // A real source file: indented, long enough that the dragged lines sit far down,
 // and ending in a newline, as most files do (the last line is then empty).
@@ -28,11 +28,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("selecting file lines from t
     plugin = pluginCopy(process.env.BP_GUTTER_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
     fs.writeFileSync(path.join(daemon.home, "sample.tsx"), SOURCE);
+    fs.symlinkSync(path.resolve(__dirname, "../../client/details/file-preview.tsx"), path.join(daemon.home, "alias.tsx"));
     const connection = await connect(daemon.host, "gutter-selection");
     try {
       id = (await connection.api.agents.create({
         config: { provider: "bp-footer/footer" }, cwd: daemon.home, title: "Gutter selection",
-        prompt: "reply:[Sample](sample.tsx)",
+        prompt: `reply:[Sample](sample.tsx)_[Jump](./sample.tsx#L${FROM}-L${TO})_[Alias](./alias.tsx#L${FROM})`,
       })).id;
     } finally {
       await connection.close();
@@ -107,6 +108,33 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("selecting file lines from t
       await body.getByTestId("preview-line-numbers").waitFor({ timeout: 15_000 });
       expect(await misplaced(body)).toEqual([]);
       expect(await dragGutter(page, body)).toBe(expected);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it.skipIf((webHostVersion() ?? "0").localeCompare("0.19.0", "en", { numeric: true }) < 0)("opens a reply's line range in Paseo's source editor", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1800, height: 1000 });
+    try {
+      await page.goto(`${web.url}/h/${serverId}/agent/${id}`);
+      await allowPlugin(page, 20_000);
+      await page.getByText("Jump", { exact: true }).last().click({ timeout: 60_000 });
+      await page.getByTestId("file-source-editor").waitFor({ timeout: 15_000 });
+      await page.getByText(`Ln ${TO}, Col ${LINES[TO - 1]!.length + 1}`, { exact: true }).waitFor({ timeout: 15_000 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("keeps a line link through a symlink outside the workspace in the timeline preview", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1800, height: 1000 });
+    try {
+      await page.goto(`${web.url}/h/${serverId}/agent/${id}`);
+      await allowPlugin(page, 20_000);
+      await page.getByText("Alias", { exact: true }).last().click({ timeout: 60_000 });
+      await page.getByTestId("details-body").getByTestId("preview-line-numbers").waitFor({ timeout: 15_000 });
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
