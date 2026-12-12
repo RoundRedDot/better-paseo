@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { FINISHED_KEPT_MS } from "./provider-subagents";
 import { pluginDataDir } from "../plugin-data";
 
 /** A file-name safe agent ID, the same rule `tasks.stop` applies. */
@@ -25,8 +26,13 @@ export function readMarksPath(): string {
   return join(pluginDataDir(), "tasks-reads.json");
 }
 
-export function createSubagentReads(path = join(pluginDataDir(), "tasks-subagent-reads.json")) {
-  return createStopMarks(path, Date.now, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}\/\[/);
+export function createSubagentReads(path = join(pluginDataDir(), "tasks-subagent-reads.json"), now = Date.now) {
+  // A count cap could make a still-visible failure unread again.
+  return createStopMarks(path, now, {
+    keyPattern: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}\/\[/,
+    maxAge: FINISHED_KEPT_MS,
+    limit: Infinity,
+  });
 }
 
 /** The unread marks (`tasks.unreads`): the same record again, in a file of their own. */
@@ -41,17 +47,21 @@ export function unreadMarksPath(): string {
  * write at a time) only when a mark is added or cleared. A missing or
  * corrupt file reads as no marks.
  */
-export function createStopMarks(path: string, now: () => number = Date.now, keyPattern = AGENT_ID_PATTERN) {
+export function createStopMarks(path: string, now: () => number = Date.now, policy = {
+  keyPattern: AGENT_ID_PATTERN,
+  maxAge: STOP_MARK_MAX_AGE_MS,
+  limit: STOPS_KEPT,
+}) {
   const marks = new Map<string, StopMark>();
   let loaded: Promise<void> | null = null;
   let writes: Promise<unknown> = Promise.resolve();
 
   const prune = () => {
-    const oldest = now() - STOP_MARK_MAX_AGE_MS;
+    const oldest = now() - policy.maxAge;
     for (const [agentId, { stoppedAt }] of marks) {
       if (!(Date.parse(stoppedAt) > oldest)) marks.delete(agentId);
     }
-    while (marks.size > STOPS_KEPT) marks.delete(marks.keys().next().value as string);
+    while (marks.size > policy.limit) marks.delete(marks.keys().next().value as string);
   };
 
   const load = () => {
@@ -61,7 +71,7 @@ export function createStopMarks(path: string, now: () => number = Date.now, keyP
         if (!parsed.success) return;
         for (const stop of parsed.data.stops) {
           // Entries are written oldest first; a repeat keeps the later place.
-          if (keyPattern.test(stop.agentId) && Number.isFinite(Date.parse(stop.stoppedAt))) {
+          if (policy.keyPattern.test(stop.agentId) && Number.isFinite(Date.parse(stop.stoppedAt))) {
             marks.delete(stop.agentId);
             marks.set(stop.agentId, stop);
           }

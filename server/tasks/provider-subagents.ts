@@ -70,7 +70,7 @@ export interface HostDaemon extends SeedDaemon {
 }
 
 /** Finished subagents remain visible for seven days. */
-const FINISHED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+export const FINISHED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const SEED_PAGE = 200;
 const LIST_CONCURRENCY = 2;
 const LIST_BATCH_SIZE = 16;

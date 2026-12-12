@@ -8,7 +8,8 @@ const { execCommand } = vi.hoisted(() => ({ execCommand: vi.fn() }));
 vi.mock("@getpaseo/plugin/server", () => ({ execCommand }));
 
 import { registerTasksServer } from "../../server/tasks/register";
-import { createStopMarks, STOP_MARK_MAX_AGE_MS, STOPS_KEPT } from "../../server/tasks/stop-marks";
+import { subagentReadKey } from "../../shared/subagent-read";
+import { createSubagentReads, createStopMarks, STOP_MARK_MAX_AGE_MS, STOPS_KEPT } from "../../server/tasks/stop-marks";
 
 const DAY = 24 * 60 * 60 * 1000;
 let dir = "";
@@ -68,6 +69,18 @@ describe("tasks stop marks", () => {
     // A mark ages out while the server runs, too.
     clock += 2000;
     expect(await ids(marks)).toEqual(["fresh"]);
+  });
+
+  it("keeps 501 individual provider reads across parents until the provider retention window passes", async () => {
+    const reads = createSubagentReads(path, now);
+    const keys = Array.from({ length: 501 }, (_, i) =>
+      subagentReadKey("parent-" + i, { id: "child", updatedAt: new Date(clock).toISOString() }));
+    for (const key of keys) await reads.mark(key);
+    expect(await ids(reads)).toEqual(keys);
+    clock += 7 * DAY - 1;
+    expect(await ids(createSubagentReads(path, now))).toEqual(keys);
+    clock += 2;
+    expect(await ids(reads)).toEqual([]);
   });
 
   it("keeps the newest marks within the cap", async () => {
