@@ -2454,6 +2454,9 @@ describe("Tasks board, desktop", () => {
     const messages = hostsById("detail-tab-messages")[0]!;
     expect(hostsById("detail-chat")).toHaveLength(0);
     const open = hostsById("detail-chat-open")[0]!;
+    const button = StyleSheet.flatten(open.props.style);
+    expect(button).toMatchObject({ minHeight: 32, marginTop: 6, marginBottom: 12 });
+    expect(button.minHeight + open.props.hitSlop.top + open.props.hitSlop.bottom).toBe(44);
     if (!phone) {
       const tokens = taskTokens(theme);
       const fill = () => StyleSheet.flatten(open.props.style).backgroundColor;

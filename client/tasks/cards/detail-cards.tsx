@@ -471,8 +471,8 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
   if (props.tabs) {
     const chatLink = chatHost ? (
       <HoverControl base={tokens.card.background} foreground={tokens.foreground} accessibilityRole="button"
-        testID="detail-chat-open" onPress={() => props.chat?.setPreview(true)}
-        style={{ alignSelf: "center", minHeight: 44, paddingHorizontal: 12, justifyContent: "center", borderRadius: 6 }}>
+        testID="detail-chat-open" hitSlop={{ top: 6, bottom: 6 }} onPress={() => props.chat?.setPreview(true)}
+        style={{ alignSelf: "center", minHeight: 32, marginTop: 6, marginBottom: 12, paddingHorizontal: 12, justifyContent: "center", borderRadius: 6 }}>
         <Text style={{ color: tokens.accentText, fontSize: F.base, fontWeight: "500" }}>
           {props.language === "zh" ? "查看完整对话 →" : "View full conversation →"}
         </Text>

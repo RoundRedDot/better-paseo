@@ -132,6 +132,15 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         });
         await page.getByTestId("lane-review").getByTestId(`task-card-${history.id}`).getByTestId("task-card-title").click();
         await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor();
+        await page.getByTestId("detail-message-more").filter({ hasText: "Show less" }).waitFor({ timeout: 8000 });
+        const messages = page.getByTestId("detail-tab-messages-scroll");
+        await messages.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+        await open.hover();
+        await capture("bottom");
+        const frame = (await open.boundingBox())!;
+        const scroll = (await messages.boundingBox())!;
+        expect(frame.height).toBe(32);
+        expect(scroll.y + scroll.height - frame.y - frame.height).toBeCloseTo(12, 0);
         await open.click();
         await chat.getByText(/Entry 79/).first().waitFor({ timeout: 15_000 });
         const scrollable = () => chat.evaluate((root) => Array.from(root.querySelectorAll("div")).some((node) =>
