@@ -2972,6 +2972,16 @@ describe("TaskCardView actions", () => {
     expect(icons(hostByTestId(list, "subtask-status-child-archived"))).toContain("Archive");
   });
 
+  it("offers Mark read beside Open parent on a failed phone subagent", async () => {
+    const card = { ...sample("sample-failed"), readable: true, subagent: { subtitle: null },
+      parent: { id: "parent", title: "Parent", missing: false, archived: false } };
+    const onRead = vi.fn();
+    const tree = await render(cardElement(card, { compact: true, onRead, onOpen: vi.fn() }));
+    expect(texts(hostByTestId(tree.root, "task-card-actions"))).toEqual(["标为已读", "打开父任务"]);
+    act(() => hostByTestId(tree.root, "task-card-read").props.onPress());
+    expect(onRead).toHaveBeenCalledWith(card);
+  });
+
   it("draws a provider subagent's row as Paseo's track, ending with a parent-tab arrow; a press on the row reveals its card", async () => {
     const base = sample("sample-running");
     const subagent: TaskChild = {

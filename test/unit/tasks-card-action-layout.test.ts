@@ -275,6 +275,13 @@ const CASES: Case[] = [
   { name: "the widest CJK options beside Stop and Open", card: choice([WIDE_CJK[0], WIDE_CJK[1]]), props: { onOpen: () => {} }, wrap: true, expected: { zh: [...WIDE_CJK], en: [...WIDE_CJK] } },
   { name: "the widest Latin options beside Stop and Open", card: choice([WIDE_LATIN[0], WIDE_LATIN[1]]), props: { onOpen: () => {} }, wrap: true, expected: { zh: [...WIDE_LATIN], en: [...WIDE_LATIN] } },
   { name: "a running Stop beside Open tab", card: () => sample("sample-running"), props: { onOpen: () => {} }, expected: { zh: ["停止", "打开"], en: ["Stop", "Open"] } },
+  {
+    name: "a failed provider subagent with Mark read and Open parent",
+    card: () => ({ ...sample("sample-failed"), readable: true, subagent: { subtitle: null },
+      parent: { id: "parent", title: "Parent", missing: false, archived: false } }),
+    props: { onRead: () => {}, onOpen: () => {} },
+    expected: { zh: ["标为已读", "打开父任务"], en: ["Mark as read", "Open parent"] },
+  },
   { name: "a running Stop alone", card: () => sample("sample-running"), expected: { zh: ["停止"], en: ["Stop"] } },
 ];
 

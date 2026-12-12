@@ -32,7 +32,7 @@ const noHost: HostAccess = { available: () => false, connect: async () => null }
 async function registerHandlers(host: HostAccess = noHost): Promise<Map<string, Handler>> {
   vi.resetModules();
   const { registerTasksServer } = await import("../../server/tasks/register");
-  const { createStopMarks } = await import("../../server/tasks/stop-marks");
+  const { createStopMarks, createSubagentReads } = await import("../../server/tasks/stop-marks");
   const handlers = new Map<string, Handler>();
   const server = {
     registerSettings() {},
@@ -46,7 +46,7 @@ async function registerHandlers(host: HostAccess = noHost): Promise<Map<string, 
       handlers.set(contract.name, handler);
     },
   } as unknown as PluginServerContext;
-  registerTasksServer(server, createStopMarks(join(tempRoot, "tasks-stops.json")), undefined, host, createStopMarks(join(tempRoot, "tasks-reads.json")), undefined, undefined, createStopMarks(join(tempRoot, "tasks-unreads.json")));
+  registerTasksServer(server, createStopMarks(join(tempRoot, "tasks-stops.json")), undefined, host, createStopMarks(join(tempRoot, "tasks-reads.json")), undefined, undefined, createStopMarks(join(tempRoot, "tasks-unreads.json")), createSubagentReads(join(tempRoot, "provider-reads.json")));
   return handlers;
 }
 
@@ -611,6 +611,18 @@ describe("Tasks server read RPC", () => {
     };
     return { host, clearAgentAttention, close };
   }
+
+  it("persists provider failure reads without clearing parent attention", async () => {
+    const { host, clearAgentAttention } = fakeHost(async () => {});
+    const handlers = await registerHandlers(host);
+    const updatedAt = new Date().toISOString();
+    await expect(invoke(handlers, "tasks.read-subagent", { parentAgentId: "parent", id: "a", updatedAt })).resolves.toMatchObject({ ok: true });
+    expect(clearAgentAttention).not.toHaveBeenCalled();
+    await invoke(handlers, "tasks.read", { agentIds: ["parent"], failures: [{ id: "b", updatedAt }] });
+    expect(clearAgentAttention).toHaveBeenCalledWith(["parent"]);
+    const { reads } = await invoke<{ reads: { agentId: string }[] }>(await registerHandlers(host), "tasks.reads", {});
+    expect(reads.map(r => r.agentId).sort()).toEqual(["parent", ...["a", "b"].map(id => "parent/" + JSON.stringify([id, updatedAt]))]);
+  });
 
   it("reports the capability and clears the agents' attention over one connection", async () => {
     const { host, clearAgentAttention, close } = fakeHost(async () => {});

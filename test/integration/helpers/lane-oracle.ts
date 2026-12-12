@@ -165,3 +165,9 @@ export function compareWithOracle(
   }
   return mismatches;
 }
+
+/** Provider failures are acknowledged per occurrence, independently of the parent lane. */
+export function providerLane(status: string, updatedAt: string, acknowledgedAt: string | undefined) {
+  if (status === "running") return "running";
+  return status === "failed" && updatedAt !== acknowledgedAt ? "review" : "done";
+}

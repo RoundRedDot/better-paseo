@@ -10181,6 +10181,27 @@ describe("the host filter on the desktop bar", () => {
     expect(textOf(menuOption("Studio"))).toBe("Studio1");
   });
 
+  it("marks a provider failure read from details without looking for a daemon child", async () => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
+    const parent = handle.byId.get("sample-unread")!;
+    const child = { ...parent, id: "provider-child", readable: true, subagent: { subtitle: null },
+      parent: { id: parent.id, title: parent.title, missing: false, archived: false } };
+    const sent = vi.fn();
+    host.rpc = async (name, input) => {
+      if (name === "tasks.capabilities") return { stop: true, read: true };
+      if (name === "tasks.availability") return { entries: (input as { agentIds: string[] }).agentIds.map(agentId => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      if (name === "tasks.read-subagent") sent(input);
+      return { ok: false, error: "Test response" };
+    };
+    await act(async () => { renderer = TestRenderer.create(screen(false)); });
+    layOut(1600);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const board = renderer!.root.findByType(DesktopToolbar).props.board;
+    await act(async () => board.read.press(child));
+    expect(sent).toHaveBeenCalledWith({ parentAgentId: parent.id, id: child.id, updatedAt: child.timing.updatedAt });
+  });
+
   it.each(["stop", "read"] as const)("still reports a %s the own host did not take after the filter leaves that host out", async (action) => {
     hostsWith("host-1", "studio");
     const handle = (data as unknown as { __handle: { lanes: Record<string, { cards: TaskCard[] }>; byId: Map<string, TaskCard>; refreshReads?: () => void; refreshUnreads?: () => void } }).__handle;

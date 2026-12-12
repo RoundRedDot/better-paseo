@@ -4,7 +4,8 @@ import path from "node:path";
 import React from "react";
 import TestRenderer from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { setSubagentLoader, useTaskCounts, withSubagentCards } from "../../client/tasks/data";
+import { providerLane } from "./helpers/lane-oracle";
+import { setReadMarksLoader, setSubagentLoader, useTaskCounts, withSubagentCards } from "../../client/tasks/data";
 import { tasksSubagentsRpc } from "../../shared/tasks-rpc";
 import { applySubagentUpdate, createSubagentRegistry, createSubagentWatch, type SubagentDescriptor } from "../../server/tasks/provider-subagents";
 import { mountBoard, type MountedBoard } from "./helpers/mount-board";
@@ -12,7 +13,7 @@ import { connect, createPrivateDaemon, paseoBin, type Connection } from "./helpe
 
 vi.mock("react-native", () => import("../unit/helpers/rn-mock"));
 
-it.skipIf(!paseoBin())("reaches a later seed batch and clears a completed provider subagent with only the sidebar open", async () => {
+it.skipIf(!paseoBin())("tracks a later seed batch through provider completion, failure and an independent read", async () => {
   const daemon = await createPrivateDaemon({ cleanEnv: true });
   let connection: Connection | undefined;
   let board: MountedBoard | undefined;
@@ -62,8 +63,11 @@ it.skipIf(!paseoBin())("reaches a later seed batch and clears a completed provid
     const watch = createSubagentWatch(createSubagentRegistry(), async () => seedDaemon);
     setSubagentLoader(async (since) => tasksSubagentsRpc.output.parse(await watch.read(api, since)));
     let running: number | undefined;
+    let review: number | undefined;
     function Counts() {
-      running = useTaskCounts(api, true).running;
+      const counts = useTaskCounts(api, true);
+      running = counts.running;
+      review = counts.review;
       return null;
     }
     sidebar = TestRenderer.create(React.createElement(Counts));
@@ -77,14 +81,29 @@ it.skipIf(!paseoBin())("reaches a later seed batch and clears a completed provid
       payload: { kind: "upsert", subagent },
     });
     await vi.waitFor(() => expect(running).toBe(0), { timeout: 18_000 });
-    board = await mountBoard(api, { archived: false });
+    board = await mountBoard(api, { archived: false, doneWindow: "all" });
     await board.until((current) => {
       expect(current.lanes.running.cards).toEqual([]);
       expect(withSubagentCards(current.lanes).running.cards).toEqual([]);
     }, 3_000);
+    const updatedAt = new Date().toISOString();
+    subagent = { ...subagent, status: "failed", updatedAt };
+    applySubagentUpdate(watch.registry, { type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent } });
+    const check = (seen?: string) => board!.until(current => {
+      const lane = providerLane(subagent.status, updatedAt, seen);
+      expect(withSubagentCards(current.lanes)[lane].cards.find(card => card.id === subagent.id))
+        .toMatchObject({ readable: !seen, status: "failed" });
+      expect(current.byId.get(parentId)?.lane).toBe("review");
+      expect(review).toBe(seen ? 1 : 2);
+    }, 22_000);
+    await check();
+    setReadMarksLoader(async () => [{ agentId: parentId + "/" + JSON.stringify([subagent.id, updatedAt]), readAt: updatedAt }]);
+    board.current.refreshReads();
+    await check(updatedAt);
   } finally {
     sidebar?.unmount();
     await board?.unmount();
+    setReadMarksLoader(null);
     setSubagentLoader(null);
     await connection?.close();
     await daemon.dispose();

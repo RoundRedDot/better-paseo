@@ -287,7 +287,7 @@ export interface TaskCard {
   workspaceArchiveState?: "archived" | "unknown";
   /**
    * A provider subagent's card (`withSubagentCards`), drawn from its parent's
-   * row: read-only, with no tab, record or actions of its own, so it opens
+   * row. It can be marked read but has no daemon record or tab, so it opens
    * its parent's tab. `subtitle` is the provider's facts line, opening with its `type`.
    */
   subagent?: { subtitle: string | null; type?: string | null };

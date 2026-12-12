@@ -25,6 +25,10 @@ export function readMarksPath(): string {
   return join(pluginDataDir(), "tasks-reads.json");
 }
 
+export function createSubagentReads(path = join(pluginDataDir(), "tasks-subagent-reads.json")) {
+  return createStopMarks(path, Date.now, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}\/\[/);
+}
+
 /** The unread marks (`tasks.unreads`): the same record again, in a file of their own. */
 export function unreadMarksPath(): string {
   return join(pluginDataDir(), "tasks-unreads.json");
@@ -37,7 +41,7 @@ export function unreadMarksPath(): string {
  * write at a time) only when a mark is added or cleared. A missing or
  * corrupt file reads as no marks.
  */
-export function createStopMarks(path: string, now: () => number = Date.now) {
+export function createStopMarks(path: string, now: () => number = Date.now, keyPattern = AGENT_ID_PATTERN) {
   const marks = new Map<string, string>();
   let loaded: Promise<void> | null = null;
   let writes: Promise<unknown> = Promise.resolve();
@@ -57,7 +61,7 @@ export function createStopMarks(path: string, now: () => number = Date.now) {
         if (!parsed.success) return;
         for (const stop of parsed.data.stops) {
           // Entries are written oldest first; a repeat keeps the later place.
-          if (AGENT_ID_PATTERN.test(stop.agentId) && Number.isFinite(Date.parse(stop.stoppedAt))) {
+          if (keyPattern.test(stop.agentId) && Number.isFinite(Date.parse(stop.stoppedAt))) {
             marks.delete(stop.agentId);
             marks.set(stop.agentId, stop.stoppedAt);
           }
@@ -91,10 +95,13 @@ export function createStopMarks(path: string, now: () => number = Date.now) {
       prune();
       return [...marks].map(([agentId, stoppedAt]) => ({ agentId, stoppedAt }));
     },
-    async mark(agentId: string): Promise<void> {
+    async mark(ids: string | string[]): Promise<void> {
       await load();
-      marks.delete(agentId);
-      marks.set(agentId, new Date(now()).toISOString());
+      const at = new Date(now()).toISOString();
+      for (const agentId of typeof ids === "string" ? [ids] : ids) {
+        marks.delete(agentId);
+        marks.set(agentId, at);
+      }
       prune();
       await persist();
     },

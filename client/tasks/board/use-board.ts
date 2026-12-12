@@ -431,7 +431,7 @@ export function useBoard(
   }, isActive, toast });
   // The own task, read in the own host's store on screen (`acting`), on the board or left out by the host filter since the press.
   const isReadable = useCallback((agentId: string) => {
-    const card = acting.current.own.byId.get(agentId);
+    const card = acting.current.own.byId.get(agentId) ?? subagentCardsRef.current.get(agentId);
     return card !== undefined && hostKeyOf(card) === null && card.readable === true;
   }, []);
   const afterMarks = useCallback(() => {
@@ -747,6 +747,12 @@ export function useBoard(
     };
     latest.current.unarchive.press(agentId, { hostId: via.id, paseo, workspaceId: card.location.workspaceId, stillOn });
   }, [write]);
+  const pressRead = useCallback((card: TaskCard) => {
+    if (remoteCard(card)) return;
+    // A provider read only writes a plugin mark. It has no daemon agent to check.
+    if (card.subagent) return latest.current.read.press(card);
+    write(card.id, "read", () => latest.current.read.press(card), card.host);
+  }, [write]);
   const callbacks = useMemo<CardCallbacks>(
     () => ({
       titleUpdates,
@@ -776,7 +782,7 @@ export function useBoard(
       onStop: stopAvailable ? (card, stopOptions) => { if (!remoteCard(card)) latest.current.stop.press(card, stopOptions); } : undefined,
       onCancelStop: (agentId) => latest.current.stop.cancel(agentId),
       // The server cannot reach the daemon itself: no Mark read either.
-      onRead: readAvailable ? (card) => { if (!remoteCard(card)) write(card.id, "read", () => latest.current.read.press(card), card.host); } : undefined,
+      onRead: readAvailable ? pressRead : undefined,
       // A file the plugin keeps: not gated on the daemon, and not a blocked write.
       onUnread: (card) => { if (!remoteCard(card)) latest.current.unread.press(card); },
       onUnarchive: unarchiveAvailable || hostFilterShown ? pressUnarchive : undefined,
@@ -810,14 +816,14 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, pressRead, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
     ...read,
     pending: (agentId: string) => read.pending(agentId) || checkingWrites.has(writeKey("read", agentId)),
-    press: (card: TaskCard) => { if (!remoteCard(card)) write(card.id, "read", () => read.press(card), card.host); },
-  }), [read, write, checkingWrites]);
+    press: pressRead,
+  }), [read, pressRead, checkingWrites]);
   const guardedUnread = useMemo(() => ({
     ...unread,
     press: (card: TaskCard) => { if (!remoteCard(card)) unread.press(card); },

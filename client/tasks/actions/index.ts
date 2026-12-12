@@ -3,7 +3,7 @@ import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";
-import { tasksCapabilitiesRpc, tasksReadRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
+import { tasksCapabilitiesRpc, tasksReadRpc, tasksReadSubagentRpc, tasksStopRpc, tasksStoppedRpc, tasksUnarchiveRpc, tasksUnreadRpc } from "../../../shared/tasks-rpc";
 import { taskKeyOn, type TaskCard, type TaskPermission, type TaskPermissionAction } from "../model";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
 import { confirmDialog } from "../../components/confirm-dialog";
@@ -594,6 +594,7 @@ export function useReadControl(options: {
 }): ReadControl {
   const capabilitiesRpc = useRpc(tasksCapabilitiesRpc);
   const readRpc = useRpc(tasksReadRpc);
+  const readSubagent = useRpc(tasksReadSubagentRpc);
   const hostToast = useToast();
   const toast = options.toast ?? hostToast;
   const language = useTasksLanguage();
@@ -605,8 +606,8 @@ export function useReadControl(options: {
   /** Reads the daemon accepted, until their card leaves review. */
   const verifyingRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const mountedRef = useRef(false);
-  const latest = useRef({ capabilitiesRpc, readRpc, toast, language, isReadable: options.isReadable, onRead: options.onRead });
-  latest.current = { capabilitiesRpc, readRpc, toast, language, isReadable: options.isReadable, onRead: options.onRead };
+  const latest = useRef({ capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead });
+  latest.current = { capabilitiesRpc, readRpc, readSubagent, toast, language, isReadable: options.isReadable, onRead: options.onRead };
 
   const setPending = useCallback((agentId: string, pending: boolean) => {
     if (pendingRef.current.has(agentId) === pending) return;
@@ -659,7 +660,15 @@ export function useReadControl(options: {
     const agentId = card.id;
     setPending(agentId, true);
     const timeoutMessage = latest.current.language === "zh" ? "请求没有响应。" : "The request did not answer.";
-    void withTimeout(Promise.resolve().then(() => latest.current.readRpc({ agentIds: [agentId] })), READ_RPC_TIMEOUT_MS, timeoutMessage)
+    const send = () => {
+      if (card.subagent) {
+        return latest.current.readSubagent({ parentAgentId: card.parent!.id, id: agentId, updatedAt: card.timing.updatedAt });
+      }
+      const failures = card.children.flatMap(child => child.kind === "provider" && child.lane === "review" && child.timing
+        ? [{ id: child.id, updatedAt: child.timing.updatedAt }] : []);
+      return latest.current.readRpc({ agentIds: [agentId], ...(failures.length ? { failures } : {}) });
+    };
+    void withTimeout(Promise.resolve().then(send), READ_RPC_TIMEOUT_MS, timeoutMessage)
       .then((result) => {
         if (!mountedRef.current) return;
         if (!result.ok) {

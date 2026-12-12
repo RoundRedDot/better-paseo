@@ -5,12 +5,13 @@ import { delimiter, dirname, join } from "node:path";
 import { execCommand, type PluginServerContext } from "@getpaseo/plugin/server";
 import type { PaseoApi } from "../paseo-types";
 import { TASKS_SETTINGS } from "../../shared/tasks-settings";
-import { createStopMarks, readMarksPath, stopMarksPath, unreadMarksPath } from "./stop-marks";
+import { subagentReadKey } from "../../shared/subagent-read";
+import { createSubagentReads, createStopMarks, readMarksPath, stopMarksPath, unreadMarksPath } from "./stop-marks";
 import { connectHostDaemon, createSubagentWatch, hasHostDaemon, type HostDaemon, type SubagentWatch } from "./provider-subagents";
 import { iconThemeColor } from "./icon-color";
 import { createSessionTokenReader, createSessionTokenWatch, type SessionTokenReader } from "./session-tokens";
 import { createParentOriginWatch, type ParentOriginWatch } from "./parent-origins";
-import { tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnarchiveRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
+import { tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadSubagentRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksUnarchiveRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
 import { TASKS_CHUNK } from "../tasks-chunk";
 import { registerTitleGeneration } from "./title-generation";
 import { tasksAvailabilityRpc } from "../../shared/task-availability";
@@ -392,6 +393,7 @@ export function registerTasksServer(
   tokens: SessionTokenReader = createSessionTokenReader(),
   parentOrigins: ParentOriginWatch = createParentOriginWatch(),
   unreads = createStopMarks(unreadMarksPath()),
+  subagentReads = createSubagentReads(),
 ): () => void {
   const errorDismissals = createErrorDismissals();
   server.handle(tasksErrorDismissalsRpc, async () => ({ entries: await errorDismissals.list() }));
@@ -530,9 +532,14 @@ export function registerTasksServer(
   server.handle(tasksSubagentTimelineRpc, (input) => readSubagentTimeline(host, input));
   server.handle(tasksChunkRpc, ({ id }) => ({ code: TASKS_CHUNK?.id === id ? TASKS_CHUNK.code : null }));
   server.handle(tasksCapabilitiesRpc, async () => ({ stop: (await resolveCli()) !== null, read: host.available() }));
-  server.handle(tasksReadRpc, async ({ agentIds }) => {
+  server.handle(tasksReadSubagentRpc, async (input) => {
+    await subagentReads.mark(subagentReadKey(input.parentAgentId, input));
+    return { ok: true, error: null };
+  });
+  server.handle(tasksReadRpc, async ({ agentIds, failures }) => {
     const result = await markRead(host, agentIds);
     if (result.ok) {
+      if (failures?.length) await subagentReads.mark(failures.map(failure => subagentReadKey(agentIds[0]!, failure)));
       for (const agentId of agentIds) {
         await reads.mark(agentId);
         await unreads.clear(agentId);
@@ -566,7 +573,7 @@ export function registerTasksServer(
   });
   server.handle(tasksProjectIconsRpc, async ({ projectIds }) => ({ icons: await readProjectIcons(host, projectIds) }));
   server.handle(tasksReadsRpc, async () => ({
-    reads: (await reads.list()).map(({ agentId, stoppedAt }) => ({ agentId, readAt: stoppedAt })),
+    reads: [...await reads.list(), ...await subagentReads.list()].map(({ agentId, stoppedAt }) => ({ agentId, readAt: stoppedAt })),
   }));
   server.handle(tasksStopRpc, async ({ agentIds }, { paseo }) => {
     const cli = await resolveCli();

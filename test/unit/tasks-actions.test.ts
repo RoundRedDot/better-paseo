@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   stopped: vi.fn(),
   unarchive: vi.fn(),
+  subagentRead: vi.fn(),
   read: vi.fn(),
   toastError: vi.fn(),
   language: vi.fn((): "en" | "zh" => "en"),
@@ -43,6 +44,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => mocks.paseo,
   useRpc(contract: { name: string }) {
     if (contract.name === "tasks.unarchive") return mocks.unarchive;
+    if (contract.name === "tasks.read-subagent") return mocks.subagentRead;
     if (contract.name === "tasks.read") return mocks.read;
     return contract.name === "tasks.capabilities" ? mocks.capabilities : contract.name === "tasks.stopped" ? mocks.stopped : mocks.stop;
   },
@@ -1045,7 +1047,7 @@ describe("Tasks read control", () => {
     return React.createElement("probe");
   }
 
-  const card = (id: string, isReadable = true) => ({ id, readable: isReadable }) as unknown as TaskCard;
+  const card = (id: string, isReadable = true) => ({ id, readable: isReadable, children: [] }) as unknown as TaskCard;
   const current = () => {
     if (!control) throw new Error("Read control did not render");
     return control;
@@ -1083,6 +1085,22 @@ describe("Tasks read control", () => {
     expect(current().available).toBe(false);
     act(() => current().press(card("agent-a")));
     expect(mocks.read).not.toHaveBeenCalled();
+  });
+
+  it("routes a provider read separately and includes only visible failures on a parent read", async () => {
+    mocks.subagentRead.mockResolvedValue({ ok: true, error: null });
+    await mount();
+    const timing = { updatedAt: new Date().toISOString() };
+    const child = { ...card("a"), subagent: { subtitle: null }, parent: { id: "parent" }, timing } as TaskCard;
+    await act(async () => current().press(child));
+    expect(mocks.subagentRead).toHaveBeenCalledWith({ parentAgentId: "parent", id: "a", updatedAt: timing.updatedAt });
+    expect(mocks.read).not.toHaveBeenCalled();
+    await act(async () => current().press({ ...card("parent"), children: [
+      { id: "b", kind: "provider", lane: "review", timing },
+      { id: "c", kind: "provider", lane: "running", timing },
+      { id: "agent", lane: "review", timing },
+    ] } as TaskCard));
+    expect(mocks.read).toHaveBeenCalledWith({ agentIds: ["parent"], failures: [{ id: "b", updatedAt: timing.updatedAt }] });
   });
 
   it("stays pending until the card leaves review, then is done without a toast", async () => {

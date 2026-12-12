@@ -630,10 +630,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const localHome = useHomeDirectory();
   const home = remoteCard(given.card) ? undefined : localHome;
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
-  // A provider subagent's card is read-only: no Stop, Mark read or Archive. It
+  // A provider subagent's card supports Mark read but has no Stop or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
   const opened = given.card.subagent
-    ? { ...given, onStop: undefined, onRead: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
+    ? { ...given, onStop: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)

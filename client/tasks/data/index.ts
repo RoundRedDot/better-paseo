@@ -1,3 +1,4 @@
+import { subagentReadKey } from "../../../shared/subagent-read";
 import { mcpLabel } from "../../tools/mcp-identity";
 import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
 import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
@@ -717,7 +718,7 @@ function subagentError(count: number): string {
 }
 
 /** A provider subagent as a subtask row: no card or tab of its own, so the row opens its parent. */
-function subagentChild(subagent: ProviderSubagent, parent: TaskCard): TaskChild {
+function subagentChild(subagent: ProviderSubagent, parent: TaskCard, seen: boolean): TaskChild {
   const running = subagent.status === "running";
   const startedAt = epoch(subagent.createdAt);
   const endedAt = epoch(subagent.updatedAt);
@@ -729,7 +730,7 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard): TaskChild 
     subtitle: subagent.subtitle,
     subagentType: subagentType(subagent.title, subagent.subtitle),
     provider: parent.provider,
-    lane: running ? "running" : subagent.status === "failed" ? "review" : "done",
+    lane: running ? "running" : subagent.status === "failed" && !seen ? "review" : "done",
     timing: {
       createdAt: subagent.createdAt,
       updatedAt: subagent.updatedAt,
@@ -748,7 +749,7 @@ function subagentChild(subagent: ProviderSubagent, parent: TaskCard): TaskChild 
  * failed and moves it to review. A parent still at work keeps its lane;
  * its rows say what failed.
  */
-export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined): TaskCard {
+export function withSubagents(card: TaskCard, subagents: readonly ProviderSubagent[] | undefined, reads?: ReadonlyMap<string, number>): TaskCard {
   const shown = shownSubagents(subagents);
   if (shown.length === 0) return card;
   const failed = shown.filter((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(card.timing.lastUserMessageAt)).length;
@@ -758,7 +759,7 @@ export function withSubagents(card: TaskCard, subagents: readonly ProviderSubage
     ...(failed > 0 && finished
       ? { lane: "review" as const, status: "failed" as const, error: card.error ?? subagentError(failed) }
       : null),
-    children: [...card.children, ...shown.map((subagent) => subagentChild(subagent, card))],
+    children: [...card.children, ...shown.map((subagent) => subagentChild(subagent, card, reads?.has(subagentReadKey(card.id, subagent)) === true))],
   };
 }
 
@@ -818,7 +819,7 @@ function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
     || previous.labels.length !== card.labels.length || previous.labels.some((label, index) => label.name !== card.labels[index]?.name);
 }
 
-/** A parent's provider subagents as read-only cards, in the workspace, labels and agent of the parent. */
+/** A parent's provider subagents as cards, in the workspace, labels and agent of the parent. */
 export function subagentCardsOf(parent: TaskCard): TaskCard[] {
   const cached = subagentCardCache.get(parent);
   if (cached) return cached;
@@ -830,6 +831,7 @@ export function subagentCardsOf(parent: TaskCard): TaskCard[] {
         id: child.id,
         title: child.title,
         lane: child.lane!,
+        readable: child.lane === "review",
         status: child.status,
         provider: parent.provider,
         providerLabel: parent.providerLabel,
@@ -861,7 +863,7 @@ export function subagentCardsOf(parent: TaskCard): TaskCard[] {
 }
 
 /**
- * The lanes with a read-only card for each provider subagent a card lists,
+ * The lanes with a card for each provider subagent a card lists,
  * merged into its lane in the lane's order. An archived parent's are left
  * out. `filterLanes` then treats them as any subtask: hidden subtasks keep
  * them on their parent's card while it shares their lane. Returns `lanes`
@@ -1899,7 +1901,7 @@ function createStore(api: PaseoApi): TaskStore {
             .filter((child): child is TaskChild => child !== null)
             .sort((left, right) => compareText(left.title, right.title))
         : [],
-    }, subagentsByParent.get(id)), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind, workspaceArchiveState);
+    }, subagentsByParent.get(id), readMarks), readAt, latestFailure(id)), unreadMarks.get(id), readAt)), archivedKind, workspaceArchiveState);
     const failureAt = latestFailure(id);
     if (Number.isFinite(failureAt)) next.errorOccurredAt = failureAt;
     const previous = cards.get(id);
@@ -3194,21 +3196,25 @@ function createStore(api: PaseoApi): TaskStore {
     }
   }
 
+  let readRequest = 0;
+  let appliedReadRequest = 0;
   /** The server's read marks; a changed one moves its card (and lets a failed parent go). */
   async function readReads(run: number) {
     const loader = (local ? readMarksLoader : null);
     if (!loader) return;
+    const request = ++readRequest;
     try {
       const marks = await loader();
-      if (run !== generation) return;
+      if (run !== generation || request < appliedReadRequest) return;
+      appliedReadRequest = request;
       const next = new Map<string, number>();
       for (const mark of marks) {
         const at = Date.parse(mark.readAt);
         if (Number.isFinite(at)) next.set(mark.agentId, at);
       }
       const changed = new Set<string>();
-      for (const [id, at] of next) if (readMarks.get(id) !== at) changed.add(id);
-      for (const id of readMarks.keys()) if (!next.has(id)) changed.add(id);
+      for (const [id, at] of next) if (readMarks.get(id) !== at) changed.add(id.split("/", 1)[0]!);
+      for (const id of readMarks.keys()) if (!next.has(id)) changed.add(id.split("/", 1)[0]!);
       if (changed.size === 0) return;
       readMarks.clear();
       for (const [id, at] of next) readMarks.set(id, at);

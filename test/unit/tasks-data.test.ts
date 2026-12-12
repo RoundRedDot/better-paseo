@@ -5888,6 +5888,53 @@ describe("Tasks data store", () => {
       expect(card).toMatchObject({ lane: "done", status: "done", error: null });
     });
 
+    it("keeps a later failure and another parent's matching child unread", () => {
+      const failure = subagent("a");
+      const reads = new Map([["parent/" + JSON.stringify([failure.id, failure.updatedAt]), Date.now()]]);
+      const parent = doneCard();
+      expect(withSubagents(parent, [failure], reads).children[0]?.lane).toBe("done");
+      expect(withSubagents(parent, [{ ...failure, updatedAt: "2026-10-22T09:20:00.000Z" }], reads).children[0]?.lane).toBe("review");
+      expect(withSubagents({ ...parent, id: "other" }, [{ ...failure, parentAgentId: "other" }], reads).children[0]?.lane).toBe("review");
+    });
+
+    it("reads only the selected provider failure and rejects stale read snapshots", async () => {
+      const failures = [subagent("a"), subagent("b"), subagent("c", { status: "running" })];
+      setSubagentLoader(async () => ({ version: "1", subagents: failures }));
+      const marks: { agentId: string; readAt: string }[] = [];
+      const loader = vi.fn(async () => marks);
+      setReadMarksLoader(loader);
+      const fake = createFakePaseo({
+        agents: [activeAgent("parent", { status: "idle", lastUserMessageAt: PROMPT, updatedAt: recentIso(60_000) })],
+        workspaces: [workspace()],
+      });
+      const mounted = await mountTasks(fake, "all");
+      const lanes = () => withSubagentCards(mounted.current.lanes);
+      try {
+        await act(async () => { await vi.waitFor(() => expect(lanes().review.cards).toHaveLength(3)); });
+        expect(lanes().review.cards.every(card => card.readable)).toBe(true);
+        let release!: (value: typeof marks) => void;
+        const old = new Promise<typeof marks>(resolve => { release = resolve; });
+        loader.mockReturnValueOnce(old);
+        mounted.current.refreshReads();
+        const readAt = recentIso(1);
+        const mark = (id: string) => ({ agentId: "parent/" + JSON.stringify([id, failures[0]!.updatedAt]), readAt });
+        marks.push(mark("a"));
+        await act(async () => mounted.current.refreshReads());
+        await act(async () => release([]));
+        expect(lanes().done.cards).toMatchObject([{ id: "a", status: "failed", readable: false }]);
+        expect(lanes().review.cards.map(card => card.id).sort()).toEqual(["b", "parent"]);
+        marks.push(mark("b"), { agentId: "parent", readAt });
+        await act(async () => mounted.current.refreshReads());
+        expect(lanes().review.cards).toHaveLength(0);
+        expect(lanes().running.cards.some(card => card.id === "c")).toBe(true);
+        expect(lanes().done.cards.map(card => card.id).sort()).toEqual(["a", "b"]);
+      } finally {
+        mounted.unmount();
+        setReadMarksLoader(null);
+        setSubagentLoader(null);
+      }
+    });
+
     it("moves a done parent to review on the board and drops it when the failures go", async () => {
       let answer: ProviderSubagent[] = [subagent("a"), subagent("b")];
       let version = 1;

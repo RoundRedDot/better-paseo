@@ -51,6 +51,15 @@ export const tasksStopRpc = defineRpc({
   output: z.object({ results: z.array(tasksStopResultSchema) }),
 });
 
+const providerFailure = z.object({ id: z.string().min(1), updatedAt: z.string().min(1) });
+
+/** A provider task has no daemon attention of its own. Only acknowledge this occurrence. */
+export const tasksReadSubagentRpc = defineRpc({
+  name: "tasks.read-subagent",
+  input: providerFailure.extend({ parentAgentId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/) }),
+  output: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+});
+
 /**
  * Clears the agents' attention, as opening one in Paseo does, and records
  * the read (`tasks.reads`): an unread or failed card leaves the review lane
@@ -60,7 +69,10 @@ export const tasksStopRpc = defineRpc({
  */
 export const tasksReadRpc = defineRpc({
   name: "tasks.read",
-  input: z.object({ agentIds: z.array(z.string().min(1)).min(1).max(50) }),
+  input: z.object({
+    agentIds: z.array(z.string().min(1)).min(1).max(50),
+    failures: z.array(providerFailure).optional(),
+  }).refine(input => !input.failures || input.agentIds.length === 1),
   output: z.object({ ok: z.boolean(), error: z.string().nullable() }),
 });
 
