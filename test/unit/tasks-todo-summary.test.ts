@@ -159,6 +159,27 @@ describe("task card todo summary", () => {
     stop();
   });
 
+  it("uses the projected anchor when the card missed the original proposal without waking a cold task", async () => {
+    const f = fixture();
+    const stop = f.store.watch("parent", false);
+    await Promise.resolve();
+    // Approval is a lifecycle update to a proposal from before this watch began.
+    f.emit({ type: "timeline", turnId: "t2", item: { type: "user_message", text: "Revise" } }, 3);
+    f.emit({ type: "timeline", turnId: "t1", item: planApproval("completed") }, 4);
+    expect(f.store.read("parent")).toBeNull();
+    expect(f.timeline.refetch).not.toHaveBeenCalled();
+    f.timeline.refetch.mockResolvedValue({ epoch: "e", entries: [
+      { turnId: "t1", item: planApproval("completed"), seqStart: 2, seqEnd: 4 },
+    ], hasOlder: false });
+    const release = f.store.allowHistory("parent");
+    await vi.waitFor(() => expect(f.store.read("parent")?.total).toBe(2));
+    release();
+    f.emit({ type: "rewind", epoch: "e", retireFromSeq: 3, seq: 5 });
+    expect(f.store.read("parent")?.total).toBe(2);
+    expect(f.timeline.refetch).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("does not share a plan anchor across turns that reuse a call ID", async () => {
     const f = fixture();
     const stop = f.store.watch("parent", false);

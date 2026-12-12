@@ -27,7 +27,7 @@ const HEAD_LIMIT = 8;
 const IDLE: FirstPrompt = { state: "idle" };
 const LOADING: FirstPrompt = { state: "loading" };
 
-export type PromptChange = Rewind | { type: "user_message" | "subscription_restored" | "replacement" | "reopen" };
+export type PromptChange = Rewind | { type: "error"; error: string } | { type: "user_message" | "subscription_restored" | "replacement" | "reopen" };
 
 interface Store {
   read(agentId: string): FirstPrompt;
@@ -144,6 +144,7 @@ export function createFirstPromptStore(api: Api): Store {
       if (event.type === "rewind" && seq !== undefined && (seq < event.retireFromSeq || seq >= event.seq)) return;
       epochs.delete(agentId);
       pending.delete(agentId);
+      if (event.type === "error") return set(agentId, firstPromptError(event.error));
       // Only a witnessed retirement proves the head is empty. A gap needs a fresh read.
       set(agentId, event.type === "rewind" && seq !== undefined ? { state: "none" } : IDLE);
     },

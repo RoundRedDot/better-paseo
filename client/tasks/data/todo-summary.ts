@@ -95,7 +95,13 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
       entry.backfill = undefined;
     };
     const subscription = timeline.subscribe((update) => {
-      if (update.event.type === "error") return failed();
+      if (update.event.type === "error") {
+        if (!active) return;
+        failed();
+        // Initial failures reject ready. A later failure must also retire cached hits.
+        if (ready) onPromptChange?.(id, update.event);
+        return;
+      }
       const rewind = timelineRewind(update.event);
       if (rewind) {
         entry.revision++;
@@ -123,6 +129,9 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         // A later prompt can dismiss this plan. Projection keeps the original tool row's anchor.
         const plan = { callId: item.callId, turnId: update.event.turnId };
         const samePlan = entry.epoch === epoch && entry.plan && entry.plan.callId === plan.callId && entry.plan.turnId === plan.turnId;
+        // A late approval outcome is not a new proposal. Only a projected read can locate
+        // its original row if the watch missed it, and cold cards must not start that read.
+        if (!samePlan && item.name === "plan_approval" && item.status !== "running") return backfill();
         set(id, summarizePlan(item.detail.text), samePlan ? entry.seq : seq, epoch, plan);
       }
     });
@@ -173,7 +182,7 @@ function updateMessages(api: PaseoApi, id: string, event: MessageChange) {
   const prompts = firstPromptStoreFor(api);
   if (event.type !== "observation_retried") prompts.onPromptChange(id, event);
   else if (prompts.read(id).state !== "loading") prompts.onPromptChange(id, { type: "reopen" });
-  if (event.type === "user_message") return;
+  if (event.type === "user_message" || event.type === "error") return;
   invalidateIdleReply(api, id);
   invalidateLastHumanMessage(api, id);
 }

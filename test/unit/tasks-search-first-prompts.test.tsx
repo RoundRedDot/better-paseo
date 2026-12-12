@@ -220,6 +220,33 @@ describe("first-message search", () => {
     }
   });
 
+  it("removes a cached hit when the live watch fails and recovers on an explicit retry", async () => {
+    let emit!: (update: unknown) => void;
+    const subscribe = vi.fn((callback: typeof emit) => {
+      emit = callback;
+      return Object.assign(() => {}, { ready: Promise.resolve() });
+    });
+    let text = "Old Dragonfruit";
+    const refetch = vi.fn(async () => page(text));
+    const api = { agents: { ref: () => ({ timeline: { subscribe, refetch } }) } } as never;
+    const task = makeCard("lost-watch");
+    const lanes = lanesFor([task]);
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api, lanes, "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(current.messages.get(task.id)).toBe(text);
+    await act(async () => emit({ event: { type: "error", error: "observation failed" } }));
+    expect(current.status.prompt(task).state).toBe("error");
+    expect(current.messages.has(task.id)).toBe(false);
+    expect(subscribe).toHaveBeenCalledOnce();
+    text = "New head";
+    await act(async () => { await current.retryCard(task); });
+    expect(current.messages.get(task.id)).toBe(text);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(refetch).toHaveBeenCalledTimes(2);
+  });
+
   it("resubscribes on retry after the first observation failed without reopening search", async () => {
     let emit!: (update: unknown) => void;
     const release = vi.fn();
