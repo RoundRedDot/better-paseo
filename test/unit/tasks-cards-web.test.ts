@@ -1320,6 +1320,17 @@ describe("TaskCardView hover layout", () => {
 });
 
 describe("TaskCardView hover hints", () => {
+  it("raises the model above wrapped subtask buttons only while context details show", async () => {
+    const renderer = await render(React.createElement(TaskCardView, props("sample-running")));
+    const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);
+    const layer = (id: string) => Object.assign({}, ...[host(id).props.style].flat(Infinity).filter(Boolean)).zIndex ?? 0;
+    await act(async () => host("task-card-context").props.onHoverIn());
+    expect(layer("pill-model")).toBeGreaterThan(layer("pill-subtasks"));
+    await act(async () => host("task-card-context").props.onHoverOut());
+    expect(layer("pill-model")).toBe(layer("pill-subtasks"));
+    await act(async () => renderer.unmount());
+  });
+
   it("positions context details inside both short and long model pills", async () => {
     const renderer = await render(React.createElement(TaskCardView, props("sample-running")));
     const host = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props.testID === id);

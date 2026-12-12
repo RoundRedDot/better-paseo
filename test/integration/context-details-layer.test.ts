@@ -32,7 +32,9 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the context details card, i
     fs.mkdirSync(cwd);
     const setup = await connect(daemon.host);
     try {
-      ringId = (await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Ring task", prompt: "usage:250 wait" })).id;
+      const parent = await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Ring task", prompt: "usage:250 wait" });
+      ringId = parent.id;
+      await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Child", parent, prompt: "wait" });
       // The ring shows while a turn runs. The search below hides this one, so the lane shows its filter hint under the ring's card.
       await setup.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title: "Other task", prompt: "wait" });
     } finally {
@@ -48,7 +50,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the context details card, i
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   });
 
-  it("keeps the whole tip visible over the filter hint and inside the lane", async () => {
+  it("keeps the whole tip visible over wrapped pills and the filter hint, inside the lane", async () => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1600, height: 1000 });
     await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
     await allowPlugin(page, 60_000);
@@ -64,13 +66,17 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the context details card, i
     });
     const lane = await card.evaluate((node) => node.closest('[data-testid^="lane-surface-"]')?.getAttribute("data-testid")?.slice("lane-surface-".length) ?? null);
     await page.getByTestId(`lane-filter-hint-${lane}`).waitFor({ timeout: 30_000 });
-    for (const size of ["short", "long"]) {
-      if (size === "long") {
-        // Simulate a model and effort label filling the row, with the ring at the far right.
-        await card.getByTestId("pill-model").evaluate((pill) => {
-          pill.style.width = "100%";
+    for (const size of ["short", "long", "wrapped"]) {
+      if (size !== "short") {
+        // Keep the ring at the end of the simulated model and effort label.
+        await card.getByTestId("pill-model").evaluate((pill, width) => {
+          pill.style.width = width;
           pill.style.justifyContent = "flex-end";
-        });
+        }, size === "long" ? "100%" : "70%");
+      }
+      if (size === "wrapped") {
+        // Simulate a model followed by a second line of subtask counts.
+        await card.getByTestId("pill-subtasks").evaluate((pill) => { pill.style.width = "40%"; });
       }
       await ring.hover();
       const details = page.getByTestId("task-card-context-details");

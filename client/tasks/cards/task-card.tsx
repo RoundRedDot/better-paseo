@@ -1124,6 +1124,8 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         key="model"
         {...pill}
         testID="pill-model"
+        // The row rises above the footer, but wrapped siblings stack inside that row.
+        style={ringOpen ? { zIndex: 1 } : undefined}
         solid={agentColors}
         lead={layout.brand ? <BrandMark provider={card.provider} size={m.pillIcon} tokens={tokens} /> : undefined}
         icon={subagent?.icon ?? undefined}
