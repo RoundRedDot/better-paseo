@@ -1,0 +1,4 @@
+# Check evidence
+
+- To compare existing check evidence, supply `--task <id> --check '<exact command>' --environment '<versions and configuration digest>'`. The command is data only. Use the returned key only for this host, checkout and task. Capture it before and after the check and discard evidence if it changes. Include ignored inputs in the environment digest. If they cannot be verified safely, skip reuse. A `key_blocked` result prevents reuse. Hidden index entries also make change counts incomplete.
+- With the same context, `--report <file> --max-age <seconds>` reads a trusted JSON report outside the checkout containing exactly `key`, `finished_at` (ISO 8601 with offset) and `result` (`passed` or `failed`). Missing, stale or mismatched evidence is unverified. The helper never runs checks or creates reports.

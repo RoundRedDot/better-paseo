@@ -1,0 +1,3 @@
+# Plugin startup
+
+- After local installation, use `--plugin-snapshot <file> --checkout <installed-root> --since <installation-start> --max-age <seconds>` with fresh local evidence. The JSON object contains `captured_at` (ISO 8601 with offset), `plugin` (one Better Paseo list item) and `logs` (its `pluginId` and ordered `entries`). Use a timezone-aware start time. The snapshot must be captured after readiness and within the given age limit. Compare the task’s `head` with `main` separately. A match covers only local `main`, the installation revision and the clean installation checkout HEAD. Paseo derives the recorded revision from the checkout. Check the latest loading and ready events separately. Re-read live state before acting.
