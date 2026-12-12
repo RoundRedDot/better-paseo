@@ -1,4 +1,4 @@
-const sidebarSupport = vi.hoisted(() => ({ enabled: true }));
+const sidebarSupport = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
 import { chatTarget } from "../../client/tasks/cards/detail-chat";
 import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
@@ -8881,23 +8881,28 @@ describe("Tasks board, phone lane swipe and the host's pans", () => {
 
 describe("Tasks sidebar entry", () => {
   it("keeps a saved overview dormant on an older app without loading board history", async () => {
-    sidebarSupport.enabled = false;
     const tasks = vi.spyOn(data, "useTasks");
-    try {
-      const row = entry(null);
-      await act(async () => deviceTasksStore().update({ sidebarOverview: true, sidebarCount: "input-only" }));
-      expect(textOf(row)).toBe("1");
-      expect(hostsById("sidebar-overview")).toHaveLength(0);
-      expect(tasks).not.toHaveBeenCalled();
-    } finally {
-      sidebarSupport.enabled = true;
-    }
+    const row = entry(null);
+    await act(async () => deviceTasksStore().update({ sidebarOverview: true, sidebarCount: "input-only" }));
+    expect(textOf(row)).toBe("1");
+    expect(hostsById("sidebar-overview")).toHaveLength(0);
+    expect(tasks).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => { sidebarSupport.enabled = false; });
+
+  it.each(["ios", "android", "web"] as const)("defaults to the overview on supported %s devices without saving an override", (platform) => {
+    sidebarSupport.enabled = true;
+    mountEntry(null, vi.fn(), platform !== "web", platform);
+    expect(hostsById("sidebar-overview")).toHaveLength(1);
+    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBeUndefined();
   });
 
   it("uses a muted keyboard outline that fits between adjacent overview buttons on web", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    entry(null);
-    await act(async () => deviceTasksStore().update({ sidebarOverview: true, showArchived: true }));
+    sidebarSupport.enabled = true;
+    mountEntry(null);
+    await act(async () => deviceTasksStore().update({ showArchived: true }));
     for (const id of ["subtasks", "needs_input", "running", "review", "done", "archived"]) {
       const style = StyleSheet.flatten(hostsById(`sidebar-overview-${id}`)[0]!.props.style);
       expect(style).toMatchObject({ outlineColor: taskTokens(theme).foregroundMuted, outlineWidth: 1, outlineOffset: 1 });
@@ -8907,7 +8912,8 @@ describe("Tasks sidebar entry", () => {
 
   it("opens a lane from the overview, follows device filters and restores the original row", async () => {
     const open = vi.fn();
-    entry(null, open);
+    sidebarSupport.enabled = true;
+    mountEntry(null, open);
     const store = deviceTasksStore();
     await act(async () => store.update({ sidebarOverview: true, showArchived: true, hideSubtasks: false }));
     const handle = (data as unknown as { __handle: data.TasksHandle }).__handle;
@@ -8928,19 +8934,23 @@ describe("Tasks sidebar entry", () => {
     expect(textOf(entry(null))).toBe("122");
   });
 
-  function entry(screenId: string | null, openScreen = vi.fn(), compact = false) {
+  function mountEntry(screenId: string | null, openScreen = vi.fn(), compact = false, platform: "web" | "ios" | "android" = "web") {
     act(() => {
       renderer = TestRenderer.create(
         React.createElement(TasksSidebarEntry, {
           theme,
           host: { id: "host-1", label: "Local" },
-          layout: { compact, platform: "web" },
+          layout: { compact, platform },
           currentScreen: screenId ? { screenId, params: {} } : null,
           openScreen,
           openPopover: vi.fn(),
         }),
       );
     });
+  }
+
+  function entry(...args: Parameters<typeof mountEntry>) {
+    mountEntry(...args);
     return renderer!.root.find((node) => (node.type as unknown) === "SidebarRow");
   }
 

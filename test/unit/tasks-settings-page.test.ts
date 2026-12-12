@@ -112,6 +112,8 @@ const textOf = (node: Node | string): string =>
 const shownText = (node: Node): string => textOf(node) + node.findAll((child) => typeof child.props.markdown === "string").map((child) => child.props.markdown as string).join("\n");
 const byTestID = (r: Renderer, id: string) => r.root.findAll((node) => typeof node.type === "string" && node.props.testID === id);
 const byLabel = (r: Renderer, label: string) => r.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
+const bySwitch = (r: Renderer, label: string) =>
+  r.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel === label);
 const button = (r: Renderer, label: string) =>
   r.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "button" && node.props.accessibilityLabel === label);
 const radio = (r: Renderer, group: string, label: string) =>
@@ -324,7 +326,7 @@ describe("Tasks half of the settings page", () => {
     const content = host.children as Node[];
     const switchSection = content[0]!;
     expect(textOf(switchSection)).toContain("Show the archived lane");
-    expect(textOf(content[1]!)).toContain("Sidebar entry count");
+    expect(textOf(content[1]!)).toContain("Task overview");
     expect(content[2]!.findAll((node) => typeof node.type === "string" && node.props.testID === "tasks-preview-card")).toHaveLength(1);
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(false);
     await act(async () => byLabel(r, "Show the archived lane").props.onPress());
@@ -336,7 +338,7 @@ describe("Tasks half of the settings page", () => {
     state.language = language;
     makeSettings({ values: STOCK_SETTINGS });
     const r = panel(false);
-    await act(async () => deviceTasksStore().update({ sidebarOverview: true, showArchived: true }));
+    await act(async () => deviceTasksStore().update({ showArchived: true }));
     const frames = await settleHostLayout(() => byTestID(r, "sidebar-overview")[0]!, { width, wrapText: true });
     const cells = ["needs_input", "running", "review", "done", "archived"].map((lane) => frames.get(byTestID(r, "sidebar-overview-" + lane)[0]!)!);
     for (const cell of cells) {
@@ -366,24 +368,26 @@ describe("Tasks half of the settings page", () => {
     }
   });
 
-  it("previews the sidebar overview locally and restores the old count mode", async () => {
+  it("defaults to the sidebar overview and restores the old count mode when disabled", async () => {
     const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "input-only" } } });
     const r = panel(false);
-    const toggle = () => byLabel(r, "Task overview").props.onPress();
-    await act(async () => toggle());
-    expect(byTestID(r, "sidebar-overview").length).toBe(1);
+    const toggle = () => bySwitch(r, "Task overview").props.onPress();
+    expect(bySwitch(r, "Task overview").props["aria-checked"]).toBe(true);
+    expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
     expect(byTestID(r, "sidebar-overview-archived")).toHaveLength(0);
     await act(async () => byLabel(r, "Show the archived lane").props.onPress());
     expect(byTestID(r, "sidebar-overview-archived")).toHaveLength(1);
     expect(api.save).not.toHaveBeenCalled();
     await act(async () => toggle());
+    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBe(false);
     expect(byTestID(r, "tasks-sidebar-preview-needs_input")).toHaveLength(1);
     expect(byTestID(r, "tasks-sidebar-preview-running")).toHaveLength(0);
   });
 
-  it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", (count, expected) => {
+  it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", async (count, expected) => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count } } });
     const r = panel(false);
+    await act(async () => bySwitch(r, "Task overview").props.onPress());
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(textOf(preview)).toContain("Tasks");
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(expected);
@@ -393,6 +397,7 @@ describe("Tasks half of the settings page", () => {
   it("defaults sidebar count to hidden on compact native, saves local overrides, and clears override on restoreDefaults (#94)", async () => {
     const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const r = panel(true);
+    await act(async () => bySwitch(r, "Task overview").props.onPress());
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
     await act(async () => byLabel(r, "Waiting · Running · Review").props.onPress());
@@ -405,6 +410,8 @@ describe("Tasks half of the settings page", () => {
     await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
     await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
+    expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
+    await act(async () => bySwitch(r, "Task overview").props.onPress());
     const resetPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(resetPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
   });
@@ -417,9 +424,10 @@ describe("Tasks half of the settings page", () => {
     expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "all" } }), expect.any(String));
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
   });
-  it("opens the hidden-task example from the sidebar preview", () => {
+  it("opens the hidden-task example from the sidebar preview", async () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const r = panel(false);
+    await act(async () => bySwitch(r, "Task overview").props.onPress());
     const button = byTestID(r, "hidden-tasks-count")[0]!;
     expect(button.props.accessibilityLabel).toBe("1 hidden task");
     act(() => button.props.onPress());
@@ -434,7 +442,7 @@ describe("Tasks half of the settings page", () => {
     expect(r.root.findAll((node) => node.props.testID === "hidden-tasks-clear-filters")).toHaveLength(0);
   });
 
-  it("sets the web hover hint on the rendered button", () => {
+  it("sets the web hover hint on the rendered button", async () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const setAttribute = vi.fn();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
@@ -445,6 +453,7 @@ describe("Tasks half of the settings page", () => {
           createNodeMock: (element) => (element.props as { testID?: string }).testID === "hidden-tasks-count" ? { setAttribute } : null,
         });
       });
+      await act(async () => bySwitch(r, "Task overview").props.onPress());
       expect(setAttribute).toHaveBeenCalledWith("title", expect.stringContaining("Example task"));
     } finally {
       act(() => r?.unmount());
@@ -466,8 +475,8 @@ describe("Tasks half of the settings page", () => {
   it("shows subtasks by default, and its switch saves hidden subtasks once turned off", async () => {
     const api = makeSettings();
     const r = panel(false);
-    expect(byLabel(r, "Show subtasks").props["aria-checked"]).toBe(true);
-    await act(async () => byLabel(r, "Show subtasks").props.onPress());
+    expect(bySwitch(r, "Show subtasks").props["aria-checked"]).toBe(true);
+    await act(async () => bySwitch(r, "Show subtasks").props.onPress());
     expect(api.save).not.toHaveBeenCalled();
     expect(deviceTasksStore().snapshot().values?.hideSubtasks).toBe(true);
   });
@@ -557,12 +566,12 @@ describe("Tasks half of the settings page", () => {
     const r = panel();
     await act(async () => deviceTasksStore().update({ showArchived: true, hideSubtasks: true, showEmptyGroups: false, laneWidth: "wide" }));
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(true);
-    expect(byLabel(r, "Show subtasks").props["aria-checked"]).toBe(false);
+    expect(bySwitch(r, "Show subtasks").props["aria-checked"]).toBe(false);
     expect(byLabel(r, "Show all").props["aria-checked"]).toBe(false);
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS }, save: api.save });
     act(() => r.update(React.createElement(TasksSettingsPanel, { look: look(), theme: theme as never, side: false })));
     expect(byLabel(r, "Show the archived lane").props["aria-checked"]).toBe(true);
-    expect(byLabel(r, "Show subtasks").props["aria-checked"]).toBe(false);
+    expect(bySwitch(r, "Show subtasks").props["aria-checked"]).toBe(false);
     expect(api.save).not.toHaveBeenCalled();
     await act(async () => byLabel(r, "Git status").props.onPress());
     expect(lastSaved(api).board).toEqual(DEFAULT_TASKS_SETTINGS.board);

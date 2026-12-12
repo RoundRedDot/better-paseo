@@ -57,11 +57,10 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
   const language = useTasksLanguage();
   if (!settings) return props.placeholder ?? null;
   if (!settings.enabled) return null;
-  // Wait for device preferences before subscribing so a device with a local
-  // "none" override (or compact native default) never flashes an unwanted subscription (#94).
+  // Wait for the device opt-out and count mode before subscribing (#94).
   if (!device.ready && !device.error) return <TasksRow {...props} label={BOARD_STRINGS[language].name} />;
   loadMark("sidebar.full");
-  const overview = overviewSupported && device.values?.sidebarOverview === true;
+  const overview = overviewSupported && device.sidebarOverview;
   const mode = overview ? "all" : settings.sidebar.count;
   const label = BOARD_STRINGS[language].name;
   return mode === "none" ? <TasksRow {...props} label={label} /> : <CountedTasksRow {...props} label={label} mode={mode} settings={settings} overview={overview} />;
@@ -237,7 +236,7 @@ function SidebarCountIndicator({ part, theme, language, color }: { part: Sidebar
   </View>;
 }
 
-/** Only the opt-in overview keeps history subscribed. Use the board's loaded pages and filters. */
+/** Only the overview keeps history subscribed. Use the board's loaded pages and filters. */
 function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings; scope: CountScope; hidden: ReactNode; onQuestion?: () => void }) {
   const { host, scope, settings, theme } = props;
   const paseo = usePaseo();

@@ -148,7 +148,7 @@ export function useDeviceSettingsReport(): void {
 }
 
 /**
- * Default sidebar entry count for a device without an explicit local override.
+ * Default entry count when the overview is off or unavailable.
  * Native compact layouts (phones) default to `"none"` so the hidden sidebar does
  * not hold background agent/workspace subscriptions on slow mobile links (#94);
  * users who still want counts on their phone can turn them on per device.
@@ -156,6 +156,8 @@ export function useDeviceSettingsReport(): void {
 export function defaultDeviceSidebarCount(shared: TasksSettings["sidebar"]["count"], compact = false, platform: string = Platform.OS): TasksSettings["sidebar"]["count"] {
   return compact && platform !== "web" ? "none" : shared;
 }
+
+export const DEFAULT_SIDEBAR_OVERVIEW = true;
 
 /** One device-wide record, shared by this client's boards and settings pages, never by its daemon. */
 export function useDeviceTasksPreferences(settings: TasksSettings | null, options?: { compact?: boolean; platform?: string }) {
@@ -181,5 +183,6 @@ export function useDeviceTasksPreferences(settings: TasksSettings | null, option
       sidebar: { count: sidebarCount },
     };
   }, [settings, state.values, compact, platform]);
-  return { ...state, settings: values, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, update: store.update, restore: store.restore };
+  const sidebarOverview = state.ready && (state.values?.sidebarOverview ?? DEFAULT_SIDEBAR_OVERVIEW);
+  return { ...state, settings: values, sidebarOverview, titleLines: state.values?.titleLines ?? DEFAULT_CARD_TITLE_LINES, update: store.update, restore: store.restore };
 }
