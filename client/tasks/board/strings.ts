@@ -78,6 +78,7 @@ const en = {
   agent: "Agent",
   /** The host filter: which of Paseo's configured hosts the board shows. */
   host: "Host",
+  allHosts: "All hosts",
   /** A host in the host filter that is not connected: its cards stay as last read. */
   hostOffline: "Offline",
   labels: "Labels",
@@ -286,6 +287,7 @@ const zh: typeof en = {
   workspace: "工作区",
   agent: "Agent",
   host: "主机",
+  allHosts: "全部主机",
   hostOffline: "离线",
   labels: "标签",
   hideSubtasks: "隐藏子任务",

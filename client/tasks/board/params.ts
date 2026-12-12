@@ -166,11 +166,12 @@ export function activeFilterCount(params: BoardParams, defaults: BoardDefaults):
 /**
  * The host filter's picks that are configured hosts, in `params.hosts`'
  * order: a pick whose host was taken off Paseo's configuration drops out, and
- * with none left the board shows every host. Empty while the board cannot
+ * both all and none mean no restriction. Empty while the board cannot
  * show other hosts (`available` false).
  */
 export function pickedHosts(picks: readonly string[], configured: readonly string[], available: boolean): string[] {
-  return available ? picks.filter((id) => configured.includes(id)) : [];
+  if (!available || configured.every((id) => picks.includes(id))) return [];
+  return picks.filter((id) => configured.includes(id));
 }
 
 /** `pickedHosts` as `filterLanes` takes it: null (every host) with no pick. */

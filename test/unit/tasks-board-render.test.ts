@@ -223,8 +223,9 @@ const sidebarThemeColors = (theme as { colors: { accent: string; border: string 
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 const openAgent = vi.fn();
 
-function screen(compact: boolean, params: Record<string, string> = {}, boardTheme: unknown = theme) {
+function screen(compact: boolean, params: Record<string, string> = {}, boardTheme: unknown = theme, setTitle?: (title: string | null) => void) {
   return React.createElement(TasksBoardScreen, {
+    ...(setTitle ? { setTitle } : {}),
     theme: boardTheme as never,
     host: { id: "host-1", label: "Local" },
     layout: { compact, platform: compact ? "ios" : "web" },
@@ -9764,10 +9765,55 @@ describe("the host filter on the desktop bar", () => {
     }
   });
 
-  it("marks each picked filter in a folded chip's menu as a checkable item", () => {
+  it("treats every checked host like the default until one is unchecked", () => {
     hostsWith("host-1", "studio");
-    act(() => { renderer = TestRenderer.create(screen(false, { host: "host-1,studio" })); });
+    const setTitle = vi.fn();
+    act(() => { renderer = TestRenderer.create(screen(false, {}, theme, setTitle)); });
     layOut(1600);
+    const summary = () => hostsById("desktop-toolbar-search-summary");
+    expect(setTitle).toHaveBeenLastCalledWith("Tasks / All hosts");
+    expect(summary()).toHaveLength(0);
+    act(() => hostButton()[0]!.props.onPress());
+    act(() => menuOption("Host studio").props.onPress());
+    expect(setTitle).toHaveBeenLastCalledWith("Tasks / Host studio");
+    expect(textOf(summary()[0]!)).toContain(BOARD_STRINGS.en.clearAll);
+    act(() => menuOption("Local").props.onPress());
+    expect(menuOption("Local").props["aria-checked"]).toBe(true);
+    expect(menuOption("Host studio").props["aria-checked"]).toBe(true);
+    expect(textOf(hostButton()[0]!)).toBe(BOARD_STRINGS.en.host);
+    expect(summary()).toHaveLength(0);
+    expect(setTitle).toHaveBeenLastCalledWith("Tasks / All hosts");
+    act(() => menuOption("Host studio").props.onPress());
+    expect(setTitle).toHaveBeenLastCalledWith("Tasks / Local");
+    expect(textOf(summary()[0]!)).toContain("Local");
+  });
+
+  it("restores the registered title on leaving the compact board", () => {
+    hostsWith("host-1", "studio");
+    updateEnhancerPreferences({ language: "zh" });
+    const setTitle = vi.fn();
+    act(() => { renderer = TestRenderer.create(screen(true, {}, theme, setTitle)); });
+    expect(setTitle).toHaveBeenLastCalledWith("任务 / 全部主机");
+    act(() => { renderer!.update(screen(true, { host: "studio" }, theme, setTitle)); });
+    expect(setTitle).toHaveBeenLastCalledWith("任务 / Host studio");
+    act(() => { renderer!.unmount(); });
+    expect(setTitle).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps other filters when every host is checked", () => {
+    hostsWith("host-1", "studio");
+    act(() => { renderer = TestRenderer.create(screen(false, { host: "studio,host-1", agent: "codex" })); });
+    layOut(1600);
+    expect(textOf(hostsById("desktop-toolbar-search-summary")[0]!)).toContain(BOARD_STRINGS.en.clearAll);
+    expect(textOf(hostButton()[0]!)).toBe(BOARD_STRINGS.en.host);
+  });
+
+  it("marks each picked filter in a folded chip's menu as a checkable item", () => {
+    hostsWith("host-1", "studio", "third");
+    const setTitle = vi.fn();
+    act(() => { renderer = TestRenderer.create(screen(false, { host: "host-1,studio" }, theme, setTitle)); });
+    layOut(1600);
+    expect(setTitle).toHaveBeenLastCalledWith("Tasks / Local, Host studio");
     const folded = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.includes(BOARD_STRINGS.en.selectedUnits.host(2)));
     expect(folded.length).toBeGreaterThan(0);
     act(() => folded[0]!.props.onPress());

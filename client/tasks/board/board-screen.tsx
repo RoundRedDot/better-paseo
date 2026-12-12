@@ -85,7 +85,7 @@ function BoardBlank(props: PluginScreenProps) {
 }
 
 /** The layout follows the host's: the phone layout on its compact layout, the lanes everywhere else. */
-function BoardContent(props: PluginScreenProps) {
+function BoardContent(props: PluginScreenProps & { setTitle?: (title: string | null) => void }) {
   const rootRef = useRef<View>(null);
   // The board can open before any chat row resolved the theme's selection fill.
   const colorKey = themeKey(props.theme);
@@ -93,6 +93,15 @@ function BoardContent(props: PluginScreenProps) {
   const handlers = useRef<BoardLayoutHandlers | null>(null);
   const compact = boardIsCompact(props.layout.compact);
   const board = useBoard(props, rootRef, handlers, compact);
+  // Older hosts only support the registered screen title.
+  const { setTitle } = props;
+  const scope = board.params.hosts.length
+    ? board.hosts.options.filter((host) => host.on).map((host) => host.label).join(board.language === "zh" ? "、" : ", ")
+    : board.strings.allHosts;
+  useEffect(() => {
+    setTitle?.(`${board.strings.name} / ${scope}`);
+    return () => setTitle?.(null);
+  }, [setTitle, board.strings.name, scope]);
   const Layout = compact ? PhoneBoard : DesktopBoard;
   const layout = useMemo(() => <Layout screen={props} board={board} rootRef={rootRef} handlers={handlers} />, [Layout, props, board]);
   return (

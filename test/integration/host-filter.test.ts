@@ -134,10 +134,21 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the host filter, in the rea
     expect(await cardB.count()).toBe(1);
     await shot("second-only");
 
-    // Pick the board's own host instead: the second host's task leaves.
+    // Checking both restores the unfiltered toolbar without losing either check.
+    const summary = page.getByTestId("desktop-toolbar-search-summary");
+    await summary.waitFor();
     await hostButton.click();
-    await option(labels[entryB.serverId]!).click();
     await option(labels[serverId]!).click();
+    await summary.waitFor({ state: "detached" });
+    await cardA.waitFor();
+    expect(await cardB.count()).toBe(1);
+    expect(await option(labels[serverId]!).getAttribute("aria-checked")).toBe("true");
+    expect(await option(labels[entryB.serverId]!).getAttribute("aria-checked")).toBe("true");
+    await shot("all-checked");
+
+    // Uncheck the second host: only the board's own task stays.
+    await option(labels[entryB.serverId]!).click();
+    await summary.waitFor();
     await page.keyboard.press("Escape");
     await cardB.waitFor({ state: "detached", timeout: 30_000 });
     await cardA.waitFor({ timeout: 30_000 });

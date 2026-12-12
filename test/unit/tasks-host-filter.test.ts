@@ -41,6 +41,8 @@ describe("the host filter", () => {
 
   it("drops picks of hosts Paseo no longer configures, and shows every host once none is left", () => {
     expect(pickedHosts(["gone", "studio"], ["own", "studio"], true)).toEqual(["studio"]);
+    expect(pickedHosts(["studio", "own"], ["own", "studio", "own"], true)).toEqual([]);
+    expect(pickedHosts(["studio", "own"], ["own", "studio", "third"], true)).toEqual(["studio", "own"]);
     expect(pickedHosts(["gone"], ["own", "studio"], true)).toEqual([]);
     expect(hostScope([], "own")).toBeNull();
     expect(hostScope(["own", "studio"], "own")).toEqual({ own: true, remote: ["studio"] });

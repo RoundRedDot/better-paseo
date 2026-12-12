@@ -605,7 +605,8 @@ export function useBoard(
       id,
       label: label || id,
       count: 0,
-      on: params.hosts.includes(id),
+      // Keep explicit checks so one click can exclude a host after selecting all.
+      on: rawParams.hosts.includes(id),
       online: summary?.status === undefined || summary.status === "online",
       local,
       glyph: badge.glyph,
@@ -616,7 +617,7 @@ export function useBoard(
       option(hostId, own?.label || props.host.label, own, true),
       ...configuredHosts.filter((host) => host.serverId !== hostId).map((host) => option(host.serverId, host.label, host, false)),
     ];
-  }, [hostFilterShown, configuredHosts, hostId, props.host.label, params.hosts, hostBadges, allHosts.offBoard]);
+  }, [hostFilterShown, configuredHosts, hostId, props.host.label, rawParams.hosts, hostBadges, allHosts.offBoard]);
   const hostsControl = useMemo(() => ({ options: hostOptions, merged: allHosts.merged }), [hostOptions, allHosts.merged]);
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
