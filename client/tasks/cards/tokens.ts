@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { mix } from "../../components/theme-tokens";
+import { mix, mixBorder } from "../../components/theme-tokens";
 import { themeKey } from "../../ui/tokens/theme-key";
 import { CARD_SHADOW } from "../../ui/tokens/card";
 
@@ -204,7 +204,7 @@ export function buildTaskTokens(colors: PluginTheme["colors"]): TaskTokens {
     danger,
     success: colors.statusSuccess || status.success,
     dotGrid: mix(s0, colors.foregroundMuted, 0.22),
-    borderStrong: mix(colors.border, colors.foregroundMuted, 0.35),
+    borderStrong: mixBorder(colors.border, colors.foregroundMuted, 0.35),
     accentSoft,
     highlight: mix(s0, colors.accent, 0.08),
     dangerSoft: mix(s0, danger, 0.1),
@@ -234,17 +234,17 @@ function cardTokens(colors: PluginTheme["colors"], isDark: boolean, danger: stri
     shadow: CARD_SHADOW[isDark ? "dark" : "light"].rest,
     shadowHover: CARD_SHADOW[isDark ? "dark" : "light"].hover,
     buttonShadowHover: CARD_SHADOW[isDark ? "dark" : "light"].hover,
-    pillBorder: mix(colors.border, fg, isDark ? 0.08 : 0.05),
-    buttonBorder: mix(colors.border, fg, isDark ? 0.2 : 0.05),
+    pillBorder: mixBorder(colors.border, fg, isDark ? 0.08 : 0.05),
+    buttonBorder: mixBorder(colors.border, fg, isDark ? 0.2 : 0.05),
     pillFill: mix(background, fg, isDark ? 0.06 : 0.035),
     controlHover: mix(background, fg, isDark ? 0.1 : 0.07),
     segmentOn: mix(background, fg, isDark ? 0.14 : 0.09),
     highlight: mix(background, colors.accent, isDark ? 0.12 : 0.08),
     current: mix(background, colors.accent, isDark ? 0.1 : 0.07),
-    currentBorder: mix(colors.border, colors.accent, 0.45),
+    currentBorder: mixBorder(colors.border, colors.accent, 0.45),
     failed: mix(background, danger, isDark ? 0.08 : 0.05),
     failedHover: mix(background, danger, isDark ? 0.12 : 0.08),
-    failedBorder: mix(colors.border, danger, isDark ? 0.4 : 0.35),
+    failedBorder: mixBorder(colors.border, danger, isDark ? 0.4 : 0.35),
     primaryBorder: mix(background, colors.accent, isDark ? 0.55 : 0.5),
     primaryHover,
     primaryText: readableOn(colors.accent, [background, primaryHover], fg),

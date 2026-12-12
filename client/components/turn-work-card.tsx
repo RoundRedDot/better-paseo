@@ -20,7 +20,7 @@ import React, { createContext, memo, useCallback, useContext, useDeferredValue, 
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import type { ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { ExtendedThemeTokens } from "./theme-tokens";
-import { mix, space, withAlpha } from "./theme-tokens";
+import { mix, mixBorder, space, withAlpha } from "./theme-tokens";
 import { DISCLOSURE_HEADER, DisclosureHeader, RowIcon } from "../ui/disclosure-header";
 import { useHover } from "../ui/use-hover";
 import { hairline } from "../ui/tokens/platform";
@@ -968,7 +968,7 @@ function createCardStyles(tokens: ExtendedThemeTokens) {
     // The border comes out of the padding.
     chip: { justifyContent: "center", paddingVertical: space.xs - StyleSheet.hairlineWidth,
       paddingHorizontal: space.sm + 2 - StyleSheet.hairlineWidth, borderRadius: 999,
-      borderWidth: StyleSheet.hairlineWidth, borderColor: mix(tokens.border, tokens.foreground, tokens.isDark ? 0.08 : 0.05) },
+      borderWidth: StyleSheet.hairlineWidth, borderColor: mixBorder(tokens.border, tokens.foreground, tokens.isDark ? 0.08 : 0.05) },
     chipSelected: { backgroundColor: tokens.v2.surface2, borderColor: tokens.v2.surface2 },
     chipLabel: { color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: block.button.size,
       lineHeight: block.button.lineHeight, fontVariant: ["tabular-nums"] },

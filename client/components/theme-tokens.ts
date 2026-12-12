@@ -309,6 +309,19 @@ export function mix(from: string, to: string, t: number): string {
   return `#${channel(a.r, b.r)}${channel(a.g, b.g)}${channel(a.b, b.b)}`;
 }
 
+/** Interpolate in premultiplied sRGB so a translucent host border stays light over any surface. */
+export function mixBorder(border: string, tint: string, t: number): string {
+  const a = parseColor(border);
+  const b = parseColor(tint);
+  if (!a || !b || (a.a === 1 && b.a === 1)) return mix(border, tint, t);
+  const left = a.a * (1 - t);
+  const right = b.a * t;
+  const alpha = left + right;
+  if (!alpha) return "transparent";
+  const channel = (x: number, y: number) => Math.round((x * left + y * right) / alpha);
+  return `rgba(${channel(a.r, b.r)}, ${channel(a.g, b.g)}, ${channel(a.b, b.b)}, ${Number(alpha.toFixed(3))})`;
+}
+
 /** Prose link blue on a light and a dark surface. */
 const LINK_BLUE_LIGHT = "#2F5FB3";
 const LINK_BLUE_DARK = "#7AA7F5";

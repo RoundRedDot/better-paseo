@@ -1,5 +1,5 @@
 import { Platform, StyleSheet, type ViewStyle } from "react-native";
-import { mix } from "../components/theme-tokens";
+import { mixBorder } from "../components/theme-tokens";
 
 /**
  * A floating layer's edge: half a point all round.
@@ -19,7 +19,7 @@ export const EDGE_WIDTH = 0.5;
 export function edgeTone(border: string, foreground: string, dark: boolean): string {
   // A theme without one of them (a partial host theme) keeps what it has.
   if (!border || !foreground) return border || foreground;
-  return mix(border, foreground, dark ? 0.2 : 0.05);
+  return mixBorder(border, foreground, dark ? 0.2 : 0.05);
 }
 
 /** A ring and, outside it, the layer's own shadow: one `box-shadow` value. */

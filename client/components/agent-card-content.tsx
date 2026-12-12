@@ -9,7 +9,7 @@ import { PreviewLines } from "../ui/preview-lines";
 import { PreviewChromeContext, usePreviewPanel } from "../ui/hover-preview";
 import { DetailsShellContext } from "../details/contracts";
 import { blockProseBase } from "../ui/tokens/typography";
-import { mix, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
+import { mixBorder, radiusV2, space, withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
 import { useCopy } from "../ui/use-copy";
 import { useHover } from "../ui/use-hover";
 import { useInputCapabilities } from "../ui/use-input-capabilities";
@@ -208,7 +208,7 @@ export function AgentMarkdown({ text, tokens, mobile, raw = false, testID, codex
 
 /** The permission block's frame: warning mixed into the border (design 5.3). */
 export function permissionBorder(tokens: ExtendedThemeTokens): string {
-  return mix(tokens.border, tokens.warning, 0.45);
+  return mixBorder(tokens.border, tokens.warning, 0.45);
 }
 
 /** Inline code-like line: a command or a request ID. */
