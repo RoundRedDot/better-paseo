@@ -474,7 +474,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         testID="detail-chat-open" tokens={tokens} onPress={() => props.chat?.setPreview(true)} />
     ) : null;
     const chat = props.chat?.preview && chatHost ? (
-      <DetailChat card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
+      <DetailChat theme={props.theme} card={card} hostId={chatHost} tokens={tokens} zh={props.language === "zh"} phone={!!props.compact}
         onBack={() => props.chat?.setPreview(false)} onOpen={props.onOpen} />
     ) : null;
     const messages: DetailSection[] = order.filter((section) => section === "prompt" || section === "human" || section === "message");

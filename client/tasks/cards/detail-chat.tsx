@@ -1,14 +1,35 @@
-import React, { type ComponentType } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import React, { type ComponentType, useCallback, useState } from "react";
+import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
 import { SafeInset } from "../../ui/safe-inset";
 import { androidContentBottomPad } from "../../details/shell/safe-area";
-import { HOST_FONT as F, TaskText as Text } from "../typography";
+import { HOST_FONT as F, HOST_LINE, TaskText as Text } from "../typography";
 import { openOnHost, type TaskCard, type TaskHost } from "../model";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { withAlpha } from "../../components/theme-tokens";
+import { BrandMark } from "./brand-mark";
+import { tipProps } from "./card-hints";
+import { ContextRing, formatTokenCount } from "./context-ring";
+import { contextRatio } from "./format";
+import { modeIcon, THINKING_ICON } from "./mode-icons";
+import { tipChrome } from "./panel";
 import type { TaskTokens } from "./tokens";
 
 // The build SDK predates Paseo 0.20. Only the host owns the conversation.
-type Chat = ComponentType<{ hostId: string; agentId: string; composer: false; testID: string }>;
+interface ChatFacts {
+  model: string;
+  thinking: string | null;
+  mode: string | null;
+  context: { usedTokens: number; maxTokens: number } | null;
+}
+
+type Chat = ComponentType<{
+  hostId: string;
+  agentId: string;
+  composer: false;
+  testID: string;
+  renderPreviewHeader(facts: ChatFacts): React.ReactNode;
+}>;
 const AgentChat = "AgentChat" in ui ? (ui as typeof ui & { AgentChat: Chat }).AgentChat : undefined;
 
 export function chatTarget(card: TaskCard, boardHost?: string) {
@@ -32,7 +53,43 @@ export function ChatLink({ label, testID, tokens, onPress }: LinkProps) {
   );
 }
 
+function PreviewFacts({ facts, provider, hostId, tokens }: {
+  facts: ChatFacts;
+  provider: string;
+  hostId: string;
+  tokens: TaskTokens;
+}) {
+  const { model, thinking, mode, context } = facts;
+  const ratio = contextRatio(context);
+  const muted = tokens.foregroundMuted;
+  const text = { fontSize: F.sm, lineHeight: HOST_LINE.sm, color: muted };
+  const group = { flexDirection: "row", alignItems: "center", maxWidth: "100%", gap: 4 } as const;
+  return (
+    <View testID="detail-chat-facts" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 5,
+      paddingHorizontal: 12, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
+      <View style={group}>
+        <BrandMark provider={provider} hostId={hostId} size={14} tokens={tokens} mono={muted} />
+        <Text numberOfLines={1} style={{ ...text, flexShrink: 1, fontWeight: "500", color: tokens.foreground }}>{model}</Text>
+        {thinking ? <>
+          <Text style={text}>·</Text>
+          <ui.Icon name={THINKING_ICON} size={14} color={muted} />
+          <Text numberOfLines={1} style={text}>{thinking}</Text>
+        </> : null}
+      </View>
+      {mode ? <View style={group}>
+        <ui.Icon name={modeIcon(provider, mode)} size={14} color={muted} />
+        <Text style={{ ...text, flexShrink: 1 }}>{mode}</Text>
+      </View> : null}
+      {context && ratio !== null ? <View style={group}>
+        <ContextRing ratio={ratio} color={muted} track={withAlpha(muted, 0.25)} />
+        <Text style={{ ...text, flexShrink: 1 }}>{formatTokenCount(context.usedTokens)} / {formatTokenCount(context.maxTokens)} tokens ({Math.round(ratio * 100)}%)</Text>
+      </View> : null}
+    </View>
+  );
+}
+
 export function DetailChat(props: {
+  theme: PluginTheme;
   card: TaskCard;
   hostId: string;
   tokens: TaskTokens;
@@ -41,19 +98,35 @@ export function DetailChat(props: {
   onBack(): void;
   onOpen?(id: string, via?: TaskHost): void;
 }) {
+  const [showInfo, setShowInfo] = useState(false);
+  const { card, tokens, zh, onBack, phone, hostId } = props;
+  const renderPreviewHeader = useCallback((facts: ChatFacts) => (
+    <PreviewFacts facts={facts} provider={card.provider} hostId={hostId} tokens={tokens} />
+  ), [card.provider, hostId, tokens]);
   if (!AgentChat) return null;
-  const { card, tokens, zh, onBack, phone } = props;
+  const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const content = (
     <View testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
-      <View style={{ flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
+      <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
         <ChatLink label={zh ? "← 消息" : "← Messages"} testID="detail-chat-back" tokens={tokens} onPress={onBack} />
-        <View style={{ flex: 1, minWidth: 0, paddingVertical: 8, paddingRight: 12, gap: 2 }}>
-          <Text numberOfLines={1} style={{ color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
-          <Text style={{ color: tokens.foregroundMuted, fontSize: F.sm }}>{zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status"}</Text>
-        </View>
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: tokens.foreground, fontSize: F.base, fontWeight: "600" }}>{card.title}</Text>
+        <Pressable testID="detail-chat-info" accessibilityRole="button" accessibilityLabel={hint}
+          {...tipProps(showInfo ? undefined : hint)}
+          onPress={() => setShowInfo((shown) => !shown)}
+          onFocus={(event) => {
+            if (Platform.OS === "web" && (event.currentTarget as unknown as Element).matches(":focus-visible")) setShowInfo(true);
+          }}
+          onBlur={() => setShowInfo(false)}
+          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+          <ui.Icon name="Info" size={16} color={showInfo ? tokens.foreground : tokens.foregroundMuted} />
+        </Pressable>
+        {showInfo ? <View pointerEvents="none" testID="detail-chat-tip" style={{ position: "absolute", top: "100%", marginTop: 4,
+          right: 6, maxWidth: "96%", paddingHorizontal: 8, paddingVertical: 4, ...tipChrome(props.theme) }}>
+          <Text style={{ color: tokens.foreground, fontSize: F.sm, lineHeight: HOST_LINE.sm }}>{hint}</Text>
+        </View> : null}
       </View>
-      <View style={{ flex: 1, minHeight: 0 }}>
-        <AgentChat hostId={props.hostId} agentId={card.id} composer={false} testID="detail-chat" />
+      <View style={{ flex: 1, minHeight: 0 }} onTouchStart={showInfo ? () => setShowInfo(false) : undefined}>
+        <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
       </View>
       {props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>

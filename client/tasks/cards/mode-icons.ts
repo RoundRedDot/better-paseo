@@ -45,5 +45,11 @@ export function modeIcon(provider: string, modeLabel: string): string {
   const own = MODE_ICONS[provider] ?? MODE_ICONS[normalizeProvider(provider)];
   if (own?.[modeLabel]) return own[modeLabel]!;
   for (const modes of Object.values(MODE_ICONS)) if (modes[modeLabel]) return modes[modeLabel]!;
+  // AgentChat formats mode names in sentence case.
+  const label = modeLabel.toLowerCase();
+  for (const modes of Object.values(MODE_ICONS)) {
+    const key = Object.keys(modes).find((name) => name.toLowerCase() === label);
+    if (key) return modes[key]!;
+  }
   return "Bot";
 }

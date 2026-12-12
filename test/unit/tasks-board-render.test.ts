@@ -53,7 +53,10 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     return {
       Icon: (props: Props) => React.createElement("Icon", { name: props.name, icon: props.icon, size: props.size, color: props.color }),
       FlatList,
-      AgentChat: (props: Props) => React.createElement("AgentChat", props),
+      AgentChat: (props: Props) => React.createElement("AgentChat", props,
+        (props.renderPreviewHeader as (facts: unknown) => React.ReactNode)({
+          model: "GPT-6.3-Astra", thinking: "High", mode: "Full access", context: { usedTokens: 162000, maxTokens: 258000 },
+        })),
       Modal,
       ScrollView: rn.ScrollView,
       TextInput: rn.TextInput,
@@ -2452,6 +2455,34 @@ describe("Tasks board, desktop", () => {
     expect(hostsById("detail-chat")).toHaveLength(0);
     await act(async () => hostsById("detail-chat-open")[0]!.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
+    const info = hostsById("detail-chat-info")[0]!;
+    const hint = "Preview · Keeps unread status";
+    expect(textOf(hostsById("detail-chat-page")[0]!)).not.toContain(hint);
+    expect(info.props.accessibilityLabel).toBe(hint);
+    if (!phone) expect(info.props.dataSet.bctip).toBe(hint);
+    await act(async () => info.props.onPress());
+    expect(textOf(hostsById("detail-chat-tip")[0]!)).toBe(hint);
+    await act(async () => info.props.onPress());
+    expect(hostsById("detail-chat-tip")).toHaveLength(0);
+    const facts = hostsById("detail-chat-facts")[0]!;
+    expect(facts.findByType(BrandMark).props).toMatchObject({ provider: "codex", hostId: "host-1" });
+    expect(facts.findAll((node) => String(node.type) === "Icon").map((node) => node.props.name)).toEqual(["Brain", "ShieldOff"]);
+    expect(textOf(facts)).toBe("GPT-6.3-Astra·HighFull access162k / 258k tokens (63%)");
+    const groups = hostChildren(facts);
+    for (const width of [540, 390, 320]) {
+      const layout = measureHostTree(facts, { width });
+      const frames = groups.map((group) => layout.get(group)!);
+      expect(frames.every((frame) => frame.left + frame.width <= width)).toBe(true);
+      expect(frames[2]!.top > frames[0]!.top).toBe(width < 540);
+    }
+    const renderHeader = hostsById("detail-chat")[0]!.props.renderPreviewHeader;
+    let plain!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      plain = TestRenderer.create(renderHeader({ model: "Model only", thinking: null, mode: null, context: null }));
+    });
+    expect(textOf(plain.root)).toBe("Model only");
+    expect(plain.root.findAll((node) => node.props.name === "Brain" || node.props.testID === "context-ring")).toHaveLength(0);
+    await act(async () => plain.unmount());
     expect(openAgent).not.toHaveBeenCalled();
     await act(async () => {
       if (phone) hostsById("detail-chat-modal")[0]!.props.onRequestClose();

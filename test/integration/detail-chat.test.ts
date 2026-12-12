@@ -76,6 +76,24 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await chat.waitFor({ state: "detached", timeout: 5000 });
       await visibility(false);
       await chat.getByText(desktop ? /Export ready/ : /Indexing/).first().waitFor({ timeout: 15_000 });
+      const info = page.getByTestId("detail-chat-info");
+      const hint = "Preview · Keeps unread status";
+      expect(await page.getByTestId("detail-chat-page").getByText(hint).count()).toBe(0);
+      const facts = chat.getByTestId("detail-chat-facts").or(chat.getByTestId("agent-pane-subtitle"));
+      await facts.waitFor({ timeout: 5000 });
+      expect(await facts.innerText()).toMatch(/lanes/i);
+      if (desktop) {
+        await info.hover();
+        await page.getByTestId("board-tip").getByText(hint).waitFor({ timeout: 3000 });
+        await capture("hover");
+        await page.mouse.move(0, 0);
+        await page.getByTestId("board-tip").waitFor({ state: "hidden", timeout: 3000 });
+      } else {
+        await info.click();
+        expect(await page.getByTestId("detail-chat-tip").innerText()).toBe(hint);
+        await info.click();
+        expect(await page.getByTestId("detail-chat-tip").count()).toBe(0);
+      }
       expect(await chat.locator('textarea:visible, [contenteditable="true"]:visible').count()).toBe(0);
       if (desktop) expect(await unread()).toBe(true);
       if (desktop) await page.keyboard.press("Escape");
