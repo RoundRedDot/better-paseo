@@ -33,10 +33,10 @@ export function summarizePlan(text: string): TodoSummary | null {
 }
 
 export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, event: PromptChange) => void) {
-  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; listeners: Set<() => void>; release?: () => void; backfill?: () => void; revision: number; watchers: number; historyWatchers: number }>();
+  const entries = new Map<string, { value: TodoSummary | null; seq?: number; epoch?: string; listeners: Set<() => void>; release?: (() => void) & { ready: Promise<void> }; backfill?: () => void; revision: number; watchers: number; searchers: number; historyWatchers: number }>();
   const entryFor = (id: string) => {
     let entry = entries.get(id);
-    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
+    if (!entry) { entry = { value: null, listeners: new Set(), revision: 0, watchers: 0, searchers: 0, historyWatchers: 0 }; entries.set(id, entry); }
     return entry;
   };
   const set = (id: string, value: TodoSummary | null, seq?: number, epoch?: string) => {
@@ -61,18 +61,20 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
       return () => { entry.listeners.delete(listener); };
     },
     allowHistory,
-    watch(id: string, history = true) {
+    watch(id: string, history = true, search = false) {
       const entry = entryFor(id);
       entry.watchers += 1;
       const disallow = history ? allowHistory(id) : undefined;
+      const firstSearch = search && ++entry.searchers === 1;
       const unwatch = () => {
         disallow?.();
+        if (search) entry.searchers--;
         if (--entry.watchers > 0) return;
         entry.release?.();
         entry.release = undefined;
         entry.backfill = undefined;
       };
-      if (entry.release) return unwatch;
+      if (entry.release) return Object.assign(unwatch, { ready: entry.release.ready, firstSearch });
       const timeline = api.agents.ref(id).timeline;
       let active = true;
       let ready = false;
@@ -125,10 +127,10 @@ export function createTodoSummaryStore(api: Api, onPromptChange?: (id: string, e
         if (item.type === "todo") set(id, summarizeTodo(item), seq, epoch);
         else if (item.type === "tool_call" && item.detail?.type === "plan") set(id, summarizePlan(item.detail.text), seq, epoch);
       });
-      entry.release = () => { active = false; subscription(); };
+      entry.release = Object.assign(() => { active = false; subscription(); }, { ready: subscription.ready });
       entry.backfill = backfill;
       void subscription.ready.then(() => { ready = true; backfill(); }).catch(() => {});
-      return unwatch;
+      return Object.assign(unwatch, { ready: subscription.ready, firstSearch });
     },
   };
 }
@@ -163,7 +165,10 @@ function storeFor(api: PaseoApi) {
 
 /** Share a card's live watch while searching, without asking for its Todo history. */
 export function watchSearchPrompt(api: PaseoApi, id: string) {
-  return storeFor(api).watch(id, false);
+  const watch = storeFor(api).watch(id, false, true);
+  const prompts = firstPromptStoreFor(api);
+  if (watch.firstSearch && prompts.read(id).state === "ready") prompts.onPromptChange(id, { type: "reopen" });
+  return watch;
 }
 
 export function useTodoSummary(api: PaseoApi | undefined, id: string, enabled: boolean, watch = true, history = true): TodoSummary | null {

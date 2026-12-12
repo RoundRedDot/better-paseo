@@ -220,6 +220,29 @@ describe("first-message search", () => {
     }
   });
 
+  it.each([true, false])("reads only after observation starts, including a retired details hit (cached=%s)", async (cached) => {
+    let ready!: () => void;
+    const barrier = new Promise<void>((resolve) => { ready = resolve; });
+    const subscribe = vi.fn(() => Object.assign(() => {}, { ready: barrier }));
+    let text = "Old Dragonfruit";
+    const refetch = vi.fn(async () => page(text));
+    const api = { agents: { ref: () => ({ timeline: { refetch, subscribe } }) } } as never;
+    const task = makeCard("between-watches");
+    if (cached) await firstPromptStoreFor(api).request(task.id);
+    const lanes = lanesFor([task]);
+    let current!: ReturnType<typeof useSearchFirstPrompts>;
+    function Probe() { current = useSearchFirstPrompts(api, lanes, "dragonfruit"); return null; }
+    act(() => { renderer = TestRenderer.create(<Probe />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(subscribe).toHaveBeenCalledOnce();
+    expect(refetch).toHaveBeenCalledTimes(cached ? 1 : 0);
+    // A rewind and the new first question happened before the subscription could deliver events.
+    text = "New question";
+    await act(async () => ready());
+    expect(current.messages.get(task.id)).toBe(text);
+    expect(refetch).toHaveBeenCalledTimes(cached ? 2 : 1);
+  });
+
   it("watches first prompts without a plan field, sharing and releasing the card subscription", async () => {
     let emit!: (update: unknown) => void;
     const release = vi.fn();

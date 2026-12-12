@@ -36,7 +36,7 @@ interface Store {
   readRequestedForDetails(agentId: string): FirstPrompt;
   /** What `read` returns right after `request(agentId)`: the same object, without reading or changing anything. */
   readRequested(agentId: string): FirstPrompt;
-  request(agentId: string, canRead?: () => boolean, owner?: object): Promise<void>;
+  request(agentId: string, canRead?: () => boolean, owner?: object, observed?: Promise<void>): Promise<void>;
   onPromptChange(agentId: string, event: PromptChange): void;
   claim(agentId: string, owner: object, canRead: () => boolean): void;
   release(owner: object): void;
@@ -82,9 +82,11 @@ export function createFirstPromptStore(api: Api): Store {
     for (const listener of [...listeners]) listener();
     changedAny();
   };
-  const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt) => {
+  const read = async (agentId: string, canRead: (() => boolean) | undefined, epoch: object, interrupted: FirstPrompt, observed?: Promise<void>) => {
     const save = (value: FirstPrompt) => { if (epochs.get(agentId) === epoch) set(agentId, value); };
     try {
+      // Live events are not replayed. A search must cover the gap before its watch was ready.
+      if (observed) await observed;
       let cursor: NonNullable<Parameters<PaseoAgentTimelineHandle["refetch"]>[0]>["cursor"];
       // One handle for every page: a cursor is one daemon's, and a routed API
       // could send a later page to another host once the card has left it.
@@ -144,7 +146,7 @@ export function createFirstPromptStore(api: Api): Store {
       set(agentId, event.type === "rewind" && seq !== undefined ? { state: "none" } : IDLE);
     },
     claim(agentId, owner, canRead) { owners.get(agentId)?.set(owner, canRead); },
-    request(agentId, canRead, owner) {
+    request(agentId, canRead, owner, observed) {
       if (!owner) owners.delete(agentId);
       if (owner && canRead) owners.get(agentId)?.set(owner, canRead);
       const previous = prompts.get(agentId);
@@ -155,7 +157,7 @@ export function createFirstPromptStore(api: Api): Store {
       epochs.set(agentId, epoch);
       const canContinue = owner && owners.get(agentId)?.has(owner) && canRead ? () => !owners.has(agentId) || [...owners.get(agentId)!.values()].some((allowed) => allowed()) : canRead;
       const interrupted = owner ? previous ?? IDLE : { state: "error" as const };
-      const request = read(agentId, canContinue, epoch, interrupted).finally(() => { if (pending.get(agentId) === request) { pending.delete(agentId); epochs.delete(agentId); } });
+      const request = read(agentId, canContinue, epoch, interrupted, observed).finally(() => { if (pending.get(agentId) === request) { pending.delete(agentId); epochs.delete(agentId); } });
       pending.set(agentId, request);
       return request;
     },
