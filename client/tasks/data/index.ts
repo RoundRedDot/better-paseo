@@ -1859,7 +1859,9 @@ function createStore(api: PaseoApi): TaskStore {
         ? isArchived(parentEntry.agent) ? "agent" : inArchivedWorkspace(parentAgentId) ? "workspace" : null
         : resolvedParents.get(parentAgentId)?.archived ? "agent" : null;
     const childIds = childrenByParent.get(id);
-    const readAt = readMarks.get(id);
+    // Clearing attention can finish after another failure. Only the occurrences
+    // included in the read may leave review, even if its timestamp is later.
+    const readAt = failsBySubagent(id, base.timing.lastUserMessageAt) ? undefined : readMarks.get(id);
     const turn = lastTurns.get(id);
     const lookup = turnTokenLookups.get(id);
     const usage = withRecordedTokens(base, lookup?.updatedAt === base.timing.updatedAt ? lookup.turn : undefined, turn);
@@ -3150,11 +3152,12 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
-  /** Whether the agent's card would show a provider subagent failure: one since its prompt, and since a read mark taken after it. */
+  /** Keep the same failed parents for sidebar counts and the full board. */
   function failsBySubagent(id: string, lastUserMessageAt: string | null): boolean {
     const readAt = readMarks.get(id);
-    const seen = readAt !== undefined && readAt >= epoch(lastUserMessageAt) ? readAt : Number.NEGATIVE_INFINITY;
-    return shownSubagents(subagentsByParent.get(id)).some((subagent) => subagent.status === "failed" && epoch(subagent.updatedAt) > epoch(lastUserMessageAt) && epoch(subagent.updatedAt) > seen);
+    return subagentsByParent.get(id)?.some(subagent => subagent.status === "failed"
+      && epoch(subagent.updatedAt) > epoch(lastUserMessageAt)
+      && (readAt === undefined || epoch(subagent.updatedAt) > readAt || !readMarks.has(subagentReadKey(id, subagent)))) ?? false;
   }
 
   /** The latest failure the board knows the time of: the last turn's error, or a provider subagent's. */
