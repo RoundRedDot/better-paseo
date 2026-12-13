@@ -142,3 +142,14 @@ describe("file open choices", () => {
     act(() => renderer.unmount());
   });
 });
+
+it("shows and selects the available terminal editors", () => {
+  const { renderer, onChange } = render("vim", true, ["vim", "nvim"]);
+  expect(button(renderer).props.accessibilityValue.text).toBe("Vim");
+  open(renderer);
+  const choices = radios(renderer);
+  expect(choices.map((node) => node.props.accessibilityLabel)).toEqual(["System app", "Vim", "Neovim"]);
+  act(() => choices[2]!.props.onPress());
+  expect(onChange).toHaveBeenCalledWith("nvim");
+  act(() => renderer.unmount());
+});

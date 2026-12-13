@@ -1,5 +1,5 @@
 import { accessSync, closeSync, constants, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, join, win32 } from "node:path";
+import { basename, delimiter, dirname, join, resolve, win32 } from "node:path";
 import { homedir } from "node:os";
 import { execFile } from "node:child_process";
 import { FILE_OPEN_APPS, FILE_OPEN_LABELS } from "../shared/file-open-apps";
@@ -39,6 +39,7 @@ export async function editorCommand(app: Editor, platform = process.platform): P
     ? (isLegacyWindows(app) ? windowsCandidates(app) : windowsGeneric(app)).find((candidate) => existsSync(candidate.path))
     : await firstExecutable(app, platform);
   if (!found) throw missing();
+  if (spec.kind === "terminal") return terminalCommand(platform === "win32" ? win32.resolve(found.path) : resolve(found.path), platform);
   // A bare PATH shim (the Cursor agent wrapper, for one) is not the IDE.
   if (platform === "darwin" && !spec.trustPath) {
     let actual = found.path;
@@ -46,6 +47,34 @@ export async function editorCommand(app: Editor, platform = process.platform): P
     if (!actual.includes(".app/")) throw missing();
   }
   return { command: found.path, args: [], completion: found.completion };
+}
+
+// Terminal accepts a command line. Keep both paths out of the script source.
+const MAC_EDITOR = `on run argv
+  tell application "Terminal"
+    do script "exec " & quoted form of (item 1 of argv) & " -- " & quoted form of (item 2 of argv)
+    activate
+  end tell
+end run`;
+
+function terminalCommand(editor: string, platform: NodeJS.Platform): EditorCommand {
+  if (platform === "darwin" && existsSync("/System/Applications/Utilities/Terminal.app") && executable("/usr/bin/osascript")) {
+    return { command: "/usr/bin/osascript", args: ["-e", MAC_EDITOR, editor], completion: "exit" };
+  }
+  if (platform === "linux") {
+    const command = pathDirs(delimiter).map((dir) => join(dir, "x-terminal-emulator")).find(executable);
+    if (command) return { command, args: ["-e", editor, "--"], completion: "spawn" };
+  }
+  if (platform === "win32") {
+    const command = pathDirs(win32.delimiter).map((dir) => win32.join(dir, "wt.exe")).find(existsSync);
+    if (command) return { command, args: ["-w", "new", "new-tab", "--", editor, "--"], completion: "exit" };
+  }
+  throw new EditorUnavailableError("No supported terminal is available for this editor");
+}
+
+function executable(path: string): boolean {
+  try { accessSync(path, constants.X_OK); } catch { return false; }
+  return statSync(path).isFile();
 }
 
 const LEGACY_WINDOWS = ["cursor", "vscode", "zed", "sublime"] as const;

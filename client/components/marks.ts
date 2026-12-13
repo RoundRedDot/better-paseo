@@ -149,6 +149,8 @@ export const MARK_IDS: ReadonlySet<string> = new Set([
   "editor:codebuddy",
   "editor:zed",
   "editor:sublime",
+  "editor:vim",
+  "editor:nvim",
   "editor:xcode",
   "editor:idea",
   "editor:webstorm",

@@ -4,7 +4,8 @@ import { PassThrough } from "node:stream";
 import { spawn, type ChildProcess } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LaunchUnconfirmedError, openInBrowser, openWithShell, waitForOpen } from "../../server/open-process";
+import * as editors from "../../server/editor-target";
+import { LaunchUnconfirmedError, openInBrowser, openInEditor, openWithShell, waitForOpen } from "../../server/open-process";
 
 const { queryBrowser } = vi.hoisted(() => ({ queryBrowser: vi.fn() }));
 
@@ -163,5 +164,39 @@ describe("open process completion", () => {
     await assertion;
     expect(child.kill).not.toHaveBeenCalled();
     expect(child.unref).toHaveBeenCalledOnce();
+  });
+});
+
+describe("opening terminal editors", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  afterEach(() => {
+    Object.defineProperty(process, "platform", platform);
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { os: "darwin", command: "/usr/bin/osascript", args: ["-e", "script", "/usr/bin/vim"], target: "/tmp/a'b $(date); 文.txt" },
+    { os: "linux", command: "/usr/bin/x-terminal-emulator", args: ["-e", "/usr/bin/vim", "--"], target: "/tmp/a'b $(date); 文.txt" },
+    { os: "win32", command: "C:\\bin\\wt.exe", args: ["-w", "new", "new-tab", "--", "C:\\bin\\vim.exe", "--"], target: "C:\\My Files\\a;b.txt" },
+  ])("keeps the path a single argument on $os", async ({ os, command, args, target }) => {
+    Object.defineProperty(process, "platform", { ...platform, value: os });
+    vi.spyOn(editors, "editorCommand").mockResolvedValue({ command, args, completion: "exit" });
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      const child = childProcess();
+      queueMicrotask(() => child.emit("exit", 0));
+      return child;
+    });
+    await openInEditor("vim", target);
+    const windows = os === "win32";
+    expect(spawn).toHaveBeenLastCalledWith(command, [...args, windows ? "C:\\My Files\\a\\;b.txt" : target],
+      expect.objectContaining({ windowsHide: !windows }));
+  });
+
+  it("rejects terminal control keys before sending a command to macOS", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    vi.spyOn(editors, "editorCommand").mockResolvedValue({ command: "/usr/bin/osascript", args: ["-e", "script", "/opt/bin/nvim"], completion: "exit" });
+    vi.mocked(spawn).mockClear();
+    await expect(openInEditor("nvim", "/tmp/file\nname")).rejects.toThrow("control characters");
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

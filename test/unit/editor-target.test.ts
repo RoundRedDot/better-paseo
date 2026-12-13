@@ -297,3 +297,43 @@ describe("file open preference", () => {
   });
 
 });
+
+describe("terminal editors", () => {
+  it.each(["vim", "nvim"] as const)("offers %s on macOS only with Terminal and the executable", async (app) => {
+    process.env.PATH = "/opt/My Tools";
+    expect(preferencesSchema.parse({ fileOpenApp: app }).fileOpenApp).toBe(app);
+    fs.executable.add(`/opt/My Tools/${app}`);
+    expect(await installedEditors("darwin")).toEqual([]);
+    fs.existing.add("/System/Applications/Utilities/Terminal.app");
+    fs.executable.add("/usr/bin/osascript");
+    expect(await installedEditors("darwin")).toEqual([app]);
+    expect(await editorCommand(app, "darwin")).toEqual({
+      command: "/usr/bin/osascript",
+      args: ["-e", expect.stringContaining("quoted form of (item 2 of argv)"), `/opt/My Tools/${app}`],
+      completion: "exit",
+    });
+  });
+
+  it("requires the Linux terminal emulator and passes the editor as a separate argument", async () => {
+    process.env.PATH = "/usr/bin";
+    fs.executable.add("/usr/bin/nvim");
+    await expect(editorCommand("nvim", "linux")).rejects.toBeInstanceOf(EditorUnavailableError);
+    fs.executable.add("/usr/bin/x-terminal-emulator");
+    expect(await installedEditors("linux")).toEqual(["nvim"]);
+    expect(await editorCommand("nvim", "linux")).toEqual({
+      command: "/usr/bin/x-terminal-emulator", args: ["-e", "/usr/bin/nvim", "--"], completion: "spawn",
+    });
+  });
+
+  it("opens a new Windows Terminal window only when both programs exist", async () => {
+    process.env.PATH = "D:\\Apps;D:\\My Tools";
+    fs.existing.add("D:\\Apps\\wt.exe");
+    expect(await installedEditors("win32")).toEqual([]);
+    fs.existing.add("D:\\My Tools\\vim.exe");
+    expect(await editorCommand("vim", "win32")).toEqual({
+      command: "D:\\Apps\\wt.exe", args: ["-w", "new", "new-tab", "--", "D:\\My Tools\\vim.exe", "--"], completion: "exit",
+    });
+    fs.existing.delete("D:\\Apps\\wt.exe");
+    expect(await installedEditors("win32")).toEqual([]);
+  });
+});

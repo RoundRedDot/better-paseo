@@ -13,7 +13,7 @@ export interface EditorLaunch {
   apps: readonly string[];
   commands: readonly string[];
   /** `cursor` and `sublime` keep the launch rules their tests already lock. */
-  kind: "cursor" | "electron" | "zed" | "sublime" | "cli";
+  kind: "cursor" | "electron" | "zed" | "sublime" | "cli" | "terminal";
   /** A PATH command counts on macOS even when it does not live inside a `.app`. */
   trustPath?: boolean;
   windowsExes: readonly string[];
@@ -83,6 +83,8 @@ export const EDITOR_LAUNCH: Record<EditorId, EditorLaunch> = {
   ),
   zed: launch(["Zed"], ["zed"], { kind: "zed" }),
   sublime: launch(["Sublime Text"], ["subl"], { kind: "sublime" }),
+  vim: launch([], ["vim"], { kind: "terminal", windowsExes: ["vim.exe"] }),
+  nvim: launch([], ["nvim"], { kind: "terminal", windowsExes: ["nvim.exe"], windowsFolders: [["Neovim"]] }),
   xcode: launch(["Xcode"], ["xed"], { trustPath: true }),
   idea: jetbrains(
     ["IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"],

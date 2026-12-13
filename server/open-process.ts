@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
+import { EDITOR_LAUNCH } from "./editor-catalog";
 import { editorCommand, isElectronEditor, type Editor } from "./editor-target";
 import { shellOpenCommand, type PathEntry } from "./open-path";
 
@@ -97,7 +98,7 @@ export async function openInBrowser(target: string): Promise<void> {
   await waitForOpen(child, completion, "Failed to open path");
 }
 
-/** Opens a file in the chosen editor without a shell. */
+/** Opens a file in the chosen editor on the daemon host. */
 export async function openInEditor(app: Editor, target: string): Promise<void> {
   const editor = await editorCommand(app);
   const env = { ...process.env };
@@ -106,7 +107,17 @@ export async function openInEditor(app: Editor, target: string): Promise<void> {
     if (key.toUpperCase() === "ELECTRON_RUN_AS_NODE") delete env[key];
   }
   if (isElectronEditor(app) && process.platform === "linux") env.DONT_PROMPT_WSL_INSTALL = "1";
-  const child = spawn(editor.command, [...editor.args, target], { detached: true, windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env });
+  const terminal = EDITOR_LAUNCH[app].kind === "terminal";
+  const args = [...editor.args, target];
+  // Terminal types the command into a new session. Control keys act before shell quoting.
+  if (terminal && process.platform === "darwin" && args.slice(2).some((arg) => /[\x00-\x1f\x7f]/.test(arg))) {
+    throw new Error("Terminal cannot open paths containing control characters");
+  }
+  // Windows Terminal treats semicolons as command separators even inside arguments.
+  const windowsTerminal = terminal && process.platform === "win32";
+  const child = spawn(editor.command, windowsTerminal ? args.map((arg) => arg.replaceAll(";", "\\;")) : args, {
+    detached: true, windowsHide: !windowsTerminal, stdio: ["ignore", "ignore", "pipe"], env,
+  });
   await waitForOpen(child, editor.completion === "spawn" ? "gui" : "exit", `Failed to open file with ${app}`);
 }
 
