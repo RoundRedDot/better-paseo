@@ -44,10 +44,27 @@ describe("Feishu decision in a reply", () => {
     const texts = renderer.root.findAll((node) => String(node.type) === "Text").map((node) => node.props.children);
     expect(texts.filter((item) => item === question || options.includes(item))).toEqual([question, ...options]);
     expect(JSON.stringify(renderer.toJSON())).not.toContain("owner_only");
-    const buttons = renderer.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityRole === "button");
-    expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(["Copy code"]);
-    await act(async () => { buttons[0]!.props.onPress(); });
+    const buttons = () => renderer.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityRole === "button");
+    expect(buttons().map((node) => node.props.accessibilityLabel)).toEqual(["Show raw data", "Copy code"]);
+    await act(async () => { buttons()[1]!.props.onPress(); });
     expect(copyText).toHaveBeenCalledWith(source);
+  });
+
+  it.each(["ios", "android", "web"])("switches to the exact JSON and back on %s", async (os) => {
+    platform.__rnMockOS = os;
+    const original = JSON.stringify({ options, question: `  ${question}  ` }, null, 2);
+    act(() => { renderer = TestRenderer.create(view(fence(original))); });
+    const press = async (label: string) => {
+      const button = renderer.root.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label);
+      await act(async () => { button.props.onPress(); });
+    };
+    await press("Show raw data");
+    expect(renderer.root.findByType(SyntaxHighlightBlock).props).toMatchObject({ code: original, language: "json" });
+    await press("Copy code");
+    expect(copyText).toHaveBeenCalledWith(original);
+    await press("Show questions");
+    expect(renderer.root.findAllByType(SyntaxHighlightBlock)).toHaveLength(0);
+    expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.children === question)).toHaveLength(1);
   });
 
   it("waits for the closing fence and defaults to owner-only", () => {
