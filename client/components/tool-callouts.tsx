@@ -17,6 +17,7 @@ import { ToolOutput, DiffPreview } from "./tool-output";
 import { ImageMeta, ImagePreview } from "./image-preview";
 import { formatImageBytes } from "./image-format";
 import { ImageViewer } from "./image-viewer";
+import { useShownImageUri } from "./shown-image-uri";
 import { GitHubBody } from "./github-body";
 import { MarkdownView } from "./markdown/markdown-view";
 import { ReasoningSections } from "./reasoning-trace";
@@ -411,11 +412,13 @@ function ToolCalloutContent({
     setViewerWanted(false);
     toast.error(imageFile?.error ?? "The image could not be read.");
   }, [unreadable, imageFile, toast]);
-  const viewer = viewerWanted && imageFile?.dataUri ? (
+  // Made only while the viewer is open: the card it opens from may be in a closed panel.
+  const viewerUri = useShownImageUri(viewerWanted ? imageFile?.dataUri ?? undefined : undefined);
+  const viewer = viewerWanted && viewerUri && imageFile ? (
     <ImageViewer
       open={viewerWanted}
       onClose={closeViewer}
-      uri={imageFile.dataUri}
+      uri={viewerUri}
       width={imageFile.width}
       height={imageFile.height}
       label={filePath ?? ""}
