@@ -192,7 +192,10 @@ describe("install build", () => {
       for (const entry of ["test", "docs", "tools", "skills"]) {
         expect(existsSync(path.join(checkout, entry)), entry).toBe(false);
       }
-      const script = path.join(checkout, "scripts/build-client.mjs");
+      // Node resolves the module URL through directory aliases but keeps the launch path in argv.
+      const alias = path.join(temp, "linked-checkout");
+      symlinkSync(checkout, alias, "junction");
+      const script = path.join(alias, "scripts/build-client.mjs");
       const lock = JSON.parse(readFileSync(path.join(checkout, "package-lock.json"), "utf8")) as {
         packages: Record<string, { dev?: boolean; os?: string[]; cpu?: string[] }>;
       };
@@ -265,6 +268,7 @@ describe("install build", () => {
       });
       expect(run.error).toBeUndefined();
       expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("build-client: bundle");
       expect(readdirSync(checkout).filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
       for (const entry of [
         "index.client.ts", "index.server.ts", "tsconfig.json", "package.json", manifest.icon,

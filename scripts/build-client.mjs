@@ -559,7 +559,8 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node preserves directory aliases in argv but resolves them in the module URL.
+if (process.argv[1] && path.relative(realpathSync(process.argv[1]), fileURLToPath(import.meta.url)) === "") {
   main().catch((error) => {
     console.error(error);
     process.exit(1);
