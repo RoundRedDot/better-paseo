@@ -18,9 +18,10 @@ export function FloatingPanel(props: FormPanelProps) {
   const { stage, insets } = props;
   const width = floatingWidth(stage.width, stage.gutter);
   const bottom = floatingBottom(insets);
-  // The native scroll viewport starts below the workspace tabs.
+  // The preview scrolls below the model line, native timelines below the workspace tabs.
+  const topGap = Platform.OS === "web" ? 12 : TABLET_SHEET.topGap;
   const maxHeight = stage.viewportTop === undefined ? undefined
-    : Math.max(0, Math.floor(stage.height - bottom - Math.max(insets.top, stage.viewportTop) - TABLET_SHEET.topGap));
+    : Math.max(0, Math.floor(stage.height - bottom - Math.max(insets.top, stage.viewportTop) - topGap));
   return (
     <BottomPanel
       {...panel}

@@ -274,6 +274,7 @@ const web = {
   glides: [] as number[],
   row: 0,
   pane: null as { left: number; right: number; contentRight: number } | null,
+  preview: false,
   reserveHost: false,
   timelinePadding: "16px",
   /** Each node's inline `-webkit-app-region`, by test ID. */
@@ -331,6 +332,7 @@ function fakeElement(testID?: string): unknown {
   content.ownerDocument = doc;
   return {
     setAttribute() {}, ownerDocument: doc,
+    closest: (selector: string) => web.preview && selector === '[data-testid="detail-chat"]' ? column : null,
     get parentElement() {
       if (testID !== "details-pane-probe") return null;
       if (nativeViewport.current) {
@@ -475,6 +477,7 @@ beforeEach(() => {
   web.openPreviews = [];
   web.hidden = false;
   web.pane = null;
+  web.preview = false;
   web.reserveHost = false;
   web.timelinePadding = "16px";
   web.appRegion.clear();
@@ -661,6 +664,19 @@ describe("form", () => {
     await act(async () => fake.api.open(AGENT, "a"));
     expect(byTestId(renderer, "details-floating")).not.toBeNull();
     expect(web.timelinePadding).toBe("16px");
+  });
+
+  it.each([true, false])("limits desktop maximization to the scroll viewport only in the card preview (preview=%s)", async (preview) => {
+    webDesktop();
+    resetSafeInsets({ top: 0, bottom: 0 });
+    web.preview = preview;
+    web.pane = { left: 1080, right: 1440, contentRight: 1440 };
+    const renderer = render(slot());
+    await act(async () => fake.api.open(AGENT, "a"));
+    layOut(renderer, "details-floating", 220);
+    act(() => byTestId(renderer, "details-handle")!.props.onPress());
+    const height = value(flat(byTestId(renderer, "details-floating")!.props.style).height);
+    expect(screen.height - 12 - Number(height)).toBe(preview ? 112 : 24);
   });
 
   it("keeps the floating form without reserving the timeline when the desktop pane is too narrow", async () => {

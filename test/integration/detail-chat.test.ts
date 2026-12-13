@@ -276,6 +276,46 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await chat.getByTestId("work-filter:file").click({ timeout: 5000 });
       await expect.poll(() => steps.getByTestId("work-step-cell").filter({ visible: true }).count()).toBe(2);
       if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, "preview-work.png") });
+      const panel = chat.getByTestId("details-floating");
+      const handle = chat.getByTestId("details-handle");
+      const top = async () => Math.round((await panel.boundingBox())!.y);
+      const limit = () => chat.getByTestId("agent-chat-scroll")
+        .evaluate((node) => Math.ceil(node.getBoundingClientRect().top) + 12);
+      const drag = async (dy: number) => {
+        const box = (await handle.boundingBox())!;
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + dy, { steps: 12 });
+        await page.mouse.up();
+      };
+      const capture = async (name: string) => {
+        if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, `handle-${name}.png`) });
+      };
+      const initial = await top();
+      await handle.click();
+      await page.waitForTimeout(400);
+      await capture("full");
+      const full = await top();
+      await handle.click();
+      await expect.poll(top).toBe(initial);
+      await drag(-85);
+      await page.waitForTimeout(400);
+      await capture("drag");
+      const dragged = await top();
+      expect(full).toBe(await limit());
+      expect(dragged).toBe(initial - 85);
+      await handle.click();
+      await expect.poll(top).toBe(await limit());
+      await handle.click();
+      await expect.poll(top).toBe(dragged);
+      await drag(40);
+      await expect.poll(top).toBe(dragged + 40);
+      await drag(-450);
+      await expect.poll(top).toBe(await limit());
+      await page.setViewportSize({ width: 1490, height: 780 });
+      await expect.poll(top).toBe(await limit());
       expect(errors).toEqual([]);
     } finally {
       await client.close();

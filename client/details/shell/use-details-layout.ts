@@ -63,11 +63,13 @@ export function useDetailsLayout(pointer: boolean, host: HostList | null, reserv
       const contentRight = "contentRight" in box ? box.contentRight : undefined;
       const canReserveTimeline = "canReserveTimeline" in box ? box.canReserveTimeline : undefined;
       const content = !host && !viewport;
-      const viewportTop = Platform.OS !== "web" && "top" in box ? box.top : undefined;
+      const preview = Platform.OS === "web" && pointer &&
+        (node as unknown as HTMLElement | null)?.closest?.('[data-testid="detail-chat"]');
+      const viewportTop = (Platform.OS !== "web" || preview) && "top" in box ? box.top : undefined;
       setMeasurement((current) => current.ready && current.bounds?.left === left && current.bounds.right === right && current.bounds.contentRight === contentRight && current.bounds.canReserveTimeline === canReserveTimeline && current.bounds.content === content && current.bounds.viewportTop === viewportTop
         ? current : { bounds: { left, right, contentRight, canReserveTimeline, content, viewportTop }, ready: true });
     });
-  }, [host, probe, width]);
+  }, [host, probe, width, pointer]);
   useEffect(measure, [measure, height]);
   useEffect(() => host?.observeResize?.(measure), [host, measure]);
   useEffect(() => {

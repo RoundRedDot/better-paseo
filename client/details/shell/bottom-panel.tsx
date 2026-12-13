@@ -94,7 +94,7 @@ export interface BottomPanelProps {
   bottomPad: number;
   /** Height the detents divide. */
   available: number;
-  /** The floating panel's hard ceiling under the native timeline viewport top. */
+  /** The floating panel's hard ceiling under the timeline viewport top. */
   maxHeight?: number;
   children: ReactNode;
 }
@@ -125,10 +125,14 @@ export function BottomPanel(props: BottomPanelProps) {
   const [fixed, setFixed] = useState(props.detent === "full");
   // A height within a point of the cap is the cap: the content passes it.
   const capped = measured !== null && measured >= cap - 1;
-  const heights = useMemo(
-    () => panelHeights(props.form, capped ? Number.POSITIVE_INFINITY : measured ?? 0, available, maxHeight),
-    [props.form, capped, measured, available, maxHeight],
-  );
+  const mouseResizable = Platform.OS === "web" && props.form === "floating" && maxHeight !== undefined;
+  const [resized, setResized] = useState<number | null>(null);
+  const custom = mouseResizable ? resized : null;
+  const heights = useMemo(() => {
+    const sizes = panelHeights(props.form, capped ? Number.POSITIVE_INFINITY : measured ?? 0, available, maxHeight);
+    if (custom !== null) sizes.fit = Math.min(custom, sizes.full);
+    return sizes;
+  }, [props.form, capped, measured, available, maxHeight, custom]);
   const heightsRef = useRef(heights);
   heightsRef.current = heights;
   const height = useRef(new Animated.Value(props.detent === "full" ? initialFull : 0)).current;
@@ -270,9 +274,10 @@ export function BottomPanel(props: BottomPanelProps) {
       fix();
       moveHeight(heights.full, ms);
     } else if (fixedRef.current) {
-      moveHeight(heights.fit, ms, free);
+      if (custom !== null && now.current.height === heights.fit) return;
+      moveHeight(heights.fit, ms, custom === null ? free : undefined);
     }
-  }, [detent, heights.full, heights.fit, fix, free, moveHeight]);
+  }, [detent, heights.full, heights.fit, custom, fix, free, moveHeight]);
 
   // Keep the phone drawer still while navigating; the floating panel fits the new block.
   const panelRef = useRef<View>(null);
@@ -381,7 +386,7 @@ export function BottomPanel(props: BottomPanelProps) {
       else translate.setValue(0);
       moveHeight(target, ms, () => {
         settling.current = null;
-        if (next === "fit") free();
+        if (next === "fit" && custom === null) free();
       });
       if (next !== latest.current.detent) latest.current.onDetent(next);
     };
@@ -424,7 +429,7 @@ export function BottomPanel(props: BottomPanelProps) {
         settle(latest.current.detent, 0);
       },
     };
-  }, [fix, free, moveHeight, setHeight, setTranslate, translate]);
+  }, [fix, free, moveHeight, setHeight, setTranslate, translate, custom]);
   props.dragRef.current = drag;
 
   const handlePan = useMemo(() => panelResponder({
@@ -462,6 +467,52 @@ export function BottomPanel(props: BottomPanelProps) {
     }),
   }), [drag, lift]);
   props.body.setPanHandlers(bodyPan.panHandlers as unknown as Record<string, unknown>);
+
+  // Mouse resizing is continuous. Keep the last chosen height as the return
+  // point for both the handle and the toolbar's maximize button.
+  const handleRef = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (!mouseResizable) return;
+    const handle = handleRef.current as unknown as HTMLElement;
+    const panel = panelRef.current as unknown as HTMLElement;
+    let start: { y: number; height: number; min: number } | null = null;
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.button !== 0) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      const body = panel.querySelector<HTMLElement>('[data-testid="hover-preview-body"]');
+      const height = panel.getBoundingClientRect().height;
+      const min = body ? height - body.clientHeight + 40 : height;
+      start = { y: event.clientY, height, min: Math.min(height, min) };
+    };
+    const move = (event: PointerEvent) => {
+      if (!start) return;
+      const dy = start.y - event.clientY;
+      if (!dragging.current && Math.abs(dy) < 3) return;
+      dragging.current = true;
+      dragged.current = true;
+      fix();
+      setHeight(Math.min(heightsRef.current.full, Math.max(start.min, start.height + dy)));
+    };
+    const end = () => {
+      if (!start) return;
+      start = null;
+      if (!dragging.current) return;
+      dragging.current = false;
+      setTimeout(() => { dragged.current = false; }, 0);
+      const full = now.current.height >= heightsRef.current.full;
+      if (!full) setResized(now.current.height);
+      latest.current.onDetent(full ? "full" : "fit");
+    };
+    handle.addEventListener("pointerdown", down);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", end);
+    return () => {
+      handle.removeEventListener("pointerdown", down);
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", end);
+    };
+  }, [mouseResizable, fix, setHeight]);
 
   const toggle = useCallback(() => {
     if (dragged.current) return;
@@ -512,11 +563,12 @@ export function BottomPanel(props: BottomPanelProps) {
         >
           <View testID="details-handle-zone" {...handlePan.panHandlers} style={[styles.handle, Platform.OS === "web" && styles.grab]}>
             <Pressable
+              ref={handleRef}
               testID="details-handle"
               accessibilityRole="button"
               accessibilityLabel={toolbarLabel(full ? "Shrink details" : "Expand details", language)}
               onPress={toggle}
-              style={styles.handlePress}
+              style={[styles.handlePress, mouseResizable && styles.grab]}
             >
               <View style={styles.grabber} />
             </Pressable>
