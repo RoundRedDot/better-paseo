@@ -138,6 +138,17 @@ function expandHome(path: string): string {
 }
 
 /**
+ * Whether the path as written names an absolute location (`/shots/a.png`,
+ * `~/shots/a.png`, `file:///shots/a.png`). A relative path stays a reference to
+ * the workspace, so it never widens the read; Paseo's own renderer makes the
+ * same distinction.
+ */
+function isWrittenAbsolute(path: string): boolean {
+  const bare = path.trim().startsWith("file://") ? path.trim().slice("file://".length) : path.trim();
+  return isAbsolute(expandHome(bare));
+}
+
+/**
  * `stripSelector`, unless the whole string names a file: a path with a space,
  * `#` or `:` in it (`My Shots/a.png`) is a real name, not a path plus selector.
  * The result is absolute. When `allowBeside` is true (explicit user file
@@ -213,6 +224,82 @@ async function resolveMaterializedProviderImage(target: string): Promise<string 
     // Ignore inaccessible tmpdir.
   }
   return null;
+}
+
+/**
+ * Directories under `$PASEO_HOME` that hold user content rather than daemon
+ * state: pasted uploads, desktop attachments, agent-written plans and the
+ * managed worktrees. Paseo's own guard lets clients read these back. Anything
+ * else under `$PASEO_HOME` (credentials, config, plugins, the attachment store
+ * itself, which keeps its hash-only rule) stays reserved.
+ */
+const USER_CONTENT_DIRECTORIES = ["uploads", "desktop-attachments", "plans", "worktrees"];
+
+/** Leadings bytes that identify each format the client is allowed to draw. */
+const IMAGE_SIGNATURES: Record<string, (header: Buffer) => boolean> = {
+  png: (bytes) => bytes.length >= 8 && bytes.toString("latin1", 0, 8) === "\x89PNG\r\n\x1a\n",
+  jpg: (bytes) => bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+  jpeg: (bytes) => bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+  gif: (bytes) => bytes.length >= 6 && bytes.toString("latin1", 0, 4) === "GIF8",
+  webp: (bytes) => bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP",
+  avif: (bytes) => bytes.length >= 12 && bytes.toString("latin1", 4, 8) === "ftyp",
+  bmp: (bytes) => bytes.length >= 2 && bytes.toString("latin1", 0, 2) === "BM",
+  ico: (bytes) => bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0,
+  svg: (bytes) => {
+    const head = bytes.toString("utf8", 0, Math.min(bytes.length, 1024)).replace(/^\uFEFF/, "").trimStart().toLowerCase();
+    return head.startsWith("<svg") || head.startsWith("<?xml");
+  },
+};
+
+/**
+ * Paseo's own renderer shows a local image wherever it lives: for an absolute
+ * path outside the workspace it reads with the file's own directory as the
+ * root (`resolveFilePreviewReadTarget` in the client), so a screenshot Codex
+ * left in the temp directory or a file in an external Git worktree still
+ * renders. An automatic read here mirrors that rule and keeps Paseo's own
+ * boundary: daemon state (credentials, keys, config) stays out.
+ *
+ * The extension allowlist alone is not enough for a path the user did not
+ * click, so the leading bytes have to match the format the extension claims.
+ */
+async function resolveReferencedImage(target: string, kind: string): Promise<{ path: string } | { error: string }> {
+  const denied = { error: "Image is outside the workspace" } as const;
+  let realTarget: string;
+  try {
+    realTarget = await realpath(target);
+  } catch {
+    return denied;
+  }
+  const home = resolve(expandHome(process.env.PASEO_HOME || join(homedir(), ".paseo")));
+  const reserved = (candidate: string) => {
+    if (!isWithinDir(home, candidate)) return false;
+    const top = relative(home, candidate).split(sep)[0] ?? "";
+    return !USER_CONTENT_DIRECTORIES.includes(top);
+  };
+  // Both the named path and its target have to clear the reserved area, so a
+  // link dropped in `$PASEO_HOME` cannot borrow an outside file's reach.
+  if (reserved(resolve(target)) || reserved(realTarget)) return denied;
+  let entry: Stats;
+  try {
+    entry = await stat(realTarget);
+  } catch {
+    return denied;
+  }
+  if (!entry.isFile() || entry.size === 0) return denied;
+  if (entry.size > MAX_IMAGE_BYTES) return { error: "Too large to preview" };
+  const signature = IMAGE_SIGNATURES[kind];
+  if (!signature) return denied;
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(realTarget, "r");
+    const headerBuffer = Buffer.alloc(Math.min(4096, entry.size));
+    const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
+    return signature(headerBuffer.subarray(0, bytesRead)) ? { path: realTarget } : denied;
+  } catch {
+    return denied;
+  } finally {
+    await handle?.close();
+  }
 }
 
 /**
@@ -400,23 +487,35 @@ export default function contribute(server: PluginServerContext) {
     const target = isAbsolute(requested) ? requested : resolve(input.cwd, requested);
     let handle: FileHandle | null = null;
     try {
-      const confined = await resolveInsideWorkspace(target, input.cwd)
+      let confined = await resolveInsideWorkspace(target, input.cwd)
         ?? await resolveMaterializedProviderImage(target);
       if (!confined) {
         const denied = { ...empty, error: "Image is outside the workspace" };
-        if (!input.agentId || !context?.paseo) return denied;
-        const agent = (await context.paseo.agents.ref(input.agentId).refresh())?.agent;
-        if (!agent || agent.cwd !== input.cwd) return denied;
-        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt);
-        if (!bytes) return denied;
-        const version = "codex:" + createHash("sha256").update(bytes).digest("hex");
-        if (input.known === version) return { ...empty, error: null, version, unchanged: true };
-        const size = readImageSize(bytes, kind);
-        return {
-          dataUri: `data:${mime};base64,${bytes.toString("base64")}`,
-          mime, width: size?.width ?? null, height: size?.height ?? null,
-          bytes: bytes.length, error: null, version,
-        };
+        // A Codex rollout records the pixels it showed, so its own gallery wins over
+        // whatever now sits at the path: the author of that recovery keeps it first.
+        let bytes: Buffer | null = null;
+        if (input.agentId && context?.paseo) {
+          const agent = (await context.paseo.agents.ref(input.agentId).refresh())?.agent;
+          if (agent && agent.cwd === input.cwd) {
+            bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt);
+          }
+        }
+        if (bytes) {
+          const version = "codex:" + createHash("sha256").update(bytes).digest("hex");
+          if (input.known === version) return { ...empty, error: null, version, unchanged: true };
+          const size = readImageSize(bytes, kind);
+          return {
+            dataUri: `data:${mime};base64,${bytes.toString("base64")}`,
+            mime, width: size?.width ?? null, height: size?.height ?? null,
+            bytes: bytes.length, error: null, version,
+          };
+        }
+        // Paseo's own renderer shows an absolute path wherever it lives; a relative
+        // one still means "inside the workspace".
+        if (!isWrittenAbsolute(input.path)) return denied;
+        const referenced = await resolveReferencedImage(target, kind);
+        if ("error" in referenced) return { ...empty, error: referenced.error };
+        confined = referenced.path;
       }
       const entry = await stat(confined);
       if (!entry.isFile()) return { ...empty, error: "Not a file" };

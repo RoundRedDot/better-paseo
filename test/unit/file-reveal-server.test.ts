@@ -623,7 +623,7 @@ describe("automatic file.image and file.stat stay within the current workspace",
     await symlink(join(outsideDir, "secret.txt"), join(workspaceA, "escape.txt"));
   });
 
-  it("reads an in-workspace image, and refuses sibling, cross-project, absolute outside, and symlink-escape images", async () => {
+  it("reads an in-workspace image and a referenced absolute path, while refusing sibling, traversal, and symlink-escape images", async () => {
     const image = await revealHandler("file.image");
     const listProjects = vi.fn(async () => ({
       projects: [{ projectRootPath: workspaceA }, { projectRootPath: workspaceB }],
@@ -640,10 +640,10 @@ describe("automatic file.image and file.stat stay within the current workspace",
     expect(crossProject.error).toBeTruthy();
     expect(listProjects).not.toHaveBeenCalled();
 
-    // Direct outside absolute path or ../ traversal: refused.
+    // An absolute path renders wherever it lives, as Paseo's own renderer does.
     const outside = await image({ cwd: workspaceA, path: join(outsideDir, "secret.png") }, context) as Record<string, unknown>;
-    expect(outside.dataUri).toBeNull();
-    expect(outside.error).toBeTruthy();
+    expect(outside.error).toBeNull();
+    expect(outside.dataUri).toMatch(/^data:image\/png;base64,/);
 
     const traversal = await image({ cwd: workspaceA, path: "../outside/secret.png" }, context) as Record<string, unknown>;
     expect(traversal.dataUri).toBeNull();
@@ -653,6 +653,36 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const escaped = await image({ cwd: workspaceA, path: "shots/escape.png" }, context) as Record<string, unknown>;
     expect(escaped.dataUri).toBeNull();
     expect(escaped.error).toBeTruthy();
+  });
+
+  it("reads a referenced outside image only when its bytes match the extension and stay out of daemon state", async () => {
+    const image = await revealHandler("file.image");
+    const spoofed = join(outsideDir, "spoofed.png");
+    const huge = join(outsideDir, "huge.png");
+    await writeFile(spoofed, "not a png at all\n");
+    await writeFile(huge, Buffer.concat([PNG_1PX, Buffer.alloc(3 * 1024 * 1024 + 1)]));
+
+    const wrongBytes = await image({ cwd: workspaceA, path: spoofed }) as Record<string, unknown>;
+    expect(wrongBytes.dataUri).toBeNull();
+    expect(wrongBytes.error).toBe("Image is outside the workspace");
+
+    const tooLarge = await image({ cwd: workspaceA, path: huge }) as Record<string, unknown>;
+    expect(tooLarge.dataUri).toBeNull();
+    expect(tooLarge.error).toBe("Too large to preview");
+
+    const prevPaseoHome = process.env.PASEO_HOME;
+    const fakePaseoHome = join(root, "guard-paseo-home");
+    try {
+      await mkdir(fakePaseoHome, { recursive: true });
+      await writeFile(join(fakePaseoHome, "state.png"), PNG_1PX);
+      process.env.PASEO_HOME = fakePaseoHome;
+      await expect(image({ cwd: workspaceA, path: join(fakePaseoHome, "state.png") })).resolves.toMatchObject({
+        dataUri: null, error: "Image is outside the workspace",
+      });
+    } finally {
+      if (prevPaseoHome === undefined) delete process.env.PASEO_HOME;
+      else process.env.PASEO_HOME = prevPaseoHome;
+    }
   });
 
   it("recovers only matching Codex ImageView outputs, in order, without reading outside files", async () => {
