@@ -65,7 +65,8 @@ vi.mock("../../client/image-file", async (importOriginal) => {
     ...actual,
     useImageFile: (path?: string, cwd?: string | null) => {
       if (!path) return null;
-      imageRead(path, cwd);
+      const pending = imageRead(path, cwd);
+      if (pending) return pending;
       const size = imageSizes.get(path) ?? { width: 40, height: 30 };
       return {
         dataUri: `data:image/png;base64,${path.endsWith("/a.png") ? "AAAA" : "BBBB"}`,
@@ -245,6 +246,24 @@ describe("an image's viewer from the timeline", () => {
 });
 
 describe("a timeline reply gallery", () => {
+  it.each([
+    ["/home/alice/shots/a.png", "~/shots/a.png"],
+    ["/home/alice-other/shots/a.png", "/home/alice-other/shots/a.png"],
+  ])("formats the import prompt for %s using the daemon home", async (importPath, label) => {
+    const importImage = vi.fn().mockResolvedValue(undefined);
+    imageRead.mockReturnValueOnce({ ...file, dataUri: null, importPath, importImage });
+    const renderer = render(React.createElement(PathContext.Provider, {
+      value: { home: "/home/alice", roots: [], mode: "relative" },
+    }, React.createElement(LocalImage, { path: "../shots/a.png", context: { tokens } })));
+    try {
+      expect(renderer.root.findByProps({ selectable: true }).props.children).toBe(label);
+      await press(renderer.root.findByProps({ testID: "import-reply-image" }));
+      expect(importImage).toHaveBeenCalledOnce();
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("reads the thumbnail and the next image from the task directory", async () => {
     const cwd = "/workspace/task";
     const first = "../shots/a.png";

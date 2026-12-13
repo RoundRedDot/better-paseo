@@ -7,7 +7,7 @@ import { useImageFile, type ImageFile } from "../../../image-file";
 import { radiusV2, space } from "../../theme-tokens";
 import { useHomeDirectory } from "../../../state/home-directory";
 import { PathContext } from "../../../ui/path-text";
-import { formatPath } from "../../../paths/format-path";
+import { formatPath, shortenHome } from "../../../paths/format-path";
 import { useHover } from "../../../ui/use-hover";
 import { useEnhancerPreferences } from "../../../preferences";
 import { toolbarLabel } from "../../../i18n/toolbar-strings";
@@ -45,7 +45,7 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
     <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, Platform.OS === "web" ? styles.indented : styles.centered]}>
       <PathContext.Provider value={imagePaths}>
         {file?.importPath && file.importImage ? (
-          <ImportImage key={file.importPath} path={file.importPath} save={file.importImage}
+          <ImportImage key={file.importPath} path={shortenHome(file.importPath, home)} save={file.importImage}
             zh={resolveLanguage(language) === "zh"} tokens={context.tokens} />
         ) : context.imagePaths === undefined ? (
           <ImagePreview bleed path={path} file={file} tokens={context.tokens}
