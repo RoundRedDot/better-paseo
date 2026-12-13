@@ -183,6 +183,8 @@ const ZH: Readonly<Record<string, string>> = {
   "Resize browser": "调整浏览器尺寸", "Resized browser": "已调整浏览器尺寸", "Read browser logs": "读取浏览器日志",
   "Run JavaScript": "运行 JavaScript", "Ran JavaScript": "已运行 JavaScript",
   "Update steps": "更新步骤",
+  "Feishu · Owner only": "飞书单选 · 仅限所有者",
+  "Feishu · Single choice": "飞书单选",
   "Select one": "单选",
   "Free text": "自由回答",
   Dismissed: "已取消回答",

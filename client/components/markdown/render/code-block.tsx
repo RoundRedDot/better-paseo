@@ -7,6 +7,7 @@ import type { RenderContext } from "./context";
 import { FadeIn } from "../../../ui/fade-in";
 import { codeSurface } from "../../host-font-escape";
 import { codeLanguage, fenceClosed, isTextFence } from "./text";
+import { FeishuDecisionCard, parseFeishuDecision } from "./feishu-decision";
 import { MarkdownCodePreview } from "./code-preview";
 import { selectionColorProps } from "../../text-selection";
 
@@ -58,6 +59,11 @@ export function CodeBlock({
   }
 
   const closed = !open || token.codeBlockStyle === "indented" || fenceClosed(token.raw);
+
+  if (context.replyGutter !== undefined && token.lang === "feishu-decision" && fenceClosed(token.raw)) {
+    const decision = parseFeishuDecision(token.text);
+    if (decision) return <FeishuDecisionCard decision={decision} source={token.text} context={context} />;
+  }
 
   // A block the reader unfolded fades in like any expanded body (plan §3.7).
   const Frame = collapseCode && variant === "compact" ? FadeIn : View;
