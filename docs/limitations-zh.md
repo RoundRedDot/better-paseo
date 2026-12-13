@@ -13,8 +13,8 @@ Better Paseo 只能画 Paseo 插件 SDK 允许插件画的东西。下面列出�
 | 做不到 | 现在的做法 | 等待 |
 | --- | --- | --- |
 | 点文件时在 Paseo 的文件面板中打开。插件拿不到跳转到文件的导航；0.13 允许插件添加文件查看器，但仍不能打开文件。 | 桌面上用默认应用打开，或在访达、资源管理器中显示；触控设备上复制路径（见[打开文件](../README-zh.md#打开文件)）。 | [getpaseo/paseo#7318](https://github.com/getpaseo/paseo/pull/7318)，未合并 |
-| 显示随提问发送的图片和附件。Paseo 0.17.0 至 0.19.1（2026-12-04 核对）交给插件的条目里没有它们，插件也无从得知提问带过附件。 | 「增强提问气泡」默认关闭，提问连同图片和附件由 Paseo 绘制。打开后，这类提问只显示文字；会发送图片或文件时请关闭。这只是规避，不是修复。 | Issue [#11559](https://github.com/getpaseo/paseo/issues/11559)；[#11609](https://github.com/getpaseo/paseo/pull/11609)，截至 2026-12-04 未合并 |
-| 在插件的提问气泡上提供 Paseo 的回退菜单，在插件的回复信息栏上提供 Fork 操作。插件只能整行替换，借不到宿主的菜单。 | 需要回退时关闭「增强提问气泡」，需要 Fork 时关闭「回复使用插件 Markdown」。 | [#6677](https://github.com/getpaseo/paseo/pull/6677)（回退）、[#7462](https://github.com/getpaseo/paseo/pull/7462)（Fork），未合并 |
+| 显示随提问发送的图片和附件。Paseo 0.17.0 至 0.19.1（2026-12-04 核对）交给插件的条目里没有它们，插件也无从得知提问带过附件。 | 提问连同图片和附件由 Paseo 绘制。 | Issue [#11559](https://github.com/getpaseo/paseo/issues/11559)；[#11609](https://github.com/getpaseo/paseo/pull/11609)，截至 2026-12-04 未合并 |
+| 在插件的提问气泡上提供 Paseo 的回退菜单，在插件的回复信息栏上提供 Fork 操作。插件只能整行替换，借不到宿主的菜单。 | 提问使用 Paseo 原生回退菜单。需要 Fork 时关闭「回复使用插件 Markdown」。 | [#6677](https://github.com/getpaseo/paseo/pull/6677)（回退）、[#7462](https://github.com/getpaseo/paseo/pull/7462)（Fork），未合并 |
 | 让 Paseo 的 Ctrl/Cmd+F 定位到插件画的行。 | 插件自己的查找栏，搜索已加载的消息（见[查找文字](../README-zh.md#查找文字)）。 | 尚无上游提案 |
 | 让插件行与原生工具行间距一致。Paseo 在每个插件行下方留 16pt 间距。 | 「紧凑行距」和「紧凑回复间距」在安全的地方把大部分间距收回。 | [#6602](https://github.com/getpaseo/paseo/pull/6602)，未合并 |
 | 实时跟随 Paseo 外观设置里的字体修改。Paseo 不向插件提供字体设置。 | 网页和桌面读取 Paseo 保存在这台电脑上的字体；iOS 和 Android 上「跟随 Paseo」即系统等宽字体、12px。 | 尚未向上游提交 |

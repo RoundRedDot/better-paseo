@@ -3,9 +3,8 @@
  *
  * A transformer sees one item and nothing of its turn. While the turn runs
  * the card sits under its newest row; once it ends, above its final assistant
- * reply, after that reply has settled. The user message is not an anchor,
- * and the enhanced prompt bubble is not part of this fold. A turn that ends
- * with no assistant reply therefore has no card; failures, questions, plans
+ * reply, after that reply has settled. The user message is not an anchor.
+ * A turn with no assistant reply therefore has no card; failures, questions, plans
  * and sub-tasks stay on the list.
  *
  * Classification reads only the call's name, status, detail type, exit code

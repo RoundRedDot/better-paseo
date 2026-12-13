@@ -26,7 +26,6 @@ const V1 = {
   codeFont: "plain",
   frostedGlass: true,
   pointerGlow: true,
-  enhancedUserBubble: false,
   selectionActions: true,
   assistantMarkdown: true,
   markdownVariant: "compact",
@@ -154,7 +153,6 @@ describe("v1 -> v2 migration", () => {
     expect(migrated).toEqual({
       ...DEFAULT_PREFERENCES,
       accent: "violet",
-      enhancedUserBubble: false,
       markdownVariant: "compact",
       uiFont: "host",
     });
@@ -330,12 +328,10 @@ describe("daemon-backed store (S5 fix round 1)", () => {
   });
 });
 
-describe("prompt bubble default", () => {
-  it("leaves prompts to Paseo's bubble, which keeps rewind and images", () => {
-    expect(DEFAULT_PREFERENCES.enhancedUserBubble).toBe(false);
-    expect(parsePreferences({}).enhancedUserBubble).toBe(false);
-    expect(parsePreferences({ enhancedUserBubble: true }).enhancedUserBubble).toBe(true);
-  });
+it("ignores a legacy prompt bubble opt-in without resetting other preferences", () => {
+  const parsed = parsePreferences({ enhancedUserBubble: true, assistantMarkdown: false });
+  expect(parsed).not.toHaveProperty("enhancedUserBubble");
+  expect(parsed.assistantMarkdown).toBe(false);
 });
 
 describe("reply footer default", () => {

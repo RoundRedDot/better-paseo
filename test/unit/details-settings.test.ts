@@ -213,6 +213,7 @@ describe("block details settings", () => {
     const renderer = await renderPage();
     const text = renderer.root.findAll((node) => typeof node.type === "string" && (node.type as unknown) === "Text").map(textOf).join("\n");
     expect(text).toContain("区块详情面板（预览）");
+    expect(text).not.toContain("增强提问气泡");
     expect(text).toContain("移动端点按区块打开详情，长按显示菜单；桌面端从预览或右键菜单打开详情。");
     expect(text).not.toContain("点击行身");
     act(() => renderer.unmount());
@@ -222,11 +223,12 @@ describe("block details settings", () => {
     updateEnhancerPreferences({ chatEnabled: false });
     const renderer = await renderPage();
     const switches = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "switch");
-    const chatOnly = () => switches().filter((node) => ["Block details panel (preview)", "Enhanced prompt bubble", "Tight rows"].includes(node.props.accessibilityLabel));
+    const chatOnly = () => switches().filter((node) => ["Block details panel (preview)", "Plugin markdown for replies", "Tight rows"].includes(node.props.accessibilityLabel));
     expect(chatOnly()).toEqual([]);
     act(() => switchControl(renderer.root, "Enhance conversation timeline").props.onPress());
     expect(getEnhancerPreferences().chatEnabled).toBe(true);
     expect(chatOnly()).toHaveLength(3);
+    expect(switches().map((node) => node.props.accessibilityLabel)).not.toContain("Enhanced prompt bubble");
     act(() => renderer.unmount());
   });
 

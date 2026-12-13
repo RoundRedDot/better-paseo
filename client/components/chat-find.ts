@@ -319,10 +319,8 @@ export function installChatFind(): () => void {
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!isFindShortcut(event)) return;
-    // With both message replacements off, Paseo draws every prompt and reply and its own
-    // find, which also searches unloaded history, reaches them.
-    const { assistantMarkdown, enhancedUserBubble } = getEnhancerPreferences();
-    if (!assistantMarkdown && !enhancedUserBubble) return;
+    // Paseo's find also searches unloaded history when it draws the replies.
+    if (!getEnhancerPreferences().assistantMarkdown) return;
     const active = document.activeElement;
     let target: HTMLElement | null;
     if (bar.contains(active)) {

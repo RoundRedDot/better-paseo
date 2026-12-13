@@ -1177,20 +1177,7 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
 
       <Section title={t.sectionMessages} look={look} hidden={!chat}>
         <SettingRow
-          title={t.bubbleTitle}
-          description={t.bubbleDescription}
-          control={
-            <Toggle
-              value={preferences.enhancedUserBubble}
-              onChange={(enhancedUserBubble) => updateEnhancerPreferences({ enhancedUserBubble })}
-              label={t.bubbleTitle}
-              look={look}
-            />
-          }
-          look={look}
           first
-        />
-        <SettingRow
           title={t.markdownTitle}
           description={<SettingsTips items={t.markdownTips} look={look} />}
           control={

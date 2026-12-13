@@ -36,7 +36,6 @@ const TRANSFORMERS = [
   "omp-enhanced-compaction",
   "omp-enhanced-reasoning",
   "omp-enhanced-todo",
-  "omp-enhanced-user-message",
   "omp-enhanced-assistant",
   "omp-enhanced-notification",
   "omp-enhanced-error",
@@ -84,7 +83,6 @@ const flush = async () => {
   for (let tick = 0; tick < 5; tick++) await Promise.resolve();
 };
 const reply = { item: { type: "assistant_message", text: "Hello" }, phase: "complete" };
-const prompt = { item: { type: "user_message", text: "Hi", messageId: "m1" }, phase: "complete" };
 
 async function load() {
   vi.resetModules();
@@ -170,7 +168,7 @@ describe("preferences read while the plugin loads", () => {
     const [assistant] = plugin.active("omp-enhanced-assistant");
     expect(assistant!.transform(reply)).toBeDefined();
 
-    answer({ status: "ready", revision: "r3", values: { assistantMarkdown: false, accent: "rose" } });
+    answer({ status: "ready", revision: "r3", values: { assistantMarkdown: false, accent: "rose", enhancedUserBubble: true } });
     await flush();
 
     expect(preferences.getEnhancerPreferences()).toMatchObject({ assistantMarkdown: false, accent: "rose" });
@@ -179,14 +177,7 @@ describe("preferences read while the plugin loads", () => {
     const [again] = plugin.active("omp-enhanced-assistant");
     expect(again).not.toBe(assistant);
     expect(again!.transform(reply)).toBeUndefined();
-    // The prompt bubble stays opt-in: the record did not turn it on.
-    expect(preferences.DEFAULT_PREFERENCES.enhancedUserBubble).toBe(false);
-    expect(plugin.active("omp-enhanced-user-message")[0]!.transform(prompt)).toBeUndefined();
-    // Even when enabled, prompts flagged with hasAttachments defer to the host.
-    preferences.updateEnhancerPreferences({ enhancedUserBubble: true });
-    const userTransform = plugin.active("omp-enhanced-user-message")[0]!.transform;
-    expect(userTransform(prompt)).toBeDefined();
-    expect(userTransform({ item: { type: "user_message", text: "See image", hasAttachments: true }, phase: "complete" })).toBeUndefined();
+    expect(plugin.active("omp-enhanced-user-message")).toEqual([]);
 
     cleanup();
     expect(plugin.registrations.every((entry) => entry.removed)).toBe(true);

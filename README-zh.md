@@ -464,11 +464,7 @@ Oh My Pi 的 `hub` 工具和它的 GitHub 设备调用按工具名识别，有�
 
 ### 提问气泡
 
-默认由 Paseo 绘制提问，保留粘贴的图片、附件和回退菜单。打开「增强提问气泡」（默认关闭）后，提问会改用插件气泡：复制按钮常驻；对最新一条提问，在本客户端看着这一轮运行时，还会显示本轮 token 用量。
-
-Paseo 0.14.0 至 0.19.1（2026-12-04 核对过的版本）不会把提问里的图片和附件交给插件，所以打开这个气泡后，带图片或文件发出的提问只显示文字。已发布的 Paseo 也不把回退菜单交给插件，所以气泡上没有回退。如果你会发送图片或附件，或者要用回退，请保持关闭。关闭只是规避，不是修复：要等 Paseo 把这些内容交给插件后，插件才能显示（[getpaseo/paseo#11559](https://github.com/getpaseo/paseo/issues/11559)、[#11609](https://github.com/getpaseo/paseo/pull/11609)；见[插件做不到的事](docs/limitations-zh.md)）。
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--user-dark.png"><img alt="提问气泡" src="https://github.com/RoundRedDot/better-paseo/releases/download/media-assets/media--docs--images--user-light.png"></picture>
+提问由 Paseo 绘制，保留原生的图片、附件和回退菜单。
 
 ### 错误与系统消息
 
@@ -606,7 +602,6 @@ Paseo 仍会绘制原生权限提示，并负责允许和拒绝操作。agent �
 | 工具调用 | 自动展开失败的调用 | 关 | 开启后，失败的调用会自动展开并显示错误；你手动展开或折叠过的调用保持原样。 |
 | 间距 | 紧凑行距 | 开 | 插件行后面还有一行时，下方间距从 16pt 缩到 4pt；Paseo 已经把插件行紧挨着排好时，不再额外收紧。行间重叠时请关闭。 |
 | 间距 | 紧凑回复间距 | 开 | 已完成的回复后紧跟插件行（包括待办行）时，把间距从 16pt 缩到 4pt。重叠时请关闭。 |
-| 消息 | 增强提问气泡 | 关 | 复制按钮常驻，并显示最新一轮的 token 用量。Paseo 0.14.0 至 0.19.1 不会把提问里的图片和附件交给它，它也没有回退菜单；需要时请保持关闭。切换后已有的提问也会更新。 |
 | 消息 | 回复使用插件 Markdown | 开 | 关闭后回复交给 Paseo，恢复宿主完整信息栏，并可用宿主图片和 Paseo 的文件链接；开启时也支持 Mermaid 图表。 |
 | 消息 | 交给 genui 渲染交互式回复 | 开 | 含 `ui` 或 `app` 代码块的回复交给其他渲染器；没有对应插件时，Paseo 显示普通 Markdown，不显示插件回复信息栏。 |
 | 消息 | 回复信息栏 | 开 | 每轮最终回复下插件的信息栏：复制、模型、时间、耗时和翻译。Paseo 0.17.5 及以上版本会在下方显示自己的信息栏（复制、Fork、耗时）；关闭后只保留 Paseo 的。 |
@@ -663,7 +658,7 @@ Paseo 自带的聊天查找（macOS 上是 Cmd+F，Windows 和 Linux 上是 Ctrl
 
 macOS 上的 Ctrl+F 从不接管：在输入框里它仍然把光标前移一个字符。
 
-如果想对回复使用 Paseo 原生查找（它也能搜到未加载的历史），关闭「回复使用插件 Markdown」（以及已开启的「增强提问气泡」）。这样回复和提问由 Paseo 自己绘制，Cmd+F（Windows 和 Linux 上是 Ctrl+F）打开的就是 Paseo 的查找。工具、思考和待办卡片仍由插件绘制。
+如果想对回复使用 Paseo 原生查找（它也能搜到未加载的历史），关闭「回复使用插件 Markdown」。这样回复和提问由 Paseo 自己绘制，Cmd+F（Windows 和 Linux 上是 Ctrl+F）打开的就是 Paseo 的查找。工具、思考和待办卡片仍由插件绘制。
 
 ## 打开文件
 

@@ -160,7 +160,6 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   previewStripes: flag(true),
   chatEnabled: flag(true),
   timelineLevel: z.enum(TIMELINE_LEVELS).catch("standard"),
-  enhancedUserBubble: flag(false),
   selectionActions: flag(true),
   tableTextSelection: flag(false),
   assistantMarkdown: flag(true),

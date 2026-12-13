@@ -5,7 +5,6 @@ import { radiusV2, space } from "./components/theme-tokens";
 import { ToolCallout, ToolPreviewContent } from "./components/tool-callouts";
 import { HostAgentStateContext } from "./components/agent-row-target";
 import { ReasoningCard } from "./components/reasoning-trace";
-import { UserMessage } from "./components/user-message";
 import { MarkdownView } from "./components/markdown/markdown-view";
 import { AssistantFooter } from "./components/turn-footer";
 import { TaskList } from "./components/task-list";
@@ -25,8 +24,7 @@ import type { SettingsStrings } from "./i18n/settings-page-strings";
  * A made-up turn drawn with the timeline's own components, so a change on the
  * settings page shows on real rows before the reader opens a chat. The rows
  * read the same preference store as the timeline, so they follow every
- * option; only the host's own pieces (its prompt bubble and its markdown,
- * when the plugin's are off) and its gaps between items are imitated here.
+ * option. The preview imitates the host prompt, native Markdown and row gaps.
  *
  * The accent has its own showcase: the plan is mid-way (an accent progress
  * ring and a running dot on the open task) and the reply ends on a link,
@@ -45,7 +43,6 @@ const PATHS: PathContextValue = {
   cwd: ROOT,
   mode: "relative",
 };
-const AT = new Date("2026-10-13T09:41:00Z");
 const DONE = new Date("2026-10-13T09:42:18Z");
 /** The gap Paseo hangs under every item, and what the compact options leave of it. */
 const HOST_GAP = 16;
@@ -217,17 +214,7 @@ export function SettingsPreview({
       <PathContext.Provider value={paths}>
         <View {...pluginRoot}>
           <Item gap={HOST_GAP}>
-            {preferences.enhancedUserBubble ? (
-              <UserMessage
-                text={t.previewPrompt}
-                timestamp={AT}
-                tokens={tokens}
-                compact={compact}
-                usage={{ inputTokens: 18_412, cachedInputTokens: 96_300, outputTokens: 1_268 }}
-              />
-            ) : (
-              <HostBubble text={t.previewPrompt} tokens={tokens} />
-            )}
+            <HostBubble text={t.previewPrompt} tokens={tokens} />
           </Item>
           {LEVEL_ORDER[displayLevel] >= 2 ? <Item gap={rowGap} highlight={highlight(2)} opacity={opacity} accent={tokens.accent}>
             <ReasoningCard

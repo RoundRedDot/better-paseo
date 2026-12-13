@@ -133,15 +133,6 @@ export interface EnhancerPreferences {
   chatEnabled: boolean;
   timelineLevel: TimelineLevel;
   /**
-   * Paseo maps a stream item to the plugin timeline item before any transformer
-   * runs, and that mapping carries only the text. Pasted images therefore never
-   * reach plugin code, so the enhanced bubble cannot draw them. Rewind is the
-   * host's menu when this Paseo exports one (`host-rewind.ts`); the SDK still
-   * exposes neither the rewind call nor which modes the provider supports.
-   * Prompts stay with the host by default, and the enhanced bubble is an opt-in.
-   */
-  enhancedUserBubble: boolean;
-  /**
    * The Copy / Add to chat bar that follows a highlight. Web and desktop only:
    * iOS and Android route selection through the platform's own menu, which the
    * plugin cannot extend, so the toggle has no effect there.
@@ -258,7 +249,6 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   previewStripes: true,
   chatEnabled: true,
   timelineLevel: "standard",
-  enhancedUserBubble: false,
   selectionActions: true,
   tableTextSelection: false,
   assistantMarkdown: true,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { enhancerPreferences } = vi.hoisted(() => ({
-  enhancerPreferences: { assistantMarkdown: true, enhancedUserBubble: false },
+  enhancerPreferences: { assistantMarkdown: true },
 }));
 
 vi.mock("../../client/preferences", () => ({
@@ -258,7 +258,6 @@ function install(...args: Parameters<typeof setup>) {
 afterEach(() => {
   installed.splice(0).forEach((remove) => remove());
   enhancerPreferences.assistantMarkdown = true;
-  enhancerPreferences.enhancedUserBubble = false;
   saved.forEach((descriptor, name) => {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
     else delete (globalThis as Record<string, unknown>)[name];
@@ -404,7 +403,6 @@ describe.each([
 describe("chat find preferences", () => {
   it("leaves the key to Paseo when it draws every prompt and reply", () => {
     enhancerPreferences.assistantMarkdown = false;
-    enhancerPreferences.enhancedUserBubble = false;
     const { composer, bar, input, press } = install(WINDOWS);
     expectLeft(press(composer, { ctrlKey: true }), bar, input);
   });

@@ -436,9 +436,7 @@ Every tool call, notice and grouped call is one disclosure row (`DISCLOSURE_HEAD
   `CircleCheck`. Items: the running dot in progress, a success `Check` when done, a warning
   `TriangleAlert` when blocked, a 10 pt `foregroundSubtle` ring when pending. A done item is
   muted, never struck through.
-- **User message**: a right-aligned `surface2` bubble, radius 16 with a 2 tail at the top right,
-  padded 16, at the content size with a 1.4 line height, at most 560 wide (86% on a phone). Its
-  trailing line holds Copy, the rewind menu, the time and the usage.
+- **User message**: Paseo draws its native bubble with attachments and the rewind menu.
 - **Notice**: a row. Info is a muted `Info`, warning `TriangleAlert`, error `CircleX`, fatal
   `OctagonX` at weight 500; error and fatal add a 2 pt left rule. Long or technical text opens in
   a mono block on `surfaceCode`. The host's own background-job notice and error item both transform

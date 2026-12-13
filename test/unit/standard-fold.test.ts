@@ -8,7 +8,7 @@ function call(name: string, detail: ToolCallTimelineItem["detail"], status: Tool
   return { type: "tool_call", name, callId: `${name}-${status}`, status, error: status === "failed" ? "boom" : null, detail } as ToolCallTimelineItem;
 }
 
-const FOLDING: EnhancerPreferences = { ...DEFAULT_PREFERENCES, timelineLevel: "standard", assistantMarkdown: true, enhancedUserBubble: true };
+const FOLDING: EnhancerPreferences = { ...DEFAULT_PREFERENCES, timelineLevel: "standard", assistantMarkdown: true };
 const rows = (item: ToolCallTimelineItem, preferences: EnhancerPreferences) =>
   transformToolCallAt({ item, phase: "complete" }, preferences)?.items.length ?? -1;
 
@@ -48,8 +48,6 @@ describe("standard work card fold", () => {
     expect(rows(edit, { ...FOLDING, assistantMarkdown: false })).toBe(1);
     expect(rows(write, { ...FOLDING, assistantMarkdown: false })).toBe(1);
     expect(rows(edit, { ...FOLDING, chatEnabled: false })).toBe(1);
-    // The prompt bubble is not an anchor, so its switch does not keep the row.
-    expect(rows(edit, { ...FOLDING, enhancedUserBubble: false })).toBe(0);
   });
 
   it("leaves simple and detailed as they were", () => {
