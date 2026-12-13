@@ -4,7 +4,7 @@ import "./helpers/quiet-renderer";
 import TestRenderer, { act } from "react-test-renderer";
 import type { TaskCard } from "../../client/tasks/model";
 import { BoardProjectIcons, useCardIconRequest, ProjectIcon } from "../../client/tasks/cards/project-icon";
-import { BrandMark } from "../../client/tasks/cards/brand-mark";
+import { BrandMark, brandTint } from "../../client/tasks/cards/brand-mark";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import { Image } from "react-native";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -74,6 +74,23 @@ it.each([
   expect(image.props.style.tintColor).toBe(tint);
   act(() => { node.update(<BrandMark provider={provider} size={16} tokens={tokens} mono="#abc" />); });
   expect(node.root.findByType(Image).props.source.uri).toBe(MARK_BITMAPS[id]);
+  expect(node.root.findByType(Image).props.style.tintColor).toBe("#abc");
+  act(() => node.unmount());
+});
+
+it("keeps the Oh My Pi gradient distinct from Pi and its cached monochrome mark", () => {
+  seedMarkBitmaps(MARK_BITMAPS);
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<BrandMark provider="omp" size={16} tokens={tokens} />); });
+  const image = node.root.findByType(Image);
+  expect(image.props.style.tintColor).toBeUndefined();
+  const pixels = pngPixels(Buffer.from(image.props.source.uri.split(",")[1], "base64"));
+  const pink = pixels[26 * 96 + 18]!;
+  const cyan = pixels[79 * 96 + 63]!;
+  expect(pink[0]).toBeGreaterThan(pink[1]);
+  expect(cyan[1]).toBeGreaterThan(cyan[0]);
+  expect(brandTint("omp")).toBeNull();
+  act(() => { node.update(<BrandMark provider="omp" size={16} tokens={tokens} mono="#abc" />); });
   expect(node.root.findByType(Image).props.style.tintColor).toBe("#abc");
   act(() => node.unmount());
 });

@@ -33,6 +33,7 @@ export const MARK_IDS: ReadonlySet<string> = new Set([
   "lobe:ollama",
   "provider:paseo",
   "provider:omp",
+  "provider:omp-color",
   "provider:opencode",
   "provider:pi",
   "provider:cursor",
