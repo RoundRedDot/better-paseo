@@ -15,7 +15,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 }));
 
 import { SelectionTranslationContext } from "../../client/translation/selection";
-import { publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
+import { publishTranslationSettings, reportTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 import { resetTranslationStoreForTests } from "../../client/translation/store";
 import { firstLinePosition } from "../../client/components/markdown/render/first-line";
 import { variantMetrics } from "../../client/components/markdown/render/styles";
@@ -36,6 +36,8 @@ const fence = (raw: string, lang = "feishu-decision") => "```" + lang + "\n" + r
 const view = (text: string, reply = true, streaming = false) =>
   React.createElement(MarkdownView, { text, tokens, variant: "document", replyGutter: reply ? 28 : undefined, streaming });
 let renderer: ReturnType<typeof TestRenderer.create>;
+const toolbarLabels = () => renderer.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityRole === "button")
+  .map((node) => node.props.accessibilityLabel);
 const platform = globalThis as { __rnMockOS?: string };
 afterEach(() => {
   act(() => renderer?.unmount());
@@ -76,6 +78,19 @@ describe("Feishu decision in a reply", () => {
     expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.children === question)).toHaveLength(1);
   });
 
+  it("shows translation only after settings explicitly enable it", () => {
+    const scope = { agentId: "decision-test", kind: "assistant_message" as const, streaming: false };
+    act(() => { renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, { value: scope }, view(fence(source)))); });
+    const basic = ["Show raw data", "Copy code"];
+    expect(toolbarLabels()).toEqual(basic);
+    act(() => { publishTranslationSettings({ enabled: true }, "on"); });
+    expect(toolbarLabels()).toEqual([...basic, "Translate"]);
+    act(() => { reportTranslationSettings({ status: "error", error: "test error" }); });
+    expect(toolbarLabels()).toEqual(basic);
+    act(() => { publishTranslationSettings({ enabled: false }, "off"); });
+    expect(toolbarLabels()).toEqual(basic);
+  });
+
   it.each(["ios", "android", "web"])("translates only question and choices and preserves raw JSON on %s", async (os) => {
     platform.__rnMockOS = os;
     const scope = { agentId: "decision-test", kind: "assistant_message" as const, streaming: false };
@@ -85,9 +100,10 @@ describe("Feishu decision in a reply", () => {
     act(() => { renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, { value: scope }, view(fence(source)))); });
     const buttons = (label: string) => renderer.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label);
     const press = async (label: string) => { await act(async () => buttons(label)[0]!.props.onPress()); };
-    expect(buttons("Translate")).toHaveLength(1);
+    expect(toolbarLabels()).toEqual(["Show raw data", "Copy code", "Translate"]);
     expect(translate).not.toHaveBeenCalled();
     await press("Translate");
+    expect(toolbarLabels()).toEqual(["Show raw data", "Copy code", "Show original"]);
     expect(translate.mock.calls.map(([request]) => request.text)).toEqual([question, ...options]);
     const texts = () => renderer.root.findAll((node) => String(node.type) === "Text").map((node) => node.props.children);
     for (const text of [question, ...options]) expect(texts()).toContain("Translated " + text);

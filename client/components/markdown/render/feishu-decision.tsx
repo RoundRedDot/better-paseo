@@ -5,7 +5,7 @@ import { useEnhancerPreferences } from "../../../preferences";
 import { TranslationGroup, translatedField, translationGroupState } from "../../../translation/group";
 import { InlineTranslateButtonWithTokens, InlineTranslationNoticeWithTokens } from "../../../translation/inline";
 import { SelectionTranslationContext } from "../../../translation/selection";
-import { translationOffered, useTranslationSettingsState } from "../../../translation/settings-store";
+import { useTranslationSettingsState } from "../../../translation/settings-store";
 import type { Tokens } from "../../../vendor/marked";
 import { fenceClosed } from "./text";
 import { SelectableText } from "../../../ui/prose-text";
@@ -55,20 +55,21 @@ export function FeishuDecisionCard({ decision, source, context }: {
   const [raw, setRaw] = useState(false);
   const title = decision.ownerOnly ? "Feishu · Owner only" : "Feishu · Single choice";
   const scope = useContext(SelectionTranslationContext);
-  const offered = translationOffered(useTranslationSettingsState());
+  const settings = useTranslationSettingsState();
+  const enabled = settings.status === "ready" && settings.values.enabled;
   const fields = scope ? [
     { id: "question", text: decision.question, kind: scope.kind, streaming: scope.streaming },
     ...decision.options.map((text, index) => ({ id: `option-${index}`, text, kind: scope.kind, streaming: scope.streaming })),
   ] : [];
-  return <TranslationGroup agentId={offered ? scope?.agentId : undefined} fields={fields}>
+  return <TranslationGroup agentId={enabled ? scope?.agentId : undefined} fields={fields}>
     {(states) => {
       const group = raw ? undefined : translationGroupState(states);
       return <View style={timelineCardSurface(tokens)}>
         <TimelineCardToolbar title={toolbarLabel(title, language)} tokens={tokens} height={CODE_HEADER_HEIGHT}>
           <ToolbarFoldButton timelineAction icon={raw ? "MessagesSquare" : "FileJson"} label={raw ? "Show questions" : "Show raw data"}
             checked={raw} onPress={() => setRaw((value) => !value)} tokens={tokens} />
-          {group ? <InlineTranslateButtonWithTokens timeline state={group} tokens={tokens} testID="feishu-decision-translate" /> : null}
           <ToolbarCopyButton timelineAction label="Copy code" tokens={tokens} text={source} />
+          {group ? <InlineTranslateButtonWithTokens timeline state={group} tokens={tokens} testID="feishu-decision-translate" /> : null}
         </TimelineCardToolbar>
         <View style={{ paddingHorizontal: space.md, paddingBottom: space.md, gap: space.sm }}>
           {raw ? <SyntaxHighlightBlock code={source} language="json" tokens={tokens} compact={context.metrics.codeCompact} bare embedded /> : <>
