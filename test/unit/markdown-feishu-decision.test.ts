@@ -3,15 +3,22 @@ import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
+const translate = vi.hoisted(() => vi.fn());
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => true));
 vi.mock("react-native", () => import("./helpers/rn-mock"));
 vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: "Icon", copyText, useToast: () => ({ show() {}, error() {}, success() {} }),
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
-  useSettings: () => ({ status: "loading" }), useRpc: () => async () => null, usePaseo: () => null,
+  useSettings: () => ({ status: "loading" }), usePaseo: () => null,
+  useRpc: ({ name }: { name: string }) => name === "translation.translate" ? translate : async () => null,
 }));
 
+import { SelectionTranslationContext } from "../../client/translation/selection";
+import { publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
+import { resetTranslationStoreForTests } from "../../client/translation/store";
+import { firstLinePosition } from "../../client/components/markdown/render/first-line";
+import { variantMetrics } from "../../client/components/markdown/render/styles";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { SyntaxHighlightBlock } from "../../client/components/syntax-highlight";
@@ -33,6 +40,8 @@ const platform = globalThis as { __rnMockOS?: string };
 afterEach(() => {
   act(() => renderer?.unmount());
   delete platform.__rnMockOS;
+  resetTranslationSettingsStoreForTests();
+  resetTranslationStoreForTests();
   vi.clearAllMocks();
 });
 
@@ -65,6 +74,45 @@ describe("Feishu decision in a reply", () => {
     await press("Show questions");
     expect(renderer.root.findAllByType(SyntaxHighlightBlock)).toHaveLength(0);
     expect(renderer.root.findAll((node) => String(node.type) === "Text" && node.props.children === question)).toHaveLength(1);
+  });
+
+  it.each(["ios", "android", "web"])("translates only question and choices and preserves raw JSON on %s", async (os) => {
+    platform.__rnMockOS = os;
+    const scope = { agentId: "decision-test", kind: "assistant_message" as const, streaming: false };
+    publishTranslationSettings({ enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "test-model" }, "on");
+    translate.mockImplementation(async ({ text }) => ({ state: "done", translation: "Translated " + text,
+      targetLanguageCode: "en", origin: "https://api.example.test", model: "test-model" }));
+    act(() => { renderer = TestRenderer.create(React.createElement(SelectionTranslationContext.Provider, { value: scope }, view(fence(source)))); });
+    const buttons = (label: string) => renderer.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label);
+    const press = async (label: string) => { await act(async () => buttons(label)[0]!.props.onPress()); };
+    expect(buttons("Translate")).toHaveLength(1);
+    expect(translate).not.toHaveBeenCalled();
+    await press("Translate");
+    expect(translate.mock.calls.map(([request]) => request.text)).toEqual([question, ...options]);
+    const texts = () => renderer.root.findAll((node) => String(node.type) === "Text").map((node) => node.props.children);
+    for (const text of [question, ...options]) expect(texts()).toContain("Translated " + text);
+    await press("Copy code");
+    expect(copyText).toHaveBeenCalledWith(source);
+    await press("Show raw data");
+    expect(renderer.root.findByType(SyntaxHighlightBlock).props.code).toBe(source);
+    expect(buttons("Translate")).toHaveLength(0);
+    expect(buttons("Show original")).toHaveLength(0);
+    await press("Show questions");
+    expect(texts()).toContain("Translated " + question);
+    await press("Show original");
+    expect(texts()).toContain(question);
+    act(() => { publishTranslationSettings({ enabled: false }, "off"); });
+    expect(buttons("Translate")).toHaveLength(0);
+  });
+
+  it("gives only a complete decision its own translation action, including long questions", () => {
+    const opening = (text: string) => firstLinePosition(text, {
+      metrics: variantMetrics("document", 16), ruleHeight: 1, monoLineHeight: 20,
+    }).openingCard;
+    expect(opening(fence(source))).toBe("card");
+    expect(opening(fence(JSON.stringify({ question: "长".repeat(1000), options })))).toBe("card");
+    expect(opening(fence("{"))).toBeNull();
+    expect(opening(fence(source).slice(0, -4))).toBeNull();
   });
 
   it("waits for the closing fence and defaults to owner-only", () => {

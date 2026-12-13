@@ -9,6 +9,7 @@ import { lexBlockTokens } from "../lex";
 import type { VariantMetrics } from "./styles";
 import { CODE_HEADER_HEIGHT, codeBlockFirstLineCenter, looksLikeUnifiedDiff } from "../../syntax-highlight";
 import { tableFirstLineCenter } from "./table";
+import { parseFeishuDecision } from "./feishu-decision";
 import { codeLanguage, isTextFence } from "./text";
 import { codexBlockTokenizer, type CodexToken } from "../codex";
 import { fileRowFirstLineCenter, FOLLOWUP_HEIGHT, THREAD_NOTE_HEIGHT, WRITING_HEADER_HEIGHT } from "./codex-metrics";
@@ -38,7 +39,9 @@ export function firstLineSource(text: string, codexDirectives = true): string {
     const token = codexBlockTokenizer.call({} as TokenizerThis, prefix);
     if (token) return prefix.slice(0, token.raw.length);
   }
-  return text.length > 1024 ? text.slice(0, 1024) : text;
+  // A decision owns translation only once its entire payload and closing fence are valid.
+  const prefix = text.slice(0, 1024);
+  return /^ {0,3}(?:`{3,}|~{3,})[ \t]*feishu-decision[ \t]*$/m.test(prefix) ? text.slice(0, 16_384) : prefix;
 }
 
 /**
@@ -60,6 +63,7 @@ export function replyTranslationCard(token: Token): "card" | "writing" | null {
   if (token.type === "insight") return "card";
   if (token.type === "code") {
     const code = token as Tokens.Code;
+    if (parseFeishuDecision(code)) return "card";
     return isTextFence(codeLanguage(code.lang)) && !looksLikeUnifiedDiff(code.text.split("\n", 8)) ? "card" : null;
   }
   if (token.type !== "codex") return null;

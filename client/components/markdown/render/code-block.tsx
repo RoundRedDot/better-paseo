@@ -60,8 +60,8 @@ export function CodeBlock({
 
   const closed = !open || token.codeBlockStyle === "indented" || fenceClosed(token.raw);
 
-  if (context.replyGutter !== undefined && token.lang === "feishu-decision" && fenceClosed(token.raw)) {
-    const decision = parseFeishuDecision(token.text);
+  if (context.replyGutter !== undefined) {
+    const decision = parseFeishuDecision(token);
     if (decision) return <FeishuDecisionCard decision={decision} source={token.text} context={context} />;
   }
 
