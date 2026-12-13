@@ -1,4 +1,3 @@
-import { WorkStepsPopover } from "../../components/work-steps-popover";
 import { pluginRoot } from "../../components/focus-ring";
 import React, { type ComponentType, useCallback, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -140,9 +139,7 @@ export function DetailChat(props: {
         </View> : null}
       </View>
       <View style={{ flex: 1, minHeight: 0 }} onTouchStart={showInfo ? () => setShowInfo(false) : undefined}>
-        <WorkStepsPopover key={card.id}>
-          <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
-        </WorkStepsPopover>
+        <AgentChat hostId={hostId} agentId={card.id} composer={false} testID="detail-chat" renderPreviewHeader={renderPreviewHeader} />
       </View>
       {phone && props.onOpen ? (
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>

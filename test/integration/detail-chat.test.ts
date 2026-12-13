@@ -20,7 +20,6 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
     daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
     await daemon.start();
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "lane-provider"), "bp-lanes");
-    await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
     plugin = pluginCopy(process.env.BP_DETAIL_CHAT_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
     cwd = path.join(daemon.home, "work");
@@ -41,59 +40,6 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
     await daemon?.dispose();
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   });
-
-  it.each([1600, 390])("keeps work steps inside the conversation preview at width %i", async (width) => {
-    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width, height: 900 });
-    const client = await connect(daemon.host);
-    try {
-      const agent = await client.api.agents.create({ config: { provider: "bp-footer/footer" }, cwd,
-        title: `Preview steps ${width}`, prompt: `failcmd read:a.txt read:b.txt ${"cmd ".repeat(16)}reply:carded` });
-      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
-      await allowPlugin(page, 60_000);
-      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
-      await allowPlugin(page, 2000);
-      if (width < 600) await page.getByRole("tab", { name: /^Review / }).click({ timeout: 10000 });
-      await page.getByTestId(`task-card-${agent.id}`).getByTestId("task-card-title").click({ timeout: 15000 });
-      await page.getByTestId("detail-chat-open").click({ timeout: 10000 });
-      const chat = page.getByTestId("detail-chat");
-      const row = chat.getByText(/^Work · .*19 tool calls$/).first();
-      await row.click({ timeout: 15000 });
-      const panel = page.getByTestId("preview-work-steps");
-      if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, `clicked-${width}.png`) });
-      await panel.getByTestId("work-step-list").waitFor({ timeout: 5000 });
-      if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, `opened-${width}.png`) });
-      const bounds = (await chat.boundingBox())!;
-      const frame = (await panel.boundingBox())!;
-      const anchor = (await row.boundingBox())!;
-      expect(frame.x).toBeGreaterThanOrEqual(bounds.x);
-      expect(frame.x + frame.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
-      expect(frame.y >= bounds.y && frame.y + frame.height <= bounds.y + bounds.height + 1).toBe(true);
-      expect(frame.y > anchor.y || frame.y + frame.height < anchor.y).toBe(true);
-      await panel.getByText("npm test", { exact: true }).last().click({ timeout: 5000 });
-      await panel.getByText("ok", { exact: true }).first().waitFor({ timeout: 5000 });
-      expect(await row.boundingBox()).toEqual(anchor);
-      await panel.getByTestId("work-filter:file").click({ timeout: 5000 });
-      await expect.poll(() => panel.getByTestId("work-step-cell").filter({ visible: true }).count()).toBe(2);
-      await page.keyboard.press("Escape");
-      await panel.waitFor({ state: "hidden", timeout: 3000 });
-      await row.click({ timeout: 3000 });
-      await panel.waitFor({ timeout: 3000 });
-      await row.click({ timeout: 3000 });
-      await panel.waitFor({ state: "hidden", timeout: 3000 });
-      await row.click({ timeout: 3000 });
-      await panel.waitFor({ timeout: 3000 });
-      await page.mouse.click(bounds.x + 4, bounds.y + 50);
-      await panel.waitFor({ state: "hidden", timeout: 3000 });
-      expect(await chat.isVisible()).toBe(true);
-      expect(errors).toEqual([]);
-    } catch (error) {
-      if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, `steps-${width}.png`) });
-      throw new Error(`${String(error)}; ${errors.join(" | ")}; ${(await page.locator("body").innerText()).slice(-500)}`);
-    } finally {
-      await client.close();
-      await page.close();
-    }
-  }, 120_000);
 
   it.each([1600, 390])("previews a real conversation without a composer at width %i", async (width) => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width, height: 900 });

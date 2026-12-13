@@ -37,7 +37,6 @@ vi.mock("../../client/components/tool-callouts", () => ({
   }),
 }));
 
-import { stepsFrame, WorkStepsPopover } from "../../client/components/work-steps-popover";
 import { TurnWorkCard, callKind, callKinds } from "../../client/components/turn-work-card";
 import { buildThemeTokens, radiusV2, withAlpha } from "../../client/components/theme-tokens";
 import { createTurnFooterStore } from "../../client/state/turn-footers";
@@ -118,36 +117,6 @@ function settleForm(agentId: string, width: number, pointer: boolean) {
 const titleRow = (label: string) => renderer.root.find((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === label);
 
 describe("turn work card", () => {
-  it("places steps below or above the row and clips them to the preview", () => {
-    expect(stepsFrame(390, 740, 16, 55, 358, 32)).toEqual({ left: 16, top: 93, width: 358, height: 420 });
-    expect(stepsFrame(320, 500, -4, 450, 334, 24)).toEqual({ left: 0, top: 119, width: 320, height: 325 });
-    expect(stepsFrame(320, 500, 0, 520, 300, 24)).toBeNull();
-  });
-
-  it("updates open preview steps without opening the agent's shared details", () => {
-    const store = createTurnFooterStore(() => ({ refetch: vi.fn(), subscribe: vi.fn() }));
-    const draw = (work: ReturnType<typeof turn>) => <WorkStepsPopover>
-      <TurnWorkCard agentId="agent" at={10000} work={work} store={store} tokens={tokens} compact />
-    </WorkStepsPopover>;
-    act(() => { renderer.unmount(); });
-    act(() => {
-      renderer = TestRenderer.create(draw(turn()), { createNodeMock(element) {
-        const props = element.props as { onAccessibilityEscape?: unknown };
-        return { measureInWindow(read: (x: number, y: number, w: number, h: number) => void) {
-          if (props.onAccessibilityEscape) read(100, 80, 360, 600);
-          else read(116, 550, 328, 28);
-        } };
-      } });
-    });
-    pressText("工作过程 · 7 步 · 7 次工具调用");
-    expect(byType("ToolCallout")).toHaveLength(7);
-    expect(readDetails("agent").openId).toBeNull();
-    act(() => { renderer.update(draw(turn([edit("next", "next.ts")]))); });
-    expect(byType("ToolCallout")).toHaveLength(8);
-    act(() => renderer.root.findByProps({ testID: "preview-work-dismiss" }).props.onPress());
-    expect(byType("ToolCallout")).toHaveLength(0);
-  });
-
   it.each([375, 1000])("aligns the work and edited-file cards at full timeline width for width %s", (width) => {
     const card = byType("View").find((node) => StyleSheet.flatten(node.props.style)?.marginTop === 6)!;
     const surfaces = card.findAll((node) => String(node.type) === "View" &&

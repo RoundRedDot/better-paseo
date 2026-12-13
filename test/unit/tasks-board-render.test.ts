@@ -1,6 +1,5 @@
 const sidebarSupport = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../../client/tasks/board/sidebar-version", () => ({ useSidebarOverviewSupport: () => sidebarSupport.enabled }));
-import { PreviewSteps } from "../../client/components/work-steps-popover";
 import { chatTarget } from "../../client/tasks/cards/detail-chat";
 import { sidebarSurface } from "../../client/ui/tokens/sidebar-shadow";
 import { resetUpdateIndicatorsForTests } from "../../client/tasks/board/update-indicator";
@@ -56,7 +55,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     return {
       Icon: (props: Props) => React.createElement("Icon", { name: props.name, icon: props.icon, size: props.size, color: props.color }),
       FlatList,
-      AgentChat: (props: Props) => React.createElement("AgentChat", { ...props, steps: React.useContext(PreviewSteps) },
+      AgentChat: (props: Props) => React.createElement("AgentChat", props,
         (props.renderPreviewHeader as (facts: unknown) => React.ReactNode)({
           model: "GPT-6.3-Astra", thinking: "High", mode: "Full access", context: { usedTokens: 162000, maxTokens: 258000 },
         })),
@@ -2498,7 +2497,7 @@ describe("Tasks board, desktop", () => {
       expect(fill()).toBe("transparent");
     }
     await act(async () => open.props.onPress());
-    expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false, steps: { active: null } });
+    expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
     if (!phone) {
       expect(hostsById("detail-chat-tab")).toHaveLength(0);
       expect(hostsById("detail-action-bar")[0]).toBe(originalBar);
