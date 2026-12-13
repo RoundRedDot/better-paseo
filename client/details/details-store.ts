@@ -137,6 +137,9 @@ export function beginDetailsOpen(agentId: string): () => boolean {
 
 export const detailsApi: DetailsApi = {
   open(agentId, id, options) {
+    // A retained tab can stop receiving layout events while it still owns the shell.
+    const lease = hostLeases.get(agentId);
+    if (lease) electHost(lease, true);
     const store = storeFor(agentId);
     store.pendingOpen = null;
     const previous = store.state;
@@ -320,6 +323,7 @@ interface LeaseClaim {
   slotKey: string;
   active: boolean;
   eligible: boolean;
+  visible?: () => boolean;
 }
 
 interface HostLease {
@@ -339,9 +343,10 @@ function leaseFor(agentId: string): HostLease {
   return lease;
 }
 
-function electHost(lease: HostLease): void {
-  if (lease.holder?.active && lease.holder.eligible) return;
-  const next = lease.claims.find((claim) => claim.eligible) ?? null;
+function electHost(lease: HostLease, recheck = false): void {
+  const available = (claim: LeaseClaim) => recheck && claim.visible ? claim.visible() : claim.eligible;
+  if (lease.holder?.active && available(lease.holder)) return;
+  const next = lease.claims.find(available) ?? null;
   if (next === lease.holder) return;
   lease.holder = next;
   lease.listeners.forEach((listener) => listener());
@@ -352,9 +357,10 @@ export function claimHostLease(
   agentId: string,
   slotKey: string,
   eligible = true,
+  visible?: () => boolean,
 ): { held(): boolean; setEligible(eligible: boolean): void; release(): void; subscribe(listener: () => void): () => void } {
   const lease = leaseFor(agentId);
-  const claim: LeaseClaim = { slotKey, active: true, eligible };
+  const claim: LeaseClaim = { slotKey, active: true, eligible, visible };
   lease.claims.push(claim);
   if (eligible) electHost(lease);
 

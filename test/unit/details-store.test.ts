@@ -261,6 +261,23 @@ describe("details store", () => {
     second.release();
     expect(second.held()).toBe(false);
   });
+  it("rechecks a retained tab when a preview opens work before the hidden layout arrives", () => {
+    const agentId = "details-retained-tab";
+    let shown = true;
+    const tab = claimHostLease(agentId, "row", true, () => shown);
+    const preview = claimHostLease(agentId, "row", false, () => true);
+    expect(tab.held()).toBe(true);
+    shown = false;
+    detailsApi.open(agentId, "work", { independent: true });
+    expect(preview.held()).toBe(true);
+    expect(tab.held()).toBe(false);
+    shown = true;
+    preview.release();
+    expect(tab.held()).toBe(true);
+    tab.release();
+    detailsApi.close(agentId, { clearMarker: true });
+  });
+
   it("moves the shell from a retained hidden host without losing the open view", () => {
     const agentId = "details-hidden-lease";
     const hidden = claimHostLease(agentId, "retained", false);

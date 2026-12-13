@@ -31,11 +31,13 @@ function IndependentSlot(props: { agentId: string; itemKey: string; tokens: Exte
 function LeasedSlot({ agentId, itemKey, tokens }: { agentId: string; itemKey: string; tokens: ExtendedThemeTokens; compact: boolean }) {
   const web = Platform.OS === "web";
   const eligible = useRef(!web);
+  const probe = useRef<View>(null);
   const store = useMemo(() => {
     let lease: Lease | null = null;
     return {
       subscribe(listener: () => void) {
-        const claimed = claimHostLease(agentId, itemKey, eligible.current);
+        const visible = web ? () => probe.current !== null && probe.current.getBoundingClientRect().width > 0 : undefined;
+        const claimed = claimHostLease(agentId, itemKey, eligible.current, visible);
         lease = claimed;
         const unsubscribe = claimed.subscribe(listener);
         return () => {
@@ -54,7 +56,7 @@ function LeasedSlot({ agentId, itemKey, tokens }: { agentId: string; itemKey: st
   // Only a change of lease holder needs React to redraw a slot.
   const held = useSyncExternalStore(store.subscribe, store.read, store.read);
   return <>
-    {web ? <View pointerEvents="none" style={{ width: "100%", height: 0 }} onLayout={store.onLayout} /> : null}
+    {web ? <View ref={probe} pointerEvents="none" style={{ width: "100%", height: 0 }} onLayout={store.onLayout} /> : null}
     {held ? <DetailsShell agentId={agentId} tokens={tokens} /> : null}
   </>;
 }

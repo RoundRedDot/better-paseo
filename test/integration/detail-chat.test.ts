@@ -20,6 +20,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
     daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
     await daemon.start();
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "lane-provider"), "bp-lanes");
+    await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
     plugin = pluginCopy(process.env.BP_DETAIL_CHAT_PLUGIN_REF);
     await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
     cwd = path.join(daemon.home, "work");
@@ -253,4 +254,32 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.close();
     }
   }, 240_000);
+
+  it("shows work in the preview after leaving the same running agent's tab", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1490, height: 900 });
+    const client = await connect(daemon.host);
+    try {
+      const agent = await client.api.agents.create({ config: { provider: "bp-footer/footer" }, cwd,
+        title: "Preview running work", prompt: "failcmd read:a.txt read:b.txt cmd runcmd:60000" });
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
+      await page.locator("[data-bcworkdetails]").first().waitFor({ timeout: 15_000 });
+      await page.getByTestId("plugin-sidebar-better-paseo-tasks").click();
+      await page.getByTestId(`task-card-${agent.id}`).getByTestId("task-card-title").click();
+      await page.getByTestId("detail-chat-open").click();
+      const chat = page.getByTestId("detail-chat");
+      const row = chat.getByText(/^Work · .*steps/).first();
+      await row.click({ timeout: 15_000 });
+      const steps = chat.getByTestId("work-step-list");
+      await steps.waitFor({ timeout: 5000 });
+      await chat.getByTestId("work-filter:file").click({ timeout: 5000 });
+      await expect.poll(() => steps.getByTestId("work-step-cell").filter({ visible: true }).count()).toBe(2);
+      if (process.env.BP_WEB_HOST_DEBUG) await page.screenshot({ path: path.join(process.env.BP_WEB_HOST_DEBUG, "preview-work.png") });
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  });
 });
