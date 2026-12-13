@@ -683,7 +683,7 @@ describe("form", () => {
     expect(screen.height - 12 - Number(height)).toBe(preview ? 112 : 24);
   });
 
-  it("ignores the drag release but accepts the next mouse click before timers run", async () => {
+  it.each([420, 460])("uses the release position after a move to %i and accepts the next click before timers run", async (lastY) => {
     webDesktop();
     web.preview = true;
     web.pane = { left: 1080, right: 1440, contentRight: 1440 };
@@ -697,7 +697,7 @@ describe("form", () => {
     const press = () => byTestId(renderer, "details-handle")!.props.onPress();
     act(() => {
       pointer("pointerdown", 500);
-      pointer("pointermove", 420);
+      pointer("pointermove", lastY);
       pointer("pointerup", 420);
       pointer("lostpointercapture", 420);
       press();

@@ -508,10 +508,13 @@ export function BottomPanel(props: BottomPanelProps) {
     };
     handle.addEventListener("pointerdown", down);
     handle.addEventListener("pointermove", move);
+    // The last pointermove may lag behind the release. Apply its final position before capture ends.
+    handle.addEventListener("pointerup", move);
     handle.addEventListener("lostpointercapture", end);
     return () => {
       handle.removeEventListener("pointerdown", down);
       handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", move);
       handle.removeEventListener("lostpointercapture", end);
     };
   }, [mouseResizable, fix, setHeight]);

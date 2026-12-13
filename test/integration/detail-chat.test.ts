@@ -317,6 +317,23 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await expect.poll(top).toBe(await limit());
       await handle.click();
       await expect.poll(top).toBe(dragged + 40);
+      // A fast release can be farther up than the last delivered pointermove.
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const session = await page.context().newCDPSession(page);
+      const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", offset: number) =>
+        session.send("Input.dispatchMouseEvent", { type, x, y: y - offset, button: "left",
+          buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+      await mouse("mousePressed", 0);
+      await mouse("mouseMoved", 40);
+      await mouse("mouseReleased", 80);
+      await session.detach();
+      await expect.poll(top).toBe(dragged - 40);
+      await page.mouse.click(x, y - 80);
+      await expect.poll(top).toBe(await limit());
+      await handle.click();
+      await expect.poll(top).toBe(dragged - 40);
       await drag(-450);
       await expect.poll(top).toBe(await limit());
       await page.setViewportSize({ width: 1490, height: 780 });
