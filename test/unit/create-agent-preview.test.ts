@@ -28,6 +28,9 @@ import { buildThemeTokens, withAlpha } from "../../client/components/theme-token
 import { Glyph } from "../../client/components/glyph";
 import { ToolPreviewContent } from "../../client/components/tool-callouts";
 import { HoverPreviewHeader, PreviewChromeContext, PreviewPanelSample } from "../../client/ui/hover-preview";
+import { PaseoToolCallout } from "../../client/components/paseo-tool-callouts";
+import { createBodyScroll } from "../../client/details/shell/body-handover";
+import { ProseRedrawContext } from "../../client/ui/prose-text";
 import { DetailsShellContext } from "../../client/details/contracts";
 import { ToolbarButton, ToolbarItem, TOOLBAR_TOOLTIP_MS } from "../../client/ui/toolbar-button";
 import { FooterDetails } from "../../client/components/footer-details";
@@ -99,6 +102,37 @@ afterEach(() => {
 });
 
 describe("create_agent preview", () => {
+  it.each([
+    ["ios", "drawer", "created", false, true],
+    ["ios", "drawer", "created", true, false],
+    ["ios", "floating", "created", false, false],
+    ["ios", "drawer", "running", false, false],
+    ["android", "drawer", "created", false, false],
+  ] as const)("on %s %s with %s (raw %s), redraws only the created iPhone prompt at rest", (os, form, status, raw, redraw) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    const body = createBodyScroll();
+    const card = React.createElement(PaseoToolCallout, { tokens, compact: true, raw, data: {
+      id: "create", tool: "create_agent", createAgent: { status, title: "Review", provider: "claude", agentId, initialPrompt: prompt },
+    } });
+    act(() => { renderer = TestRenderer.create(React.createElement(DetailsShellContext.Provider, { value: { form } as never },
+      React.createElement(ProseRedrawContext.Provider, { value: body },
+        React.createElement(PreviewPanelSample, { tokens, children: card })))); });
+    const root = renderer!.root;
+    const strip = root.findByType(AgentIdentityStrip);
+    const markdown = () => raw ? root.findByType(PreviewLines) : root.findByType(MarkdownView);
+    const first = markdown();
+    body.slideIn();
+    expect(markdown()).toBe(first);
+    act(() => body.redraw());
+    const settled = markdown();
+    expect(settled === first).toBe(!redraw);
+    expect(settled.props.text).toBe(prompt);
+    expect(root.findByType(AgentIdentityStrip)).toBe(strip);
+    if (!raw && os === "ios") expect(settled.findAll((node) => String(node.type) === "EnrichedMarkdown")[0]?.props.selectable).toBe(true);
+    act(() => body.redraw());
+    expect(markdown()).toBe(settled);
+  });
+
   it.each(["web", "ios", "android"])("translates the full create prompt and restores the original on %s", async (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     publishTranslationSettings({ enabled: true, mode: "openai", endpoint: "https://example.test/v1", endpointModel: "test" }, "translation-test");

@@ -1,5 +1,7 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { Platform, View, Text, StyleSheet } from "react-native";
+import { DetailsShellContext } from "../details/contracts";
+import { ProseRedrawContext } from "../ui/prose-text";
 import { Glyph } from "./glyph";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useCodexProvider } from "../state/provider-family";
@@ -66,6 +68,15 @@ function CreateAgentView({ data, tokens, raw, compact, error }: {
   error?: string;
 }) {
   const mobile = useCardMobile(compact);
+  const form = React.useContext(DetailsShellContext)?.form;
+  const redraw = React.useContext(ProseRedrawContext);
+  const [settled, setSettled] = React.useState(false);
+  // EnrichedMarkdown can finish drawing offscreen even when React mounted
+  // before the slide. Remount only the prompt once the drawer is in place.
+  React.useLayoutEffect(() => {
+    if (Platform.OS !== "ios" || form !== "drawer" || data.status !== "created" || raw || settled) return;
+    return redraw?.onRedraw(() => setSettled(true));
+  }, [form, data.status, raw, settled, redraw]);
   const paseo = usePaseo();
   const live = useLiveAgent(data.agentId);
   const cwd = live.cwd ?? null;
@@ -94,7 +105,7 @@ function CreateAgentView({ data, tokens, raw, compact, error }: {
       <AgentDivider tokens={tokens} />
       {data.status === "failed" && error ? <AgentErrorLine text={error.split("\n")[0]!} tokens={tokens} /> : null}
       <AgentSection label={raw ? undefined : "Prompt"} tokens={tokens}>
-        <AgentMarkdown text={data.initialPrompt} tokens={tokens} raw={raw} mobile={mobile} /></AgentSection>
+        <AgentMarkdown key={settled ? "settled" : "initial"} text={data.initialPrompt} tokens={tokens} raw={raw} mobile={mobile} /></AgentSection>
     </View>
   );
 }
