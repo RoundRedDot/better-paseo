@@ -17,6 +17,7 @@ import type { RenderContext } from "./context";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { CapsuleCells } from "../../../ui/capsule-cells";
 import { useCopy } from "../../../ui/use-copy";
+import { selectionColorProps } from "../../text-selection";
 import { unselectable } from "../../selection";
 import { ChatComposerContext, NoComposerContext, composerQuoteText } from "../../../ui/chat-composer";
 import { dismissSelections, holdSelection } from "./selection-taps";
@@ -43,7 +44,10 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
   return (
     <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, Platform.OS === "web" ? styles.indented : styles.centered]}>
       <PathContext.Provider value={imagePaths}>
-        {context.imagePaths === undefined ? (
+        {file?.importPath && file.importImage ? (
+          <ImportImage key={file.importPath} path={file.importPath} save={file.importImage}
+            zh={resolveLanguage(language) === "zh"} tokens={context.tokens} />
+        ) : context.imagePaths === undefined ? (
           <ImagePreview bleed path={path} file={file} tokens={context.tokens}
             onReveal={reveal ? () => reveal(path) : undefined} />
         ) : (
@@ -52,6 +56,33 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
       </PathContext.Provider>
     </View>
   );
+}
+
+function ImportImage({ path, save, zh, tokens }: {
+  path: string; save(): Promise<void>; zh: boolean; tokens: ImageContext["tokens"];
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = zh ? "导入此图片并保留副本" : "Import image and keep a copy";
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await save();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <View style={{ maxWidth: "100%" }}>
+    <Text style={{ color: tokens.foregroundMuted }}>{zh ? "工作区外的图片" : "Image outside the workspace"}</Text>
+    <Text selectable {...selectionColorProps()} style={{ color: tokens.foreground }}>{path}</Text>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} testID="import-reply-image">
+      <Text style={{ color: tokens.accent, paddingVertical: space.sm }}>{busy ? (zh ? "正在导入…" : "Importing…") : label}</Text>
+    </Pressable>
+    {error ? <Text style={{ color: tokens.foregroundMuted }}>{error}</Text> : null}
+  </View>;
 }
 
 function TimelineImage({ path, file, gallery, context }: {

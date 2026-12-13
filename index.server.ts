@@ -17,6 +17,7 @@ import { PREFERENCES_SETTINGS, type FileOpenApp } from "./shared/preferences-set
 import { homeDirectoryRpc, isHtmlPath, installedEditorsRpc, MISSING_PREFIX, revealPathRpc, type FileOpenErrorKind } from "./shared/file-rpc";
 import { embeddedFontsRpc } from "./shared/font-rpc";
 import { highlightRpc } from "./shared/highlight-rpc";
+import { replyAttachment } from "./server/image-attachments";
 import { readCodexImage } from "./server/codex-image";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
@@ -408,9 +409,20 @@ export default function contribute(server: PluginServerContext) {
         const owner = context.paseo.agents.ref(input.agentId);
         const agent = (await owner.refresh())?.agent;
         if (!agent || agent.cwd !== input.cwd) return denied;
-        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline);
-        if (!bytes) return denied;
-        const version = "codex:" + createHash("sha256").update(bytes).digest("hex");
+        const attachment = input.imageReplyAt !== undefined && input.imageBatch?.includes(input.path)
+          ? replyAttachment(input.agentId, input.imageReplyAt, target) : null;
+        let bytes: Buffer | null | undefined = await attachment?.read();
+        if (!bytes && input.importPath) {
+          if (!attachment) return denied;
+          bytes = await attachment.save(input.importPath, mime, MAX_IMAGE_BYTES);
+        }
+        const source = bytes ? "attachment:" : "codex:";
+        bytes ??= await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline);
+        if (!bytes) {
+          const importPath = await attachment?.offer(mime, MAX_IMAGE_BYTES);
+          return importPath ? { ...denied, importPath } : denied;
+        }
+        const version = source + createHash("sha256").update(bytes).digest("hex");
         if (input.known === version) return { ...empty, error: null, version, unchanged: true };
         const size = readImageSize(bytes, kind);
         return {

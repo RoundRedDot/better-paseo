@@ -14,6 +14,7 @@ type ImageRpcOutput = {
   error: string | null;
   version?: string | null;
   unchanged?: boolean;
+  importPath?: string;
 };
 
 const { mockLoad } = vi.hoisted(() => ({
@@ -426,6 +427,28 @@ describe("useImageFile", () => {
     expect(fileFor(renderer, "shot")).toEqual(secondFile);
     await expect(readShownImage(mockLoad, "/workspace", path, "a", before, timeA)).resolves.toEqual(firstFile);
     await expect(readShownImage(mockLoad, "/workspace", path, "a", after, timeB)).resolves.toEqual(secondFile);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it("imports only on request and shares the result with the gallery and quote action", async () => {
+    const path = "~/shots/test.png";
+    const importPath = "/home/alice/shots/test.png";
+    const input = { agentId: "a", imageBatch: [path], imageReplyAt: 23, cwd: "/workspace" };
+    mockLoad.mockResolvedValueOnce({ ...firstResult, dataUri: null, error: "Image is outside the workspace", importPath })
+      .mockResolvedValueOnce({ ...secondResult, version: "attachment:test" });
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(PathContext.Provider, {
+        value: { ...input, roots: [], mode: "relative" },
+      }, consumers([{ id: "shot", cwd: input.cwd, path }])));
+    });
+    renderers.add(renderer);
+    await flushResolvedReads();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    await act(async () => { await fileFor(renderer, "shot")!.importImage!(); });
+    expect(mockLoad).toHaveBeenLastCalledWith({ ...input, path, importPath });
+    expect(fileFor(renderer, "shot")).toEqual(secondFile);
+    await expect(readShownImage(mockLoad, input.cwd, path, "a", [path], 23)).resolves.toEqual(secondFile);
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 

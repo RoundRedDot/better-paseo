@@ -120,6 +120,8 @@ export interface ImageFile {
   height: number | null;
   bytes: number | null;
   error: string | null;
+  importPath?: string;
+  importImage?: () => Promise<void>;
 }
 
 /**
@@ -211,6 +213,19 @@ export function useImageFile(given: string | undefined, cwd: string | null): Ima
             bytes: result.bytes,
             error: result.error,
           };
+          const importPath = result.importPath;
+          if (importPath) {
+            file.importPath = importPath;
+            file.importImage = async () => {
+              const saved = await rpcLoad({ ...input, importPath });
+              if (!saved.dataUri || !saved.version) throw new Error(saved.error ?? "Image import failed");
+              const imported = { dataUri: saved.dataUri, width: saved.width, height: saved.height, bytes: saved.bytes, error: null };
+              keepImage(key, imported, saved.version);
+              const current = imageReads.get(key);
+              if (current) current.file = imported;
+              notifyImage(key);
+            };
+          }
           if (file.dataUri && result.version) keepImage(key, file, result.version);
           else forgetImage(key);
           return file;

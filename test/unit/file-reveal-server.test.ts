@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -653,6 +653,32 @@ describe("automatic file.image and file.stat stay within the current workspace",
     const escaped = await image({ cwd: workspaceA, path: "shots/escape.png" }, context) as Record<string, unknown>;
     expect(escaped.dataUri).toBeNull();
     expect(escaped.error).toBeTruthy();
+  });
+
+  it("imports only the chosen image and pins it to its agent and reply after replacement or removal", async () => {
+    const image = await revealHandler("file.image");
+    const context = { paseo: { agents: { ref: () => ({ refresh: async () => ({ agent: { cwd: workspaceA, provider: "test" } }) }) } } };
+    const path = join(outsideDir, "chosen.png");
+    const input = { cwd: workspaceA, agentId: "a", path, imageReplyAt: 101, imageBatch: [path] };
+    const read = (changes = {}) => image({ ...input, ...changes }, context);
+    await writeFile(path, PNG_1PX);
+    vi.stubEnv("PASEO_HOME", join(root, "test-import"));
+    try {
+      const importPath = await realpath(path);
+      await expect(read()).resolves.toMatchObject({ dataUri: null, importPath });
+      await expect(read({ importPath: "other" })).resolves.toMatchObject({ dataUri: null });
+      const uri = "data:image/png;base64," + PNG_1PX.toString("base64");
+      await expect(read({ importPath })).resolves.toMatchObject({ dataUri: uri });
+      await writeFile(path, Buffer.concat([PNG_1PX, Buffer.of(1)]));
+      await expect(read({ imageReplyAt: 102 })).resolves.toMatchObject({ dataUri: null });
+      await expect(read({ imageReplyAt: 102, importPath })).resolves.toMatchObject({ bytes: PNG_1PX.length + 1 });
+      await rm(path);
+      await expect(read()).resolves.toMatchObject({ dataUri: uri });
+      await expect(read({ agentId: "b" })).resolves.toMatchObject({ dataUri: null });
+      await expect(read({ path: join(outsideDir, "secret.png") })).resolves.toMatchObject({ dataUri: null });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("recovers only matching Codex ImageView outputs, in order, without reading outside files", async () => {

@@ -27,6 +27,7 @@ export const imageRpc = defineRpc({
     imageBatch: z.array(z.string()).readonly().optional(),
     cwd: z.string(),
     path: z.string(),
+    importPath: z.string().min(1).optional(),
     known: z.string().optional(),
   }),
   output: z.object({
@@ -37,6 +38,7 @@ export const imageRpc = defineRpc({
     bytes: z.number().nullable(),
     error: z.string().nullable(),
     version: z.string().nullable().optional(),
+    importPath: z.string().optional(),
     unchanged: z.boolean().optional(),
   }),
 });

@@ -2,6 +2,8 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, us
 import { Animated, Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from "react-native";
 import type { Tokens } from "../../../vendor/marked";
 import type { RenderContext } from "./context";
+import { LocalImage } from "./local-image";
+import { cellImagePath } from "./local-path";
 import { inlineWidth, renderInline } from "./inline";
 import { nextReuse, reuseNode, type NodeReuse } from "./reuse";
 import { contentTextProps, contentTextStyle } from "../../../ui/content-text";
@@ -202,6 +204,14 @@ export function MdTable({
       {cells.map((cell, column) => {
         const cellKey = `${cellPrefix}${column}`;
         const selected = rangeHas(ranges, row, column);
+        const image = cellImagePath(cell);
+        if (image) {
+          return <View key={cellKey} testID={TABLE_CELL_TEST_ID}
+            {...(Platform.OS === "web" ? { dataSet: { tableCellRow: row, tableCellColumn: column } } : {})}
+            style={[...frame(column), selected && { backgroundColor: context.tokens.textSelection }]}>
+            <LocalImage path={image} context={context} />
+          </View>;
+        }
         // One Text per cell: on iOS and Android the frame takes the touches
         // and finds the cell from its rows and column starts.
         return (
