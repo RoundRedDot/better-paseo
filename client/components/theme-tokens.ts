@@ -325,6 +325,7 @@ export function mixBorder(border: string, tint: string, t: number): string {
 /** Prose link blue on a light and a dark surface. */
 const LINK_BLUE_LIGHT = "#2F5FB3";
 const LINK_BLUE_DARK = "#7AA7F5";
+export const DARK_FAVICON_PLATE = "#B4B8BD";
 
 /** Selected text's blue: #1C76F2, at 0.2 over white #D2E4FC. */
 const TEXT_SELECTION_BLUE = "#1C76F2";

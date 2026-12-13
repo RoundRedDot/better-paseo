@@ -227,6 +227,27 @@ describe("favicon cache", () => {
   const hostNodes = (renderer: ReturnType<typeof TestRenderer.create>, id: string) =>
     renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === id);
 
+  for (const platform of ["web", "android"]) {
+    it(`backs only loaded dark-mode favicons without moving the label on ${platform}`, async () => {
+      os.__rnMockOS = platform;
+      for (const isDark of [true, false]) {
+        cache.resetFaviconCache();
+        const renderer = await render("[site](https://example.com)", undefined, { ...context, tokens: { ...tokens, isDark } });
+        const plates = () => hostNodes(renderer, "inline-favicon-plate");
+        expect(plates()).toHaveLength(0);
+        const image = hostNodes(renderer, "inline-favicon-image")[0]!;
+        await act(async () => image.props.onLoad());
+        expect(plates()).toHaveLength(isDark ? 1 : 0);
+        if (isDark) expect(flat(plates()[0]!.props.style)).toMatchObject({
+          backgroundColor: "#B4B8BD", borderRadius: 4, position: "absolute", left: -1, top: -1, width: 16, height: 16,
+        });
+        expect(flat(image.props.style)).toMatchObject({ width: 14, height: 14, opacity: 1 });
+        expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: 19, height: 14 });
+        await act(async () => renderer.unmount());
+      }
+    });
+  }
+
   it("asks a failed host no more: later links show the link placeholder without an image", async () => {
     os.__rnMockOS = "web";
     const first = await render("[a](https://gone.example.com/a)");

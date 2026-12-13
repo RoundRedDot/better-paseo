@@ -1,7 +1,7 @@
 import { shortenHome } from "../paths/format-path";
 import { Platform } from "react-native";
 import { fileSize } from "../file-stat";
-import type { ExtendedThemeTokens } from "./theme-tokens";
+import { DARK_FAVICON_PLATE, type ExtendedThemeTokens } from "./theme-tokens";
 import { FLOAT, floatShadow, PREVIEW_HEADER, PREVIEW_ICON_STROKE, previewHeaderLook } from "../ui/tokens/float";
 import { previewPanelCss, previewPanelVars } from "../ui/preview-panel-dom";
 import { timelineActionRadius } from "../ui/timeline-actions";
@@ -59,7 +59,8 @@ const CSS = `
 /* The hover preview's header and toolbar buttons (ui/preview-panel-dom.ts). */
 ${previewPanelCss({ head: ".head", button: ".btn" })}
 /* As far from the site as a preview's title glyph from its name, in a button's box. */
-.icon { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; border-radius: 4px; object-fit: contain; }
+.icon { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; border-radius: 4px; object-fit: contain;
+  background-color: var(--favicon-plate); box-shadow: 0 0 0 1px var(--favicon-plate); }
 .globe { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; color: var(--muted); }
 .host { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -248,6 +249,7 @@ function themeVars(tokens: ExtendedThemeTokens): Array<[string, string]> {
     ["--bg", tokens.surface0], ["--fg", tokens.foreground], ["--muted", tokens.foregroundMuted],
     ["--border", tokens.v2.border], ["--head-bg", previewHeaderLook(tokens).backgroundColor],
     ["--shadow", edgeShadow(edge, floatShadow(tokens))], ["--hover", tokens.row.hover], ["--skeleton", tokens.surface2],
+    ["--favicon-plate", tokens.isDark ? DARK_FAVICON_PLATE : "transparent"],
     ["--link", tokens.link], ["--font", tokens.fontUi ?? "system-ui, sans-serif"], ["--mono", tokens.fontMono],
     ["--tip-shadow", edgeShadow(edge, CARD_SHADOW[tokens.isDark ? "dark" : "light"].rest)], ["--danger", tokens.danger], ["--done", tokens.success],
   ];
