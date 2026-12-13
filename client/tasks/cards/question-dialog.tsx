@@ -168,6 +168,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
   // The host it was opened for, even once its card has left the board or a same-id card of another host took its place.
   const owner = card ?? { id: state.agentId, host: state.host };
   const ownContext = useQuestionContext(props.inline || !props.paseo ? undefined : cardApi(props.paseo, owner), state.agentId, state.permission);
+  const note = props.inline ? props.context : ownContext;
   const [index, setIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -218,8 +219,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                 {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} language={props.language} /> : null}
               </View>
             </View> : null}
-            {props.inline ? props.context ? <QuestionContextNote read={props.context} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} /> : null
-              : <QuestionContextNote read={ownContext} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} cwd={state.cwd} />}
+            {note ? <QuestionContextNote read={note} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} agentId={state.agentId} cwd={state.cwd ?? card?.location.cwd} /> : null}
             {multiple ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><View accessibilityRole="tablist" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}>
               {questions!.map((q, i) => <HoverControl base={colors.surface0} foreground={colors.foreground} key={i} testID={`task-question-tab-${i}`} accessibilityRole="tab" accessibilityState={{ selected: i === index }} onPress={() => selectQuestion(i)} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 2, borderBottomColor: i === index ? colors.accent : "transparent" }}><Text style={[meta, { color: i === index ? colors.foreground : colors.foregroundMuted, fontWeight: "600" }]}>{words.question(i + 1)}{answered[i] ? " ✓" : ""}</Text></HoverControl>)}
             </View></ScrollView> : null}

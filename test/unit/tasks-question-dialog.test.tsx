@@ -623,6 +623,24 @@ describe("agent note above the question", () => {
     }
   });
 
+  it("loads a temporary image in the compact dialog using the asking agent's original note", async () => {
+    const path = "/tmp/example/small.png";
+    const timestamp = "2026-11-13T08:51:57Z";
+    const entries = [rows[0], { timestamp, item: { type: "assistant_message", text: "![preview](" + path + ")\n\nChoose a draft." } }, rows[2]];
+    const { paseo } = timeline([{ error: null, entries }]);
+    const current = asked();
+    const store = createQuestionDialogStore();
+    translateRpc.mockResolvedValueOnce({ dataUri: "data:image/png;base64,AA==", width: 1, height: 1, error: null });
+    await act(async () => {
+      store.open(current);
+      tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" compact />);
+    });
+    expect(shown()).toContain("data:image/png;base64,AA==");
+    expect(translateRpc).toHaveBeenCalledWith({
+      path, cwd: current.location.cwd, agentId: current.id, imageBatch: [path], imageReplyAt: Date.parse(timestamp),
+    });
+  });
+
   it("reads none of another host's note images on this machine", async () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const note = "![result](/repo/result.png)";
