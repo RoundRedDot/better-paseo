@@ -862,3 +862,14 @@ describe("automatic file.image and file.stat stay within the current workspace",
     });
   });
 });
+
+it.runIf(process.platform === "win32")("handles Windows drive image paths with a leading slash without widening access", async () => {
+  const image = await revealHandler("file.image");
+  const cwd = join(root, "src");
+  const path = join(cwd, "test.png").replaceAll("\\", "/");
+  await writeFile(path, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64"));
+  const expected = await image({ cwd, path });
+  expect(expected).toMatchObject({ error: null, mime: "image/png" });
+  expect(await image({ cwd, path: "/" + path })).toEqual(expected);
+  await expect(image({ cwd: join(root, "Tool.app"), path: "/" + path })).resolves.toMatchObject({ error: "Image is outside the workspace" });
+});

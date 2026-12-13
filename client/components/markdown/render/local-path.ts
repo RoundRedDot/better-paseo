@@ -8,6 +8,7 @@ import { lexBlock } from "../lex";
 /** Resolve a Markdown destination without stripping characters that may belong to its filename. */
 export function resolveLocalLink(path: string, cwd?: string): string {
   if (path === "~" || path.startsWith("~/")) return path;
+  if (cwd && /^[A-Za-z]:[\\/]/.test(cwd) && /^\/[A-Za-z]:[\\/]/.test(path)) return normalizePath(path.slice(1));
   if (!cwd || /^(?:[\\/]|[A-Za-z]:[\\/])/.test(path)) return normalizePath(path);
   return normalizePath(`${cwd}/${path}`);
 }

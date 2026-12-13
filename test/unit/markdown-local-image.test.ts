@@ -139,3 +139,9 @@ it("includes image-only table cells in gallery order and leaves mixed cells as l
   const table = "| A | B |\n|---|---|\n| ![A](~/a.png) | ![B](~/b.png) |\n| see ![C](~/c.png) | text |";
   expect(replyImagePaths(table, true)).toEqual(["~/a.png", "~/b.png"]);
 });
+
+it("normalizes slash-prefixed drive links only for Windows workspaces", () => {
+  expect(resolveLocalLink("/D:/demo/report.html", "C:\\work")).toBe("D:/demo/report.html");
+  expect(resolveLocalLink("/D:/demo/report.html", "/repo")).toBe("/D:/demo/report.html");
+  expect(resolveLocalLink("/D:/demo/report.html", "C:/work")).toBe("D:/demo/report.html");
+});

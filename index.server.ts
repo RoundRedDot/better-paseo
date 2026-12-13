@@ -153,7 +153,7 @@ async function resolveSelector(
   cwd: string,
   options?: { allowBeside?: boolean; getProjectRoots?: ProjectRootsProvider; image?: boolean },
 ): Promise<ResolvedSelector> {
-  const trimmed = path.trim();
+  const trimmed = process.platform === "win32" ? path.trim().replace(/^\/(?=[A-Za-z]:[\\/])/, "") : path.trim();
   const whole = expandHome(trimmed);
   if (!whole) return { error: "No path" };
   if (isNetworkOrDevicePath(whole)) return { error: "Not a local path" };
