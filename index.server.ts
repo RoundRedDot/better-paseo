@@ -405,9 +405,10 @@ export default function contribute(server: PluginServerContext) {
       if (!confined) {
         const denied = { ...empty, error: "Image is outside the workspace" };
         if (!input.agentId || !context?.paseo) return denied;
-        const agent = (await context.paseo.agents.ref(input.agentId).refresh())?.agent;
+        const owner = context.paseo.agents.ref(input.agentId);
+        const agent = (await owner.refresh())?.agent;
         if (!agent || agent.cwd !== input.cwd) return denied;
-        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt);
+        const bytes = await readCodexImage(agent, target, mime, MAX_IMAGE_BYTES, input.imageBatch, input.imageReplyAt, owner.timeline);
         if (!bytes) return denied;
         const version = "codex:" + createHash("sha256").update(bytes).digest("hex");
         if (input.known === version) return { ...empty, error: null, version, unchanged: true };

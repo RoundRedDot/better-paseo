@@ -675,7 +675,10 @@ describe("automatic file.image and file.stat stay within the current workspace",
     } });
     const write = (...rows: unknown[]) => writeFile(rollout, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
     const agent = { provider: "codex", cwd: workspaceA, createdAt: "2026-10-16T12:00:00Z", persistence: { sessionId: "thread" } };
-    const context = { paseo: { agents: { ref: (id: string) => ({ refresh: async () => ({ agent: id === "a" ? agent : null }) }) } } };
+    const refetch = vi.fn();
+    const context = { paseo: { agents: { ref: (id: string) => ({
+      refresh: async () => ({ agent: id === "a" ? agent : null }), timeline: { refetch },
+    }) } } };
     vi.stubEnv("CODEX_HOME", codex);
     try {
       const image = await revealHandler("file.image");
@@ -718,6 +721,27 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(batch([first])).resolves.toMatchObject(denied);
       await write(call, preview(0), result("one", uri), next, preview(100), result("two", other));
       await expect(batch([first], at + 110)).resolves.toMatchObject(denied);
+      // Paseo emits one assistant message per view, even inside a single exec.
+      await write(call, preview(0), result("one", other), next, preview(5000), preview(5120), result("two", uri, other));
+      await expect(batch([first], at + 10)).resolves.toMatchObject({ dataUri: other, error: null });
+      await expect(batch([first])).resolves.toMatchObject(denied);
+      expect(refetch).not.toHaveBeenCalled();
+      const reply = (ms: number) => ({
+        timestamp: new Date(at + ms).toISOString(),
+        item: { type: "assistant_message", text: "\n\n![Image](" + pathToFileURL(first).href + ")\n\n" },
+      });
+      const cursor = { epoch: "one", seq: 10 };
+      refetch.mockResolvedValueOnce({ entries: [reply(5125)], hasOlder: true, startCursor: cursor })
+        .mockResolvedValueOnce({ entries: [reply(10), reply(5076)], hasOlder: false });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject({ dataUri: uri, error: null });
+      expect(refetch).toHaveBeenLastCalledWith(expect.objectContaining({ direction: "before", cursor }));
+      refetch.mockResolvedValue({ entries: [reply(5076), reply(5125)], hasOlder: false });
+      await expect(batch([first], at + 5125)).resolves.toMatchObject({ dataUri: other, error: null });
+      await expect(batch([first], at + 5130)).resolves.toMatchObject(denied);
+      refetch.mockResolvedValue({ entries: [reply(5076)], hasOlder: false });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
+      refetch.mockResolvedValue({ entries: [reply(5076), reply(5076)], hasOlder: false });
+      await expect(batch([first], at + 5076)).resolves.toMatchObject(denied);
       await write(call, viewed(first), result("one", uri));
       const archive = join(codex, "archived_sessions");
       await mkdir(archive);
