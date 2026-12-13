@@ -1,4 +1,4 @@
-import { HostProviderIcon } from "./host-icons";
+import { HostProviderIcon } from "../../components/host-icons";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from "react-native";

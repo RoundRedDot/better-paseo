@@ -1,4 +1,4 @@
-import { HostProjectIcon } from "./host-icons";
+import { HostProjectIcon } from "../../components/host-icons";
 import React, { createContext, useContext, useMemo, useState } from "react";
 import { Image, Text, View } from "react-native";
 import { useProjects } from "@getpaseo/plugin/client";

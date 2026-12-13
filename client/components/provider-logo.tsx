@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { View, Text, StyleSheet, Image } from "react-native";
+import { HostProviderIcon } from "./host-icons";
 import { fontUi, radiusV2 } from "./theme-tokens";
 import { MARK_IDS, MONO_MARKS, useMarkBitmap } from "./marks";
 import { unselectable } from "./selection";
@@ -24,6 +25,9 @@ export type KnownProvider =
 
 interface ProviderLogoProps {
   provider: string;
+  /** Exact daemon ids may have custom host icons, even when they contain a brand name. */
+  byId?: boolean;
+  hostId?: string;
   size?: number;
   showLabel?: boolean;
   color?: string;
@@ -81,10 +85,11 @@ export function markId(provider: KnownProvider): string | undefined {
   return undefined;
 }
 
-export function ProviderLogo({ provider, size = 14, showLabel = false, color, labelColor, neutralColor }: ProviderLogoProps) {
+export function ProviderLogo({ provider, byId, hostId, size = 14, showLabel = false, color, labelColor, neutralColor }: ProviderLogoProps) {
   const normalized = normalizeProvider(provider);
   const config = PROVIDER_CONFIGS[normalized];
-  const id = useMemo(() => markId(normalized), [normalized]);
+  const custom = byId && provider !== normalized && provider !== "minimax-code";
+  const id = useMemo(() => custom && HostProviderIcon ? undefined : markId(normalized), [custom, normalized]);
   const uri = useMarkBitmap(id);
   const foreground = color ?? (config.neutral && neutralColor ? neutralColor : config.brandColor);
   // A monochrome mark is rasterised white, so the brand hue arrives as a tint.
@@ -92,7 +97,9 @@ export function ProviderLogo({ provider, size = 14, showLabel = false, color, la
 
   return (
     <View style={styles.row}>
-      {uri ? (
+      {!id && HostProviderIcon ? (
+        <HostProviderIcon provider={provider} hostId={hostId} size={size} color={foreground} />
+      ) : uri ? (
         <Image
           source={{ uri }}
           style={

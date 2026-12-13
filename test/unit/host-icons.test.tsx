@@ -5,6 +5,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import type { TaskCard } from "../../client/tasks/model";
 import { BoardProjectIcons, useCardIconRequest, ProjectIcon } from "../../client/tasks/cards/project-icon";
 import { BrandMark } from "../../client/tasks/cards/brand-mark";
+import { ProviderLogo } from "../../client/components/provider-logo";
 import { Image } from "react-native";
 import { seedMarkBitmaps } from "../../client/components/marks";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
@@ -37,22 +38,42 @@ it("uses the board host for local details and the card host for remote projects"
   expect(icons.map((icon) => icon.props.project)).toEqual([{ hostId: "local", id: "p" }, { hostId: "remote", id: "p" }]);
   expect(icons[1]!.props.displayName).toBe("Docs");
   act(() => node.unmount());
-  const brand = BrandMark({ provider: "acme-model", size: 14, hostId: "remote", tokens: { foreground: "#111" } as TaskTokens });
-  expect(brand.type).toBe(Reflect.get(ui, "ProviderIcon"));
-  expect(brand.props).toMatchObject({ provider: "acme-model", hostId: "remote", size: 14 });
 });
 
-it("keeps Antigravity in full colour unless a monochrome mark is requested", () => {
-  const uri = MARK_BITMAPS["lobe:antigravity"]!;
-  seedMarkBitmaps({ "lobe:antigravity": uri });
-  const props = { provider: "antigravity", size: 16, tokens: { foreground: "#111" } as TaskTokens };
+const tokens = { foreground: "#111" } as TaskTokens;
+
+it.each(["acme-model", "codex-work", "acme-pi", "gemini-custom"])("keeps the remote icon for %s", (provider) => {
   let node!: ReturnType<typeof TestRenderer.create>;
-  act(() => { node = TestRenderer.create(<BrandMark {...props} />); });
+  act(() => { node = TestRenderer.create(<BrandMark provider={provider} size={14} hostId="remote" tokens={tokens} />); });
+  expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props).toMatchObject({ provider, hostId: "remote", size: 14 });
+  act(() => node.unmount());
+});
+
+it.each(["muse", "kiro", "kimi", "codex-work"])("uses the host logo in settings for %s", (provider) => {
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<ProviderLogo provider={provider} size={20} color="#345" byId />); });
+  expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props).toMatchObject({ provider, size: 20, color: "#345" });
+  act(() => node.unmount());
+});
+
+it.each([
+  ["antigravity", "lobe:antigravity", undefined],
+  ["gemini", "lobe:gemini", undefined],
+  ["minimax", "lobe:minimax", undefined],
+  ["minimax-code", "lobe:minimax", undefined],
+  ["deepseek", "lobe:deepseek", undefined],
+  ["ollama", "lobe:ollama", "#111"],
+  ["paseo", "provider:paseo", "#111"],
+] as const)("keeps the bundled mark and tint for %s", (provider, id, tint) => {
+  seedMarkBitmaps(MARK_BITMAPS);
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<BrandMark provider={provider} size={16} tokens={tokens} />); });
   const image = node.root.findByType(Image);
-  expect(image.props.source.uri).toBe(uri);
-  expect(image.props.style.tintColor).toBeUndefined();
-  act(() => { node.update(<BrandMark {...props} mono="#fff" />); });
-  expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props.color).toBe("#fff");
+  expect(image.props.source.uri).toBe(MARK_BITMAPS[id]);
+  expect(image.props.style.tintColor).toBe(tint);
+  act(() => { node.update(<BrandMark provider={provider} size={16} tokens={tokens} mono="#abc" />); });
+  expect(node.root.findByType(Image).props.source.uri).toBe(MARK_BITMAPS[id]);
+  expect(node.root.findByType(Image).props.style.tintColor).toBe("#abc");
   act(() => node.unmount());
 });
 

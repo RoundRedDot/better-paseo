@@ -1,4 +1,4 @@
-import { HostProviderIcon } from "./host-icons";
+import { HostProviderIcon } from "../../components/host-icons";
 import React from "react";
 import { View } from "react-native";
 import { normalizeProvider, ProviderLogo, providerBrand } from "../../components/provider-logo";
@@ -66,19 +66,12 @@ export function brandTint(provider: string): string | null {
  * every mark is a silhouette in that one colour.
  */
 export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string; hostId?: string }) {
-  // The host draws Antigravity as a single path, losing its gradient.
-  if (!props.mono && props.provider === "antigravity") {
-    return <ProviderLogo provider={props.provider} size={props.size} />;
+  if (!props.mono && (props.provider === "pi" || (!HostProviderIcon && multicolour(props.provider)))) {
+    return <PiMark size={props.size} />;
   }
-  if (HostProviderIcon && !multicolour(props.provider)) {
-    const brand = providerBrand(props.provider);
-    const color = props.mono ?? (brand.monochrome ? props.tokens.foreground : brand.color);
-    return <HostProviderIcon provider={props.provider} hostId={props.hostId} size={props.size} color={color} />;
-  }
-  if (props.mono) return <ProviderLogo provider={props.provider} size={props.size} color={props.mono} />;
-  if (multicolour(props.provider)) return <PiMark size={props.size} />;
   const brand = providerBrand(props.provider);
-  return <ProviderLogo provider={props.provider} size={props.size} color={brand.monochrome ? props.tokens.foreground : undefined} />;
+  const color = props.mono ?? (brand.monochrome ? props.tokens.foreground : undefined);
+  return <ProviderLogo byId provider={props.provider} hostId={props.hostId} size={props.size} color={color} />;
 }
 
 export interface AgentPillColors {

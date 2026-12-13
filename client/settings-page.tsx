@@ -709,7 +709,7 @@ function AgentVersionRow({ entry, look }: { entry: AgentUpdate; look: PageLook }
       style={({ pressed }) => [styles.agentSummary, { paddingVertical: compact ? 11 : 14, backgroundColor: pressed ? tokens.v2.surface2 : "transparent" }]}
     >
       <View accessible={false} style={styles.agentLogo}>
-        <ProviderLogo provider={entry.provider} size={compact ? 24 : 26} color={brand.monochrome ? tokens.foreground : undefined} />
+        <ProviderLogo byId provider={entry.provider} size={compact ? 24 : 26} color={brand.monochrome ? tokens.foreground : undefined} />
       </View>
       <View style={styles.agentIdentity}>
         <View style={styles.agentNameLine}>

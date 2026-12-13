@@ -55,7 +55,7 @@ export function ModelSettingsControls({ look, language, provider, model, thinkin
 }) {
   const words = WORDS[language];
   const providerChoice = (id: string): MenuChoice => ({ value: id, name: `${providerLabels[id] || providerBrand(id).displayName}${id === "cursor" ? ` · ${words.notRecommended}` : ""}`,
-    logo: <ProviderLogo provider={id} size={20} color={providerBrand(id).monochrome ? look.tokens.foreground : undefined} /> });
+    logo: <ProviderLogo byId provider={id} size={20} color={providerBrand(id).monochrome ? look.tokens.foreground : undefined} /> });
   const providerChoices: MenuChoice[] = [...new Set([...providers, ...(provider && offerSavedChoices ? [provider] : [])])]
     .sort((a, b) => Number(a === "cursor") - Number(b === "cursor"))
     .map(providerChoice);

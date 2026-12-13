@@ -12,7 +12,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
     { Content: (props: Record<string, unknown>) => React.createElement("HostSheetContent", props) }),
 }));
 
-import { normalizeProvider } from "../../client/components/provider-logo";
+import { normalizeProvider, ProviderLogo } from "../../client/components/provider-logo";
 import { AssistantFooter } from "../../client/components/turn-footer";
 import { MARK_IDS, MONO_MARKS, seedMarkBitmaps } from "../../client/components/marks";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
@@ -22,6 +22,18 @@ import { StyleSheet } from "./helpers/rn-mock";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {
   delete (globalThis as { __beautifulChatMarkBitmaps?: unknown }).__beautifulChatMarkBitmaps;
+});
+
+it("keeps the bundled family mark on hosts without ProviderIcon", () => {
+  seedMarkBitmaps(MARK_BITMAPS);
+  let renderer!: ReturnType<typeof create>;
+  act(() => {
+    renderer = create(React.createElement(ProviderLogo, { provider: "codex-work", byId: true, color: "#333" }));
+  });
+  const image = renderer.root.findByType("Image" as never);
+  expect(image.props.source.uri).toBe(MARK_BITMAPS["lobe:codex"]);
+  expect(StyleSheet.flatten(image.props.style).tintColor).toBe("#333");
+  act(() => renderer.unmount());
 });
 
 describe("Pi provider mark", () => {
