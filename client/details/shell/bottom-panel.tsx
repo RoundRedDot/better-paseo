@@ -478,6 +478,8 @@ export function BottomPanel(props: BottomPanelProps) {
     let start: { y: number; height: number; min: number } | null = null;
     const down = (event: PointerEvent) => {
       if (event.pointerType !== "mouse" || event.button !== 0) return;
+      // A new press can arrive before the timer clears the previous drag.
+      dragged.current = false;
       event.preventDefault();
       handle.setPointerCapture(event.pointerId);
       const body = panel.querySelector<HTMLElement>('[data-testid="hover-preview-body"]');

@@ -310,7 +310,12 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await expect.poll(top).toBe(await limit());
       await handle.click();
       await expect.poll(top).toBe(dragged);
+      // Click at the release point without moving the mouse or waiting for a timer.
       await drag(40);
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect.poll(top).toBe(await limit());
+      await handle.click();
       await expect.poll(top).toBe(dragged + 40);
       await drag(-450);
       await expect.poll(top).toBe(await limit());
