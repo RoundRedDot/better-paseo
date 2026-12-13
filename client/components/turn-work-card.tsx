@@ -13,6 +13,7 @@
  * added up, not the file's net change, and are measured once per call.
  */
 import { timelineActionFill, timelineActionRadius, useTimelineActionVisibility } from "../ui/timeline-actions";
+import { PreviewSteps, usePreviewSteps } from "./work-steps-popover";
 import { SHEET_EDGE } from "../ui/tokens/sheet";
 import { TOOLBAR_METRICS, ToolbarButton } from "../ui/toolbar-button";
 import { timelineCardSurface } from "../ui/timeline-card";
@@ -231,6 +232,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
     render: () => <WorkDetails agentId={agentId} at={at} workKey={work.key} calls={work.calls} intent={intent} text={text} tokens={tokens} compact={compact} />,
     copies: () => [],
   }), [agentId, at, compact, intent, label, summary, text, tokens, work.calls, work.key, work.steps]);
+  const preview = usePreviewSteps(work.liveKey, entry, tokens);
   const phase = useMarkerPhase(agentId, entry.id);
   // A step list open in the details panel stays attached to the card drawn
   // under the next row: it registers before the previous card releases. The
@@ -242,6 +244,7 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
   // Only the same turn's card does: a row whose card goes on to another turn's leaves the panel with the
   // turn it was opened from.
   useLayoutEffect(() => {
+    if (preview) return;
     const held = registration.current;
     if (held?.id === entry.id) return;
     const openId = readDetails(agentId).openId;
@@ -272,11 +275,11 @@ export const TurnWorkCard = memo(function TurnWorkCard({ agentId, at, work, stor
       {work.steps.length ? (
         <BlockPlacementContext.Provider value={null}>
           {/* Above the file card, which a native pointer's tooltip opens over. */}
-          <View style={[timelineCardSurface(tokens), styles.titleLayer]}>
-            <DisclosureHeader card expanded={false} onToggle={toggleSteps}
-              detailsMarker={{ agentId, id: entry.id, selected: phase === "on" }}
+          <View ref={preview?.anchor} collapsable={preview ? false : undefined} style={[timelineCardSurface(tokens), styles.titleLayer]}>
+            <DisclosureHeader card expanded={preview?.expanded ?? false} onToggle={preview?.toggle ?? toggleSteps}
+              detailsMarker={preview ? undefined : { agentId, id: entry.id, selected: phase === "on" }}
               tokens={tokens} compact={compact} icon={<RowIcon name="Hammer" />} verb={label} keepVerb
-              hoverTip={work.calls.length ? () => kindTip(work.calls, text, tokens) : undefined} />
+              hoverTip={!preview?.expanded && work.calls.length ? () => kindTip(work.calls, text, tokens) : undefined} />
           </View>
         </BlockPlacementContext.Provider>
       ) : null}
@@ -355,6 +358,7 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   agentId: string; at: number; workKey: string; calls: readonly ToolCallTimelineItem[]; intent: string | null; text: typeof STRINGS.en;
   tokens: ExtendedThemeTokens; compact: boolean;
 }) {
+  const popover = useContext(PreviewSteps);
   const shell = useContext(DetailsShellContext);
   const desktopSide = Platform.OS === "web" && shell?.form === "side" && shell.pointer;
   const filterKey = workFilterKey(agentId, { key: workKey, calls });
@@ -364,7 +368,7 @@ function WorkDetails({ agentId, at, workKey, calls, intent, text, tokens, compac
   const [under] = useState(createFlag);
   const scrollToTop = useRef<(() => void) | null>(null);
   return <>
-    <HoverPreviewHeader tokens={tokens} detailsInset={desktopSide ? WORK_SIDE_INSET : undefined} />
+    {!popover ? <HoverPreviewHeader tokens={tokens} detailsInset={desktopSide ? WORK_SIDE_INSET : undefined} /> : null}
     {calls.length ? <FilterBar filterKey={filterKey} kinds={kinds} total={calls.length} text={text} tokens={tokens} compact={compact}
       desktopSide={desktopSide} under={under} scrollToTop={scrollToTop} /> : null}
     <HoverPreviewBody fullBleed rightInset={WORK_DETAILS_SCROLLBAR_INSET} stickySteps onScrolledChange={under.set} scrollToTopRef={scrollToTop}>
