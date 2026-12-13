@@ -9,6 +9,7 @@ import { ProviderLogo } from "../../client/components/provider-logo";
 import { Image } from "react-native";
 import { seedMarkBitmaps } from "../../client/components/marks";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
+import { pngPixels } from "../../server/tasks/icon-color";
 import * as ui from "@getpaseo/plugin/client/ui";
 import type { TaskTokens } from "../../client/tasks/cards/tokens";
 
@@ -74,6 +75,21 @@ it.each([
   act(() => { node.update(<BrandMark provider={provider} size={16} tokens={tokens} mono="#abc" />); });
   expect(node.root.findByType(Image).props.source.uri).toBe(MARK_BITMAPS[id]);
   expect(node.root.findByType(Image).props.style.tintColor).toBe("#abc");
+  act(() => node.unmount());
+});
+
+it.each(["#1a1a1e", "#eeeeee"])("draws OpenCode's frame and inset in the theme foreground %s", (foreground) => {
+  seedMarkBitmaps(MARK_BITMAPS);
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<BrandMark provider="opencode" size={16} tokens={{ ...tokens, foreground }} />); });
+  const image = node.root.findByType(Image);
+  const pixels = pngPixels(Buffer.from(image.props.source.uri.split(",")[1], "base64"));
+  const alpha = (x: number, y: number) => pixels[y * 96 + x]![3];
+  expect(alpha(20, 48)).toBe(255);
+  expect(alpha(48, 28)).toBe(0);
+  expect(alpha(48, 56)).toBeGreaterThan(0);
+  expect(alpha(48, 56)).toBeLessThan(255);
+  expect(image.props.style.tintColor).toBe(foreground);
   act(() => node.unmount());
 });
 

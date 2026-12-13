@@ -501,7 +501,7 @@ describe("assistant footer", () => {
   it.each([
     { agentName: "cursor", label: "Cursor", mark: "provider:cursor" },
     { agentName: "grok", label: "Grok", mark: "lobe:grok" },
-    { agentName: "opencode", label: "OpenCode", mark: "lobe:opencode" },
+    { agentName: "opencode", label: "OpenCode", mark: "provider:opencode" },
   ])("shows the $label provider mark when serving a Grok model", ({ agentName, label, mark }) => {
     const uri = `data:image/png;base64,${agentName}`;
     seedMarkBitmaps({ [mark]: uri });
