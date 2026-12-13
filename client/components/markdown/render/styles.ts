@@ -527,7 +527,7 @@ export function buildStyles(
     codeBlock: {},
     rule: {
       ...rule,
-      backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.16) : tokens.v2.border,
+      backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.2) : tokens.v2.border,
     },
     tableScroll: {
       alignSelf: "stretch",

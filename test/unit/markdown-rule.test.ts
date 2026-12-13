@@ -49,7 +49,7 @@ describe("the markdown rule", () => {
 
   it("uses a visible foreground tint on dark surfaces", () => {
     const dark = { ...COLORS, surface0: "#191a1a", foreground: "#f5f5f5", border: "#212222" };
-    expect(rule("web", dark).backgroundColor).toBe("rgba(245, 245, 245, 0.16)");
+    expect(rule("web", dark).backgroundColor).toBe("rgba(245, 245, 245, 0.2)");
   });
 
   it("keeps the host border on light surfaces", () => {
