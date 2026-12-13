@@ -1,5 +1,5 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -58,7 +58,9 @@ export function parseAgentDiagnostic(diagnostic: string) {
   const executable = paths.length === 1 && isAbsolute(paths[0]![1]!) ? paths[0]![1]! : null;
   const raw = versions.length === 1 ? versions[0]![1]! : "";
   const match = /^(?:codex-cli |claude |v|omp[ /]|oh-my-pi v?|grok |opencode v?)?(\d+\.\d+\.\d+)(?: \((?:Claude Code|[a-f0-9]{7,40})\))?$/.exec(raw)
-    ?? /^grok (\d+\.\d+\.\d+)(?: \([a-f0-9]{7,40}\))? \[stable\]$/.exec(raw);
+    ?? /^grok (\d+\.\d+\.\d+)(?: \([a-f0-9]{7,40}\))? \[stable\]$/.exec(raw)
+    // Unified Grok reports its internal version first. npm publishes the public build.
+    ?? /^grok \d+\.\d+\.\d+ \([a-f0-9]{7,40}, public (\d+\.\d+\.\d+)\) \[unified\]$/.exec(raw);
   const current = match && stableVersion.test(match[1]!) ? match[1]! : null;
   return { executable, current };
 }
@@ -75,9 +77,28 @@ async function wrapperTarget(executable: string): Promise<string | null> {
   return match?.[1] ?? null;
 }
 
+/** A Windows npm shim is a regular file beside node_modules, not a symlink. */
+async function windowsNpmOwner(target: string, expected: string, current?: string): Promise<boolean> {
+  if (!target.endsWith(".cmd") || (await stat(target)).size > 65536) return false;
+  const last = (await readFile(target, "utf8")).trimEnd().split(/\r?\n/).at(-1)!;
+  const prefix = "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & ";
+  const command = last.startsWith(prefix) ? last.slice(prefix.length) : last;
+  const root = join(dirname(target), "node_modules", expected);
+  const base = join("node_modules", expected);
+  if (!command.startsWith('"%_prog%"  "%dp0%\\' + base + '\\')) return false;
+  const metadata = z.object({ name: z.string(), version: z.string(), bin: z.record(z.string(), z.string()) })
+    .parse(JSON.parse(await readFile(join(root, "package.json"), "utf8")));
+  const bin = metadata.bin[basename(target, ".cmd")];
+  if (!bin || metadata.name !== expected || (current && metadata.version !== current)) return false;
+  const path = join(base, bin);
+  return path.startsWith(base + "\\") && command === '"%_prog%"  "%dp0%\\' + path + '" %*'
+    && (await stat(join(root, bin))).isFile();
+}
+
 /** Prove package ownership from the daemon-resolved binary, not a separate PATH lookup. */
 async function npmOwner(executable: string, expected: string, current: string): Promise<boolean> {
   const target = await realpath(executable);
+  if (process.platform === "win32") return windowsNpmOwner(target, expected, current);
   const suffix = `/lib/node_modules/${expected}/`;
   const at = target.lastIndexOf(suffix);
   if (at < 0) return false;
@@ -89,6 +110,7 @@ async function npmOwner(executable: string, expected: string, current: string): 
 export async function customReleasePackage(provider: string, executable: string, current: string, home = homedir(), verifiedTarget?: string, inheritedPackage?: string | null): Promise<string | null> {
   const target = await realpath(executable);
   if (provider === "grok") {
+    if (process.platform === "win32" && target === join(home, ".grok/bin/grok.exe")) return packages.grok!;
     const directory = join(home, ".grok/downloads") + "/";
     const filename = basename(target);
     if (target.startsWith(directory) && filename.startsWith(`grok-${current}-`)) return packages.grok!;
@@ -112,6 +134,10 @@ export async function identifyInstallation(executable: string, provider: string)
   if (process.platform !== "win32" && provider === "claude" && target.startsWith(join(homedir(), ".local/share/claude/versions") + "/")) {
     return { method: "native", command: `${quote(executable)} update` };
   }
+  if (process.platform === "win32" && (
+    (provider === "claude" && target === join(homedir(), ".local/bin/claude.exe")) ||
+    (provider === "grok" && target === join(homedir(), ".grok/bin/grok.exe"))
+  )) return { method: "native", command: null };
   const cellar = /^(.*\/Cellar\/[^/]+\/[^/]+)\//.exec(target);
   if (cellar) {
     z.object({ homebrew_version: z.string() }).parse(JSON.parse(await readFile(join(cellar[1]!, "INSTALL_RECEIPT.json"), "utf8")));
@@ -120,6 +146,12 @@ export async function identifyInstallation(executable: string, provider: string)
   if (!expected) return { method: "unknown", command: null };
   // An npm global package has one exact ownership path. Local packages and wrappers remain unknown.
   const candidates = provider === "opencode" ? [expected, "@opencode/cli"] : [expected];
+  if (process.platform === "win32") {
+    for (const name of candidates) {
+      if (await windowsNpmOwner(target, name)) return { method: "npm", command: null };
+    }
+    return { method: "unknown", command: null };
+  }
   const owned = candidates.find((name) => target.includes(`/lib/node_modules/${name}/`));
   if (!owned) return { method: "unknown", command: null };
   const suffix = `/lib/node_modules/${owned}/`;
@@ -241,7 +273,13 @@ export function createAgentUpdateCheck(deps: { fetchVersion: typeof fetch; ident
         }
         result.releasePackage = packageName ?? null;
         stage = "latest_fetch_failed";
-        if (packageName) result.latest = await latestVersion(packageName, deps.fetchVersion);
+        if (process.platform === "win32" && !custom && entry.provider === "claude" && result.method === "native") {
+          result.releasePackage = null;
+          result.releaseSource = "claude";
+          const response = await deps.fetchVersion("https://downloads.claude.ai/claude-code-releases/latest", { signal: AbortSignal.timeout(10000), redirect: "error" });
+          if (!response.ok) throw new Error("Native Claude version request failed.");
+          result.latest = z.string().regex(stableVersion).parse((await response.text()).trim());
+        } else if (packageName) result.latest = await latestVersion(packageName, deps.fetchVersion);
         if (result.current && result.latest) {
           result.updateAvailable = !reference && isNewerVersion(result.current, result.latest, 0, 0);
           result.status = reference ? "reference" : result.updateAvailable ? "available" : "current";

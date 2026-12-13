@@ -499,3 +499,44 @@ it("does not fall through to another registry or release source when stable tags
   expect((await finish(check, paseo)).entries[0]).toMatchObject({ status: "error", issue: "latest_fetch_failed", latest: null, command: null });
   expect(releaseFetch).toHaveBeenCalledOnce();
 });
+
+it("compares the public Grok build with the npm release", () => {
+  expect(parseAgentDiagnostic(diagnostic("/grok", "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]")).current).toBe("1.0.106");
+});
+
+it.runIf(process.platform === "win32")("checks Windows npm shims against the package bin and version", async () => {
+  const prefix = await mkdtemp(join(tmpdir(), "npm-test-"));
+  directories.push(prefix);
+  const root = join(prefix, "node_modules/@openai/codex");
+  await mkdir(join(root, "bin"), { recursive: true });
+  await writeFile(join(root, "bin/codex.js"), "");
+  await writeFile(join(root, "package.json"), JSON.stringify({ name: "@openai/codex", version: "1.0.0", bin: { codex: "bin/codex.js" } }));
+  const shim = join(prefix, "codex.cmd");
+  await writeFile(shim, 'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+  expect(await identifyInstallation(shim, "codex")).toEqual({ method: "npm", command: null });
+  expect(await customReleasePackage("custom", shim, "1.0.0")).toBe("@openai/codex");
+  expect(await customReleasePackage("custom", shim, "1.0.1")).toBeNull();
+  await writeFile(shim, '"%_prog%" "%dp0%\\node_modules\\@openai\\codex\\other.js" %*');
+  expect((await identifyInstallation(shim, "codex")).method).toBe("unknown");
+});
+
+it.runIf(process.platform === "win32")("checks native Windows Claude on the native channel and recognizes Grok", async () => {
+  const home = await mkdtemp(join(tmpdir(), "native-test-"));
+  directories.push(home);
+  vi.stubEnv("USERPROFILE", home);
+  try {
+    const claude = join(home, ".local/bin/claude.exe");
+    const grok = join(home, ".grok/bin/grok.exe");
+    for (const path of [claude, grok]) {
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, "fixture");
+    }
+    const paseo = api([entry("claude")], async () => ({ diagnostic: diagnostic(claude, "1.0.0 (Claude Code)") }));
+    const fetchNative = vi.fn(async () => new Response("1.2.3\n"));
+    const check = createAgentUpdateCheck({ fetchVersion: fetchNative, identify: identifyInstallation });
+    check("check", paseo);
+    expect((await finish(check, paseo)).entries[0]).toMatchObject({ method: "native", releaseSource: "claude", latest: "1.2.3", status: "available", command: null });
+    expect(fetchNative).toHaveBeenCalledWith("https://downloads.claude.ai/claude-code-releases/latest", expect.anything());
+    expect(await customReleasePackage("grok", grok, "1.0.106", home)).toBe("@xai-official/grok");
+  } finally { vi.unstubAllEnvs(); }
+});
