@@ -152,6 +152,22 @@ describe("web search rows", () => {
     expect(open).toHaveBeenCalledWith("https://docs.expo.dev/router/advanced/modals/");
   });
 
+  for (const size of [14, 16]) {
+    it(`shows a backdrop only for loaded dark tool favicons at ${size}px`, () => {
+      for (const isDark of [false, true]) {
+        render(<Favicon host={`site-${size}-${isDark}.example.com`} size={size} tokens={{ ...tokens, isDark }} />);
+        expect(byTest("favicon-plate")).toHaveLength(0);
+        act(() => byTest("web-favicon-image")[0]!.props.onLoad());
+        expect(byTest("favicon-plate")).toHaveLength(isDark ? 1 : 0);
+        if (isDark) expect(StyleSheet.flatten(byTest("favicon-plate")[0]!.props.style)).toMatchObject({
+          backgroundColor: "#B4B8BD", borderRadius: 4, width: size + 2, height: size + 2,
+        });
+        expect(byTest("web-favicon-image")[0]!.props.style).toMatchObject({ width: size, height: size });
+        act(() => renderer!.unmount());
+      }
+    });
+  }
+
   it("shows a globe while the favicon loads, the favicon once drawn, and a globe for a site without one", () => {
     render(<Favicon host="loads.example.dev" size={16} tokens={tokens} />);
     expect(byTest("web-favicon-globe")).toHaveLength(1);

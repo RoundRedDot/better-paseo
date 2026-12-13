@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin } from "./helpers/real-daemon";
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
 import { LINK_CARD } from "../../client/components/link-card-model";
+import { expectDarkFavicon, installFaviconFixture } from "./helpers/favicon";
 import { pluginCopy } from "./helpers/plugin-copy";
 
 const runnable = process.platform === "darwin" && Boolean(paseoBin()) && webHostAvailable();
@@ -60,17 +61,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
 
     browser = await launchChrome();
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host);
-    // Use the same local image for the inline loader and the card, without a live site.
-    await page.addInitScript((fixture) => {
-      const proto = HTMLImageElement.prototype;
-      const src = Object.getOwnPropertyDescriptor(proto, "src")!;
-      Object.defineProperty(proto, "src", {
-        ...src,
-        set(value: string) {
-          src.set!.call(this, value === "https://github.com/favicon.ico" ? fixture : value);
-        },
-      });
-    }, `data:image/png;base64,${fs.readFileSync(path.resolve(__dirname, "../../assets/icon.png"), "base64")}`);
+    await installFaviconFixture(page);
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
     await allowPlugin(page);
@@ -207,7 +198,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
       await page.goto(`${web.url}/h/${serverId}/agent/${agent.id}`);
       await inline.waitFor({ timeout: 60_000 });
       const dark = colorScheme === "dark";
-      await expect.poll(() => inline.getByTestId("inline-favicon-plate").count(), { timeout: 5000 }).toBe(dark ? 1 : 0);
+      await expect.poll(() => inline.getByTestId("favicon-plate").count(), { timeout: 5000 }).toBe(dark ? 1 : 0);
+      if (dark) await expectDarkFavicon(inline);
       await inline.hover();
       const style = await favicon.evaluate((image) => {
         const css = getComputedStyle(image);
@@ -215,6 +207,11 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
       });
       expect(style).toEqual([dark ? "rgb(180, 184, 189)" : "rgba(0, 0, 0, 0)", "16px", "16px"]);
     }
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+    await page.getByTestId(`task-card-${agent.id}`).click();
+    await page.getByTestId("detail-tab-messages").click();
+    await expectDarkFavicon(commit);
     const images = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "Relative images",
       prompt: "reply:![First](build%20output/first.png)_![Next](build%20output/next.png)",

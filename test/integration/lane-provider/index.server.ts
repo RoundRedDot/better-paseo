@@ -5,6 +5,7 @@
  *
  * - `hold:<ms>`  stay running this long
  * - `ask`        request a tool permission and wait for the answer
+ * - `note:<text>`  write an assistant message before a question
  * - `question`   ask a question with options and wait for the answer
  * - `wait`       stay running until stopped
  * - `fail`       end the turn failed
@@ -62,6 +63,9 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
     else if (step === "wait") await sleep(24 * 60 * 60 * 1000, abort.signal);
     else if (step === "fail") failed = "bp-lanes: failed on request";
     else if (step.startsWith("usage:")) emit({ type: "session.usage", sessionId, turnId, usage: { contextWindowUsedTokens: Number(step.slice(6)) || 0, contextWindowMaxTokens: 1000, totalCostUsd: 1.5 } });
+    else if (step.startsWith("note:")) emit({ type: "timeline.item", sessionId, item: {
+      type: "assistant_message", id: `${turnId}-note`, text: step.slice(5),
+    } });
     else if (step === "ask" || step === "question") {
       const id = `${turnId}-${step}`;
       const answered = new Promise<ProviderPermissionResponse>((resolve) => session.answers.set(id, resolve));

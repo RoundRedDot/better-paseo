@@ -233,7 +233,7 @@ describe("favicon cache", () => {
       for (const isDark of [true, false]) {
         cache.resetFaviconCache();
         const renderer = await render("[site](https://example.com)", undefined, { ...context, tokens: { ...tokens, isDark } });
-        const plates = () => hostNodes(renderer, "inline-favicon-plate");
+        const plates = () => hostNodes(renderer, "favicon-plate");
         expect(plates()).toHaveLength(0);
         const image = hostNodes(renderer, "inline-favicon-image")[0]!;
         await act(async () => image.props.onLoad());

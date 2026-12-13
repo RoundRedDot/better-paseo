@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { expectDarkFavicon, installFaviconFixture } from "./helpers/favicon";
 import { pluginCopy } from "./helpers/plugin-copy";
 import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
 import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
@@ -41,7 +42,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     const setup = await connect(a.host, "better-paseo-question-card");
     try {
       await setup.api.workspaces.open({ cwd });
-      agentId = (await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "Asks a question", prompt: "question" })).id;
+      agentId = (await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "Asks a question", prompt: "note:https://github.com/example/project question" })).id;
     } finally {
       await setup.close();
     }
@@ -62,6 +63,8 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     await second.page.context().close();
 
     const { page, serverId, errors } = await connectPage(browser, web.url, a.host, { width: 1600, height: 1000 });
+    await installFaviconFixture(page);
+    await page.emulateMedia({ colorScheme: "dark" });
     const shot = async (name: string) => { if (OUT) await page.screenshot({ path: `${OUT}/${name}.png` }); };
     await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
     await allowPlugin(page, 60_000);
@@ -81,6 +84,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     await card.getByText(/^View questions$/).click({ timeout: 30_000 });
     const context = page.getByTestId("task-question-context");
     await context.waitFor({ timeout: 30_000 });
+    await expectDarkFavicon(page.getByTestId("task-question-note").getByRole("link"));
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await shot("dialog");

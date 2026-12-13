@@ -9,6 +9,7 @@ import { openLink } from "./open-link";
 import { unselectable } from "./selection";
 import { faviconFailed, faviconLoaded, settleFavicon } from "./favicon-cache";
 import { publicHost } from "../../shared/public-host";
+import { FaviconPlate } from "./favicon-plate";
 
 /**
  * A site's favicon, asked of the site itself. A globe stands in while it
@@ -47,6 +48,7 @@ export const Favicon = memo(function Favicon({ host, size, tokens }: {
   return (
     <View accessible={false} style={frame}>
       {loaded ? null : globe}
+      {tokens.isDark && loaded ? <FaviconPlate size={size} /> : null}
       <Image testID="web-favicon-image" accessible={false} source={{ uri: faviconUrl(host) }} onError={onError} onLoad={onLoad}
         resizeMode="contain" style={{ width: size, height: size, borderRadius: radius, opacity: loaded ? 1 : 0 }} />
     </View>
