@@ -66,6 +66,10 @@ export function brandTint(provider: string): string | null {
  * every mark is a silhouette in that one colour.
  */
 export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string; hostId?: string }) {
+  // The host draws Antigravity as a single path, losing its gradient.
+  if (!props.mono && props.provider === "antigravity") {
+    return <ProviderLogo provider={props.provider} size={props.size} />;
+  }
   if (HostProviderIcon && !multicolour(props.provider)) {
     const brand = providerBrand(props.provider);
     const color = props.mono ?? (brand.monochrome ? props.tokens.foreground : brand.color);

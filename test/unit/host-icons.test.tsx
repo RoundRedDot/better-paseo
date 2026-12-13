@@ -5,6 +5,9 @@ import TestRenderer, { act } from "react-test-renderer";
 import type { TaskCard } from "../../client/tasks/model";
 import { BoardProjectIcons, useCardIconRequest, ProjectIcon } from "../../client/tasks/cards/project-icon";
 import { BrandMark } from "../../client/tasks/cards/brand-mark";
+import { Image } from "react-native";
+import { seedMarkBitmaps } from "../../client/components/marks";
+import { MARK_BITMAPS } from "../../server/mark-bitmaps";
 import * as ui from "@getpaseo/plugin/client/ui";
 import type { TaskTokens } from "../../client/tasks/cards/tokens";
 
@@ -37,6 +40,20 @@ it("uses the board host for local details and the card host for remote projects"
   const brand = BrandMark({ provider: "acme-model", size: 14, hostId: "remote", tokens: { foreground: "#111" } as TaskTokens });
   expect(brand.type).toBe(Reflect.get(ui, "ProviderIcon"));
   expect(brand.props).toMatchObject({ provider: "acme-model", hostId: "remote", size: 14 });
+});
+
+it("keeps Antigravity in full colour unless a monochrome mark is requested", () => {
+  const uri = MARK_BITMAPS["lobe:antigravity"]!;
+  seedMarkBitmaps({ "lobe:antigravity": uri });
+  const props = { provider: "antigravity", size: 16, tokens: { foreground: "#111" } as TaskTokens };
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<BrandMark {...props} />); });
+  const image = node.root.findByType(Image);
+  expect(image.props.source.uri).toBe(uri);
+  expect(image.props.style.tintColor).toBeUndefined();
+  act(() => { node.update(<BrandMark {...props} mono="#fff" />); });
+  expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props.color).toBe("#fff");
+  act(() => node.unmount());
 });
 
 it("skips only ordinary cards with a known icon target on their own host", () => {
