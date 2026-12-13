@@ -20,8 +20,8 @@ const COLORS = {
   statusSuccess: "#1f8a5b", statusWarning: "#a36a00", statusDanger: "#d92d20",
 };
 
-function rule(platform: "ios" | "android" | "web") {
-  const tokens = buildThemeTokens(COLORS, DEFAULT_PREFERENCES, { platform });
+function rule(platform: "ios" | "android" | "web", colors = COLORS) {
+  const tokens = buildThemeTokens(colors, DEFAULT_PREFERENCES, { platform });
   const styles = buildStyles(tokens, "document", variantMetrics("document", 15));
   return styles.rule as Record<string, unknown>;
 }
@@ -47,7 +47,12 @@ describe("the markdown rule", () => {
     expect(transform?.scaleY).toBeLessThan(1);
   });
 
-  it("keeps its fill", () => {
+  it("uses a visible foreground tint on dark surfaces", () => {
+    const dark = { ...COLORS, surface0: "#191a1a", foreground: "#f5f5f5", border: "#212222" };
+    expect(rule("web", dark).backgroundColor).toBe("rgba(245, 245, 245, 0.24)");
+  });
+
+  it("keeps the host border on light surfaces", () => {
     expect(rule("web").backgroundColor).toBe(COLORS.border);
   });
 });
