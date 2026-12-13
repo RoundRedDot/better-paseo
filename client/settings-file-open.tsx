@@ -20,7 +20,7 @@ function visibleApps(available: readonly FileOpenApp[] | null, value: FileOpenAp
 }
 
 function EditorLogo({ app }: { app: FileOpenApp }) {
-  const uri = useMarkBitmap(`editor:${app}`);
+  const uri = useMarkBitmap(app === "system" ? "editor:system-grid" : `editor:${app}`);
   if (!uri) return <View style={styles.logo} />;
   return <Image accessible={false} source={{ uri }} resizeMode="contain" style={styles.logo} />;
 }

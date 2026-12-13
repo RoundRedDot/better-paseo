@@ -41,7 +41,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     const firstImage = "build output/first.png";
     const nextImage = "build output/next.png";
     fs.copyFileSync(path.resolve(__dirname, "../../assets/icon.png"), path.join(cwd, firstImage));
-    fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/system.png"), path.join(cwd, nextImage));
+    fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/system-grid.png"), path.join(cwd, nextImage));
     const html = path.join(directory, "report page.html");
     const configDirectory = path.join(cwd, ".config");
     fs.mkdirSync(configDirectory);
