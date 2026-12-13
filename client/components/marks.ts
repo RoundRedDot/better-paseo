@@ -138,7 +138,7 @@ export const MARK_IDS: ReadonlySet<string> = new Set([
   "brand:playwright",
   "brand:pinky-face-large",
   "brand:perplexity",
-  "editor:system-grid",
+  "editor:system-file",
   "editor:cursor",
   "editor:vscode",
   "editor:windsurf",

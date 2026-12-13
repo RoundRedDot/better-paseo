@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">
+  <defs>
+    <linearGradient id="paper" x2=".22" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".53" stop-color="#f0f5fc"/><stop offset="1" stop-color="#bacce1"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".25" y2="1">
+      <stop stop-color="#9cadc2"/><stop offset="1" stop-color="#667e9d"/>
+    </linearGradient>
+    <linearGradient id="metal" x2=".3" y2="1">
+      <stop stop-color="#6ac7ff"/><stop offset=".52" stop-color="#2482ea"/><stop offset="1" stop-color="#1754b2"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".4" y2="1">
+      <stop stop-color="#ecf5ff"/><stop offset="1" stop-color="#a8bfdb"/>
+    </linearGradient>
+  </defs>
+  <path d="M13 3.5h18.5L47 19v29a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V8.5a5 5 0 0 1 5-5Z" fill="url(#paper)" stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M31.5 4v10a5 5 0 0 0 5 5H47Z" fill="url(#fold)" stroke="#92a7c1" stroke-linejoin="round" stroke-width="2.5"/>
+  <path d="M16 23h11m-11 8h6" stroke="#879fbc" stroke-width="3.3" stroke-linecap="round"/>
+  <g transform="translate(40 40)">
+    <path d="M-3-17H3L4.3-13 6.5-12 10.4-14 14-10.4 12-6.5 13-4.3 17-3V3L13 4.3 12 6.5 14 10.4 10.4 14 6.5 12 4.3 13 3 17H-3L-4.3 13-6.5 12-10.4 14-14 10.4-12 6.5-13 4.3-17 3V-3L-13-4.3-12-6.5-14-10.4-10.4-14-6.5-12-4.3-13Z" fill="url(#metal)" stroke="#135abe" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle r="6.3" fill="#f7fbff" stroke="#135ab8" stroke-width="1.8"/>
+  </g>
+</svg>
