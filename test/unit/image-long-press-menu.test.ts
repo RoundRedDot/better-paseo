@@ -75,7 +75,7 @@ const pressEntry = async (renderer: ReturnType<typeof TestRenderer.create>, id: 
 };
 
 describe("an image's long-press menu", () => {
-  it.each(["ios", "android"])("centers the timeline thumbnail on %s at phone and tablet widths", (os) => {
+  it.each(["ios", "android", "web"])("centers the timeline thumbnail on %s across column widths", (os) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
     for (const size of [{ width: 40, height: 30 }, { width: 400, height: 1600 }, { width: 1600, height: 900 }]) {
       Object.assign(imageSize, size);
@@ -83,7 +83,7 @@ describe("an image's long-press menu", () => {
       try {
         const wrapper = byId(renderer, "timeline-image-wrapper")[0]!;
         const root = renderer.root.find((node) => typeof node.type === "string" && String(node.type) === "View");
-        for (const width of [280, 390, 768]) {
+        for (const width of [280, 390, 768, 1200]) {
           const frame = measureHostTree(root, { width }).get(wrapper)!;
           expect(frame.width).toBeCloseTo(Math.min(width, size.width, 480 * size.width / size.height), 0);
           expect(frame.height).toBeCloseTo(frame.width * size.height / size.width, 0);
@@ -93,15 +93,6 @@ describe("an image's long-press menu", () => {
         act(() => renderer.unmount());
       }
     }
-  });
-
-  it("keeps the web timeline thumbnail at its existing inset", () => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    const renderer = render();
-    const wrapper = byId(renderer, "timeline-image-wrapper")[0]!;
-    const root = renderer.root.find((node) => typeof node.type === "string" && String(node.type) === "View");
-    expect(measureHostTree(root, { width: 390 }).get(wrapper)!.left).toBe(16);
-    act(() => renderer.unmount());
   });
 
   it("opens on a long press with Copy path and Quote, and a tap elsewhere closes it", () => {

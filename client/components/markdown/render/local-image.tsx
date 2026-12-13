@@ -44,7 +44,7 @@ export function LocalImage({ path, context }: { path: string; context: ImageCont
   const home = paths.home ?? fallbackHome;
   const imagePaths = useMemo(() => ({ ...paths, home }), [paths, home]);
   return (
-    <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, Platform.OS === "web" ? styles.indented : styles.centered]}>
+    <View style={context.imagePaths === undefined ? styles.frame : [styles.frame, styles.centered]}>
       <PathContext.Provider value={imagePaths}>
         {file?.importPath && file.importImage ? (
           <ImportImage key={file.importPath} path={shortenHome(file.importPath, home)} save={file.importImage}
@@ -284,8 +284,6 @@ const EXPAND_MOTION = {
 
 const styles = StyleSheet.create({
   frame: { marginVertical: space.sm },
-  // On web, a reply's image sits in from the prose's left edge.
-  indented: { paddingLeft: space.lg },
   centered: { alignItems: "center" },
   wrapper: { position: "relative", overflow: "visible" },
   thumbnail: { width: "100%", height: "100%", borderRadius: radiusV2.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
