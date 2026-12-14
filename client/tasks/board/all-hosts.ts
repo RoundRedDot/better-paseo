@@ -228,6 +228,8 @@ interface RouteState {
 
 export interface AllHostsBoard {
   tasks: TasksHandle;
+  /** Every configured host merged without the host filter, computed only when `includeUnscoped` is requested. */
+  unscopedTasks: TasksHandle;
   /** The board's API with each agent's handle on the host that runs it (`routeAgentsApi`). */
   paseo: PaseoApi;
   /** More than one host on the board: cards show their host. */
@@ -289,6 +291,7 @@ export function useAllHostsBoard(
   scope: HostScope | null,
   beforeRelease?: (paseo: PaseoApi) => void,
   offOptions: TasksOptions = options,
+  includeUnscoped = false,
 ): AllHostsBoard {
   const picked = scope?.remote ?? null;
   const ownHidden = scope !== null && !scope.own;
@@ -328,12 +331,20 @@ export function useAllHostsBoard(
   // A host whose connection Paseo replaced has a new store, which reads its
   // cards afresh: until it has, they are off the board, and a selected one
   // closes (`selectedCard`).
+  const allRemotes = useSameList(includeUnscoped && scope !== null && ready ? remotes.map((remote, index) => ({ remote, tasks: remoteTasks[index]! })) : null, sameShown);
   const parts = useMemo<HostPart[] | null>(
     () => (!shown || (shown.length === 0 && !ownHidden) ? null : [
       { host: ownHost, tasks, ...(ownHidden ? { hidden: true } : null) },
       ...shown.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
     ]),
     [ownHost, tasks, shown, ownHidden],
+  );
+  const allParts = useMemo<HostPart[] | null>(
+    () => (!allRemotes || allRemotes.length === 0 ? null : [
+      { host: ownHost, tasks },
+      ...allRemotes.map(({ remote, tasks: hostTasks }) => ({ host: remote.host, tasks: hostTasks })),
+    ]),
+    [ownHost, tasks, allRemotes],
   );
   const offBoard = useMemo<readonly OffBoardHost[]>(() => {
     const all = [...(ownHidden ? [{ id: own.id, tasks }] : []), ...off];
@@ -379,7 +390,11 @@ export function useAllHostsBoard(
     routing.state.remotes = shownRemotes;
   }, [routing, parts, shownRemotes]);
   const merged = useMemo(() => (parts && routing ? mergeHosts(parts, routing.calls) : tasks), [parts, routing, tasks]);
-  return { tasks: merged, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
+  const unscopedTasks = useMemo(() => {
+    if (!includeUnscoped || !scope) return merged;
+    return allParts ? mergeHosts(allParts) : tasks;
+  }, [includeUnscoped, scope, merged, allParts, tasks]);
+  return { tasks: merged, unscopedTasks, paseo: routing?.api ?? paseo, merged: merging, hosts: others, ownOnline: ownHost.online, offBoard };
 }
 
 const NO_API_LIST: readonly PaseoApi[] = [];

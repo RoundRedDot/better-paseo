@@ -9058,11 +9058,17 @@ describe("Tasks sidebar entry", () => {
 
   afterEach(() => { sidebarSupport.enabled = false; });
 
-  it.each(["ios", "android", "web"] as const)("defaults to the overview on supported %s devices without saving an override", (platform) => {
+  it.each(["ios", "android", "web"] as const)("defaults to the overview on supported %s devices without saving an override or opening redundant count subscriptions", (platform) => {
     sidebarSupport.enabled = true;
-    mountEntry(null, vi.fn(), platform !== "web", platform);
-    expect(hostsById("sidebar-overview")).toHaveLength(1);
-    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBeUndefined();
+    const countSpy = vi.spyOn(data, "useTaskCounts");
+    try {
+      mountEntry(null, vi.fn(), platform !== "web", platform);
+      expect(hostsById("sidebar-overview")).toHaveLength(1);
+      expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBeUndefined();
+      expect(countSpy).not.toHaveBeenCalled();
+    } finally {
+      countSpy.mockRestore();
+    }
   });
 
   it("uses a muted keyboard outline that fits between adjacent overview buttons on web", async () => {

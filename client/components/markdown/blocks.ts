@@ -62,7 +62,7 @@ function getOpenTagPattern(tagName: string): RegExp {
   const tag = tagName.toLowerCase();
   let pattern = openTagPatternCache.get(tag);
   if (!pattern) {
-    pattern = new RegExp(`<${tag}(?=[\\s>/])[^>]*>`, "gi");
+    pattern = new RegExp(`<${tag}(?=[\\s>/])(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
     openTagPatternCache.set(tag, pattern);
   }
   return pattern;
@@ -72,7 +72,7 @@ function getCloseTagPattern(tagName: string): RegExp {
   const tag = tagName.toLowerCase();
   let pattern = closeTagPatternCache.get(tag);
   if (!pattern) {
-    pattern = new RegExp(`</${tag}(?=[\\s>])[^>]*>`, "gi");
+    pattern = new RegExp(`</${tag}(?=[\\s>])(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
     closeTagPatternCache.set(tag, pattern);
   }
   return pattern;

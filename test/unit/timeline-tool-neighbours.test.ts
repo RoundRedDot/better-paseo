@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { ToolCallView } from "../../client/tools/classify";
 import { hostStacksRows, noteRowGap, resetHostRowGap } from "../../client/host-row-gap";
 import {
-  hasEntryAfter, nextEntryIsRow, registerTimelineEntry, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, type ViewBox,
+  hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, type ViewBox,
 } from "../../client/timeline-order";
 
 const regroupProbe = vi.hoisted(() => ({ read: undefined as ((entries: readonly object[]) => void) | undefined }));
@@ -418,6 +418,8 @@ it("samples split calls together and reuses progress for unchanged result object
   const largeOutput = "sample-output-".repeat(10_000);
   let measures = 0;
   let serializations = 0;
+  let evaluations = 0;
+  setCallProgressListenerForTests(() => { evaluations++; });
   const stringify = JSON.stringify;
   const spy = vi.spyOn(JSON, "stringify").mockImplementation(((value: unknown, ...args: unknown[]) => {
     if (value && typeof value === "object" && "output" in value && typeof value.output === "string" &&
@@ -444,16 +446,19 @@ it("samples split calls together and reuses progress for unchanged result object
   try {
     mounted = await mountTools(agent, rows);
     expect(measures).toBe(4 * count);
-    expect(serializations).toBe(2 * count);
+    expect(serializations).toBe(0);
+    expect(evaluations).toBe(2 * count);
     expect(mounted.snapshots.get("0-false")?.copiesBelow).toBe(1);
     expect(mounted.snapshots.get("0-true")?.group).toBeNull();
 
     await act(async () => { forget = registerTimelineEntry(agent, -1, "prompt"); });
-    expect(serializations).toBe(2 * count);
+    expect(evaluations).toBe(2 * count);
     const updated = [{ ...rows[0]!, output: `${largeOutput}more` }, ...rows.slice(1)];
     await act(async () => mounted!.update(updated));
-    expect(serializations).toBe(2 * count + 1);
+    expect(serializations).toBe(0);
+    expect(evaluations).toBe(2 * count + 1);
   } finally {
+    setCallProgressListenerForTests(null);
     await act(async () => { mounted?.unmount(); forget?.(); });
     spy.mockRestore();
     resetHostRowGap();

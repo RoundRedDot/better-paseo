@@ -1012,8 +1012,34 @@ export function withArchived(card: TaskCard, archived: "agent" | "workspace" | n
   return { ...rest, lane: "archived", status: "archived", readable: false, archived, ...(workspaceArchiveState ? { workspaceArchiveState } : null) };
 }
 
+function deepEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) return false;
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) if (!deepEqual(left[i], right[i])) return false;
+    return true;
+  }
+  if (Array.isArray(right)) return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  let countA = 0;
+  for (let i = 0; i < keysA.length; i++) {
+    const key = keysA[i]!;
+    const valA = a[key];
+    if (valA === undefined) continue;
+    countA++;
+    if (!Object.prototype.hasOwnProperty.call(b, key) || b[key] === undefined || !deepEqual(valA, b[key])) return false;
+  }
+  let countB = 0;
+  for (let i = 0; i < keysB.length; i++) if (b[keysB[i]!] !== undefined) countB++;
+  return countA === countB;
+}
+
 function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean {
-  return left !== undefined && JSON.stringify(left) === JSON.stringify(right);
+  return left !== undefined && deepEqual(left, right);
 }
 
 function pathTail(path: string): string | null {
@@ -2006,8 +2032,8 @@ function createStore(api: PaseoApi): TaskStore {
     // cards refreshed here (this agent's, its parent's row, its children's).
     const previous = entries.get(agent.id);
     const resent = previous !== undefined
-      && JSON.stringify(previous.agent) === JSON.stringify(agent)
-      && JSON.stringify(previous.placement) === JSON.stringify(placement);
+      && deepEqual(previous.agent, agent)
+      && deepEqual(previous.placement, placement);
     // Only a change ticks the clock: the same snapshot again, from another list, changes nothing a read could set back.
     if (!resent) {
       recordStamps.set(agent.id, ++recordClock);
@@ -5412,7 +5438,7 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
   for (const id of LANE_ORDER) {
     for (const card of lanes[id].cards) {
       const text = read(card);
-      if (text !== undefined) out.set(card.id, text);
+      if (text !== undefined) out.set(taskKey(card), text);
     }
   }
   return out;
@@ -5428,21 +5454,31 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
  */
 export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): Record<LaneId, LaneModel> {
   const query = filters.query.trim().toLowerCase();
+  const cardSlotKey = (card: TaskCard) => `${card.subagent ? "sub:" : ""}${taskKey(card)}`;
+  const parentSlotKey = (card: TaskCard, parentId: string) => {
+    const host = hostKeyOf(card);
+    return host === null ? parentId : `${host}\u0000${parentId}`;
+  };
+  const firstMessageFor = (card: TaskCard) => firstMessages?.get(taskKey(card)) ?? (hostKeyOf(card) === null ? firstMessages?.get(card.id) : undefined);
   const matches = (card: TaskCard) => {
     return inHostScope(card, filters.hosts) &&
-      matchesTaskSearch(card, query, firstMessages?.get(card.id), home) &&
+      matchesTaskSearch(card, query, firstMessageFor(card), home) &&
       (filters.workspaceIds.length === 0 || (card.location.workspaceId !== null && filters.workspaceIds.includes(card.location.workspaceId))) &&
       (filters.providers.length === 0 || filters.providers.includes(card.provider)) &&
       (filters.labels.length === 0 || card.labels.some((label) => filters.labels.includes(label.name)));
   };
-  const byId = new Map<string, TaskCard>();
-  if (filters.hideSubtasks) for (const id of LANE_ORDER) for (const card of lanes[id].cards) byId.set(card.id, card);
+  // Key real agent cards by `taskKey(card)` (a provider subagent cannot be a parent, so it never shadows a real parent agent).
+  const byHostAndId = new Map<string, TaskCard>();
+  if (filters.hideSubtasks) {
+    for (const id of LANE_ORDER) {
+      for (const card of lanes[id].cards) {
+        if (!card.subagent) byHostAndId.set(taskKey(card), card);
+      }
+    }
+  }
   const hasChild = (parent: TaskCard, id: string) => parent.children.some((child) => child.id === id);
   // A card's parent on the board: on its own host (an id is unique per daemon only).
-  const parentOnBoard = (card: TaskCard, parentId: string) => {
-    const parent = byId.get(parentId);
-    return parent && hostKeyOf(parent) === hostKeyOf(card) ? parent : undefined;
-  };
+  const parentOnBoard = (card: TaskCard, parentId: string) => byHostAndId.get(parentSlotKey(card, parentId));
   // Whether the card has a place of its own, before history folds into it.
   const shown = (card: TaskCard) => {
     if (!matches(card)) return false;
@@ -5463,37 +5499,42 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
   const linked = new Map<string, TaskCard>();
   const undecided = new Map<string, number>();
   if (filters.hideSubtasks) for (const card of lanes.archived.cards) {
-    if (!card.parent?.detached) continue;
-    linked.set(card.id, card);
-    undecided.set(card.parent.id, (undecided.get(card.parent.id) ?? 0) + 1);
+    if (!card.parent?.detached || card.subagent) continue;
+    const key = taskKey(card);
+    const parentKey = parentSlotKey(card, card.parent.id);
+    linked.set(key, card);
+    undecided.set(parentKey, (undecided.get(parentKey) ?? 0) + 1);
   }
   // From the leaves up, without recursion: a card is decided once all its
   // history is, and one that matching history folds into keeps its own place.
   // Cards on a cycle of links, filtered or not, are never decided and fold nowhere.
   const hosts = new Set<string>();
-  const queue = [...linked.values()].filter((card) => !undecided.has(card.id));
+  const queue = [...linked.entries()].filter(([key]) => !undecided.has(key)).map(([, card]) => card);
   for (let index = 0; index < queue.length; index++) {
     const card = queue[index]!;
+    const key = taskKey(card);
     const parentId = card.parent!.id;
+    const parentKey = parentSlotKey(card, parentId);
     const parent = parentOnBoard(card, parentId);
-    if (matches(card) && !hosts.has(card.id) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
-      foldedHistory.add(card.id);
-      hosts.add(parentId);
+    if (matches(card) && !hosts.has(key) && card.children.length === 0 && parent?.lane === "archived" && shown(parent)) {
+      foldedHistory.add(cardSlotKey(card));
+      hosts.add(parentKey);
       if (!hasChild(parent, card.id)) {
-        const rows = historicalRows.get(parentId) ?? [];
+        const rows = historicalRows.get(parentKey) ?? [];
         rows.push({ id: card.id, title: card.title, status: card.status, provider: card.provider, modelLabel: card.modelLabel, thinkingLabel: card.thinkingLabel, modeLabel: card.modeLabel, context: card.context, lane: card.lane, timing: card.timing });
-        historicalRows.set(parentId, rows);
+        historicalRows.set(parentKey, rows);
       }
     }
-    const left = (undecided.get(parentId) ?? 1) - 1;
-    undecided.set(parentId, left);
-    const next = linked.get(parentId);
+    const left = (undecided.get(parentKey) ?? 1) - 1;
+    undecided.set(parentKey, left);
+    const next = linked.get(parentKey);
     if (left === 0 && next) queue.push(next);
   }
-  const keep = (card: TaskCard) => !foldedHistory.has(card.id) && shown(card);
+  const keep = (card: TaskCard) => !foldedHistory.has(cardSlotKey(card)) && shown(card);
   const out = {} as Record<LaneId, LaneModel>;
   for (const id of LANE_ORDER) out[id] = { ...lanes[id], cards: lanes[id].cards.filter(keep).map((card) => {
-    const rows = historicalRows.get(card.id);
+    if (card.subagent) return card;
+    const rows = historicalRows.get(taskKey(card));
     return rows ? { ...card, children: [...card.children, ...rows].sort((left, right) => compareText(left.title, right.title)) } : card;
   }) };
   return out;

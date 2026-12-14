@@ -146,6 +146,38 @@ interface AgentTimeline {
 // A streamed result replaces its ToolCallView, so earlier views can keep their score.
 const toolProgress = new WeakMap<ToolCallView, [number, number]>();
 
+let progressListener: (() => void) | null = null;
+
+/** Test-only observer for uncached `callProgress` evaluations. */
+export function setCallProgressListenerForTests(listener: (() => void) | null): void {
+  progressListener = listener;
+}
+
+/**
+ * Measures payload richness in O(#nodes) without copying or escaping large
+ * strings (unlike `JSON.stringify`, which allocates 140 KB+ strings per split call).
+ */
+function valueRichness(value: unknown, depth = 0): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === "string") return 1 + value.length;
+  if (typeof value === "number" || typeof value === "boolean") return 2;
+  if (depth >= 12 || typeof value !== "object") return 1;
+  if (Array.isArray(value)) {
+    let total = 2 + value.length;
+    for (let i = 0; i < value.length; i++) total += valueRichness(value[i], depth + 1);
+    return total;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  let total = 2;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const v = record[key];
+    if (v !== undefined) total += key.length + valueRichness(v, depth + 1);
+  }
+  return total;
+}
+
 /**
  * Settled before running, then the more the call has to say. A call only
  * gains: a status settles, a detail fills in, output grows.
@@ -153,7 +185,8 @@ const toolProgress = new WeakMap<ToolCallView, [number, number]>();
 function callProgress(tool: ToolCallView): [number, number] {
   let progress = toolProgress.get(tool);
   if (!progress) {
-    progress = [tool.status === "running" ? 0 : 1, JSON.stringify(tool).length];
+    progressListener?.();
+    progress = [tool.status === "running" ? 0 : 1, valueRichness(tool)];
     toolProgress.set(tool, progress);
   }
   return progress;

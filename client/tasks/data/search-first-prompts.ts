@@ -4,7 +4,7 @@ import { type FirstPrompt, batchFirstPromptChanges, firstPromptStoreFor, firstPr
 import { requestSubagentFirstPrompt, subagentFirstPrompts } from "./subagent-timeline";
 import { watchSearchPrompt } from "./todo-summary";
 import { cardApi } from "./route-owner";
-import { LANE_ORDER, remoteCard, sameHost, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, remoteCard, sameHost, taskKey, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 /**
  * Where a card's first prompt is kept: a provider subagent's with the
@@ -253,7 +253,7 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     const messages = new Map<string, string>();
     if (active) for (const card of cards) {
       const prompt = searchPromptFor(api, card, pausedQuery);
-      if (prompt.state === "ready") messages.set(card.id, prompt.text);
+      if (prompt.state === "ready") messages.set(taskKey(card), prompt.text);
     }
     return messages;
   }, [api, cards, active, pausedQuery, revision]);

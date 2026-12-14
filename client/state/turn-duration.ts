@@ -33,6 +33,7 @@ export function hostFooterUnderReply(entries: readonly Entry[], index: number, d
 
 export function continuesTurn(previous: Entry, next: Entry): boolean {
   if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  if (previous.turnId === undefined && next.turnId !== undefined) return false;
   return next.item.type !== "user_message";
 }
 

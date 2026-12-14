@@ -116,11 +116,12 @@ describe("first-message search", () => {
     const remoteCard = { ...makeCard("shared"), host: studio };
     const mounted = mount(localRead, [remoteCard]);
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(mounted.current.messages.get("shared")).toBe("Dragonfruit from Studio");
+    expect(mounted.current.messages.get("studio\u0000shared")).toBe("Dragonfruit from Studio");
+    expect(mounted.current.messages.get("shared")).toBeUndefined();
     expect(localRead).not.toHaveBeenCalled();
     // This host's card with that id now shows in its place (the board draws one card per id).
     mounted.update([makeCard("shared")]);
-    expect(mounted.current.messages.get("shared")).not.toBe("Dragonfruit from Studio");
+    expect(mounted.current.messages.get("shared")).toBeUndefined();
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(localRead).toHaveBeenCalled();
     expect(mounted.current.messages.get("shared")).toBe("Dragonfruit here");
@@ -146,7 +147,8 @@ describe("first-message search", () => {
     expect(firstPromptStoreFor(awayApi).read("studio-1").state).toBe("idle");
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(backRead).toHaveBeenCalled();
-    expect(mounted.current.messages.get("studio-1")).toBe("Dragonfruit from Studio");
+    expect(mounted.current.messages.get("studio\u0000studio-1")).toBe("Dragonfruit from Studio");
+    expect(mounted.shown()).toEqual(["studio-1"]);
   });
 
   it("gives a store's read slots back once no card reads into it, so a host back on a new API is read at once", async () => {

@@ -44,14 +44,14 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
   }
   if (agent.status === "error" || agent.attentionReason === "error") return { lane: "review", failed: true, reason: "error status" };
   if (agent.status === "running") return { lane: "running", failed: false, reason: "running" };
-  if (agent.status === "initializing") {
-    const restoring = (previouslySettled || Boolean(agent.lastUserMessageAt)) && !agent.activeTurn;
-    if (!restoring) return { lane: "running", failed: false, reason: "initializing a new agent" };
-  }
-  if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || agent.status === "initializing")) {
+  const restoring = agent.status === "initializing" && (previouslySettled || Boolean(agent.lastUserMessageAt)) && !agent.activeTurn;
+  if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || restoring)) {
     return { lane: "review", failed: true, reason: "settled with lastError" };
   }
   if (agent.requiresAttention) return { lane: "review", failed: false, reason: "requiresAttention" };
+  if (agent.status === "initializing" && !restoring) {
+    return { lane: "running", failed: false, reason: "initializing a new agent" };
+  }
   return { lane: "done", failed: false, reason: "settled, read" };
 }
 

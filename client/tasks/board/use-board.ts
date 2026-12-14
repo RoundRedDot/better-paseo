@@ -1016,18 +1016,21 @@ export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Recor
   if (revealing.size === 0) return next;
   let out = next;
   for (const lane of LANE_ORDER) {
-    const current = new Map(next[lane].cards.map((card) => [card.id, card]));
+    const current = new Map<string, TaskCard>();
+    for (const card of next[lane].cards) {
+      if (!card.subagent) current.set(taskKey(card), card);
+    }
     // Only between two snapshots of one task: another host's task under the id takes the row at once.
     const held = last[lane].cards.filter((card) => {
-      const updated = current.get(card.id);
+      const updated = current.get(taskKey(card));
       // Titles are revealed for the board's own tasks only (this plugin's server knows no other host's): a remote card under a revealing id is not held.
-      return revealing.has(card.id) && !remoteCard(card) && updated !== undefined && taskKey(updated) === taskKey(card) && updated.title !== card.title;
+      return revealing.has(card.id) && !remoteCard(card) && !card.subagent && updated !== undefined && updated.title !== card.title;
     });
     if (held.length === 0) continue;
-    const ids = new Set(held.map((card) => card.id));
-    const cards = next[lane].cards.filter((card) => !ids.has(card.id));
+    const heldKeys = new Set(held.map((card) => taskKey(card)));
+    const cards = next[lane].cards.filter((card) => !heldKeys.has(taskKey(card)) || card.subagent);
     for (const card of held) {
-      const updated = current.get(card.id)!;
+      const updated = current.get(taskKey(card))!;
       // Keep the old row identity and sort keys through a rename-only update.
       // Update autoReadTimeline, closed, status, and availability for reads and operation guards.
       // Other same-lane fields can lag until the reveal ends.
