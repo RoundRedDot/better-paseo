@@ -104,8 +104,24 @@ it("keeps the Oh My Pi gradient distinct from Pi and its cached monochrome mark"
   act(() => node.unmount());
 });
 
-it("tints every coloured agent pill from its icon hue and keeps monochrome ones neutral", () => {
-  const darkTokens = { foreground: "#ededef", isDark: true, card: { background: "#18181b" } } as TaskTokens;
+function oklchChromaOf(hex: string): number {
+  const clean = hex.replace("#", "");
+  const lin = (i: number) => {
+    const c = Number.parseInt(clean.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = [lin(0), lin(2), lin(4)];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return Math.hypot(
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  );
+}
+
+it("tints every coloured agent pill from its icon hue without oversaturating vivid brands, and keeps monochrome ones neutral", () => {
+  const darkTokens = { foreground: "#fafafa", isDark: true, card: { background: "#272a29" } } as TaskTokens;
   for (const [provider, hue] of [
     ["claude", "#D97757"],
     ["omp", "#9362F4"],
@@ -119,13 +135,15 @@ it("tints every coloured agent pill from its icon hue and keeps monochrome ones 
     ["kiro", "#9046FF"],
   ] as const) {
     expect(brandTint(provider)).toBe(hue);
-    const strength = hue === "#9362F4" ? { light: 0.07, dark: 0.12 } : undefined;
     for (const palette of [tokens, darkTokens]) {
       const pill = agentPillColors(palette, provider);
-      expect(pill).toEqual(tintedPillColors(palette, hue, strength));
+      expect(pill).toEqual(tintedPillColors(palette, hue));
       expect(pill.icon).toBe(hue);
       expect(contrastRatio(pill.text, pill.background)).toBeGreaterThanOrEqual(4.5);
     }
+    // Perceptual chroma on white stays bounded near the branch/Claude pill (~0.015) rather than ballooning to 0.024-0.031.
+    expect(oklchChromaOf(agentPillColors(tokens, provider).background)).toBeLessThanOrEqual(0.017);
+    expect(oklchChromaOf(agentPillColors(darkTokens, provider).background)).toBeLessThanOrEqual(0.036);
   }
   for (const provider of ["codex", "copilot", "opencode", "grok", "cursor", "ollama", "paseo", "unknown-agent"]) {
     expect(brandTint(provider)).toBeNull();
