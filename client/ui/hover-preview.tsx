@@ -700,6 +700,8 @@ interface HoverPreviewHeaderProps {
   streaming?: boolean;
   /** Give wider question controls their own space before truncating the title. */
   fitControls?: boolean;
+  /** The details toolbar's text size controls; off for content they do not size. */
+  textSize?: boolean;
   children?: ReactNode;
 }
 
@@ -803,7 +805,7 @@ function HoverPanelHeader({ tokens, icon, iconLabel, left, translate, center: ce
  * then the copies, the translate button and full screen. What the bar drew under itself stays under
  * the toolbar.
  */
-function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center, meta, streaming = false, children, shell, detailsInset }: HoverPreviewHeaderProps & {
+function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center, meta, streaming = false, textSize = true, children, shell, detailsInset }: HoverPreviewHeaderProps & {
   shell: DetailsShellValue;
 }) {
   const actions = useContext(PreviewActionsContext);
@@ -815,7 +817,7 @@ function DetailsPreviewHeader({ tokens, icon, iconLabel, left, translate, center
     <View testID="details-chrome" style={[styles.detailsChrome, { backgroundColor: tokens.surface0 }]}>
       <DetailsHeader shell={shell} tokens={tokens} icon={icon} titleText={iconLabel}
         title={facts === center ? undefined : center} meta={facts} streaming={streaming} horizontalInset={detailsInset} />
-      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset} shadow={scrolled}>
+      <DetailsToolbar shell={shell} tokens={tokens} wrap={detailsWrap(actions, shell.entry.kind)} left={left} translate={translate} horizontalInset={detailsInset} shadow={scrolled} textSize={textSize}>
         {toolbar}
       </DetailsToolbar>
       {rest}

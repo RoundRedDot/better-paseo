@@ -560,13 +560,17 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   const toggleLabel = raw
     ? (markdown ? "Render Markdown" : "View rendered")
     : (markdown ? "Show raw text" : "View source");
+  const toggle = renderable && text !== null ? { icon: raw ? "Eye" : "Code", label: toggleLabel, onPress: () => setRaw((value) => !value) } : null;
+  // A page's render / source toggle sits with its actions on the right; Markdown keeps it beside the wrap toggle.
+  const pageToggle = toggle !== null && !markdown;
+  // The rendered page scales itself: the text size controls size nothing there.
   return <>
-    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={renderable && text !== null ? (
-      <ToolbarFoldButton icon={raw ? "Eye" : "Code"} label={toggleLabel}
-        onPress={() => setRaw((value) => !value)} tokens={tokens} />
-    ) : undefined}>
+    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()}
+      textSize={!htmlShown}
+      left={toggle && !pageToggle ? <ToolbarFoldButton {...toggle} tokens={tokens} /> : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
       <>
+        {toggle && pageToggle ? <ToolbarActionButton {...toggle} tokens={tokens} /> : null}
         {reveal && !touchFirst ? (
           bundle
             ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />

@@ -105,8 +105,10 @@ export interface DetailsWrap {
   toggle(): void;
 }
 
-export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset, shadow = false }: {
+export function DetailsToolbar({ shell, tokens, wrap, left, translate, children, horizontalInset, shadow = false, textSize = true }: {
   shell: DetailsShellValue;
+  /** The text size controls; off for content they do not size (a rendered HTML page). */
+  textSize?: boolean;
   tokens: ExtendedThemeTokens;
   /** The line-wrap toggle; absent for content without lines (a picture). */
   wrap?: DetailsWrap;
@@ -125,7 +127,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const [width, setWidth] = useState<number | null>(null);
   // The left group's width with the number of render / raw toggles it drew then.
   const [leftLayout, setLeftLayout] = useState({ width: 0, views: 0 });
-  const [zoomWidth, setZoomWidth] = useState(0);
+  const [measuredZoomWidth, setZoomWidth] = useState(0);
+  const zoomWidth = textSize ? measuredZoomWidth : 0;
   // Null until measured; 0 when translation is off and the button draws nothing.
   const [translateWidth, setTranslateWidth] = useState<number | null>(null);
   const [pagers, setPagers] = useState(0);
@@ -146,7 +149,8 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
   const inset = horizontalInset ?? (drawer ? sheetIconRowInset(metrics) : PADDING);
   const insets = 2 * inset;
   // A phone body publishes its pinch's controls; the desktop commits sizes directly.
-  const native = useNativeZoomControls(Platform.OS === "web" ? undefined : shell.zoomControls);
+  const nativeControls = useNativeZoomControls(Platform.OS === "web" ? undefined : shell.zoomControls);
+  const native = textSize ? nativeControls : null;
   const registry = useCopyOverflow(tokens.success);
   const { counts } = registry;
   // A translate button that registers folds with the copies and is counted with them.
@@ -186,7 +190,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
                 tokens={tokens}
               />
             ) : null}
-            {Platform.OS === "web" && shell.pointer && shell.zoom ? <>
+            {textSize && Platform.OS === "web" && shell.pointer && shell.zoom ? <>
               <ToolbarItem label="Decrease text size" disabled={detailsFontSize <= DETAILS_FONT_SIZE_MIN}
                 onPress={() => shell.zoom!.commit(detailsFontSize - 1)} tokens={tokens} iconSize={metrics.icon}>
                 <Icon icon={TEXT_SMALLER} size={metrics.icon} color={tokens.foregroundMuted} />

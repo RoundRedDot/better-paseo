@@ -5,7 +5,7 @@ import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight
 import { space } from "../../theme-tokens";
 import type { RenderContext } from "./context";
 import { HoverPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, useHoverPreview } from "../../../ui/hover-preview";
-import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../../../ui/toolbar-button";
+import { ToolbarActionButton, ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../../../ui/toolbar-button";
 import { PreviewLines } from "../../../ui/preview-lines";
 import { BlockPlacementContext, type BlockEntry } from "../../../details/contracts";
 import { registerBlock, type BlockRegistration } from "../../../details/block-registry";
@@ -91,17 +91,21 @@ function HtmlCodePreviewCard({
         tokens={tokens}
         icon="Code"
         streaming={!closed}
-        left={
-          <ToolbarFoldButton
+        // The rendered page scales itself: the text size controls size nothing there.
+        textSize={panelRaw}
+      >
+        {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
+        <>
+          {/* A page's render / source toggle sits with its copy on the right. */}
+          <ToolbarActionButton
             timelineAction
             icon={panelRaw ? "Eye" : "Code"}
             label={panelRaw ? "View rendered" : "View source"}
             onPress={() => setPanelRaw((value) => !value)}
             tokens={tokens}
           />
-        }
-      >
-        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+          <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+        </>
       </HoverPreviewHeader>
       <HoverPreviewBody key={panelRaw ? "raw" : "rendered"}>
         {panelRaw ? (

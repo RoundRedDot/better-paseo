@@ -299,6 +299,34 @@ describe("file links in the timeline", () => {
     }
   });
 
+  it("puts an HTML page's source toggle on the right and drops the text size while the page is rendered", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    updateEnhancerPreferences({ blockDetails: true });
+    state.read.mockResolvedValueOnce({ path: "/repo/page.html", text: "<h1>Page</h1>", bytes: 13, error: null });
+    act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: "html" },
+      React.createElement(MarkdownView, { text: "[Page](/repo/page.html) [Notes](/repo/notes.md)", tokens, variant: "document", onRevealPath: reveal }))); });
+    await pressLink("/repo/page.html");
+    const group = (id: string) => renderer!.root.findAllByProps({ testID: id })[0]!;
+    const labels = (id: string) => group(id).findAll((node) => String(node.type) === "Pressable").map((node) => node.props.accessibilityLabel);
+    const sizes = ["Decrease text size", "Reset zoom", "Increase text size"];
+    expect(renderer!.root.findAll((node) => String(node.type) === "HostHtmlFrame")).toHaveLength(1);
+    expect(labels("details-toolbar-end")[0]).toBe("View source");
+    expect(labels("details-toolbar-start")).toEqual(["Do not wrap lines"]);
+    // The source is text: the size controls come back, the toggle stays where it was.
+    const toggle = group("details-toolbar-end").findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "View source")[0]!;
+    act(() => toggle.props.onPress());
+    expect(labels("details-toolbar-end")[0]).toBe("View rendered");
+    expect(labels("details-toolbar-start")).toEqual(expect.arrayContaining(sizes));
+    expect(labels("details-toolbar-start")).not.toContain("View rendered");
+    // Markdown keeps its toggle beside the wrap toggle, with the text size.
+    const back = renderer!.root.findAll((node) => node.props.accessibilityLabel === "Back" && typeof node.props.onPress === "function")[0]!;
+    act(() => back.props.onPress());
+    await pressLink("/repo/notes.md");
+    expect(labels("details-toolbar-start")).toEqual(expect.arrayContaining([...sizes, "Show raw text"]));
+    expect(labels("details-toolbar-end")).not.toContain("Show raw text");
+  });
+
   it("copies a missing sidebar link even when timeline block details are off", async () => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: false });
