@@ -86,15 +86,15 @@ ${chatPreviewRules()}
 /**
  * The host's conversation scroller pads its column by 16px + 8px on each side
  * for a full workspace tab. Inside the sidebar's details card that leaves a
- * 24px margin inside a 352px card; bring the content onto the card's 12px line
- * while leaving room on the right for the host's 8px overlay scrollbar.
+ * 24px margin inside a 352px card. Align the left edge at 12px and keep
+ * 8px clear of the host's 8px overlay scrollbar on the right.
  */
 function chatPreviewRules(): string {
   const scroll = '[data-bcdetailchat] [data-testid="agent-chat-scroll"]';
   return `
 ${scroll} > div {
   padding-left: 4px !important;
-  padding-right: 2px !important;
+  padding-right: 8px !important;
 }`;
 }
 

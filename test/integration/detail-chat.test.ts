@@ -102,7 +102,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         });
         expect(replyBox.x - pageBox.x).toBeCloseTo(12, 0);
         expect(promptBox).not.toBeNull();
-        expect(pageBox.x + pageBox.width - (promptBox!.x + promptBox!.width)).toBeCloseTo(10, 0);
+        expect(pageBox.x + pageBox.width - (promptBox!.x + promptBox!.width)).toBeCloseTo(16, 0);
         expect(await page.getByTestId("detail-chat-page").evaluate((node) => getComputedStyle(node).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
       } else {
         const pageBox = (await page.getByTestId("detail-chat-page").boundingBox())!;
@@ -287,6 +287,36 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.close();
     }
   }, 240_000);
+
+  it("keeps Todo titles clear of the sidebar preview scrollbar", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1490, height: 900 });
+    const client = await connect(daemon.host);
+    try {
+      const agent = await client.api.agents.create({ config: { provider: "bp-footer/footer" }, cwd,
+        title: "Preview checklist", prompt: "table:40 wait:20 todo:1 wait:20 reply:ready" });
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.evaluate(() => {
+        const settings = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}");
+        localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...settings, chatDisplay: "full" }));
+      });
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      await page.getByTestId(`task-card-${agent.id}`).getByTestId("task-card-title").click({ timeout: 15000 });
+      await page.getByTestId("detail-chat-open").click({ timeout: 10000 });
+      const scroll = page.getByTestId("detail-chat").getByTestId("agent-chat-scroll");
+      const title = scroll.getByText("2. Build the queue", { exact: true });
+      await title.waitFor({ timeout: 15_000 });
+      await expect.poll(() => scroll.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      const bounds = (await scroll.boundingBox())!;
+      const row = (await title.boundingBox())!;
+      expect(bounds.x + bounds.width - row.x - row.width).toBeCloseTo(16, 0);
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  }, 120_000);
 
   it("shows work in the preview after leaving the same running agent's tab", async () => {
     const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1490, height: 900 });
