@@ -121,7 +121,7 @@ export function DetailChat(props: {
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
   const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
   const content = (
-    <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
+    <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: phone ? tokens.card.background : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
         <ChatLink label={zh ? "← 消息" : "← Messages"} tip={zh ? "返回消息 (Backspace / Esc)" : "Back to messages (Backspace / Esc)"}
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />

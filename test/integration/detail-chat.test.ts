@@ -103,6 +103,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(replyBox.x - pageBox.x).toBeCloseTo(12, 0);
         expect(promptBox).not.toBeNull();
         expect(pageBox.x + pageBox.width - (promptBox!.x + promptBox!.width)).toBeCloseTo(10, 0);
+        expect(await page.getByTestId("detail-chat-page").evaluate((node) => getComputedStyle(node).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
       } else {
         const pageBox = (await page.getByTestId("detail-chat-page").boundingBox())!;
         const promptBox = await chat.evaluate((root) => {
