@@ -10,6 +10,20 @@ const template = '::artifact-template{skill_name="artifact-template-report" skil
 const memory = '<oai-mem-citation>\n<citation_entries>\nMEMORY.md:10-12|note=[Relevant context]\n</citation_entries>\n<rollout_ids>\nid\n</rollout_ids>\n</oai-mem-citation>';
 
 describe("Codex directives", () => {
+  it("maps standalone visualizations to local output files only", () => {
+    const marker = '\uE200visualize\uE202{"path":"/repo/a b.html"}\uE201';
+    expect(lexBlock(marker)[0]).toMatchObject({
+      type: "codex", kind: "citation", target: "local", raw: marker,
+      attrs: { path: "/repo/a b.html", purpose: "output" },
+    });
+    for (const text of [marker.slice(0, -1), marker.replace("path", "other"), marker.replace("{", "{!"),
+      marker.replace("/repo", "https://example.com"), marker.replace(".html", ".txt"),
+      "prefix " + marker, marker + " suffix", "`" + marker + "`", "```\n" + marker + "\n```"]) {
+      expect(lexBlock(text).some((token) => token.type === "codex")).toBe(false);
+    }
+    expect(lexBlock(marker, false, false)[0]?.type).toBe("paragraph");
+  });
+
   it("parses known blocks and preserves the original source", () => {
     for (const [source, kind] of [[browser, "browser"], [review, "review"], [template, "template"], [memory, "memory"]]) {
       const token = lexBlock(source!)[0];

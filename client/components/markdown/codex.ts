@@ -258,7 +258,22 @@ function writing(lexer: TokenizerThis["lexer"] | undefined, src: string, indent:
   return { type: "codex", kind: "writing", raw: src.slice(0, bodyStart + end), attrs: parsed.attrs, closed, sections };
 }
 
-const BLOCK_START = /(?:^|\n) {0,3}(?:::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
+function visualization(src: string): CodexToken | undefined {
+  const match = /^\uE200visualize\uE202(\{[^\n\uE201]*\})\uE201(?=[ \t]*(?:\n|$))/.exec(src);
+  if (!match) return undefined;
+  let payload: { path?: unknown };
+  try {
+    payload = JSON.parse(match[1]!);
+  } catch {
+    // Malformed directives remain literal Markdown.
+    return undefined;
+  }
+  const { path } = payload;
+  if (typeof path !== "string" || !/^(?:\/|[A-Za-z]:[\\/]).+\.html$/i.test(path) || !codexPath(path)) return undefined;
+  return { type: "codex", kind: "citation", raw: match[0], target: "local", attrs: { path, purpose: "output" } };
+}
+
+const BLOCK_START = /(?:^|\n) {0,3}(?:\uE200visualize\uE202\{|::browser-complete\{|::code-comment\{|::artifact-template\{|::created-thread\{|:::writing\{|:codex-file-citation\{|[-*+][ \t]+:codex-followup\[|<oai-mem-citation>)/;
 export function codexBlockStart(src: string): number | undefined {
   const match = BLOCK_START.exec(src);
   return match ? match.index + (match[0].startsWith("\n") ? 1 : 0) : undefined;
@@ -269,7 +284,7 @@ export function codexBlockTokenizer(this: TokenizerThis, src: string): CodexToke
   const text = src.slice(indent.length);
   if (text.startsWith(":::writing{")) return writing(this?.lexer, src, indent);
   if (FOLLOWUP_ITEM.test(src)) return followupList(src);
-  const file = citation(text);
+  const file = citation(text) ?? visualization(text);
   if (file?.attrs.purpose === "output" && /^[ \t]*(?:\n|$)/.test(text.slice(file.raw.length))) {
     return { ...file, raw: indent + file.raw };
   }

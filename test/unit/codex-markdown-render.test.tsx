@@ -47,6 +47,22 @@ describe("Codex messages", () => {
       expect(tree.root.findAll((node) => node.props.testID === "codex-browser")).toHaveLength(0);
     } finally { act(() => tree.unmount()); }
   });
+  it.each(["web", "ios", "android"])("renders a streamed wide visualization as one file card on %s", (platform) => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
+    const tokens = buildThemeTokens(colors);
+    const text = 'Before\n\n\uE200visualize\uE202{"path":"/repo/flow.html","mode":"wide"}\uE201\n\nAfter';
+    const view = (value: string) => <MarkdownView codexDirectives text={value} tokens={tokens} variant="document" streaming />;
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    act(() => { tree = TestRenderer.create(view(text.slice(0, text.indexOf("\uE201")))); });
+    try {
+      act(() => tree.update(view(text)));
+      expect(tree.root.findAllByProps({ testID: "codex-file-name" }).filter(node => typeof node.type === "string")).toHaveLength(1);
+      const rendered = JSON.stringify(tree.toJSON());
+      for (const label of ["Before", "flow.html", "HTML", "After"]) expect(rendered).toContain(label);
+      expect(rendered).not.toContain("visualize");
+    } finally { act(() => tree.unmount()); }
+  });
+
   it("matches a fresh render across a streamed directive", () => {
     const tokens = buildThemeTokens(colors);
     const text = 'Before\n\n::browser-complete{title="Finished"}\n\nAfter';
