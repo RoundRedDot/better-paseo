@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Animated, Platform, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, useTasksFontScale } from "../typography";
-import { LANE_ORDER, taskKey, type LaneId, type LaneModel } from "../model";
+import { LANE_ORDER, searchMessageKey, type LaneId, type LaneModel } from "../model";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { taskTokens } from "../cards/tokens";
 import { withAlpha } from "../../components/theme-tokens";
@@ -29,7 +29,7 @@ export function createCollapsedArrivals() {
     track(lanes: Lanes, collapsed: readonly LaneId[], scope: unknown, ready: boolean, now = Date.now()) {
       if (!ready) return;
       const next = new Map<string, LaneId>();
-      for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) next.set(taskKey(card), lane);
+      for (const lane of LANE_ORDER) for (const card of lanes[lane].cards) next.set(searchMessageKey(card), lane);
       const reset = previous === null || lastScope !== scope;
       let changed = false;
       const updated: Partial<Record<LaneId, readonly string[]>> = {};
@@ -38,7 +38,7 @@ export function createCollapsedArrivals() {
         const ids = new Set(reset || !collapsed.includes(lane) ? EMPTY : before.filter((id) => next.get(id) === lane));
         if (!reset && collapsed.includes(lane)) {
           for (const card of lanes[lane].cards) {
-            const key = taskKey(card);
+            const key = searchMessageKey(card);
             const was = previous!.get(key);
             const created = Date.parse(card.timing.createdAt);
             if ((was !== undefined && was !== lane) || (was === undefined && !card.subagent && Number.isFinite(created) && now - created <= NEW_WINDOW_MS)) ids.add(key);

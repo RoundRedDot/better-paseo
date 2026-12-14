@@ -85,8 +85,9 @@ export interface CardCallbacks {
    * `parentId`: a provider subagent's parent, whose tab opens instead while
    * the subagent has no card on the board. `via`: the host of the card it
    * was pressed on (its parent link, a subtask row); none for the board's own.
+   * `subagentParentId`: `string` when revealing a provider subagent row, `null` for a real agent.
    */
-  onReveal(agentId: string, parentId?: string, via?: TaskHost): void;
+  onReveal(agentId: string, parentId?: string, via?: TaskHost, subagentParentId?: string | null): void;
   /**
    * Stop, if the card is stoppable and Stop is available. `dialog`: a context
    * menu's Stop, which asks in a dialog instead of arming the button.
@@ -704,7 +705,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // A provider subagent's card supports Mark read but has no Stop or Archive. It
   // shows its details as any card; Open opens its parent's tab (the board's `onOpen`).
   const opened = given.card.subagent
-    ? { ...given, onStop: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
+    ? { ...given, onStop: undefined, onUnread: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
   // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
   const props = remoteCard(given.card)
@@ -1773,9 +1774,9 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         <CardListSection testID="task-card-subtasks" scrollTestID="task-card-subtasks-scroll" rowHeight={rowHeight} rightBleed={rightBleed} count={card.children.length} background={background} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
           {card.children.map((child) => (
             <SubtaskRow
-              key={child.id}
+              key={`${child.kind ?? "agent"}:${child.id}`}
               child={child}
-              titleUpdates={props.titleUpdates}
+              titleUpdates={child.kind === "provider" ? undefined : props.titleUpdates}
               theme={theme}
               tokens={tokens}
               touch={compact || TOUCH}
@@ -1792,7 +1793,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               language={language}
               now={props.now}
               clock={props.clock}
-              onPress={() => revealOnHost(child.id, card, props.onReveal, card.id)}
+              onPress={() => revealOnHost(child.id, card, props.onReveal, card.id, child.kind === "provider" ? card.id : undefined)}
               onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
             />
           ))}
@@ -1925,7 +1926,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       <Pressable
         {...CONTAINER_ROLE}
         nativeID={props.focusId}
-        {...(WEB ? { dataSet: { bctaskcard: card.id, bctaskhost: hostKeyOf(card) ?? "" } } : null)}
+        {...(Platform.OS === "web" ? { dataSet: { bctaskcard: card.id, bctaskhost: hostKeyOf(card) ?? "", bctasksubparent: card.subagent ? card.parent?.id ?? "" : "" } } : null)}
         accessibilityLabel={card.title}
         accessibilityHint={[waiting, card.subagent ? strings.subagentCard : null, query && searchHits.length ? `${strings.searchHits.count(searchHits.length, query)}: ${searchHits.map((hit) => `${strings.searchHits.fields[hit.field]}: ${hit.snippet}`).join("; ")}` : null].filter(Boolean).join(". ") || undefined}
         onPress={cardPress.guard(pressBody)}

@@ -18,7 +18,8 @@ import { usePressCue } from "../cards/action-pressable";
 import { hoverFill } from "../hover-fill";
 import { HoverControl } from "../hover-control";
 import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
-import { LANE_STATUS, taskKey, turnRunning, type LaneId, type TaskCard } from "../model";
+import { LANE_STATUS, searchMessageKey, taskKey, turnRunning, type LaneId, type TaskCard } from "../model";
+
 import { activeStopChildren } from "../actions/stop-targets";
 import { SheetFoot, SheetScrollRoom } from "../sheet-motion";
 import { useFirstPrompt } from "../data/first-prompt";
@@ -52,7 +53,7 @@ export interface DetailsSidebarProps {
   /** A stat was pressed: show that lane. */
   onLane(lane: LaneId): void;
   /** A parent or subtask in the details: scroll the board to it. `via`: the host of the card shown; none for the board's own. */
-  onReveal(agentId: string, via?: TaskHost): void;
+  onReveal(agentId: string, via?: TaskHost, subagentParentId?: string | null): void;
   /** Touch sizes (a tablet). */
   touch: boolean;
   /** False leaves out the status counts (a bottom sheet showing a card, where room is short). Default true. */
@@ -117,17 +118,21 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   const tokens = taskTokens(theme);
   // Pixel-by-pixel resizes only change the browser's layout, not this subtree.
   const [layout, setLayout] = useState({ short: false, wide: false });
-  // A menu is for a task on the host of the card shown (it, or one of its subtasks): another host's same-id card is not it.
-  const [menu, setMenu] = useState<{ id: string; host: string | null; point: { x: number; y: number } } | null>(null);
+  // A menu is for a task on the host of the card shown (it, or one of its subtasks): another host's or parent's same-id card is not it.
+  const [menu, setMenu] = useState<{ id: string; host: string | null; subagentParentId: string | null; point: { x: number; y: number } } | null>(null);
   const shownHost = selection.host ?? null;
-  const openMenu = useCallback((id: string, point: { x: number; y: number }) => setMenu({ id, host: shownHost, point }), [shownHost]);
+  const openMenu = useCallback(
+    (id: string, point: { x: number; y: number }, subagentParentId: string | null = null) =>
+      setMenu({ id, host: shownHost, subagentParentId, point }),
+    [shownHost],
+  );
   const card = selectedCard(board, selection);
   useParentTitle(board, card);
-  const shown = card && selection.id ? findCard(board.lanes, selection.id, shownHost) !== null : false;
+  const shown = card && selection.id ? findCard(board.lanes, selection.id, shownHost, selection.subagentParentId ?? null) !== null : false;
   const back = selection.back[selection.back.length - 1];
   const backId = back?.id;
-  const backCard = back ? board.cardOn(back.id, back.host ?? null) : undefined;
-  const menuCard = menu ? board.cardOn(menu.id, menu.host) : undefined;
+  const backCard = back ? board.cardOn(back.id, back.host ?? null, back.subagentParentId ?? null) : undefined;
+  const menuCard = menu ? board.cardOn(menu.id, menu.host, menu.subagentParentId) : undefined;
 
   const showStats = props.stats !== false;
   // The counts' summary and the groups read the same options: built once here, and only while one of them is shown.
@@ -196,14 +201,19 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
     measured.current = { short, wide };
     if (usedNow.current) setLayout((was) => was.short === short && was.wide === wide ? was : { short, wide });
   };
+  const selectionIdentity = selection.id === null
+    ? null
+    : selection.subagentParentId != null
+      ? `${selection.host ?? ""}\u0000${selection.id}\u0000sub\u0000${selection.subagentParentId}`
+      : `${selection.host ?? ""}\u0000${selection.id}`;
   if (short) {
     const parked = outsideIndicator(props.scrollAll === true && props.touch === true);
     return (
       <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0 }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
         {/* Keyed by the card: a jump to the parent or back starts at the top. */}
-        <SidebarFilePanel taskId={selection.id}>
+        <SidebarFilePanel taskId={selectionIdentity}>
           <SheetScrollRoom>
-            <ScrollView key={selection.id ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
+            <ScrollView key={selectionIdentity ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
               {content}
             </ScrollView>
           </SheetScrollRoom>
@@ -215,7 +225,7 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   return (
     <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0, gap: DETAIL_CARD.gap }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
       {/* A tabbed card gives up the room inside, above its own foot. */}
-      <SidebarFilePanel taskId={selection.id}>
+      <SidebarFilePanel taskId={selectionIdentity}>
         {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
         {sheetActions}
       </SidebarFilePanel>
@@ -232,8 +242,8 @@ interface SidebarDetailsProps {
   backCard: TaskCard | undefined;
   theme: PluginTheme;
   dispatch(action: SelectionAction): void;
-  onReveal(agentId: string, via?: TaskHost): void;
-  onMenu(id: string, point: { x: number; y: number }): void;
+  onReveal(agentId: string, via?: TaskHost, subagentParentId?: string | null): void;
+  onMenu(id: string, point: { x: number; y: number }, subagentParentId?: string | null): void;
   touch: boolean;
   sheetToggle?: { full: boolean; label: string; onPress(): void };
   onSheetClose?(): void;
@@ -259,7 +269,7 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
 
 export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean) {
   const host = tabs && card ? chatTarget(card, board.hostId) : undefined;
-  const target = host && card ? taskKey(card) : null;
+  const target = host && card ? searchMessageKey(card) : null;
   const [selected, select] = useState<string | null>(null);
   // A hidden board releases the embed, but only a different or unavailable task clears the choice.
   if (selected !== null && selected !== target) select(null);
@@ -281,7 +291,8 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
   return (<>
     <PreferenceSyncSlot />
     <TaskDetailCards
-      key={props.tabs ? taskKey(card) : undefined}
+      key={props.tabs ? searchMessageKey(card) : undefined}
+
       chat={chat}
       // Translation reads the agent on this plugin's server's daemon: not another host's.
       translationAgentId={remoteCard(card) ? undefined : card.subagent ? card.parent?.id : card.id}
@@ -291,7 +302,7 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       touch={props.touch}
       clock={board.clock}
       onClose={() => dispatch({ type: "clear" })}
-      onMenu={(point) => props.onMenu(card.id, point)}
+      onMenu={(point) => props.onMenu(card.id, point, card.subagent ? card.parent?.id ?? "" : null)}
       sheetToggle={props.sheetToggle}
       onSheetClose={props.onSheetClose}
       questionActionsInHeader={props.questionActionsInHeader}
@@ -299,12 +310,11 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       notice={notice}
       onJump={(agentId) => {
         dispatch({ type: "jump", id: agentId });
-        // The parent or subtask runs on the host of the card shown.
-        if (card.host) props.onReveal(agentId, card.host);
-        else props.onReveal(agentId);
+        // The parent or Paseo subtask runs on the host of the card shown (always a real agent).
+        props.onReveal(agentId, card.host, null);
       }}
       onSubtaskMenu={props.onMenu}
-      titleUpdates={remoteCard(card) ? undefined : board.callbacks.titleUpdates}
+      titleUpdates={remoteCard(card) || card.subagent ? undefined : board.callbacks.titleUpdates}
       todo={todo}
       firstPrompt={firstPrompt}
       sessionTokens={sessionTokens}
@@ -325,22 +335,24 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
 function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme: PluginTheme; point: { x: number; y: number }; onClose(): void }) {
   const { board, card } = props;
   const callbacks = board.callbacks;
-  const title = useTitleUpdateState(callbacks.titleUpdates, card.id);
+  const localReal = !remoteCard(card) && !card.subagent;
+  const titleUpdates = localReal ? callbacks.titleUpdates : undefined;
+  const title = useTitleUpdateState(titleUpdates, card.id);
   const children = activeStopChildren(card).length;
-  const canStop = (card.stoppable || children > 0) && !!callbacks.onStop && !remoteCard(card);
+  const canStop = localReal && (card.stoppable || children > 0) && !!callbacks.onStop;
   return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
-    autoTitle: callbacks.titleUpdates ? () => callbacks.titleUpdates?.start(card.id) : undefined,
-    autoTitlePending: title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id),
+    autoTitle: titleUpdates ? () => titleUpdates.start(card.id) : undefined,
+    autoTitlePending: localReal && (title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id)),
     open: callbacks.onOpen && !card.subagent ? () => openOnHost(card.id, card, callbacks.onOpen) : undefined,
     focusHost: callbacks.onFocusHost ? () => callbacks.onFocusHost?.(card) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
-    revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, callbacks.onReveal) : undefined,
+    revealParent: card.parent ? () => revealOnHost(card.parent!.id, card, callbacks.onReveal, undefined, null) : undefined,
     stop: canStop && board.stop.phase(card.id) !== "stopping" ? (withChildren) => callbacks.onStop?.(card, { withChildren, dialog: true }) : undefined,
     children: canStop && card.stoppable ? children : 0,
     childrenOnly: !card.stoppable,
-    read: !canStop && card.readable && callbacks.onRead && !board.read.pending(readKey(card)) ? () => callbacks.onRead?.(card) : undefined,
-    unread: card.lane === "done" && !card.archived && !card.subagent && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
-    unarchive: card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
+    read: !canStop && card.readable && !remoteCard(card) && callbacks.onRead && !board.read.pending(readKey(card)) ? () => callbacks.onRead?.(card) : undefined,
+    unread: localReal && card.lane === "done" && !card.archived && callbacks.onUnread && !board.unread?.pending(card.id) ? () => callbacks.onUnread?.(card) : undefined,
+    unarchive: !card.subagent && card.archived === "agent" && remoteUnarchiveBlocked(card) === null && callbacks.onUnarchive && board.unarchive.availableOn(card.host) && !board.unarchive.pending(card.id, card.host) ? () => pressOnHost(card.id, card, callbacks.onUnarchive) : undefined,
     archive: archivable(card) && callbacks.onArchive && !board.archive.pending(card.id, card.host) ? () => archiveOnHost(card, callbacks.onArchive) : undefined,
     filters: callbacks.onFilter && callbacks.filterState ? { state: callbacks.filterState(card), select: (by) => callbacks.onFilter?.(card, by) } : undefined,
   }} />;

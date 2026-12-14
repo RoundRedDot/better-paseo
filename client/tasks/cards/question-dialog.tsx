@@ -36,14 +36,16 @@ import { InlineTranslateButton, InlineTranslationNotice } from "../../translatio
 export function TaskQuestionDialog(props: {
   store: QuestionDialogStore;
   cardById(id: string): TaskCard | undefined;
-  /** The question's task on its host (`hostKeyOf`), on the all-hosts board, where `cardById` shows one host's card for an id two hosts share. */
-  cardOn?(id: string, host: string | null): TaskCard | undefined;
+  /** The question's exact task on its host (`hostKeyOf`), matching `subagentParentId` (`null` for real tasks, parent id for subagents). */
+  cardOn?(id: string, host: string | null, subagentParentId?: string | null): TaskCard | undefined;
   submit(state: QuestionDialogState): Promise<void>;
   theme: PluginTheme;
   language: TasksLanguage;
   compact?: boolean;
   onOpen?(id: string, via?: TaskHost): void;
   cards?: TaskCard[];
+  /** Reads the latest committed list of asking cards after an async submit completes (so closed questions are skipped). */
+  latestCards?(): readonly TaskCard[] | undefined;
   /** Reads the agent's note above the question; none without it. */
   paseo?: Parameters<typeof useQuestionContext>[0];
 }) {
@@ -51,7 +53,7 @@ export function TaskQuestionDialog(props: {
   if (!key) return null;
   const state = props.store.get();
   const cards = props.cards ?? [];
-  const index = cards.findIndex((card) => card.id === state?.agentId && sameHost(card, state));
+  const index = cards.findIndex((card) => card.id === state?.agentId && sameHost(card, state) && (card.subagent ? (card.parent?.id ?? "") : null) === (state?.subagentParentId ?? null));
   return <Modal title={cardStrings(props.language).questions.title} open onOpenChange={(open) => { if (!open) props.store.close(); }}>
     <Modal.Content scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0, padding: 0, gap: 0 }}>
       {cards.length > 1 && index >= 0 ? <View {...pluginRoot} testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 }}>
@@ -159,9 +161,10 @@ function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { f
 
 function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
-  // A same-id card of another host is not this question's: no title, translation or Open from it.
-  const found = props.cardOn ? props.cardOn(state.agentId, hostKeyOf(state)) : props.cardById(state.agentId);
-  const card = found && sameHost(found, state) ? found : undefined;
+  // A same-id card of another host or a different real/subagent identity is not this question's: no title, translation or Open from it.
+  const targetSubParent = state.subagentParentId ?? null;
+  const found = props.cardOn ? props.cardOn(state.agentId, hostKeyOf(state), targetSubParent) : props.cardById(state.agentId);
+  const card = found && sameHost(found, state) && (found.subagent ? (found.parent?.id ?? "") : null) === targetSubParent ? found : undefined;
   // Translations run on this plugin's server, which knows its own host's agents only.
   const translationAgentId = card && !remoteCard(card) ? card.subagent ? card.parent?.id : card.id : undefined;
   // The dialog reads the note itself, from the daemon that runs the agent; the details pass theirs in.
@@ -280,7 +283,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
               <Text style={prose}>{state.submitted ? words.close : cardStrings(props.language).cancelTitle}</Text>
             </HoverControl>
             {!state.submitted ? <HoverControl base={colors.accent} foreground={colors.foreground} rest={colors.accent} {...tipProps(canAdvance ? words.next : words.submit)} testID="task-question-submit" accessibilityRole="button" accessibilityState={{ disabled: !(canSubmit || canAdvance), busy: state.pending }} disabled={!(canSubmit || canAdvance)}
-              onPress={() => { if (canAdvance) { const next = answered.findIndex((value, i) => i > index && !value); selectQuestion(next < 0 ? answered.findIndex((value) => !value) : next); return; } void props.store.submit(props.submit, props.cards); }}
+              onPress={() => { if (canAdvance) { const next = answered.findIndex((value, i) => i > index && !value); selectQuestion(next < 0 ? answered.findIndex((value) => !value) : next); return; } void props.store.submit(props.submit, props.latestCards ?? props.cards); }}
               style={{ ...(props.compact ? { flexGrow: 1, flexBasis: 0 } : {}), minWidth: 100, minHeight: taskControlHeight(44, scale), padding: 12, borderRadius: sheet ? 999 : 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent, opacity: canSubmit || canAdvance ? 1 : 0.5 }}>
               {state.pending ? <ActivityIndicator color={colors.accentForeground} /> : <Text style={[prose, { color: colors.accentForeground }]}>{canAdvance ? words.next : words.submit}</Text>}
             </HoverControl> : null}

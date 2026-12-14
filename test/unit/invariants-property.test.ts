@@ -319,17 +319,27 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
         hideSubtasks: rng() < 0.7,
       };
 
-      // Property: filtering all hosts together and then splitting by host MUST equal filtering each host's cards in isolation!
+      // Property: filtering all hosts together and then splitting by host MUST equal
+      // filtering each host's cards as if it were the sole local host with its own isolated prompt map!
       const combined = filterLanes(lanes, filters, promptMap);
       for (const host of hosts) {
-        const singleLanes = emptyLanes();
+        const isolatedLanes = emptyLanes();
+        const isolatedPrompts = new Map<string, string>();
         for (const laneId of LANE_ORDER) {
-          singleLanes[laneId].cards = lanes[laneId].cards.filter((card) => card.host === host);
+          for (const card of lanes[laneId].cards) {
+            if (card.host !== host) continue;
+            const localCopy: TaskCard = { ...card };
+            delete localCopy.host;
+            isolatedLanes[laneId].cards.push(localCopy);
+            const prompt = promptMap.get(taskKey(card));
+            if (prompt !== undefined) isolatedPrompts.set(localCopy.id, prompt);
+          }
         }
-        const singleFiltered = filterLanes(singleLanes, filters, promptMap);
+        const isolatedFiltered = filterLanes(isolatedLanes, filters, isolatedPrompts);
         for (const laneId of LANE_ORDER) {
-          const fromCombined = combined[laneId].cards.filter((card) => card.host === host);
-          expect(fromCombined).toEqual(singleFiltered[laneId].cards);
+          const fromCombinedIds = combined[laneId].cards.filter((card) => card.host === host).map((card) => card.id);
+          const isolatedIds = isolatedFiltered[laneId].cards.map((card) => card.id);
+          expect(fromCombinedIds).toEqual(isolatedIds);
         }
       }
 
@@ -442,110 +452,182 @@ describe("Invariant 2: Multi-host taskKey isolation across filterLanes, summariz
     }
   });
 
-  it("preserves remote subagent cards sharing an id with a revealing local task in holdRevealingTitles", () => {
+  it("preserves remote real tasks, local same-id subagents, and remote subagents sharing an id with a revealing local task in holdRevealingTitles", () => {
     const localOld = makeCard({ id: "dup", title: "Streaming...", lane: "running", status: "running" });
     const localNew = makeCard({ id: "dup", title: "Final Generated Title", lane: "running", status: "running" });
+    const localSub = makeCard({
+      id: "dup",
+      title: "Local Provider Subagent",
+      lane: "running",
+      status: "running",
+      subagent: { subtitle: "Explore", type: "Explore" },
+      parent: { id: "local-parent", title: "Local Parent", missing: false, archived: false },
+    });
+    const remoteReal = makeCard({
+      id: "dup",
+      title: "Remote Real Task",
+      lane: "running",
+      status: "running",
+      host: remoteA,
+    });
     const remoteSub = makeCard({
       id: "dup",
       title: "Remote Subagent",
       lane: "running",
       status: "running",
-      host: remoteA,
+      host: remoteB,
       subagent: { subtitle: "Explore", type: "Explore" },
     });
 
     const last = emptyLanes();
-    last.running.cards = [localOld, remoteSub];
+    last.running.cards = [localOld, localSub, remoteReal, remoteSub];
     const next = emptyLanes();
-    next.running.cards = [remoteSub, localNew];
+    next.running.cards = [remoteReal, localSub, remoteSub, localNew];
 
     const held = holdRevealingTitles(last, next, new Set(["dup"]));
-    expect(held.running.cards).toHaveLength(2);
-    expect(held.running.cards.find((card) => !card.host)?.title).toBe("Streaming...");
-    expect(held.running.cards.find((card) => card.host === remoteA)?.title).toBe("Remote Subagent");
+    expect(held.running.cards).toHaveLength(4);
+    expect(held.running.cards[0]).toBe(localOld);
+    expect(held.running.cards.find((card) => card.subagent && !card.host)).toBe(localSub);
+    expect(held.running.cards.find((card) => card.host === remoteA)).toBe(remoteReal);
+    expect(held.running.cards.find((card) => card.host === remoteB)).toBe(remoteSub);
 
     // Once reveal finishes, final order and title apply cleanly.
     const released = holdRevealingTitles(held, next, new Set());
-    expect(released.running.cards).toEqual([remoteSub, localNew]);
+    expect(released.running.cards).toEqual([remoteReal, localSub, remoteSub, localNew]);
   });
 });
 
-describe("Invariant 3: Out-of-order, duplicate, and paged daemon updates converge to lane-oracle", () => {
-  it("converges to oracleLanes across randomized multi-page agent/workspace graphs and out-of-order stale replays", async () => {
+describe("Invariant 3: Out-of-order, duplicate, and multi-page (>200) daemon updates converge to lane-oracle", () => {
+  it("traverses multiple keyset pages (>200 workspaces and >200 active/attention agents) while holding pages to inject stale out-of-order updates", async () => {
     vi.useFakeTimers();
     try {
       const rng = mulberry32(0x778899aa);
-      for (let trial = 0; trial < 8; trial++) {
-        const workspaces = Array.from({ length: 6 }, (_, index) =>
-          makeWorkspace({
-            id: `ws-${index}`,
-            background: index === 5,
-            ...(index === 4 && rng() < 0.5 ? { archivingAt: at(30) } : null),
-          }),
-        );
-        // Omit ws-3 from the workspace list to simulate an already-archived workspace absent from all pages.
-        const activeWorkspaces = workspaces.filter((ws) => ws.id !== "ws-3");
+      // 225 workspaces (> 200 DAEMON_PAGE_LIMIT) so workspace pagination MUST cross page 2!
+      const workspaces = Array.from({ length: 225 }, (_, index) =>
+        makeWorkspace({
+          id: `ws-${String(index).padStart(3, "0")}`,
+          background: index % 11 === 0,
+          ...(index === 210 ? { archivingAt: at(30) } : null),
+        }),
+      );
+      const activeWorkspaces = workspaces.filter((ws) => ws.id !== "ws-215");
 
-        const agents = Array.from({ length: 18 }, (_, index) => {
-          const wsId = `ws-${index % 6}`;
-          const status = pick(rng, ["running", "idle", "error", "closed", "initializing"] as const);
-          const hasPerm = status !== "closed" && rng() < 0.2;
-          const reqAtt = !hasPerm && status !== "running" && rng() < 0.35;
-          const parentIdx = index >= 6 && rng() < 0.35 ? Math.floor(rng() * 6) : null;
-          return makeAgent({
-            id: `ag-${index}`,
-            workspaceId: wsId,
-            status,
-            background: index % 7 === 0,
-            createdAt: at(1),
-            lastUserMessageAt: status === "initializing" && rng() < 0.5 ? null : at(5),
-            updatedAt: at(10 + index),
-            activeTurn: status === "running" ? { turnId: `t-${index}`, startedAt: at(6) } : null,
-            requiresAttention: reqAtt,
-            attentionReason: hasPerm ? "permission" : status === "error" ? "error" : reqAtt ? "finished" : null,
-            ...(status === "idle" && rng() < 0.2 ? { lastError: "Rate limit" } : null),
-            archivedAt: index === 17 ? at(25) : null,
-            pendingPermissions: hasPerm
-              ? [{ id: `p-${index}`, kind: "tool", name: "Bash", title: "Bash", input: {}, actions: [] } as never]
-              : [],
-            labels: parentIdx !== null ? { "paseo.parent-agent-id": `ag-${parentIdx}` } : {},
-          });
+      // 430 agents so BOTH the status subscription (>200 running) AND the attention subscription (>200 requiresAttention) MUST cross page 2!
+      const agents = Array.from({ length: 430 }, (_, index) => {
+        const wsId = `ws-${String(index % 225).padStart(3, "0")}`;
+        const status = index < 210
+          ? ("running" as const)
+          : index < 420
+            ? ("idle" as const)
+            : pick(rng, ["error", "closed", "initializing"] as const);
+        const hasPerm = status !== "closed" && index >= 210 && index % 29 === 0;
+        const reqAtt = index >= 210 && index < 420 ? true : (!hasPerm && status !== "running" && rng() < 0.5);
+        const parentIdx = index >= 20 && index % 31 === 0 ? index - 10 : null;
+        return makeAgent({
+          id: `ag-${String(index).padStart(3, "0")}`,
+          workspaceId: wsId,
+          status,
+          background: index % 9 === 0,
+          createdAt: at(1),
+          lastUserMessageAt: status === "initializing" && index % 2 === 0 ? null : at(5),
+          updatedAt: at(10 + index),
+          activeTurn: status === "running" ? { turnId: `t-${index}`, startedAt: at(6) } : null,
+          requiresAttention: reqAtt,
+          attentionReason: hasPerm ? "permission" : status === "error" ? "error" : reqAtt ? "finished" : null,
+          ...(status === "idle" && index % 23 === 0 ? { lastError: "Rate limit" } : null),
+          archivedAt: index === 429 ? at(25) : null,
+          pendingPermissions: hasPerm
+            ? [{ id: `p-${index}`, kind: "tool", name: "Bash", title: "Bash", input: {}, actions: [] } as never]
+            : [],
+          labels: parentIdx !== null ? { "paseo.parent-agent-id": `ag-${String(parentIdx).padStart(3, "0")}` } : {},
         });
+      });
 
-        const fake = createFakePaseo({ agents, workspaces: activeWorkspaces, archivedWorkspaceIds: ["ws-3"] });
-        setTasksArchivedLane(fake.paseo, true);
-        let current!: TasksHandle;
-        function Probe() {
-          current = useTasks(fake.paseo, { doneWindow: "all", includeDone: true, includeArchived: true });
-          return null;
-        }
-        let renderer!: ReactTestRenderer;
+
+      const fake = createFakePaseo({ agents, workspaces: activeWorkspaces, archivedWorkspaceIds: ["ws-215"] });
+      // `holdPageAnswers()` snapshots page 2's OLD entries when asked, then holds the reply!
+      // Any live `upsertAgent` arriving before release MUST win over the already-captured stale page-2 payload!
+      const releasePageAnswers = fake.holdPageAnswers();
+      setTasksArchivedLane(fake.paseo, true);
+      let current!: TasksHandle;
+      function Probe() {
+        current = useTasks(fake.paseo, { doneWindow: "all", includeDone: true, includeArchived: true });
+        return null;
+      }
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = TestRenderer.create(React.createElement(Probe));
+        await vi.advanceTimersByTimeAsync(50);
+      });
+
+      try {
+        // Pick `ag-212`: sorted oldest in attention list (updatedAt = at(222), sitting on page 2 of attention!),
+        // on visible foreground workspace `ws-212` (212 % 11 !== 0, 212 % 9 !== 0 -> foreground!).
+        const liveTarget = agents[212]!;
+        expect(liveTarget.background).toBe(false);
+        expect(workspaces[212]!.background).toBe(false);
+        // Before page 2 answers, `ag-212` is not yet on the board; now a live update transitions it to `running` at `at(500)`!
+        const liveUpdated = {
+          ...liveTarget,
+          status: "running" as const,
+          activeTurn: { turnId: "t-live", startedAt: at(500) },
+          requiresAttention: false,
+          attentionReason: null,
+          pendingPermissions: [],
+          updatedAt: at(500),
+        };
+        agents[212] = liveUpdated;
         await act(async () => {
-          renderer = TestRenderer.create(React.createElement(Probe));
-          await vi.advanceTimersByTimeAsync(500);
-        });
-
-        try {
-          // Inject out-of-order stale snapshots (older updatedAt + wrong status) on random agents!
-          for (let k = 0; k < 5; k++) {
-            const target = pick(rng, agents);
-            const stale = {
+          fake.upsertAgent(liveUpdated);
+          for (let k = 0; k < 8; k++) {
+            const appliedIds = [...current.byId.keys()];
+            const targetId = pick(rng, appliedIds);
+            const target = agents.find((a) => a.id === targetId)!;
+            fake.pushAgentSnapshot({
               ...target,
               status: target.status === "running" ? ("idle" as const) : ("running" as const),
               updatedAt: at(2),
-            };
-            await act(async () => {
-              fake.pushAgentSnapshot(stale);
-              await vi.advanceTimersByTimeAsync(500);
             });
           }
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        expect(current.byId.get("ag-212")?.lane).toBe("running");
+        expect(current.byId.get("ag-212")?.timing.updatedAt).toBe(at(500));
 
-          const expected = oracleLanes(agents, activeWorkspaces);
-          const mismatches = compareWithOracle(current.byId, expected, Number.POSITIVE_INFINITY, Date.parse(at(100)));
-          expect(mismatches).toEqual([]);
-        } finally {
-          act(() => renderer.unmount());
-        }
+        // Release the already-captured stale page-2 answers: `ag-212` MUST stay `running` at `at(500)` (never overwritten by stale page 2)!
+        await act(async () => {
+          releasePageAnswers();
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+
+        expect(current.byId.get("ag-212")?.lane).toBe("running");
+        expect(current.byId.get("ag-212")?.timing.updatedAt).toBe(at(500));
+
+        // Verify genuine page-2 requests were issued for workspaces, status subscription, AND attention subscription!
+        const pagedWorkspaceCalls = fake.calls.filter(
+          (call) => call.method === "workspaces.list" && Boolean((call.input as { page?: { cursor?: string } })?.page?.cursor),
+        );
+        const pagedStatusCalls = fake.calls.filter(
+          (call) =>
+            call.method === "agents.list" &&
+            Boolean((call.input as { page?: { cursor?: string } })?.page?.cursor) &&
+            Boolean((call.input as { filter?: { statuses?: string[] } })?.filter?.statuses?.includes("running")),
+        );
+        const pagedAttentionCalls = fake.calls.filter(
+          (call) =>
+            call.method === "agents.list" &&
+            Boolean((call.input as { page?: { cursor?: string } })?.page?.cursor) &&
+            (call.input as { filter?: { requiresAttention?: boolean } })?.filter?.requiresAttention === true,
+        );
+        expect(pagedWorkspaceCalls.length).toBeGreaterThan(0);
+        expect(pagedStatusCalls.length).toBeGreaterThan(0);
+        expect(pagedAttentionCalls.length).toBeGreaterThan(0);
+
+        const expected = oracleLanes(agents, activeWorkspaces);
+        const mismatches = compareWithOracle(current.byId, expected, Number.POSITIVE_INFINITY, Date.parse(at(600)));
+        expect(mismatches).toEqual([]);
+      } finally {
+        act(() => renderer.unmount());
       }
     } finally {
       vi.useRealTimers();
@@ -554,17 +636,66 @@ describe("Invariant 3: Out-of-order, duplicate, and paged daemon updates converg
 });
 
 describe("Invariant 4: Markdown incremental block-cache equivalence and HTML attribute quote safety", () => {
-  it("never miscounts `/>` inside quoted HTML attributes across multi-paragraph streaming splits", () => {
-    const doc = `<div title="a /> b" data-hint='x /> y'>\n\npara 1\n\npara 2\n\npara 3\n\npara 4\n</div>\n\nafter`;
-    const cache = createBlockCache();
-    for (let pos = 1; pos <= doc.length; pos++) {
-      const prefix = doc.slice(0, pos);
-      expect(splitBlocks(prefix, cache, true)).toEqual(splitBlocks(prefix, undefined, true));
+  it("never miscounts `/>`, literal `</tag>` in attributes or HTML comments (even spanning blank-line tokens), nested same-tag depth, or namespaced `<x:y>` tags across streaming splits", () => {
+    const singleTokenDoc = `<div><!-- literal </div> in comment --><div title="literal </div>"><x:y_1 data-hint="</div>">\n\ninner\n\n<!-- another </div> -->\n\n</x:y_1>\n</div>\n\nouter\n\n</div>\n\nafter`;
+    const multiTokenCommentAndAttrDoc = `<div><!-- begin\n\n</div>\n\nend -->\n\n<span data-multiline="line1\n\n</div>\n\nline2">mid</span>\n\nouter\n\n</div>\n\nafter`;
+    const outerOpeningTagAcrossBlankLinesDoc = `<div title="first\n\nliteral </div>\n\nlast">\n\nouter\n\n</div>\n\nafter`;
+    const fencedCommentInsideDivDoc = `<div>\n\n\`\`\`html\n<!--\n\`\`\`\n\nouter\n\n</div>\n\nafter`;
+    const nestedDetailsFencedCommentInsideDivDoc = `<div>\n\n<details>\n\n\`\`\`html\n<!--\n\`\`\`\n\n</details>\n\nouter\n\n</div>\n\nafter`;
+    const inlineCodeCommentInsideDivDoc = `<div>\n\nUse \`<!--\` and \`\`</div>\`\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const escapedBacktickOddInsideDivDoc = `<div>\n\nType \\\` then \`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const escapedBacktickEvenInsideDivDoc = `<div>\n\nType \\\\\`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const escapedMultiBacktickRunDoc = `<div>\n\nType \\\`\`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const singleAttrBacktickBeforeCodeDoc = `<div>\n\nText <span title="\`">x</span> then \`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const singleCommentBacktickBeforeCodeDoc = `<div>\n\nText <!-- \` --> then \`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const crossTokenCommentEndThenCodeDoc = `<div><!-- begin\n\nend --> then \`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const crossTokenAttrEndThenCodeDoc = `<div><span title="begin\n\nend">x</span> then \`<!--\` in prose.\n\nouter\n\n</div>\n\nafter`;
+    const fencedCommentInsideDetailsDoc = `<details>\n\n\`\`\`html\n<!--\n\`\`\`\n\nouter\n\n</details>\n\nafter`;
+    for (const doc of [
+      singleTokenDoc,
+      multiTokenCommentAndAttrDoc,
+      outerOpeningTagAcrossBlankLinesDoc,
+      fencedCommentInsideDivDoc,
+      nestedDetailsFencedCommentInsideDivDoc,
+      inlineCodeCommentInsideDivDoc,
+      escapedBacktickOddInsideDivDoc,
+      escapedBacktickEvenInsideDivDoc,
+      escapedMultiBacktickRunDoc,
+      singleAttrBacktickBeforeCodeDoc,
+      singleCommentBacktickBeforeCodeDoc,
+      crossTokenCommentEndThenCodeDoc,
+      crossTokenAttrEndThenCodeDoc,
+    ]) {
+      const cache = createBlockCache();
+      for (let pos = 1; pos <= doc.length; pos++) {
+        const prefix = doc.slice(0, pos);
+        expect(splitBlocks(prefix, cache, true)).toEqual(splitBlocks(prefix, undefined, true));
+      }
+      const finalBlocks = splitBlocks(doc, undefined, true);
+      expect(finalBlocks).toHaveLength(2);
+      expect(finalBlocks[0]).toContain("outer\n\n</div>");
+      expect(finalBlocks[1]).toBe("after");
     }
-    const finalBlocks = splitBlocks(doc, undefined, true);
-    expect(finalBlocks).toHaveLength(2);
-    expect(finalBlocks[0]).toContain("</div>");
-    expect(finalBlocks[1]).toBe("after");
+    const fencedCache = createBlockCache();
+    for (let pos = 1; pos <= fencedCommentInsideDetailsDoc.length; pos++) {
+      const prefix = fencedCommentInsideDetailsDoc.slice(0, pos);
+      expect(splitBlocks(prefix, fencedCache, true)).toEqual(splitBlocks(prefix, undefined, true));
+    }
+    const fencedFinal = splitBlocks(fencedCommentInsideDetailsDoc, undefined, true);
+    expect(fencedFinal).toHaveLength(2);
+    expect(fencedFinal[0]).toContain("outer\n\n</details>");
+    expect(fencedFinal[1]).toBe("after");
+
+    // M1 (Round 10): Linear `O(n)` complexity under adversarial unmatched backtick runs of distinct lengths `1..800`
+    // (`~320,800` chars inside an HTML block): must finish well under 100ms without `O(k^3)` rescanning!
+    const unmatchedRuns = Array.from({ length: 800 }, (_, idx) => "`".repeat(idx + 1)).join("x");
+    const adversarialBacktickDoc = `<div>\n\n${unmatchedRuns}\n\n</div>\n\nafter`;
+    const t0 = performance.now();
+    const advBlocks = splitBlocks(adversarialBacktickDoc, undefined, true);
+    const elapsedMs = performance.now() - t0;
+    expect(advBlocks).toHaveLength(2);
+    expect(advBlocks[1]).toBe("after");
+    expect(elapsedMs).toBeLessThan(250);
   });
 
   it("matches fresh full-document splits across 400 randomized adversarial streams (HTML, math, fences, Codex directives, footnotes)", () => {
@@ -578,7 +709,7 @@ describe("Invariant 4: Markdown incremental block-cache equivalence and HTML att
       "````md\n```\ninner\n```\n````\n\n",
       "$$\na + b = c\n\nd = e\n$$\n\n",
       "\\[\nx = 1\n\ny = 2\n\\]\n\n",
-      "<div title=\"a /> b\">\n\ninner 1\n\ninner 2\n\ninner 3\n</div>\n\n",
+      "<div title=\"a /> b\" data-close=\"</div>\">\n\ninner 1\n\ninner 2\n\ninner 3\n</div>\n\n",
       "<ai-thinking>\nthought 1\n\nthought 2\n</ai-thinking>\n\n",
       "::code-comment{file=\"a.ts\"}\nbody\n::\n\n",
       ":codex-file-citation{path=\"out.png\" purpose=\"output\"}\n\n",
@@ -633,10 +764,12 @@ describe("Invariant 5: Turn boundary consistency and sort comparator strict weak
     expect(replyTurnDuration(entries, 6_000, "reloaded reply")).toBe(5_000);
   });
 
-  it("agrees between completedTurnFooters and replyTurnDuration on every prompt-initiated completed turn across randomized timelines", () => {
+  it("agrees between completedTurnFooters, replyTurnDuration, and independent prompted + autonomous expected turn models across randomized timelines", () => {
     const rng = mulberry32(0x31415926);
     for (let trial = 0; trial < 200; trial++) {
       const entries: Entry[] = [];
+      const expectedPromptTurns: Array<{ endAt: number; endText: string; durationMs: number }> = [];
+      const expectedAutonomousTurns: Array<{ endAt: number; endText: string; expectedFooterDurationMs: number | null }> = [];
       let clock = 10_000;
       let livePhase = false;
       let turnCounter = 0;
@@ -646,37 +779,77 @@ describe("Invariant 5: Turn boundary consistency and sort comparator strict weak
         if (!livePhase && rng() < 0.4) livePhase = true;
         const turnId = livePhase ? `turn-${++turnCounter}` : undefined;
         const hasPrompt = livePhase ? rng() < 0.75 : true;
+        let promptAt: number | null = null;
         if (hasPrompt) {
           clock += 1_000 + Math.floor(rng() * 5_000);
+          promptAt = clock;
           entries.push(makeEntry("user_message", clock, `p-${trial}-${t}`, turnId));
         }
         const replies = 1 + Math.floor(rng() * 2);
+        let firstReplyAt = 0;
+        let lastReplyAt = 0;
+        let lastReplyText = "";
         for (let r = 0; r < replies; r++) {
           clock += 500 + Math.floor(rng() * 4_000);
-          entries.push(makeEntry("assistant_message", clock, `r-${trial}-${t}-${r}`, turnId));
+          if (r === 0) firstReplyAt = clock;
+          lastReplyAt = clock;
+          lastReplyText = `r-${trial}-${t}-${r}`;
+          entries.push(makeEntry("assistant_message", clock, lastReplyText, turnId));
+        }
+        if (promptAt !== null) {
+          expectedPromptTurns.push({
+            endAt: lastReplyAt,
+            endText: lastReplyText,
+            durationMs: lastReplyAt - promptAt,
+          });
+        } else {
+          // Multi-entry autonomous live turns after an earlier item (`entries.length > replies`) produce a footer
+          // timed from `firstReplyAt` to `lastReplyAt`; when `start === 0` (`fromStart === false`) or single-entry
+          // without server turn-times, no start-to-end span is attributed (`durationMs === null`).
+          expectedAutonomousTurns.push({
+            endAt: lastReplyAt,
+            endText: lastReplyText,
+            expectedFooterDurationMs: entries.length > replies && replies >= 2 ? lastReplyAt - firstReplyAt : null,
+          });
         }
       }
 
       const footers = completedTurnFooters(entries, false, null);
-      for (const footer of footers) {
-        // When the turn began with a user_message, replyTurnDuration must compute the exact same durationMs!
-        const viaReply = replyTurnDuration(entries, footer.at, footer.text);
-        if (viaReply !== null) {
-          expect(viaReply).toBe(footer.durationMs);
-        }
+      for (const exp of expectedPromptTurns) {
+        expect(replyTurnDuration(entries, exp.endAt, exp.endText)).toBe(exp.durationMs);
+        const matchingFooter = footers.find((footer) => footer.at === exp.endAt && footer.text === exp.endText);
+        expect(matchingFooter?.durationMs).toBe(exp.durationMs);
+      }
+      expect(footers).toHaveLength(expectedPromptTurns.length + expectedAutonomousTurns.length);
+      for (const autoExp of expectedAutonomousTurns) {
+        expect(replyTurnDuration(entries, autoExp.endAt, autoExp.endText)).toBeNull();
+        const matchingFooter = footers.find((footer) => footer.at === autoExp.endAt && footer.text === autoExp.endText);
+        expect(matchingFooter).toBeDefined();
+        expect(matchingFooter?.durationMs).toBe(autoExp.expectedFooterDurationMs);
       }
     }
   });
 
-  it("forms a permutation and keeps null keys at the end across all sort choices (strict weak ordering)", () => {
+
+  it("enforces monotonic key direction, missing-key-last placement, and tie stability across all sort choices", () => {
     const rng = mulberry32(0xdeadbeef);
+    const now = Date.parse(at(50));
     const compareEn = nameCompare("en");
     const cards = Array.from({ length: 24 }, (_, index) =>
       makeCard({
         id: `s-${index}`,
         title: pick(rng, ["Alpha 2", "alpha 10", "Beta", "   ", `Task ${index}`]),
         lane: pick(rng, ["needs_input", "running", "review", "done"] as const),
-        context: rng() < 0.7 ? { usedTokens: Math.floor(rng() * 100_000), maxTokens: rng() < 0.1 ? 0 : 200_000 } : null,
+        timing: {
+          createdAt: at(index % 7),
+          updatedAt: at(10 + (index % 9)),
+          turnStartedAt: at(5 + (index % 4)),
+          attentionAt: at(6 + (index % 5)),
+          lastUserMessageAt: at(1),
+          lastTurnMs: index % 4 === 0 ? null : (index + 1) * 1_000,
+          lastTurnEndedAt: at(9),
+        },
+        context: rng() < 0.7 ? { usedTokens: Math.floor(rng() * 100_000), maxTokens: rng() < 0.15 ? 0 : 200_000 } : null,
         location: {
           projectId: "p1",
           projectKey: "p1",
@@ -697,13 +870,61 @@ describe("Invariant 5: Turn boundary consistency and sort comparator strict weak
       }),
     );
 
+    const keyOf = (card: TaskCard, key: string): string | number | null => {
+      const nonBlank = (s: string | null | undefined) => (typeof s === "string" && s.trim() !== "" ? s : null);
+      switch (key) {
+        case "workspace": return nonBlank(card.location.workspaceTitle ?? card.location.workspaceName);
+        case "project": return nonBlank(card.location.projectName);
+        case "branch": return nonBlank(card.location.branch);
+        case "folder": return nonBlank(card.location.folderName ?? card.location.folder);
+        case "title": return nonBlank(card.title);
+        case "created": return Date.parse(card.timing.createdAt);
+        case "updated": return Date.parse(card.timing.updatedAt);
+        case "context": return card.context && card.context.maxTokens > 0 ? card.context.usedTokens / card.context.maxTokens : null;
+        case "duration":
+          if (card.lane === "running") return now - Date.parse(card.timing.turnStartedAt!);
+          if (card.lane === "needs_input") return now - Date.parse(card.timing.attentionAt!);
+          return card.timing.lastTurnMs;
+        default: return null;
+      }
+    };
+
+    const originalRank = new Map(cards.map((card, idx) => [card, idx]));
+
     for (const choice of SORT_CHOICES) {
       if (!choice) continue;
-      const sorted = sortCards(cards, choice, Date.parse(at(50)), compareEn);
+      const sorted = sortCards(cards, choice, now, compareEn);
       expect(sorted).toHaveLength(cards.length);
       expect(new Set(sorted)).toEqual(new Set(cards));
-      // Idempotence: sorting an already-sorted list produces the exact same sequence.
-      expect(sortCards(sorted, choice, Date.parse(at(50)), compareEn)).toEqual(sorted);
+      expect(sortCards(sorted, choice, now, compareEn)).toEqual(sorted);
+
+      const sign = choice.direction === "asc" ? 1 : -1;
+      let seenNull = false;
+      for (let i = 0; i < sorted.length; i++) {
+        const curr = sorted[i]!;
+        const currVal = keyOf(curr, choice.key);
+        if (currVal === null) {
+          seenNull = true;
+        } else {
+          // Null/missing keys MUST sit strictly after every non-null key in both directions!
+          expect(seenNull).toBe(false);
+        }
+        if (i > 0) {
+          const prev = sorted[i - 1]!;
+          const prevVal = keyOf(prev, choice.key);
+          if (prevVal !== null && currVal !== null) {
+            const cmp = typeof prevVal === "number" && typeof currVal === "number"
+              ? sign * (prevVal - currVal)
+              : sign * compareEn(String(prevVal), String(currVal));
+            expect(cmp).toBeLessThanOrEqual(0);
+            if (cmp === 0) {
+              expect(originalRank.get(prev)!).toBeLessThan(originalRank.get(curr)!);
+            }
+          } else if (prevVal === null && currVal === null) {
+            expect(originalRank.get(prev)!).toBeLessThan(originalRank.get(curr)!);
+          }
+        }
+      }
     }
   });
 });

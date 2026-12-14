@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import type { ConversationCursor, ConversationSearchInput, ConversationSearchPage } from "../../../shared/conversation-search";
-import { LANE_ORDER, remoteCard, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, remoteCard, searchMessageKey, type LaneId, type LaneModel, type TaskCard } from "../model";
 import { taskSearchText } from "./search";
 import { searchTimelineEligible, type SearchCoverageControl, type SearchPrompt } from "./search-first-prompts";
 
@@ -48,35 +48,35 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     const owner = card.subagent ? cards.get(card.parent?.id ?? "") : card;
     return searchTimelineEligible(card, (id) => cards.get(id)) && !owner?.availability?.blocked.read && !card.availability?.blocked.read;
   };
-  const startPage = (id: string) => {
-    queue.delete(id);
-    const record = records.get(id)!;
-    const card = cards.get(id)!;
+  const startPage = (slotKey: string) => {
+    queue.delete(slotKey);
+    const record = records.get(slotKey)!;
+    const card = cards.get(slotKey)!;
     if (!eligible(card)) { record.prompt = UNAVAILABLE; record.retrying = false; publish(); return; }
     const currentQuery = query;
     const run = generation;
     const request = Promise.resolve().then(() => {
-      if (generation !== run || query !== currentQuery || records.get(id) !== record) return null;
+      if (generation !== run || query !== currentQuery || records.get(slotKey) !== record) return null;
       const remaining = currentQuery.split(/\s+/).filter((word) => !taskSearchText(card).includes(word)).join(" ");
-      return load({ agentId: id, ...(card.subagent ? { parentAgentId: card.parent!.id } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
+      return load({ agentId: card.id, ...(card.subagent ? { parentAgentId: card.parent!.id } : {}), query: remaining || currentQuery, ...(record.cursor ? { cursor: record.cursor } : {}) });
     }).then((page) => {
       if (!page) return;
-      if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
-      if (!eligible(cards.get(id)!)) record.prompt = UNAVAILABLE;
+      if (generation !== run || query !== currentQuery || records.get(slotKey) !== record) return;
+      if (!eligible(cards.get(slotKey)!)) record.prompt = UNAVAILABLE;
       else if (page.unavailable) record.prompt = UNAVAILABLE;
       else if (page.error) record.prompt = { state: "error", field: "conversation" };
       else if (page.match !== null) {
         record.prompt = { state: "ready", text: page.match, field: "conversation" };
-        matches = new Map(matches).set(id, page.match);
+        matches = new Map(matches).set(slotKey, page.match);
       } else if (page.nextCursor) {
         record.cursor = page.nextCursor;
-        queue.add(id);
+        queue.add(slotKey);
         return;
       } else record.prompt = { state: "none", field: "conversation" };
       record.retrying = false;
       publish();
     }, () => {
-      if (generation !== run || query !== currentQuery || records.get(id) !== record) return;
+      if (generation !== run || query !== currentQuery || records.get(slotKey) !== record) return;
       record.prompt = { state: "error", field: "conversation" };
       record.retrying = false;
       publish();
@@ -89,21 +89,21 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     }
   };
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-  const retry = async (ids: string[]) => {
-    const batch = ids.flatMap((id) => {
-      const record = records.get(id);
-      const card = cards.get(id);
+  const retry = async (slotKeys: string[]) => {
+    const batch = slotKeys.flatMap((slotKey) => {
+      const record = records.get(slotKey);
+      const card = cards.get(slotKey);
       if (!query || !card || !record || record.prompt.state !== "error" || record.prompt.unavailable || !eligible(card)) return [];
       record.prompt = { state: "loading", field: "conversation" };
       record.cursor = undefined;
       record.retrying = true;
-      queue.add(id);
-      return [{ id, record }];
+      queue.add(slotKey);
+      return [{ slotKey, record }];
     });
     if (!batch.length) return;
     publish();
     await new Promise<void>((resolve) => {
-      const release = subscribe(() => { if (batch.every(({ id, record }) => !record.retrying || records.get(id) !== record)) { release(); resolve(); } });
+      const release = subscribe(() => { if (batch.every(({ slotKey, record }) => !record.retrying || records.get(slotKey) !== record)) { release(); resolve(); } });
       pump();
     });
   };
@@ -111,42 +111,43 @@ export function createConversationSearch(load: Loader): SearchCoverageControl & 
     subscribe,
     read: () => counts,
     // This plugin's server reads its own host's conversations: another host's card under an id has no record here.
-    prompt: (card) => (remoteCard(card) ? UNAVAILABLE : records.get(card.id)?.prompt ?? IDLE),
+    prompt: (card) => (remoteCard(card) ? UNAVAILABLE : records.get(searchMessageKey(card))?.prompt ?? IDLE),
     messages: () => matches,
     query: () => query,
     version: () => revision,
-    retryCard: (card) => (remoteCard(card) ? Promise.resolve() : retry([card.id])),
+    retryCard: (card) => (remoteCard(card) ? Promise.resolve() : retry([searchMessageKey(card)])),
     setPaused(next) {
       if (paused === next) return;
       paused = next;
       generation++;
-      if (!paused) for (const [id, record] of records) if (record.prompt.state === "loading") queue.add(id);
+      if (!paused) for (const [slotKey, record] of records) if (record.prompt.state === "loading") queue.add(slotKey);
       pump();
     },
     configure(nextCards, nextQuery) {
       const normalized = nextQuery.trim().toLowerCase();
       if (query !== normalized) { records.clear(); queue.clear(); matches = EMPTY_MESSAGES; }
       query = normalized;
-      cards = new Map((query ? nextCards : []).map((card) => [card.id, card]));
-      for (const id of records.keys()) if (!query || !cards.has(id)) {
-        records.delete(id); queue.delete(id);
-        if (matches.has(id)) { const next = new Map(matches); next.delete(id); matches = next; }
+      cards = new Map((query ? nextCards : []).map((card) => [searchMessageKey(card), card]));
+      for (const slotKey of records.keys()) if (!query || !cards.has(slotKey)) {
+        records.delete(slotKey); queue.delete(slotKey);
+        if (matches.has(slotKey)) { const next = new Map(matches); next.delete(slotKey); matches = next; }
       }
-      if (query) for (const card of cards.values()) {
+      if (query) for (const [slotKey, card] of cards) {
         const owner = card.subagent ? cards.get(card.parent?.id ?? "") : card;
         const key = JSON.stringify([card.parent?.id, card.closed, owner?.closed, card.autoReadTimeline, owner?.autoReadTimeline, card.timing.lastUserMessageAt, card.timing.lastTurnEndedAt, card.availability?.blocked.read?.code, owner?.availability?.blocked.read?.code]);
-        if (records.get(card.id)?.key === key) continue;
-        const known = records.get(card.id);
+        if (records.get(slotKey)?.key === key) continue;
+        const known = records.get(slotKey);
         if (known?.prompt.state === "ready") { known.key = key; continue; }
-        if (matches.has(card.id)) { const next = new Map(matches); next.delete(card.id); matches = next; }
-        records.set(card.id, { key, prompt: eligible(card) ? { state: "loading", field: "conversation" } : UNAVAILABLE, retrying: false });
-        if (eligible(card)) queue.add(card.id);
-        else queue.delete(card.id);
+        if (matches.has(slotKey)) { const next = new Map(matches); next.delete(slotKey); matches = next; }
+        records.set(slotKey, { key, prompt: eligible(card) ? { state: "loading", field: "conversation" } : UNAVAILABLE, retrying: false });
+        if (eligible(card)) queue.add(slotKey);
+        else queue.delete(slotKey);
       }
       publish();
       pump();
     },
   };
+
 }
 
 const stores = new WeakMap<object, ReturnType<typeof createConversationSearch>>();

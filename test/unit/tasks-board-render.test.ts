@@ -96,12 +96,29 @@ const host = vi.hoisted(() => ({
   /** Optional override for RPC calls in board render tests. */
   rpc: null as ((name: string, input: unknown) => Promise<unknown>) | null,
 }));
-// The details read a card's first prompt from its timeline: one stable client whose timelines are empty.
+// The details read a card's first prompt from its timeline: one stable client whose timelines are empty,
+// forwarding `respondToPermission` when `host.liveTasks` is configured so sidebar/board permission tests observe real writes!
 const paseo = vi.hoisted(() => ({
-  agents: { ref: () => ({ timeline: {
-    refetch: () => Promise.resolve({ error: null, entries: [], epoch: "test", endCursor: null, window: { nextSeq: 0 } }),
-    subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }),
-  } }) },
+  agents: {
+    ref: (input?: { id: string }): {
+      timeline: {
+        refetch: () => Promise<{ error: null; entries: never[]; epoch: string; endCursor: null; window: { nextSeq: number } }>;
+        subscribe: () => (() => void) & { ready: Promise<void> };
+      };
+      respondToPermission?: (...args: unknown[]) => Promise<unknown>;
+    } => ({
+      timeline: {
+        refetch: () => Promise.resolve({ error: null, entries: [], epoch: "test", endCursor: null, window: { nextSeq: 0 } }),
+        subscribe: () => Object.assign(() => {}, { ready: Promise.resolve() }),
+      },
+      respondToPermission: (...args: unknown[]) => {
+        if (host.liveTasks && input) {
+          return (host.liveTasks as { agents: { ref: (i: { id: string }) => { respondToPermission: (...a: unknown[]) => Promise<unknown> } } }).agents.ref(input).respondToPermission(...args);
+        }
+        return Promise.resolve();
+      },
+    }),
+  },
 }));
 type BoardActionHandler = () => void | { handled: false };
 const shortcuts = vi.hoisted(() => ({
@@ -162,10 +179,34 @@ vi.mock("../../client/tasks/data", async (importOriginal) => {
     ...actual,
     __handle: handle,
     // A test that sets `host.liveTasks` draws the board from the real store over that fake daemon.
-    useTasks: (_paseo: unknown, options: Parameters<typeof actual.useTasks>[1]) => (host.liveTasks ? actual.useTasks(host.liveTasks as never, options) : handle),
-    useTaskCounts: (_paseo: unknown, _review: boolean, scope?: unknown) => {
+    useTasks: (_paseo: unknown, options: Parameters<typeof actual.useTasks>[1], beforeRelease?: Parameters<typeof actual.useTasks>[2]) => (
+      host.liveTasks ? actual.useTasks(host.liveTasks as never, options, beforeRelease) : handle
+    ),
+    openedTask: (api: Parameters<typeof actual.openedTask>[0], agentId: string) =>
+      actual.openedTask(host.liveTasks && (api as unknown) === (paseo as unknown) ? (host.liveTasks as never) : api, agentId),
+    useTaskCounts: (
+      _paseo: unknown,
+      review: boolean,
+      scope?: Parameters<typeof actual.useTaskCounts>[2],
+      questions?: boolean,
+      readSnapshot?: boolean,
+      beforeRelease?: Parameters<typeof actual.useTaskCounts>[5],
+    ) => {
       host.countScope = scope ?? null;
+      if (host.liveTasks && !host.counts) {
+        return actual.useTaskCounts(host.liveTasks as never, review, scope, questions, readSnapshot, beforeRelease);
+      }
       return { ...(host.counts ?? handle.counts), ready: true };
+    },
+    useHostsCountSummary: (
+      apis: Parameters<typeof actual.useHostsCountSummary>[0],
+      review: boolean,
+      project: Parameters<typeof actual.useHostsCountSummary>[2],
+      laneOptions?: Parameters<typeof actual.useHostsCountSummary>[3],
+      beforeRelease?: Parameters<typeof actual.useHostsCountSummary>[4],
+    ) => {
+      const resolvedApis = host.liveTasks ? apis.map((api) => ((api as unknown) === (paseo as unknown) ? (host.liveTasks as never) : api)) : apis;
+      return actual.useHostsCountSummary(resolvedApis, review, project, laneOptions, beforeRelease);
     },
   };
 });
@@ -206,7 +247,8 @@ import { deviceTasksStore } from "../../client/tasks/device-preferences";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
 import { resetTasksEnabled, setTasksEnabled, setTasksSettingsOpener } from "../../client/tasks/board/enabled";
 import { carrySettings } from "../../client/tasks/board/carry";
-import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
+import { at, createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
+
 import { asExitPlan } from "./helpers/plan-request";
 import { TitleLoading } from "../../client/tasks/cards/title-loading";
 import { titleGenerationSettingsSchema, type TitleUpdateState } from "../../shared/title-generation";
@@ -9071,6 +9113,798 @@ describe("Tasks sidebar entry", () => {
     }
   });
 
+  it("selects and opens the exact provider subagent or same-id real task when multiple local cards share a child id", async () => {
+    const fake = createFakePaseo({
+      agents: [
+        makeAgent({ id: "parent-A", title: "Parent A", workspaceId: "ws-1", status: "running", activeTurn: { turnId: "ta", startedAt: at(2) } }),
+        makeAgent({ id: "parent-B", title: "Parent B", workspaceId: "ws-1", status: "running", activeTurn: { turnId: "tb", startedAt: at(2) } }),
+        makeAgent({ id: "child-1", title: "Real Task Child 1", workspaceId: "ws-1", status: "running", activeTurn: { turnId: "tc", startedAt: at(2) } }),
+        // Off-board unarchived parent `off-parent` (outside 7d doneWindow) + child `grandchild` linking to `child-1` (for jump test)
+        // and `child-with-off-parent` linking to `off-parent` (where Parent A ALSO has a unique provider subagent with id `off-parent`!):
+        makeAgent({ id: "off-parent", title: "Off-board Real Parent", workspaceId: "ws-1", status: "idle", lastUserMessageAt: at(1), updatedAt: at(1) }),
+        makeAgent({
+          id: "child-with-off-parent",
+          title: "Task With Off-Board Parent",
+          workspaceId: "ws-1",
+          status: "running",
+          activeTurn: { turnId: "td", startedAt: at(2) },
+          labels: { "paseo.parent-agent-id": "off-parent" },
+        }),
+        makeAgent({
+          id: "grandchild",
+          title: "Grandchild Of Real Child 1",
+          workspaceId: "ws-1",
+          status: "idle",
+          lastUserMessageAt: new Date(Date.now() - 120_000).toISOString(),
+          updatedAt: new Date(Date.now() - 120_000).toISOString(),
+          labels: { "paseo.parent-agent-id": "child-1" },
+        }),
+      ],
+      workspaces: [makeWorkspace({ id: "ws-1" })],
+    });
+    data.setSubagentLoader(async () => ({
+      version: "v1",
+      subagents: [
+        { id: "child-1", parentAgentId: "parent-A", provider: "codex", title: "Subagent under A", description: null, status: "running", createdAt: at(2), updatedAt: at(3), subtitle: "Explore" },
+        { id: "child-1", parentAgentId: "parent-B", provider: "codex", title: "Subagent under B", description: null, status: "running", createdAt: at(2), updatedAt: at(4), subtitle: "Explore" },
+        // Unique provider subagent sharing the exact ID `off-parent` under `parent-A`!
+        { id: "off-parent", parentAgentId: "parent-A", provider: "codex", title: "Collision Subagent Off-Parent", description: null, status: "running", createdAt: at(2), updatedAt: at(5), subtitle: "Explore" },
+      ],
+    }));
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+    const windowCapture = new Set<(event: unknown) => void>();
+    const capture = new Set<(event: unknown) => void>();
+    const bubble = new Set<(event: unknown) => void>();
+    const domById = new Map<string, { inBoard: boolean; dispatchEvent: ReturnType<typeof vi.fn>; getBoundingClientRect: () => { left: number; top: number }; getAttribute: (name: string) => string | null }>();
+    const doc = {
+      activeElement: null as unknown,
+      body: {},
+      head: { appendChild: vi.fn() },
+      visibilityState: "visible",
+      createElement: () => ({ id: "", textContent: "", remove: vi.fn() }),
+      getElementById: (id: string) => domById.get(id) ?? null,
+      addEventListener: (type: string, listener: (event: unknown) => void, useCapture?: boolean) => {
+        if (type === "keydown") (useCapture ? capture : bubble).add(listener);
+      },
+      removeEventListener: (type: string, listener: (event: unknown) => void, useCapture?: boolean) => {
+        if (type === "keydown") (useCapture ? capture : bubble).delete(listener);
+      },
+    };
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, listener: (event: unknown) => void, useCapture?: boolean) => type === "keydown" && useCapture && windowCapture.add(listener),
+      removeEventListener: (type: string, listener: (event: unknown) => void) => type === "keydown" && windowCapture.delete(listener),
+    });
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("HTMLElement", class {});
+    vi.stubGlobal("MouseEvent", class {
+      constructor(public type: string, init: object) { Object.assign(this, init); }
+    });
+    const rootMock = {
+      contains: (node: unknown) => node === rootMock || (node as { inBoard?: boolean })?.inBoard === true,
+      querySelector: () => null,
+      focus: vi.fn(() => { doc.activeElement = rootMock; }),
+    };
+    const sendKey = (value: string) => {
+      let stopped = false;
+      const event = {
+        key: value,
+        defaultPrevented: false,
+        preventDefault: vi.fn(() => { event.defaultPrevented = true; }),
+        stopPropagation: vi.fn(() => { stopped = true; }),
+      };
+      act(() => {
+        for (const listener of windowCapture) listener(event);
+        if (!stopped) for (const listener of capture) listener(event);
+        if (!stopped) for (const listener of bubble) listener(event);
+      });
+      return event;
+    };
+
+    host.liveTasks = fake.paseo;
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, hideSubtasks: false } };
+    let titleRpcState: { state: "running"; text?: string } | { state: "done"; title: string; previousTitle?: string } = { state: "running", text: "Streaming Real Title" };
+    host.rpc = async (name, input) => {
+      if (name === "tasks.title-update") {
+        return titleRpcState;
+      }
+      if (name === "tasks.availability") {
+        return { entries: ((input as { agentIds?: string[] }).agentIds ?? []).map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+      }
+      return { stop: false };
+    };
+    openAgent.mockClear();
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(screen(false, { hideSubtasks: "false" }), {
+          createNodeMock: (element) => {
+            const props = element.props as Record<string, unknown>;
+            return props.tabIndex === -1 && props.role === "group" ? rootMock : null;
+          },
+        });
+      });
+      layOut(1600);
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      layOut(1600);
+      doc.activeElement = rootMock;
+
+      // Find the three rendered cards sharing id "child-1" by their visible title, and verify each carries its distinct composite nativeID!
+      const allCards = hostsById("task-card-child-1");
+      expect(allCards).toHaveLength(3);
+      const cardSubA = allCards.find((node) => textOf(node).includes("Subagent under A"))!;
+      const cardSubB = allCards.find((node) => textOf(node).includes("Subagent under B"))!;
+      const cardReal = allCards.find((node) => textOf(node).includes("Real Task Child 1"))!;
+      expect(cardSubA.props.nativeID).toBe("task-card-child-1\u0000sub\u0000parent-A");
+      expect(cardSubB.props.nativeID).toBe("task-card-child-1\u0000sub\u0000parent-B");
+      expect(cardReal.props.nativeID).toBe("task-card-child-1");
+
+      // Clicking Subagent under A shows "Subagent under A" in the details sidebar and opens parent-A (NOT Real Task Child 1 or parent-B)!
+      await act(async () => { cardSubA.props.onPress({}); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Subagent under A");
+      act(() => hostsById("detail-bar-open-parent")[0]!.props.onPress());
+      expect(openAgent).toHaveBeenLastCalledWith({ agentId: "parent-A" });
+
+      // Register mock DOM nodes for all three `child-1` cards by their exact `nativeID`s and verify keyboard shortcuts
+      // (`a` archive shortcut and `Space` toggle) target ONLY the selected Subagent under B, never Real Task Child 1 or Subagent under A!
+      for (const node of [cardSubA, cardSubB, cardReal]) {
+        const ds = node.props.dataSet as { bctaskcard: string; bctaskhost: string; bctasksubparent: string };
+        domById.set(node.props.nativeID as string, {
+          inBoard: true,
+          dispatchEvent: vi.fn(),
+          getBoundingClientRect: () => ({ left: 40, top: 60 }),
+          getAttribute: (attr: string) =>
+            attr === "data-bctaskcard" ? ds.bctaskcard : attr === "data-bctaskhost" ? ds.bctaskhost : attr === "data-bctasksubparent" ? ds.bctasksubparent : null,
+        });
+      }
+
+      // Clicking Subagent under B switches details sidebar to "Subagent under B" and opens parent-B!
+      await act(async () => { cardSubB.props.onPress({}); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Subagent under B");
+      act(() => hostsById("detail-bar-open-parent")[0]!.props.onPress());
+      expect(openAgent).toHaveBeenLastCalledWith({ agentId: "parent-B" });
+
+      // Pressing `a` dispatches the menu shortcut ONLY to Subagent under B's composite DOM node, leaving Real Task Child 1 & Subagent A untouched!
+      sendKey("a");
+      expect(domById.get("task-card-child-1\u0000sub\u0000parent-B")!.dispatchEvent).toHaveBeenCalledOnce();
+      expect(domById.get("task-card-child-1")!.dispatchEvent).not.toHaveBeenCalled();
+      expect(domById.get("task-card-child-1\u0000sub\u0000parent-A")!.dispatchEvent).not.toHaveBeenCalled();
+
+      // Pressing `Space` while Subagent under B is selected closes Subagent under B's details (matching its composite selection)!
+      sendKey(" ");
+      expect(hostsById("detail-cards")).toHaveLength(0);
+
+      // Generating a title on Real Task Child 1 via real `tasks.title-update` RPC (`running` -> `done`) positively updates
+      // Real Task Child 1's rendered card while NEVER leaking to Subagent under A, Subagent under B, or Parent B's subtask row!
+      const parentBCard = hostsById("task-card-parent-B")[0]!;
+      act(() => parentBCard.find((node) => typeof node.type === "string" && node.props.testID === "pill-subtasks").props.onPress());
+      await act(async () => {
+        const realCardView = renderer!.root.findAllByType(TaskCardView).find((v) => v.props.card.id === "child-1" && !v.props.card.subagent)!;
+        expect(realCardView.props.titleUpdates).toBeDefined();
+        realCardView.props.titleUpdates!.start("child-1");
+      });
+      for (let step = 0; step < 30; step++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(30); });
+      }
+      // Positive assertion: Real Task Child 1 displays the streamed title!
+      expect(textOf(cardReal)).toContain("Streaming Real Title");
+      // Negative isolation assertions: Subagent A, Subagent B, and Parent B's subtask row keep their own titles!
+      expect(textOf(cardSubA)).toContain("Subagent under A");
+      expect(textOf(cardSubA)).not.toContain("Streaming Real Title");
+      expect(textOf(cardSubB)).toContain("Subagent under B");
+      expect(textOf(cardSubB)).not.toContain("Streaming Real Title");
+      expect(textOf(parentBCard)).not.toContain("Streaming Real Title");
+
+      // Advance `tasks.title-update` to `done` and verify Real Task Child 1 completes reveal while Subagent B stays isolated!
+      titleRpcState = { state: "done", title: "Final Real Title", previousTitle: "Real Task Child 1" };
+      for (let step = 0; step < 60; step++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(30); });
+      }
+      expect(textOf(cardReal)).toContain("Final Real Title");
+      expect(textOf(cardSubB)).toContain("Subagent under B");
+      expect(textOf(cardSubB)).not.toContain("Final Real Title");
+
+      // Pressing Parent B's expanded child-1 row highlights ONLY Subagent under B (not Subagent under A or Real Task Child 1)!
+      const subRowUnderB = parentBCard.find((node) => typeof node.type === "string" && node.props.testID === "subtask-child-1");
+      act(() => subRowUnderB.props.onPress());
+      const viewViews = cards();
+      const viewSubA = viewViews.find((v) => v.props.card.id === "child-1" && v.props.card.subagent && v.props.card.parent?.id === "parent-A")!;
+      const viewSubB = viewViews.find((v) => v.props.card.id === "child-1" && v.props.card.subagent && v.props.card.parent?.id === "parent-B")!;
+      const viewReal = viewViews.find((v) => v.props.card.id === "child-1" && !v.props.card.subagent)!;
+      expect(viewSubB.props.highlighted).toBe(true);
+      expect(viewSubA.props.highlighted).toBe(false);
+      expect(viewReal.props.highlighted).toBe(false);
+
+      // Clicking Real Task Child 1 switches details sidebar to its updated "Final Real Title" and opens child-1!
+      await act(async () => { cardReal.props.onPress({}); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Final Real Title");
+      act(() => hostsById("detail-bar-open")[0]!.props.onPress());
+      expect(openAgent).toHaveBeenLastCalledWith({ agentId: "child-1" });
+
+      // M1 (Round 7): Give Real Task Child 1 a pending question while Parent A also has unique provider subagent `child-1`
+      // (after removing Parent B's subagent `child-1` temporarily so `child-1` subagent is unambiguous!).
+      // Open the question dialog for Real Task Child 1, then archive Real Task Child 1 off the board:
+      // `TaskQuestionDialog` MUST treat the card as gone (`task-question-context` absent), NOT hijack to Parent A's subagent `child-1`!
+      data.setSubagentLoader(async () => ({
+        version: "v2-unambiguous",
+        subagents: [
+          { id: "child-1", parentAgentId: "parent-A", provider: "codex", title: "Subagent under A", description: null, status: "running", createdAt: at(2), updatedAt: at(3), subtitle: "Explore" },
+          { id: "off-parent", parentAgentId: "parent-A", provider: "codex", title: "Collision Subagent Off-Parent", description: null, status: "running", createdAt: at(2), updatedAt: at(5), subtitle: "Explore" },
+        ],
+      }));
+      await act(async () => {
+        fake.upsertAgent(makeAgent({
+          id: "child-1",
+          title: "Final Real Title",
+          workspaceId: "ws-1",
+          status: "running",
+          activeTurn: { turnId: "tc-q", startedAt: at(5) },
+          requiresAttention: true,
+          attentionReason: "permission",
+          pendingPermissions: [{
+            id: "req-c1",
+            kind: "question",
+            name: "AskUserQuestion",
+            title: "Question",
+            input: {
+              questions: [{ header: "Q", question: "Pick one?", options: [{ label: "Yes" }], multiSelect: false, allowOther: false, allowEmpty: false }],
+            },
+            actions: [],
+          }] as never,
+          updatedAt: at(9),
+        }));
+        await vi.advanceTimersByTimeAsync(1_600);
+      });
+      const askingRealView = cards().find((v) => v.props.card.id === "child-1" && !v.props.card.subagent)!;
+      act(() => askingRealView.props.onPermission(askingRealView.props.card, { key: "q", label: "Answer", variant: "primary", kind: "question", action: { behavior: "allow", id: null } }));
+      expect(hostsById("task-question-context")).toHaveLength(1);
+      expect(textOf(hostsById("task-question-context")[0]!)).toContain("Final Real Title");
+
+      // When Real Task Child 1 is archived/removed from the active board, `useSelectionGone` closes the details sidebar
+      // AND `TaskQuestionDialog` drops `task-question-context` & `task-question-open` (never showing or opening Parent A's subagent `child-1`!)
+      await act(async () => {
+        fake.upsertAgent(makeAgent({ id: "child-1", title: "Real Task Child 1", workspaceId: "ws-1", status: "idle", archivedAt: at(10), updatedAt: at(10) }));
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(hostsById("detail-cards")).toHaveLength(0);
+      expect(hostsById("task-question-context")).toHaveLength(0);
+      expect(hostsById("task-question-open")).toHaveLength(0);
+      act(() => hostsById("task-question-close")[0]!.props.onPress());
+
+      // Restore both `child-1` subagents under A and B for the remaining assertions!
+      data.setSubagentLoader(async () => ({
+        version: "v3-both",
+        subagents: [
+          { id: "child-1", parentAgentId: "parent-A", provider: "codex", title: "Subagent under A", description: null, status: "running", createdAt: at(2), updatedAt: at(3), subtitle: "Explore" },
+          { id: "child-1", parentAgentId: "parent-B", provider: "codex", title: "Subagent under B", description: null, status: "running", createdAt: at(2), updatedAt: at(4), subtitle: "Explore" },
+          { id: "off-parent", parentAgentId: "parent-A", provider: "codex", title: "Collision Subagent Off-Parent", description: null, status: "running", createdAt: at(2), updatedAt: at(5), subtitle: "Explore" },
+        ],
+      }));
+      await act(async () => {
+        fake.upsertAgent(makeAgent({ id: "parent-B", title: "Parent B", workspaceId: "ws-1", status: "running", activeTurn: { turnId: "tb", startedAt: at(2) }, updatedAt: at(11) }));
+        await vi.advanceTimersByTimeAsync(1_600);
+      });
+
+      // Re-add Real Task Child 1 in `done` (archivable, within default 7d doneWindow!) so we can verify that opening `detail-menu` on Subagent under B
+      // does NOT resolve to Real Task Child 1 or expose Archive/Generate-title actions of the real task!
+      const recentDoneIso = new Date(Date.now() - 60_000).toISOString();
+      await act(async () => {
+        fake.upsertAgent(makeAgent({ id: "child-1", title: "Final Real Title", workspaceId: "ws-1", status: "idle", lastUserMessageAt: recentDoneIso, updatedAt: recentDoneIso }));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+
+      // With subtasks hidden (`subtasks-toggle` pressed), pressing Parent B's child-1 subtask row opens Subagent under B's details (with Parent B in back)!
+      await act(async () => { hostsById("subtasks-toggle")[0]!.props.onPress(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      layOut(1600);
+      const parentBHidden = hostsById("task-card-parent-B")[0]!;
+      const subRowHiddenB = parentBHidden.find((node) => typeof node.type === "string" && node.props.testID === "subtask-child-1");
+      await act(async () => { subRowHiddenB.props.onPress(); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Subagent under B");
+
+      // Trigger `onMenu` on `TaskDetailCards` while Subagent under B is selected: the rendered `task-card-menu`
+      // must NOT offer Archive or "Automatically update title" from the same-id `done` Real Task Child 1!
+      const detailComp = renderer!.root.findByType(TaskDetailCards);
+      act(() => detailComp.props.onMenu!({ x: 100, y: 100 }));
+      const subMenuText = textOf(hostsById("task-card-menu")[0]!);
+      expect(subMenuText).not.toContain("Archive");
+      expect(subMenuText).not.toContain("Automatically update title");
+
+      act(() => hostsById("detail-back")[0]!.props.onPress());
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Parent B");
+
+      // Conversely, selecting the `done` Real Task Child 1 DOES offer both "Archive" and "Automatically update title" in its details menu,
+      // and pressing `Enter` from the board root opens Real Task Child 1 (`child-1`), NOT Parent A (`parent-A`)!
+      await act(async () => { hostsById("subtasks-toggle")[0]!.props.onPress(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      layOut(1600);
+      const doneRealCard = hostsById("task-card-child-1").find((node) => textOf(node).includes("Real Task Child 1") || textOf(node).includes("Final Real Title"))!;
+      await act(async () => { doneRealCard.props.onPress({}); });
+      const realDetailComp = renderer!.root.findByType(TaskDetailCards);
+      act(() => realDetailComp.props.onMenu!({ x: 100, y: 100 }));
+      const realMenuText = textOf(hostsById("task-card-menu")[0]!);
+      expect(realMenuText).toContain("Archive");
+      expect(realMenuText).toContain("Automatically update title");
+      act(() => hostsById("task-card-menu")[0]!.props.onClose?.());
+      // M1 (Round 6): Opening off-board unarchived parent `off-parent` from `child-with-off-parent` MUST open `off-parent`
+      // (and mark `off-parent` seen, NOT hijack to `parent-A` via `parent-A`'s unique provider subagent sharing id `off-parent`!)
+      const clearerSpy = vi.fn(async () => {});
+      data.setUnreadClearer(clearerSpy);
+      try {
+        const offParentChildCard = hostsById("task-card-child-with-off-parent")[0]!;
+        await act(async () => { offParentChildCard.props.onPress({}); });
+        openAgent.mockClear();
+        await act(async () => {
+          hostsById("detail-bar-open-parent")[0]!.props.onPress();
+          await Promise.resolve();
+        });
+        expect(openAgent).toHaveBeenLastCalledWith({ agentId: "off-parent" });
+        expect(clearerSpy).toHaveBeenCalledWith(["off-parent"]);
+        expect(clearerSpy).not.toHaveBeenCalledWith(["parent-A"]);
+      } finally {
+        data.setUnreadClearer(null);
+      }
+
+      // L3 (Round 6): Jump from `grandchild` details to parent `child-1` via `onJump` (so `selection.subagentParentId` is `undefined`!),
+      // verify `done` lane marks `doneRealCard` as `current === true` (and `running` subagents as `current === false`),
+      // then press `Enter` from the board root with no DOM card focus: MUST open `child-1` (NOT `parent-A`)!
+      const grandchildCard = hostsById("task-card-grandchild")[0]!;
+      await act(async () => { grandchildCard.props.onPress({}); });
+      const grandchildDetail = renderer!.root.findByType(TaskDetailCards);
+      await act(async () => { grandchildDetail.props.onJump!("child-1"); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Final Real Title");
+      const currentCards = cards().filter((v) => v.props.current === true);
+      expect(currentCards).toHaveLength(1);
+      expect(currentCards[0]!.props.card.subagent).toBeUndefined();
+      expect(currentCards[0]!.props.card.lane).toBe("done");
+      openAgent.mockClear();
+      doc.activeElement = rootMock;
+      sendKey("Enter");
+      expect(openAgent).toHaveBeenLastCalledWith({ agentId: "child-1" });
+
+      // Also verify phone compact mode (`screen(true)`): tapping Subagent under B opens Subagent under B's details sheet
+      // (NOT Real Task Child 1), and tapping Real Task Child 1 opens Real Task Child 1!
+      await act(async () => {
+        renderer!.update(screen(true, { hideSubtasks: "false" }));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      layOut(390);
+      // Switch phone lane to `running` where Subagent under A and Subagent under B sit!
+      const runningStripTab = renderer!.root.findAll((node) => (node.type as unknown) === "Pressable" && textOf(node).includes("Running"))[0];
+      if (runningStripTab) await act(async () => { runningStripTab.props.onPress(); });
+      const phoneSubB = hostsById("task-card-child-1").find((node) => textOf(node).includes("Subagent under B"))!;
+      await act(async () => { phoneSubB.props.onPress({}); });
+      expect(textOf(hostsById("detail-cards")[0]!)).toContain("Subagent under B");
+    } finally {
+      act(() => renderer?.unmount());
+      renderer = undefined;
+      vi.unstubAllGlobals();
+      host.rpc = null;
+      data.setSubagentLoader(null);
+      host.liveTasks = null;
+      data.releaseTasksHolds();
+    }
+  });
+
+  it("preserves an open question draft and cached cards of a live store when toggling sidebarOverview on and off", async () => {
+    sidebarSupport.enabled = true;
+    const fake = createFakePaseo({
+      agents: [
+        makeAgent({
+          id: "q-live",
+          workspaceId: "ws-live",
+          status: "running",
+          activeTurn: { turnId: "t-1", startedAt: at(2) },
+          requiresAttention: true,
+          attentionReason: "permission",
+          pendingPermissions: [{
+            id: "req-q1",
+            kind: "question",
+            name: "AskUserQuestion",
+            title: "Question",
+            input: {
+              questions: [{
+                header: "Notes",
+                question: "Provide deploy notes",
+                options: [{ label: "Ship" }],
+                multiSelect: false,
+                allowOther: true,
+                allowEmpty: false,
+              }],
+            },
+            actions: [],
+          }] as never,
+        }),
+      ],
+      workspaces: [makeWorkspace({ id: "ws-live" })],
+    });
+    const remoteFake = createFakePaseo({
+      agents: [
+        makeAgent({
+          id: "r-running",
+          workspaceId: "ws-remote",
+          status: "running",
+          activeTurn: { turnId: "tr-1", startedAt: at(2) },
+        }),
+      ],
+      workspaces: [makeWorkspace({ id: "ws-remote" })],
+    });
+    let remoteStatus: "online" | "offline" = "online";
+    setHostsApiForTests({
+      useHosts: () => [
+        { serverId: "host-1", label: "Local", status: "online" },
+        { serverId: "studio", label: "Studio", status: remoteStatus },
+      ],
+      getPaseoClient: () => remoteFake.paseo,
+    });
+    host.liveTasks = fake.paseo;
+    try {
+      await act(async () => {
+        mountEntry(null, vi.fn(), false, "web");
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+      expect(hostsById("sidebar-overview")).toHaveLength(1);
+      expect(fake.openSubscriptions()).toBeGreaterThan(0);
+      expect(remoteFake.openSubscriptions()).toBeGreaterThan(0);
+      expect(textOf(hostsById("sidebar-overview-running")[0]!)).toContain("1");
+
+      // Open the question dialog from the overview's needs_input row and type an "Other" draft.
+      act(() => hostsById("sidebar-overview-needs_input")[0]!.props.onPress());
+      expect(renderer!.root.findAllByProps({ testID: "task-question-dialog" }).length).toBeGreaterThan(0);
+      const inputsBefore = renderer!.root.findAll((node) => (node.type as unknown) === "TextInput");
+      expect(inputsBefore.length).toBeGreaterThan(0);
+      act(() => inputsBefore[0]!.props.onChangeText("kept across overview toggle"));
+
+      // Simulate BOTH local and remote daemons going offline/unreachable AND missing their cached agents:
+      // if either store hit 0 consumers and called stopAll(), its cached card (`q-live` or `r-running`) would be wiped!
+      remoteStatus = "offline";
+      fake.deleteAgentSilently("q-live");
+      remoteFake.deleteAgentSilently("r-running");
+      fake.failNextAgentList(() => true, "Transport closed (code 1005)");
+      remoteFake.failNextAgentList(() => true, "Transport closed (code 1005)");
+
+      // Toggle overview OFF -> `holdTasksHandoff` bridges the commit on BOTH local and remote stores so `consumers` never drops to 0:
+      // base subscriptions stay open without re-subscribing, cached `q-live` AND `r-running` stay in CountedTasksRow!
+      const statusCallsBeforeToggle = fake.calls.filter((c) => c.method === "agents.list").length;
+      const remoteCallsBeforeToggle = remoteFake.calls.filter((c) => c.method === "agents.list").length;
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: false });
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      });
+      expect(hostsById("sidebar-overview")).toHaveLength(0);
+      expect(fake.openSubscriptions()).toBeGreaterThan(0);
+      expect(remoteFake.openSubscriptions()).toBeGreaterThan(0);
+      expect(fake.calls.filter((c) => c.method === "agents.list").length).toBe(statusCallsBeforeToggle);
+      expect(remoteFake.calls.filter((c) => c.method === "agents.list").length).toBe(remoteCallsBeforeToggle);
+      expect(hostsById("sidebar-count-needs_input")).toHaveLength(1);
+      expect(textOf(hostsById("sidebar-count-running")[0]!)).toBe("1");
+      const inputsAfterOff = renderer!.root.findAll((node) => (node.type as unknown) === "TextInput");
+      expect(inputsAfterOff.length).toBeGreaterThan(0);
+      expect(inputsAfterOff[0]!.props.value).toBe("kept across overview toggle");
+
+      // Reverse toggle (Counted -> Overview) while both remain disconnected/offline:
+      // `startBoard` / `startDone` fail transiently, `error` stays null, and cached `q-live` (1 in needs_input)
+      // + `r-running` (1 in running) + open draft all remain intact!
+      fake.failNextAgentList(() => true, "Transport closed (code 1005)");
+      remoteFake.failNextAgentList(() => true, "Transport closed (code 1005)");
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: true });
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      });
+      expect(hostsById("sidebar-overview")).toHaveLength(1);
+      expect(textOf(hostsById("sidebar-overview-needs_input")[0]!)).toContain("1");
+      expect(textOf(hostsById("sidebar-overview-running")[0]!)).toContain("1");
+      const inputsAfterOn = renderer!.root.findAll((node) => (node.type as unknown) === "TextInput");
+      expect(inputsAfterOn.length).toBeGreaterThan(0);
+      expect(inputsAfterOn[0]!.props.value).toBe("kept across overview toggle");
+
+      // Turning overview OFF with `sidebar.count: "none"` releases subscriptions cleanly on BOTH local and remote stores!
+      host.settings = { ...host.settings!, sidebar: { count: "none" } };
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: false });
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      });
+      expect(fake.openSubscriptions()).toBe(0);
+      expect(remoteFake.openSubscriptions()).toBe(0);
+      setHostsApiForTests(null);
+
+      // Re-enabling overview and then disabling Tasks (`enabled: false`) also drops subscriptions to 0!
+      fake.upsertAgent(makeAgent({ id: "q-back", workspaceId: "ws-live", status: "running", activeTurn: { turnId: "t-2", startedAt: at(3) } }));
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: true });
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      expect(fake.openSubscriptions()).toBeGreaterThan(0);
+      host.settings = { ...host.settings!, enabled: false };
+      await act(async () => {
+        renderer!.update(
+          React.createElement(TasksSidebarEntry, {
+            theme,
+            host: { id: "host-1", label: "Local" },
+            layout: { compact: false, platform: "web" },
+            currentScreen: null,
+            openScreen: vi.fn(),
+            openPopover: vi.fn(),
+          }),
+        );
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      });
+      expect(fake.openSubscriptions()).toBe(0);
+
+      // Re-enabling Tasks and directly unmounting the sidebar entry releases all subscriptions immediately with zero lingering holds!
+      host.settings = { ...host.settings!, enabled: true };
+      await act(async () => {
+        renderer!.update(
+          React.createElement(TasksSidebarEntry, {
+            theme,
+            host: { id: "host-1", label: "Local" },
+            layout: { compact: false, platform: "web" },
+            currentScreen: null,
+            openScreen: vi.fn(),
+            openPopover: vi.fn(),
+          }),
+        );
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      expect(fake.openSubscriptions()).toBeGreaterThan(0);
+      await act(async () => {
+        renderer!.unmount();
+        renderer = undefined;
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      });
+      expect(fake.openSubscriptions()).toBe(0);
+
+      // M2 (Round 7): Re-mount sidebar in Overview with a question Q1, submit Q1 while holding `tasks.availability`,
+      // toggle `sidebarOverview: false` (unmounting `OverviewTasksEntry` -> mounting `CountedTasksRow`), replace Q1 with Q2
+      // on the live daemon, and release `tasks.availability`: the in-flight submit MUST read the shared updated
+      // `committedQuestionsRef`, reject Q1 as stale, and NEVER call `respondToPermission` for Q1!
+      host.settings = { ...host.settings!, enabled: true, sidebar: { count: "all" } };
+      fake.upsertAgent(makeAgent({
+        id: "q-flight",
+        workspaceId: "ws-live",
+        status: "running",
+        activeTurn: { turnId: "tf-1", startedAt: at(4) },
+        requiresAttention: true,
+        attentionReason: "permission",
+        pendingPermissions: [{
+          id: "req-flight-1",
+          kind: "question",
+          name: "AskUserQuestion",
+          title: "Question 1",
+          input: {
+            questions: [{ header: "Step", question: "Confirm step 1?", options: [{ label: "Proceed" }], multiSelect: false, allowOther: false, allowEmpty: false }],
+          },
+          actions: [],
+        }] as never,
+        updatedAt: at(12),
+      }));
+      let releaseAvailability!: () => void;
+      host.rpc = async (name, input) => {
+        if (name === "tasks.availability") {
+          await new Promise<void>((resolve) => { releaseAvailability = resolve; });
+          return { entries: ((input as { agentIds?: string[] }).agentIds ?? []).map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+        }
+        return { stop: false };
+      };
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: true });
+        mountEntry(null, vi.fn(), false, "web");
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+      act(() => hostsById("sidebar-overview-needs_input")[0]!.props.onPress());
+      act(() => hostsById("task-question-option-0-0")[0]!.props.onPress());
+      const respondCallsBefore = fake.calls.filter((c) => c.method === "agents.ref.respondToPermission").length;
+      act(() => hostsById("task-question-submit")[0]!.props.onPress());
+
+      // Toggle Overview -> Counted while `tasks.availability` is still in flight, then replace `req-flight-1` with `req-flight-2`!
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: false });
+        fake.upsertAgent(makeAgent({
+          id: "q-flight",
+          workspaceId: "ws-live",
+          status: "running",
+          activeTurn: { turnId: "tf-1", startedAt: at(4) },
+          requiresAttention: true,
+          attentionReason: "permission",
+          pendingPermissions: [{
+            id: "req-flight-2",
+            kind: "question",
+            name: "AskUserQuestion",
+            title: "Question 2",
+            input: {
+              questions: [{ header: "Step", question: "Confirm step 2?", options: [{ label: "Proceed" }], multiSelect: false, allowOther: false, allowEmpty: false }],
+            },
+            actions: [],
+          }] as never,
+          updatedAt: at(13),
+        }));
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      expect(hostsById("sidebar-overview")).toHaveLength(0);
+
+      // Release `tasks.availability`: the in-flight submit must see `req-flight-2` in `sharedCommittedQuestionsRef`,
+      // record zero `agents.ref.respondToPermission` calls, and surface the exact async submit error `"Could not send answer: The question changed or closed"`!
+      await act(async () => {
+        releaseAvailability();
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      expect(fake.calls.filter((c) => c.method === "agents.ref.respondToPermission").length).toBe(respondCallsBefore);
+      expect(textOf(hostsById("task-question-dialog")[0]!)).toContain("Could not send answer: The question changed or closed");
+
+      // Positive control: close the stale `req-flight-1` dialog, open the live `req-flight-2` question from `CountedTasksRow`,
+      // submit while toggling `CountedTasksRow -> OverviewTasksEntry` WITHOUT replacing `req-flight-2`, release `tasks.availability`,
+      // and verify `agents.ref.respondToPermission` IS invoked exactly once with `requestId: "req-flight-2"`!
+      act(() => hostsById("task-question-close")[0]!.props.onPress());
+      act(() => hostsById("sidebar-open-questions")[0]!.props.onPress({ stopPropagation() {} }));
+      act(() => hostsById("task-question-option-0-0")[0]!.props.onPress());
+      act(() => hostsById("task-question-submit")[0]!.props.onPress());
+      await act(async () => {
+        await deviceTasksStore().update({ sidebarOverview: true });
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      await act(async () => {
+        releaseAvailability();
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      const respondCallsAfter = fake.calls.filter((c) => c.method === "agents.ref.respondToPermission");
+      expect(respondCallsAfter).toHaveLength(respondCallsBefore + 1);
+      expect(respondCallsAfter.at(-1)?.input).toMatchObject({ agentId: "q-flight", requestId: "req-flight-2" });
+      await act(async () => { renderer?.unmount(); renderer = undefined; });
+
+      // M1 (Round 8/9): On the board itself, an uncommitted/dropped concurrent render (e.g. a `startTransition` host filter
+      // pick that drops the own host and suspends before committing) MUST NOT taint an in-flight `submitQuestions` call!
+      (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
+      host.settings = { ...DEFAULT_TASKS_SETTINGS, board: { ...DEFAULT_TASKS_SETTINGS.board, hideSubtasks: false } };
+      const boardFake = createFakePaseo({
+        agents: [
+          makeAgent({
+            id: "q-board-own",
+            workspaceId: "ws-b1",
+            status: "running",
+            activeTurn: { turnId: "tb-1", startedAt: at(2) },
+            requiresAttention: true,
+            attentionReason: "permission",
+            pendingPermissions: [{
+              id: "req-board-1",
+              kind: "question",
+              name: "AskUserQuestion",
+              title: "Board Question",
+              input: {
+                questions: [{ header: "Env", question: "Target env?", options: [{ label: "Staging" }], multiSelect: false, allowOther: false, allowEmpty: false }],
+              },
+              actions: [],
+            }] as never,
+            updatedAt: at(14),
+          }),
+        ],
+        workspaces: [makeWorkspace({ id: "ws-b1" })],
+      });
+      const studioFake = createFakePaseo({
+        agents: [makeAgent({ id: "studio-idle", workspaceId: "ws-s1", status: "idle", updatedAt: at(2) })],
+        workspaces: [makeWorkspace({ id: "ws-s1" })],
+      });
+      setHostsApiForTests({
+        useHosts: () => [
+          { serverId: "host-1", label: "Local", status: "online" },
+          { serverId: "studio", label: "Studio", status: "online" },
+        ],
+        getPaseoClient: () => studioFake.paseo,
+      });
+      host.liveTasks = boardFake.paseo;
+      let releaseBoardAvail!: () => void;
+      host.rpc = async (name, input) => {
+        if (name === "tasks.availability") {
+          await new Promise<void>((resolve) => { releaseBoardAvail = resolve; });
+          return { entries: ((input as { agentIds?: string[] }).agentIds ?? []).map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) };
+        }
+        return { stop: false };
+      };
+      let resolveSuspense!: () => void;
+      const suspensePromise = new Promise<void>((resolve) => { resolveSuspense = resolve; });
+      function BoardRenderSpy({ suspend }: { suspend: boolean }): null {
+        if (suspend) throw suspensePromise;
+        return null;
+      }
+      const boardWithSuspense = (params: Record<string, string>, suspend: boolean) =>
+        React.createElement(
+          React.Suspense,
+          { fallback: null },
+          React.createElement(
+            React.Fragment,
+            null,
+            screen(false, params),
+            React.createElement(BoardRenderSpy, { suspend }),
+          ),
+        );
+      await act(async () => {
+        renderer = TestRenderer.create(boardWithSuspense({}, false), { unstable_isConcurrent: true } as never);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      });
+      layOut(1600);
+      const boardQCard = cards().find((v) => v.props.card.id === "q-board-own")!;
+      act(() => boardQCard.props.onPermission(boardQCard.props.card, { key: "q", label: "Answer", variant: "primary", kind: "question", action: { behavior: "allow", id: null } }));
+      act(() => hostsById("task-question-option-0-0")[0]!.props.onPress());
+      act(() => hostsById("task-question-submit")[0]!.props.onPress());
+
+      // Start a transition that calls `board.setParams` directly (`storedParams.hosts = ["studio"]` in the render phase,
+      // NOT waiting on a post-commit `useEffect`!), immediately dropping `q-board-own` from the uncommitted render's `byIdRef`,
+      // and suspends in `BoardRenderSpy` AFTER `BoardContent` has rendered so React never commits that render:
+      const liveBoard = renderer!.root.findByType(DesktopToolbar).props.board;
+      await act(async () => {
+        React.startTransition(() => {
+          liveBoard.setParams((p: object) => ({ ...p, hosts: ["studio"] }));
+          renderer!.update(boardWithSuspense({}, true));
+        });
+      });
+      // Prove that the uncommitted render ACTUALLY ran `useBoard` with `hosts: ["studio"]` and wiped render-phase `cardOn("q-board-own", null, null)`!
+      // (`liveBoard.cardOn` is a stable `useCallback` reading `byIdRef.current`, which the uncommitted render already mutated!)
+      expect(liveBoard.cardOn("q-board-own", null, null)).toBeUndefined();
+
+      // Release `tasks.availability` BEFORE the suspended transition commits:
+      // `submitQuestions` reads `committedCardOn` (`committedCardsRef` + `acting.current`), so it MUST succeed and send `req-board-1`!
+      // (Under Round 8's render-phase `cardOn`, `cardOn("q-board-own", null, null)` was `undefined` right here and failed with "changed or closed"!)
+      await act(async () => {
+        releaseBoardAvail();
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      const boardResponds = boardFake.calls.filter((c) => c.method === "agents.ref.respondToPermission");
+      expect(boardResponds).toHaveLength(1);
+      expect(boardResponds[0]?.input).toMatchObject({ agentId: "q-board-own", requestId: "req-board-1" });
+
+      // Cleanly resolve suspense and restore all hosts for the committed-removal negative check:
+      await act(async () => {
+        resolveSuspense();
+        liveBoard.setParams((p: object) => ({ ...p, hosts: [] }));
+        renderer!.update(boardWithSuspense({}, false));
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+      });
+
+      // Conversely, when a filter change removing `host-1` ACTUALLY COMMITS while `tasks.availability` is in flight,
+      // `committedCardOn` sees `q-board-own` gone from the committed board, rejects the stale submit, and sends zero new `respondToPermission`!
+      boardFake.upsertAgent(makeAgent({
+        id: "q-board-own",
+        workspaceId: "ws-b1",
+        status: "running",
+        activeTurn: { turnId: "tb-1", startedAt: at(2) },
+        requiresAttention: true,
+        attentionReason: "permission",
+        pendingPermissions: [{
+          id: "req-board-2",
+          kind: "question",
+          name: "AskUserQuestion",
+          title: "Board Question 2",
+          input: {
+            questions: [{ header: "Env", question: "Target env 2?", options: [{ label: "Prod" }], multiSelect: false, allowOther: false, allowEmpty: false }],
+          },
+          actions: [],
+        }] as never,
+        updatedAt: at(15),
+      }));
+      await act(async () => {
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+      });
+      const boardQCard2 = cards().find((v) => v.props.card.id === "q-board-own")!;
+      act(() => boardQCard2.props.onPermission(boardQCard2.props.card, { key: "q", label: "Answer", variant: "primary", kind: "question", action: { behavior: "allow", id: null } }));
+      act(() => hostsById("task-question-option-0-0")[0]!.props.onPress());
+      act(() => hostsById("task-question-submit")[0]!.props.onPress());
+      await act(async () => {
+        renderer!.update(boardWithSuspense({ host: "studio" }, false));
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+      });
+      await act(async () => {
+        releaseBoardAvail();
+        for (let i = 0; i < 16; i++) await Promise.resolve();
+      });
+      expect(boardFake.calls.filter((c) => c.method === "agents.ref.respondToPermission")).toHaveLength(1);
+      expect(textOf(hostsById("task-question-dialog")[0]!)).toContain("Could not send answer: The question changed or closed");
+      host.rpc = null;
+    } finally {
+      host.rpc = null;
+      setHostsApiForTests(null);
+      host.liveTasks = null;
+      data.releaseTasksHolds();
+    }
+  });
+
+
   it("uses a muted keyboard outline that fits between adjacent overview buttons on web", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     sidebarSupport.enabled = true;
@@ -9967,6 +10801,12 @@ describe("the host filter on the desktop bar", () => {
     await settle();
     const card = () => cards().find((node) => node.props.card.id === record.id)!;
     expect(card().props.card.host.id).toBe("studio");
+    // Selecting the remote archived card and opening its details menu (`SidebarCardMenu`) also offers Unarchive!
+    await act(async () => { card().props.onSelect(card().props.card); });
+    const remoteDetailComp = renderer!.root.findByType(TaskDetailCards);
+    act(() => remoteDetailComp.props.onMenu!({ x: 80, y: 80 }));
+    expect(textOf(hostsById("task-card-menu")[0]!)).toContain("Unarchive");
+    act(() => hostsById("task-card-menu")[0]!.props.onClose?.());
     const press = card().props.onUnarchive;
     expect(press).toEqual(expect.any(Function));
     const via = card().props.card.host;

@@ -90,6 +90,27 @@ describe("planLaneMotion", () => {
     const after = frame([["a", "review", rect(670, 140)]]);
     expect(plan(before, after, true, ["a"])).toEqual([{ kind: "fly", id: "a", from: rect(500, 50), to: rect(670, 140), land: true }]);
   });
+
+  it("keys laneNeighbours, sameOrder, and laneChurn by composite motionCardKey so same-id provider subagents under different parents never collide", () => {
+    const subA = { id: "child-1", subagent: { subtitle: "Explore" }, parent: { id: "parent-A", title: "A", missing: false } };
+    const subB = { id: "child-1", subagent: { subtitle: "Explore" }, parent: { id: "parent-B", title: "B", missing: false } };
+    const real = { id: "child-1", parent: null };
+    const order: LaneId[] = ["needs_input", "running", "review", "done"];
+    const before = {
+      needs_input: { cards: [] },
+      running: { cards: [subA, subB, real] },
+      review: { cards: [] },
+      done: { cards: [] },
+      archived: { cards: [] },
+    };
+    const afterSwap = { ...before, running: { cards: [subB, subA, real] } };
+    const afterMoveB = { ...before, running: { cards: [subA, real] }, review: { cards: [subB] } };
+
+    expect(sameOrder(before, afterSwap, order)).toBe(false);
+    expect(laneChurn(before, afterMoveB, order, 10)).toBe(2);
+    const neighbours = laneNeighbours(before, order);
+    expect(neighbours.size).toBe(3);
+  });
 });
 
 describe("toward", () => {

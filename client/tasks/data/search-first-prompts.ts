@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
 import { type FirstPrompt, batchFirstPromptChanges, firstPromptStoreFor, firstPromptsVersion, notifyFirstPrompts, subscribeFirstPrompts } from "./first-prompt";
-import { requestSubagentFirstPrompt, subagentFirstPrompts } from "./subagent-timeline";
+import { requestSubagentFirstPrompt, subagentFirstPrompts, subagentPromptKey } from "./subagent-timeline";
 import { watchSearchPrompt } from "./todo-summary";
 import { cardApi } from "./route-owner";
-import { LANE_ORDER, remoteCard, sameHost, taskKey, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_ORDER, remoteCard, sameHost, searchMessageKey, taskKey, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 /**
  * Where a card's first prompt is kept: a provider subagent's with the
@@ -16,6 +16,10 @@ function promptsFor(api: PaseoApi, card: TaskCard) {
   return card.subagent ? subagentFirstPrompts : firstPromptStoreFor(cardApi(api, card));
 }
 
+function promptStoreEntryKey(card: TaskCard): string {
+  return card.subagent ? subagentPromptKey(card.parent?.id ?? "", card.id) : card.id;
+}
+
 const pendingPrompt: FirstPrompt = { state: "idle" };
 // A stopped board keeps already published hits for the same query, including in the sidebar.
 // Match the prompt object itself: a same-id task on a different host must never inherit the hit.
@@ -24,7 +28,8 @@ const pausedSearches = new WeakMap<PaseoApi, { query: string; hits: WeakSet<Firs
 /** A rewind can go unseen between readers. Cold tasks and provider subagents have no live head watch. */
 export function searchPromptFor(api: PaseoApi, card: TaskCard, pausedQuery?: string): FirstPrompt {
   const store = promptsFor(api, card);
-  const prompt = store.read(card.id);
+  const entryKey = promptStoreEntryKey(card);
+  const prompt = store.read(entryKey);
   if (prompt.state !== "ready" || card.subagent || !card.autoReadTimeline || card.closed || store.isObserved(card.id)) return prompt;
   const paused = pausedQuery && pausedSearches.get(cardApi(api, undefined));
   return paused && paused.query === pausedQuery && paused.hits.has(prompt) ? prompt : pendingPrompt;
@@ -52,23 +57,52 @@ export interface SearchCoverage {
   loaded: number;
 }
 
-export function searchTimelineEligible(card: TaskCard | undefined, cardById: (id: string) => TaskCard | undefined): boolean {
+export type SearchCardLookup = (key: string, id?: string) => TaskCard | undefined;
+
+export function searchTimelineEligible(card: TaskCard | undefined, findCard: SearchCardLookup): boolean {
   if (!card?.autoReadTimeline || card.closed) return false;
   if (!card.subagent) return true;
   // A provider subagent's timeline is read by this plugin's server, which knows its own host's agents only.
   if (remoteCard(card)) return false;
-  const parent = card.parent && cardById(card.parent.id);
-  return parent?.autoReadTimeline === true && !parent.closed;
+  const parent = card.parent && findCard(card.parent.id, card.parent.id);
+  return parent && !remoteCard(parent) && !parent.subagent ? parent.autoReadTimeline === true && !parent.closed : false;
 }
 
 function timelineParent(card: TaskCard): string | undefined {
   return card.subagent ? card.parent?.id : undefined;
 }
 
+/**
+ * Unique identity of a card in the search queue, cache, and published message map:
+ * includes host, subagent flag, parent ID, and card ID (`searchMessageKey`).
+ */
+export function searchCardKey(card: TaskCard): string {
+  return searchMessageKey(card);
+}
+
+function matchesSearchIdentity(expected: TaskCard, candidate: TaskCard | undefined): candidate is TaskCard {
+  return (
+    candidate !== undefined &&
+    sameHost(expected, candidate) &&
+    Boolean(expected.subagent) === Boolean(candidate.subagent) &&
+    timelineParent(expected) === timelineParent(candidate)
+  );
+}
+
+function lookupSearchCard(findCard: SearchCardLookup, card: TaskCard): TaskCard | undefined {
+  const key = searchCardKey(card);
+  const byFullKey = findCard(key, card.id);
+  if (matchesSearchIdentity(card, byFullKey)) return byFullKey;
+  const byTaskKey = key !== taskKey(card) ? findCard(taskKey(card), card.id) : undefined;
+  if (matchesSearchIdentity(card, byTaskKey)) return byTaskKey;
+  const byBareId = findCard(card.id, card.id);
+  return matchesSearchIdentity(card, byBareId) ? byBareId : undefined;
+}
+
 /** Whether a read started for `card` still reads what the board shows: the same task, on the same host, into the same store. */
-function canContinueSearchRead(api: PaseoApi, card: TaskCard, cardById: (id: string) => TaskCard | undefined): boolean {
-  const current = cardById(card.id);
-  return current !== undefined && sameHost(card, current) && promptsFor(api, card) === promptsFor(api, current) && timelineParent(card) === timelineParent(current) && searchTimelineEligible(current, cardById);
+function canContinueSearchRead(api: PaseoApi, card: TaskCard, findCard: SearchCardLookup): boolean {
+  const current = lookupSearchCard(findCard, card);
+  return current !== undefined && promptsFor(api, current) === promptsFor(api, card) && timelineParent(card) === timelineParent(current) && searchTimelineEligible(current, findCard);
 }
 
 /**
@@ -102,22 +136,22 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   const cardsRef = useRef(nextCards);
   if (cardsRef.current.length !== nextCards.length || nextCards.some((card, index) => card !== cardsRef.current[index])) cardsRef.current = nextCards;
   const cards = cardsRef.current;
-  const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
+  const byKey = useMemo(() => new Map(cards.map((card) => [searchCardKey(card), card])), [cards]);
   // The counts read during render: this render's cards and search.
-  const latestCards = useRef({ cards, byId });
-  latestCards.current = { cards, byId };
+  const latestCards = useRef({ cards, byKey });
+  latestCards.current = { cards, byKey };
   const renderActive = useRef(active && enabled);
   renderActive.current = active && enabled;
   // What reads in flight continue, give up or queue again by: the cards and
   // search on screen (the last commit), not a render React may still drop,
   // where another host's task may hold the id.
-  const shownCards = useRef(byId);
-  const cardById = (id: string) => shownCards.current.get(id);
+  const shownCards = useRef(byKey);
+  const findShownCard: SearchCardLookup = (key) => shownCards.current.get(key);
   const latestActive = useRef(active && enabled);
   const shownApi = useRef(api);
   const searching = active && enabled;
   useInsertionEffect(() => {
-    shownCards.current = byId;
+    shownCards.current = byKey;
     latestActive.current = searching;
     shownApi.current = api;
   });
@@ -138,14 +172,14 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     };
   }, [api, pausedQuery]);
   // A card's Retry: the card pressed, checked against the cards on screen and read through the API they were read with.
-  const retryCard = useCallback((card: TaskCard) => retrySearchPrompt(shownApi.current, card, (id) => shownCards.current.get(id)), []);
+  const retryCard = useCallback((card: TaskCard) => retrySearchPrompt(shownApi.current, card, (key) => shownCards.current.get(key)), []);
   // The reads under way, each with the store it reads into: at most four take a slot.
   const requests = useRef(new Map<Promise<void>, object>());
   const enqueue = useRef<((cards: readonly TaskCard[]) => void) | null>(null);
   const wake = useRef<((invalidated?: TaskCard) => void) | null>(null);
   // Card identities also change on token updates. Only eligibility or a new prompt
   // should restart the queue (a previously empty timeline may now have a message).
-  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [card.id, storeKey(api, card), searchTimelineEligible(card, (id) => byId.get(id)), timelineParent(card), card.timing.lastUserMessageAt])), [api, cards, byId]);
+  const requestKey = useMemo(() => JSON.stringify(cards.map((card) => [searchCardKey(card), storeKey(api, card), searchTimelineEligible(card, (key) => byKey.get(key)), timelineParent(card), card.timing.lastUserMessageAt])), [api, cards, byKey]);
   useEffect(() => {
     if (!active) return;
     // A store no card reads into any more (its host gone, or back on a new API) lets go of this search's claims.
@@ -166,8 +200,9 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     // Each retained callback needs its own binding in the Hermes bundle.
     cards.forEach((card) => {
       const prompts = promptsOf(card);
-      prompts.claim(card.id, owner, () => latestActive.current && canContinueSearchRead(api, card, cardById));
-      if (!card.subagent && prompts.read(card.id).state === "idle") wake.current?.(card);
+      const entryKey = promptStoreEntryKey(card);
+      prompts.claim(entryKey, owner, () => latestActive.current && canContinueSearchRead(api, card, findShownCard));
+      if (!card.subagent && prompts.read(entryKey).state === "idle") wake.current?.(card);
     });
   }, [active, cards, revision, api, owner]);
   useEffect(() => {
@@ -177,63 +212,67 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
     const queue = new Map<string, TaskCard>();
     const seen = new Map<string, string>();
     const watches = new Map<string, { api: PaseoApi; release: () => void }>();
-    const eligible = (card: TaskCard | undefined) => searchTimelineEligible(card, cardById);
-    const startRead = (id: string, card: TaskCard) => {
-      const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, cardById);
-      if (!canRead()) { seen.delete(id); return; }
-      if (!card.subagent && !watches.has(id)) {
+    const eligible = (card: TaskCard | undefined) => searchTimelineEligible(card, findShownCard);
+    const startRead = (key: string, card: TaskCard) => {
+      const id = card.id;
+      const entryKey = promptStoreEntryKey(card);
+      const canRead = () => live && latestActive.current && canContinueSearchRead(api, card, findShownCard);
+      if (!canRead()) { seen.delete(key); return; }
+      if (!card.subagent && !watches.has(key)) {
         const host = cardApi(api, card);
-        watches.set(id, { api: host, release: watchSearchPrompt(host, id) });
+        watches.set(key, { api: host, release: watchSearchPrompt(host, id) });
       }
       const prompts = promptsOf(card);
-      if (prompts.read(id).state === "ready") return;
+      if (prompts.read(entryKey).state === "ready") return;
       const request = card.subagent ? requestSubagentFirstPrompt(id, card.parent!.id, canRead, owner) : prompts.request(id, canRead, owner);
       requests.current.set(request, prompts);
       void request.finally(() => {
         requests.current.delete(request);
-        if (live && prompts.read(id).state === "idle") {
-          const current = cardById(id);
-          seen.delete(id);
-          if (current && eligible(current)) queue.set(id, current);
+        if (live && prompts.read(entryKey).state === "idle") {
+          const current = findShownCard(key, id);
+          seen.delete(key);
+          if (current && eligible(current)) queue.set(key, current);
         }
         wake.current?.();
       });
     };
     const work = () => {
       while (live && started && queue.size && requests.current.size < 4) {
-        const [id, card] = queue.entries().next().value!;
-        queue.delete(id);
-        startRead(id, card);
+        const [key, card] = queue.entries().next().value!;
+        queue.delete(key);
+        startRead(key, card);
       }
     };
     wake.current = (invalidated) => {
       // A missed rewind invalidates a cached prompt even if the card's timestamps do not change.
       if (invalidated) {
-        if (watches.get(invalidated.id)?.api !== cardApi(api, invalidated) || queue.has(invalidated.id) || !eligible(invalidated)) return;
-        queue.set(invalidated.id, invalidated);
+        const key = searchCardKey(invalidated);
+        if (watches.get(key)?.api !== cardApi(api, invalidated) || queue.has(key) || !eligible(invalidated)) return;
+        queue.set(key, invalidated);
       }
       work();
     };
     const releaseWatches = () => batchFirstPromptChanges(() => {
-      for (const [id, watch] of watches) {
-        const card = shownCards.current.get(id);
+      for (const [key, watch] of watches) {
+        const card = shownCards.current.get(key);
         if (live && card && !card.subagent && eligible(card) && watch.api === cardApi(api, card)) continue;
         watch.release();
-        watches.delete(id);
+        watches.delete(key);
       }
     });
     enqueue.current = (next) => {
       releaseWatches();
-      for (const id of seen.keys()) if (!eligible(shownCards.current.get(id))) {
-        seen.delete(id);
-        queue.delete(id);
+      for (const key of seen.keys()) if (!eligible(shownCards.current.get(key))) {
+        seen.delete(key);
+        queue.delete(key);
       }
       for (const card of next) {
         if (!eligible(card)) continue;
-        const key = JSON.stringify([storeKey(api, card), timelineParent(card), card.timing.lastUserMessageAt]);
-        if (seen.get(card.id) === key) continue;
-        seen.set(card.id, key);
-        queue.set(card.id, card);
+        const cardKey = searchCardKey(card);
+        const versionKey = JSON.stringify([storeKey(api, card), timelineParent(card), card.timing.lastUserMessageAt]);
+        if (seen.get(cardKey) === versionKey) continue;
+        seen.set(cardKey, versionKey);
+        queue.set(cardKey, card);
       }
       work();
     };
@@ -248,15 +287,16 @@ export function useSearchFirstPrompts(api: PaseoApi, lanes: Record<LaneId, LaneM
   }, [api, active, enabled, owner]);
   useEffect(() => { enqueue.current?.(cards); }, [requestKey, api, active, enabled]);
 
-  const status = useMemo(() => createSearchCoverage(api, () => latestCards.current.cards, () => renderActive.current, (id) => latestCards.current.byId.get(id), pausedQuery), [api, pausedQuery]);
+  const status = useMemo(() => createSearchCoverage(api, () => latestCards.current.cards, () => renderActive.current, (key) => latestCards.current.byKey.get(key), pausedQuery), [api, pausedQuery]);
   const nextMessages = useMemo(() => {
     const messages = new Map<string, string>();
     if (active) for (const card of cards) {
       const prompt = searchPromptFor(api, card, pausedQuery);
-      if (prompt.state === "ready") messages.set(taskKey(card), prompt.text);
+      if (prompt.state === "ready") messages.set(searchMessageKey(card), prompt.text);
     }
     return messages;
   }, [api, cards, active, pausedQuery, revision]);
+
   // Loading/error count changes update leaf subscribers, not the lane filter.
   const messages = useRef(nextMessages);
   if (messages.current.size !== nextMessages.size || [...nextMessages].some(([id, text]) => messages.current.get(id) !== text)) messages.current = nextMessages;
@@ -272,9 +312,9 @@ export interface SearchCoverageControl {
 export type SearchPrompt = FirstPrompt & { field?: "conversation" };
 
 /** Shared by a card's retry and the board-wide failed batch. Recheck before every page. */
-export function retrySearchPrompt(api: PaseoApi, card: TaskCard, cardById: (id: string) => TaskCard | undefined, owner?: object, active = () => true): Promise<void> {
+export function retrySearchPrompt(api: PaseoApi, card: TaskCard, findCard: SearchCardLookup, owner?: object, active = () => true): Promise<void> {
   const ownerId = card.subagent ? card.parent?.id : card.id;
-  const canRead = () => active() && canContinueSearchRead(api, card, cardById);
+  const canRead = () => active() && canContinueSearchRead(api, card, findCard);
   if (!ownerId || !canRead()) return Promise.resolve();
   return card.subagent
     ? requestSubagentFirstPrompt(card.id, ownerId, canRead, owner)
@@ -282,7 +322,8 @@ export function retrySearchPrompt(api: PaseoApi, card: TaskCard, cardById: (id: 
 }
 
 /** Leaf subscribers observe counts directly; a loading tick does not invalidate the board. */
-export function createSearchCoverage(api: PaseoApi, getCards: () => readonly TaskCard[], isActive: () => boolean, cardById: (id: string) => TaskCard | undefined, pausedQuery?: string): SearchCoverageControl {
+export function createSearchCoverage(api: PaseoApi, getCards: () => readonly TaskCard[], isActive: () => boolean, cardById: SearchCardLookup, pausedQuery?: string): SearchCoverageControl {
+
   let snapshot: SearchCoverage = { pending: 0, loaded: 0 };
   let countedCards: readonly TaskCard[] | undefined;
   let countedVersion = -1;

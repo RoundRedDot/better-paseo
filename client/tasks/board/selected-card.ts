@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { TaskCard } from "../model";
 
 export interface SelectionSource {
-  cardOn(id: string, host: string | null): TaskCard | undefined;
+  cardOn(id: string, host: string | null, subagentParentId?: string | null): TaskCard | undefined;
 }
 
 /** Whether the selection's host has read its cards: on the all-hosts board, that host's, not the board's first. */
@@ -13,17 +13,18 @@ export function selectionReady(tasks: { ready: boolean; readyOn?(host: string | 
 export interface SelectionKey {
   id: string | null;
   host?: string;
+  subagentParentId?: string | null;
 }
 
 /**
  * The card a selection shows (the desktop sidebar, the phone details sheet):
- * its task on its host (`SidebarSelection.host`). A same-id card of another
- * host is not that task. A card that left the board ends the selection,
- * whatever the reason, a host reconnecting included: the details close, and
- * open again only when the card is chosen again.
+ * its task on its host (`SidebarSelection.host`, plus `subagentParentId` for a
+ * provider subagent). A same-id card of another host or parent is not that task.
  */
 export function selectedCard(board: SelectionSource, selection: SelectionKey): TaskCard | undefined {
-  return selection.id === null ? undefined : board.cardOn(selection.id, selection.host ?? null);
+  // Selections without an explicit `subagentParentId` (e.g. parent/subtask jumps or legacy back entries)
+  // always name real Paseo agents (`null`), never provider subagents!
+  return selection.id === null ? undefined : board.cardOn(selection.id, selection.host ?? null, selection.subagentParentId ?? null);
 }
 
 /**
@@ -35,7 +36,9 @@ export function selectedCard(board: SelectionSource, selection: SelectionKey): T
  * it (`selectionReady`).
  */
 export function useSelectionGone(card: TaskCard | undefined, selection: SelectionKey, ready: boolean): boolean {
-  const key = selection.id === null ? null : `${selection.host ?? ""}\u0000${selection.id}`;
+  const subKey = selection.subagentParentId != null ? `sub:${selection.subagentParentId}` : "real";
+  const key = selection.id === null ? null : `${selection.host ?? ""}\u0000${selection.id}\u0000${subKey}`;
+
   // The selection the screen last showed a card for, recorded at commit.
   const shown = useRef<string | null>(null);
   useLayoutEffect(() => {

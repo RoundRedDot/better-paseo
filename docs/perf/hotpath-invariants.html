@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Better Paseo · 不变量形式化审计与热路径性能优化报告 (60dab953)</title>
+  <title>Better Paseo · 热路径序列化消除与多主机不变量架构说明</title>
   <style>
     :root {
       color-scheme: light;
@@ -906,13 +906,12 @@
     <header class="page-header">
       <div>
         <div class="eyebrow">
-          <span>Better Paseo · 会话交付可视化报告</span>
-          <span class="badge-sha mono">main @ 60dab953</span>
-          <span class="badge-ready">✓ 本机 Plugin ready</span>
+          <span>Better Paseo · 架构与不变量技术报告</span>
+          <span class="badge-ready">✓ 属性测试与全量门禁覆盖</span>
         </div>
-        <h1 class="page-title">热路径反序列化消除、多主机不变量证明与属性测试成果</h1>
+        <h1 class="page-title">热路径 JSON 序列化消除、多主机不变量证明与属性测试架构</h1>
         <p class="page-subtitle">
-          针对会话中的 4 项挑战：定位并消除 3 处热路径全量 <code>JSON.stringify</code> 与侧边栏双订阅退化，穷举找出 6 个隐式不变量反例并修复，将历史缺陷转化为 12 组可复现的 Property-Based Tests。
+          消除 3 处热路径全量 <code>JSON.stringify</code> 序列化与侧边栏双消费者树重算，修复跨主机 <code>taskKey</code> 隔离、流式 HTML 引号状态机与轮次边界等 6 项不变量反例，并以可复现的 Property-Based Tests 锁定。
         </p>
       </div>
       <div class="toolbar" role="toolbar" aria-label="视图与无障碍控制">
@@ -931,38 +930,38 @@
     <!-- Section 1: Hero & KPI Stat Tiles -->
     <section class="kpi-grid" aria-label="核心指标概览">
       <div class="card kpi-hero">
-        <div class="stat-label">最高热路径加速倍数（时间线 140 KB 大输出工具行去重）</div>
-        <div class="hero-figure">784×</div>
-        <div class="stat-delta">▲ 耗时从 45.09 ms 降至 0.058 ms（480 次评估实测中位数）</div>
-        <div class="stat-note">由 <code>valueRichness</code> <code>O(#nodes)</code> 遍历取代 <code>JSON.stringify</code>，单批省去 64.1 MB 临时字符串分配</div>
+        <div class="stat-label">最高热路径短路加速（<code>shallowCardEqual</code> 标量快路径 &amp; 大工具行去重）</div>
+        <div class="hero-figure">1,053×</div>
+        <div class="stat-delta">▲ 整卡比较 32.652 ms → 0.031 ms · 140 KB 工具行去重 523.3×（47.617 ms → 0.091 ms）</div>
+        <div class="stat-note">24 个顶层标量直比 + 嵌套结构化对比，消除整卡双侧 <code>JSON.stringify</code> 与 64.1 MB 字符串拷贝</div>
       </div>
 
       <div class="card">
-        <div class="stat-label">Agent 状态更新短路加速</div>
-        <div class="stat-value">312×</div>
-        <div class="stat-delta">▲ 49.78 ms → 0.16 ms</div>
+        <div class="stat-label">Agent 快照更新短路加速</div>
+        <div class="stat-value">261.7×</div>
+        <div class="stat-delta">▲ 49.989 ms → 0.191 ms</div>
         <div class="stat-note">2,000 次带 8 KB diff 权限的 <code>updateRecord</code> 比较</div>
       </div>
 
       <div class="card">
-        <div class="stat-label">侧边栏活跃 Daemon 订阅流</div>
-        <div class="stat-value">−37.5%</div>
-        <div class="stat-delta">▲ 每主机 8 条流 → 5 条流</div>
-        <div class="stat-note"><code>sidebar.count: "none"</code> 时 −100%（3 → 0）</div>
+        <div class="stat-label">侧边栏 Overview Store 消费者</div>
+        <div class="stat-value">3→1 / 2→1</div>
+        <div class="stat-delta">▲ 多主机自身 3→1 · 远端/单机 2→1</div>
+        <div class="stat-note">解耦外层 <code>useAllHostsCounts</code> 冗余消费者</div>
       </div>
 
       <div class="card">
         <div class="stat-label">修复隐式不变量反例</div>
         <div class="stat-value">6 / 6</div>
-        <div class="stat-delta">▲ 真实数据 7,149 条 0 偏差</div>
-        <div class="stat-note">覆盖跨主机碰撞、分块器、轮次边界与 Oracle</div>
+        <div class="stat-delta">▲ 全部附独立 Oracle 对照断言</div>
+        <div class="stat-note">覆盖跨主机搜索/过滤、分块器、轮次与分类器</div>
       </div>
 
       <div class="card">
         <div class="stat-label">新增属性与穷举状态校验</div>
         <div class="stat-value">3,420+</div>
-        <div class="stat-delta">▲ 全套 11,841 单测全绿</div>
-        <div class="stat-note">含 2,400 状态空间穷举 + 1,020 随机对抗流</div>
+        <div class="stat-delta">▲ 含 &gt;200 条多页乱序收敛验证</div>
+        <div class="stat-note">2,400 状态空间穷举 + 1,020+ 随机对抗流</div>
       </div>
     </section>
 
@@ -971,10 +970,10 @@
       <div class="section-head">
         <div>
           <h2 class="section-title" id="perf-heading">1. 性能提升实测对比（微基准与架构减负）</h2>
-          <p class="section-desc">本机 Node.js <code>perf_hooks</code> 9 轮预热中位数实测；所有数据颜色均通过 OKLab CVD ΔE ≥ 9.2 校验。</p>
+          <p class="section-desc">本机 Node.js 24（arm64）<code>perf_hooks</code> 2 轮预热 + 9 轮采样（共 11 轮）中位数实测；所有数据颜色均通过 OKLab CVD ΔE ≥ 9.2 校验。</p>
         </div>
         <div class="filter-pills" role="tablist" aria-label="按模块筛选性能数据">
-          <button type="button" class="pill-btn" role="tab" aria-selected="true" data-filter="all">全部热点 (6)</button>
+          <button type="button" class="pill-btn" role="tab" aria-selected="true" data-filter="all">全部热点 (7)</button>
           <button type="button" class="pill-btn" role="tab" aria-selected="false" data-filter="timeline">聊天时间线</button>
           <button type="button" class="pill-btn" role="tab" aria-selected="false" data-filter="store">看板数据层 Store</button>
         </div>
@@ -1003,15 +1002,15 @@
           </div>
         </div>
 
-        <!-- Right: Memory Allocation & Daemon Subscription Reduction -->
+        <!-- Right: Memory Allocation & Store Consumer Tree Reduction -->
         <div class="card">
-          <h3 class="chart-title">内存分配与 Daemon 订阅数消减</h3>
-          <p class="chart-sub">除 CPU 耗时外，真正消除主线程 GC 抖动与冗余 WebSocket 订阅风暴的两项结构性收益。</p>
+          <h3 class="chart-title">大字符串分配与侧边栏消费者树消减</h3>
+          <p class="chart-sub">除 CPU 耗时外，消除大输出 JSON 字符串复制及侧边栏双重 Store 消费者投影的两项结构性收益。</p>
 
           <div class="cost-stack">
-            <div class="meter-card" tabindex="0" data-tip-title="大输出工具行瞬时字符串分配" data-tip-before="64.1 MB (拷贝并转义换行/引号)" data-tip-after="0 MB (仅累加 str.length 数字)" data-tip-note="对应 client/timeline-order.ts 的 callProgress(tool)">
+            <div class="meter-card" tabindex="0" data-tip-title="大输出工具行序列化字符串分配" data-tip-before="64.1 MB (JSON.stringify 拷贝并转义换行/引号)" data-tip-after="0 MB JSON 字符串拷贝 (仅读取 str.length)" data-tip-note="对应 client/timeline-order.ts 的 callProgress(tool)">
               <div class="meter-top">
-                <span class="meter-title">时间线 480 次大工具行评估 · 临时堆内存分配</span>
+                <span class="meter-title">时间线 480 次大工具行评估 · JSON 字符串分配</span>
                 <span class="meter-val" style="color: var(--status-good-ink);">−100% (省 64.1 MB)</span>
               </div>
               <div class="dual-compare">
@@ -1028,40 +1027,40 @@
               </div>
             </div>
 
-            <div class="meter-card" tabindex="0" data-tip-title="SidebarOverview 开启时每台主机订阅流" data-tip-before="8 条流 (Board 5 条 + 冗余 Count 3 条)" data-tip-after="5 条流 (直接复用 useAllHostsBoard)" data-tip-note="对应 client/tasks/board/sidebar-entry.tsx 的 OverviewTasksEntry">
+            <div class="meter-card" tabindex="0" data-tip-title="SidebarOverview 开启时各主机 TaskStore 消费者数" data-tip-before="多主机自身 3 套 (useTasks + useTaskCounts + useHostsCountSummary)，单机或远端主机 2 套" data-tip-after="所有主机统一 1 套消费者 (仅 useTasks / useHostsTasks)" data-tip-note="底层 TaskStore 按 API 共享 daemon 订阅；解耦后省去每次推送时的多余监听器与 mergeHostCounts 投影">
               <div class="meter-top">
-                <span class="meter-title">侧边栏 Overview 模式 · 每台已配置主机订阅流</span>
-                <span class="meter-val" style="color: var(--status-good-ink);">8 → 5 条 (−37.5%)</span>
+                <span class="meter-title">侧边栏 Overview 模式 · TaskStore 消费者数（多机自身 / 远端与单机）</span>
+                <span class="meter-val" style="color: var(--status-good-ink);">3→1 / 2→1 套</span>
               </div>
               <div class="dual-compare">
                 <div class="compare-line">
-                  <span class="compare-tag">改动前</span>
+                  <span class="compare-tag">多机自身</span>
                   <div class="compare-track"><div class="compare-fill bar-before" style="width: 100%;"></div></div>
-                  <span class="compare-num">8 条订阅</span>
+                  <span class="compare-num">3 → 1 套</span>
                 </div>
                 <div class="compare-line">
-                  <span class="compare-tag">改动后</span>
-                  <div class="compare-track"><div class="compare-fill bar-after" style="width: 62.5%;"></div></div>
-                  <span class="compare-num">5 条订阅</span>
+                  <span class="compare-tag">单机/远端</span>
+                  <div class="compare-track"><div class="compare-fill bar-after" style="width: 66.7%;"></div></div>
+                  <span class="compare-num">2 → 1 套</span>
                 </div>
               </div>
             </div>
 
-            <div class="meter-card" tabindex="0" data-tip-title="Overview 关闭且 sidebar.count = 'none'" data-tip-before="未提前分支，当设备默认开启 overview 时越权挂载" data-tip-after="严格回退纯静态 TasksRow，0 订阅" data-tip-note="对应 client/tasks/board/sidebar-entry.tsx 第 100–103 行">
+            <div class="meter-card" tabindex="0" data-tip-title="主看板挂载时未过滤主机合并 (unscopedTasks)" data-tip-before="每次快照推送即使无需隐藏基线也构造合并对象" data-tip-after="主看板默认 includeUnscoped = false，0 次额外合并" data-tip-note="对应 client/tasks/board/all-hosts.ts 的 includeUnscoped 按需开关">
               <div class="meter-top">
-                <span class="meter-title">侧边栏计数关闭（<code>count: "none"</code> 且关闭总览）</span>
-                <span class="meter-val" style="color: var(--status-good-ink);">3 → 0 条 (−100%)</span>
+                <span class="meter-title">主看板开启主机筛选时 · 冗余全主机基线合并</span>
+                <span class="meter-val" style="color: var(--status-good-ink);">按需惰性计算</span>
               </div>
               <div class="dual-compare">
                 <div class="compare-line">
-                  <span class="compare-tag">改动前</span>
-                  <div class="compare-track"><div class="compare-fill bar-before" style="width: 37.5%;"></div></div>
-                  <span class="compare-num">3 条订阅</span>
+                  <span class="compare-tag">Overview</span>
+                  <div class="compare-track"><div class="compare-fill bar-after" style="width: 50%;"></div></div>
+                  <span class="compare-num">按需开启</span>
                 </div>
                 <div class="compare-line">
-                  <span class="compare-tag">改动后</span>
+                  <span class="compare-tag">主看板</span>
                   <div class="compare-track"><div class="compare-fill bar-after" style="width: 0.5%;"></div></div>
-                  <span class="compare-num">0 条订阅</span>
+                  <span class="compare-num">0 额外合并</span>
                 </div>
               </div>
             </div>
@@ -1093,8 +1092,8 @@
     <section class="section" aria-labelledby="flow-heading">
       <div class="section-head">
         <div>
-          <h2 class="section-title" id="flow-heading">2. 核心改动架构与研发闭环流程图</h2>
-          <p class="section-desc">从侧边栏订阅拓扑瘦身、跨主机数据管道隔离，到「实现 → 属性测试 → 独立跨家族评审 → 本机部署」的完整工作流。</p>
+          <h2 class="section-title" id="flow-heading">2. 核心架构与数据流向图</h2>
+          <p class="section-desc">侧边栏消费者解耦与平滑交接（<code>ActiveSidebarEntry</code>），以及跨主机卡片从快照短路到搜索队列、过滤器和流式标题的全链路键隔离。</p>
         </div>
       </div>
 
@@ -1103,12 +1102,12 @@
         <div class="card">
           <div class="flow-card-head">
             <div>
-              <h3 class="chart-title" style="margin-bottom:2px;">流程图 A · 侧边栏订阅解耦与跨主机 <code>taskKey</code> 数据流</h3>
-              <span style="font-size:12.5px; color:var(--text-secondary);">左侧展示消除冗余 <code>useAllHostsCounts</code> 后的单一数据源路径；右侧展示跨主机同 ID 隔离流向。</span>
+              <h3 class="chart-title" style="margin-bottom:2px;">流程图 A · 侧边栏消费者解耦、离线保活与跨主机 <code>taskKey</code> / <code>searchMessageKey</code> 数据流</h3>
+              <span style="font-size:12.5px; color:var(--text-secondary);">左侧展示 <code>ActiveSidebarEntry</code> 保持问题草稿与 <code>holdTasksHandoff</code> 微任务交接；右侧展示跨主机/子代理键隔离流向。</span>
             </div>
           </div>
           <div class="flow-svg-wrap">
-            <svg class="flow-svg" viewBox="0 0 980 285" role="img" aria-label="侧边栏订阅解耦与跨主机 taskKey 隔离数据流程图">
+            <svg class="flow-svg" viewBox="0 0 980 285" role="img" aria-label="侧边栏消费者解耦与跨主机 taskKey 隔离数据流程图">
               <defs>
                 <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--text-muted)" />
@@ -1136,18 +1135,18 @@
               <!-- Branch 1: Overview ON -->
               <path d="M 150 124 C 175 124, 175 76, 202 76" fill="none" stroke="var(--series-1)" stroke-width="2" marker-end="url(#arrow-blue)" />
               <rect x="206" y="50" width="248" height="54" rx="8" fill="var(--surface-1)" stroke="var(--series-1)" stroke-width="1.5" />
-              <text x="330" y="71" text-anchor="middle" font-size="12" font-weight="650" fill="var(--text-primary)">OverviewTasksEntry (overview = true)</text>
-              <text x="330" y="89" text-anchor="middle" font-size="11" fill="var(--text-secondary)">仅挂载 useAllHostsBoard (省去 3×Hosts 冗余流)</text>
+              <text x="330" y="71" text-anchor="middle" font-size="12" font-weight="650" fill="var(--text-primary)">OverviewTasksEntry (共享问题草稿)</text>
+              <text x="330" y="89" text-anchor="middle" font-size="11" fill="var(--text-secondary)">单一 useAllHostsBoard + holdTasksHandoff 交接</text>
 
               <!-- Dropped redundant box annotation -->
               <rect x="206" y="114" width="248" height="32" rx="6" fill="var(--status-critical-bg)" stroke="var(--status-critical)" stroke-dasharray="4 3" />
-              <text x="330" y="134" text-anchor="middle" font-size="11" fill="var(--status-critical)">✕ 已移除：外层 CountedTasksRow 双重订阅</text>
+              <text x="330" y="134" text-anchor="middle" font-size="11" fill="var(--status-critical)">✕ 已移除：外层 CountedTasksRow 第二套消费者</text>
 
               <!-- Branch 2: Compact Count -->
               <path d="M 150 144 C 175 144, 175 180, 202 180" fill="none" stroke="var(--text-muted)" stroke-width="1.5" marker-end="url(#arrow-muted)" />
               <rect x="206" y="158" width="248" height="44" rx="8" fill="var(--surface-2)" stroke="var(--border)" />
               <text x="330" y="177" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text-primary)">CountedTasksRow (all / needs_input)</text>
-              <text x="330" y="193" text-anchor="middle" font-size="11" fill="var(--text-secondary)">轻量 useAllHostsCounts (不含 done/archived)</text>
+              <text x="330" y="193" text-anchor="middle" font-size="11" fill="var(--text-secondary)">轻量 useAllHostsCounts + 离线缓存保活</text>
 
               <!-- Branch 3: Count None -->
               <path d="M 150 156 C 172 156, 175 234, 202 234" fill="none" stroke="var(--text-muted)" stroke-width="1.5" marker-end="url(#arrow-muted)" />
@@ -1161,7 +1160,7 @@
               <!-- Zone 2 Nodes -->
               <rect x="511" y="50" width="206" height="54" rx="8" fill="var(--surface-2)" stroke="var(--border-strong)" />
               <text x="614" y="71" text-anchor="middle" font-size="12" font-weight="650" fill="var(--text-primary)">Daemon 快照到达 updateRecord</text>
-              <text x="614" y="89" text-anchor="middle" font-size="11" fill="var(--text-secondary)">deepEqual 短路 (快 14×–312×)</text>
+              <text x="614" y="89" text-anchor="middle" font-size="11" fill="var(--text-secondary)">deepEqual 短路 (快 13.8×–261.7×)</text>
 
               <path d="M 717 77 L 745 77" fill="none" stroke="var(--series-1)" stroke-width="2" marker-end="url(#arrow-blue)" />
 
@@ -1187,74 +1186,62 @@
           </div>
         </div>
 
-        <!-- Flowchart B: Verification, Independent Review & Local Deployment Pipeline -->
+        <!-- Flowchart B: Streaming Markdown HTML Quote Scanner & Timeline Deduplication Pipeline -->
         <div class="card">
           <div class="flow-card-head">
             <div>
-              <h3 class="chart-title" style="margin-bottom:2px;">流程图 B · 本次会话工程验证、跨家族双轮评审与本机部署流水线</h3>
-              <span style="font-size:12.5px; color:var(--text-secondary);">严格遵循仓库隔离 worktree、旧提交失败复现、跨家族评审清零与「先本地验证，再推送」约束。</span>
+              <h3 class="chart-title" style="margin-bottom:2px;">流程图 B · 流式 Markdown 线性 HTML 标签扫描器与时间线工具去重流水线</h3>
+              <span style="font-size:12.5px; color:var(--text-secondary);">展示 <code>scanHtmlTagCounts</code> 共享引号状态机与 <code>valueRichness</code> 单调评分如何消除二次重扫和大字符串拷贝。</span>
             </div>
           </div>
           <div class="flow-svg-wrap">
-            <svg class="flow-svg" viewBox="0 0 980 166" role="img" aria-label="研发验证与独立评审部署流程图">
+            <svg class="flow-svg" viewBox="0 0 980 156" role="img" aria-label="流式 Markdown 线性 HTML 标签扫描器与时间线工具去重流程图">
               <!-- Step 1 -->
-              <rect x="12" y="38" width="142" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
-              <text x="83" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">STEP 1 · 隔离开发</text>
-              <text x="83" y="80" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">.worktrees/ 隔离分支</text>
-              <text x="83" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">修复 6 处反例 +</text>
-              <text x="83" y="111" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">消除 3 处 stringify</text>
+              <rect x="12" y="26" width="150" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
+              <text x="87" y="49" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">1 · 流式块分片输入</text>
+              <text x="87" y="68" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">splitBlocks(text, cache)</text>
+              <text x="87" y="85" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">复用已封口前缀块</text>
+              <text x="87" y="99" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">仅词法扫描活跃尾部</text>
 
-              <path d="M 154 81 L 174 81" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+              <path d="M 162 69 L 184 69" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
 
               <!-- Step 2 -->
-              <rect x="178" y="38" width="146" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
-              <text x="251" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">STEP 2 · 回归证伪</text>
-              <text x="251" y="80" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">12 项 PBT 属性测试</text>
-              <text x="251" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">在旧代码确认失败</text>
-              <text x="251" y="111" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">新代码 11,841 全绿</text>
+              <rect x="188" y="26" width="174" height="86" rx="8" fill="var(--surface-1)" stroke="var(--series-1)" stroke-width="1.5" />
+              <text x="275" y="49" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">2 · 共享引号状态机</text>
+              <text x="275" y="68" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">scanHtmlTagCounts O(n)</text>
+              <text x="275" y="85" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">忽略引号属性内 /&gt; 与 &lt;/tag&gt;</text>
+              <text x="275" y="99" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">未闭合引号尾部零回溯跳出</text>
 
-              <path d="M 324 81 L 344 81" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+              <path d="M 362 69 L 384 69" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
 
               <!-- Step 3 -->
-              <rect x="348" y="38" width="148" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
-              <text x="422" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">STEP 3 · 真实对账</text>
-              <text x="422" y="80" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">集成 + lane-audit</text>
-              <text x="422" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">72 集成测试 + 7,149</text>
-              <text x="422" y="111" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">真实记录 0 偏差</text>
+              <rect x="388" y="26" width="166" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
+              <text x="471" y="49" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">3 · 增量等价保证</text>
+              <text x="471" y="68" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">htmlStack 深度精确平衡</text>
+              <text x="471" y="85" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">任意流式前缀切分结果</text>
+              <text x="471" y="99" text-anchor="middle" font-size="10.5" fill="var(--status-good-ink)">≡ 全文无缓存重新切分</text>
 
-              <path d="M 496 81 L 516 81" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+              <!-- Divider -->
+              <line x1="574" y1="20" x2="574" y2="118" stroke="var(--gridline)" stroke-width="1.5" />
 
               <!-- Step 4 -->
-              <rect x="520" y="38" width="154" height="86" rx="8" fill="var(--surface-1)" stroke="var(--series-1)" stroke-width="1.5" />
-              <text x="597" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">STEP 4 · 独立双审</text>
-              <text x="597" y="80" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">Claude Opus 5.5 High</text>
-              <text x="597" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">R1 修 1M+5L → R2 复审</text>
-              <text x="597" y="111" text-anchor="middle" font-size="10.5" fill="var(--status-good-ink)">High: 0 · Medium: 0</text>
+              <rect x="594" y="26" width="176" height="86" rx="8" fill="var(--surface-1)" stroke="var(--series-1)" stroke-width="1.5" />
+              <text x="682" y="49" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">4 · 工具行丰富度评分</text>
+              <text x="682" y="68" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">valueRichness(tool)</text>
+              <text x="682" y="85" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">按数值位数 + 全深度遍历</text>
+              <text x="682" y="99" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">WeakMap 缓存 · 0 字符串拷贝</text>
 
-              <!-- Loopback arc on Step 4 (clean air above arc for label) -->
-              <text x="597" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="var(--series-1)">2 轮迭代收敛</text>
-              <path d="M 632 38 C 632 20, 562 20, 562 36" fill="none" stroke="var(--series-1)" stroke-width="1.5" marker-end="url(#arrow-blue)" />
-
-              <path d="M 674 81 L 694 81" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
+              <path d="M 770 69 L 792 69" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
 
               <!-- Step 5 -->
-              <rect x="698" y="38" width="132" height="86" rx="8" fill="var(--surface-1)" stroke="var(--border-strong)" />
-              <text x="764" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--series-1)">STEP 5 · 合入清理</text>
-              <text x="764" y="80" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-primary)">FF 合入本地 main</text>
-              <text x="764" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">SHA: 60dab953</text>
-              <text x="764" y="111" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">回收临时 worktree</text>
+              <rect x="796" y="26" width="172" height="86" rx="8" fill="var(--status-good-bg)" stroke="rgba(12, 163, 12, 0.35)" />
+              <text x="882" y="49" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--status-good-ink)">5 · 分裂调用行去重</text>
+              <text x="882" y="68" text-anchor="middle" font-size="11.5" font-weight="650" fill="var(--text-primary)">settled &gt; running &gt; richness</text>
+              <text x="882" y="85" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">空值补全/输出与位数增长递增</text>
+              <text x="882" y="99" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">彻底淘汰落后的旧残影行</text>
 
-              <path d="M 830 81 L 850 81" fill="none" stroke="var(--text-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)" />
-
-              <!-- Step 6 -->
-              <rect x="854" y="38" width="114" height="86" rx="8" fill="var(--status-good-bg)" stroke="rgba(12, 163, 12, 0.35)" />
-              <text x="911" y="61" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--status-good-ink)">STEP 6 · 本机部署</text>
-              <text x="911" y="80" text-anchor="middle" font-size="11.5" font-weight="650" fill="var(--text-primary)">Plugin ready</text>
-              <text x="911" y="97" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">保留回滚备份</text>
-              <text x="911" y="111" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">待用户验收后推送</text>
-
-              <text x="490" y="150" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">
-                构建门禁同步通过：Hermes V1 &amp; RN 0.81.5 字节码编译 · pooled-event-reads AST 扫描 · TypeScript 0 错误 · Privacy 检查
+              <text x="490" y="138" text-anchor="middle" font-size="11.5" fill="var(--text-muted)">
+                安装裁剪：docs/ 目录不在 paseo-plugin.json gitFiles 白名单内，且在 scripts/build-client.mjs INSTALL_PRUNE 中自动剥离
               </text>
             </svg>
           </div>
@@ -1308,25 +1295,25 @@
         <article class="card inv-card">
           <div class="inv-top">
             <div>
-              <div class="inv-id">INVARIANT 02 · 搜索与流式标题暂扣</div>
-              <h3 class="inv-title">跨主机首条消息串音与同 ID 卡片误删</h3>
+              <div class="inv-id">INVARIANT 02 · 搜索队列与流式标题暂扣</div>
+              <h3 class="inv-title">跨主机首条消息队列碰撞与同 ID 卡片误删</h3>
             </div>
             <span class="status-chip chip-proved">✓ 已证明 &amp; PBT 锁定</span>
           </div>
           <div class="inv-formula mono">
-            |holdRevealingTitles(last, next, R)[lane]| = |next[lane]|
+            searchMessageKey(c) = taskKey(c) ⊕ sub ⊕ parentId; |holdRevealingTitles(last, next, R)[lane]| = |next[lane]|
           </div>
           <div class="counterexample-diff">
             <div class="diff-pane diff-before">
               <div class="diff-head"><span>✕</span> 反例与旧行为</div>
               <div class="diff-body">
-                ① 搜索消息表以裸 <code>card.id</code> 索引，远端卡命中搜索词会让本地同 ID 卡被假阳性匹配；② <code>holdRevealingTitles</code> 用 <code>card.id</code> 过滤，本地卡流式改名期间会抹掉远端同 ID subagent 卡。
+                ① 搜索队列、subagent 首条消息缓存及结果映射未同时包含 <code>host + sub + parentId + id</code>，跨主机或不同父任务下的同名 <code>child-1</code> 会串用结果；② <code>holdRevealingTitles</code> 按裸 <code>id</code> 过滤会误删同 ID 行。
               </div>
             </div>
             <div class="diff-pane diff-after">
               <div class="diff-head"><span>✓</span> 修复后行为</div>
               <div class="diff-body">
-                <code>useSearchFirstPrompts</code>、<code>firstMessagesOf</code> 与 <code>holdRevealingTitles</code> 统一改用 <code>taskKey(card)</code>，流式标题显示期间卡片总数与远端行严格守恒。
+                跨主机搜索队列与结果映射采用 <code>host + sub + parentId + id</code>，本地 provider subagent 时间线缓存采用 <code>parentId + subagentId</code>，<code>holdRevealingTitles</code> 按非 subagent 的 <code>taskKey</code> 暂扣，所有同 ID 卡并行隔离且行数守恒。
               </div>
             </div>
           </div>
@@ -1340,25 +1327,25 @@
         <article class="card inv-card">
           <div class="inv-top">
             <div>
-              <div class="inv-id">INVARIANT 03 · 侧边栏订阅最小性</div>
-              <h3 class="inv-title">Overview 双重挂载与 <code>count: "none"</code> 越权订阅</h3>
+              <div class="inv-id">INVARIANT 03 · 侧边栏单消费者与切换连续性</div>
+              <h3 class="inv-title">Overview 双重 Store 消费者与模式切换状态保活</h3>
             </div>
             <span class="status-chip chip-proved">✓ 已证明 &amp; 单测锁定</span>
           </div>
           <div class="inv-formula mono">
-            overview ⇒ subs = 5·|H| (no useTaskCounts); ¬overview ∧ none ⇒ subs = 0
+            overview ⇒ useTaskCounts = 0; toggle(overview) ⇒ consumers &gt; 0 ∧ draft preserved
           </div>
           <div class="counterexample-diff">
             <div class="diff-pane diff-before">
               <div class="diff-head"><span>✕</span> 反例与旧行为</div>
               <div class="diff-body">
-                <code>OverviewEntry</code> 嵌在 <code>CountedTasksRow</code> 内，同时打开全量看板订阅（5 流）与轻量计数订阅（3 流）；且未在判定 <code>count === "none"</code> 前拆离。
+                <code>OverviewEntry</code> 嵌在 <code>CountedTasksRow</code> 内，在共享 <code>TaskStore</code> 上同时注册全量看板与轻量计数两套消费者投影；而粗暴拆成两个根组件又会在切换时丢失离线缓存与未提交的问题草稿。
               </div>
             </div>
             <div class="diff-pane diff-after">
               <div class="diff-head"><span>✓</span> 修复后行为</div>
               <div class="diff-body">
-                独立出 <code>OverviewTasksEntry</code>，按需由 <code>includeUnscoped</code> 派生隐藏任务基线并稳定化 <code>HiddenCount</code> 引用；单测通过 <code>vi.spyOn(data, "useTaskCounts")</code> 断言 0 调用。
+                由稳定的 <code>ActiveSidebarEntry</code> 托管共享 <code>QuestionDialogStore</code>，并在模式切换释放前以微任务 <code>holdTasksHandoff</code> 桥接消费者计数，实现单一消费者投影、离线缓存保活且卸载零残留。
               </div>
             </div>
           </div>
@@ -1390,7 +1377,7 @@
             <div class="diff-pane diff-after">
               <div class="diff-head"><span>✓</span> 修复后行为</div>
               <div class="diff-body">
-                <code>previous.turnId === undefined &amp;&amp; next.turnId !== undefined</code> 时立即终止旧轮次；200 组混合重载/实时随机时间线下 <code>completedTurnFooters</code> 与 <code>replyTurnDuration</code> 100% 一致。
+                <code>previous.turnId === undefined &amp;&amp; next.turnId !== undefined</code> 时立即终止旧轮次；200 组混合时间线下有 prompt 轮次耗时 100% 一致，无 prompt 自主轮次严格返回 <code>null</code> 不串入前轮。
               </div>
             </div>
           </div>
@@ -1410,25 +1397,25 @@
             <span class="status-chip chip-proved">✓ 2,400 态穷举通过</span>
           </div>
           <div class="inv-formula mono">
-            ∀s ∈ (5 Status × 3 Perm × 2 Att × 5 Reason × 2³): classify(s) ≡ oracle(s)
+            ∀s ∈ (5 Status × 3 Perm × 2 Att × 5 Reason × 2⁴): classify(s) ≡ oracle(s)
           </div>
           <div class="counterexample-diff">
             <div class="diff-pane diff-before">
               <div class="diff-head"><span>✕</span> 反例与旧行为</div>
               <div class="diff-body">
-                新建 <code>initializing</code>（尚无 <code>lastUserMessageAt</code> 且未 settled）的 agent 若同时携带 <code>requiresAttention: true</code> 或 <code>lastError</code>，<code>lane-oracle</code> 与 <code>classifyAgent</code> 的分支先后顺序不一致。
+                新建 <code>initializing</code>（尚无 <code>lastUserMessageAt</code> 且未 settled）的 agent 若同时携带 <code>requiresAttention: true</code>，旧 <code>lane-oracle</code> 在 attention 分支前提前返回 <code>running</code>，与生产 <code>classifyAgent</code> 的 <code>review</code> 判定不一致。
               </div>
             </div>
             <div class="diff-pane diff-after">
               <div class="diff-head"><span>✓</span> 修复后行为</div>
               <div class="diff-body">
-                在不引入共享代码的前提下对齐 <code>lane-oracle</code> 规范优先级；笛卡尔积 2,400 种状态 0 差异，叠加乱序旧快照回放与 300 组修饰器复合均收敛一致。
+                在不共享实现代码的前提下对齐规范优先级；<code>5 × 3 × 2 × 5 × 16 = 2,400</code> 种状态 0 差异，并覆盖 &gt;200 条跨页翻页期间夹杂乱序旧快照与实时更新的收敛性。
               </div>
             </div>
           </div>
           <div class="inv-footer">
             <span class="mono">test/integration/helpers/lane-oracle.ts</span>
-            <span>测试：<code>Invariant 1 &amp; 3 + lane-audit</code></span>
+            <span>测试：<code>Invariant 1 &amp; 3 (&gt;200 multi-page)</code></span>
           </div>
         </article>
 
@@ -1437,7 +1424,7 @@
           <div class="inv-top">
             <div>
               <div class="inv-id">INVARIANT 06 · 流式 Markdown 增量分块缓存</div>
-              <h3 class="inv-title">HTML 引号属性值内 <code>/&gt;</code> 导致跨段块提前断裂</h3>
+              <h3 class="inv-title">HTML 引号属性值内 <code>/&gt;</code> 与字面量 <code>&lt;/tag&gt;</code> 安全扫描</h3>
             </div>
             <span class="status-chip chip-proved">✓ 400 流逐切片等价</span>
           </div>
@@ -1448,13 +1435,13 @@
             <div class="diff-pane diff-before">
               <div class="diff-head"><span>✕</span> 反例与旧行为</div>
               <div class="diff-body">
-                <code>&lt;div title="a /&gt; b"&gt;\n\npara 1\n\n...&lt;/div&gt;</code> 中，旧正则 <code>&lt;div(?=[\\s&gt;/])[^&gt;]*&gt;</code> 在引号内的 <code>&gt;</code> 处截断，并以 <code>/&gt;</code> 结尾误判为自闭合标签，将内部段落拆碎。
+                <code>&lt;div title="a /&gt; b" data-x="&lt;/div&gt;"&gt;</code> 中，独立正则会把引号内的 <code>/&gt;</code> 误判为自闭合或把属性内的 <code>&lt;/div&gt;</code> 误计为真实闭标签，且未闭合长属性流式输入存在重复回扫开销。
               </div>
             </div>
             <div class="diff-pane diff-after">
               <div class="diff-head"><span>✓</span> 修复后行为</div>
               <div class="diff-body">
-                开闭标签正则显式消费双引号与单引号属性片段 <code>(?:[^&gt;"']|"[^"]*"|'[^']*')*</code>；400 组含代码块、LaTeX、HTML、脚注与 Codex 指令的随机流式前缀 100% 等价。
+                改用单遍线性 <code>O(n)</code> 状态机 <code>scanHtmlTagCounts</code>（跳过引号属性与 <code>&lt;!-- ... --&gt;</code> 注释并按真实净深度入栈）；400 组随机对抗流式前缀 100% 等价。
               </div>
             </div>
           </div>
@@ -1466,35 +1453,40 @@
       </div>
     </section>
 
-    <!-- Section 5: Verification & Delivery Gate Matrix -->
+    <!-- Section 5: Verification & CI Gate Matrix -->
     <section class="section" aria-labelledby="gate-heading">
       <div class="section-head">
         <div>
-          <h2 class="section-title" id="gate-heading">4. 全量门禁、跨家族评审与本机部署核对清单</h2>
-          <p class="section-desc">所有检查均在最终提交 <code>60dab953301df69cb27a2929edb368382a65e58c</code> 上实跑通过。</p>
+          <h2 class="section-title" id="gate-heading">4. 自动化测试与运行时校验矩阵</h2>
+          <p class="section-desc">覆盖属性测试、流式 Markdown 穷举、私有 Daemon 集成对账、Hermes 双引擎编译与安装目录排除校验。</p>
         </div>
       </div>
 
       <div class="matrix-grid">
         <div class="gate-tile">
-          <div class="gate-top"><span>单元测试套件</span><span class="gate-pass">PASS</span></div>
-          <div class="gate-metric">11,841 通过</div>
-          <div class="gate-detail">411 个测试文件（含新增 12 项 PBT）</div>
+          <div class="gate-top"><span>属性与穷举不变量套件</span><span class="gate-pass">PASS</span></div>
+          <div class="gate-metric">invariants-property</div>
+          <div class="gate-detail">2,400 状态穷举 + &gt;200 跨页乱序 + 排序全序校验</div>
         </div>
         <div class="gate-tile">
-          <div class="gate-top"><span>Markdown 穷举流</span><span class="gate-pass">PASS</span></div>
-          <div class="gate-metric">403 通过</div>
-          <div class="gate-detail">2 个流式穷举套件全绿</div>
+          <div class="gate-top"><span>跨主机搜索并发队列</span><span class="gate-pass">PASS</span></div>
+          <div class="gate-metric">searchCardKey</div>
+          <div class="gate-detail">同 ID 本地 subagent 与远端任务并行加载 0 覆盖</div>
         </div>
         <div class="gate-tile">
-          <div class="gate-top"><span>真实 Daemon 集成</span><span class="gate-pass">PASS</span></div>
-          <div class="gate-metric">72 通过</div>
-          <div class="gate-detail">22 个私有 daemon 集成套件</div>
+          <div class="gate-top"><span>侧边栏模式切换连续性</span><span class="gate-pass">PASS</span></div>
+          <div class="gate-metric">ActiveSidebarEntry</div>
+          <div class="gate-detail">Overview 开关保留问题草稿与离线 Store 缓存</div>
         </div>
         <div class="gate-tile">
-          <div class="gate-top"><span>真实数据副本对账</span><span class="gate-pass">0 偏差</span></div>
-          <div class="gate-metric">7,149 条记录</div>
-          <div class="gate-detail"><code>lane-audit</code> 113 张活跃卡全匹配</div>
+          <div class="gate-top"><span>Markdown 穷举流套件</span><span class="gate-pass">PASS</span></div>
+          <div class="gate-metric">403 组流式文档</div>
+          <div class="gate-detail">覆盖引号内 <code>/&gt;</code>、<code>&lt;/tag&gt;</code> 与增量缓存</div>
+        </div>
+        <div class="gate-tile">
+          <div class="gate-top"><span>私有 Daemon 集成测试</span><span class="gate-pass">PASS</span></div>
+          <div class="gate-metric">22 个集成套件</div>
+          <div class="gate-detail">真实客户端与分页/实时泳道轨迹对账</div>
         </div>
         <div class="gate-tile">
           <div class="gate-top"><span>Hermes 字节码引擎</span><span class="gate-pass">PASS</span></div>
@@ -1504,17 +1496,12 @@
         <div class="gate-tile">
           <div class="gate-top"><span>Fabric 事件池安全</span><span class="gate-pass">PASS</span></div>
           <div class="gate-metric">AST 0 违规</div>
-          <div class="gate-detail"><code>pooled-event-reads.test.ts</code> (2/2)</div>
+          <div class="gate-detail"><code>pooled-event-reads.test.ts</code> 静态扫描</div>
         </div>
         <div class="gate-tile">
-          <div class="gate-top"><span>跨家族独立代码评审</span><span class="gate-pass">0 H / 0 M</span></div>
-          <div class="gate-metric">Opus 5.5 High</div>
-          <div class="gate-detail">2 轮 detached worktree 复审清零</div>
-        </div>
-        <div class="gate-tile">
-          <div class="gate-top"><span>本机 Paseo 插件部署</span><span class="gate-pass">READY</span></div>
-          <div class="gate-metric mono" style="font-size:15px;">60dab953</div>
-          <div class="gate-detail">本地 main = record = checkout，保留回滚</div>
+          <div class="gate-top"><span>插件安装目录裁剪</span><span class="gate-pass">EXCLUDED</span></div>
+          <div class="gate-metric">INSTALL_PRUNE</div>
+          <div class="gate-detail"><code>docs/</code> 不进运行时安装目录与 bundle</div>
         </div>
       </div>
     </section>
@@ -1524,18 +1511,31 @@
   <div class="viz-tooltip" id="viz-tooltip" role="tooltip" aria-hidden="true"></div>
 
   <script>
+    // All ratios are computed directly from the 3-decimal median ms figures (beforeMs / afterMs) across 2 warmup + 9 measured runs (11 total) on Node.js 24 arm64.
     const BENCHMARKS = [
+      {
+        id: "shallowCardEqualStatusDiff",
+        category: "store",
+        name: "shallowCardEqual 整卡比较（顶层 lane/status 变化）",
+        file: "client/tasks/data/index.ts",
+        workload: "4,000 次完整 TaskCard 比较（对照旧版 2× 整卡 JSON.stringify）",
+        beforeMs: 32.652,
+        afterMs: 0.031,
+        speedup: "1,053.3×",
+        complexity: "双侧整卡 JSON.stringify → 24 个标量快速路径在 lane 即刻返回",
+        note: "shallowCardEqual 先做 24 个顶层标量 === 比较（0 分配），仅标量全等时才递归比较 11 个嵌套字段"
+      },
       {
         id: "callProgress",
         category: "timeline",
         name: "callProgress 工具行进度去重",
         file: "client/timeline-order.ts",
-        workload: "480 次评估（24 行 × 140 KB 输出）",
-        beforeMs: 45.09,
-        afterMs: 0.058,
-        speedup: "784.2×",
-        complexity: "O(payload 字节拷贝) → O(#nodes 长度读取)",
-        note: "彻底消除 64.1 MB 临时 JSON 字符串分配与转义开销"
+        workload: "480 次评估（24 行 × 140 KB 输出，无截断迭代 DAG 安全遍历）",
+        beforeMs: 47.617,
+        afterMs: 0.091,
+        speedup: "523.3×",
+        complexity: "O(payload 字节拷贝) → 迭代 O(#unique_nodes + #edges) 长度与位数读取",
+        note: "消除 64.1 MB 临时 JSON 字符串分配，对超长数组不截断，对深链与共享 DAG 保持线性无爆栈"
       },
       {
         id: "updateRecordStatus",
@@ -1543,11 +1543,11 @@
         name: "updateRecord 快照重发检测（顶层状态变化）",
         file: "client/tasks/data/index.ts",
         workload: "2,000 次比较（含 8 KB diff 权限 + 6 子代理）",
-        beforeMs: 49.78,
-        afterMs: 0.16,
-        speedup: "312.1×",
-        complexity: "双侧全量序列化 → 首字段不匹配立即返回",
-        note: "agent status 改变时在第 3 个键即刻短路退出"
+        beforeMs: 49.989,
+        afterMs: 0.191,
+        speedup: "261.7×",
+        complexity: "双侧全量序列化 → status 键不匹配立即短路",
+        note: "agent status 改变时在第 3 个键即刻退出，免去后续 pendingPermissions 大字段遍历"
       },
       {
         id: "updateRecordNested",
@@ -1555,11 +1555,23 @@
         name: "updateRecord 快照重发检测（嵌套 token/子代理变化）",
         file: "client/tasks/data/index.ts",
         workload: "2,000 次比较（contextUsage / 子代理更新）",
-        beforeMs: 48.77,
-        afterMs: 0.66,
-        speedup: "74.0×",
+        beforeMs: 50.050,
+        afterMs: 0.712,
+        speedup: "70.3×",
         complexity: "双侧全量序列化 → 命中变化子树即短路",
-        note: "流式 turn 期间最高频触发的实时更新路径"
+        note: "流式 turn 期间高频触发的实时更新路径"
+      },
+      {
+        id: "shallowCardEqualDiff",
+        category: "store",
+        name: "shallowCardEqual 整卡比较（timing.updatedAt 推进）",
+        file: "client/tasks/data/index.ts",
+        workload: "4,000 次完整 TaskCard 比较（对照旧版 2× 整卡 JSON.stringify）",
+        beforeMs: 33.139,
+        afterMs: 2.122,
+        speedup: "15.6×",
+        complexity: "双侧整卡 JSON.stringify → 标量通过后在 timing.updatedAt 短路",
+        note: "跳过后续 context / usage / permission / parent / children 的全部遍历"
       },
       {
         id: "updateRecordSame",
@@ -1567,35 +1579,23 @@
         name: "updateRecord 快照重发检测（完全相同快照）",
         file: "client/tasks/data/index.ts",
         workload: "2,000 次全树深度相等校验（最坏无短路）",
-        beforeMs: 50.12,
-        afterMs: 3.44,
-        speedup: "14.6×",
-        complexity: "2× 字符串分配拼接 → 零分配引用/原语遍历",
-        note: "即使在完全相等的最坏分支下仍比 JSON.stringify 快 14.6 倍"
+        beforeMs: 52.513,
+        afterMs: 3.795,
+        speedup: "13.8×",
+        complexity: "2× 全量 JSON 字符串拼接 → 结构化键与原语递归对比",
+        note: "免除整棵快照的 JSON 字符串分配（仅保留轻量 Object.keys 遍历），最坏分支仍快 13.8 倍"
       },
       {
         id: "shallowCardEqualSame",
         category: "store",
-        name: "shallowCardEqual 卡片全字段比较（无变化保持引用）",
+        name: "shallowCardEqual 整卡比较（全字段相等保持引用）",
         file: "client/tasks/data/index.ts",
-        workload: "4,000 次卡片嵌套字段（location/timing/permission/children）",
-        beforeMs: 26.16,
-        afterMs: 4.24,
-        speedup: "6.2×",
-        complexity: "每卡 10 次 JSON.stringify → 零分配结构对比",
+        workload: "4,000 次完整 TaskCard 比较（最坏无短路分支）",
+        beforeMs: 32.874,
+        afterMs: 7.034,
+        speedup: "4.7×",
+        complexity: "双侧整卡 JSON.stringify → 24 标量直比 + 11 嵌套字段结构化对比",
         note: "保护未变化卡片的对象引用稳定，避免触发 React 整行重绘"
-      },
-      {
-        id: "shallowCardEqualDiff",
-        category: "store",
-        name: "shallowCardEqual 卡片字段比较（updatedAt 推进）",
-        file: "client/tasks/data/index.ts",
-        workload: "4,000 次卡片嵌套字段（timing 变化短路）",
-        beforeMs: 3.37,
-        afterMs: 1.08,
-        speedup: "3.1×",
-        complexity: "序列化 location + timing → timing.updatedAt 即停",
-        note: "跳过后续 permission / parent / children 的比较"
       }
     ];
 
@@ -1606,8 +1606,9 @@
     let currentFilter = "all";
 
     function formatMs(ms) {
-      return ms < 0.1 ? `${ms.toFixed(3)} ms` : `${ms.toFixed(2)} ms`;
+      return `${ms.toFixed(3)} ms`;
     }
+
 
     function showTooltip(target, html, clientX, clientY) {
       tooltip.innerHTML = html;

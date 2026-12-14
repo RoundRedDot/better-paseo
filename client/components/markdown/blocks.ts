@@ -55,43 +55,210 @@ const voidElements: Record<string, true> = {
   wbr: true,
 };
 
-const openTagPatternCache = new Map<string, RegExp>();
-const closeTagPatternCache = new Map<string, RegExp>();
+function isTagBoundaryChar(ch: string | undefined, allowSlash: boolean): boolean {
+  return ch === ">" || ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || (allowSlash && ch === "/");
+}
 
-function getOpenTagPattern(tagName: string): RegExp {
+function matchesAsciiCaseInsensitive(text: string, offset: number, targetLower: string): boolean {
+  if (offset + targetLower.length > text.length) return false;
+  for (let i = 0; i < targetLower.length; i++) {
+    const code = text.charCodeAt(offset + i);
+    const lower = code >= 65 && code <= 90 ? code + 32 : code;
+    if (lower !== targetLower.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+interface HtmlScanState {
+  inComment: boolean;
+  inTag: boolean;
+  isClose: boolean;
+  isTarget: boolean;
+  quote: number;
+  lastNonSpaceBeforeClose: number;
+}
+
+function createHtmlScanState(): HtmlScanState {
+  return { inComment: false, inTag: false, isClose: false, isTarget: false, quote: 0, lastNonSpaceBeforeClose: 0 };
+}
+
+/**
+ * Single-pass linear `O(n)` HTML tag scanner carrying comment and quoted-attribute
+ * state across blank-line token boundaries while an HTML block remains open:
+ * - ignores `/>` and literal `</tag>` inside single- or double-quoted attributes or `<!-- ... -->` comments, even when spanning blank lines across tokens;
+ * - avoids quadratic rescanning when an unclosed `<tag attr="...` streams in.
+ */
+/**
+ * Precomputes in a single right-to-left linear `O(n)` pass over `block` the end offset (`closeStart + openLen`)
+ * of the nearest matching CommonMark inline code-span closer for every candidate opener position:
+ * - A maximal backtick run at `[pos, pos + count)` is a valid closer of length `count` (inside an open code span,
+ *   preceding `\` backslashes are literal per CommonMark §6.1, and per CommonMark a backtick run inside `<span title="`">`
+ *   DOES close an ALREADY-OPEN prose code span!).
+ * - When preceded by an odd number of `\` backslashes, only the single adjacent backtick at `pos` is escaped (matching
+ *   `marked.js`), so any remaining `count - 1` backticks at `pos + 1` form a candidate opener of length `count - 1`!
+ * - Because `nextCloserByLen` is maintained right-to-left, each opener looks up its nearest equal-length closer in `O(1)`
+ *   with zero rescanning even under 1..k distinct unmatched run lengths, AND backticks skipped inside HTML attributes or
+ *   HTML comments are simply never queried as openers!
+ */
+function buildInlineCodeOpeners(block: string): Map<number, number> | null {
+  const firstTick = block.indexOf("`");
+  if (firstTick === -1) return null;
+  const len = block.length;
+  const runs: Array<{ start: number; count: number; oddBackslashes: boolean }> = [];
+
+  for (let pos = firstTick; pos < len;) {
+    if (block.charCodeAt(pos) !== 96 /* ` */) {
+      const next = block.indexOf("`", pos + 1);
+      if (next === -1) break;
+      pos = next;
+    }
+    let bs = 0;
+    while (pos - 1 - bs >= 0 && block.charCodeAt(pos - 1 - bs) === 92 /* \ */) {
+      bs += 1;
+    }
+    let count = 1;
+    while (pos + count < len && block.charCodeAt(pos + count) === 96 /* ` */) {
+      count += 1;
+    }
+    runs.push({ start: pos, count, oddBackslashes: (bs & 1) === 1 });
+    pos += count;
+  }
+
+  const nextCloserByLen = new Map<number, number>();
+  const openerEnds = new Map<number, number>();
+
+  for (let idx = runs.length - 1; idx >= 0; idx -= 1) {
+    const run = runs[idx]!;
+    if (run.oddBackslashes) {
+      if (run.count > 1) {
+        const openLen = run.count - 1;
+        const closeStart = nextCloserByLen.get(openLen);
+        if (closeStart !== undefined) {
+          openerEnds.set(run.start + 1, closeStart + openLen);
+        }
+      }
+    } else {
+      const closeStart = nextCloserByLen.get(run.count);
+      if (closeStart !== undefined) {
+        openerEnds.set(run.start, closeStart + run.count);
+      }
+    }
+    nextCloserByLen.set(run.count, run.start);
+  }
+
+  return openerEnds.size > 0 ? openerEnds : null;
+}
+
+function scanHtmlTagCounts(
+  block: string,
+  tagName: string,
+  state: HtmlScanState,
+  allowInlineCodeSpans = false,
+): { opened: number; closed: number } {
   const tag = tagName.toLowerCase();
-  let pattern = openTagPatternCache.get(tag);
-  if (!pattern) {
-    pattern = new RegExp(`<${tag}(?=[\\s>/])(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
-    openTagPatternCache.set(tag, pattern);
-  }
-  return pattern;
-}
+  const isVoid = voidElements[tag] === true;
+  const openerEnds = allowInlineCodeSpans ? buildInlineCodeOpeners(block) : null;
+  let opened = 0;
+  let closed = 0;
+  let i = 0;
+  const len = block.length;
 
-function getCloseTagPattern(tagName: string): RegExp {
-  const tag = tagName.toLowerCase();
-  let pattern = closeTagPatternCache.get(tag);
-  if (!pattern) {
-    pattern = new RegExp(`</${tag}(?=[\\s>])(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
-    closeTagPatternCache.set(tag, pattern);
-  }
-  return pattern;
-}
+  while (i < len) {
+    if (state.inComment) {
+      const commentEnd = block.indexOf("-->", i);
+      if (commentEnd === -1) return { opened, closed };
+      state.inComment = false;
+      i = commentEnd + 3;
+      continue;
+    }
 
-function countNonSelfClosingOpenTags(block: string, tagName: string): number {
-  if (voidElements[tagName.toLowerCase()] === true) return 0;
-  const matches = block.match(getOpenTagPattern(tagName));
-  if (!matches) return 0;
-  let count = 0;
-  for (const match of matches) {
-    if (!match.trimEnd().endsWith("/>")) count += 1;
-  }
-  return count;
-}
+    if (state.inTag) {
+      let closedAngle = -1;
+      while (i < len) {
+        const c = block.charCodeAt(i);
+        if (state.quote !== 0) {
+          if (c === state.quote) state.quote = 0;
+          state.lastNonSpaceBeforeClose = c;
+        } else if (c === 34 /* " */ || c === 39 /* ' */) {
+          state.quote = c;
+          state.lastNonSpaceBeforeClose = c;
+        } else if (c === 62 /* > */) {
+          closedAngle = i;
+          break;
+        } else if (c !== 32 /* space */ && c !== 9 /* \t */ && c !== 10 /* \n */ && c !== 13 /* \r */) {
+          state.lastNonSpaceBeforeClose = c;
+        }
+        i += 1;
+      }
+      if (closedAngle === -1) return { opened, closed };
+      if (state.isTarget) {
+        if (state.isClose) {
+          closed += 1;
+        } else if (!isVoid && state.lastNonSpaceBeforeClose !== 47 /* / */) {
+          opened += 1;
+        }
+      }
+      state.inTag = false;
+      state.quote = 0;
+      i = closedAngle + 1;
+      continue;
+    }
 
-function countClosingTags(block: string, tagName: string): number {
-  const matches = block.match(getCloseTagPattern(tagName));
-  return matches ? matches.length : 0;
+    // Lazily look up `O(1)` right-to-left precomputed CommonMark inline code-span end ONLY when outside HTML tags
+    // and comments, so backticks inside `<span title="`">` or `<!-- ` -->` never steal prose code-span openers!
+    if (openerEnds !== null && block.charCodeAt(i) === 96 /* ` */) {
+      const spanEnd = openerEnds.get(i);
+      if (spanEnd !== undefined) {
+        i = spanEnd;
+        continue;
+      }
+    }
+
+    if (block.charCodeAt(i) !== 60 /* < */) {
+      i += 1;
+      continue;
+    }
+    // Enter HTML comments `<!-- ... -->` (persisting across tokens if unclosed).
+    if (
+      i + 3 < len &&
+      block.charCodeAt(i + 1) === 33 /* ! */ &&
+      block.charCodeAt(i + 2) === 45 /* - */ &&
+      block.charCodeAt(i + 3) === 45 /* - */
+    ) {
+      state.inComment = true;
+      i += 4;
+      continue;
+    }
+    const isClose = i + 1 < len && block.charCodeAt(i + 1) === 47 /* / */;
+    const nameStart = isClose ? i + 2 : i + 1;
+    const firstCode = nameStart < len ? block.charCodeAt(nameStart) : 0;
+    const isAsciiAlpha = (firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122);
+    if (!isAsciiAlpha) {
+      i += 1;
+      continue;
+    }
+    // Consume any HTML open/close tag together with its quoted attributes so a
+    // literal `</tracked>` inside `<other title="</tracked>">` or `<x:y title="</tracked>">`
+    // never counts (matching `openingTagPattern` character set `[A-Za-z][A-Za-z0-9:_-]*`)!
+    let nameEnd = nameStart + 1;
+    while (nameEnd < len) {
+      const c = block.charCodeAt(nameEnd);
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45 /* - */ || c === 58 /* : */ || c === 95 /* _ */) nameEnd += 1;
+      else break;
+    }
+    if (!isTagBoundaryChar(block[nameEnd], !isClose)) {
+      i += 1;
+      continue;
+    }
+    state.inTag = true;
+    state.isClose = isClose;
+    state.isTarget = nameEnd - nameStart === tag.length && matchesAsciiCaseInsensitive(block, nameStart, tag);
+    state.quote = 0;
+    state.lastNonSpaceBeforeClose = 0;
+    i = nameEnd;
+  }
+
+  return { opened, closed };
 }
 
 function countDoubleDollars(str: string): number {
@@ -158,6 +325,8 @@ function isOutputFile(token: Token): boolean {
 function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
   const merged: string[] = [];
   const htmlStack: string[] = [];
+  let pendingOuterHtmlTag: string | null = null;
+  let htmlScanState = createHtmlScanState();
   // Whether the last block holds only output files (and the blank lines between them).
   let outputRun = false;
   // Index in `tokens` up to which a closed multiline `\[...\]` span stays merged.
@@ -168,16 +337,38 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
     const current = token.raw;
     const count = merged.length;
 
-    // Inside an HTML block: everything joins it until its tag closes.
-    if (htmlStack.length > 0) {
+    // Inside an HTML block (including when the outer opening tag's quoted attribute or comment spans across a blank line).
+    if (htmlStack.length > 0 || pendingOuterHtmlTag !== null) {
       merged[count - 1] += current;
-      const tracked = htmlStack[htmlStack.length - 1] ?? "";
-      const opened = countNonSelfClosingOpenTags(current, tracked);
-      const closed = countClosingTags(current, tracked);
-      for (let i = 0; i < opened; i += 1) htmlStack.push(tracked);
-      for (let i = 0; i < closed; i += 1) {
-        if (htmlStack.length > 0 && htmlStack[htmlStack.length - 1] === tracked) htmlStack.pop();
+      // Do not scan inside fenced/indented Markdown `code` tokens, self-contained `math` tokens, or custom composite
+      // tokens (`details`, `insight`) whose nested code fences were already balanced by their own tokenizer, unless we are
+      // already mid-stream inside an unclosed raw HTML comment or tag attribute!
+      if (
+        !htmlScanState.inComment &&
+        !htmlScanState.inTag &&
+        (token.type === "code" || token.type === "math" || token.type === "details" || token.type === "insight")
+      ) {
+        continue;
       }
+      const tracked = htmlStack[htmlStack.length - 1] ?? pendingOuterHtmlTag ?? "";
+      // Build the inline-code index for any non-HTML prose token: `scanHtmlTagCounts` checks `state.inComment`
+      // and `state.inTag` at every character BEFORE consulting `openerEnds`, so prose code spans following a
+      // cross-token `-->` or closing `>` on the same token are still protected!
+      const allowInlineCodeSpans = token.type !== "html";
+      const { opened, closed } = scanHtmlTagCounts(current, tracked, htmlScanState, allowInlineCodeSpans);
+      if (pendingOuterHtmlTag !== null) {
+        const netDepth = opened - closed;
+        for (let depth = 0; depth < netDepth; depth += 1) htmlStack.push(tracked);
+        if (htmlStack.length > 0 || (!htmlScanState.inTag && !htmlScanState.inComment)) {
+          pendingOuterHtmlTag = null;
+        }
+      } else {
+        for (let i = 0; i < opened; i += 1) htmlStack.push(tracked);
+        for (let i = 0; i < closed; i += 1) {
+          if (htmlStack.length > 0 && htmlStack[htmlStack.length - 1] === tracked) htmlStack.pop();
+        }
+      }
+      if (htmlStack.length === 0 && pendingOuterHtmlTag === null) htmlScanState = createHtmlScanState();
       continue;
     }
 
@@ -185,11 +376,22 @@ function mergeTokensIntoBlocks(tokens: readonly Token[]): string[] {
       const opening = openingTagPattern.exec(current);
       if (opening) {
         const tag = opening[1] ?? "";
-        if (countNonSelfClosingOpenTags(current, tag) > countClosingTags(current, tag)) {
+        htmlScanState = createHtmlScanState();
+        const { opened, closed } = scanHtmlTagCounts(current, tag, htmlScanState);
+        const netDepth = opened - closed;
+        for (let depth = 0; depth < netDepth; depth += 1) {
           htmlStack.push(tag);
+        }
+        if (htmlStack.length === 0) {
+          if ((htmlScanState.inTag && htmlScanState.isTarget && !htmlScanState.isClose && !voidElements[tag.toLowerCase()]) || htmlScanState.inComment) {
+            pendingOuterHtmlTag = tag;
+          } else {
+            htmlScanState = createHtmlScanState();
+          }
         }
       }
     }
+
 
     // marked 18 gives a block's trailing blank lines their own `space` token;
     // a bare space is never content, so it folds into the block before it.

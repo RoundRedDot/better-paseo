@@ -39,7 +39,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, readKey, remoteCard, remoteUnarchiveBlocked, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -241,7 +241,7 @@ export interface TaskDetailCardsProps extends TimeSource {
   onJump?(agentId: string): void;
   /** A phone navigation captures both pages before the card unmounts. */
   onJumpWithScroll?(agentId: string, offsets: DetailScrollOffsets): void;
-  onSubtaskMenu?(agentId: string, point: { x: number; y: number }): void;
+  onSubtaskMenu?(agentId: string, point: { x: number; y: number }, subagentParentId?: string | null): void;
   titleUpdates?: TitleUpdateControl;
   /** The real session whose settings and model translate this card's messages. */
   translationAgentId?: string;
@@ -594,14 +594,14 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
             {tabBar}
             <TabPages {...(!props.touch ? { style: { flex: 1, minHeight: 0 } } : {})}>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "info" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "info" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-info`} ref={infoSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { infoSticky.changed(); publishBody("info", { content: height }); }} testID="detail-tab-info-scroll">
+                <ScrollView key={`${searchMessageKey(card)}-info`} ref={infoSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("info", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("info", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { infoSticky.changed(); publishBody("info", { content: height }); }} testID="detail-tab-info-scroll">
                   <ScrollStickyContext.Provider value={infoSticky.value}>
                     {info.map((section, index) => sectionView(section, index > 0))}
                   </ScrollStickyContext.Provider>
                 </ScrollView>
               </View>
               <View style={props.touch ? { flex: 1, minHeight: 0, display: tab === "messages" ? "flex" : "none" } : { position: "absolute", inset: 0, ...({ visibility: tab === "messages" ? "visible" : "hidden" } as object) }}>
-                <ScrollView key={`${card.id}-messages`} ref={messagesSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { messagesSticky.changed(); publishBody("messages", { content: height }); }} testID="detail-tab-messages-scroll">
+                <ScrollView key={`${searchMessageKey(card)}-messages`} ref={messagesSticky.ref} style={{ flex: 1 }} {...detailScrollProps("inset")} scrollEventThrottle={16} onScroll={(event) => publishBody("messages", scrollEdgePatch(event.nativeEvent))} onLayout={(event) => publishBody("messages", { viewport: event.nativeEvent.layout.height })} onContentSizeChange={(_width, height) => { messagesSticky.changed(); publishBody("messages", { content: height }); }} testID="detail-tab-messages-scroll">
                   <ScrollStickyContext.Provider value={messagesSticky.value}>
                     {messages.map((section, index) => sectionView(section, index > 0))}
                     {pendingQuestions}
@@ -642,7 +642,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
       <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), { flex: 1, minHeight: 0, flexDirection: "row" }]}>
         {/* Plain views share the width (a ScrollView's own flex is not honoured on iOS); each scroll fills its half. */}
         <View style={{ flex: 1.2, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-head`} ref={headSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={headSticky.changed} testID="detail-column-head">
+          <ScrollView key={`${searchMessageKey(card)}-head`} ref={headSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={headSticky.changed} testID="detail-column-head">
             <ScrollStickyContext.Provider value={headSticky.value}>
               <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} gutter={gutter} />
               {leftSections.map((section) => sectionView(section, true))}
@@ -651,7 +651,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
         </View>
         <View style={{ width: StyleSheet.hairlineWidth, marginVertical: 12, backgroundColor: tokens.card.border }} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <ScrollView key={`${card.id}-sections`} ref={sectionsSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={sectionsSticky.changed} testID="detail-column-sections">
+          <ScrollView key={`${searchMessageKey(card)}-sections`} ref={sectionsSticky.ref} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 2, paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={sectionsSticky.changed} testID="detail-column-sections">
             <ScrollStickyContext.Provider value={sectionsSticky.value}>
               {rightOrder.map((section, index) => sectionView(section, index > 0))}
               {pendingQuestions}
@@ -665,7 +665,7 @@ function TaskDetailContent(given: TaskDetailCardsProps) {
     <View testID={props.testID ?? "detail-cards"} style={[detailCardFrame(tokens), props.scrollBody ? { flexShrink: 1, minHeight: 0 } : null]}>
       <DetailHeader {...props} m={m} tokens={tokens} now={now} time={time} />
       {props.scrollBody ? (
-        <ScrollView key={card.id} ref={bodySticky.ref} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={bodySticky.changed} testID="detail-body-scroll">
+        <ScrollView key={searchMessageKey(card)} ref={bodySticky.ref} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }} {...detailScrollProps("inset")} onContentSizeChange={bodySticky.changed} testID="detail-body-scroll">
           <ScrollStickyContext.Provider value={bodySticky.value}>
             {sections}
             {pendingQuestions}
@@ -838,7 +838,8 @@ function DetailStatusRow(props: Inner & { fixed?: boolean }) {
 function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   const { card, m, tokens, touch = false } = props;
   const { hovered: backHovered, hoverProps: backHoverProps } = useHover();
-  const titleUpdate = useTitleUpdateState(props.titleUpdates, card.id);
+  const effectiveTitleUpdates = card.subagent ? undefined : props.titleUpdates;
+  const titleUpdate = useTitleUpdateState(effectiveTitleUpdates, card.id);
   const streamedTitle = titleUpdate.state === "running" ? titleUpdate.text?.replace(/\s+/g, " ").trim() : undefined;
   const shownTitle = useRevealedTitle(streamedTitle || (titleUpdate.state === "done" ? titleUpdate.title : card.title), Boolean(streamedTitle) || titleUpdate.state === "done");
   const updatingTitle = titleUpdate.state === "running" || titleUpdate.state === "done" && shownTitle !== titleUpdate.title || titleUpdate.state === "idle" && shownTitle !== card.title;
@@ -847,8 +848,8 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
   const titleOpen = foldedTitle.id === card.id && foldedTitle.open;
   const titleLine = Math.round(HOST_LINE.base * useTasksFontScale());
   useEffect(() => {
-    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) props.titleUpdates?.showUndo(card.id);
-  }, [titleUpdate, shownTitle, card.id, props.titleUpdates]);
+    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) effectiveTitleUpdates?.showUndo(card.id);
+  }, [titleUpdate, shownTitle, card.id, effectiveTitleUpdates]);
   const cardText = cardStrings(props.language);
   const { pair } = cardText.hint;
   const small = F.sm;
@@ -1019,7 +1020,7 @@ function DetailHeader(props: Inner & { hideStatus?: boolean }) {
               </FoldedText>}
         </View>
         <View pointerEvents="box-none" style={{ position: "absolute", right: 0, top: 0 }}>
-          <TitleUndo agentId={card.id} control={props.titleUpdates} tokens={tokens} language={props.language} touch={touch} fadeColor={tokens.card.background} unifiedHover />
+          <TitleUndo agentId={card.id} control={effectiveTitleUpdates} tokens={tokens} language={props.language} touch={touch} fadeColor={tokens.card.background} unifiedHover />
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }} testID="detail-agent">
@@ -1947,12 +1948,12 @@ function Subtasks(props: Inner) {
   const touch = m.touch;
   const row = (child: TaskChild) => (
         <SubtaskRow
-          key={child.id}
+          key={`${child.kind ?? "agent"}:${child.id}`}
           tokens={tokens}
           theme={props.theme}
           language={props.language}
           child={child}
-          titleUpdates={props.titleUpdates}
+          titleUpdates={child.kind === "provider" ? undefined : props.titleUpdates}
           touch={props.touch === true || Platform.OS !== "web"}
           backdrop={tokens.card.background}
           unifiedUndo
@@ -1964,7 +1965,7 @@ function Subtasks(props: Inner) {
           pressTip={child.kind === "provider" ? cardText.openParentTab : words.locate}
           openTip={child.kind === "provider" ? cardText.openParentTab : props.strings.openTab}
           onPress={subtaskPress(props, child)}
-          onContextMenu={props.onSubtaskMenu ? (point) => props.onSubtaskMenu?.(child.id, point) : undefined}
+          onContextMenu={props.onSubtaskMenu ? (point) => props.onSubtaskMenu?.(child.id, point, child.kind === "provider" ? card.id : null) : undefined}
           onLongPress={touch && props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
           onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
         />

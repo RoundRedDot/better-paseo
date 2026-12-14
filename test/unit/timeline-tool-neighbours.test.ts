@@ -1,9 +1,9 @@
 import React from "react";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ToolCallView } from "../../client/tools/classify";
 import { hostStacksRows, noteRowGap, resetHostRowGap } from "../../client/host-row-gap";
 import {
-  hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, type ViewBox,
+  hasEntryAfter, nextEntryIsRow, registerTimelineEntry, setCallProgressListenerForTests, useHasEntryAfter, useNextEntryIsRow, useTimelineEntry, useTimelineToolGroup, valueRichness, type ViewBox,
 } from "../../client/timeline-order";
 
 const regroupProbe = vi.hoisted(() => ({ read: undefined as ((entries: readonly object[]) => void) | undefined }));
@@ -463,4 +463,136 @@ it("samples split calls together and reuses progress for unchanged result object
     spy.mockRestore();
     resetHostRowGap();
   }
+});
+
+describe("valueRichness monotonicity and graph safety", () => {
+  it("strictly increases when null fields are filled (e.g. exitCode null -> 0 or 1), numeric metrics grow in digits, or deeply nested tool inputs expand", async () => {
+    const earlyRunning = { status: "running", durationMs: 9, input: { a: { b: { c: { d: { e: { f: { g: { h: { i: { j: { k: { l: { m: "x" } } } } } } } } } } } } } };
+    const laterDuration = { ...earlyRunning, durationMs: 1000 };
+    const laterDeep = { status: "running", durationMs: 9, input: { a: { b: { c: { d: { e: { f: { g: { h: { i: { j: { k: { l: { m: "expanded-payload" } } } } } } } } } } } } } };
+
+    expect(valueRichness(laterDuration)).toBeGreaterThan(valueRichness(earlyRunning));
+    expect(valueRichness(laterDeep)).toBeGreaterThan(valueRichness(earlyRunning));
+
+    // Filling `exitCode: null -> 0` or `null -> 1` in a `worktree_setup` call strictly increases richness
+    // AND wins real `useTimelineToolGroup` duplicate deduplication!
+    const worktreeNull: ToolCallView = {
+      id: "wt-1",
+      callId: "wt-1",
+      title: "Worktree setup",
+      tool: "worktree_setup",
+      status: "completed",
+      worktree: {
+        worktreePath: "/tmp/wt",
+        branchName: "feat/x",
+        log: "",
+        commands: [{ index: 1, command: "npm ci", cwd: "/tmp/wt", log: "", status: "completed", exitCode: null }],
+      },
+    };
+    const worktreeZero: ToolCallView = {
+      ...worktreeNull,
+      worktree: {
+        ...worktreeNull.worktree!,
+        commands: [{ ...worktreeNull.worktree!.commands[0]!, exitCode: 0 }],
+      },
+    };
+    const worktreeFail: ToolCallView = {
+      ...worktreeNull,
+      worktree: {
+        ...worktreeNull.worktree!,
+        commands: [{ ...worktreeNull.worktree!.commands[0]!, exitCode: 1 }],
+      },
+    };
+    expect(valueRichness(worktreeZero)).toBeGreaterThan(valueRichness(worktreeNull));
+    expect(valueRichness(worktreeFail)).toBeGreaterThan(valueRichness(worktreeNull));
+
+    // Combined command `status: "running" -> "failed"` (7 chars -> 6 chars!) + `exitCode: null -> 1` MUST ALSO strictly increase richness!
+    const worktreeCmdRunning: ToolCallView = {
+      ...worktreeNull,
+      worktree: {
+        ...worktreeNull.worktree!,
+        commands: [{ ...worktreeNull.worktree!.commands[0]!, status: "running", exitCode: null }],
+      },
+    };
+    const worktreeCmdFailed: ToolCallView = {
+      ...worktreeNull,
+      worktree: {
+        ...worktreeNull.worktree!,
+        commands: [{ ...worktreeNull.worktree!.commands[0]!, status: "failed", exitCode: 1 }],
+      },
+    };
+    expect(valueRichness(worktreeCmdFailed)).toBeGreaterThan(valueRichness(worktreeCmdRunning));
+
+    // Streaming arbitrary nested `input.status` character-by-character — BOTH `"running"` AND words passing through
+    // terminal prefixes (`"error" -> "errored"`, `"done" -> "done_all"`, `"failed" -> "failed_retry"`) — MUST remain
+    // strictly monotonic at every character!
+    for (const word of ["running", "errored", "done_all", "failed_retry", "completed_ok"]) {
+      // Test BOTH a plain `{ status }` object AND a shape-colliding `{ index: 1, command: "build", exitCode: null, status }` tool input!
+      let prevPlain = valueRichness({ status: "" });
+      let prevCommandShape = valueRichness({ index: 1, command: "build", exitCode: null, status: "" });
+      for (let len = 1; len <= word.length; len++) {
+        const prefix = word.slice(0, len);
+        const nextPlain = valueRichness({ status: prefix });
+        const nextCommandShape = valueRichness({ index: 1, command: "build", exitCode: null, status: prefix });
+        expect(nextPlain).toBeGreaterThan(prevPlain);
+        expect(nextCommandShape).toBeGreaterThan(prevCommandShape);
+        prevPlain = nextPlain;
+        prevCommandShape = nextCommandShape;
+      }
+    }
+
+    // Mount duplicate rows for the same `callId` in `useTimelineToolGroup` (`old` has `exitCode: null`, `new` has `exitCode: 1`):
+    // `old` MUST be marked `leftBehind` (group === null) while `new` wins and keeps the group!
+    const groupSnaps = new Map<string, Snapshot>();
+    function DupProbe({ rowKey, tool, top }: { rowKey: string; tool: ToolCallView; top: number }) {
+      const view = React.useMemo(() => ({ current: { getBoundingClientRect: () => ({ left: 0, top, width: 500, height: 40 }) } }), [top]);
+      groupSnaps.set(rowKey, useTimelineToolGroup("agent-wt-dup", 100, tool, true, view, true));
+      return null;
+    }
+    let dupRenderer!: ReturnType<typeof create>;
+    await act(async () => {
+      dupRenderer = create(
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(DupProbe, { key: "old", rowKey: "old", tool: worktreeNull, top: 20 }),
+          React.createElement(DupProbe, { key: "new", rowKey: "new", tool: worktreeFail, top: 80 }),
+        ),
+      );
+    });
+    try {
+      expect(groupSnaps.get("old")?.group).toBeNull();
+      expect(groupSnaps.get("new")?.group).toHaveLength(1);
+      expect(groupSnaps.get("new")?.group?.[0]?.worktree?.commands[0]?.exitCode).toBe(1);
+    } finally {
+      await act(async () => dupRenderer.unmount());
+    }
+  });
+
+  it("evaluates shared-reference diamond DAGs, reference cycles, and 3,000-deep chains in linear time without stack overflow", () => {
+    // 30-level binary diamond DAG (2^30 = 1B paths if shared nodes were re-traversed!)
+    let dag: Record<string, unknown> = { leaf: "payload" };
+    for (let i = 0; i < 30; i++) {
+      dag = { left: dag, right: dag };
+    }
+    const t0 = performance.now();
+    const dagScore = valueRichness(dag);
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(dagScore).toBeGreaterThan(0);
+
+    // Direct cycle
+    const cyclic: Record<string, unknown> = { name: "cycle" };
+    cyclic.self = cyclic;
+    expect(valueRichness(cyclic)).toBeGreaterThan(0);
+
+    // 3,000-level single chain (exceeds typical recursive stack frame budget if recursive)
+    let deep: Record<string, unknown> = { end: "ok" };
+    for (let i = 0; i < 3_000; i++) deep = { next: deep };
+    expect(valueRichness(deep)).toBeGreaterThan(0);
+
+    // 5,000-element array where ONLY the final element grew (no step truncation!)
+    const base5000 = { status: "running", items: Array.from({ length: 5_000 }, (_, i) => (i === 4_999 ? "short" : "x")) };
+    const grown5000 = { status: "running", items: Array.from({ length: 5_000 }, (_, i) => (i === 4_999 ? "much-longer-final-result" : "x")) };
+    expect(valueRichness(grown5000)).toBeGreaterThan(valueRichness(base5000));
+  });
 });

@@ -17,7 +17,7 @@ import { useTodoSummary } from "../data/todo-summary";
 import { searchTimelineEligible } from "../data/search-first-prompts";
 import { SpinnerRing } from "../cards/status-icon";
 import { tipProps } from "../cards/card-hints";
-import { hostKeyOf, readKey, remoteCard, taskKey, type LaneId, type TaskCard } from "../model";
+import { hostKeyOf, readKey, remoteCard, searchMessageKey, taskKey, type LaneId, type TaskCard } from "../model";
 import { GLYPH_LINE, HAIRLINE, MOTION } from "./board-style";
 import { filterSummary, readFilterOptions } from "./filter-options";
 import type { BoardStrings } from "./strings";
@@ -451,7 +451,8 @@ export function CardCell(props: CardCellProps) {
       todoOn={board.visible && !card.subagent && !card.closed && board.fields.plan}
       query={query}
       searchStatus={board.searchStatus}
-      searchPromptUnavailable={!searchTimelineEligible(card, board.cardById)}
+      searchPromptUnavailable={!searchTimelineEligible(card, (_key, id) => board.cardOn(id ?? card.id, null))}
+
       requestIcon={board.requestIcon}
       fields={board.fields}
       titleLines={board.titleLines === "all" ? null : Number(board.titleLines)}
@@ -467,7 +468,13 @@ export function CardCell(props: CardCellProps) {
       unarchiveAvailable={board.unarchive.availableOn(card.host)}
       unarchivePending={board.unarchive.pending(card.id, card.host)}
       archivePending={board.archive.pending(card.id, card.host)}
-      highlighted={board.highlighted !== null && board.highlighted.id === card.id && board.highlighted.host === hostKeyOf(card)}
+      highlighted={
+        board.highlighted !== null &&
+        board.highlighted.id === card.id &&
+        board.highlighted.host === hostKeyOf(card) &&
+        (board.highlighted.subagentParentId === undefined ||
+          (board.highlighted.subagentParentId === null ? !card.subagent : Boolean(card.subagent) && card.parent?.id === board.highlighted.subagentParentId))
+      }
       clock={board.clock}
       language={board.language}
     />
@@ -531,7 +538,7 @@ export const RaiseCell = createContext<((key: string, open: boolean) => void) | 
 export function RaisableCell(props: ViewProps & { item?: TaskCard; cellKey?: string; index?: number; children?: ReactNode }) {
   const raised = useContext(RaisedCellKey);
   const { item, cellKey: _cellKey, index: _index, style, ...rest } = props;
-  const up = raised !== null && item !== undefined && taskKey(item) === raised;
+  const up = raised !== null && item !== undefined && searchMessageKey(item) === raised;
   return <View {...rest} style={up ? [style, RAISED_SLOT] : style} />;
 }
 
@@ -549,12 +556,13 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   const flashOpacity = useFlash(props.visible ? arrival : 0);
   // A new task, once seen: its outline breathes in its lane's colour.
   const outline = useNewCardOutline(props.hostId, card, props.copy);
-  const motion = useCardMotion(card.id, nodeRef, props.copy, onArrive);
+  const cardMotionKey = searchMessageKey(card);
+  const motion = useCardMotion(cardMotionKey, nodeRef, props.copy, onArrive);
   useEffect(() => {
     if (!register) return;
-    register(card.id, nodeRef.current);
-    return () => register(card.id, null);
-  }, [register, card.id]);
+    register(cardMotionKey, nodeRef.current);
+    return () => register(cardMotionKey, null);
+  }, [register, cardMotionKey]);
   // Rendered cards only, once per project while the icon is missing; the data layer dedupes the fetch.
   const { requestIcon } = props;
   const projectId = useCardIconRequest(card, props.fields.project);
@@ -569,7 +577,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
   // its slot over the separator in its own cell, and its cell over the later cells and the footer.
   const [overlay, setOverlay] = useState(false);
   const raiseCell = useContext(RaiseCell);
-  const cellKey = taskKey(card);
+  const cellKey = cardMotionKey;
   const onOverlayChange = useCallback((open: boolean) => {
     setOverlay(open);
     raiseCell?.(cellKey, open);
@@ -600,7 +608,7 @@ const CardCellView = memo(function CardCellView(props: CardCellViewProps) {
             unarchivePending={props.unarchivePending}
             archivePending={props.archivePending}
             focused={props.focused}
-            focusId={props.copy ? undefined : `task-card-${card.id}`}
+            focusId={props.copy ? undefined : `task-card-${cardMotionKey}`}
             current={props.current}
             highlighted={props.highlighted}
             clock={props.clock}

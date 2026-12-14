@@ -78,8 +78,9 @@ export function SubtaskRow(props: SubtaskRowProps) {
   const fill = hoverFill(props.backdrop, tokens.foreground, hovered && !!props.onPress, pressed && !!props.onPress);
   const line = Math.round(HOST_LINE.smRead * scale);
   const target = touch ? 32 : 22;
-  const titleUpdate = useTitleUpdateState(props.titleUpdates, child.id);
-  const undoVisible = useTitleUndoState(props.titleUpdates, child.id)?.ready === true;
+  const subtaskTitleUpdates = child.kind === "provider" ? undefined : props.titleUpdates;
+  const titleUpdate = useTitleUpdateState(subtaskTitleUpdates, child.id);
+  const undoVisible = useTitleUndoState(subtaskTitleUpdates, child.id)?.ready === true;
   const [undoSlot, setUndoSlot] = useState(undoVisible);
   useEffect(() => {
     if (undoVisible) {
@@ -94,8 +95,8 @@ export function SubtaskRow(props: SubtaskRowProps) {
   const shownTitle = useRevealedTitle(streamedTitle || (titleUpdate.state === "done" ? titleUpdate.title : child.title), Boolean(streamedTitle) || titleUpdate.state === "done", props.animated !== false);
   const updatingTitle = titleUpdate.state === "running" || titleUpdate.state === "done" && shownTitle !== titleUpdate.title;
   useEffect(() => {
-    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) props.titleUpdates?.showUndo(child.id);
-  }, [titleUpdate, shownTitle, child.id, props.titleUpdates]);
+    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) subtaskTitleUpdates?.showUndo(child.id);
+  }, [titleUpdate, shownTitle, child.id, subtaskTitleUpdates]);
   const { prefix: tag, rest } = titlePrefix(shownTitle);
   return (
     <Pressable
@@ -163,7 +164,7 @@ export function SubtaskRow(props: SubtaskRowProps) {
         ) : null}
         {(undoVisible || undoSlot) ? (
           <View pointerEvents="box-none" style={{ position: "absolute", right: props.onOpen ? target + 4 : 0, top: (line - taskControlHeight(touch ? 44 : 30, scale)) / 2 }}>
-            <TitleUndo agentId={child.id} control={props.titleUpdates} tokens={tokens} language={props.language} touch={touch} fadeColor={fill} fadeHeight={line} unifiedHover={props.unifiedUndo} />
+            <TitleUndo agentId={child.id} control={subtaskTitleUpdates} tokens={tokens} language={props.language} touch={touch} fadeColor={fill} fadeHeight={line} unifiedHover={props.unifiedUndo} />
           </View>
         ) : null}
       </View>

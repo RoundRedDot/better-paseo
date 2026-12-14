@@ -154,29 +154,80 @@ export function setCallProgressListenerForTests(listener: (() => void) | null): 
 }
 
 /**
- * Measures payload richness in O(#nodes) without copying or escaping large
- * strings (unlike `JSON.stringify`, which allocates 140 KB+ strings per split call).
+ * Iterative `O(#unique_nodes + #edges)` payload richness scorer:
+ * - Never copies or escapes large strings (unlike `JSON.stringify`, which allocates 140 KB+ strings per split call).
+ * - Iterative explicit stack prevents JS call-stack overflow on arbitrarily deep single chains.
+ * - Permanent `visited` set per evaluation prevents exponential blowup on shared-reference DAGs and cycles without truncating large arrays/objects.
+ * - Numeric formatted digit length ensures numeric growth (e.g. `durationMs` 9 -> 1000) increases the score.
  */
-function valueRichness(value: unknown, depth = 0): number {
-  if (value === null || value === undefined) return 0;
-  if (typeof value === "string") return 1 + value.length;
-  if (typeof value === "number" || typeof value === "boolean") return 2;
-  if (depth >= 12 || typeof value !== "object") return 1;
-  if (Array.isArray(value)) {
-    let total = 2 + value.length;
-    for (let i = 0; i < value.length; i++) total += valueRichness(value[i], depth + 1);
-    return total;
-  }
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record);
-  let total = 2;
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i]!;
-    const v = record[key];
-    if (v !== undefined) total += key.length + valueRichness(v, depth + 1);
+export function valueRichness(value: unknown): number {
+  // Purely monotonic structural richness:
+  // - `null` / `undefined` score `0` (unfilled placeholders), strictly below any concrete scalar (`>= 2` for strings,
+  //   `>= 4` for numbers `3 + String(n).length` and booleans `4`/`5`).
+  // - Every string scores `2 + s.length`, strictly increasing by `+1` for EVERY streamed character on ALL objects
+  //   (regardless of field names or record shape!), while `status: "running" -> "failed"` (-1 char) paired with
+  //   `exitCode: null -> 1` (`0 -> +4`) still strictly increases by `+3`!
+  if (value === null) return 0;
+  if (value === undefined) return 0;
+  if (typeof value === "string") return 2 + value.length;
+  if (typeof value === "number") return 3 + String(value).length;
+  if (typeof value === "boolean") return value ? 4 : 5;
+  if (typeof value !== "object") return 2;
+
+  const visited = new Set<object>();
+  const stack: unknown[] = [value];
+  let total = 0;
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+
+    if (current === null || current === undefined) {
+      continue;
+    }
+    if (current === undefined) continue;
+    if (typeof current === "string") {
+      total += 2 + current.length;
+      continue;
+    }
+    if (typeof current === "number") {
+      total += 3 + String(current).length;
+      continue;
+    }
+    if (typeof current === "boolean") {
+      total += current ? 4 : 5;
+      continue;
+    }
+    if (typeof current !== "object") {
+      total += 2;
+      continue;
+    }
+    if (visited.has(current)) {
+      total += 1;
+      continue;
+    }
+    visited.add(current);
+    total += 2;
+    if (Array.isArray(current)) {
+      total += current.length;
+      for (let i = current.length - 1; i >= 0; i -= 1) {
+        stack.push(current[i]);
+      }
+    } else {
+      const record = current as Record<string, unknown>;
+      const keys = Object.keys(record);
+      for (let i = keys.length - 1; i >= 0; i -= 1) {
+        const key = keys[i]!;
+        const v = record[key];
+        if (v !== undefined) {
+          total += 3 + key.length;
+          stack.push(v);
+        }
+      }
+    }
   }
   return total;
 }
+
 
 /**
  * Settled before running, then the more the call has to say. A call only

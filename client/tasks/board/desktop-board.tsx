@@ -5,7 +5,8 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, taskKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMessageKey, taskKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
 import { HAIRLINE, MOTION, PANEL_RADIUS, boardPalette } from "./board-style";
@@ -405,7 +406,7 @@ export function DesktopBoard(props: {
     dragView.current = view;
     setDragWidth(width);
   }, []);
-  const highlightedLane = board.highlighted ? findCard(lanes, board.highlighted.id, board.highlighted.host)?.lane ?? null : null;
+  const highlightedLane = board.highlighted ? findCard(lanes, board.highlighted.id, board.highlighted.host, board.highlighted.subagentParentId)?.lane ?? null : null;
 
   // A floating panel lands on the lanes' right side, where the card just
   // clicked may sit: the row scrolls that card's lane out from under it. A
@@ -454,26 +455,26 @@ export function DesktopBoard(props: {
     return active ? flash : null;
   };
 
-  // `via`: the host of the card that asked; none for the board's own. Another host's same-id card is not the one asked for.
+  // `via`: the host of the card that asked; none for the board's own. Another host's or parent's same-id card is not the one asked for.
   const reveal = useCallback(
-    (agentId: string, via?: TaskHost) => {
+    (agentId: string, via?: TaskHost, subagentParentId?: string | null) => {
       const { board: current } = latest.current;
       const host = hostKeyOf({ host: via });
-      const location = findCard(current.lanes, agentId, host);
+      const location = findCard(current.lanes, agentId, host, subagentParentId);
       if (!location) {
-        if (current.cardOn(agentId, host)) current.toastMessage(current.strings.hiddenByFilters);
+        if (current.cardOn(agentId, host, subagentParentId)) current.toastMessage(current.strings.hiddenByFilters);
         else if (via) current.tasks.resolveParent(agentId, via);
         else current.tasks.resolveParent(agentId);
         return;
       }
       const wasCollapsed = latest.current.collapsed.includes(location.lane);
       if (wasCollapsed) setCollapsed((lanesNow) => lanesNow.filter((id) => id !== location.lane));
-      // Scrolled to where the task is by then, on its host: another host's task may have taken its id meanwhile.
+      // Scrolled to where the task is by then, on its host and subagent scope: another task may have taken its id meanwhile.
       setTimeout(() => {
-        const now = findCard(latest.current.board.lanes, agentId, host);
+        const now = findCard(latest.current.board.lanes, agentId, host, subagentParentId);
         if (now) scrollTo(now.lane, now.index);
       }, wasCollapsed ? 50 : 0);
-      current.highlight(agentId, host);
+      current.highlight(agentId, host, subagentParentId);
     },
     [setCollapsed, scrollTo],
   );
@@ -491,13 +492,14 @@ export function DesktopBoard(props: {
   const showCard = useCallback(
     (card: TaskCard, preview = false, parent?: string) => {
       if (!preview) setFocus(null);
-      dispatch({ type: "click", id: card.id, host: hostKeyOf(card), parent });
+      const subParent = card.subagent ? card.parent?.id ?? "" : null;
+      dispatch({ type: "click", id: card.id, host: hostKeyOf(card), parent, subagentParentId: subParent });
       const now = latest.current;
       if (!now.open) setShown("card");
       if (!now.narrow && now.preferred) return;
       if (sheetModeRef.current) {
         // The sheet covers the lanes' lower part: the card's list brings it to the top, above the sheet.
-        const location = findCard(now.board.lanes, card.id);
+        const location = findCard(now.board.lanes, card.id, hostKeyOf(card), subParent);
         if (location) setTimeout(() => scrollTo(location.lane, location.index, 0.05), 80);
         uncover(card.lane, LANES.edge);
       } else {
@@ -550,22 +552,22 @@ export function DesktopBoard(props: {
     if (isTyping(active)) return;
     const now = onScreen.current;
     const domCard = focusedTaskCard(root);
-    // The card in focus, on its host: once another host's task holds its id, the keys act on nothing.
-    const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.host) : now.focus;
+    // The card in focus, on its host and subagent scope: once another task holds its id, the keys act on nothing.
+    const keyFocus = domCard ? findCard(now.board.lanes, domCard.id, domCard.host, domCard.subagentParentId) : now.focus;
     if (domCard && !keyFocus) return;
     return { root, active, now, domCardId: domCard?.id, keyFocus };
   }, [rootRef]);
 
   const navigate = useCallback((key: string, target: NonNullable<ReturnType<typeof keyTarget>>) => {
     const { root, now, keyFocus } = target;
-    const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id, now.selection.host ?? null) : null);
+    const origin = keyFocus ?? (now.selection.id ? findCard(now.board.lanes, now.selection.id, now.selection.host ?? null, now.selection.subagentParentId ?? null) : null);
     const result = boardKeyReducer(origin, key, now.shapes);
     if (!result.handled) return false;
     if (result.focus && result.effect !== "search") focusTaskBoard(root);
     setFocus(result.focus);
     if (now.open && now.selection.id && result.focus && result.effect === null && ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key)) {
       const card = now.board.lanes[result.focus.lane].cards[result.focus.index];
-      if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card) });
+      if (card) dispatch({ type: "click", id: card.id, host: hostKeyOf(card), subagentParentId: card.subagent ? card.parent?.id ?? "" : null });
     }
     if (result.effect === "search") {
       if (now.boardWidth < 960 * Math.max(1, scale)) setSearchOpen(true);
@@ -600,10 +602,12 @@ export function DesktopBoard(props: {
       if (!event.isComposing && !now.menu && (menuKey || shortcut)) {
         const card = keyFocus ? now.board.lanes[keyFocus.lane].cards[keyFocus.index] : now.selection.id ? selectedCard(now.board, now.selection) ?? null : null;
         if (!card) return;
-        const node = document.getElementById(`task-card-${card.id}`);
+        const exactDomId = `task-card-${searchMessageKey(card)}`;
+        const node = document.getElementById(exactDomId) ?? (!card.subagent && hostKeyOf(card) === null ? document.getElementById(`task-card-${card.id}`) : null);
         if (!node || !root?.contains(node)) return;
-        // The node drawn under the id is this host's card, not another host's task under it.
+        // The node drawn under the id is this exact card (host + subagent parent), not another task sharing `card.id`.
         if ((node.getAttribute?.("data-bctaskhost") ?? "") !== (hostKeyOf(card) ?? "")) return;
+        if ((node.getAttribute?.("data-bctasksubparent") ?? "") !== (card.subagent ? card.parent?.id ?? "" : "")) return;
         event.preventDefault();
         if (event.repeat) return;
         const rect = node.getBoundingClientRect();
@@ -683,9 +687,15 @@ export function DesktopBoard(props: {
         if (!card) return;
         event.preventDefault();
         if (!event.repeat) {
-          if (now.open && now.selection.id === card.id && (now.selection.host ?? null) === hostKeyOf(card)) {
+          const cardSubParent = card.subagent ? card.parent?.id ?? "" : null;
+          if (
+            now.open &&
+            now.selection.id === card.id &&
+            (now.selection.host ?? null) === hostKeyOf(card) &&
+            (now.selection.subagentParentId ?? null) === cardSubParent
+          ) {
             focusTaskBoard(root);
-            setFocus(findCard(now.board.lanes, card.id, hostKeyOf(card)));
+            setFocus(findCard(now.board.lanes, card.id, hostKeyOf(card), cardSubParent));
             dispatch({ type: "clear" });
           } else showCard(card, true);
         }
@@ -741,7 +751,7 @@ export function DesktopBoard(props: {
   const wantedLanes = `${inView}${focus ? `|${focus.lane}|` : ""}${flash?.lane ? `|${flash.lane}|` : ""}${highlightedLane ? `|${highlightedLane}|` : ""}`;
   const shownLanes = useOffscreenLanes(lanes, wantedLanes, { on: OFFSCREEN_LAG, churnLimit: LANE_CHURN_LIMIT ?? 0 });
   // The live lookup can advance before the deferred lanes on screen do.
-  const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id, selection.host ?? null)?.lane;
+  const selectedLane = selection.id === null ? null : findCard(shownLanes, selection.id, selection.host ?? null, selection.subagentParentId ?? null)?.lane;
   // Filters, sort and search are the user's: lanes that change with them take their new order at once.
   const motion = useLaneMotion(shownLanes, { enabled: board.visible && tasks.ready && !reduced, scope: board.scope, flights: true, churnLimit: LANE_CHURN_LIMIT });
   useTrackNewCards(board.hostId, shownLanes, tasks.ready);
@@ -788,7 +798,7 @@ export function DesktopBoard(props: {
       onSheetClose={inSheet ? closeSheet : undefined}
     />
   );
-  const activeCardId = focus ? `task-card-${lanes[focus.lane].cards[focus.index]!.id}` : undefined;
+  const activeCardId = focus ? `task-card-${searchMessageKey(lanes[focus.lane].cards[focus.index]!)}` : undefined;
   const filterBody = (touch || sheetMode) && filtersOpen && options ? (
     <FilterSheetBody
       board={live}
@@ -902,7 +912,7 @@ export function DesktopBoard(props: {
                       callbacks={callbacks}
                       theme={theme}
                       focusIndex={focus?.lane === id ? focus.index : null}
-                      currentId={open && selectedLane === id && selection.id !== null ? taskKeyOn(selection.id, selection.host ?? null) : null}
+                      currentId={open && selectedLane === id && selection.id !== null ? (selection.subagentParentId != null ? `${taskKeyOn(selection.id, selection.host ?? null)}\u0000sub\u0000${selection.subagentParentId}` : taskKeyOn(selection.id, selection.host ?? null)) : null}
                       listRef={publishList[id]}
                       breathing={breathing}
                       room={laneRoom}
@@ -1716,7 +1726,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
   const titleSize = laneTitle().size;
   const countStyle = { fontSize: titleSize, color: colors.foregroundMuted, fontVariant: ["tabular-nums" as const] };
   const isFresh = useFreshIds(
-    lane.cards.map((card) => card.id),
+    lane.cards.map(searchMessageKey),
     ready,
     board.scope,
   );
@@ -1775,8 +1785,8 @@ function DesktopLaneView(props: DesktopLaneProps) {
         theme={theme}
         compact={false}
         focused={focusIndex === index}
-        current={currentId === taskKey(item)}
-        fresh={isFresh(item.id)}
+        current={currentId === searchMessageKey(item)}
+        fresh={isFresh(searchMessageKey(item))}
         callbacks={callbacks}
       />
     ),
@@ -1903,8 +1913,9 @@ function DesktopLaneView(props: DesktopLaneProps) {
           style={covered ? HIDDEN : undefined}
           viewabilityConfigCallbackPairs={seen.viewabilityConfigCallbackPairs}
           data={lane.cards}
-          keyExtractor={taskKey}
+          keyExtractor={searchMessageKey}
           extraData={extraData}
+
           renderItem={renderItem}
           ItemSeparatorComponent={Separator}
           contentContainerStyle={{ ...LANE_PAD, paddingTop: Platform.OS === "web" ? 4 : 2, paddingBottom: 8, ...(props.onBlank ? { flexGrow: 1 } : null) }}
@@ -1965,7 +1976,7 @@ function DesktopLaneView(props: DesktopLaneProps) {
           theme={theme}
           strings={strings}
           onPress={() => {
-            const index = lane.cards.findIndex((card) => taskKey(card) === unseen[0]);
+            const index = lane.cards.findIndex((card) => searchMessageKey(card) === unseen[0]);
             if (index < 0) return;
             try {
               listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: !reduced });

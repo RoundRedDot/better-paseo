@@ -18,7 +18,8 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
 import { MOTION } from "./board-style";
@@ -108,7 +109,7 @@ export interface BoardController {
    * what a selection, a menu or a press names. An id is unique per daemon
    * only, and `cardById` shows one host's card for an id two hosts share.
    */
-  cardOn(id: string, host: string | null): TaskCard | undefined;
+  cardOn(id: string, host: string | null, subagentParentId?: string | null): TaskCard | undefined;
   /** Per lane, the cards the filters leave out, so the lane can say why its count is below the sidebar's. */
   hidden: Record<LaneId, number>;
   /** While subtasks are hidden: the waiting, running and review cards that leaves out, for the subtasks switch's badge. */
@@ -146,9 +147,9 @@ export interface BoardController {
   /** Fetch a rendered card's project icon; undefined when the field is off. */
   /** `card`: the card it is drawn for, whose host owns the project. */
   requestIcon: ((projectId: string, card: { host?: TaskHost }) => void) | undefined;
-  /** The task a reveal marks: its id and host (`hostKeyOf`), so another host's task under the id is not marked. */
-  highlighted: { id: string; host: string | null } | null;
-  highlight(agentId: string, host: string | null): void;
+  /** The task a reveal marks: its id, host (`hostKeyOf`), and optional subagent parent, so another host's or parent's task under the id is not marked. */
+  highlighted: { id: string; host: string | null; subagentParentId?: string | null } | null;
+  highlight(agentId: string, host: string | null, subagentParentId?: string | null): void;
   toastMessage(message: string): void;
   /**
    * On touch (phone and tablet) the board's own messages (a stop that failed,
@@ -171,8 +172,8 @@ export const NOTICE_MS = 4000;
 
 /** The layout's own answers to a parent link and a details request. */
 export interface BoardLayoutHandlers {
-  /** `via`: the host of the card that asked; none for the board's own. */
-  reveal(agentId: string, via?: TaskHost): void;
+  /** `via`: the host of the card that asked; none for the board's own. `subagentParentId`: `string` for a provider subagent, `null` for a real agent. */
+  reveal(agentId: string, via?: TaskHost, subagentParentId?: string | null): void;
   /** `parent`: the card whose subtask row asked for these details, to go back to. */
   details(card: TaskCard, preview?: boolean, parent?: string): void;
 }
@@ -545,11 +546,11 @@ export function useBoard(
   // A read is done once its card has left review.
   useEffect(() => reconcileRead(), [ownById, reconcileRead]);
 
-  const [highlighted, setHighlighted] = useState<{ id: string; host: string | null } | null>(null);
+  const [highlighted, setHighlighted] = useState<{ id: string; host: string | null; subagentParentId?: string | null } | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const highlight = useCallback((agentId: string, host: string | null) => {
-    if (highlightTimer.current) clearTimeout(highlightTimer.current);
-    setHighlighted({ id: agentId, host });
+  const highlight = useCallback((agentId: string, host: string | null, subagentParentId?: string | null) => {
+    clearTimeout(highlightTimer.current ?? undefined);
+    setHighlighted({ id: agentId, host, subagentParentId });
     highlightTimer.current = setTimeout(() => setHighlighted(null), MOTION.highlightMs);
   }, []);
   useEffect(() => () => {
@@ -651,11 +652,21 @@ export function useBoard(
   const setShowEmptyGroups = useCallback((on: boolean) => {
     void updateDevice({ showEmptyGroups: on }).catch(() => latest.current.toast.error(latest.current.strings.emptyGroups.saveFailed));
   }, [updateDevice]);
-  // The subagents' cards by id, filtered out or not: the store's `byId` has only the agents'.
+  // The subagents' cards indexed both by exact `searchMessageKey` (host + parent + id)
+  // and by bare `id` fallback when unambiguous: the store's `byId` has only real agents.
   const subagentCards = useMemo(() => {
-    const out = new Map<string, TaskCard>();
-    for (const id of LANE_ORDER) for (const card of unfiltered[id].cards) if (card.subagent) out.set(card.id, card);
-    return out;
+    const byExact = new Map<string, TaskCard>();
+    const byId = new Map<string, TaskCard>();
+    const ambiguousIds = new Set<string>();
+    for (const id of LANE_ORDER) {
+      for (const card of unfiltered[id].cards) {
+        if (!card.subagent) continue;
+        byExact.set(searchMessageKey(card), card);
+        if (byId.has(card.id)) ambiguousIds.add(card.id);
+        else byId.set(card.id, card);
+      }
+    }
+    return { byExact, byId, ambiguousIds };
   }, [unfiltered]);
   const subagentCardsRef = useRef(subagentCards);
   subagentCardsRef.current = subagentCards;
@@ -670,26 +681,50 @@ export function useBoard(
   }, [filtered.archived.cards, tasks.byId]);
   const historicalParentsRef = useRef(historicalParents);
   historicalParentsRef.current = historicalParents;
+  // Committed-render card indexes (updated in `useInsertionEffect`), so async submissions (`submitQuestions`, etc.)
+  // never observe uncommitted/dropped concurrent renders!
+  const committedCardsRef = useRef({ byId: tasks.byId, subagentCards, historicalParents });
+  useInsertionEffect(() => {
+    committedCardsRef.current = { byId: tasks.byId, subagentCards, historicalParents };
+  }, [tasks.byId, subagentCards, historicalParents]);
   // Stable, reading the refs, so a lane's memo does not draw it again for it.
-  const cardById = useCallback((id: string) => historicalParentsRef.current.get(id) ?? byIdRef.current.get(id) ?? subagentCardsRef.current.get(id), []);
-  const cardOn = useCallback((id: string, host: string | null) => {
+  const cardById = useCallback((id: string) => historicalParentsRef.current.get(id) ?? byIdRef.current.get(id) ?? subagentCardsRef.current.byId.get(id), []);
+  const cardOn = useCallback((id: string, host: string | null, subagentParentId?: string | null) => {
     const on = (card: TaskCard | undefined) => (card && hostKeyOf(card) === host ? card : undefined);
-    return on(historicalParentsRef.current.get(id)) ?? on(byIdRef.current.get(id)) ?? cardOnHost(latest.current.tasks, id, host) ?? on(subagentCardsRef.current.get(id));
+    if (subagentParentId != null) {
+      const baseKey = host === null ? id : `${host}\u0000${id}`;
+      return subagentCardsRef.current.byExact.get(`${baseKey}\u0000sub\u0000${subagentParentId}`);
+    }
+    const realCard = on(historicalParentsRef.current.get(id)) ?? on(byIdRef.current.get(id)) ?? cardOnHost(latest.current.tasks, id, host);
+    if (subagentParentId === null) return realCard;
+    // Only fall back to a bare-id subagent lookup when `subagentParentId` was omitted AND unambiguous on this host.
+    if (subagentCardsRef.current.ambiguousIds.has(id)) return realCard;
+    return realCard ?? on(subagentCardsRef.current.byId.get(id));
+  }, []);
+  const committedCardOn = useCallback((id: string, host: string | null, subagentParentId: string | null) => {
+    const snap = acting.current;
+    const cardsSnap = committedCardsRef.current;
+    const on = (card: TaskCard | undefined) => (card && hostKeyOf(card) === host ? card : undefined);
+    if (subagentParentId !== null) {
+      const baseKey = host === null ? id : `${host}\u0000${id}`;
+      return cardsSnap.subagentCards.byExact.get(`${baseKey}\u0000sub\u0000${subagentParentId}`);
+    }
+    return on(cardsSnap.historicalParents.get(id)) ?? on(cardsSnap.byId.get(id)) ?? cardOnHost(snap.availability.tasks, id, host);
   }, []);
   const toastMessage = useCallback((message: string) => latest.current.toast.show(message), []);
   // Every open comes from a card, and names its host (`via`): none is the
   // board's own host, for a card a board with one host drew too. A parent off
   // the board runs on the host of the card it was opened from.
-  const open = useCallback((id: string, via?: TaskHost) => {
+  const open = useCallback((agentId: string, via?: TaskHost) => {
     const host = hostKeyOf({ host: via });
-    // A provider subagent has no tab: its card opens its parent's, where Paseo lists it.
-    const subagent = subagentCardsRef.current.get(id);
-    const agentId = (subagent && hostKeyOf(subagent) === host ? subagent.parent?.id : undefined) ?? id;
+    // Callers pass a resolved real Paseo agent ID (`openOnHost` resolves any provider subagent card to `card.parent.id`
+    // before invoking `open`). Never infer a provider subagent by bare `agentId` here, or an off-board real parent `P`
+    // would be hijacked by an unrelated task's provider subagent that happens to share child ID `P`!
     // One task per id on the board: once another host's task shows under the id, this host's copy is hidden, and nothing opens it (judged on the board on screen).
     const shown = acting.current.availability.tasks.byId.get(agentId);
     if (shown && hostKeyOf(shown) !== host) return;
-    // The task on the board on screen; one off it (a parent, a provider subagent's) from the cards the board knows.
-    const card = shown ?? cardOn(agentId, host);
+    // The real task on the board on screen, or off it (`subagentParentId: null`).
+    const card = shown ?? cardOn(agentId, host, null);
     // The cards hide Open on an archived task; this catches the keyboard and anything else.
     if (card && !opensInPaseo(card)) {
       latest.current.toast.show(latest.current.strings.archivedLane.cannotOpen);
@@ -744,12 +779,13 @@ export function useBoard(
   const submitQuestions = useCallback(async (state: QuestionDialogState) => {
     const current = acting.current;
     const host = hostKeyOf(state);
-    // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the card on screen is still that question.
-    const card = cardOnHost(current.availability.tasks, state.agentId, host);
+    const subParent = state.subagentParentId ?? null;
+    // The answer goes to the host the question was opened for; `submitQuestion` refuses it unless the committed card on screen is still that exact task & question.
+    const card = committedCardOn(state.agentId, host, subParent);
     const paseo = cardApi(current.paseo, card && questionRequestKey(card) === state.key ? card : { id: state.agentId, host: state.host });
-    // Checked against the board on screen when the check answers, on the question's host, and answered through that card's API then.
-    await submitQuestion(paseo, state, latest.current.language, (id) => cardOnHost(acting.current.availability.tasks, id, host), (id) => current.availability.check(id, "permission", state.host), (updated) => cardApi(acting.current.paseo, updated));
-  }, []);
+    // Checked against the committed board on screen (`committedCardOn` reads `acting.current`) when the check answers, and answered through that card's API then.
+    await submitQuestion(paseo, state, latest.current.language, (id) => committedCardOn(id, host, subParent), (id) => current.availability.check(id, "permission", state.host), (updated) => cardApi(acting.current.paseo, updated));
+  }, [committedCardOn]);
   const stopAvailable = stop.available;
   const readAvailable = read.available;
   const unarchiveAvailable = unarchive.available;
@@ -790,15 +826,18 @@ export function useBoard(
       onOpen: hasNavigation ? open : undefined,
       onFocusHost: focusAvailable ? focusHost : undefined,
       // `via`: the host of the card pressed (its subtask row, or its parent link); none for the board's own.
-      onReveal: (agentId, parentId, via) => {
+      // When `subagentParentId` is omitted on a subtask/parent reveal, the target is a real Paseo agent (`null`),
+      // whereas a provider subagent row passes `subagentParentId: card.id` explicitly!
+      onReveal: (agentId, parentId, via, subagentParentId) => {
         const host = hostKeyOf({ host: via });
-        if (parentId && !findCard(latest.current.lanes, agentId, host)) {
-          const card = cardOn(agentId, host);
+        const scope = subagentParentId ?? null;
+        if (parentId && !findCard(latest.current.lanes, agentId, host, scope)) {
+          const card = cardOn(agentId, host, scope);
           if (card) handlers.current?.details(card, true, parentId);
           else open(parentId, via);
           return;
         }
-        handlers.current?.reveal(agentId, via);
+        handlers.current?.reveal(agentId, via, scope);
       },
       // No CLI on the daemon's machine (`tasks.capabilities`): no Stop on any card.
       // Stop and the marks go through this plugin's server: never for another host's card.
@@ -815,8 +854,8 @@ export function useBoard(
       },
       onPermission: (card, button) => {
         if (button.kind === "question") {
-          // Its newest snapshot, unless a same-id card of another host shows by now: the question pressed is this host's.
-          questionDialog.open(cardOn(card.id, hostKeyOf(card)) ?? card);
+          // Its newest snapshot for this exact real/subagent identity, unless a same-id card of another host shows by now.
+          questionDialog.open(cardOn(card.id, hostKeyOf(card), card.subagent ? card.parent?.id ?? "" : null) ?? card);
           return;
         }
         if (button.kind === "open") {
@@ -986,9 +1025,9 @@ const PENDING_LANES: readonly LaneId[] = ["needs_input", "running", "review"];
  * numbers and the lanes' while the switch is off.
  */
 export function hiddenSubtaskCount(all: Record<LaneId, LaneModel>, shown: Record<LaneId, LaneModel>, filters: BoardFilters, firstMessages?: ReadonlyMap<string, string>, home?: string): number {
-  const pending = {} as Record<LaneId, LaneModel>;
-  for (const id of LANE_ORDER) pending[id] = PENDING_LANES.includes(id) ? all[id] : { ...all[id], cards: [] };
-  const withSubtasks = filterLanes(pending, { ...filters, hideSubtasks: false }, firstMessages, home);
+  // Filter across the complete `all` lanes so taskKey collision checks see done/archived real tasks too,
+  // then aggregate only across `PENDING_LANES`.
+  const withSubtasks = filterLanes(all, { ...filters, hideSubtasks: false }, firstMessages, home);
   return PENDING_LANES.reduce((sum, id) => sum + Math.max(0, withSubtasks[id].cards.length - shown[id].cards.length), 0);
 }
 
@@ -997,13 +1036,21 @@ function keepSameCounts(last: Record<LaneId, number> | null, next: Record<LaneId
 }
 
 /** Where a task's card sits in the filtered lanes, or null when the filters hide it; with `host` (`hostKeyOf`), only that host's card counts. */
-export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string, host?: string | null): { lane: LaneId; index: number } | null {
+export function findCard(lanes: Record<LaneId, LaneModel>, agentId: string, host?: string | null, subagentParentId?: string | null): { lane: LaneId; index: number } | null {
   for (const id of LANE_ORDER) {
-    const index = lanes[id].cards.findIndex((card) => card.id === agentId && (host === undefined || hostKeyOf(card) === host));
+    const index = lanes[id].cards.findIndex((card) => {
+      if (card.id !== agentId) return false;
+      if (host !== undefined && hostKeyOf(card) !== host) return false;
+      if (subagentParentId !== undefined) {
+        return subagentParentId === null ? !card.subagent : Boolean(card.subagent) && card.parent?.id === subagentParentId;
+      }
+      return true;
+    });
     if (index >= 0) return { lane: id, index };
   }
   return null;
 }
+
 
 function sameFields(left: CardSettings, right: CardSettings): boolean {
   if (left === right) return true;

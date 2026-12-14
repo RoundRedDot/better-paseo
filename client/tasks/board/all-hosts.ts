@@ -292,6 +292,7 @@ export function useAllHostsBoard(
   beforeRelease?: (paseo: PaseoApi) => void,
   offOptions: TasksOptions = options,
   includeUnscoped = false,
+  sharedSeenMap?: Map<string, PaseoApi>,
 ): AllHostsBoard {
   const picked = scope?.remote ?? null;
   const ownHidden = scope !== null && !scope.own;
@@ -302,7 +303,8 @@ export function useAllHostsBoard(
   // the host list alone does not always show.
   const next: Remote[] = [];
   const observer = useRef({}).current;
-  const seen = useRef(new Map<string, PaseoApi>()).current;
+  const localSeen = useRef(new Map<string, PaseoApi>()).current;
+  const seen = sharedSeenMap ?? localSeen;
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
   if (canShowAllHosts()) {
     for (const host of others) {
@@ -412,11 +414,14 @@ export function useAllHostsCounts(
   paseo: PaseoApi,
   review: boolean,
   scope: CountScope,
+  beforeRelease?: (paseo: PaseoApi) => void,
+  sharedSeenMap?: Map<string, PaseoApi>,
 ): SidebarCounts {
   const configured = useConfiguredHosts();
   const others = useMemo(() => configured.filter((host) => host.serverId !== own.id), [configured, own.id]);
   const observer = useRef({}).current;
-  const seen = useRef(new Map<string, PaseoApi>()).current;
+  const localSeen = useRef(new Map<string, PaseoApi>()).current;
+  const seen = sharedSeenMap ?? localSeen;
   const badges = useHostBadges(canShowAllHosts() && others.length > 0);
   const next: Remote[] = [];
   if (canShowAllHosts()) {
@@ -448,8 +453,9 @@ export function useAllHostsCounts(
   // is false during merging) so removing the last remote host never drops own store's
   // consumer count to 0 (preserving cached cards if own is offline) and never triggers
   // redundant re-renders while merging.
-  const singleCounts = useTaskCounts(paseo, review, scope, true, !merging);
-  const merged = useHostsCountSummary<SidebarCounts | null>(allApis, review, project, laneOptions);
+  const singleCounts = useTaskCounts(paseo, review, scope, true, !merging, beforeRelease);
+  const merged = useHostsCountSummary<SidebarCounts | null>(allApis, review, project, laneOptions, beforeRelease);
+
   useInsertionEffect(() => () => releaseSharedSeen(observer), [observer]);
   useInsertionEffect(() => {
     commitCardApis(remotes);

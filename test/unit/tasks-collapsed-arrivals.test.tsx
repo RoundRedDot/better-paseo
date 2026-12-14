@@ -90,6 +90,23 @@ describe("collapsed lane arrivals", () => {
     expect(store.get("review")).toEqual([]);
   });
 
+  it("isolates a same-id provider subagent in a collapsed lane from a same-id real task in another lane across repeated tracks", () => {
+    const store = createCollapsedArrivals();
+    const subRunning = {
+      ...card("child-1", "running", 120_000),
+      subagent: { subtitle: "Explore" },
+      parent: { id: "parent-A", title: "Parent A", missing: false, archived: false },
+    } as TaskCard;
+    const realDone = card("child-1", "done", 120_000);
+    store.track(lanes([subRunning, realDone]), ["running"], "all", true, now);
+    // Repeated track with identical static positions must NOT count a phantom `+1` arrival on collapsed `running`!
+    store.track(lanes([subRunning, realDone]), ["running"], "all", true, now);
+    expect(store.get("running")).toEqual([]);
+    // Actually moving the provider subagent into collapsed `review` counts its composite key once.
+    store.track(lanes([{ ...subRunning, lane: "review" }, realDone]), ["review"], "all", true, now);
+    expect(store.get("review")).toEqual(["child-1\u0000sub\u0000parent-A"]);
+  });
+
   it("fades and grows the marker only when it appears and keeps it static with reduced motion", () => {
     const timing = vi.spyOn(Animated, "timing");
     let renderer!: TestRenderer.ReactTestRenderer;

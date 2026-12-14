@@ -473,6 +473,71 @@ describe("inline task questions", () => {
     const ownStore = createQuestionDialogStore();
     await act(async () => { ownStore.open(own); });
     expect(ownStore.get()?.cwd).toBeUndefined();
+
+    // L1 (Round 8): Exact `questionRequestKey` auto-advance + fresh `latestCards` callback:
+    // list is `[realX, taskY, subAX, taskZ]` where `realX` and `subAX` share `id: "x"`.
+    // Answering `subAX` while `taskZ` is still open advances to `taskZ` (NOT `taskY`!),
+    // and if `taskZ` closed during the async `send`, `latestCards` drops `taskZ` so it does NOT open a closed question!
+    const realX: TaskCard = { ...card(), id: "x" };
+    const taskY: TaskCard = { ...card(), id: "y" };
+    const subAX: TaskCard = { ...card(), id: "x", subagent: { subtitle: "Explore" }, parent: { id: "parent-A", title: "Parent A", missing: false, archived: false } };
+    const taskZ: TaskCard = { ...card(), id: "z" };
+    let liveList: readonly TaskCard[] = [realX, taskY, subAX, taskZ];
+    const navStore = createQuestionDialogStore();
+    await act(async () => { navStore.open(subAX); });
+    await act(async () => { await navStore.submit(async () => {}, () => liveList); });
+    expect(navStore.get()?.agentId).toBe("z");
+    // Now reopen on a fresh store where `taskZ` disappears mid-submit: falls back to remaining live card (`realX`), never closed `taskZ`!
+    const navStore2 = createQuestionDialogStore();
+    liveList = [realX, subAX, taskZ];
+    await act(async () => { navStore2.open(subAX); });
+    await act(async () => {
+      await navStore2.submit(async () => {
+        liveList = [realX];
+      }, () => liveList);
+    });
+    expect(navStore2.get()?.agentId).toBe("x");
+    expect(navStore2.get()?.subagentParentId).toBeNull();
+
+    // M2 (Round 9): Two `fork()` peers submitting different questions simultaneously:
+    // Surface 1 (`peerB`) starts submitting `questionB` (holding `sendB`).
+    // Surface 2 (`peerA`) submits `questionA` and succeeds, auto-advancing to `questionB` in `[questionA, questionB]`:
+    // `peerA`'s auto-advanced state MUST preserve `pending: true` (`shared.pending.has(keyB)`), AND a duplicate
+    // `peerA.submit(...)` call MUST be rejected at entry without invoking `send` a second time!
+    const questionA: TaskCard = { ...card(), id: "qa" };
+    const questionB: TaskCard = { ...card(), id: "qb" };
+    const rootStore = createQuestionDialogStore();
+    const peerA = rootStore.fork();
+    const peerB = rootStore.fork();
+    const unsubA = peerA.subscribe(() => {});
+    const unsubB = peerB.subscribe(() => {});
+    let finishSendB!: () => void;
+    const sendB = vi.fn(() => new Promise<void>((resolve) => { finishSendB = resolve; }));
+    await act(async () => {
+      peerB.open(questionB);
+      peerA.open(questionA);
+    });
+    const inFlightB = peerB.submit(sendB, [questionA, questionB]);
+    expect(peerB.get()?.pending).toBe(true);
+    await act(async () => {
+      await peerA.submit(async () => {}, [questionA, questionB]);
+    });
+    // `peerA` auto-advanced onto `questionB`, which MUST stay locked (`pending: true`)!
+    expect(peerA.get()).toMatchObject({ agentId: "qb", pending: true });
+    const duplicateSendB = vi.fn(async () => {});
+    await act(async () => {
+      await peerA.submit(duplicateSendB, [questionA, questionB]);
+    });
+    expect(duplicateSendB).not.toHaveBeenCalled();
+    expect(sendB).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishSendB();
+      await inFlightB;
+    });
+    expect(peerB.get()).toBeNull();
+    expect(peerA.get()).toBeNull();
+    unsubA();
+    unsubB();
   });
 
   it("blocks a second surface while an answer is being submitted", async () => {

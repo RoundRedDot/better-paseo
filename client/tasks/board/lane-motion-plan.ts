@@ -16,7 +16,20 @@
  * - `leave`: a card that left the board, or a phone's lane on screen, fades
  *   where it was.
  */
-import type { LaneId } from "../model";
+import type { LaneId, TaskHost, TaskParentRef } from "../model";
+
+export interface MotionCardKey {
+  id: string;
+  host?: TaskHost;
+  subagent?: unknown;
+  parent?: Pick<TaskParentRef, "id"> | null;
+}
+
+export function motionCardKey(card: MotionCardKey): string {
+  const hostId = card.host !== undefined && !card.host.local ? card.host.id : null;
+  const base = hostId === null ? card.id : `${hostId}\u0000${card.id}`;
+  return card.subagent ? `${base}\u0000sub\u0000${card.parent?.id ?? ""}` : base;
+}
 
 export interface Rect {
   x: number;
@@ -156,11 +169,15 @@ export function listScroll(viewport: Rect, content: Rect, drift: number): { offs
 /** Each card's neighbours in its lane: the ids above and below it, null at either end. */
 export type Neighbours = ReadonlyMap<string, readonly [string | null, string | null]>;
 
-export function laneNeighbours<Lane extends { cards: readonly { id: string }[] }>(lanes: Record<LaneId, Lane>, order: readonly LaneId[]): Map<string, readonly [string | null, string | null]> {
+export function laneNeighbours<Lane extends { cards: readonly MotionCardKey[] }>(lanes: Record<LaneId, Lane>, order: readonly LaneId[]): Map<string, readonly [string | null, string | null]> {
   const out = new Map<string, readonly [string | null, string | null]>();
   for (const lane of order) {
     const cards = lanes[lane].cards;
-    cards.forEach((card, index) => out.set(card.id, [cards[index - 1]?.id ?? null, cards[index + 1]?.id ?? null]));
+    cards.forEach((card, index) => {
+      const prev = cards[index - 1];
+      const next = cards[index + 1];
+      out.set(motionCardKey(card), [prev ? motionCardKey(prev) : null, next ? motionCardKey(next) : null]);
+    });
   }
   return out;
 }
@@ -198,7 +215,7 @@ export function anchorDrift(lane: LaneId, offset: number, before: MotionFrame, a
 }
 
 /** The lanes hold the same cards in the same order: nothing moved, whatever else changed on the cards. */
-export function sameOrder<Lane extends { cards: readonly { id: string }[] }>(left: Record<LaneId, Lane>, right: Record<LaneId, Lane>, lanes: readonly LaneId[]): boolean {
+export function sameOrder<Lane extends { cards: readonly MotionCardKey[] }>(left: Record<LaneId, Lane>, right: Record<LaneId, Lane>, lanes: readonly LaneId[]): boolean {
   return lanes.every((lane) => sameCards(left[lane].cards, right[lane].cards));
 }
 
@@ -206,14 +223,14 @@ export function sameOrder<Lane extends { cards: readonly { id: string }[] }>(lef
  * How many cards came into or left a lane between two boards: a card that
  * changed lanes counts twice. Counting stops once it passes `limit`.
  */
-export function laneChurn<Lane extends { cards: readonly { id: string }[] }>(left: Record<LaneId, Lane>, right: Record<LaneId, Lane>, lanes: readonly LaneId[], limit: number): number {
+export function laneChurn<Lane extends { cards: readonly MotionCardKey[] }>(left: Record<LaneId, Lane>, right: Record<LaneId, Lane>, lanes: readonly LaneId[], limit: number): number {
   let churn = 0;
   for (const lane of lanes) {
     const before = left[lane].cards;
     const after = right[lane].cards;
     if (sameCards(before, after)) continue;
-    const was = new Set(before.map((card) => card.id));
-    const now = new Set(after.map((card) => card.id));
+    const was = new Set(before.map(motionCardKey));
+    const now = new Set(after.map(motionCardKey));
     for (const id of now) if (!was.has(id)) churn++;
     for (const id of was) if (!now.has(id)) churn++;
     if (churn > limit) return churn;
@@ -221,9 +238,9 @@ export function laneChurn<Lane extends { cards: readonly { id: string }[] }>(lef
   return churn;
 }
 
-export function sameCards(a: readonly { id: string }[], b: readonly { id: string }[]): boolean {
+export function sameCards(a: readonly MotionCardKey[], b: readonly MotionCardKey[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) if (a[index]!.id !== b[index]!.id) return false;
+  for (let index = 0; index < a.length; index++) if (motionCardKey(a[index]!) !== motionCardKey(b[index]!)) return false;
   return true;
 }

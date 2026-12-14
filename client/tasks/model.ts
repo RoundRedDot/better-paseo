@@ -378,6 +378,18 @@ export function taskKeyOn(agentId: string, host: string | null): string {
   return host === null ? agentId : `${host}\u0000${agentId}`;
 }
 
+/**
+ * Search-message and search-queue identity of a card across hosts, task kinds,
+ * and provider subagent parents (`parent.id` scopes a provider child ID, which
+ * is only unique per parent agent).
+ */
+export function searchMessageKey(card: { id: string; host?: TaskHost; subagent?: unknown; parent?: { id: string } | null }): string {
+  const base = taskKey(card);
+  if (!card.subagent) return base;
+  return `${base}\u0000sub\u0000${card.parent?.id ?? ""}`;
+}
+
+
 /** Whether two cards (or a card and a question opened on one) are on the same host: the board's own, or the same other one. */
 export function sameHost(a: { host?: TaskHost }, b: { host?: TaskHost }): boolean {
   return (remoteCard(a) ? a.host!.id : null) === (remoteCard(b) ? b.host!.id : null);
@@ -406,8 +418,15 @@ export function pressOnHost(agentId: string, card: Pick<TaskCard, "host">, run: 
 }
 
 /** Reveal `agentId` (a parent, a subtask) through `reveal`, naming the host of `card`, the card it was pressed on, on the all-hosts board. */
-export function revealOnHost(agentId: string, card: Pick<TaskCard, "host">, reveal: (agentId: string, parentId?: string, via?: TaskHost) => void, parentId?: string): void {
-  if (card.host) reveal(agentId, parentId, card.host);
+export function revealOnHost(
+  agentId: string,
+  card: Pick<TaskCard, "host">,
+  reveal: (agentId: string, parentId?: string, via?: TaskHost, subagentParentId?: string | null) => void,
+  parentId?: string,
+  subagentParentId?: string | null,
+): void {
+  if (subagentParentId !== undefined) reveal(agentId, parentId, card.host, subagentParentId);
+  else if (card.host) reveal(agentId, parentId, card.host);
   else if (parentId !== undefined) reveal(agentId, parentId);
   else reveal(agentId);
 }

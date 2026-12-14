@@ -101,7 +101,7 @@ describe("first-message search", () => {
     await act(async () => { React.startTransition(() => renderer!.update(tree([studios], true))); });
     expect(renderTime.get("shared")).toBe(studios);
     // The lookup of the latest render refuses the card on screen.
-    await act(async () => { await retrySearchPrompt(api as never, own, (id) => renderTime.get(id)); });
+    await act(async () => { await retrySearchPrompt(api as never, own, (_key, id) => renderTime.get(id ?? "")); });
     expect(localRead).not.toHaveBeenCalled();
     await act(async () => { await retry(own); });
     expect(localRead).toHaveBeenCalledTimes(1);
@@ -126,6 +126,117 @@ describe("first-message search", () => {
     expect(localRead).toHaveBeenCalled();
     expect(mounted.current.messages.get("shared")).toBe("Dragonfruit here");
   });
+
+  it("queues and resolves a local provider subagent and a same-id remote task simultaneously without queue overwrite or pending stalls", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remoteRead = vi.fn(async (_id: string) => page("Dragonfruit from Studio"));
+    setHostApi(studio, { agents: { ref: (id: string) => ({ timeline: { subscribe: subscribeTimeline, refetch: () => remoteRead(id) } }) } } as never);
+    const localRead = vi.fn(async () => page("Other local parent"));
+    const subRead = vi.fn(async () => ({ error: null, rows: [{ type: "user_message", text: "Dragonfruit local subagent" }] }));
+    setSubagentTimelineLoader(subRead);
+
+    const localParent = makeCard("local-parent");
+    const localSub: TaskCard = {
+      ...makeCard("shared-id"),
+      subagent: { subtitle: "Explore" },
+      parent: { id: localParent.id, title: "Local Parent", missing: false, archived: false },
+    };
+    const remoteTask: TaskCard = {
+      ...makeCard("shared-id"),
+      host: studio,
+    };
+
+    const mounted = mount(localRead, [localParent, localSub, remoteTask]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+
+    expect(remoteRead).toHaveBeenCalledWith("shared-id");
+    expect(subRead).toHaveBeenCalledWith(expect.objectContaining({ parentAgentId: localParent.id, subagentId: "shared-id" }));
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 3 });
+    expect(mounted.current.messages.get(`shared-id\u0000sub\u0000${localParent.id}`)).toBe("Dragonfruit local subagent");
+    expect(mounted.current.messages.get("studio\u0000shared-id")).toBe("Dragonfruit from Studio");
+    expect(mounted.shown()).toHaveLength(2);
+  });
+
+  it("isolates two local provider subagents sharing the same child id under different parents AND a local real task sharing that id", async () => {
+    const localRead = vi.fn(async (id: string) => page(id === "child-1" ? "Real task pineapple" : "Parent task"));
+    const subRead = vi.fn(async (input: { parentAgentId: string; subagentId: string }) => ({
+      error: null,
+      rows: [{
+        type: "user_message",
+        text: input.parentAgentId === "parent-A" ? "Dragonfruit from parent A" : "Banana from parent B",
+      }],
+    }));
+    setSubagentTimelineLoader(subRead);
+
+    const parentA = { ...makeCard("parent-A"), title: "Parent A" };
+    const parentB = { ...makeCard("parent-B"), title: "Parent B" };
+    const realChild1 = { ...makeCard("child-1"), title: "Real Child 1" };
+    const subA: TaskCard = {
+      ...makeCard("child-1"),
+      title: "Sub under A",
+      subagent: { subtitle: "Explore" },
+      parent: { id: "parent-A", title: "Parent A", missing: false, archived: false },
+    };
+    const subB: TaskCard = {
+      ...makeCard("child-1"),
+      title: "Sub under B",
+      subagent: { subtitle: "Explore" },
+      parent: { id: "parent-B", title: "Parent B", missing: false, archived: false },
+    };
+
+    const allCards = [parentA, parentB, realChild1, subA, subB];
+    const mounted = mount(localRead, allCards, "dragonfruit");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+
+    // Every one of the 5 distinct cards was loaded without colliding or stalling!
+    expect(mounted.current.status.read()).toEqual({ pending: 0, loaded: 5 });
+    expect(subRead).toHaveBeenCalledWith(expect.objectContaining({ parentAgentId: "parent-A", subagentId: "child-1" }));
+    expect(subRead).toHaveBeenCalledWith(expect.objectContaining({ parentAgentId: "parent-B", subagentId: "child-1" }));
+    expect(localRead).toHaveBeenCalledWith("child-1");
+
+    // Only subA matches "dragonfruit"; subB ("banana") and realChild1 ("pineapple") MUST NOT inherit subA's hit!
+    const matchedDragonfruit = LANE_ORDER.flatMap((id) =>
+      filterLanes(lanesFor(allCards), { ...EMPTY_FILTERS, query: "dragonfruit" }, mounted.current.messages)[id].cards,
+    );
+    expect(matchedDragonfruit.map((c) => c.title)).toEqual(["Sub under A"]);
+
+    // Switching query to "banana" matches only subB; "pineapple" matches only realChild1!
+    mounted.update(allCards, "banana");
+    const matchedBanana = LANE_ORDER.flatMap((id) =>
+      filterLanes(lanesFor(allCards), { ...EMPTY_FILTERS, query: "banana" }, mounted.current.messages)[id].cards,
+    );
+    expect(matchedBanana.map((c) => c.title)).toEqual(["Sub under B"]);
+
+    mounted.update(allCards, "pineapple");
+    const matchedPineapple = LANE_ORDER.flatMap((id) =>
+      filterLanes(lanesFor(allCards), { ...EMPTY_FILTERS, query: "pineapple" }, mounted.current.messages)[id].cards,
+    );
+    expect(matchedPineapple.map((c) => c.title)).toEqual(["Real Child 1"]);
+
+    // Mid-load / legacy bare-key fallback order invariance (Round 3 M1 regression):
+    // When subagents have NOT loaded yet (zero scoped subagent keys in `firstMessages`) and only the
+    // real task `"child-1"` has a legacy bare entry `"child-1" -> "Real task pineapple"`, neither an
+    // unrelated unloaded subagent `"unique"` placed ahead of `"child-1"` nor `"child-1"` itself can
+    // cause `subA`/`subB` to falsely inherit `"Real task pineapple"`, regardless of card ordering!
+    const uniqueSub: TaskCard = {
+      ...makeCard("unique-sub"),
+      title: "Unique Unloaded Sub",
+      subagent: { subtitle: "Explore" },
+      parent: { id: "parent-A", title: "Parent A", missing: false, archived: false },
+    };
+    const partialMap = new Map<string, string>([["child-1", "Real task pineapple"]]);
+    const order1 = [uniqueSub, subA, realChild1];
+    const order2 = [subA, uniqueSub, realChild1];
+    const hitsOrder1 = LANE_ORDER.flatMap((id) =>
+      filterLanes(lanesFor(order1), { ...EMPTY_FILTERS, query: "pineapple" }, partialMap)[id].cards.map((c) => c.title),
+    );
+    const hitsOrder2 = LANE_ORDER.flatMap((id) =>
+      filterLanes(lanesFor(order2), { ...EMPTY_FILTERS, query: "pineapple" }, partialMap)[id].cards.map((c) => c.title),
+    );
+    expect(hitsOrder1).toEqual(["Real Child 1"]);
+    expect(hitsOrder2).toEqual(["Real Child 1"]);
+  });
+
 
   it("reads a card again when its host comes back on the same connection, through the API its cards now read", async () => {
     // Away, the host's reads never answer; back, its cards carry a new host object (the same id) and a new API.

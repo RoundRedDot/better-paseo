@@ -30,7 +30,7 @@ import { subagentModel, subagentType } from "../subagent-type";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
-import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, settledAt, taskKey, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
+import { LANE_ORDER, hostKeyOf, inHostScope, isHistoryLane, remoteCard, searchMessageKey, settledAt, taskKey, type BoardCounts, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskChild, type TaskHost, type TaskLabel, type TaskTiming, type TaskUsage } from "../model";
 
 export interface WorkspaceOption {
   id: string;
@@ -820,7 +820,8 @@ const subagentCardCache = new WeakMap<TaskCard, TaskCard[]>();
 function hiddenListChanged(previous: TaskCard, card: TaskCard): boolean {
   const location = card.location;
   const was = previous.location;
-  return previous.id !== card.id || previous.host !== card.host || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
+  return searchMessageKey(previous) !== searchMessageKey(card) || previous.host !== card.host || previous.title !== card.title || previous.lane !== card.lane || previous.status !== card.status
+    || previous.parent?.id !== card.parent?.id || previous.parent?.title !== card.parent?.title
     || previous.provider !== card.provider || previous.providerLabel !== card.providerLabel || previous.providerMark !== card.providerMark
     || previous.modelLabel !== card.modelLabel || previous.thinkingLabel !== card.thinkingLabel
     || previous.subagent?.subtitle !== card.subagent?.subtitle || previous.subagent?.type !== card.subagent?.type
@@ -1039,7 +1040,45 @@ function deepEqual(left: unknown, right: unknown): boolean {
 }
 
 function shallowCardEqual(left: TaskCard | undefined, right: TaskCard): boolean {
-  return left !== undefined && deepEqual(left, right);
+  if (left === right) return true;
+  if (!left) return false;
+  return (
+    left.id === right.id &&
+    left.title === right.title &&
+    left.lane === right.lane &&
+    left.status === right.status &&
+    left.provider === right.provider &&
+    left.providerLabel === right.providerLabel &&
+    left.providerMark === right.providerMark &&
+    left.model === right.model &&
+    left.modelLabel === right.modelLabel &&
+    left.thinkingLabel === right.thinkingLabel &&
+    left.modeLabel === right.modeLabel &&
+    left.scheduled === right.scheduled &&
+    left.error === right.error &&
+    left.errorOccurredAt === right.errorOccurredAt &&
+    left.stoppedManually === right.stoppedManually &&
+    left.waitingOnSubtasks === right.waitingOnSubtasks &&
+    left.waitingOn === right.waitingOn &&
+    left.openTab === right.openTab &&
+    left.stoppable === right.stoppable &&
+    left.readable === right.readable &&
+    left.closed === right.closed &&
+    left.autoReadTimeline === right.autoReadTimeline &&
+    left.archived === right.archived &&
+    left.workspaceArchiveState === right.workspaceArchiveState &&
+    deepEqual(left.host, right.host) &&
+    deepEqual(left.location, right.location) &&
+    deepEqual(left.timing, right.timing) &&
+    deepEqual(left.context, right.context) &&
+    deepEqual(left.usage, right.usage) &&
+    deepEqual(left.permission, right.permission) &&
+    deepEqual(left.parent, right.parent) &&
+    deepEqual(left.children, right.children) &&
+    deepEqual(left.labels, right.labels) &&
+    deepEqual(left.subagent, right.subagent) &&
+    deepEqual(left.availability, right.availability)
+  );
 }
 
 function pathTail(path: string): string | null {
@@ -5216,6 +5255,18 @@ export function holdTasks(paseo: PaseoApi, reason: TasksHoldReason, ms: number |
 }
 
 /**
+ * Keep an already-open store's active count subscriptions (`board: false, done: false, attention: review`)
+ * alive across an in-component mode handoff (`overview` <-> compact count) without
+ * upgrading a count-only store to full board subscriptions or dropping `attentionConsumers` to 0.
+ */
+export function holdTasksHandoff(paseo: PaseoApi, review = false): () => void {
+  const store = getStore(paseo);
+  return store.subscribe(() => {}, { board: false, done: false, attention: review });
+}
+
+
+
+/**
  * The board opened an agent in Paseo: drop its unread mark, so a task marked
  * unread and then looked at does not come back to review. Without a store
  * for this host the server is still told.
@@ -5242,23 +5293,38 @@ export function releaseTasksHolds(): void {
  * the cards an unfiltered board draws, a provider subagent's included.
  * Re-renders only when a number changes.
  */
-export function useTaskCounts(paseo: PaseoApi, review: boolean, scope?: CountScope, questions = false, readSnapshot = true): SidebarCounts {
+export function useTaskCounts(
+  paseo: PaseoApi,
+  review: boolean,
+  scope?: CountScope,
+  questions = false,
+  readSnapshot = true,
+  beforeRelease?: (paseo: PaseoApi) => void,
+): SidebarCounts {
   const store = getStore(paseo);
   const hub = useState(() => ({
     listener: null as (() => void) | null,
+    paseo,
     store,
     review,
-    sub: null as { store: TaskStore; review: boolean; release: () => void } | null,
+    beforeRelease,
+    sub: null as { paseo: PaseoApi; store: TaskStore; review: boolean; release: () => void } | null,
   }))[0];
   const sync = useMemo(() => () => {
     if (!hub.listener) return;
     const existing = hub.sub;
-    if (existing && existing.store === hub.store && existing.review === hub.review) return;
+    if (existing && existing.store === hub.store && existing.review === hub.review) {
+      existing.paseo = hub.paseo;
+      return;
+    }
     // Acquire the new subscription before releasing the old one so consumers
     // never hits 0 when toggling `review` (preserving cached offline state).
     const nextRelease = hub.store.subscribe(() => hub.listener?.(), { board: false, done: false, attention: hub.review });
-    hub.sub = { store: hub.store, review: hub.review, release: nextRelease };
-    existing?.release();
+    hub.sub = { paseo: hub.paseo, store: hub.store, review: hub.review, release: nextRelease };
+    if (existing) {
+      if (existing.store !== hub.store) hub.beforeRelease?.(existing.paseo);
+      existing.release();
+    }
   }, [hub]);
   const subscribe = useMemo(() => (listener: () => void) => {
     hub.listener = listener;
@@ -5268,15 +5334,18 @@ export function useTaskCounts(paseo: PaseoApi, review: boolean, scope?: CountSco
       if (hub.sub) {
         const prev = hub.sub;
         hub.sub = null;
+        hub.beforeRelease?.(prev.paseo);
         prev.release();
       }
     };
   }, [hub, sync]);
   useLayoutEffect(() => {
+    hub.paseo = paseo;
     hub.store = store;
     hub.review = review;
+    hub.beforeRelease = beforeRelease;
     sync();
-  }, [hub, store, review, sync]);
+  }, [hub, paseo, store, review, beforeRelease, sync]);
   const getCounts = useMemo(
     () => (readSnapshot ? () => (questions ? store.getQuestionCounts(scope) : store.getCounts(scope)) : () => EMPTY_COUNTS),
     [store, scope, questions, readSnapshot],
@@ -5302,13 +5371,16 @@ export function useHostsCountSummary<T>(
   review: boolean,
   project: (snapshots: readonly CountLanesSnapshot[], previous: T | null) => T,
   laneOptions?: CountLanesOptions,
+  beforeRelease?: (paseo: PaseoApi) => void,
 ): T {
   const stores = useMemo(() => apis.map(getStore), [apis]);
   const hub = useState(() => ({
     listener: null as (() => void) | null,
+    apis,
     stores,
     review,
-    subs: new Map<TaskStore, { review: boolean; release: () => void }>(),
+    beforeRelease,
+    subs: new Map<TaskStore, { api: PaseoApi; review: boolean; release: () => void }>(),
   }))[0];
   const sync = useMemo(() => () => {
     if (!hub.listener) return;
@@ -5316,17 +5388,22 @@ export function useHostsCountSummary<T>(
     for (const [store, sub] of [...hub.subs]) {
       if (next.has(store)) continue;
       hub.subs.delete(store);
+      hub.beforeRelease?.(sub.api);
       sub.release();
     }
-    for (const store of hub.stores) {
+    hub.stores.forEach((store, index) => {
+      const api = hub.apis[index]!;
       const existing = hub.subs.get(store);
-      if (existing && existing.review === hub.review) continue;
+      if (existing && existing.review === hub.review) {
+        existing.api = api;
+        return;
+      }
       // Acquire the new subscription before releasing the old one so consumers
       // never hits 0 (preserving cached state for offline hosts).
       const nextRelease = store.subscribe(() => hub.listener?.(), { board: false, done: false, attention: hub.review });
-      hub.subs.set(store, { review: hub.review, release: nextRelease });
+      hub.subs.set(store, { api, review: hub.review, release: nextRelease });
       existing?.release();
-    }
+    });
   }, [hub]);
   const subscribe = useMemo(() => (listener: () => void) => {
     hub.listener = listener;
@@ -5335,15 +5412,18 @@ export function useHostsCountSummary<T>(
       hub.listener = null;
       for (const [store, sub] of [...hub.subs]) {
         hub.subs.delete(store);
+        hub.beforeRelease?.(sub.api);
         sub.release();
       }
     };
   }, [hub, sync]);
   useLayoutEffect(() => {
+    hub.apis = apis;
     hub.stores = stores;
     hub.review = review;
+    hub.beforeRelease = beforeRelease;
     sync();
-  }, [hub, stores, review, sync]);
+  }, [hub, apis, stores, review, beforeRelease, sync]);
   const committedRef = useRef<{ value: T; hasValue: boolean }>({ value: undefined as unknown as T, hasValue: false });
   const doneWindow = laneOptions?.doneWindow;
   const showArchived = laneOptions?.showArchived;
@@ -5413,8 +5493,8 @@ export function summarizeCountLanes(
   const review = shown.review.cards.length;
   const baseline = scope ? filterLanes(baselineLanes, { ...scope.filters, query: "", workspaceIds: [], providers: [], labels: [], hosts: null }) : baselineLanes;
   const hidden = scope ? (["needs_input", "running", "review"] as const).flatMap((id) => {
-    const visible = new Set(shown[id].cards.map((card) => taskKey(card)));
-    return baseline[id].cards.filter((card) => !visible.has(taskKey(card)));
+    const visible = new Set(shown[id].cards.map((card) => searchMessageKey(card)));
+    return baseline[id].cards.filter((card) => !visible.has(searchMessageKey(card)));
   }) : undefined;
   if (
     previous &&
@@ -5438,7 +5518,7 @@ function firstMessagesOf(lanes: Record<LaneId, LaneModel>, read: (card: TaskCard
   for (const id of LANE_ORDER) {
     for (const card of lanes[id].cards) {
       const text = read(card);
-      if (text !== undefined) out.set(taskKey(card), text);
+      if (text !== undefined) out.set(searchMessageKey(card), text);
     }
   }
   return out;
@@ -5459,7 +5539,44 @@ export function filterLanes(lanes: Record<LaneId, LaneModel>, filters: BoardFilt
     const host = hostKeyOf(card);
     return host === null ? parentId : `${host}\u0000${parentId}`;
   };
-  const firstMessageFor = (card: TaskCard) => firstMessages?.get(taskKey(card)) ?? (hostKeyOf(card) === null ? firstMessages?.get(card.id) : undefined);
+  let mapHasScopedSubKeys: boolean | undefined;
+  let collidingTaskKeys: Set<string> | undefined;
+  const firstMessageFor = (card: TaskCard) => {
+    if (!firstMessages) return undefined;
+    const exact = firstMessages.get(searchMessageKey(card));
+    if (exact !== undefined) return exact;
+    if (card.subagent) {
+      if (mapHasScopedSubKeys === undefined) {
+        mapHasScopedSubKeys = false;
+        for (const k of firstMessages.keys()) {
+          if (k.includes("\u0000sub\u0000")) {
+            mapHasScopedSubKeys = true;
+            break;
+          }
+        }
+      }
+      if (mapHasScopedSubKeys) return undefined;
+      // Compute colliding `taskKey`s globally across `lanes` once (independent of card order!),
+      // so a provider subagent NEVER falls back to a legacy bare key shared with ANY other card.
+      if (collidingTaskKeys === undefined) {
+        const seenTaskKeys = new Set<string>();
+        collidingTaskKeys = new Set<string>();
+        for (const laneId of LANE_ORDER) {
+          for (const entry of lanes[laneId].cards) {
+            const tk = taskKey(entry);
+            if (seenTaskKeys.has(tk)) collidingTaskKeys.add(tk);
+            else seenTaskKeys.add(tk);
+          }
+        }
+      }
+      if (collidingTaskKeys.has(taskKey(card))) return undefined;
+    }
+    const byTask = firstMessages.get(taskKey(card));
+    if (byTask !== undefined) return byTask;
+    return hostKeyOf(card) === null ? firstMessages.get(card.id) : undefined;
+  };
+
+
   const matches = (card: TaskCard) => {
     return inHostScope(card, filters.hosts) &&
       matchesTaskSearch(card, query, firstMessageFor(card), home) &&

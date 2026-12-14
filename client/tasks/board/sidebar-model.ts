@@ -93,13 +93,20 @@ export interface SidebarSelection {
   id: string | null;
   tab: DetailTab;
   /** Earlier cards, newest last, for the back row after a parent or subtask jump. */
-  back: { id: string; host?: string; tab: DetailTab }[];
+  back: { id: string; host?: string; subagentParentId?: string | null; tab: DetailTab }[];
   /**
    * The host of the card shown, on the all-hosts board (`hostKeyOf`): another
    * host's id, absent for the board's own. A task is its id on its host: a
    * same-id card of another host is not the one shown.
    */
   host?: string;
+  /**
+   * Explicit subagent scope for strict identity matching:
+   * - `string`: provider subagent card under `parent.id`;
+   * - `null`: explicitly a real Paseo agent task (never falls back to a same-id subagent if archived/deleted);
+   * - `undefined`: legacy unscoped caller.
+   */
+  subagentParentId?: string | null;
 }
 
 export const NO_SELECTION: SidebarSelection = { id: null, tab: "messages", back: [] };
@@ -109,9 +116,10 @@ export type SelectionAction =
    * A click or tap on a card: the only way a board card reaches the sidebar.
    * `parent`: the card whose subtask row was pressed, kept to go back to, so
    * a subtask shown from its parent's card has the parent one press away.
+   * `subagentParentId`: `string` for a provider subagent, `null` for a real agent.
    */
-  | { type: "click"; id: string; host?: string | null; parent?: string }
-  /** A parent or subtask link in the sidebar: shown, the current one kept to go back to. It runs on the host of the card it was pressed on. */
+  | { type: "click"; id: string; host?: string | null; parent?: string; subagentParentId?: string | null }
+  /** A parent or subtask link in the sidebar: shown, the current one kept to go back to. It runs on the host of the card it was pressed on (always a real Paseo agent). */
   | { type: "jump"; id: string }
   | { type: "tab"; tab: DetailTab }
   | { type: "back" }
@@ -120,19 +128,42 @@ export type SelectionAction =
 export function selectionReducer(state: SidebarSelection, action: SelectionAction): SidebarSelection {
   switch (action.type) {
     case "click": {
-      const parent = action.parent && action.parent !== action.id ? action.parent : undefined;
+      const parent = action.parent && (action.subagentParentId != null || action.parent !== action.id) ? action.parent : undefined;
       const host = action.host ?? undefined;
-      if (state.id === action.id && state.host === host && (parent ? state.back.length === 1 && state.back[0]!.id === parent : state.back.length === 0)) return state;
-      return withHost({ id: action.id, tab: "messages", back: parent ? [withHost({ id: parent, tab: "messages" }, host)] : [] }, host);
+      const subParent = action.subagentParentId;
+      if (
+        state.id === action.id &&
+        state.host === host &&
+        (state.subagentParentId ?? undefined) === (subParent ?? undefined) &&
+        (state.subagentParentId === null) === (subParent === null) &&
+        (parent ? state.back.length === 1 && state.back[0]!.id === parent : state.back.length === 0)
+      ) {
+        return state;
+      }
+      return withSelectionIdentity(
+        { id: action.id, tab: "messages", back: parent ? [withHost({ id: parent, tab: "messages" }, host)] : [] },
+        host,
+        subParent,
+      );
     }
     case "jump":
-      if (state.id === action.id) return state;
-      return withHost({ id: action.id, tab: "messages", back: state.id ? [...state.back, withHost({ id: state.id, tab: state.tab }, state.host)].slice(-SIDEBAR.history) : state.back }, state.host);
+      if (state.id === action.id && !state.subagentParentId) return state;
+      return withHost(
+        {
+          id: action.id,
+          tab: "messages",
+          back: state.id
+            ? [...state.back, withSelectionIdentity({ id: state.id, tab: state.tab }, state.host, state.subagentParentId)].slice(-SIDEBAR.history)
+            : state.back,
+        },
+        state.host,
+      );
     case "tab":
       return state.tab === action.tab ? state : { ...state, tab: action.tab };
     case "back": {
       if (state.back.length === 0) return state;
-      return { ...state.back[state.back.length - 1]!, back: state.back.slice(0, -1) };
+      const prev = state.back[state.back.length - 1]!;
+      return withSelectionIdentity({ id: prev.id, tab: prev.tab, back: state.back.slice(0, -1) }, prev.host, prev.subagentParentId);
     }
     case "clear":
       return state.id === null ? state : NO_SELECTION;
@@ -143,6 +174,16 @@ export function selectionReducer(state: SidebarSelection, action: SelectionActio
 function withHost<T extends object>(value: T, host: string | undefined): T & { host?: string } {
   return host === undefined ? value : { ...value, host };
 }
+
+function withSelectionIdentity<T extends object>(
+  value: T,
+  host: string | undefined,
+  subagentParentId: string | null | undefined,
+): T & { host?: string; subagentParentId?: string | null } {
+  const hosted = withHost(value, host);
+  return subagentParentId === undefined ? hosted : { ...hosted, subagentParentId };
+}
+
 
 /** What Esc does to the sidebar, in order: go back, close the floating panel, let go of the card; null when it has nothing to undo. */
 export function escapeStep(selection: SidebarSelection, floatingOpen: boolean): "back" | "close" | "clear" | null {
