@@ -119,9 +119,10 @@ it("tints every coloured agent pill from its icon hue and keeps monochrome ones 
     ["kiro", "#9046FF"],
   ] as const) {
     expect(brandTint(provider)).toBe(hue);
+    const strength = hue === "#9362F4" ? { light: 0.07, dark: 0.12 } : undefined;
     for (const palette of [tokens, darkTokens]) {
       const pill = agentPillColors(palette, provider);
-      expect(pill).toEqual(tintedPillColors(palette, hue));
+      expect(pill).toEqual(tintedPillColors(palette, hue, strength));
       expect(pill.icon).toBe(hue);
       expect(contrastRatio(pill.text, pill.background)).toBeGreaterThanOrEqual(4.5);
     }

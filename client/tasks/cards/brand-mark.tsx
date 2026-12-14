@@ -81,9 +81,9 @@ export interface AgentPillColors {
  * label the hue pulled 30% towards the theme's foreground (darker on light,
  * lighter on dark), further if it would fall under 4.5:1 on the fill.
  */
-export function tintedPillColors(tokens: TaskTokens, hue: string): AgentPillColors {
+export function tintedPillColors(tokens: TaskTokens, hue: string, strength: { light: number; dark: number } = { light: 0.12, dark: 0.2 }): AgentPillColors {
   const fg = tokens.foreground;
-  const background = mix(tokens.card.background, hue, tokens.isDark ? 0.2 : 0.12);
+  const background = mix(tokens.card.background, hue, tokens.isDark ? strength.dark : strength.light);
   let toward = 0.3;
   let text = mix(hue, fg, toward);
   while (contrastRatio(text, background) < 4.5 && toward < 1) {
@@ -107,13 +107,17 @@ export function neutralPillColors(tokens: TaskTokens, icon: string = tokens.fore
   return { background: mix(tokens.card.background, tokens.foreground, 0.06), text: tokens.foreground, icon };
 }
 
+/** Oh My Pi's vivid violet gradient sits quieter on a softer 7% / 12% fill. */
+const QUIET_BRAND_TINT = { light: 0.07, dark: 0.12 } as const;
+
 /**
  * The model pill: a coloured brand's tinted pill; monochrome marks get the
  * neutral one.
  */
 export function agentPillColors(tokens: TaskTokens, provider: string): AgentPillColors {
   const brand = brandTint(provider);
-  return brand ? tintedPillColors(tokens, brand) : neutralPillColors(tokens);
+  if (!brand) return neutralPillColors(tokens);
+  return tintedPillColors(tokens, brand, normalizeProvider(provider) === "omp" ? QUIET_BRAND_TINT : undefined);
 }
 
 /**
