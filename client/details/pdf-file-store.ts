@@ -16,8 +16,8 @@ export interface PdfFileReply {
   errorKind?: TextFileErrorKind;
 }
 
-/** PDFs can be several MB; keep at most 2 idle entries after their panel closes. */
-const KEEP = 2;
+/** PDFs can be several MB; drop idle entries immediately once no panel subscribes. */
+const KEEP = 0;
 
 const files = new Map<string, PdfFileState>();
 const requests = new Map<string, number>();

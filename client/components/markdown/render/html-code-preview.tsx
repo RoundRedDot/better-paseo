@@ -298,14 +298,14 @@ export function MermaidDiagramBlock({ raw, code, context }: { raw: string; code:
     }
   } : undefined;
 
-  if (!open) return <Markdown>{raw}</Markdown>;
-
   return (
     <View ref={preview.anchorRef}>
       <Markdown>{raw}</Markdown>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: space.xs }}>
-        <ToolbarButton timelineAction icon="Maximize2" label="Open preview in a window" onPress={open} tokens={tokens} />
-      </View>
+      {open ? (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: space.xs }}>
+          <ToolbarButton timelineAction icon="Maximize2" label="Open preview in a window" onPress={open} tokens={tokens} />
+        </View>
+      ) : null}
       {preview.open ? (
         <HoverPreview preview={preview} tokens={tokens} wrapDisabled={!panelRaw}>
           {renderPanelContent()}

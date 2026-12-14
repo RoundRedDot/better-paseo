@@ -15,6 +15,12 @@ const ROOTS_CACHE_TTL_MS = 10_000;
 const WORKSPACE_SEARCH_MAX_DEPTH = 12;
 const WORKSPACE_SEARCH_MAX_DIRS = 1_500;
 const WORKSPACE_SEARCH_MAX_ENTRIES = 50_000;
+
+export interface WorkspaceSearchLimits {
+  maxDepth?: number;
+  maxDirs?: number;
+  maxEntries?: number;
+}
 const WORKSPACE_SEARCH_SKIP_ANY_DEPTH: Record<string, true> = {
   ".git": true, ".hg": true, ".svn": true, ".worktrees": true, ".next": true, ".nuxt": true,
   ".turbo": true, ".cache": true, ".parcel-cache": true, ".venv": true, venv: true,
@@ -173,7 +179,11 @@ export async function findInWorkspace(
   cwd: string,
   home: string,
   workspaceRoot?: string,
+  limits?: WorkspaceSearchLimits,
 ): Promise<WorkspaceSearchResult> {
+  const maxDepth = limits?.maxDepth ?? WORKSPACE_SEARCH_MAX_DEPTH;
+  const maxDirs = limits?.maxDirs ?? WORKSPACE_SEARCH_MAX_DIRS;
+  const maxEntries = limits?.maxEntries ?? WORKSPACE_SEARCH_MAX_ENTRIES;
   if (!workspaceRoot || !isAbsolute(workspaceRoot)) return { kind: "none" };
   const searchRoot = resolve(workspaceRoot);
   const normalizedHome = home ? normalizePathForCompare(home) : "";
@@ -207,11 +217,12 @@ export async function findInWorkspace(
   let visitedEntries = 0;
   let level: string[] = [searchRoot];
 
-  for (let depth = 0; depth <= WORKSPACE_SEARCH_MAX_DEPTH && level.length > 0; depth += 1) {
+  for (let depth = 0; depth <= maxDepth && level.length > 0; depth += 1) {
     const nextLevel: string[] = [];
     for (const dir of level) {
-      if (visitedDirs >= WORKSPACE_SEARCH_MAX_DIRS || visitedEntries >= WORKSPACE_SEARCH_MAX_ENTRIES) {
-        return match !== null ? { kind: "found", path: match } : { kind: "none" };
+      if (visitedDirs >= maxDirs || visitedEntries >= maxEntries) {
+        // Truncated before exhausting the workspace: cannot prove uniqueness, so refuse to guess.
+        return { kind: "none" };
       }
       visitedDirs += 1;
       let handle;
@@ -224,15 +235,15 @@ export async function findInWorkspace(
       try {
         for await (const entry of handle) {
           visitedEntries += 1;
-          if (visitedEntries > WORKSPACE_SEARCH_MAX_ENTRIES) {
+          if (visitedEntries > maxEntries) {
             closed = true;
-            return match !== null ? { kind: "found", path: match } : { kind: "none" };
+            return { kind: "none" };
           }
           const name = entry.name;
           const matchName = normalizeSegmentForMatch(name);
           const full = join(dir, name);
           if (entry.isDirectory()) {
-            if (depth >= WORKSPACE_SEARCH_MAX_DEPTH) continue;
+            if (depth >= maxDepth) continue;
             if (WORKSPACE_SEARCH_SKIP_ANY_DEPTH[name] && !requestedDirSegments.has(matchName)) continue;
             if (depth === 0 && WORKSPACE_SEARCH_SKIP_TOP_LEVEL[name] && !requestedDirSegments.has(matchName)) continue;
             if (name.startsWith(".") && !requestedDirSegments.has(matchName)) continue;
@@ -242,10 +253,9 @@ export async function findInWorkspace(
           if (matchName !== targetName) continue;
           if (!entry.isFile()) {
             if (!entry.isSymbolicLink()) continue;
-            const confined = await realpath(full).then(
-              async (real) => isWithinNormalizedDir(realSearchRoot!, real) && (await stat(real)).isFile(),
-              () => false,
-            );
+            const confined = await realpath(full)
+              .then((real) => isWithinNormalizedDir(realSearchRoot!, real) ? stat(real).then((info) => info.isFile(), () => false) : false)
+              .catch(() => false);
             if (!confined) continue;
           }
           const candidateRel = normalizeSegmentForMatch(relative(searchRoot, full).replace(/\\/g, "/"));

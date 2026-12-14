@@ -12,6 +12,7 @@ import { useInputCapabilities } from "../../../ui/use-input-capabilities";
 import type { RenderContext } from "./context";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps, linkLabelProps } from "./link-hover";
 import { useFilePreview } from "../../../details/file-preview";
+import { hostHtmlFrame } from "../../../details/host-frames";
 import { fileLinkCardData } from "../../link-card-model";
 
 /**
@@ -47,7 +48,9 @@ export function LocalLink({
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
-  const browserFallback = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
+  const htmlLink = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
+  // On older Paseo hosts without HtmlFrame, desktop HTML links keep opening in the default browser.
+  const preferBrowser = htmlLink && hostHtmlFrame() === null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -56,12 +59,12 @@ export function LocalLink({
       selectable
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
-      accessibilityHint={preview ? "Opens in Paseo" : browserFallback ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
+      accessibilityHint={!preferBrowser && preview ? "Opens in Paseo" : htmlLink ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
         const copyLabel = () => void copy(label, { feedback: "toast" });
         // Text, HTML, SVG, and PDF files open in Paseo (workspace beside pane or details panel).
-        if (preview?.(absolutePath, copyLabel)) return;
-        if (browserFallback) {
+        if (!preferBrowser && preview?.(absolutePath, copyLabel)) return;
+        if (htmlLink) {
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
             .then((result) => {
               if (result.errorKind === "missing") return copyLabel();

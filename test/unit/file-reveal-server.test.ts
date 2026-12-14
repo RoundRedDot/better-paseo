@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { revealPathRpc } from "../../shared/file-rpc";
+import { findInWorkspace } from "../../server/beside-path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { spawn, editorCommand, settings, home, EditorUnavailableError } = vi.hoisted(() => ({
@@ -895,13 +896,18 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read({ cwd: ws, path: join(ws, "helper.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         path: nestedBuild, text: "export const helper = 1;\n", inWorkspace: true, error: null,
       });
-      // Explicit top-level build/ segment still resolves when requested directly.
+      // Top-level build/ is skipped for bare names, but explicit build/ suffix still resolves.
       const topBuild = join(ws, "build", "bundle-info.ts");
       await mkdir(join(ws, "build"), { recursive: true });
       await writeFile(topBuild, "export const built = 1;\n");
       await expect(read({ cwd: ws, path: join(ws, "bundle-info.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         errorKind: "missing",
       });
+      await expect(read({ cwd: ws, path: join(ws, "build", "bundle-info.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: topBuild, text: "export const built = 1;\n", inWorkspace: true, error: null,
+      });
+      // When directory cap truncates the walk before exhausting the workspace, refuse to guess.
+      await expect(findInWorkspace(join(ws, "blocks.ts"), ws, root, ws, { maxDirs: 2 })).resolves.toEqual({ kind: "none" });
       // Symlinked file pointing outside workspace is ignored by recursive suffix search.
       const outsideLink = join(ws, "client", "outside-link.ts");
       await symlink(join(outsideDir, "secret.txt"), outsideLink);
@@ -941,6 +947,10 @@ describe("automatic file.image and file.stat stay within the current workspace",
       // Inside workspace with skipContentInWorkspace returns path + inWorkspace without base64.
       await expect(readPdf({ cwd: ws, path: join(ws, "spec.pdf"), workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
         path: inWs, inWorkspace: true, base64: null, error: null,
+      });
+      // metadataOnly skips reading base64 even outside workspace (used on clients without DocumentFrame).
+      await expect(readPdf({ cwd: ws, path: outsidePdf, workspaceDirectory: ws, metadataOnly: true })).resolves.toMatchObject({
+        path: outsidePdf, inWorkspace: false, base64: null, error: null,
       });
       // Outside workspace returns base64 payload for DocumentFrame preview.
       await expect(readPdf({ cwd: ws, path: outsidePdf, workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({

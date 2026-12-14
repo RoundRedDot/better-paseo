@@ -8,7 +8,7 @@ import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/tex
  */
 export const MAX_TEXT_BYTES = 1024 * 1024;
 /** Cap for base64-encoded PDF payloads sent over RPC for outside-workspace preview. */
-export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 export type TextFileResult =
   | { text: string; bytes: number }
@@ -98,7 +98,8 @@ export async function previewPdfFile(target: string, limit = MAX_PDF_BYTES): Pro
     if (!entry.isFile()) return { error: "Not a file", errorKind: "not_file" };
     if (entry.size > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: entry.size };
     handle = await open(real, "r");
-    const buffer = Buffer.alloc(limit + 1);
+    const allocSize = Math.min(entry.size, limit) + 1;
+    const buffer = Buffer.alloc(allocSize);
     let length = 0;
     while (length < buffer.length) {
       const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
@@ -106,6 +107,18 @@ export async function previewPdfFile(target: string, limit = MAX_PDF_BYTES): Pro
       length += bytesRead;
     }
     if (length > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: length };
+    // File may have grown past `entry.size` while staying within `limit`: check for trailing bytes.
+    if (length === allocSize && entry.size < limit) {
+      const extra = Buffer.alloc(limit - length + 1);
+      let extraLen = 0;
+      while (extraLen < extra.length) {
+        const { bytesRead } = await handle.read(extra, extraLen, extra.length - extraLen, length + extraLen);
+        if (bytesRead === 0) break;
+        extraLen += bytesRead;
+      }
+      if (length + extraLen > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: length + extraLen };
+      return { base64: Buffer.concat([buffer.subarray(0, length), extra.subarray(0, extraLen)]).toString("base64"), bytes: length + extraLen };
+    }
     return { base64: buffer.subarray(0, length).toString("base64"), bytes: length };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

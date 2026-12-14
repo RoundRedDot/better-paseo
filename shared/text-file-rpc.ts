@@ -103,6 +103,8 @@ export const pdfFileRpc = defineRpc({
     workspaceDirectory: z.string().optional(),
     /** Skip reading PDF bytes when the resolved path lives inside `workspaceDirectory`. */
     skipContentInWorkspace: z.boolean().optional(),
+    /** Never read PDF body bytes (used on clients that can only open workspace PDFs via layout). */
+    metadataOnly: z.boolean().optional(),
   }),
   output: z.object({
     path: z.string().nullable(),

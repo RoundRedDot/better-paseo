@@ -783,7 +783,7 @@ function ToolPreviewPath({ path, tokens }: { path: string; tokens: ExtendedTheme
   const chrome = useContext(PreviewChromeContext);
   const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: blockProseBase(tokens.typography) } }, path);
   const onOpen = open ? () => {
-    if (open(path) && chrome === "hover") preview?.close();
+    if (open(path, undefined, undefined, { surviveUnmount: chrome === "hover" }) && chrome === "hover") preview?.close();
   } : undefined;
   return <PreviewPath path={path} tokens={tokens} onOpen={onOpen} />;
 }

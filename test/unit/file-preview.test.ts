@@ -161,8 +161,10 @@ describe("file links in the timeline", () => {
     detailsApi.close("file-agent");
     delete platform.__rnMockOS;
     reveal.mockClear();
-    state.read.mockClear();
-    state.readPdf.mockClear();
+    state.read.mockReset().mockImplementation(async (input) =>
+      ({ path: input.path, text: input.skipContentInWorkspace && input.workspaceDirectory ? null : "# Plan\n\nBody text", bytes: 18, error: null, inWorkspace: Boolean(input.workspaceDirectory) }));
+    state.readPdf.mockReset().mockImplementation(async (input) =>
+      ({ path: input.path, base64: input.skipContentInWorkspace && input.workspaceDirectory ? null : "JVBERi0xLjQK", bytes: 9, error: null, inWorkspace: Boolean(input.workspaceDirectory) }));
     state.copy.mockClear();
     state.browser.mockClear();
     state.open.mockClear();
@@ -403,9 +405,18 @@ describe("file links in the timeline", () => {
     act(() => panel.unmount());
   });
 
-  it("falls back to opening HTML in the host browser when blockDetails is off on desktop", async () => {
+  it("falls back to opening HTML in the host browser when blockDetails is off or HtmlFrame is unavailable on desktop", async () => {
     state.hover = true;
     updateEnhancerPreferences({ blockDetails: false });
+    render("[Preview](/tmp/report.HTM)");
+    await pressLink("/tmp/report.HTM");
+    expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
+    expect(state.read).not.toHaveBeenCalled();
+
+    act(() => renderer?.unmount());
+    state.browser.mockClear();
+    state.htmlFrame = false;
+    updateEnhancerPreferences({ blockDetails: true });
     render("[Preview](/tmp/report.HTM)");
     await pressLink("/tmp/report.HTM");
     expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
@@ -605,6 +616,42 @@ describe("file links in the timeline", () => {
     );
   });
 
+  it("cancels a regular in-flight open when the link component unmounts", async () => {
+    let resolveRead!: (reply: TextFileReply & { path: string; bytes: number }) => void;
+    state.read.mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    renderChat("/repo/index.ts");
+    await pressLink("/repo/index.ts");
+    act(() => renderer?.unmount());
+    renderer = null;
+    await act(async () => { resolveRead({ path: "/repo/index.ts", text: null, bytes: 10, error: null, inWorkspace: true }); });
+    expect(state.open).not.toHaveBeenCalled();
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("uses metadataOnly for PDF on native iPad with trackpad and reveals outside-workspace PDFs instead of transferring base64", async () => {
+    state.workspaceId = "chat-workspace";
+    state.layout = true;
+    state.hover = true;
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "ios";
+    state.readPdf.mockResolvedValueOnce({ path: "/tmp/outside.pdf", base64: null, bytes: 1024, error: null, inWorkspace: false });
+    function Trigger() {
+      const open = useFilePreview({ tokens, variant: "document", metrics: { bodySize: 14 } });
+      return React.createElement("button", { onPress: () => open?.("/tmp/outside.pdf") });
+    }
+    act(() => {
+      const children = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(Trigger));
+      renderer = TestRenderer.create(React.createElement(PathProvider, { agentId: "file-agent", reveal, children }));
+    });
+    await act(async () => { renderer!.root.findByType("button").props.onPress(); });
+    expect(state.readPdf).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/repo", path: "/tmp/outside.pdf", workspaceDirectory: "/repo", skipContentInWorkspace: true, metadataOnly: true,
+    });
+    expect(reveal).toHaveBeenCalledWith("/tmp/outside.pdf");
+    expect(state.open).not.toHaveBeenCalled();
+  });
+
   it("opens workspace PDF files in Paseo beside pane and outside-workspace PDFs in DocumentFrame", async () => {
     renderChat("/repo/docs/spec.pdf");
     await pressLink("/repo/docs/spec.pdf");
@@ -769,7 +816,7 @@ describe("file links in the timeline", () => {
     // The second Pressable with the file path is CodeHeaderPath inside the expanded code header (first is the row title).
     const codeHeaderButton = headerButtons[headerButtons.length - 1]!;
     await act(async () => { codeHeaderButton.props.onPress(); });
-    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file });
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file, workspaceDirectory: "/repo" });
     expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
     expect(reveal).not.toHaveBeenCalled();
   });

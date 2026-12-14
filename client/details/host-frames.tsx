@@ -86,9 +86,13 @@ export function usePdfBlobUrl(base64: string | null): string | null {
   return url;
 }
 
-/** Paseo 0.21+ `useFileUrl` hook for `addFilePanel` components. */
+/** Paseo `useFileUrl` hook for `addFilePanel` components. */
 type FileUrlState = { status: "loading" } | { status: "ready"; url: string } | { status: "error"; error: Error };
 type FileHandleLike = { path?: string; url?: () => Promise<string>; watch?: (cb: (e: { type: string }) => void) => () => void };
+
+function useFallbackFileUrl(_file: FileHandleLike): FileUrlState {
+  return { status: "error", error: new Error("PDF preview is unavailable on this Paseo host.") };
+}
 
 function resolveUseFileUrl(): ((file: FileHandleLike) => FileUrlState) | null {
   if (!("useFileUrl" in pluginClient)) return null;
@@ -102,13 +106,13 @@ export function PdfFilePanel({ file, theme }: { file: FileHandleLike; theme?: { 
   const DocumentFrame = hostDocumentFrame();
   const uiModule: Record<string, unknown> = pluginUi;
   const Loading = "Loading" in pluginUi ? asComponent<Record<string, never>>(uiModule.Loading) : null;
-  const useFileUrlHook = resolveUseFileUrl();
-  const state = useFileUrlHook ? useFileUrlHook(file) : { status: "error" as const, error: new Error("PDF preview requires Paseo 0.21+") };
+  const useFileUrlHook = resolveUseFileUrl() ?? useFallbackFileUrl;
+  const state = useFileUrlHook(file);
   const muted = theme?.colors?.foregroundMuted ?? "#666";
   if (!DocumentFrame) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg }}>
-        <Text style={{ color: muted, fontSize: TYPE.label.size }}>PDF preview requires Paseo 0.21+.</Text>
+        <Text style={{ color: muted, fontSize: TYPE.label.size }}>PDF preview is unavailable on this Paseo host.</Text>
       </View>
     );
   }

@@ -419,11 +419,11 @@ export default function contribute(server: PluginServerContext) {
     const target = isAbsolute(resolved.path) ? resolved.path : resolve(input.cwd, resolved.path);
     const inWorkspace = validWorkspaceRoot !== undefined &&
       isWithinDir(validWorkspaceRoot, target) && await resolveInsideWorkspace(target, validWorkspaceRoot) !== null;
-    if (inWorkspace && input.skipContentInWorkspace) {
+    if (input.metadataOnly || (inWorkspace && input.skipContentInWorkspace)) {
       try {
         const entry = await stat(target);
         if (!entry.isFile()) return { path: target, inWorkspace: false, base64: null, bytes: null, error: "Not a file", errorKind: "not_file" as const };
-        return { path: target, inWorkspace: true, base64: null, bytes: entry.size, error: null };
+        return { path: target, ...(root && { inWorkspace }), base64: null, bytes: entry.size, error: null };
       } catch (error) {
         const errorKind = isMissing(error) ? "missing" as const : "read_failed" as const;
         return { path: target, inWorkspace: false, base64: null, bytes: null, error: error instanceof Error ? error.message : String(error), errorKind };

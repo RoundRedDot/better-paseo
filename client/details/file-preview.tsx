@@ -266,12 +266,17 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push, pdf 
 }
 
 /**
- * Opens a file in the panel; false when it cannot preview as text. A failed
+ * Opens a file in the panel; false when it cannot preview as text/PDF. A failed
  * read calls `onMissing` for a missing file and `onUnreadable` for any other
  * failure. Without a matching action the timeline shows a toast and the
  * sidebar shows the read error in its own preview.
  */
-export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
+export type FilePreviewOpen = (
+  absolutePath: string,
+  onMissing?: () => void,
+  onUnreadable?: () => void,
+  options?: { surviveUnmount?: boolean },
+) => boolean;
 
 // The build SDK predates Paseo 0.19. Without a selector the handle subscribes to no layout changes.
 type FileLayout = {
@@ -300,7 +305,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const read = useRpc(textFileRpc);
   const readPdf = useRpc(pdfFileRpc);
   const toast = useToast();
-  const pending = useRef<(() => boolean) | null>(null);
+  const pending = useRef<{ claim: () => boolean; surviveUnmount: boolean } | null>(null);
   const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
   const workspace = !inPanel && !paths.foreign && timelineAgentId !== undefined && timelineAgentId === paths.agentId ? paths.workspace : undefined;
   const layout = useFileLayout(workspace?.id ?? "");
@@ -308,17 +313,12 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   // in the main pane and replaces the chat, so keep details previews on touch-only
   // devices unless the link asks for explicit line navigation (which details cannot jump to).
   const touchOnly = capabilities.touch && !capabilities.hover;
-  // Cancel only when switching agent or workspace, not on transient unmounts (e.g. closing a hover preview after press).
-  const scopeRef = useRef<{ agentId: string | undefined; workspaceId: string | undefined }>({
-    agentId: timelineAgentId,
-    workspaceId: workspace?.id,
-  });
-  useLayoutEffect(() => {
-    const prev = scopeRef.current;
-    if (prev.agentId !== timelineAgentId || prev.workspaceId !== workspace?.id) {
-      pending.current?.();
+  // Cancel pending opens on unmount or agent/workspace switch, except when a caller
+  // explicitly hands off an in-flight open across a closing hover preview.
+  useLayoutEffect(() => () => {
+    if (pending.current && !pending.current.surviveUnmount) {
+      pending.current.claim();
       pending.current = null;
-      scopeRef.current = { agentId: timelineAgentId, workspaceId: workspace?.id };
     }
   }, [timelineAgentId, workspace?.id]);
   if (!sidebar && (!placement || !blockDetails)) return null;
@@ -326,10 +326,13 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
+  // Search root for workspace suffix lookup (available even for sidebar / inPanel when paths carry workspace or root).
+  const searchWorkspaceDirectory = paths.workspace?.directory ?? paths.roots[0]?.path;
   const canDocumentPdf = hostDocumentFrame() !== null && Platform.OS === "web";
-  const canLayoutPdf = Boolean(layout && workspace && !touchOnly);
+  // Android's native DocumentFrame does not render PDFs, so only open PDFs in layout on web/iOS.
+  const canLayoutPdf = Boolean(layout && workspace && !touchOnly && Platform.OS !== "android");
   if (knownPath !== undefined && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf)) return null;
-  return (target, onMissing, onUnreadable) => {
+  return (target, onMissing, onUnreadable, options) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
@@ -342,20 +345,29 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     if (sidebar) {
       if (pdf) return false;
       const path = resolveLocalLink(absolutePath, cwd);
-      sidebar({ path, context, reveal, bundle: false }, loadTextFile(path, (next) => read({ cwd, path: next })), onMissing, onUnreadable);
+      sidebar(
+        { path, context, reveal, bundle: false },
+        loadTextFile(path, (next) => read({ cwd, path: next, ...(searchWorkspaceDirectory && { workspaceDirectory: searchWorkspaceDirectory }) })),
+        onMissing,
+        onUnreadable,
+      );
       return true;
     }
     if (!placement) return false;
     const { agentId, at } = placement;
     const claim = beginDetailsOpen(agentId);
-    pending.current = claim;
+    const entry = { claim, surviveUnmount: options?.surviveUnmount === true };
+    pending.current = entry;
+    const clearPending = () => { if (pending.current === entry) pending.current = null; };
     const canOpenInWorkspace = Boolean(layout && workspace && (!touchOnly || lines));
-    const workspaceDirectory = workspace?.directory;
+    const workspaceDirectory = workspace?.directory ?? searchWorkspaceDirectory;
     const showError = (errorKind: TextFileErrorKind | null, error: string, resolvedPath?: string | null) => {
       const action = readErrorAction(errorKind, onMissing, onUnreadable);
       if (action) return action();
       const language = getEnhancerPreferences().language;
-      const message = fileErrorText(errorKind, error, language);
+      const message = pdf && errorKind === "too_large"
+        ? (resolveLanguage(language) === "zh" ? "PDF 超过 10 MB，请用外部应用打开" : "The PDF is larger than 10 MB; open it externally")
+        : fileErrorText(errorKind, error, language);
       const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
       toast.error(errorKind === "missing" || errorKind === "ambiguous" ? message + separator + shortenHome(resolvedPath ?? absolutePath, home) : message);
     };
@@ -373,14 +385,23 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       }
     };
     if (pdf) {
-      if (canOpenInWorkspace && workspaceDirectory) {
-        void readPdf({ cwd, path: absolutePath, workspaceDirectory, skipContentInWorkspace: true }).then((reply) => {
-          if (pending.current === claim) pending.current = null;
+      if (canLayoutPdf && workspace?.directory) {
+        void readPdf({
+          cwd,
+          path: absolutePath,
+          workspaceDirectory: workspace.directory,
+          skipContentInWorkspace: true,
+          ...(!canDocumentPdf && { metadataOnly: true }),
+        }).then((reply) => {
+          clearPending();
           if (!claim()) return;
           if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
           const shownPath = reply.path || absolutePath;
           if (reply.inWorkspace && openInWorkspace(shownPath)) return;
-          if (!canDocumentPdf) return showError("unsupported", "PDF preview unavailable", shownPath);
+          if (!canDocumentPdf) {
+            if (reveal) return reveal(shownPath);
+            return showError("unsupported", "PDF preview unavailable", shownPath);
+          }
           if (reply.base64 !== null) {
             void loadPdfFile(shownPath, async () => reply).then((loaded) => {
               if (!loaded || loaded.status === "error") return;
@@ -388,7 +409,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
             });
           }
         }).catch((error: unknown) => {
-          if (pending.current === claim) pending.current = null;
+          clearPending();
           if (!claim()) return;
           showError(null, error instanceof Error ? error.message : String(error));
         });
@@ -396,7 +417,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       }
       if (!canDocumentPdf) return false;
       void loadPdfFile(absolutePath, (path) => readPdf({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
-        if (pending.current === claim) pending.current = null;
+        clearPending();
         if (!claim() || !file) return;
         if (file.status === "error") return showError(file.errorKind, file.error, file.path);
         const shownPath = file.path || absolutePath;
@@ -404,9 +425,9 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       });
       return true;
     }
-    if (canOpenInWorkspace && workspaceDirectory) {
-      void read({ cwd, path: absolutePath, workspaceDirectory, skipContentInWorkspace: true }).then((reply) => {
-        if (pending.current === claim) pending.current = null;
+    if (canOpenInWorkspace && workspace?.directory) {
+      void read({ cwd, path: absolutePath, workspaceDirectory: workspace.directory, skipContentInWorkspace: true }).then((reply) => {
+        clearPending();
         if (!claim()) return;
         if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
         const shownPath = reply.path || absolutePath;
@@ -418,14 +439,14 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
           openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
         });
       }).catch((error: unknown) => {
-        if (pending.current === claim) pending.current = null;
+        clearPending();
         if (!claim()) return;
         showError(null, error instanceof Error ? error.message : String(error));
       });
       return true;
     }
     void loadTextFile(absolutePath, (path) => read({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
-      if (pending.current === claim) pending.current = null;
+      clearPending();
       if (!claim() || !file) return;
       if (file.status === "error") return showError(file.errorKind, file.error, file.path);
       const shownPath = file.path || absolutePath;
