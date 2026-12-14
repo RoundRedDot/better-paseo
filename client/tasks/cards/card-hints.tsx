@@ -116,8 +116,10 @@ export function CardHints(props: { root: RefObject<View | null>; texts: RefObjec
 /**
  * The desktop board's tips for its toolbar and sidebar controls (`tipProps`): render
  * it last in the board, with the board's root, so a tip paints over the lanes.
+ * Pass `popover` when `root` is a small surface (such as the host sidebar card) so
+ * the tip lifts onto the top layer instead of clipping at the card's edge.
  */
-export function BoardTips(props: { root: RefObject<View | null>; theme: PluginTheme; color: string }) {
+export function BoardTips(props: { root: RefObject<View | null>; theme: PluginTheme; color: string; popover?: boolean }) {
   return (
     <HintLayer
       root={props.root}
@@ -127,6 +129,7 @@ export function BoardTips(props: { root: RefObject<View | null>; theme: PluginTh
       read={(mark) => mark.getAttribute("data-bctip") ?? undefined}
       place={placeTip}
       testID="board-tip"
+      popover={props.popover}
     />
   );
 }
@@ -140,6 +143,7 @@ function HintLayer(props: {
   read(mark: Element): string | undefined;
   place(anchor: HintBox, box: { width: number; height: number }): HintPlace;
   testID: string;
+  popover?: boolean;
 }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const titleLayer = useRef<View>(null);
@@ -147,7 +151,7 @@ function HintLayer(props: {
     if (!shown?.titleAnchor) return;
     return openToolbarDetailsLayer(titleLayer.current, shown.titleAnchor, "below");
   }, [shown]);
-  const { root, attribute, place } = props;
+  const { root, attribute, place, popover } = props;
   const read = useRef(props.read);
   read.current = props.read;
   const reducedMotion = useReducedMotion();
@@ -175,7 +179,11 @@ function HintLayer(props: {
         const mark = next.getBoundingClientRect();
         // Absolute children sit inside the card's border.
         const anchor = { left: mark.left - box.left - card.clientLeft, top: mark.top - box.top - card.clientTop, width: mark.width, height: mark.height };
-        setShown({ text, place: place(anchor, { width: card.clientWidth, height: card.clientHeight }), titleAnchor: attribute === "bchint" && ["title", "permission-question"].includes(next.getAttribute("data-bchint") ?? "") ? next : null });
+        const lift = popover || (attribute === "bchint" && ["title", "permission-question"].includes(next.getAttribute("data-bchint") ?? ""));
+        const placed = place(anchor, { width: card.clientWidth, height: card.clientHeight });
+        // A lifted popover aligns to its anchor and clamps to the viewport rather than the card.
+        const clamped = popover ? { ...placed, maxWidth: Math.max(placed.maxWidth, 240) } : placed;
+        setShown({ text, place: clamped, titleAnchor: lift ? next : null });
       }, HINT_DELAY_MS);
     };
     const leave = () => {
@@ -186,6 +194,7 @@ function HintLayer(props: {
     card.addEventListener("pointerover", over);
     card.addEventListener("pointerleave", leave);
     card.addEventListener("pointerdown", close);
+    card.addEventListener("click", close);
     card.addEventListener("wheel", close, { passive: true });
     card.addEventListener("scroll", close, true);
     return () => {
@@ -193,10 +202,11 @@ function HintLayer(props: {
       card.removeEventListener("pointerover", over);
       card.removeEventListener("pointerleave", leave);
       card.removeEventListener("pointerdown", close);
+      card.removeEventListener("click", close);
       card.removeEventListener("wheel", close);
       card.removeEventListener("scroll", close, true);
     };
-  }, [root, attribute, place]);
+  }, [root, attribute, place, popover]);
   if (!shown) return null;
   const { place: at } = shown;
   // Board controls append their keyboard shortcut in parentheses; card hints remain prose.
@@ -227,7 +237,7 @@ function HintLayer(props: {
     </View>
   );
   if (!shown.titleAnchor) return content;
-  return <View ref={titleLayer} pointerEvents="none" style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth: at.maxWidth }}>{content}</View>;
+  return <View ref={titleLayer} pointerEvents="none" style={{ position: "absolute", left: at.left, right: at.right, top: at.top, bottom: at.bottom, maxWidth: at.maxWidth, ...(popover ? { paddingTop: GAP, paddingBottom: GAP } : null) }}>{content}</View>;
 }
 
 /** The toolbars' preview entrance: a fade with a short drift away from the mark. RNW compiles keyframes only through `StyleSheet.create`. */

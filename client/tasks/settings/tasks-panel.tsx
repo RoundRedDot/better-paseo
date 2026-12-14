@@ -460,6 +460,7 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
           <TasksTypography theme={theme}>
             <View style={{ maxWidth: 390 }}>
               <SidebarOverview theme={theme} language={language} compact={look.compact} hideSubtasks={values.board.hideSubtasks}
+                hiddenSubtasks={values.board.hideSubtasks ? 2 : 0}
                 counts={{ needs_input: 0, running: 2, review: 2, done: 16, archived: values.board.showArchived ? 65 : undefined }} />
             </View>
           </TasksTypography>

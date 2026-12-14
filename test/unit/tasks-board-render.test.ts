@@ -9131,8 +9131,10 @@ describe("Tasks sidebar entry", () => {
     for (const lane of Object.values(handle.lanes)) {
       expect(textOf(hostsById(`sidebar-overview-${lane.id}`)[0]!)).toContain(String(lane.cards.length));
     }
+    expect(hostsById("sidebar-overview-subtasks")[0]!.find((node) => String(node.type) === "Icon").props.name).toBe("Network");
     await act(async () => hostsById("sidebar-overview-subtasks")[0]!.props.onPress());
     expect(store.snapshot().values?.hideSubtasks).toBe(true);
+    expect(hostsById("sidebar-overview-subtasks")[0]!.find((node) => String(node.type) === "Icon").props.name).toBe("List");
     expect(open).not.toHaveBeenCalled();
     await act(async () => store.update({ showArchived: false }));
     expect(hostsById("sidebar-overview-archived")).toHaveLength(0);

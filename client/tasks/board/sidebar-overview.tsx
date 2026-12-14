@@ -1,13 +1,18 @@
 import React, { useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, type TextStyle, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useHover } from "../../ui/use-hover";
+import { useSwitchSpace } from "../../ui/use-switch-space";
 import { StatusIcon } from "../cards";
 import { webTransition } from "../cards/action-style";
+import { BoardTips, tipProps } from "../cards/card-hints";
 import { surfaceLift } from "../cards/surface-lift";
 import { readableOn, useTaskTokens } from "../cards/tokens";
 import { boardLaneOrder, isHistoryLane, LANE_STATUS, type LaneId } from "../model";
-import { HOST_FONT, HOST_LINE, TaskText as Text } from "../typography";
+import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
+import { HOST_FONT, HOST_LINE, TaskText as Text, taskControlHeight, useTasksFontScale } from "../typography";
+import { CornerBadge } from "./board-parts";
 import { BOARD_STRINGS } from "./strings";
 
 interface OverviewProps {
@@ -15,6 +20,7 @@ interface OverviewProps {
   language: "en" | "zh";
   compact: boolean;
   hideSubtasks: boolean;
+  hiddenSubtasks?: number;
   counts: Record<Exclude<LaneId, "archived">, number | null> & { archived?: number | null };
   hidden?: ReactNode;
   onOpen?(lane?: LaneId): void;
@@ -44,7 +50,15 @@ export function SidebarOverview(props: OverviewProps) {
   const total = lanes.every((lane) => counts[lane] != null)
     ? strings.total(lanes.reduce((sum, lane) => sum + counts[lane]!, 0))
     : strings.name;
-  const toggle = props.hideSubtasks ? strings.showSubtasks : strings.hideSubtasks;
+  const scale = useTasksFontScale();
+  const subtasksTip = props.hideSubtasks ? strings.showSubtasks : strings.tips.hideSubtasks;
+  const subtasksIcon = props.hideSubtasks ? (Platform.OS === "web" ? "ListTree" : "List") : "Network";
+  const titleLine = Math.round(HOST_LINE.lg * scale);
+  const subtasksSize = compact ? taskControlHeight(44, scale) : taskControlHeight(TASK_TOOLBAR_METRICS.desktop.button, scale);
+  const subtasksFillSize = compact ? taskControlHeight(TASK_TOOLBAR_METRICS.touch.button, scale) : subtasksSize;
+  const subtasksIconSize = taskControlHeight(compact ? TASK_TOOLBAR_METRICS.touch.icon : TASK_TOOLBAR_METRICS.desktop.icon, scale);
+  const subtasksVerticalBleed = Math.min(0, -Math.ceil((subtasksSize - titleLine) / 2));
+  const spaceKeys = useSwitchSpace(() => props.onToggle?.());
   const inset = 12;
   const rootRef = useRef<View>(null);
   const { hovered } = useHover(onOpen ? rootRef : undefined);
@@ -74,30 +88,68 @@ export function SidebarOverview(props: OverviewProps) {
           })}
         />
       )}
-      <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", paddingTop: inset, paddingBottom: compact ? inset : 8, rowGap: 12, columnGap: 8 }}>
-        <View pointerEvents="none" aria-hidden={!!onOpen}>
-          <Text testID="sidebar-overview-total" style={{ fontSize: HOST_FONT.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: foreground, fontVariant: ["tabular-nums"] }}>{total}</Text>
+      <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", paddingTop: inset, paddingBottom: compact ? inset : 8, columnGap: 8 }}>
+        <View pointerEvents="none" aria-hidden={!!onOpen} style={{ flexShrink: 1, minWidth: 0 }}>
+          <Text testID="sidebar-overview-total" numberOfLines={1} style={{ fontSize: HOST_FONT.lg, lineHeight: HOST_LINE.lg, fontWeight: "600", color: foreground, fontVariant: ["tabular-nums"] }}>{total}</Text>
         </View>
         {props.hidden}
         {/* Extend the hit area into the header padding without moving the title. */}
         <Pressable
           {...subtasks.hoverProps}
+          {...(props.onToggle ? tipProps(subtasksTip) : undefined)}
+          {...(props.onToggle ? spaceKeys : undefined)}
           testID="sidebar-overview-subtasks"
           disabled={!props.onToggle}
-          accessibilityRole="button"
-          accessibilityLabel={toggle}
+          accessibilityRole={props.onToggle ? "switch" : "button"}
+          accessibilityLabel={strings.showSubtasks}
+          accessibilityHint={props.onToggle ? strings.showSubtasksHint : undefined}
+          aria-checked={props.onToggle ? !props.hideSubtasks : undefined}
+          accessibilityState={props.onToggle ? { checked: !props.hideSubtasks } : undefined}
           onPress={props.onToggle}
-          style={{ ...overviewOutline(foregroundMuted), marginLeft: "auto", marginRight: -8, marginVertical: compact ? -11 : -4, minHeight: compact ? 44 : 28, justifyContent: "center", borderRadius: 6 }}
+          style={{
+            ...overviewOutline(foregroundMuted),
+            marginLeft: "auto",
+            marginRight: compact ? -10 : -6,
+            marginVertical: subtasksVerticalBleed,
+            width: subtasksSize,
+            height: subtasksSize,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: subtasksSize / 2,
+          }}
         >
-          {({ pressed }) => (
-            <View testID="sidebar-overview-subtasks-fill" style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: pressed ? card.segmentOn : props.onToggle && subtasks.hovered ? card.controlHover : undefined }}>
-              <Text style={{ fontSize: HOST_FONT.sm, lineHeight: HOST_LINE.sm, color: labelColor }}>{toggle}</Text>
-            </View>
-          )}
+          {({ pressed }) => {
+            const fill = pressed ? card.segmentOn : props.onToggle && subtasks.hovered ? card.controlHover : undefined;
+            const ringColor = fill ?? card.background;
+            return (
+              <View
+                testID="sidebar-overview-subtasks-fill"
+                style={{
+                  width: subtasksFillSize,
+                  height: subtasksFillSize,
+                  borderRadius: subtasksFillSize / 2,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: fill,
+                }}
+              >
+                <Icon name={subtasksIcon} size={subtasksIconSize} color={foreground} />
+                <CornerBadge
+                  count={props.hideSubtasks ? (props.hiddenSubtasks ?? 0) : 0}
+                  theme={theme}
+                  ringColor={ringColor}
+                  style={{ bottom: -1, right: -1 }}
+                  testID="sidebar-overview-subtasks-count"
+                />
+              </View>
+            );
+          }}
         </Pressable>
       </View>
       <OverviewRow {...props} lanes={lanes.filter((lane) => !isHistoryLane(lane))} labelColor={labelColor} />
       <OverviewRow {...props} lanes={lanes.filter(isHistoryLane)} labelColor={labelColor} history />
+      {Platform.OS === "web" && props.onToggle ? <BoardTips root={rootRef} theme={theme} color={foreground} popover /> : null}
     </View>
   );
 }

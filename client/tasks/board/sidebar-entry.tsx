@@ -27,6 +27,7 @@ import { sidebarCountParts, sidebarCountText, type SidebarCountPart } from "./na
 import { encodeBoardParams, hostScope, lastBoardParams, pickedHosts, rememberBoardParams, rememberBoardRoute, requestBoardClear, requestBoardOpen, resolveBoardParams, subscribeBoardParams } from "./params";
 import { useBoardIntent } from "./prefetch";
 import { BOARD_STRINGS } from "./strings";
+import { hiddenSubtaskCount } from "./use-board";
 import { loadMark } from "../../debug/load-marks";
 import { HiddenCount } from "./hidden-count";
 import { clearedParams } from "./filter-options";
@@ -252,7 +253,7 @@ function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings
   }), [scope.doneWindow, settings.board.doneWindow, settings.board.showArchived]);
   const own = useTasks(paseo, options);
   const { tasks } = useAllHostsBoard(host, paseo, own, options, scope.filters.hosts ?? null);
-  const lanes = useMemo(() => {
+  const { lanes, hiddenSubtasks } = useMemo(() => {
     const all = withSubagentCards(tasks.lanes);
     const messages = new Map<string, string>();
     if (scope.firstMessage) {
@@ -263,7 +264,9 @@ function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings
         }
       }
     }
-    return filterLanes(all, scope.filters, messages, scope.home);
+    const shown = filterLanes(all, scope.filters, messages, scope.home);
+    const hiddenCount = scope.filters.hideSubtasks ? hiddenSubtaskCount(all, shown, scope.filters, messages, scope.home) : 0;
+    return { lanes: shown, hiddenSubtasks: hiddenCount };
   }, [tasks.lanes, scope]);
   const ready = tasks.ready && !tasks.error;
   const history = ready && !tasks.historyError && tasks.settled !== false && !tasks.historyBlocked;
@@ -274,6 +277,7 @@ function OverviewEntry(props: PluginSidebarItemProps & { settings: TasksSettings
         language={language}
         compact={props.layout.compact}
         hideSubtasks={scope.filters.hideSubtasks}
+        hiddenSubtasks={ready ? hiddenSubtasks : 0}
         hidden={props.hidden}
         counts={{
           needs_input: ready ? lanes.needs_input.cards.length : null,
