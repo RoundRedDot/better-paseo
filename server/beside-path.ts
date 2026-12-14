@@ -213,6 +213,7 @@ export async function findInWorkspace(
   }
 
   let match: string | null = null;
+  let truncated = false;
   let visitedDirs = 0;
   let visitedEntries = 0;
   let level: string[] = [searchRoot];
@@ -243,10 +244,13 @@ export async function findInWorkspace(
           const matchName = normalizeSegmentForMatch(name);
           const full = join(dir, name);
           if (entry.isDirectory()) {
-            if (depth >= maxDepth) continue;
             if (WORKSPACE_SEARCH_SKIP_ANY_DEPTH[name] && !requestedDirSegments.has(matchName)) continue;
             if (depth === 0 && WORKSPACE_SEARCH_SKIP_TOP_LEVEL[name] && !requestedDirSegments.has(matchName)) continue;
             if (name.startsWith(".") && !requestedDirSegments.has(matchName)) continue;
+            if (depth >= maxDepth) {
+              truncated = true;
+              continue;
+            }
             nextLevel.push(full);
             continue;
           }
@@ -276,6 +280,7 @@ export async function findInWorkspace(
     }
     level = nextLevel;
   }
+  if (truncated) return { kind: "none" };
   return match !== null ? { kind: "found", path: match } : { kind: "none" };
 }
 

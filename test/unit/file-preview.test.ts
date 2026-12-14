@@ -45,6 +45,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
     state.workspaceId ? select({ workspaceId: state.workspaceId, cwd: "/repo" }) : undefined,
   useWorkspace: (id: string, select: (workspace: { directory: string }) => unknown) => id ? select({ directory: "/repo" }) : undefined,
   useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown, options?: unknown) => state.open(id, target, options) } : null,
+  get useFileUrl() { return state.documentFrame ? () => ({ status: "ready", url: "blob:test" }) : undefined; },
   useRpc: (rpc?: { name?: string }) => {
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
@@ -421,6 +422,15 @@ describe("file links in the timeline", () => {
     await pressLink("/tmp/report.HTM");
     expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/report.HTM", browser: true });
     expect(state.read).not.toHaveBeenCalled();
+
+    // Large (>1 MB) desktop HTML falls back to opening in the default browser instead of erroring.
+    act(() => renderer?.unmount());
+    state.browser.mockClear();
+    state.htmlFrame = true;
+    state.read.mockResolvedValueOnce({ path: "/tmp/huge.html", text: null, bytes: 2_000_000, error: "Too large to preview", errorKind: "too_large" });
+    render("[Huge](/tmp/huge.html)");
+    await pressLink("/tmp/huge.html");
+    expect(state.browser).toHaveBeenCalledWith({ cwd: "", path: "/tmp/huge.html", browser: true });
   });
 
   it("waits for the latest clicked file, even when the older read finishes first", async () => {
@@ -663,6 +673,19 @@ describe("file links in the timeline", () => {
     );
     act(() => renderer?.unmount());
 
+    // On a host with useWorkspaceLayout but without DocumentFrame/useFileUrl, workspace PDFs do not open in paseo/file.
+    state.open.mockClear();
+    state.readPdf.mockClear();
+    state.documentFrame = false;
+    renderChat("/repo/docs/spec.pdf");
+    await pressLink("/repo/docs/spec.pdf");
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.readPdf).not.toHaveBeenCalled();
+    expect(reveal).toHaveBeenCalledWith("/repo/docs/spec.pdf", expect.any(Function));
+    act(() => renderer?.unmount());
+    state.documentFrame = true;
+    reveal.mockClear();
+
     state.open.mockClear();
     state.readPdf.mockResolvedValueOnce({ path: "/tmp/report.pdf", base64: "JVBERi0xLjQK", bytes: 9, error: null, inWorkspace: false });
     const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pdf-1");
@@ -816,7 +839,7 @@ describe("file links in the timeline", () => {
     // The second Pressable with the file path is CodeHeaderPath inside the expanded code header (first is the row title).
     const codeHeaderButton = headerButtons[headerButtons.length - 1]!;
     await act(async () => { codeHeaderButton.props.onPress(); });
-    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file, workspaceDirectory: "/repo" });
+    expect(state.read).toHaveBeenCalledWith({ cwd: "/repo", path: file });
     expect(readDetails("file-agent").openId).toBe(`file-agent:file:${file}`);
     expect(reveal).not.toHaveBeenCalled();
   });

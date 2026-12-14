@@ -11,7 +11,7 @@ import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
 import { loadPdfFile, usePdfFile } from "./pdf-file-store";
-import { hostDocumentFrame, hostHtmlFrame, usePdfBlobUrl, wrapSvgHtml } from "./host-frames";
+import { hostDocumentFrame, hostHtmlFrame, isPdfFilePanelRegistered, resolveUseFileUrl, usePdfBlobUrl, wrapSvgHtml } from "./host-frames";
 import type { RenderContext } from "../components/markdown/render/context";
 import { fileLocation, resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
@@ -79,6 +79,7 @@ type SidebarOpen = (
 ) => void;
 
 function readErrorAction(errorKind: TextFileErrorKind | null, onMissing?: () => void, onUnreadable?: () => void) {
+  if (errorKind === "ambiguous") return undefined;
   return errorKind === "missing" ? onMissing ?? onUnreadable : onUnreadable;
 }
 const SidebarFileContext = createContext<SidebarOpen | null>(null);
@@ -313,25 +314,43 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   // in the main pane and replaces the chat, so keep details previews on touch-only
   // devices unless the link asks for explicit line navigation (which details cannot jump to).
   const touchOnly = capabilities.touch && !capabilities.hover;
-  // Cancel pending opens on unmount or agent/workspace switch, except when a caller
-  // explicitly hands off an in-flight open across a closing hover preview.
+  // Cancel pending opens when switching to a different agent or workspace (even if surviveUnmount was set).
+  const prevScope = useRef<{ agentId: string | undefined; workspaceId: string | undefined }>({
+    agentId: timelineAgentId,
+    workspaceId: workspace?.id,
+  });
+  useLayoutEffect(() => {
+    const prev = prevScope.current;
+    const agentChanged = prev.agentId !== timelineAgentId;
+    // Do not cancel when workspaceId merely finishes hydrating from undefined -> string for the same agent.
+    const workspaceChanged = prev.workspaceId !== undefined && prev.workspaceId !== workspace?.id;
+    if (agentChanged || workspaceChanged) {
+      pending.current?.claim();
+      pending.current = null;
+    }
+    prevScope.current = { agentId: timelineAgentId, workspaceId: workspace?.id };
+  }, [timelineAgentId, workspace?.id]);
+  // Cancel pending opens on unmount, except when a caller explicitly hands off across a closing hover preview.
   useLayoutEffect(() => () => {
     if (pending.current && !pending.current.surviveUnmount) {
       pending.current.claim();
       pending.current = null;
     }
-  }, [timelineAgentId, workspace?.id]);
+  }, []);
   if (!sidebar && (!placement || !blockDetails)) return null;
   // Another machine's file: this plugin's server would read the same path on its own.
   if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
-  // Search root for workspace suffix lookup (available even for sidebar / inPanel when paths carry workspace or root).
-  const searchWorkspaceDirectory = paths.workspace?.directory ?? paths.roots[0]?.path;
+  // Only pass an explicit workspace directory (never fall back to a bare cwd root,
+  // which could be a multi-repo parent folder like ~/workspace).
+  const searchWorkspaceDirectory = paths.workspace?.directory;
   const canDocumentPdf = hostDocumentFrame() !== null && Platform.OS === "web";
-  // Android's native DocumentFrame does not render PDFs, so only open PDFs in layout on web/iOS.
-  const canLayoutPdf = Boolean(layout && workspace && !touchOnly && Platform.OS !== "android");
-  if (knownPath !== undefined && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf)) return null;
+  // Only route workspace PDFs into `paseo/file` when the host supports DocumentFrame + useFileUrl
+  // (or our PDF file panel actually registered) and we're not on Android (where native DocumentFrame rejects PDFs).
+  const hostCanRenderPdfPanel = isPdfFilePanelRegistered() || (hostDocumentFrame() !== null && resolveUseFileUrl() !== null);
+  const canLayoutPdf = Boolean(layout && workspace && !touchOnly && Platform.OS !== "android" && hostCanRenderPdfPanel);
+  if (knownPath !== undefined && !(sidebar && /\.xcresult[\\/]?$/i.test(knownPath)) && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf)) return null;
   return (target, onMissing, onUnreadable, options) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);

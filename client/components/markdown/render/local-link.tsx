@@ -43,7 +43,7 @@ export function LocalLink({
   // Another machine's path: nothing opens, previews or reveals it here; the link copies it.
   const foreign = pathContext.foreign === true;
   const reveal = foreign ? undefined : context.onRevealPath ?? pathContext.reveal;
-  const preview = useFilePreview(context);
+  const preview = useFilePreview(context, absolutePath);
   const touchFirst = capabilities.touch && !capabilities.hover;
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
@@ -62,15 +62,18 @@ export function LocalLink({
       accessibilityHint={!preferBrowser && preview ? "Opens in Paseo" : htmlLink ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
         const copyLabel = () => void copy(label, { feedback: "toast" });
-        // Text, HTML, SVG, and PDF files open in Paseo (workspace beside pane or details panel).
-        if (!preferBrowser && preview?.(absolutePath, copyLabel)) return;
-        if (htmlLink) {
+        const openInBrowser = () => {
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
             .then((result) => {
               if (result.errorKind === "missing") return copyLabel();
               if (result.error && !copyOpenerFallback(result, pathContext.cwd ?? "", absolutePath, toast)) toast.error(fileOpenError(result));
             })
             .catch((error: unknown) => toast.error(String(error)));
+        };
+        // Text, HTML, SVG, and PDF files open in Paseo; large/unreadable desktop HTML falls back to the default browser.
+        if (!preferBrowser && preview?.(absolutePath, copyLabel, htmlLink ? openInBrowser : undefined)) return;
+        if (htmlLink) {
+          openInBrowser();
           return;
         }
         // Another machine's path: the path is what a press copies, as where nothing opens it.

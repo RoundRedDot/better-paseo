@@ -21,7 +21,7 @@ import { replyAttachment } from "./server/image-attachments";
 import { readCodexImage } from "./server/codex-image";
 import { imageRpc } from "./shared/image-rpc";
 import { fileStatRpc } from "./shared/file-stat-rpc";
-import { pdfFileRpc, previewsAsText, textFileRpc } from "./shared/text-file-rpc";
+import { isPdfPath, pdfFileRpc, previewsAsText, textFileRpc } from "./shared/text-file-rpc";
 import { previewPdfFile, previewTextFile } from "./server/text-file";
 import { faviconRpc } from "./shared/favicon-rpc";
 import { createFaviconLookup } from "./server/favicon";
@@ -420,8 +420,11 @@ export default function contribute(server: PluginServerContext) {
     const inWorkspace = validWorkspaceRoot !== undefined &&
       isWithinDir(validWorkspaceRoot, target) && await resolveInsideWorkspace(target, validWorkspaceRoot) !== null;
     if (input.metadataOnly || (inWorkspace && input.skipContentInWorkspace)) {
+      if (!isPdfPath(target)) return { path: target, inWorkspace: false, base64: null, bytes: null, error: "Not a PDF file", errorKind: "unsupported" as const };
       try {
-        const entry = await stat(target);
+        const real = await realpath(target);
+        if (real !== target && !isPdfPath(real)) return { path: target, inWorkspace: false, base64: null, bytes: null, error: "Not a PDF file", errorKind: "unsupported" as const };
+        const entry = await stat(real);
         if (!entry.isFile()) return { path: target, inWorkspace: false, base64: null, bytes: null, error: "Not a file", errorKind: "not_file" as const };
         return { path: target, ...(root && { inWorkspace }), base64: null, bytes: entry.size, error: null };
       } catch (error) {

@@ -148,9 +148,9 @@ function HtmlCodePreviewCard({
   }, [enabled, placement?.agentId, id]);
   useEffect(() => { if (entry.current) registration.current?.update(entry.current); });
 
-  const open = preview.pop ? () => {
+  const open = enabled && preview.pop ? () => {
     setPanelRaw(false);
-    if (enabled && !capabilities.hover) {
+    if (!capabilities.hover) {
       detailsApi.open(placement!.agentId, id, { detent: "full", navigable: false });
     } else {
       preview.pop!();

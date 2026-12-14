@@ -94,7 +94,13 @@ function useFallbackFileUrl(_file: FileHandleLike): FileUrlState {
   return { status: "error", error: new Error("PDF preview is unavailable on this Paseo host.") };
 }
 
-function resolveUseFileUrl(): ((file: FileHandleLike) => FileUrlState) | null {
+let pdfFilePanelRegistered = false;
+
+export function isPdfFilePanelRegistered(): boolean {
+  return pdfFilePanelRegistered;
+}
+
+export function resolveUseFileUrl(): ((file: FileHandleLike) => FileUrlState) | null {
   if (!("useFileUrl" in pluginClient)) return null;
   const clientModule: Record<string, unknown> = pluginClient;
   const candidate = clientModule.useFileUrl;
@@ -155,11 +161,16 @@ function isFilePanelHost(client: unknown): client is FilePanelHost {
 export function registerPdfFilePanel(client: unknown): (() => void) | undefined {
   if (!isFilePanelHost(client)) return undefined;
   if (!hostDocumentFrame() || !resolveUseFileUrl()) return undefined;
-  return client.addFilePanel({
+  const cleanup = client.addFilePanel({
     id: "pdf-preview",
     title: "PDF",
     icon: "FileText",
     files: { extensions: ["pdf"] },
     Component: PdfFilePanel,
   });
+  pdfFilePanelRegistered = true;
+  return () => {
+    pdfFilePanelRegistered = false;
+    cleanup();
+  };
 }

@@ -906,8 +906,9 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read({ cwd: ws, path: join(ws, "build", "bundle-info.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         path: topBuild, text: "export const built = 1;\n", inWorkspace: true, error: null,
       });
-      // When directory cap truncates the walk before exhausting the workspace, refuse to guess.
+      // When directory cap or depth cap truncates the walk before exhausting the workspace, refuse to guess.
       await expect(findInWorkspace(join(ws, "blocks.ts"), ws, root, ws, { maxDirs: 2 })).resolves.toEqual({ kind: "none" });
+      await expect(findInWorkspace(join(ws, "helper.ts"), ws, root, ws, { maxDepth: 2 })).resolves.toEqual({ kind: "none" });
       // Symlinked file pointing outside workspace is ignored by recursive suffix search.
       const outsideLink = join(ws, "client", "outside-link.ts");
       await symlink(join(outsideDir, "secret.txt"), outsideLink);
@@ -956,8 +957,11 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(readPdf({ cwd: ws, path: outsidePdf, workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
         path: outsidePdf, inWorkspace: false, base64: pdfBytes.toString("base64"), error: null,
       });
-      // Refuses non-PDF extension.
+      // Refuses non-PDF extension in both full read and metadataOnly modes.
       await expect(readPdf({ cwd: ws, path: join(outsideDir, "secret.txt") })).resolves.toMatchObject({
+        errorKind: "unsupported",
+      });
+      await expect(readPdf({ cwd: ws, path: join(outsideDir, "secret.txt"), metadataOnly: true })).resolves.toMatchObject({
         errorKind: "unsupported",
       });
     } finally {
