@@ -56,7 +56,7 @@ import type { CardFilterKind, CardFilterState } from "../board/filter-options";
 import { layoutMenu } from "../../ui/menu/menu-model";
 import { BUTTON_LINE, buttonOutline } from "../board/board-style";
 import { tipChrome } from "./panel";
-import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary, waitingHint } from "./strings";
+import { cardStrings, requestDividerLabel, requestTitle, subtaskSummary, waitingHint, type CardStrings } from "./strings";
 import { TagMark } from "./tag-mark";
 import { pillTint, readableOn, taskTokens, type TaskTokens } from "./tokens";
 import { mix, mixBorder, withAlpha } from "../../components/theme-tokens";
@@ -599,27 +599,157 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 }
 
 const VISIBLE_ROWS = 8;
+const SCROLL_EDGE_EPS = 2;
 
-function CardListSection({ style, rowHeight, rightBleed, testID, scrollTestID, children }: {
+function CardScrollCue({ direction, compact, count, label, hintKey, background, tokens, testID, onPress }: {
+  direction: "up" | "down";
+  compact: boolean;
+  count: number;
+  label: string;
+  hintKey: string | undefined;
+  background: string;
+  tokens: TaskTokens;
+  testID: string;
+  onPress(): void;
+}) {
+  const { hovered, hoverProps } = useHover();
+  const size = compact ? 20 : 16;
+  const slotHeight = compact ? 18 : 14;
+  return (
+    <View
+      style={{
+        height: slotHeight,
+        marginTop: direction === "up" ? 0 : 1,
+        marginBottom: direction === "up" ? 1 : -2,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ now: count }}
+        hitSlop={compact ? { top: 8, bottom: 8, left: 24, right: 24 } : { top: 3, bottom: 3, left: 16, right: 16 }}
+        {...hoverProps}
+        {...hintProps(hintKey)}
+        onPress={(event) => {
+          event.stopPropagation?.();
+          onPress();
+        }}
+        testID={testID}
+        style={({ pressed }) => [
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: hoverFill(background, tokens.foreground, hovered, pressed, "transparent"),
+          },
+          webTransition,
+        ]}
+      >
+        <Icon name={direction === "up" ? "ChevronsUp" : "ChevronsDown"} size={12} color={hovered ? tokens.foreground : tokens.foregroundMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
+function CardListSection({ style, rowHeight, rightBleed, count, compact, background, tokens, strings, hint, testID, scrollTestID, children }: {
   style: StyleProp<ViewStyle>;
   rowHeight?: number;
   rightBleed: number;
+  count: number;
+  compact: boolean;
+  background: string;
+  tokens: TaskTokens;
+  strings: CardStrings;
+  hint(key: string, text: () => string): string | undefined;
   testID: string;
   scrollTestID: string;
   children: ReactNode;
 }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const maxHeight = rowHeight ? rowHeight * VISIBLE_ROWS : 0;
+  const [metrics, setMetrics] = useState({ offset: 0, viewport: 0, content: 0 });
+  useEffect(() => {
+    if (!rowHeight) setMetrics((current) => current.offset === 0 && current.viewport === 0 && current.content === 0 ? current : { offset: 0, viewport: 0, content: 0 });
+  }, [rowHeight]);
+  const viewport = metrics.viewport > 0 ? metrics.viewport : maxHeight;
+  const content = metrics.content > 0 ? metrics.content : (rowHeight ? count * rowHeight : 0);
+  const offset = Math.max(0, Math.min(metrics.offset, Math.max(0, content - viewport)));
+  const canUp = rowHeight !== undefined && offset > SCROLL_EDGE_EPS;
+  const canDown = rowHeight !== undefined && content - (offset + viewport) > SCROLL_EDGE_EPS;
+  const hiddenTop = canUp && rowHeight ? Math.max(1, Math.min(count - 1, Math.round(offset / rowHeight))) : 0;
+  const hiddenBottom = canDown && rowHeight ? Math.max(1, Math.min(count - 1, Math.round((content - (offset + viewport)) / rowHeight))) : 0;
+  const pageBy = (direction: -1 | 1) => {
+    if (!rowHeight) return;
+    const step = Math.max(rowHeight, viewport - rowHeight);
+    const maxOffset = Math.max(0, content - viewport);
+    const next = Math.max(0, Math.min(maxOffset, offset + direction * step));
+    scrollRef.current?.scrollTo({ y: next, animated: true });
+    setMetrics((current) => ({ ...current, offset: next }));
+  };
   return (
     <View style={style} testID={testID}>
       {rowHeight ? (
-        <ScrollView
-          testID={scrollTestID}
-          nestedScrollEnabled
-          {...detailScrollProps("inset")}
-          style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight: rowHeight * VISIBLE_ROWS }}
-          contentContainerStyle={{ paddingLeft: 6, paddingRight: rightBleed }}
-        >
-          {children}
-        </ScrollView>
+        <>
+          {canUp ? (
+            <CardScrollCue
+              direction="up"
+              compact={compact}
+              count={hiddenTop}
+              label={strings.scrollUpAction(hiddenTop)}
+              hintKey={hint(`${testID}-scroll-up`, () => strings.scrollUpMore(hiddenTop))}
+              background={background}
+              tokens={tokens}
+              testID={`${testID}-scroll-up`}
+              onPress={() => pageBy(-1)}
+            />
+          ) : null}
+          <ScrollView
+            ref={scrollRef}
+            testID={scrollTestID}
+            nestedScrollEnabled
+            scrollEventThrottle={16}
+            {...detailScrollProps("inset")}
+            onLayout={(event) => {
+              const height = event.nativeEvent.layout.height;
+              setMetrics((current) => current.viewport === height ? current : { ...current, viewport: height });
+            }}
+            onContentSizeChange={(_width, height) => {
+              setMetrics((current) => current.content === height ? current : { ...current, content: height });
+            }}
+            onScroll={(event) => {
+              const y = event.nativeEvent.contentOffset.y;
+              const layoutH = event.nativeEvent.layoutMeasurement?.height;
+              const contentH = event.nativeEvent.contentSize?.height;
+              setMetrics((current) => {
+                const nextViewport = typeof layoutH === "number" && layoutH > 0 ? layoutH : current.viewport;
+                const nextContent = typeof contentH === "number" && contentH > 0 ? contentH : current.content;
+                if (current.offset === y && current.viewport === nextViewport && current.content === nextContent) return current;
+                return { offset: y, viewport: nextViewport, content: nextContent };
+              });
+            }}
+            style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight }}
+            contentContainerStyle={{ paddingLeft: 6, paddingRight: rightBleed }}
+          >
+            {children}
+          </ScrollView>
+          {canDown ? (
+            <CardScrollCue
+              direction="down"
+              compact={compact}
+              count={hiddenBottom}
+              label={strings.scrollDownAction(hiddenBottom)}
+              hintKey={hint(`${testID}-scroll-down`, () => strings.scrollDownMore(hiddenBottom))}
+              background={background}
+              tokens={tokens}
+              testID={`${testID}-scroll-down`}
+              onPress={() => pageBy(1)}
+            />
+          ) : null}
+        </>
       ) : children}
     </View>
   );
@@ -875,10 +1005,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   // sections draw the surface (`TicketHead`, `TicketTail`), as a cut card's do.
   // With no row below the title it keeps an empty stub there to cut above.
   const scheduled = card.scheduled === true;
+  const cardHasScrollingList = !compact && ((fields.plan && todoExpanded && (props.todo?.items.length ?? 0) > VISIBLE_ROWS) || (layout.subtasks && expanded && card.children.length > VISIBLE_ROWS));
   const cardStyle = {
     paddingHorizontal: m.padH,
     paddingTop: m.padTop,
-    paddingBottom: m.padBottom,
+    paddingBottom: cardHasScrollingList ? m.padBottom - 2 : m.padBottom,
     // Linear's card: radius 8 (measured: the arc settles 16 device px in at 2x), a hairline.
     borderRadius: CARD_RADIUS,
     // A dashed hairline breaks up into dots: the dashes take a whole point.
@@ -1690,7 +1821,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const todoRowHeight = props.todo && props.todo.items.length > VISIBLE_ROWS ? scrollingTodoHeight(compact, scale, fontScale) : undefined;
   const todoList = fields.plan && props.todo?.items.length ? (
     <SubtaskPanel expanded={todoExpanded} animated={props.animated} rightBleed={todoRowHeight ? rightBleed : undefined} testID="task-card-todo-panel">
-      <CardListSection testID="task-card-todo" scrollTestID="task-card-todo-scroll" rowHeight={todoRowHeight} rightBleed={rightBleed} style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]}>
+      <CardListSection testID="task-card-todo" scrollTestID="task-card-todo-scroll" rowHeight={todoRowHeight} rightBleed={rightBleed} count={props.todo.items.length} compact={compact} background={background} tokens={tokens} strings={strings} hint={hint} style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]}>
         {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} minHeight={todoRowHeight} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
       </CardListSection>
     </SubtaskPanel>
@@ -1701,7 +1832,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated} rightBleed={rowHeight ? rightBleed : undefined}>
-        <CardListSection testID="task-card-subtasks" scrollTestID="task-card-subtasks-scroll" rowHeight={rowHeight} rightBleed={rightBleed} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
+        <CardListSection testID="task-card-subtasks" scrollTestID="task-card-subtasks-scroll" rowHeight={rowHeight} rightBleed={rightBleed} count={card.children.length} compact={compact} background={background} tokens={tokens} strings={strings} hint={hint} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}

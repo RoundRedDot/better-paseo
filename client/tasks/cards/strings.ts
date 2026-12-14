@@ -102,6 +102,10 @@ const en = {
   starting: "Starting",
   waitingOn: (count: number) => `Waiting on ${count} ${count === 1 ? "item" : "items"}`,
   todoHint: (label: string, expanded: boolean) => `${label} · ${expanded ? "Click to collapse" : "Click to expand list"}`,
+  scrollUpMore: (count: number) => `${count} more above`,
+  scrollDownMore: (count: number) => `${count} more below`,
+  scrollUpAction: (count: number) => `Page up (${count} more above)`,
+  scrollDownAction: (count: number) => `Page down (${count} more below)`,
   subtasks: (total: number, parts: string) => `${total} ${total === 1 ? "subtask" : "subtasks"}: ${parts}`,
   status: {
     needs_input: "needs input",
@@ -280,7 +284,7 @@ const en = {
   },
 };
 
-type CardStrings = typeof en;
+export type CardStrings = typeof en;
 
 const zh: CardStrings = {
   questions: {
@@ -376,6 +380,10 @@ const zh: CardStrings = {
   starting: "启动中",
   waitingOn: (count) => `等待 ${count} 项完成`,
   todoHint: (label, expanded) => `${label} · ${expanded ? "点按收起" : "点按展开清单"}`,
+  scrollUpMore: (count) => `上方还有 ${count} 项`,
+  scrollDownMore: (count) => `下方还有 ${count} 项`,
+  scrollUpAction: (count) => `向上翻页（上方还有 ${count} 项）`,
+  scrollDownAction: (count) => `向下翻页（下方还有 ${count} 项）`,
   subtasks: (total, parts) => `${total} 个子任务：${parts}`,
   status: {
     needs_input: "待输入",

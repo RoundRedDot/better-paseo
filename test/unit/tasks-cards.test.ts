@@ -1100,6 +1100,71 @@ describe("TaskCardView rows", () => {
     expect(scrolls()).toHaveLength(0);
     expect(flat(hostByTestId(tree.root, "task-card-todo-panel").props.style).marginRight).toBe(-6);
     expect(tree.root.findAllByType(TodoRow)).toHaveLength(8);
+    expect(tree.root.findAll((node) => typeof node.type === "string" && (node.props.testID === "task-card-todo-scroll-up" || node.props.testID === "task-card-todo-scroll-down"))).toHaveLength(0);
+  });
+
+  it.each([false, true])("shows bidirectional scroll arrows with hover counts and pages on press for checklists beyond eight items (compact=%s)", async (compact) => {
+    const card = sample("sample-running");
+    const items = Array.from({ length: 13 }, (_, i) => ({
+      id: `todo-${i}`,
+      text: `Item ${i + 1}`,
+      completed: i === 0,
+      status: i === 0 ? "completed" as const : "pending" as const,
+    }));
+    const rowH = compact ? 52 : 42;
+    const viewportH = 8 * rowH;
+    const contentH = 13 * rowH;
+    const tree = await render(cardElement(card, {
+      todo: { completed: 1, total: items.length, items },
+      compact,
+      todoExpanded: true,
+      animated: false,
+    }));
+    const up = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo-scroll-up");
+    const down = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo-scroll-down");
+    const scroll = () => hostByTestId(tree.root, "task-card-todo-scroll");
+
+    // At top: only down chevron is shown, borderless/transparent at rest, circular hover fill on hover.
+    expect(up()).toHaveLength(0);
+    expect(down()).toHaveLength(1);
+    expect(icons(down()[0]!)).toEqual(["ChevronsDown"]);
+    expect(down()[0]!.props.accessibilityLabel).toBe("向下翻页（下方还有 5 项）");
+    expect(flat(down()[0]!.props.style)).toMatchObject({
+      width: compact ? 20 : 16,
+      height: compact ? 20 : 16,
+      borderRadius: compact ? 10 : 8,
+      backgroundColor: "transparent",
+    });
+    await act(async () => down()[0]!.props.onHoverIn?.());
+    expect(flat(down()[0]!.props.style).backgroundColor).not.toBe("transparent");
+    await act(async () => down()[0]!.props.onHoverOut?.());
+
+    // Mid-scroll: both up and down chevrons appear with accurate hidden counts.
+    await act(async () => scroll().props.onScroll({
+      nativeEvent: {
+        contentOffset: { y: 3 * rowH },
+        layoutMeasurement: { height: viewportH },
+        contentSize: { height: contentH },
+      },
+    }));
+    expect(up()).toHaveLength(1);
+    expect(down()).toHaveLength(1);
+    expect(icons(up()[0]!)).toEqual(["ChevronsUp"]);
+    expect(icons(down()[0]!)).toEqual(["ChevronsDown"]);
+    expect(up()[0]!.props.accessibilityLabel).toBe("向上翻页（上方还有 3 项）");
+    expect(down()[0]!.props.accessibilityLabel).toBe("向下翻页（下方还有 2 项）");
+
+    // Clicking down pages to the bottom, hiding the down chevron while keeping the up chevron.
+    await act(async () => down()[0]!.props.onPress({ stopPropagation: vi.fn() }));
+    expect(up()).toHaveLength(1);
+    expect(down()).toHaveLength(0);
+    expect(up()[0]!.props.accessibilityLabel).toBe("向上翻页（上方还有 5 项）");
+
+    // Clicking up pages back to the top, hiding the up chevron while restoring the down chevron.
+    await act(async () => up()[0]!.props.onPress({ stopPropagation: vi.fn() }));
+    expect(up()).toHaveLength(0);
+    expect(down()).toHaveLength(1);
+    expect(down()[0]!.props.accessibilityLabel).toBe("向下翻页（下方还有 5 项）");
   });
 
   it.each([
@@ -3290,6 +3355,37 @@ describe("TaskCardView actions", () => {
     await act(async () => tree.update(element(8)));
     expect(scrolls()).toHaveLength(0);
     expect(tree.root.findAllByType(SubtaskRow)).toHaveLength(8);
+    expect(tree.root.findAll((node) => typeof node.type === "string" && (node.props.testID === "task-card-subtasks-scroll-up" || node.props.testID === "task-card-subtasks-scroll-down"))).toHaveLength(0);
+  });
+
+  it("shows bidirectional scroll arrows for subtasks beyond eight items and updates on scroll", async () => {
+    const card = sample("sample-running");
+    const children: TaskChild[] = Array.from({ length: 11 }, (_, i) => ({ ...card.children[0]!, id: `sub-${i}` }));
+    const rowH = 58;
+    const tree = await render(cardElement({ ...card, children }, {
+      language: "en",
+      subtasksExpanded: true,
+      animated: false,
+    }));
+    const up = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks-scroll-up");
+    const down = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks-scroll-down");
+    const scroll = () => hostByTestId(tree.root, "task-card-subtasks-scroll");
+
+    expect(up()).toHaveLength(0);
+    expect(down()).toHaveLength(1);
+    expect(down()[0]!.props.accessibilityLabel).toBe("Page down (3 more below)");
+
+    await act(async () => scroll().props.onScroll({
+      nativeEvent: {
+        contentOffset: { y: 2 * rowH },
+        layoutMeasurement: { height: 8 * rowH },
+        contentSize: { height: 11 * rowH },
+      },
+    }));
+    expect(up()).toHaveLength(1);
+    expect(down()).toHaveLength(1);
+    expect(up()[0]!.props.accessibilityLabel).toBe("Page up (2 more above)");
+    expect(down()[0]!.props.accessibilityLabel).toBe("Page down (1 more below)");
   });
 
   it.each([false, true])("prepares native subtask layout before updating board expansion (expanded=%s)", async (expanded) => {
