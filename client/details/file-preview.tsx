@@ -535,12 +535,13 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     fontSize: tokens.typography.mono.size,
     lineHeight: tokens.typography.mono.lineHeight,
   }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+  const htmlShown = !bundle && text !== null && !markdown && (html || svg) && !raw;
   let body: React.ReactNode;
   if (bundle) {
     body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
   } else if (text !== null && markdown && !raw) {
     body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
-  } else if (text !== null && (html || svg) && !raw && HtmlFrame) {
+  } else if (htmlShown && HtmlFrame) {
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
       <View testID="file-html-preview" style={{ flex: 1, minHeight: 360 }}>
@@ -582,7 +583,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
         {file?.status === "ready" ? <ToolbarCopyButton text={file.text} label="Copy file content" tokens={tokens} /> : null}
       </>
     </HoverPreviewHeader>
-    <HoverPreviewBody key={raw ? "raw" : "rendered"}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+    <HoverPreviewBody key={raw ? "raw" : "rendered"} fillContent={htmlShown}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
   </>;
 });
 

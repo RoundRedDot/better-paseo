@@ -850,8 +850,10 @@ function detailsWrap(actions: PreviewActions | null, kind: DetailsShellValue["en
  * scrolled down from its top, so a bar above it can cast an edge over the
  * content it now covers.
  */
-export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, rightInset, stickySteps = false, onScrolledChange, scrollToTopRef }: {
+export function HoverPreviewBody({ children, streaming = false, follow, fullBleed = false, fillContent = false, rightInset, stickySteps = false, onScrolledChange, scrollToTopRef }: {
   children: ReactNode;
+  /** The content takes the body's whole height (an embedded page that scrolls itself), not its own. */
+  fillContent?: boolean;
   streaming?: boolean;
   follow?: PreviewFollowBand;
   fullBleed?: boolean;
@@ -979,7 +981,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   // One column in either wrap, so turning it does not mount the steps again.
   const content = details && stickySteps && wrap && Platform.OS === "web" ? (
     <View style={wrap.on ? styles.stepsColumn : styles.stepsUnwrapped}>{children}</View>
-  ) : wrap && !wrap.on ? (
+  ) : wrap && !wrap.on && !fillContent ? (
     <HScroll tokens={wrap.tokens} trackStyle={previewTrack()} contentContainerStyle={styles.unwrappedScroll}
       trackOnScroll scrollEnabled={!scroller.held}>
       <View style={[styles.unwrapped, Platform.OS !== "web" && styles.unwrappedNative]}>{children}</View>
@@ -1002,7 +1004,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     return (
       <View testID="details-body" ref={pinch.body} collapsable={false} {...pan} {...pinch.handlers} style={styles.detailsBody}>
         {Platform.OS !== "web" ? (
-          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset, rightPadding]}
+          <Animated.ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, horizontalInset, rightPadding, fillContent && styles.fillContent]}
             scrollEnabled={!scroller.held && !(pulls && bodyTop)} scrollEventThrottle={16} {...detailsScroll} onScroll={detailsOnScroll}
             bounces={!(pulls && bodyTop)} disableScrollViewPanResponder={pulls && bodyTop}>
             <PreviewScrollerContext.Provider value={scroller.value}>
@@ -1037,7 +1039,7 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
     // The panel's height is capped; the body scrolls inside it. Its text takes
     // a long press as the start of a selection, with a cursor and handles.
     return (
-      <ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, fill && styles.pressBodyFill]} contentContainerStyle={styles.pressBodyContent}
+      <ScrollView ref={scroller.ref} testID="hover-preview-body" style={[styles.pressBody, fill && styles.pressBodyFill]} contentContainerStyle={[styles.pressBodyContent, fillContent && styles.fillContent]}
         scrollEnabled={!scroller.held} scrollEventThrottle={16} {...scroller.props}>
         <PreviewScrollerContext.Provider value={scroller.value}>
           <PreviewViewportContext.Provider value={scroller.viewport}>
@@ -1375,6 +1377,8 @@ const styles = StyleSheet.create({
   sideScrollInset: { marginTop: 0, paddingTop: space.sm },
   pressBodyFill: { flexGrow: 1, minHeight: 0 },
   pressBodyContent: { padding: space.md, gap: space.sm },
+  // A scroller's content keeps its own height; this lets a flex child reach the scroller's foot.
+  fillContent: { flexGrow: 1 },
   fullBleed: { paddingHorizontal: 0 },
   drawerInset: { paddingHorizontal: SHEET_EDGE },
   panelInset: { paddingHorizontal: space.lg },

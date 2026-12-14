@@ -281,6 +281,24 @@ describe("file links in the timeline", () => {
     }
   });
 
+  it("lets an HTML page reach the foot of the phone body, while text keeps its own height", async () => {
+    updateEnhancerPreferences({ blockDetails: true });
+    for (const [link, fills] of [["/repo/page.html", true], ["/repo/notes.md", false]] as const) {
+      if (fills) state.read.mockResolvedValueOnce({ path: link, text: "<h1>Page</h1>", bytes: 13, error: null });
+      platform.__rnMockOS = "web";
+      act(() => { renderer = TestRenderer.create(React.createElement(SidebarFilePanel, { taskId: link },
+        React.createElement(MarkdownView, { text: `[Page](${link})`, tokens, variant: "document", onRevealPath: reveal }))); });
+      platform.__rnMockOS = "ios";
+      await pressLink(link);
+      const host = (id: string) => renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === id)[0];
+      // A scroller's content keeps its own height unless it grows; the frame's flex then had only its 360 minimum.
+      expect(StyleSheet.flatten(host("hover-preview-body")!.props.contentContainerStyle).flexGrow).toBe(fills ? 1 : undefined);
+      if (fills) expect(StyleSheet.flatten(host("file-html-preview")!.props.style)).toMatchObject({ flex: 1 });
+      act(() => renderer!.unmount());
+      renderer = null;
+    }
+  });
+
   it("copies a missing sidebar link even when timeline block details are off", async () => {
     platform.__rnMockOS = "web";
     updateEnhancerPreferences({ blockDetails: false });
