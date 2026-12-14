@@ -1124,6 +1124,16 @@ describe("TaskCardView rows", () => {
     const down = () => tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo-scroll-down");
     const scroll = () => hostByTestId(tree.root, "task-card-todo-scroll");
 
+    const slotHeight = compact ? 18 : 14;
+    const upSlot = () => hostByTestId(tree.root, "task-card-todo-scroll-up-slot");
+    const downSlot = () => hostByTestId(tree.root, "task-card-todo-scroll-down-slot");
+
+    // Both edge slots stay mounted at fixed height so card height never jumps during scroll.
+    expect(flat(upSlot().props.style).height).toBe(slotHeight);
+    expect(flat(downSlot().props.style).height).toBe(slotHeight);
+    expect(upSlot().props.pointerEvents).toBe("none");
+    expect(downSlot().props.pointerEvents).toBe("box-none");
+
     // At top: only down chevron is shown, borderless/transparent at rest, circular hover fill on hover.
     expect(up()).toHaveLength(0);
     expect(down()).toHaveLength(1);
@@ -1154,10 +1164,13 @@ describe("TaskCardView rows", () => {
     expect(up()[0]!.props.accessibilityLabel).toBe("向上翻页（上方还有 3 项）");
     expect(down()[0]!.props.accessibilityLabel).toBe("向下翻页（下方还有 2 项）");
 
-    // Clicking down pages to the bottom, hiding the down chevron while keeping the up chevron.
+    // Clicking down pages to the bottom, hiding the down chevron while keeping both slot heights constant.
     await act(async () => down()[0]!.props.onPress({ stopPropagation: vi.fn() }));
     expect(up()).toHaveLength(1);
     expect(down()).toHaveLength(0);
+    expect(flat(upSlot().props.style).height).toBe(slotHeight);
+    expect(flat(downSlot().props.style).height).toBe(slotHeight);
+    expect(downSlot().props.pointerEvents).toBe("none");
     expect(up()[0]!.props.accessibilityLabel).toBe("向上翻页（上方还有 5 项）");
 
     // Clicking up pages back to the top, hiding the up chevron while restoring the down chevron.

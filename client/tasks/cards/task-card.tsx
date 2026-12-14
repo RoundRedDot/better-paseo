@@ -601,8 +601,9 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
 const VISIBLE_ROWS = 8;
 const SCROLL_EDGE_EPS = 2;
 
-function CardScrollCue({ direction, compact, count, label, hintKey, background, tokens, testID, onPress }: {
+function CardScrollCue({ direction, visible, compact, count, label, hintKey, background, tokens, testID, onPress }: {
   direction: "up" | "down";
+  visible: boolean;
   compact: boolean;
   count: number;
   label: string;
@@ -615,8 +616,14 @@ function CardScrollCue({ direction, compact, count, label, hintKey, background, 
   const { hovered, hoverProps } = useHover();
   const size = compact ? 20 : 16;
   const slotHeight = compact ? 18 : 14;
+  // Always hold the slot height so showing/hiding an edge arrow while scrolling never shifts the card or lane.
   return (
     <View
+      testID={`${testID}-slot`}
+      pointerEvents={visible ? "box-none" : "none"}
+      aria-hidden={!visible || undefined}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       style={{
         height: slotHeight,
         marginTop: direction === "up" ? 0 : 1,
@@ -625,32 +632,34 @@ function CardScrollCue({ direction, compact, count, label, hintKey, background, 
         justifyContent: "center",
       }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityValue={{ now: count }}
-        hitSlop={compact ? { top: 8, bottom: 8, left: 24, right: 24 } : { top: 3, bottom: 3, left: 16, right: 16 }}
-        {...hoverProps}
-        {...hintProps(hintKey)}
-        onPress={(event) => {
-          event.stopPropagation?.();
-          onPress();
-        }}
-        testID={testID}
-        style={({ pressed }) => [
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: hoverFill(background, tokens.foreground, hovered, pressed, "transparent"),
-          },
-          webTransition,
-        ]}
-      >
-        <Icon name={direction === "up" ? "ChevronsUp" : "ChevronsDown"} size={12} color={hovered ? tokens.foreground : tokens.foregroundMuted} />
-      </Pressable>
+      {visible ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityValue={{ now: count }}
+          hitSlop={compact ? { top: 8, bottom: 8, left: 24, right: 24 } : { top: 3, bottom: 3, left: 16, right: 16 }}
+          {...hoverProps}
+          {...hintProps(hintKey)}
+          onPress={(event) => {
+            event.stopPropagation?.();
+            onPress();
+          }}
+          testID={testID}
+          style={({ pressed }) => [
+            {
+              width: size,
+              height: size,
+              borderRadius: size / 2,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: hoverFill(background, tokens.foreground, hovered, pressed, "transparent"),
+            },
+            webTransition,
+          ]}
+        >
+          <Icon name={direction === "up" ? "ChevronsUp" : "ChevronsDown"} size={12} color={hovered ? tokens.foreground : tokens.foregroundMuted} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -694,19 +703,18 @@ function CardListSection({ style, rowHeight, rightBleed, count, compact, backgro
     <View style={style} testID={testID}>
       {rowHeight ? (
         <>
-          {canUp ? (
-            <CardScrollCue
-              direction="up"
-              compact={compact}
-              count={hiddenTop}
-              label={strings.scrollUpAction(hiddenTop)}
-              hintKey={hint(`${testID}-scroll-up`, () => strings.scrollUpMore(hiddenTop))}
-              background={background}
-              tokens={tokens}
-              testID={`${testID}-scroll-up`}
-              onPress={() => pageBy(-1)}
-            />
-          ) : null}
+          <CardScrollCue
+            direction="up"
+            visible={canUp}
+            compact={compact}
+            count={hiddenTop}
+            label={strings.scrollUpAction(hiddenTop)}
+            hintKey={canUp ? hint(`${testID}-scroll-up`, () => strings.scrollUpMore(hiddenTop)) : undefined}
+            background={background}
+            tokens={tokens}
+            testID={`${testID}-scroll-up`}
+            onPress={() => pageBy(-1)}
+          />
           <ScrollView
             ref={scrollRef}
             testID={scrollTestID}
@@ -736,19 +744,18 @@ function CardListSection({ style, rowHeight, rightBleed, count, compact, backgro
           >
             {children}
           </ScrollView>
-          {canDown ? (
-            <CardScrollCue
-              direction="down"
-              compact={compact}
-              count={hiddenBottom}
-              label={strings.scrollDownAction(hiddenBottom)}
-              hintKey={hint(`${testID}-scroll-down`, () => strings.scrollDownMore(hiddenBottom))}
-              background={background}
-              tokens={tokens}
-              testID={`${testID}-scroll-down`}
-              onPress={() => pageBy(1)}
-            />
-          ) : null}
+          <CardScrollCue
+            direction="down"
+            visible={canDown}
+            compact={compact}
+            count={hiddenBottom}
+            label={strings.scrollDownAction(hiddenBottom)}
+            hintKey={canDown ? hint(`${testID}-scroll-down`, () => strings.scrollDownMore(hiddenBottom)) : undefined}
+            background={background}
+            tokens={tokens}
+            testID={`${testID}-scroll-down`}
+            onPress={() => pageBy(1)}
+          />
         </>
       ) : children}
     </View>
