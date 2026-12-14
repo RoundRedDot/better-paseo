@@ -253,10 +253,6 @@ function TaskListContent({
           backgroundColor: tokens.isDark ? withAlpha(tokens.foreground, 0.22) : tokens.row.hover,
           borderRadius: radiusV2.block,
         },
-        rowExpanded: {
-          backgroundColor: withAlpha(tokens.foreground, 0.16),
-          borderRadius: radiusV2.block,
-        },
         // A wrapped title grows the row; its first line sits where a closed
         // row's one line does, and the icon and meta stay on that line.
         rowOpen: {
@@ -534,9 +530,8 @@ function TaskListContent({
           onPressIn: () => setPressedTaskId(task.id),
           onPressOut: () => setPressedTaskId((pressed) => pressed === task.id ? null : pressed),
         } : undefined;
-        const rowHighlight = pressFeedback && (pressedTaskId === task.id
-          ? styles.rowPressed
-          : tokens.isDark && isOpen && styles.rowExpanded);
+        // Only the press draws a fill; an expanded title stays unfilled.
+        const rowHighlight = pressFeedback && pressedTaskId === task.id && styles.rowPressed;
         const mark = isActive ? (
           <View style={styles.activeRing}><RunningDot color={tokens.accent} accessibilityLabel="In progress" /></View>
         ) : isDone ? (

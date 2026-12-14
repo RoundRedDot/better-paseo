@@ -151,11 +151,8 @@ describe("a tapped task title", () => {
     act(() => task().props.onPressOut());
     act(() => task().props.onPress());
     expect(task().props.accessibilityState.expanded).toBe(true);
-    if (theme.isDark) {
-      expect(cell(LONG)).toMatchObject({ backgroundColor: "rgba(244, 244, 245, 0.16)", borderRadius: radiusV2.block });
-    } else {
-      expect(cell(LONG).backgroundColor).toBeUndefined();
-    }
+    // The fill is press feedback only; an expanded title keeps no highlight.
+    expect(cell(LONG).backgroundColor).toBeUndefined();
     act(() => task().props.onPress());
     expect(task().props.accessibilityState.expanded).toBe(false);
     expect(cell(LONG).backgroundColor).toBeUndefined();
