@@ -3,13 +3,15 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import * as pluginClient from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { revealPathRpc } from "../../shared/file-rpc";
-import { isMarkdownPath, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
+import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
+import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
 import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile } from "./text-file-store";
+import { loadPdfFile, usePdfFile } from "./pdf-file-store";
+import { hostDocumentFrame, hostHtmlFrame, usePdfBlobUrl, wrapSvgHtml } from "./host-frames";
 import type { RenderContext } from "../components/markdown/render/context";
 import { fileLocation, resolveLocalLink } from "../components/markdown/render/local-path";
 import { MarkdownView } from "../components/markdown/markdown-view";
@@ -37,6 +39,7 @@ const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
   not_local: { en: "Not a local path", zh: "不是本地路径" },
   unsupported: { en: "This file type does not open in the panel", zh: "这种文件不能在面板中打开" },
   missing: { en: "The file does not exist on the daemon host", zh: "daemon 主机上没有这个文件" },
+  ambiguous: { en: "Multiple matching files in workspace; specify a fuller path", zh: "工作区内存在多个同名文件，请指定更完整的路径" },
   not_file: { en: "Not a file", zh: "不是文件" },
   too_large: { en: "The file is larger than 1 MB; open it in the editor", zh: "文件超过 1 MB，请用编辑器打开" },
   binary: { en: "Not a text file", zh: "不是文本文件" },
@@ -239,10 +242,10 @@ function hoverPreviewOpen(doc: Document): boolean {
 }
 
 /** Registers the file as a details block (kept as a tombstone, which the panel can still show) and opens it. */
-function openFilePreview({ agentId, at, path, title, context, reveal, push }: PreviewTarget & { title: string; push: boolean }): void {
+function openFilePreview({ agentId, at, path, title, context, reveal, push, pdf = false }: PreviewTarget & { title: string; push: boolean; pdf?: boolean }): void {
   const id = `${agentId}:file:${path}`;
   const copies = () => {
-    const file = getTextFile(path);
+    const file = pdf ? null : getTextFile(path);
     return [
       { id: "path", label: "Copy path", icon: "Link", text: path },
       ...(file?.status === "ready" ? [{ id: "content", label: "Copy file content", icon: "Copy", text: file.text }] : []),
@@ -253,7 +256,9 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push }: Pr
     title, titleMono: true, compactTitle: true, subtitle: [],
     // As the work card's file changes: a desktop side panel beside the timeline, the drawer on a phone.
     icon: "FileText", readsImage: false, dismissOnOutside: true, reserveTimeline: true,
-    render: () => <FilePreview key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
+    render: () => pdf
+      ? <PdfFilePreview key={path} agentId={agentId} path={path} context={context} reveal={reveal} />
+      : <FilePreview key={path} agentId={agentId} at={at} path={path} context={context} reveal={reveal} />,
     copies,
   };
   registerBlock(entry).release();
@@ -288,82 +293,156 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   // A link inside the details panel keeps the view it was pressed in, for Back.
   const inPanel = useContext(DetailsShellContext) !== null;
   const paths = useContext(PathContext);
+  const capabilities = useInputCapabilities();
   const { blockDetails } = useEnhancerPreferences();
   const fallbackHome = useHomeDirectory((sidebar !== null || (placement !== null && blockDetails)) && paths.home === undefined);
   const home = paths.home ?? fallbackHome;
   const read = useRpc(textFileRpc);
+  const readPdf = useRpc(pdfFileRpc);
   const toast = useToast();
   const pending = useRef<(() => boolean) | null>(null);
   const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
   const workspace = !inPanel && !paths.foreign && timelineAgentId !== undefined && timelineAgentId === paths.agentId ? paths.workspace : undefined;
   const layout = useFileLayout(workspace?.id ?? "");
-  useLayoutEffect(() => () => {
-    pending.current?.();
-    pending.current = null;
+  // Touch-only devices (phones / touch tablets) have no split panes: `beside` opens
+  // in the main pane and replaces the chat, so keep details previews on touch-only
+  // devices unless the link asks for explicit line navigation (which details cannot jump to).
+  const touchOnly = capabilities.touch && !capabilities.hover;
+  // Cancel only when switching agent or workspace, not on transient unmounts (e.g. closing a hover preview after press).
+  const scopeRef = useRef<{ agentId: string | undefined; workspaceId: string | undefined }>({
+    agentId: timelineAgentId,
+    workspaceId: workspace?.id,
+  });
+  useLayoutEffect(() => {
+    const prev = scopeRef.current;
+    if (prev.agentId !== timelineAgentId || prev.workspaceId !== workspace?.id) {
+      pending.current?.();
+      pending.current = null;
+      scopeRef.current = { agentId: timelineAgentId, workspaceId: workspace?.id };
+    }
   }, [timelineAgentId, workspace?.id]);
   if (!sidebar && (!placement || !blockDetails)) return null;
   // Another machine's file: this plugin's server would read the same path on its own.
   if (paths.foreign) return null;
   const reveal = context.onRevealPath ?? paths.reveal;
   const cwd = paths.cwd ?? "";
-  if (knownPath !== undefined && !textPreviewTarget(knownPath, cwd)) return null;
+  const canDocumentPdf = hostDocumentFrame() !== null && Platform.OS === "web";
+  const canLayoutPdf = Boolean(layout && workspace && !touchOnly);
+  if (knownPath !== undefined && !previewTarget(knownPath, cwd, canDocumentPdf || canLayoutPdf)) return null;
   return (target, onMissing, onUnreadable) => {
     if (sidebar && /\.xcresult[\\/]?$/i.test(target)) {
       const path = resolveLocalLink(target.replace(/[\\/]$/, ""), cwd);
       sidebar({ path: home && path.startsWith("~/") ? home + path.slice(1) : path, context, reveal, bundle: true });
       return true;
     }
-    const fileTarget = textPreviewTarget(target, cwd);
+    const fileTarget = previewTarget(target, cwd, canDocumentPdf || canLayoutPdf);
     if (!fileTarget) return false;
-    const { path: textPath, lines } = fileTarget;
-    const absolutePath = home && textPath.startsWith("~/") ? home + textPath.slice(1) : textPath;
+    const { path: targetPath, lines, pdf } = fileTarget;
+    const absolutePath = home && targetPath.startsWith("~/") ? home + targetPath.slice(1) : targetPath;
     if (sidebar) {
+      if (pdf) return false;
       const path = resolveLocalLink(absolutePath, cwd);
-      sidebar({ path, context, reveal, bundle: false }, loadTextFile(path, (target) => read({ cwd, path: target })), onMissing, onUnreadable);
+      sidebar({ path, context, reveal, bundle: false }, loadTextFile(path, (next) => read({ cwd, path: next })), onMissing, onUnreadable);
       return true;
     }
     if (!placement) return false;
     const { agentId, at } = placement;
     const claim = beginDetailsOpen(agentId);
     pending.current = claim;
-    const workspaceDirectory = layout && workspace?.directory;
+    const canOpenInWorkspace = Boolean(layout && workspace && (!touchOnly || lines));
+    const workspaceDirectory = workspace?.directory;
+    const showError = (errorKind: TextFileErrorKind | null, error: string, resolvedPath?: string | null) => {
+      const action = readErrorAction(errorKind, onMissing, onUnreadable);
+      if (action) return action();
+      const language = getEnhancerPreferences().language;
+      const message = fileErrorText(errorKind, error, language);
+      const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
+      toast.error(errorKind === "missing" || errorKind === "ambiguous" ? message + separator + shortenHome(resolvedPath ?? absolutePath, home) : message);
+    };
+    const openInWorkspace = (shownPath: string, openLines?: { lineStart: number; lineEnd?: number }) => {
+      if (!layout || !workspace) return false;
+      try {
+        layout.open(
+          { panelId: "paseo/file", params: { path: shownPath, ...(openLines ?? {}) } },
+          { placement: { type: "beside" } },
+        );
+        return true;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error));
+        return true;
+      }
+    };
+    if (pdf) {
+      if (canOpenInWorkspace && workspaceDirectory) {
+        void readPdf({ cwd, path: absolutePath, workspaceDirectory, skipContentInWorkspace: true }).then((reply) => {
+          if (pending.current === claim) pending.current = null;
+          if (!claim()) return;
+          if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
+          const shownPath = reply.path || absolutePath;
+          if (reply.inWorkspace && openInWorkspace(shownPath)) return;
+          if (!canDocumentPdf) return showError("unsupported", "PDF preview unavailable", shownPath);
+          if (reply.base64 !== null) {
+            void loadPdfFile(shownPath, async () => reply).then((loaded) => {
+              if (!loaded || loaded.status === "error") return;
+              openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel, pdf: true });
+            });
+          }
+        }).catch((error: unknown) => {
+          if (pending.current === claim) pending.current = null;
+          if (!claim()) return;
+          showError(null, error instanceof Error ? error.message : String(error));
+        });
+        return true;
+      }
+      if (!canDocumentPdf) return false;
+      void loadPdfFile(absolutePath, (path) => readPdf({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
+        if (pending.current === claim) pending.current = null;
+        if (!claim() || !file) return;
+        if (file.status === "error") return showError(file.errorKind, file.error, file.path);
+        const shownPath = file.path || absolutePath;
+        openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel, pdf: true });
+      });
+      return true;
+    }
+    if (canOpenInWorkspace && workspaceDirectory) {
+      void read({ cwd, path: absolutePath, workspaceDirectory, skipContentInWorkspace: true }).then((reply) => {
+        if (pending.current === claim) pending.current = null;
+        if (!claim()) return;
+        if (reply.error) return showError(reply.errorKind ?? null, reply.error, reply.path);
+        const shownPath = reply.path || absolutePath;
+        if (reply.inWorkspace && openInWorkspace(shownPath, lines)) return;
+        // Outside workspace: seed text store with the returned body and open details preview.
+        void loadTextFile(shownPath, async () => reply).then((loaded) => {
+          if (!loaded) return;
+          if (loaded.status === "error") return showError(loaded.errorKind, loaded.error, loaded.path);
+          openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
+        });
+      }).catch((error: unknown) => {
+        if (pending.current === claim) pending.current = null;
+        if (!claim()) return;
+        showError(null, error instanceof Error ? error.message : String(error));
+      });
+      return true;
+    }
     void loadTextFile(absolutePath, (path) => read({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
       if (pending.current === claim) pending.current = null;
       if (!claim() || !file) return;
-      if (file.status === "error") {
-        const action = readErrorAction(file.errorKind, onMissing, onUnreadable);
-        if (action) return action();
-        const language = getEnhancerPreferences().language;
-        const message = fileErrorText(file.errorKind, file.error, language);
-        const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
-        toast.error(file.errorKind === "missing" ? message + separator + shortenHome(file.path ?? absolutePath, home) : message);
-        return;
-      }
+      if (file.status === "error") return showError(file.errorKind, file.error, file.path);
       const shownPath = file.path || absolutePath;
-      if (layout && workspace && file.inWorkspace) {
-        try {
-          layout.open(
-            { panelId: "paseo/file", params: { path: shownPath, ...(lines ?? {}) } },
-            { placement: { type: "beside" } },
-          );
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : String(error));
-        }
-        return;
-      }
       openFilePreview({ agentId, at, path: shownPath, title: shortenHome(shownPath, home), context, reveal, push: inPanel });
     });
     return true;
   };
 }
 
-function textPreviewTarget(target: string, cwd: string) {
+function previewTarget(target: string, cwd: string, allowPdf: boolean) {
   const location = fileLocation(target);
   const { path } = location;
-  if (!previewsAsText(path)) return null;
+  const pdf = allowPdf && isPdfPath(path);
+  if (!pdf && !previewsAsText(path)) return null;
   // Without the agent's directory the daemon would resolve a relative path from its own.
   if (!cwd && !/^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(path)) return null;
-  return location;
+  return { ...location, pdf };
 }
 
 function folderOf(path: string): string {
@@ -394,7 +473,19 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   }, [folder, revealPath, shownPath, toast]);
   const paths = useMemo(() => ({ ...outer, cwd: folder || outer.cwd, reveal: reveal ?? outer.reveal }), [outer, folder, reveal]);
   const placement = useMemo(() => agentId ? { agentId, at, kind: "tool" as const } : null, [agentId, at]);
-  const markdown = isMarkdownPath(path);
+  const openInBrowser = useCallback(() => {
+    if (!folder) return;
+    void revealPath({ cwd: folder, path: shownPath, browser: true })
+      .then((result) => {
+        if (result.error && !copyOpenerFallback(result, folder, shownPath, toast)) toast.error(fileOpenError(result));
+      })
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)));
+  }, [folder, revealPath, shownPath, toast]);
+  const markdown = isMarkdownPath(shownPath);
+  const HtmlFrame = hostHtmlFrame();
+  const html = HtmlFrame !== null && isHtmlPath(shownPath);
+  const svg = HtmlFrame !== null && isSvgPath(shownPath);
+  const renderable = markdown || html || svg;
   const [raw, setRaw] = useState(false);
   const text = file?.text ?? null;
   const lines = useMemo(() => text?.split("\n") ?? [], [text]);
@@ -409,6 +500,13 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     body = <Text selectable {...selectionColorProps()} style={mono}>{path}</Text>;
   } else if (text !== null && markdown && !raw) {
     body = <MarkdownView text={text} tokens={tokens} variant={variant} size={metrics.bodySize} onRevealPath={reveal} />;
+  } else if (text !== null && (html || svg) && !raw && HtmlFrame) {
+    const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
+    body = (
+      <View testID="file-html-preview" style={{ flex: 1, minHeight: 360 }}>
+        <HtmlFrame html={htmlSource} fill scrollEnabled testID="file-html-frame" />
+      </View>
+    );
   } else if (text !== null) {
     body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
   } else {
@@ -418,9 +516,12 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
         fontSize: TYPE.label.size, lineHeight: TYPE.label.lineHeight }}>{message}</Text>
     </View>;
   }
+  const toggleLabel = raw
+    ? (markdown ? "Render Markdown" : "View rendered")
+    : (markdown ? "Show raw text" : "View source");
   return <>
-    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={markdown && text !== null ? (
-      <ToolbarFoldButton icon={raw ? "FileText" : "Code"} label={raw ? "Render Markdown" : "Show raw text"}
+    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()} left={renderable && text !== null ? (
+      <ToolbarFoldButton icon={raw ? "Eye" : "Code"} label={toggleLabel}
         onPress={() => setRaw((value) => !value)} tokens={tokens} />
     ) : undefined}>
       {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
@@ -429,6 +530,9 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
           bundle
             ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={() => reveal(folderOf(path))} tokens={tokens} />
             : <>
+                {isHtmlPath(shownPath) && Platform.OS === "web" && folder ? (
+                  <ToolbarActionButton icon="Globe" label="Open in browser" onPress={openInBrowser} tokens={tokens} />
+                ) : null}
                 {folder ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
                 <ToolbarActionButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
               </>
@@ -439,5 +543,61 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
       </>
     </HoverPreviewHeader>
     <HoverPreviewBody key={raw ? "raw" : "rendered"}><BlockPlacementContext.Provider value={placement}><PathContext.Provider value={paths}>{body}</PathContext.Provider></BlockPlacementContext.Provider></HoverPreviewBody>
+  </>;
+});
+
+const PdfFilePreview = memo(function PdfFilePreview({ agentId, path, context, reveal }: {
+  agentId?: string;
+  path: string;
+  context: FilePreviewContext;
+  reveal: ((path: string) => void) | undefined;
+}) {
+  const { tokens } = context;
+  const { language } = useEnhancerPreferences();
+  const capabilities = useInputCapabilities();
+  const touchFirst = capabilities.touch && !capabilities.hover;
+  const file = usePdfFile(path);
+  const shownPath = file?.status === "ready" && file.path ? file.path : path;
+  const folder = folderOf(shownPath);
+  const revealPath = useRpc(revealPathRpc);
+  const toast = useToast();
+  const openFolder = useCallback(() => {
+    if (!folder) return;
+    void revealPath({ cwd: folder, path: shownPath, reveal: true })
+      .then((result) => {
+        if (result.error && !copyOpenerFallback(result, folder, shownPath, toast)) toast.error(fileOpenError(result));
+      })
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)));
+  }, [folder, revealPath, shownPath, toast]);
+  const DocumentFrame = hostDocumentFrame();
+  const blobUrl = usePdfBlobUrl(file?.status === "ready" ? file.base64 : null);
+  let body: React.ReactNode;
+  if (file?.status === "ready" && DocumentFrame && blobUrl) {
+    body = (
+      <View testID="file-pdf-preview" style={{ flex: 1, minHeight: 480 }}>
+        <DocumentFrame url={blobUrl} testID="file-pdf-frame" />
+      </View>
+    );
+  } else {
+    const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language) : say(STRINGS.loading, language);
+    body = (
+      <View style={{ paddingVertical: space.md }}>
+        <Text style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi, fontSize: TYPE.label.size, lineHeight: TYPE.label.lineHeight }}>{message}</Text>
+      </View>
+    );
+  }
+  return <>
+    <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()}>
+      <>
+        {reveal && !touchFirst ? (
+          <>
+            {folder ? <ToolbarActionButton icon="FolderOpen" label="Open containing folder" onPress={openFolder} tokens={tokens} /> : null}
+            <ToolbarActionButton icon="ExternalLink" label="Open file" onPress={() => reveal(shownPath)} tokens={tokens} />
+          </>
+        ) : null}
+        {agentId ? null : <ToolbarCopyButton text={shownPath} icon="Link" label="Copy path" tokens={tokens} />}
+      </>
+    </HoverPreviewHeader>
+    <HoverPreviewBody>{body}</HoverPreviewBody>
   </>;
 });

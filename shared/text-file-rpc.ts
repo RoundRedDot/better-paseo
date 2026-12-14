@@ -46,7 +46,17 @@ export function isMarkdownPath(path: string): boolean {
   return extension !== null && MARKDOWN_EXTENSIONS.has(extension);
 }
 
-export const TEXT_FILE_ERROR_KINDS = ["no_path", "not_local", "unsupported", "missing", "not_file", "too_large", "binary", "read_failed"] as const;
+export function isPdfPath(path: string): boolean {
+  if (!path || isNetworkOrDevicePath(path) || /[\\/]$/.test(path)) return false;
+  return extensionOf(path) === "pdf";
+}
+
+export function isSvgPath(path: string): boolean {
+  if (!path || isNetworkOrDevicePath(path) || /[\\/]$/.test(path)) return false;
+  return extensionOf(path) === "svg";
+}
+
+export const TEXT_FILE_ERROR_KINDS = ["no_path", "not_local", "unsupported", "missing", "ambiguous", "not_file", "too_large", "binary", "read_failed"] as const;
 export type TextFileErrorKind = (typeof TEXT_FILE_ERROR_KINDS)[number];
 
 /**
@@ -67,12 +77,37 @@ export const textFileRpc = defineRpc({
     cwd: z.string(),
     path: z.string(),
     workspaceDirectory: z.string().optional(),
+    /** Skip reading body bytes when the resolved path lives inside `workspaceDirectory`. */
+    skipContentInWorkspace: z.boolean().optional(),
   }),
   output: z.object({
     /** The absolute path read, when the path resolved. */
     path: z.string().nullable(),
     inWorkspace: z.boolean().optional(),
     text: z.string().nullable(),
+    bytes: z.number().nullable(),
+    error: z.string().nullable(),
+    errorKind: z.enum(TEXT_FILE_ERROR_KINDS).optional(),
+  }),
+});
+
+/**
+ * Reads a PDF document so a link outside the workspace (or on hosts without
+ * `useWorkspaceLayout`) can preview in the details panel via `DocumentFrame`.
+ */
+export const pdfFileRpc = defineRpc({
+  name: "file.pdf",
+  input: z.object({
+    cwd: z.string(),
+    path: z.string(),
+    workspaceDirectory: z.string().optional(),
+    /** Skip reading PDF bytes when the resolved path lives inside `workspaceDirectory`. */
+    skipContentInWorkspace: z.boolean().optional(),
+  }),
+  output: z.object({
+    path: z.string().nullable(),
+    inWorkspace: z.boolean().optional(),
+    base64: z.string().nullable(),
     bytes: z.number().nullable(),
     error: z.string().nullable(),
     errorKind: z.enum(TEXT_FILE_ERROR_KINDS).optional(),

@@ -871,9 +871,9 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read({ cwd: ws, path: join(ws, "markdown", "blocks.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         path: nested, text: "export const blocks = 1;\n", inWorkspace: true, error: null,
       });
-      // Ambiguous bare filename refuses to guess; adding parent directory disambiguates.
+      // Ambiguous bare filename refuses to guess and reports ambiguous; adding parent directory disambiguates.
       await expect(read({ cwd: ws, path: join(ws, "dup.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
-        errorKind: "missing",
+        errorKind: "ambiguous",
       });
       await expect(read({ cwd: ws, path: join(ws, "b", "dup.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         path: dupB, text: "export const b = 2;\n", inWorkspace: true, error: null,
@@ -888,9 +888,67 @@ describe("automatic file.image and file.stat stay within the current workspace",
       await expect(read({ cwd: ws, path: join(ws, ".hidden-dir", "secret-config.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         path: hidden, text: "export const hidden = 1;\n", inWorkspace: true, error: null,
       });
+      // Nested build/ source directory is NOT skipped (only depth-0 build output is skipped).
+      const nestedBuild = join(ws, "scripts", "build", "helper.ts");
+      await mkdir(join(ws, "scripts", "build"), { recursive: true });
+      await writeFile(nestedBuild, "export const helper = 1;\n");
+      await expect(read({ cwd: ws, path: join(ws, "helper.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: nestedBuild, text: "export const helper = 1;\n", inWorkspace: true, error: null,
+      });
+      // Explicit top-level build/ segment still resolves when requested directly.
+      const topBuild = join(ws, "build", "bundle-info.ts");
+      await mkdir(join(ws, "build"), { recursive: true });
+      await writeFile(topBuild, "export const built = 1;\n");
+      await expect(read({ cwd: ws, path: join(ws, "bundle-info.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      // Symlinked file pointing outside workspace is ignored by recursive suffix search.
+      const outsideLink = join(ws, "client", "outside-link.ts");
+      await symlink(join(outsideDir, "secret.txt"), outsideLink);
+      await expect(read({ cwd: ws, path: join(ws, "outside-link.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      // Without workspaceDirectory, recursive workspace search does not run.
+      await expect(read({ cwd: ws, path: join(ws, "blocks.ts") })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      // skipContentInWorkspace skips reading text body (even for >1 MB files) when inside workspace.
+      const largeLog = join(ws, "client", "big.log");
+      await writeFile(largeLog, "x".repeat(1024 * 1024 + 16));
+      await expect(read({ cwd: ws, path: largeLog, workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
+        path: largeLog, inWorkspace: true, text: null, error: null,
+      });
       // Missing path outside cwd does not trigger workspace search.
       await expect(read({ cwd: ws, path: join(tmpdir(), "blocks.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
         errorKind: "missing",
+      });
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("handles file.pdf for both workspace locate and outside-workspace base64 preview", async () => {
+    const readPdf = await revealHandler("file.pdf");
+    const ws = await mkdtemp(join(tmpdir(), "bp-pdf-"));
+    try {
+      const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+      const inWs = join(ws, "docs", "spec.pdf");
+      const outsidePdf = join(outsideDir, "report.pdf");
+      await mkdir(join(ws, "docs"), { recursive: true });
+      await writeFile(inWs, pdfBytes);
+      await writeFile(outsidePdf, pdfBytes);
+
+      // Inside workspace with skipContentInWorkspace returns path + inWorkspace without base64.
+      await expect(readPdf({ cwd: ws, path: join(ws, "spec.pdf"), workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
+        path: inWs, inWorkspace: true, base64: null, error: null,
+      });
+      // Outside workspace returns base64 payload for DocumentFrame preview.
+      await expect(readPdf({ cwd: ws, path: outsidePdf, workspaceDirectory: ws, skipContentInWorkspace: true })).resolves.toMatchObject({
+        path: outsidePdf, inWorkspace: false, base64: pdfBytes.toString("base64"), error: null,
+      });
+      // Refuses non-PDF extension.
+      await expect(readPdf({ cwd: ws, path: join(outsideDir, "secret.txt") })).resolves.toMatchObject({
+        errorKind: "unsupported",
       });
     } finally {
       await rm(ws, { recursive: true, force: true });

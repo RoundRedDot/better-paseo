@@ -15,12 +15,12 @@ import { useFilePreview } from "../../../details/file-preview";
 import { fileLinkCardData } from "../../link-card-model";
 
 /**
- * Desktop HTML links open in the daemon host’s default browser. Other text opens in the
- * details panel (`details/file-preview.tsx`), on a phone as well. Anything
- * else behaves as a path does everywhere else (plan §3.9): a pointer opens or
- * reveals the path on the host, and touch copies the displayed label, because
- * opening would show a window on the daemon's machine rather than the phone
- * in hand.
+ * Local links open inside Paseo when previewable (workspace files in Paseo's
+ * beside pane, other text/HTML/SVG/PDF files in the details panel, on a phone
+ * as well). Desktop HTML links fall back to the daemon host's default browser
+ * only when in-app preview is unavailable. Anything else behaves as a path does
+ * everywhere else (plan §3.9): a pointer opens or reveals the path on the host,
+ * and touch copies the displayed label.
  */
 export function LocalLink({
   path,
@@ -47,7 +47,7 @@ export function LocalLink({
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
-  const browser = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
+  const browserFallback = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
   if (web) ensureLinkHoverStyle(context.tokens.link);
   // `onPress` on a Text, as for a web link: a View mid sentence would break
   // the line box.
@@ -56,10 +56,12 @@ export function LocalLink({
       selectable
       accessibilityRole="link"
       accessibilityLabel={absolutePath}
-      accessibilityHint={browser ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
+      accessibilityHint={preview ? "Opens in Paseo" : browserFallback ? "Opens in the default browser" : touchFirst ? "Copies the link text" : !reveal ? "Copies the path" : "Opens or reveals the path"}
       onPress={() => {
         const copyLabel = () => void copy(label, { feedback: "toast" });
-        if (browser) {
+        // Text, HTML, SVG, and PDF files open in Paseo (workspace beside pane or details panel).
+        if (preview?.(absolutePath, copyLabel)) return;
+        if (browserFallback) {
           void openPath({ path: absolutePath, cwd: pathContext.cwd ?? "", browser: true })
             .then((result) => {
               if (result.errorKind === "missing") return copyLabel();
@@ -68,8 +70,6 @@ export function LocalLink({
             .catch((error: unknown) => toast.error(String(error)));
           return;
         }
-        // A text file opens in the details panel, on a phone as well.
-        if (preview?.(absolutePath, copyLabel)) return;
         // Another machine's path: the path is what a press copies, as where nothing opens it.
         if (foreign) return void copy(absolutePath, { feedback: "toast", label: "Copy path" });
         if (touchFirst) return copyLabel();

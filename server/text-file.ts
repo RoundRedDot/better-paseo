@@ -1,5 +1,5 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
-import { previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
+import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
 
 /**
  * Past this the panel would hold more text than anyone reads in it, and the
@@ -7,9 +7,15 @@ import { previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc"
  * away for anything larger.
  */
 export const MAX_TEXT_BYTES = 1024 * 1024;
+/** Cap for base64-encoded PDF payloads sent over RPC for outside-workspace preview. */
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 export type TextFileResult =
   | { text: string; bytes: number }
+  | { error: string; errorKind: TextFileErrorKind; bytes?: number };
+
+export type PdfFileResult =
+  | { base64: string; bytes: number }
   | { error: string; errorKind: TextFileErrorKind; bytes?: number };
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -70,6 +76,43 @@ export async function previewTextFile(target: string, limit = MAX_TEXT_BYTES): P
   }
   if (real !== target && !previewsAsText(real)) return { error: "Not a text file type", errorKind: "unsupported" };
   return readTextFile(real, limit);
+}
+
+/**
+ * Reads a PDF file as base64 for `DocumentFrame` previews outside the workspace.
+ * Refuses non-PDF extensions (including symlink targets), folders, and files over `limit`.
+ */
+export async function previewPdfFile(target: string, limit = MAX_PDF_BYTES): Promise<PdfFileResult> {
+  if (!isPdfPath(target)) return { error: "Not a PDF file", errorKind: "unsupported" };
+  let real: string;
+  try {
+    real = await realpath(target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { error: message(error), errorKind: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "read_failed" };
+  }
+  if (real !== target && !isPdfPath(real)) return { error: "Not a PDF file", errorKind: "unsupported" };
+  let handle: FileHandle | null = null;
+  try {
+    const entry = await stat(real);
+    if (!entry.isFile()) return { error: "Not a file", errorKind: "not_file" };
+    if (entry.size > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: entry.size };
+    handle = await open(real, "r");
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > limit) return { error: "Too large to preview", errorKind: "too_large", bytes: length };
+    return { base64: buffer.subarray(0, length).toString("base64"), bytes: length };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { error: message(error), errorKind: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "read_failed" };
+  } finally {
+    await handle?.close();
+  }
 }
 
 function message(error: unknown): string {

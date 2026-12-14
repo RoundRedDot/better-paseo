@@ -1,0 +1,316 @@
+import React, { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { View } from "react-native";
+import { Markdown } from "@getpaseo/plugin/client/ui";
+import { CODE_HEADER_HEIGHT, SyntaxHighlightBlock } from "../../syntax-highlight";
+import { space } from "../../theme-tokens";
+import type { RenderContext } from "./context";
+import { HoverPreview, HoverPreviewBody, HoverPreviewContext, HoverPreviewHeader, useHoverPreview } from "../../../ui/hover-preview";
+import { ToolbarButton, ToolbarCopyButton, ToolbarFoldButton } from "../../../ui/toolbar-button";
+import { PreviewLines } from "../../../ui/preview-lines";
+import { BlockPlacementContext, type BlockEntry } from "../../../details/contracts";
+import { registerBlock, type BlockRegistration } from "../../../details/block-registry";
+import { detailsApi } from "../../../details/details-store";
+import { hostHtmlFrame, wrapSvgHtml, type HostHtmlFrameComponent } from "../../../details/host-frames";
+import { useEnhancerPreferences } from "../../../preferences";
+import { useInputCapabilities } from "../../../ui/use-input-capabilities";
+import { TimelineCardToolbar, timelineCardSurface } from "../../../ui/timeline-card";
+
+const HTML_FENCES: Record<string, true> = { html: true, htm: true };
+const SVG_FENCES: Record<string, true> = { svg: true };
+
+export function isHtmlOrSvgFence(language: string): boolean {
+  const lower = language.toLowerCase();
+  return HTML_FENCES[lower] === true || SVG_FENCES[lower] === true;
+}
+
+interface HtmlCodePreviewProps {
+  code: string;
+  language: string;
+  context: RenderContext;
+  closed: boolean;
+  showLineNumbers: boolean;
+}
+
+/**
+ * Renders ```html and ```svg code fences with a live sandboxed `HtmlFrame` preview
+ * (when the host exposes Paseo 0.21+ `HtmlFrame`), a Source / Preview toggle, and
+ * a full-panel details view for interactive widgets, diagrams, and visualizations.
+ */
+export function HtmlCodePreview({ code, language, context, closed, showLineNumbers }: HtmlCodePreviewProps) {
+  const HtmlFrame = hostHtmlFrame();
+  if (!HtmlFrame) {
+    return (
+      <SyntaxHighlightBlock
+        code={code}
+        language={language}
+        tokens={context.tokens}
+        compact={context.metrics.codeCompact}
+        showLineNumbers={showLineNumbers}
+        highlight={closed}
+        scrollX
+      />
+    );
+  }
+  return <HtmlCodePreviewCard code={code} language={language} context={context} closed={closed} showLineNumbers={showLineNumbers} HtmlFrame={HtmlFrame} />;
+}
+
+function HtmlCodePreviewCard({
+  code,
+  language,
+  context,
+  closed,
+  showLineNumbers,
+  HtmlFrame,
+}: HtmlCodePreviewProps & { HtmlFrame: HostHtmlFrameComponent }) {
+  const { tokens, metrics } = context;
+  const placement = useContext(BlockPlacementContext);
+  const owner = useContext(HoverPreviewContext);
+  const preferences = useEnhancerPreferences();
+  const capabilities = useInputCapabilities();
+  const key = useId();
+  const id = `${placement?.agentId}:${placement?.at}:html:${key}:preview`;
+  const enabled = preferences.blockDetails && placement !== null && !owner;
+  const preview = useHoverPreview(true, enabled ? id : undefined, { windowOnly: true });
+  const isSvg = SVG_FENCES[language.toLowerCase()] === true;
+  const [rendered, setRendered] = useState(false);
+  const [panelRaw, setPanelRaw] = useState(false);
+  const [wrap, setWrap] = useState(true);
+  const lines = useMemo(() => code.split("\n"), [code]);
+  const htmlDoc = useMemo(() => (isSvg ? wrapSvgHtml(code, tokens.isDark) : code), [code, isSvg, tokens.isDark]);
+  const monoStyle = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+
+  const title = isSvg ? "SVG" : "HTML";
+  const renderPanelContent = () => (
+    <>
+      <HoverPreviewHeader
+        tokens={tokens}
+        icon="Code"
+        streaming={!closed}
+        left={
+          <ToolbarFoldButton
+            timelineAction
+            icon={panelRaw ? "Eye" : "Code"}
+            label={panelRaw ? "View rendered" : "View source"}
+            onPress={() => setPanelRaw((value) => !value)}
+            tokens={tokens}
+          />
+        }
+      >
+        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+      </HoverPreviewHeader>
+      <HoverPreviewBody key={panelRaw ? "raw" : "rendered"}>
+        {panelRaw ? (
+          <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />
+        ) : (
+          <View testID="html-code-panel-frame" style={{ flex: 1, minHeight: 360 }}>
+            <HtmlFrame html={htmlDoc} fill scrollEnabled testID="html-code-panel-iframe" />
+          </View>
+        )}
+      </HoverPreviewBody>
+    </>
+  );
+
+  const entry = useRef<BlockEntry | null>(null);
+  const registration = useRef<BlockRegistration | null>(null);
+  entry.current = enabled ? {
+    id,
+    agentId: placement!.agentId,
+    at: placement!.at,
+    kind: "code",
+    seq: 0,
+    mounted: true,
+    navigable: false,
+    hasBody: true,
+    title,
+    titleMono: false,
+    subtitle: [],
+    icon: "Code",
+    readsImage: false,
+    render: renderPanelContent,
+    copies: () => [{ id: "code", label: "Copy code", icon: "Code", text: code }],
+    measure: () => new Promise((resolve) => {
+      const node = preview.anchorRef.current;
+      if (!node) return resolve(null);
+      node.measureInWindow((_x, top, _width, height) => resolve({ top, height }));
+    }),
+  } : null;
+
+  useEffect(() => {
+    if (!entry.current) return;
+    const handle = registerBlock(entry.current);
+    registration.current = handle;
+    return () => { handle.release(); registration.current = null; };
+  }, [enabled, placement?.agentId, id]);
+  useEffect(() => { if (entry.current) registration.current?.update(entry.current); });
+
+  const open = preview.pop ? () => {
+    setPanelRaw(false);
+    if (enabled && !capabilities.hover) {
+      detailsApi.open(placement!.agentId, id, { detent: "full", navigable: false });
+    } else {
+      preview.pop!();
+      preview.maximize();
+    }
+  } : undefined;
+
+  const actions = closed ? (
+    <>
+      {!rendered ? (
+        <ToolbarButton timelineAction icon={wrap ? "WrapText" : "AlignLeft"} label={wrap ? "Do not wrap lines" : "Wrap lines"}
+          onPress={() => setWrap(!wrap)} tokens={tokens} />
+      ) : null}
+      <ToolbarButton timelineAction icon={rendered ? "Code" : "Eye"} label={rendered ? "View source" : "View rendered"}
+        onPress={() => setRendered(!rendered)} tokens={tokens} />
+      {open ? <ToolbarButton timelineAction icon="Maximize2" label="Open preview in a window" onPress={open} tokens={tokens} /> : null}
+      <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+    </>
+  ) : null;
+
+  return (
+    <View ref={preview.anchorRef}>
+      <View testID="html-code-card" style={[timelineCardSurface(tokens), { marginVertical: metrics.codeCompact ? space.xs : space.sm }]}>
+        <TimelineCardToolbar testID="html-code-toolbar" title={title} tokens={tokens} height={CODE_HEADER_HEIGHT}>{actions}</TimelineCardToolbar>
+        {rendered && closed ? (
+          <View testID="html-code-inline-preview" style={{ padding: space.xs }}>
+            <HtmlFrame html={htmlDoc} autoHeight={{ min: 140, max: 560 }} testID="html-code-inline-frame" />
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}>
+            <SyntaxHighlightBlock
+              code={code}
+              language={language}
+              tokens={tokens}
+              compact={metrics.codeCompact}
+              showLineNumbers={showLineNumbers}
+              highlight={closed}
+              bare
+              embedded
+              scrollX
+              wrap={wrap}
+            />
+          </View>
+        )}
+      </View>
+      {preview.open ? (
+        <HoverPreview preview={preview} tokens={tokens} wrapDisabled={!panelRaw}>
+          {renderPanelContent()}
+        </HoverPreview>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Renders a Mermaid diagram via Paseo's host `<Markdown>` while registering a
+ * details-panel view so readers can expand large diagrams or inspect their source.
+ */
+export function MermaidDiagramBlock({ raw, code, context }: { raw: string; code: string; context: RenderContext }) {
+  const { tokens } = context;
+  const placement = useContext(BlockPlacementContext);
+  const owner = useContext(HoverPreviewContext);
+  const preferences = useEnhancerPreferences();
+  const capabilities = useInputCapabilities();
+  const key = useId();
+  const id = `${placement?.agentId}:${placement?.at}:mermaid:${key}:preview`;
+  const enabled = preferences.blockDetails && placement !== null && !owner;
+  const preview = useHoverPreview(true, enabled ? id : undefined, { windowOnly: true });
+  const [panelRaw, setPanelRaw] = useState(false);
+  const lines = useMemo(() => code.split("\n"), [code]);
+  const monoStyle = useMemo(() => ({
+    color: tokens.foreground,
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.typography.mono.size,
+    lineHeight: tokens.typography.mono.lineHeight,
+  }), [tokens.foreground, tokens.fontMono, tokens.typography.mono.size, tokens.typography.mono.lineHeight]);
+
+  const renderPanelContent = () => (
+    <>
+      <HoverPreviewHeader
+        tokens={tokens}
+        icon="GitBranch"
+        left={
+          <ToolbarFoldButton
+            timelineAction
+            icon={panelRaw ? "Eye" : "Code"}
+            label={panelRaw ? "View rendered" : "View source"}
+            onPress={() => setPanelRaw((value) => !value)}
+            tokens={tokens}
+          />
+        }
+      >
+        <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
+      </HoverPreviewHeader>
+      <HoverPreviewBody key={panelRaw ? "raw" : "rendered"}>
+        {panelRaw ? (
+          <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />
+        ) : (
+          <Markdown>{raw}</Markdown>
+        )}
+      </HoverPreviewBody>
+    </>
+  );
+
+  const entry = useRef<BlockEntry | null>(null);
+  const registration = useRef<BlockRegistration | null>(null);
+  entry.current = enabled ? {
+    id,
+    agentId: placement!.agentId,
+    at: placement!.at,
+    kind: "code",
+    seq: 0,
+    mounted: true,
+    navigable: false,
+    hasBody: true,
+    title: "Mermaid",
+    titleMono: false,
+    subtitle: [],
+    icon: "GitBranch",
+    readsImage: false,
+    render: renderPanelContent,
+    copies: () => [{ id: "code", label: "Copy code", icon: "Code", text: code }],
+    measure: () => new Promise((resolve) => {
+      const node = preview.anchorRef.current;
+      if (!node) return resolve(null);
+      node.measureInWindow((_x, top, _width, height) => resolve({ top, height }));
+    }),
+  } : null;
+
+  useEffect(() => {
+    if (!entry.current) return;
+    const handle = registerBlock(entry.current);
+    registration.current = handle;
+    return () => { handle.release(); registration.current = null; };
+  }, [enabled, placement?.agentId, id]);
+  useEffect(() => { if (entry.current) registration.current?.update(entry.current); });
+
+  const open = enabled && preview.pop ? () => {
+    setPanelRaw(false);
+    if (!capabilities.hover) {
+      detailsApi.open(placement!.agentId, id, { detent: "full", navigable: false });
+    } else {
+      preview.pop!();
+      preview.maximize();
+    }
+  } : undefined;
+
+  if (!open) return <Markdown>{raw}</Markdown>;
+
+  return (
+    <View ref={preview.anchorRef}>
+      <Markdown>{raw}</Markdown>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: space.xs }}>
+        <ToolbarButton timelineAction icon="Maximize2" label="Open preview in a window" onPress={open} tokens={tokens} />
+      </View>
+      {preview.open ? (
+        <HoverPreview preview={preview} tokens={tokens} wrapDisabled={!panelRaw}>
+          {renderPanelContent()}
+        </HoverPreview>
+      ) : null}
+    </View>
+  );
+}

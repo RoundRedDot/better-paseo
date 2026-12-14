@@ -1,5 +1,5 @@
-import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { opendir, readdir, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PaseoApi } from "./paseo-types";
 
 /** How many directories above the agent's working directory are searched. */
@@ -14,12 +14,20 @@ const ROOTS_CACHE_TTL_MS = 10_000;
 /** Bounds for recursive suffix lookup inside the active workspace. */
 const WORKSPACE_SEARCH_MAX_DEPTH = 12;
 const WORKSPACE_SEARCH_MAX_DIRS = 1_500;
-const WORKSPACE_SEARCH_SKIP_DIRS: Record<string, true> = {
+const WORKSPACE_SEARCH_MAX_ENTRIES = 50_000;
+const WORKSPACE_SEARCH_SKIP_ANY_DEPTH: Record<string, true> = {
   ".git": true, ".hg": true, ".svn": true, ".worktrees": true, ".next": true, ".nuxt": true,
   ".turbo": true, ".cache": true, ".parcel-cache": true, ".venv": true, venv: true,
-  __pycache__: true, node_modules: true, dist: true, build: true, out: true, target: true,
-  Pods: true, DerivedData: true, vendor: true,
+  __pycache__: true, node_modules: true, Pods: true, DerivedData: true,
 };
+const WORKSPACE_SEARCH_SKIP_TOP_LEVEL: Record<string, true> = {
+  dist: true, build: true, out: true, target: true, vendor: true,
+};
+
+export type WorkspaceSearchResult =
+  | { kind: "found"; path: string }
+  | { kind: "ambiguous" }
+  | { kind: "none" };
 
 export type ProjectRootsProvider = () => Promise<readonly string[]>;
 
@@ -132,77 +140,133 @@ export async function findInProjectRoots(
   return uniqueExisting(candidates, target);
 }
 
+function normalizePathForCompare(value: string): string {
+  const normalized = resolve(value);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function normalizeSegmentForMatch(value: string): string {
+  const nfc = value.normalize("NFC");
+  return process.platform === "darwin" || process.platform === "win32" ? nfc.toLowerCase() : nfc;
+}
+
+function isWithinNormalizedDir(root: string, candidate: string): boolean {
+  const rel = relative(root, candidate);
+  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
+}
+
 /**
- * Looks inside `workspaceRoot` (or `cwd`) for a unique file whose relative path
- * ends with the missing path under `cwd` (e.g. `blocks.ts` ->
- * `client/components/markdown/blocks.ts`, or `markdown/blocks.ts` ->
- * `client/components/markdown/blocks.ts`).
+ * Looks inside `workspaceRoot` for a unique file whose relative path ends with
+ * the missing path under `cwd` (or under `workspaceRoot`), e.g. `blocks.ts` ->
+ * `client/components/markdown/blocks.ts`.
  *
- * Uses a bounded breadth-first walk skipping hidden folders (except `.github` /
- * `.agents` / `.claude` when explicitly addressed) and common dependency/build
- * trees, and never follows symlinked directories. Stops as soon as a second
- * match is found so ambiguous names are never guessed.
+ * Requires an explicit `workspaceRoot` (never falls back to `cwd` alone so
+ * multi-repo parent folders are never walked). Uses a bounded breadth-first
+ * walk via `opendir` with directory and entry caps, skips dependency/VCS trees
+ * at any depth and build output directories at depth 0 unless explicitly named
+ * in the requested segments, only enters hidden directories explicitly named in
+ * the requested path, never follows symlinked directories, and confines
+ * symlinked files via `realpath` to `workspaceRoot`.
  */
 export async function findInWorkspace(
   target: string,
   cwd: string,
   home: string,
   workspaceRoot?: string,
-): Promise<string | null> {
-  const rel = relativeUnderCwd(target, cwd);
-  if (!rel) return null;
-  const searchRoot = workspaceRoot && isAbsolute(workspaceRoot) ? workspaceRoot : cwd;
-  if (!searchRoot || !isAbsolute(searchRoot) || dirname(searchRoot) === searchRoot || searchRoot === home || home.startsWith(searchRoot + sep)) return null;
+): Promise<WorkspaceSearchResult> {
+  if (!workspaceRoot || !isAbsolute(workspaceRoot)) return { kind: "none" };
+  const searchRoot = resolve(workspaceRoot);
+  const normalizedHome = home ? normalizePathForCompare(home) : "";
+  const normalizedRoot = normalizePathForCompare(searchRoot);
+  if (
+    dirname(searchRoot) === searchRoot ||
+    (normalizedHome && (normalizedRoot === normalizedHome || normalizedHome.startsWith(normalizedRoot + sep)))
+  ) {
+    return { kind: "none" };
+  }
+  const rel = relativeUnderCwd(target, cwd) ?? relativeUnderCwd(target, searchRoot);
+  if (!rel) return { kind: "none" };
   const normalizedRel = rel.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!normalizedRel) return null;
+  if (!normalizedRel) return { kind: "none" };
   const segments = normalizedRel.split("/").filter(Boolean);
-  if (segments.length === 0) return null;
-  const targetName = segments[segments.length - 1]!;
-  const suffix = `/${normalizedRel}`;
-  const includeHidden = segments.some((segment) => segment.startsWith("."));
+  if (segments.length === 0) return { kind: "none" };
+  const matchSegments = segments.map(normalizeSegmentForMatch);
+  const targetName = matchSegments[matchSegments.length - 1]!;
+  const suffix = `/${matchSegments.join("/")}`;
+  const requestedDirSegments = new Set(matchSegments.slice(0, -1));
+
+  let realSearchRoot: string | null = null;
+  try {
+    realSearchRoot = await realpath(searchRoot);
+  } catch {
+    return { kind: "none" };
+  }
 
   let match: string | null = null;
   let visitedDirs = 0;
+  let visitedEntries = 0;
   let level: string[] = [searchRoot];
 
   for (let depth = 0; depth <= WORKSPACE_SEARCH_MAX_DEPTH && level.length > 0; depth += 1) {
     const nextLevel: string[] = [];
     for (const dir of level) {
-      if (visitedDirs >= WORKSPACE_SEARCH_MAX_DIRS) return null;
+      if (visitedDirs >= WORKSPACE_SEARCH_MAX_DIRS || visitedEntries >= WORKSPACE_SEARCH_MAX_ENTRIES) {
+        return match !== null ? { kind: "found", path: match } : { kind: "none" };
+      }
       visitedDirs += 1;
-      let entries;
+      let handle;
       try {
-        entries = await readdir(dir, { withFileTypes: true });
+        handle = await opendir(dir);
       } catch {
         continue;
       }
-      for (const entry of entries) {
-        const name = entry.name;
-        const full = join(dir, name);
-        if (entry.isDirectory()) {
-          if (depth >= WORKSPACE_SEARCH_MAX_DEPTH) continue;
-          if (WORKSPACE_SEARCH_SKIP_DIRS[name]) continue;
-          if (!includeHidden && name.startsWith(".")) continue;
-          nextLevel.push(full);
-          continue;
+      let closed = false;
+      try {
+        for await (const entry of handle) {
+          visitedEntries += 1;
+          if (visitedEntries > WORKSPACE_SEARCH_MAX_ENTRIES) {
+            closed = true;
+            return match !== null ? { kind: "found", path: match } : { kind: "none" };
+          }
+          const name = entry.name;
+          const matchName = normalizeSegmentForMatch(name);
+          const full = join(dir, name);
+          if (entry.isDirectory()) {
+            if (depth >= WORKSPACE_SEARCH_MAX_DEPTH) continue;
+            if (WORKSPACE_SEARCH_SKIP_ANY_DEPTH[name] && !requestedDirSegments.has(matchName)) continue;
+            if (depth === 0 && WORKSPACE_SEARCH_SKIP_TOP_LEVEL[name] && !requestedDirSegments.has(matchName)) continue;
+            if (name.startsWith(".") && !requestedDirSegments.has(matchName)) continue;
+            nextLevel.push(full);
+            continue;
+          }
+          if (matchName !== targetName) continue;
+          if (!entry.isFile()) {
+            if (!entry.isSymbolicLink()) continue;
+            const confined = await realpath(full).then(
+              async (real) => isWithinNormalizedDir(realSearchRoot!, real) && (await stat(real)).isFile(),
+              () => false,
+            );
+            if (!confined) continue;
+          }
+          const candidateRel = normalizeSegmentForMatch(relative(searchRoot, full).replace(/\\/g, "/"));
+          if (candidateRel === matchSegments.join("/") || `/${candidateRel}`.endsWith(suffix)) {
+            if (match !== null) {
+              closed = true;
+              return { kind: "ambiguous" };
+            }
+            match = full;
+          }
         }
-        if (name !== targetName || full === target) continue;
-        if (!entry.isFile()) {
-          // Symlink to a regular file: verify it is a file before accepting.
-          if (!entry.isSymbolicLink()) continue;
-          const isFile = await stat(full).then((info) => info.isFile(), () => false);
-          if (!isFile) continue;
-        }
-        const candidateRel = relative(searchRoot, full).replace(/\\/g, "/");
-        if (candidateRel === normalizedRel || `/${candidateRel}`.endsWith(suffix)) {
-          if (match !== null && match !== full) return null;
-          match = full;
-        }
+        closed = true;
+      } catch {
+        // Directory read error: continue scanning sibling directories.
+      } finally {
+        if (!closed) await handle.close().catch(() => {});
       }
     }
     level = nextLevel;
   }
-  return match;
+  return match !== null ? { kind: "found", path: match } : { kind: "none" };
 }
 
 /**
