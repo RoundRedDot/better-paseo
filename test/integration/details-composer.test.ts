@@ -1,0 +1,97 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Browser } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pluginCopy } from "./helpers/plugin-copy";
+import { connect, createPrivateDaemon, installDirectoryPlugin, paseo, paseoBin, type PrivateDaemon } from "./helpers/real-daemon";
+import { allowPlugin, connectPage, launchChrome, serveWebHost, webHostAvailable } from "./helpers/web-host";
+
+describe.skipIf(!paseoBin() || !webHostAvailable())("the file details panel beside the composer", () => {
+  let web: Awaited<ReturnType<typeof serveWebHost>>;
+  let daemon: PrivateDaemon;
+  let browser: Browser;
+  let plugin: string;
+  let id: string;
+
+  beforeAll(async () => {
+    web = await serveWebHost();
+    daemon = await createPrivateDaemon({ config: { daemon: { cors: { allowedOrigins: [web.url] } } } });
+    await daemon.start();
+    await installDirectoryPlugin(daemon, path.resolve(__dirname, "footer-provider"), "bp-footer");
+    plugin = pluginCopy(undefined);
+    await paseo(["plugin", "install", plugin, "--home", daemon.home], 600_000);
+    fs.writeFileSync(path.join(daemon.home, "guide.md"), "# Project guide\n");
+    const connection = await connect(daemon.host, "details-composer");
+    try {
+      id = (await connection.api.agents.create({
+        config: { provider: "bp-footer/footer" }, cwd: daemon.home, title: "Document preview",
+        prompt: "reply:Read_[Guide](./guide.md)_for_details.",
+      })).id;
+    } finally {
+      await connection.close();
+    }
+    browser = await launchChrome();
+  }, 900_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await web?.close();
+    await daemon?.dispose();
+    if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
+  });
+
+  it.each([true, false])("keeps the draft and controls beside a resized preview (outline %s)", async (enabled) => {
+    const { page, serverId } = await connectPage(browser, web.url, daemon.host, { width: 1550, height: 880 });
+    try {
+      await page.evaluate((chatOutlineEnabled) => {
+        localStorage.setItem("@paseo:app-settings", JSON.stringify({ chatOutlineEnabled }));
+      }, enabled);
+      await page.goto(`${web.url}/h/${serverId}/agent/${id}`);
+      await allowPlugin(page, 20_000);
+      const link = page.getByText("Guide", { exact: true }).last();
+      await link.waitFor();
+      const draft = page.getByRole("textbox", { name: "Message agent..." }).first();
+      await draft.fill("Keep this draft");
+      const input = page.getByTestId("message-input-root");
+      const track = page.getByTestId("composer-track-scroll");
+      const panel = page.getByTestId("details-side");
+      const send = page.getByRole("button", { name: "Send message", exact: true });
+      const original = await input.boundingBox();
+      const checkLayout = async () => {
+        await expect.poll(async () => {
+          const field = (await input.boundingBox())!;
+          const side = (await panel.boundingBox())!;
+          const right = await page.getByTestId("agent-chat-scroll").evaluate((scroll) => {
+            const content = scroll.firstElementChild!;
+            return content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight);
+          });
+          return field.x + field.width <= side.x && Math.abs(field.x + field.width - right) < 1
+            && (await track.boundingBox())!.x === field.x;
+        }).toBe(true);
+        await send.click({ trial: true, timeout: 5_000 });
+      };
+
+      await link.click();
+      const handle = page.getByTestId("details-side-edge");
+      await handle.hover();
+      await checkLayout();
+      const edge = (await handle.boundingBox())!;
+      const width = (await panel.boundingBox())!.width;
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + 220);
+      await page.mouse.down();
+      await page.mouse.move(edge.x - 95, edge.y + 220, { steps: 12 });
+      await page.mouse.up();
+      await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(width);
+      await checkLayout();
+      await page.setViewportSize({ width: 1380, height: 880 });
+      await checkLayout();
+      await page.setViewportSize({ width: 1550, height: 880 });
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      await expect.poll(() => input.boundingBox()).toEqual(original);
+      expect(await draft.inputValue()).toBe("Keep this draft");
+    } finally {
+      await page.close();
+    }
+  });
+});

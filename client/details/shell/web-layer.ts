@@ -141,19 +141,34 @@ export function nearestScroller(node: unknown): HTMLElement | null {
   return null;
 }
 
-/** Reserve space in the host's timeline content without resizing its scroll viewport. */
+/** Reserve the same space for the timeline, composer and its tracks without resizing the scroll viewport. */
 export function bindTimelineSpace(node: unknown): { setWidth(width: number): void; release(): void } {
   const scroller = nearestScroller(node);
   const content = scroller?.matches('[data-testid="agent-chat-scroll"]') ? scroller.firstElementChild as HTMLElement | null : null;
   if (!content) return { setWidth() {}, release() {} };
-  const original = content.style.getPropertyValue("padding-right");
-  const priority = content.style.getPropertyPriority("padding-right");
+
+  // Paseo keeps inactive tabs mounted. Only the visible lanes of this pane share the preview.
+  const scope = '[data-testid^="workspace-pane-"], [data-testid="detail-chat"]';
+  const pane = content.closest(scope);
+  const lanes = Array.from(pane?.querySelectorAll<HTMLElement>('[data-chat-rail-lane="true"]') ?? [])
+    .filter((lane) => !content.contains(lane) && lane.closest(scope) === pane && lane.getClientRects().length > 0);
   const padding = content.ownerDocument.defaultView!.getComputedStyle(content).paddingRight;
+  const targets = [content, ...lanes].map(({ style }) => ({
+    style, original: style.getPropertyValue("padding-right"), priority: style.getPropertyPriority("padding-right"),
+  }));
   return {
-    setWidth(width) { content.style.setProperty("padding-right", `calc(${padding} + ${width}px)`, priority); },
+    setWidth(width) {
+      // The host's outline rule sets the lanes' padding with !important.
+      const right = `calc(${padding} + ${width}px)`;
+      for (const { style, priority } of targets) {
+        style.setProperty("padding-right", right, style === content.style ? priority : "important");
+      }
+    },
     release() {
-      if (original) content.style.setProperty("padding-right", original, priority);
-      else content.style.removeProperty("padding-right");
+      for (const { style, original, priority } of targets) {
+        if (original) style.setProperty("padding-right", original, priority);
+        else style.removeProperty("padding-right");
+      }
     },
   };
 }
