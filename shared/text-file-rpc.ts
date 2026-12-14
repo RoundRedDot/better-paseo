@@ -52,9 +52,10 @@ export type TextFileErrorKind = (typeof TEXT_FILE_ERROR_KINDS)[number];
 /**
  * Reads a text file so a link in a reply can open it in the details panel.
  *
- * The daemon resolves the path against the agent's directory. A link to
- * specific lines can open in Paseo's file panel when both the requested
- * path and its symlink target are in the chat's workspace.
+ * The daemon resolves the path against the agent's directory (including a
+ * unique suffix match inside the workspace). A file can open in Paseo's
+ * workspace file panel when both the requested path and its symlink target
+ * are in the chat's workspace.
  *
  * `text` is null whenever the file cannot be shown: missing, a folder, too
  * large, or not UTF-8 text. `errorKind` says which, `error` keeps the detail.

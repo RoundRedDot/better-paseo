@@ -34,7 +34,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useAgent: (_id: string, select: (agent: { workspaceId: string; cwd: string }) => unknown) =>
     state.workspaceId ? select({ workspaceId: state.workspaceId, cwd: "/repo" }) : undefined,
   useWorkspace: (id: string, select: (workspace: { directory: string }) => unknown) => id ? select({ directory: "/repo" }) : undefined,
-  useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown) => state.open(id, target) } : null,
+  useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown, options?: unknown) => state.open(id, target, options) } : null,
   useRpc: (rpc?: { name?: string }) => {
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
@@ -457,23 +457,81 @@ describe("file links in the timeline", () => {
     ["/repo/index.ts", ":12-20", "/repo/index.ts", { lineStart: 12, lineEnd: 20 }],
     ["file:///repo/a%20b.ts", "#L12C3-L20C5", "/repo/a b.ts", { lineStart: 12, lineEnd: 20 }],
     ["index.ts", "#L12-L20", "/repo/index.ts", { lineStart: 12, lineEnd: 20 }],
-  ] as const)("opens %s%s at the requested lines in this chat's workspace", async (href, suffix, path, lines) => {
+  ] as const)("opens %s%s at the requested lines in this chat's workspace beside pane", async (href, suffix, path, lines) => {
     renderChat(href + suffix);
     await pressLink(path + suffix);
     expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path, workspaceDirectory: "/repo" });
-    expect(state.open).toHaveBeenCalledExactlyOnceWith("chat-workspace", { panelId: "paseo/file", params: { path, ...lines } });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace",
+      { panelId: "paseo/file", params: { path, ...lines } },
+      { placement: { type: "beside" } },
+    );
     expect(readDetails("file-agent").openId).toBeNull();
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  it.each(["", ":0", "#L20-L12"])("keeps a link without a valid line in the preview (%s)", async (suffix) => {
+  it.each(["", ":0", "#L20-L12"])("opens a workspace file without valid lines in the beside pane without line params (%s)", async (suffix) => {
     renderChat(`/repo/index.ts${suffix}`);
     await pressLink(`/repo/index.ts${suffix}`);
-    expect(state.open).not.toHaveBeenCalled();
-    expect(readDetails("file-agent").openId).toBe("file-agent:file:/repo/index.ts");
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path: "/repo/index.ts", workspaceDirectory: "/repo" });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace",
+      { panelId: "paseo/file", params: { path: "/repo/index.ts" } },
+      { placement: { type: "beside" } },
+    );
+    expect(readDetails("file-agent").openId).toBeNull();
   });
 
-  it("keeps a line link in the details panel on a host without workspace layouts", async () => {
+  it("opens a bare inline-code filename resolved by the daemon inside the workspace beside pane", async () => {
+    state.workspaceId = "chat-workspace";
+    state.layout = true;
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const resolved = "/repo/client/components/markdown/blocks.ts";
+    state.read.mockResolvedValueOnce({ path: resolved, text: "export {};\n", bytes: 11, error: null, inWorkspace: true });
+    act(() => {
+      const children = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "activity" } },
+        React.createElement(MarkdownView, { text: "Markdown 分块器（`blocks.ts`）", tokens, variant: "document" }));
+      renderer = TestRenderer.create(React.createElement(PathProvider, { agentId: "file-agent", reveal, children }));
+    });
+    await pressLink("/repo/blocks.ts");
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path: "/repo/blocks.ts", workspaceDirectory: "/repo" });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace",
+      { panelId: "paseo/file", params: { path: resolved } },
+      { placement: { type: "beside" } },
+    );
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("opens a tool row's workspace file in the beside pane when workspace layouts are available", async () => {
+    state.workspaceId = "chat-workspace";
+    state.layout = true;
+    updateEnhancerPreferences({ blockDetails: true });
+    platform.__rnMockOS = "web";
+    const path = "client/ui/prose-text.tsx";
+    const absolute = `/repo/${path}`;
+    const data = classifyTool({
+      name: "Read", status: "completed",
+      detail: { type: "read", filePath: path, content: "import React from 'react';\n" },
+    });
+    act(() => {
+      const children = React.createElement(BlockPlacementContext.Provider, { value: { agentId: "file-agent", at: 5, kind: "tool" } },
+        React.createElement(ToolCallout, { data, tokens, previewKey: "tool-row" }));
+      renderer = TestRenderer.create(React.createElement(PathProvider, { agentId: "file-agent", reveal, children }));
+    });
+    const title = renderer!.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === absolute)[0]!;
+    await act(async () => title.props.onPress({ stopPropagation() {} }));
+    expect(state.read).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", path: absolute, workspaceDirectory: "/repo" });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith(
+      "chat-workspace",
+      { panelId: "paseo/file", params: { path: absolute } },
+      { placement: { type: "beside" } },
+    );
+    expect(readDetails("file-agent").openId).toBeNull();
+  });
+
+  it("keeps a workspace file in the details panel on a host without workspace layouts", async () => {
     renderChat("/repo/index.ts#L12", false);
     await pressLink("/repo/index.ts#L12");
     expect(state.open).not.toHaveBeenCalled();

@@ -840,6 +840,63 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("resolves a unique bare filename or nested suffix inside the workspace and refuses ambiguous or ignored matches", async () => {
+    const read = await revealHandler("file.text");
+    const ws = await mkdtemp(join(tmpdir(), "bp-ws-suffix-"));
+    try {
+      const nested = join(ws, "client", "components", "markdown", "blocks.ts");
+      const dupA = join(ws, "packages", "a", "dup.ts");
+      const dupB = join(ws, "packages", "b", "dup.ts");
+      const ignored = join(ws, "node_modules", "pkg", "only-in-deps.ts");
+      const hidden = join(ws, ".hidden-dir", "secret-config.ts");
+      const worktreeDup = join(ws, ".worktrees", "other", "client", "components", "markdown", "blocks.ts");
+      await mkdir(join(ws, "client", "components", "markdown"), { recursive: true });
+      await mkdir(join(ws, "packages", "a"), { recursive: true });
+      await mkdir(join(ws, "packages", "b"), { recursive: true });
+      await mkdir(join(ws, "node_modules", "pkg"), { recursive: true });
+      await mkdir(join(ws, ".hidden-dir"), { recursive: true });
+      await mkdir(join(ws, ".worktrees", "other", "client", "components", "markdown"), { recursive: true });
+      await writeFile(nested, "export const blocks = 1;\n");
+      await writeFile(worktreeDup, "export const blocks = 2;\n");
+      await writeFile(dupA, "export const a = 1;\n");
+      await writeFile(dupB, "export const b = 2;\n");
+      await writeFile(ignored, "export const dep = 1;\n");
+      await writeFile(hidden, "export const hidden = 1;\n");
+
+      // Bare filename finds the unique match while skipping .worktrees copies.
+      await expect(read({ cwd: ws, path: join(ws, "blocks.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: nested, text: "export const blocks = 1;\n", inWorkspace: true, error: null,
+      });
+      // Partial suffix narrows a unique match too.
+      await expect(read({ cwd: ws, path: join(ws, "markdown", "blocks.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: nested, text: "export const blocks = 1;\n", inWorkspace: true, error: null,
+      });
+      // Ambiguous bare filename refuses to guess; adding parent directory disambiguates.
+      await expect(read({ cwd: ws, path: join(ws, "dup.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      await expect(read({ cwd: ws, path: join(ws, "b", "dup.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: dupB, text: "export const b = 2;\n", inWorkspace: true, error: null,
+      });
+      // Ignored dependency and hidden directories stay excluded unless hidden segment is named.
+      await expect(read({ cwd: ws, path: join(ws, "only-in-deps.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      await expect(read({ cwd: ws, path: join(ws, "secret-config.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+      await expect(read({ cwd: ws, path: join(ws, ".hidden-dir", "secret-config.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        path: hidden, text: "export const hidden = 1;\n", inWorkspace: true, error: null,
+      });
+      // Missing path outside cwd does not trigger workspace search.
+      await expect(read({ cwd: ws, path: join(tmpdir(), "blocks.ts"), workspaceDirectory: ws })).resolves.toMatchObject({
+        errorKind: "missing",
+      });
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
   it("keeps file.stat inside the current workspace, including after resolving symlinks", async () => {
     const fileStat = await revealHandler("file.stat");
     const listProjects = vi.fn(async () => ({

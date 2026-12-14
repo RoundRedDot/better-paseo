@@ -39,7 +39,7 @@ import { registerTasksServer } from "./server/tasks/register";
 import { registerTimelineTranslation } from "./server/translation/service";
 import { registerTurnUsageServer } from "./server/turn-usage";
 import { launches } from "./server/open-path";
-import { createProjectRootsCache, findBesideCwd, type ProjectRootsProvider } from "./server/beside-path";
+import { createProjectRootsCache, findBesideCwd, findInWorkspace, type ProjectRootsProvider } from "./server/beside-path";
 import { EditorUnavailableError, installedEditors } from "./server/editor-target";
 import { LaunchUnconfirmedError, openInBrowser, openInEditor, openWithShell } from "./server/open-process";
 
@@ -151,7 +151,7 @@ function expandHome(path: string): string {
 async function resolveSelector(
   path: string,
   cwd: string,
-  options?: { allowBeside?: boolean; getProjectRoots?: ProjectRootsProvider; image?: boolean },
+  options?: { allowBeside?: boolean; allowWorkspaceSearch?: boolean; workspaceRoot?: string; getProjectRoots?: ProjectRootsProvider; image?: boolean },
 ): Promise<ResolvedSelector> {
   const trimmed = process.platform === "win32" ? path.trim().replace(/^\/(?=[A-Za-z]:[\\/])/, "") : path.trim();
   const whole = expandHome(trimmed);
@@ -164,6 +164,11 @@ async function resolveSelector(
   if (isNetworkOrDevicePath(stripped)) return { error: "Not a local path" };
   const strippedTarget = isAbsolute(stripped) ? stripped : resolve(cwd, stripped);
   if (strippedTarget !== wholeTarget && await exists(strippedTarget)) return { path: strippedTarget };
+  if (options?.allowWorkspaceSearch) {
+    const inWorkspace = await findInWorkspace(wholeTarget, cwd, homedir(), options.workspaceRoot)
+      ?? (strippedTarget !== wholeTarget ? await findInWorkspace(strippedTarget, cwd, homedir(), options.workspaceRoot) : null);
+    if (inWorkspace) return { path: inWorkspace };
+  }
   if (options?.allowBeside) {
     const beside = await findBesideCwd(wholeTarget, cwd, homedir(), options.getProjectRoots)
       ?? (strippedTarget !== wholeTarget ? await findBesideCwd(strippedTarget, cwd, homedir(), options.getProjectRoots) : null);
@@ -359,7 +364,14 @@ export default function contribute(server: PluginServerContext) {
   server.handle(linkTitleRpc, async ({ url }) => lookupTitle(url));
 
   server.handle(textFileRpc, async (input, context) => {
-    const resolved = await resolveSelector(input.path, input.cwd, { allowBeside: true, getProjectRoots: () => getProjectRoots(context?.paseo) });
+    const root = input.workspaceDirectory;
+    const validWorkspaceRoot = root !== undefined && isAbsolute(root) && !isNetworkOrDevicePath(root) ? root : undefined;
+    const resolved = await resolveSelector(input.path, input.cwd, {
+      allowBeside: true,
+      allowWorkspaceSearch: true,
+      workspaceRoot: validWorkspaceRoot,
+      getProjectRoots: () => getProjectRoots(context?.paseo),
+    });
     if ("error" in resolved) {
       return { path: null, text: null, bytes: null, error: resolved.error, errorKind: resolved.error === "No path" ? "no_path" as const : "not_local" as const };
     }
@@ -369,9 +381,8 @@ export default function contribute(server: PluginServerContext) {
       return { path: target, text: null, bytes: result.bytes ?? null, error: result.error, errorKind: result.errorKind };
     }
     // Paseo's file explorer checks both the requested path and its real path.
-    const root = input.workspaceDirectory;
-    const inWorkspace = root !== undefined && isAbsolute(root) && !isNetworkOrDevicePath(root) &&
-      isWithinDir(root, target) && await resolveInsideWorkspace(target, root) !== null;
+    const inWorkspace = validWorkspaceRoot !== undefined &&
+      isWithinDir(validWorkspaceRoot, target) && await resolveInsideWorkspace(target, validWorkspaceRoot) !== null;
     return { path: target, text: result.text, bytes: result.bytes, error: null, ...(root && { inWorkspace }) };
   });
 

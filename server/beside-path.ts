@@ -11,6 +11,16 @@ const WORKSPACE_PAGE_LIMIT = 200;
 /** Reuse registered project roots briefly so repeated clicks avoid re-listing. */
 const ROOTS_CACHE_TTL_MS = 10_000;
 
+/** Bounds for recursive suffix lookup inside the active workspace. */
+const WORKSPACE_SEARCH_MAX_DEPTH = 12;
+const WORKSPACE_SEARCH_MAX_DIRS = 1_500;
+const WORKSPACE_SEARCH_SKIP_DIRS: Record<string, true> = {
+  ".git": true, ".hg": true, ".svn": true, ".worktrees": true, ".next": true, ".nuxt": true,
+  ".turbo": true, ".cache": true, ".parcel-cache": true, ".venv": true, venv: true,
+  __pycache__: true, node_modules: true, dist: true, build: true, out: true, target: true,
+  Pods: true, DerivedData: true, vendor: true,
+};
+
 export type ProjectRootsProvider = () => Promise<readonly string[]>;
 
 /** Extracts a relative path strictly inside `cwd`, or null when outside/equal. */
@@ -120,6 +130,79 @@ export async function findInProjectRoots(
     candidates.push(join(root, rel));
   }
   return uniqueExisting(candidates, target);
+}
+
+/**
+ * Looks inside `workspaceRoot` (or `cwd`) for a unique file whose relative path
+ * ends with the missing path under `cwd` (e.g. `blocks.ts` ->
+ * `client/components/markdown/blocks.ts`, or `markdown/blocks.ts` ->
+ * `client/components/markdown/blocks.ts`).
+ *
+ * Uses a bounded breadth-first walk skipping hidden folders (except `.github` /
+ * `.agents` / `.claude` when explicitly addressed) and common dependency/build
+ * trees, and never follows symlinked directories. Stops as soon as a second
+ * match is found so ambiguous names are never guessed.
+ */
+export async function findInWorkspace(
+  target: string,
+  cwd: string,
+  home: string,
+  workspaceRoot?: string,
+): Promise<string | null> {
+  const rel = relativeUnderCwd(target, cwd);
+  if (!rel) return null;
+  const searchRoot = workspaceRoot && isAbsolute(workspaceRoot) ? workspaceRoot : cwd;
+  if (!searchRoot || !isAbsolute(searchRoot) || dirname(searchRoot) === searchRoot || searchRoot === home || home.startsWith(searchRoot + sep)) return null;
+  const normalizedRel = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalizedRel) return null;
+  const segments = normalizedRel.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+  const targetName = segments[segments.length - 1]!;
+  const suffix = `/${normalizedRel}`;
+  const includeHidden = segments.some((segment) => segment.startsWith("."));
+
+  let match: string | null = null;
+  let visitedDirs = 0;
+  let level: string[] = [searchRoot];
+
+  for (let depth = 0; depth <= WORKSPACE_SEARCH_MAX_DEPTH && level.length > 0; depth += 1) {
+    const nextLevel: string[] = [];
+    for (const dir of level) {
+      if (visitedDirs >= WORKSPACE_SEARCH_MAX_DIRS) return null;
+      visitedDirs += 1;
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const name = entry.name;
+        const full = join(dir, name);
+        if (entry.isDirectory()) {
+          if (depth >= WORKSPACE_SEARCH_MAX_DEPTH) continue;
+          if (WORKSPACE_SEARCH_SKIP_DIRS[name]) continue;
+          if (!includeHidden && name.startsWith(".")) continue;
+          nextLevel.push(full);
+          continue;
+        }
+        if (name !== targetName || full === target) continue;
+        if (!entry.isFile()) {
+          // Symlink to a regular file: verify it is a file before accepting.
+          if (!entry.isSymbolicLink()) continue;
+          const isFile = await stat(full).then((info) => info.isFile(), () => false);
+          if (!isFile) continue;
+        }
+        const candidateRel = relative(searchRoot, full).replace(/\\/g, "/");
+        if (candidateRel === normalizedRel || `/${candidateRel}`.endsWith(suffix)) {
+          if (match !== null && match !== full) return null;
+          match = full;
+        }
+      }
+    }
+    level = nextLevel;
+  }
+  return match;
 }
 
 /**

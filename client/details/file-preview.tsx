@@ -269,7 +269,12 @@ function openFilePreview({ agentId, at, path, title, context, reveal, push }: Pr
 export type FilePreviewOpen = (absolutePath: string, onMissing?: () => void, onUnreadable?: () => void) => boolean;
 
 // The build SDK predates Paseo 0.19. Without a selector the handle subscribes to no layout changes.
-type FileLayout = { open(target: { panelId: "paseo/file"; params: { path: string; lineStart: number; lineEnd?: number } }): void };
+type FileLayout = {
+  open(
+    target: { panelId: "paseo/file"; params: { path: string; lineStart?: number; lineEnd?: number } },
+    options?: { placement?: { type: "beside" | "explorer" | "focused" }; intent?: "reveal" | "new" | "background" },
+  ): void;
+};
 const useFileLayout = "useWorkspaceLayout" in pluginClient && typeof pluginClient.useWorkspaceLayout === "function"
   ? pluginClient.useWorkspaceLayout as (workspaceId: string) => FileLayout
   : () => null;
@@ -290,7 +295,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
   const toast = useToast();
   const pending = useRef<(() => boolean) | null>(null);
   const timelineAgentId = !sidebar && blockDetails ? placement?.agentId : undefined;
-  const workspace = !inPanel && !paths.foreign && placement?.kind === "activity" && timelineAgentId === paths.agentId ? paths.workspace : undefined;
+  const workspace = !inPanel && !paths.foreign && timelineAgentId !== undefined && timelineAgentId === paths.agentId ? paths.workspace : undefined;
   const layout = useFileLayout(workspace?.id ?? "");
   useLayoutEffect(() => () => {
     pending.current?.();
@@ -321,7 +326,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
     const { agentId, at } = placement;
     const claim = beginDetailsOpen(agentId);
     pending.current = claim;
-    const workspaceDirectory = lines && layout && workspace?.directory;
+    const workspaceDirectory = layout && workspace?.directory;
     void loadTextFile(absolutePath, (path) => read({ cwd, path, ...(workspaceDirectory && { workspaceDirectory }) })).then((file) => {
       if (pending.current === claim) pending.current = null;
       if (!claim() || !file) return;
@@ -335,9 +340,12 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
         return;
       }
       const shownPath = file.path || absolutePath;
-      if (lines && layout && workspace && file.inWorkspace) {
+      if (layout && workspace && file.inWorkspace) {
         try {
-          layout.open({ panelId: "paseo/file", params: { path: shownPath, ...lines } });
+          layout.open(
+            { panelId: "paseo/file", params: { path: shownPath, ...(lines ?? {}) } },
+            { placement: { type: "beside" } },
+          );
         } catch (error) {
           toast.error(error instanceof Error ? error.message : String(error));
         }
