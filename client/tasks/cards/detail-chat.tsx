@@ -1,6 +1,7 @@
 import { pluginRoot } from "../../components/focus-ring";
+import { surfaceProps } from "../../components/view-props";
 import React, { type ComponentType, useCallback, useRef, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, View, type ViewProps } from "react-native";
 import * as ui from "@getpaseo/plugin/client/ui";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
@@ -34,6 +35,7 @@ type Chat = ComponentType<{
   renderPreviewHeader(facts: ChatFacts): React.ReactNode;
 }>;
 const AgentChat = "AgentChat" in ui ? (ui as typeof ui & { AgentChat: Chat }).AgentChat : undefined;
+const sidebarPreview = { dataSet: { bcdetailchat: "" } } as unknown as ViewProps;
 
 export function chatTarget(card: TaskCard, boardHost?: string) {
   if (!AgentChat || !boardHost || card.archived || card.subagent || card.host?.online === false) return;
@@ -117,8 +119,9 @@ export function DetailChat(props: {
   if (!AgentChat) return null;
   const tabLabel = zh ? "打开标签页" : "Open in tab";
   const hint = zh ? "对话预览 · 不自动标为已读" : "Preview · Keeps unread status";
+  const rootProps = phone ? pluginRoot : surfaceProps(pluginRoot, sidebarPreview);
   const content = (
-    <View {...pluginRoot} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
+    <View {...rootProps} ref={pageRef} testID="detail-chat-page" style={{ flex: 1, minHeight: 0, backgroundColor: tokens.card.background }}>
       <View style={{ flexDirection: "row", alignItems: "center", zIndex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.border }}>
         <ChatLink label={zh ? "← 消息" : "← Messages"} tip={zh ? "返回消息 (Backspace / Esc)" : "Back to messages (Backspace / Esc)"}
           testID="detail-chat-back" tokens={tokens} onPress={onBack} />

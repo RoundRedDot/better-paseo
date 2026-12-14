@@ -79,7 +79,23 @@ function rules(theme: PluginTheme): string {
 }
 ${detailRules("inset", theme)}
 ${detailRules("column", theme)}
+${chatPreviewRules()}
 `;
+}
+
+/**
+ * The host's conversation scroller pads its column by 16px + 8px on each side
+ * for a full workspace tab. Inside the sidebar's details card that leaves a
+ * 24px margin inside a 352px card; bring the content onto the card's 12px line
+ * while leaving room on the right for the host's 8px overlay scrollbar.
+ */
+function chatPreviewRules(): string {
+  const scroll = '[data-bcdetailchat] [data-testid="agent-chat-scroll"]';
+  return `
+${scroll} > div {
+  padding-left: 4px !important;
+  padding-right: 2px !important;
+}`;
 }
 
 /**

@@ -90,6 +90,31 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         expect(await bar.boundingBox()).toEqual(originalBar);
         expect(await bar.getByTestId("detail-bar-read").isVisible()).toBe(true);
         expect(await page.getByTestId("detail-chat-tab").count()).toBe(0);
+        const pageBox = (await page.getByTestId("detail-chat-page").boundingBox())!;
+        const replyBox = (await chat.getByText(/Export ready/).nth(1).boundingBox())!;
+        const promptBox = await chat.evaluate((root) => {
+          const text = Array.from(root.querySelectorAll("div, span"))
+            .find((node) => node.childElementCount === 0 && node.textContent?.includes("translation-test-echo Export ready"));
+          let bubble: HTMLElement | null = text instanceof HTMLElement ? text : text?.parentElement ?? null;
+          while (bubble && getComputedStyle(bubble).backgroundColor === "rgba(0, 0, 0, 0)") bubble = bubble.parentElement;
+          const rect = bubble?.getBoundingClientRect();
+          return rect ? { x: rect.x, width: rect.width } : null;
+        });
+        expect(replyBox.x - pageBox.x).toBeCloseTo(12, 0);
+        expect(promptBox).not.toBeNull();
+        expect(pageBox.x + pageBox.width - (promptBox!.x + promptBox!.width)).toBeCloseTo(10, 0);
+      } else {
+        const pageBox = (await page.getByTestId("detail-chat-page").boundingBox())!;
+        const promptBox = await chat.evaluate((root) => {
+          const text = Array.from(root.querySelectorAll("div, span"))
+            .find((node) => node.childElementCount === 0 && node.textContent?.includes("Indexing"));
+          let bubble: HTMLElement | null = text instanceof HTMLElement ? text : text?.parentElement ?? null;
+          while (bubble && getComputedStyle(bubble).backgroundColor === "rgba(0, 0, 0, 0)") bubble = bubble.parentElement;
+          const rect = bubble?.getBoundingClientRect();
+          return rect ? { x: rect.x, width: rect.width } : null;
+        });
+        expect(promptBox).not.toBeNull();
+        expect(pageBox.x + pageBox.width - (promptBox!.x + promptBox!.width)).toBeCloseTo(16, 0);
       }
       await capture("preview");
       const visibility = (hidden: boolean) => page.evaluate((hide) => {
@@ -233,6 +258,13 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
           await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor({ timeout: 8000 });
         };
         await tab.waitFor({ timeout: 10000 });
+        const tabGutters = await page.getByTestId("agent-chat-scroll").filter({ visible: true }).first()
+          .evaluate((node) => {
+            const style = getComputedStyle(node.firstElementChild!);
+            return [Number.parseFloat(style.paddingLeft), Number.parseFloat(style.paddingRight)];
+          });
+        expect(tabGutters[0]).toBeGreaterThanOrEqual(16);
+        expect(tabGutters[1]).toBeGreaterThanOrEqual(16);
         await returnToDetails();
         await button.hover();
         await page.getByTestId("board-tip").getByText("Already open", { exact: true }).waitFor({ timeout: 3000 });

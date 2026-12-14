@@ -2498,6 +2498,7 @@ describe("Tasks board, desktop", () => {
     }
     await act(async () => open.props.onPress());
     expect(hostsById("detail-chat")[0]!.props).toMatchObject({ hostId: "host-1", agentId: "sample-running", composer: false });
+    expect(hostsById("detail-chat-page")[0]!.props.dataSet?.bcdetailchat).toBe(phone ? undefined : "");
     if (!phone) {
       expect(hostsById("detail-chat-tab")).toHaveLength(0);
       expect(hostsById("detail-action-bar")[0]).toBe(originalBar);

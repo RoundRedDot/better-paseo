@@ -353,6 +353,7 @@ describe("filter sheet scrollbar", () => {
     expect(css).toContain('[data-bcdetails="inset"][data-bcscrolling]');
     expect(css).toContain('[data-bcdetails="inset"][data-bcscrolling]::-webkit-scrollbar-thumb:hover');
     expect(css).not.toContain('[data-bcdetails="inset"]::-webkit-scrollbar-thumb:hover');
+    expect(css).toMatch(/\[data-bcdetailchat\] \[data-testid="agent-chat-scroll"\] > div \{[^}]*padding-left: 4px !important;[^}]*padding-right: 2px !important;/);
     expect(element.hasAttribute("data-bcscrolling")).toBe(false);
 
     const scrollEvent = () => listeners.get("scroll")!({ target: element } as unknown as Event);
