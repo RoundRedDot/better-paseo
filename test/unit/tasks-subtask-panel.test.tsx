@@ -73,86 +73,73 @@ afterEach(async () => {
 });
 
 describe.each(["ios", "android"])("native subtask panel motion (%s)", (os) => {
-  beforeEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = os; });
+  beforeEach(() => {
+    (globalThis as { __rnMockOS?: string }).__rnMockOS = os;
+    vi.useFakeTimers();
+  });
 
-  it("animates layout and opacity on native without measurement and retains rows through collapse", async () => {
+  // Regression: a native-driven opacity on the shell LayoutAnimation resizes was
+  // overwritten by stale transaction props on busy iPhone cards (rows invisible
+  // until a remount). The shell's style must hold no animated value at all.
+  const plainStyle = () => {
+    const style = panel().props.style as Record<string, unknown>;
+    expect(style).not.toHaveProperty("opacity");
+    for (const value of Object.values(style)) expect(typeof value === "object" && value !== null).toBe(false);
+  };
+
+  it("animates layout only, with no measurement, and retains rows through collapse", async () => {
     await render();
     const shell = panel();
     expect(shell.props.collapsable).toBe(false);
     expect(shell.props.style.height).toBe(0);
+    plainStyle();
     expect(nodes("rows")).toHaveLength(0);
     prepareSubtaskToggle(true);
     expect(motion.layouts).toHaveBeenLastCalledWith({ duration: 180, update: { type: "easeOut" } });
     await update(true);
     expect(panel()).toBe(shell);
     expect(panel().props.style.height).toBeUndefined();
-    expect(panel().props.style.opacity.__value).toBe(0);
+    plainStyle();
+    expect(nodes("rows")).toHaveLength(1);
     expect(nodes("task-card-subtasks-measure")).toHaveLength(0);
-    expect(last()).toMatchObject({ to: 1, ms: 180, native: true, interaction: false });
-    expect(motion.layouts).toHaveBeenCalledOnce();
-    await act(async () => last().finish());
-    expect(panel().props.style.opacity.__value).toBe(1);
+    expect(motion.runs).toHaveLength(0);
 
     prepareSubtaskToggle(false);
     await update(false);
-    expect(last()).toMatchObject({ to: 0, ms: 140 });
     expect(panel().props.style.height).toBe(0);
     expect(motion.layouts).toHaveBeenLastCalledWith({ duration: 140, update: { type: "easeOut" } });
-    expect(motion.layouts).toHaveBeenCalledTimes(2);
     expect(nodes("rows")).toHaveLength(1);
     expect(panel().props).toMatchObject({ pointerEvents: "none", accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" });
-    await act(async () => last().finish(false));
+    await act(async () => { vi.advanceTimersByTime(139); });
     expect(nodes("rows")).toHaveLength(1);
-    await act(async () => last().finish());
+    await act(async () => { vi.advanceTimersByTime(1); });
     expect(nodes("rows")).toHaveLength(0);
     expect(panel()).toBe(shell);
-    expect(panel().props.style.height).toBe(0);
     await update(true);
     expect(panel()).toBe(shell);
-    expect(last()).toMatchObject({ to: 1, native: true });
+    expect(nodes("rows")).toHaveLength(1);
+    expect(motion.runs).toHaveLength(0);
   });
 
-  it("reverses an unfinished collapse from its current progress and ignores the old completion", async () => {
+  it("keeps rows when an unfinished collapse is reversed", async () => {
     await render(true);
     await update(false);
-    const closing = last();
-    closing.value.setValue(0.4);
+    await act(async () => { vi.advanceTimersByTime(60); });
     await update(true);
-    expect(closing.stop).toHaveBeenCalledOnce();
-    expect(last()).toMatchObject({ to: 1 });
-    expect(last().value.__value).toBe(0.4);
-    // A queued native/JS completion must not unmount the reopened list.
-    await act(async () => closing.finish());
+    await act(async () => { vi.advanceTimersByTime(500); });
     expect(nodes("rows")).toHaveLength(1);
     expect(panel().props.pointerEvents).toBe("auto");
-    await act(async () => last().finish());
-    expect(nodes("rows")).toHaveLength(1);
+    expect(panel().props.style.height).toBeUndefined();
   });
 
-  it("can close immediately after opening and reopen after a completed collapse", async () => {
-    await render();
-    await update(true);
-    await update(false);
-    await act(async () => last().finish());
-    expect(nodes("rows")).toHaveLength(0);
-    await update(true);
-    await act(async () => last().finish());
-    await update(false);
-    await act(async () => last().finish());
-    await update(true);
-    expect(last()).toMatchObject({ to: 1 });
-    expect(nodes("rows")).toHaveLength(1);
-  });
-
-  it("keeps restored expansion at natural height without measuring or replaying entrance", async () => {
+  it("keeps restored expansion at natural height and stays put on unrelated updates", async () => {
     await render(true);
     expect(panel().props.style.height).toBeUndefined();
-    expect(panel().props.style.opacity.__value).toBe(1);
+    plainStyle();
     await update(true);
-    expect(motion.runs).toHaveLength(0);
     expect(motion.layouts).not.toHaveBeenCalled();
     expect(nodes("task-card-subtasks-measure")).toHaveLength(0);
-    expect(panel().props.style.opacity.__value).toBe(1);
+    expect(nodes("rows")).toHaveLength(1);
   });
 
   it.each(["reduced", "static"])("shows and hides immediately for %s motion", async (mode) => {
@@ -162,29 +149,25 @@ describe.each(["ios", "android"])("native subtask panel motion (%s)", (os) => {
     await update(true, animated);
     expect(nodes("rows")).toHaveLength(1);
     expect(panel().props.style.height).toBeUndefined();
-    expect(panel().props.style.opacity.__value).toBe(1);
     await update(false, animated);
     expect(nodes("rows")).toHaveLength(0);
-    expect(motion.runs).toHaveLength(0);
     expect(motion.layouts).not.toHaveBeenCalled();
   });
 
   it("settles an in-flight collapse immediately when reduced motion is enabled", async () => {
     await render(true);
     await update(false);
-    const closing = last();
     motion.reduced = true;
     await update(false);
-    expect(closing.stop).toHaveBeenCalledOnce();
     expect(nodes("rows")).toHaveLength(0);
   });
 
-  it("stops its animation on unmount", async () => {
+  it("clears its exit timer on unmount", async () => {
     await render(true);
     await update(false);
-    const opening = last();
+    expect(vi.getTimerCount()).toBe(1);
     await act(async () => renderer!.unmount());
-    expect(opening.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

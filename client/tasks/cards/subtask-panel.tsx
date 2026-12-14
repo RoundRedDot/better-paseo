@@ -1,6 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, LayoutAnimation, Platform, View, type ViewStyle } from "react-native";
-import { easing } from "../../ui/tokens/motion";
+import { LayoutAnimation, Platform, View, type ViewStyle } from "react-native";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 
 interface SubtaskPanelProps {
@@ -28,56 +27,43 @@ export function SubtaskPanel(props: SubtaskPanelProps) {
   return Platform.OS === "web" ? <WebSubtaskPanel {...props} still={still} /> : <NativeSubtaskPanel {...props} still={still} />;
 }
 
-/** Fabric animates the layout transaction; JS never writes a height per frame. */
+/**
+ * Fabric animates the layout transaction; JS never writes a height per frame.
+ *
+ * The shell carries no animated opacity. With a native-driven opacity on the
+ * view LayoutAnimation resizes, opened rows on running cards stayed invisible
+ * on iPhone until a remount: two animation systems wrote one view's props.
+ * The clip of the growing and shrinking shell is the whole motion.
+ */
 function NativeSubtaskPanel({ expanded, still, children, rightBleed = 6, testID = "task-card-subtasks-panel" }: PanelProps) {
   const [present, setPresent] = useState(expanded);
-  const target = useRef(expanded);
-  const opacity = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
+  // Rows stay mounted under the closing clip, then release their subscriptions.
   useLayoutEffect(() => {
-    if (still) {
-      target.current = expanded;
-      opacity.setValue(expanded ? 1 : 0);
+    if (still || expanded) {
       setPresent(expanded);
       return;
     }
-    // Restored expansion and unrelated card updates start no animation.
-    if (target.current === expanded) return;
-    target.current = expanded;
-    let live = true;
-    const ms = expanded ? OPEN_MS : CLOSE_MS;
-    if (expanded) setPresent(true);
-    const animation = Animated.timing(opacity, {
-      toValue: expanded ? 1 : 0,
-      duration: ms,
-      easing: easing.out,
-      useNativeDriver: true,
-      isInteraction: false,
-    });
-    animation.start(({ finished }) => {
-      if (live && finished && !expanded) setPresent(false);
-    });
-    return () => {
-      live = false;
-      animation.stop();
-    };
-  }, [expanded, still, opacity]);
+    if (!present) return;
+    const timer = setTimeout(() => setPresent(false), CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [expanded, still, present]);
 
   // The committed shell gives LayoutAnimation an existing view to resize on
   // every expansion. Only the rows unmount, so no measurement commit is needed.
   return (
-    <Animated.View
+    <View
       testID={testID}
       collapsable={false}
       pointerEvents={expanded ? "auto" : "none"}
       accessibilityElementsHidden={!expanded}
       importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
-      style={{ flexShrink: 0, marginLeft: -6, marginRight: -rightBleed, overflow: "hidden", height: expanded ? undefined : 0, opacity }}
+      style={{ flexShrink: 0, marginLeft: -6, marginRight: -rightBleed, overflow: "hidden", height: expanded ? undefined : 0 }}
     >
       {expanded || present ? (
         <View style={{ flexShrink: 0, marginLeft: 6, marginRight: rightBleed }}>{children}</View>
       ) : null}
-    </Animated.View>
+    </View>
   );
 }
 
