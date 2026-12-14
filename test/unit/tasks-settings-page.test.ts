@@ -381,6 +381,8 @@ describe("Tasks half of the settings page", () => {
     expect(frame.left + frame.width).toBe(width - 2);
     expect(left!.left - frame.left).toBe(bottomInset);
     expect(title.left).toBe(left!.left);
+    const toggleFill = frames.get(byTestID(r, "sidebar-overview-subtasks-fill")[0]!)!;
+    expect(toggleFill.left + toggleFill.width).toBeCloseTo(right!.left + right!.width, 0);
     expect(frames.get(byTestID(r, "sidebar-overview-subtasks")[0]!)!.height).toBeGreaterThanOrEqual(44);
     expect(byTestID(r, "sidebar-overview-open")).toHaveLength(0);
     act(() => r.unmount());

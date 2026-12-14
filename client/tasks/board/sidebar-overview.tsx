@@ -58,6 +58,7 @@ export function SidebarOverview(props: OverviewProps) {
   const subtasksFillSize = compact ? taskControlHeight(TASK_TOOLBAR_METRICS.touch.button, scale) : subtasksSize;
   const subtasksIconSize = taskControlHeight(compact ? TASK_TOOLBAR_METRICS.touch.icon : TASK_TOOLBAR_METRICS.desktop.icon, scale);
   const subtasksVerticalBleed = Math.min(0, -Math.ceil((subtasksSize - titleLine) / 2));
+  const subtasksRightBleed = -(subtasksSize - subtasksFillSize) / 2;
   const spaceKeys = useSwitchSpace(() => props.onToggle?.());
   const inset = 12;
   const rootRef = useRef<View>(null);
@@ -109,7 +110,7 @@ export function SidebarOverview(props: OverviewProps) {
           style={{
             ...overviewOutline(foregroundMuted),
             marginLeft: "auto",
-            marginRight: compact ? -10 : -6,
+            marginRight: subtasksRightBleed,
             marginVertical: subtasksVerticalBleed,
             width: subtasksSize,
             height: subtasksSize,

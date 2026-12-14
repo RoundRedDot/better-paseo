@@ -135,11 +135,14 @@ describe("sidebar overview", () => {
     const card = frames.get(host("sidebar-overview"))!;
     const total = frames.get(host("sidebar-overview-total"))!;
     const toggle = frames.get(host("sidebar-overview-subtasks"))!;
+    const fill = frames.get(host("sidebar-overview-subtasks-fill"))!;
+    const archived = frames.get(host("sidebar-overview-archived"))!;
     const totalCenter = total.top + total.height / 2;
     const toggleCenter = toggle.top + toggle.height / 2;
     expect(Math.abs(totalCenter - toggleCenter)).toBeLessThanOrEqual(2);
     expect(toggle.left).toBeGreaterThanOrEqual(total.left + total.width);
-    expect(toggle.left + toggle.width).toBeLessThanOrEqual(card.left + card.width);
+    expect(fill.left + fill.width).toBeCloseTo(archived.left + archived.width, 0);
+    expect(card.left + card.width - (fill.left + fill.width)).toBeCloseTo(13, 0);
     expect(host("sidebar-overview-subtasks-count").children).toEqual(["78"]);
   });
 });
