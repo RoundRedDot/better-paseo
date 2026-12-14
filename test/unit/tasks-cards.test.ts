@@ -1168,7 +1168,7 @@ describe("TaskCardView rows", () => {
     const todo = { completed: 1, total: 1, items: [{ text: "Finished", completed: true }] };
     const tree = await render(cardElement(card, { theme, todo, todoExpanded: true, subtasksExpanded: true, animated: false }));
     const background = flat(hostByTestId(tree.root, `task-card-${card.id}`).props.style).backgroundColor as string;
-    const expectedColor = name === "dark" ? buildTaskTokens(theme.colors).card.buttonBorder : theme.colors.border;
+    const expectedColor = buildTaskTokens(theme.colors).card.buttonBorder;
     for (const id of ["task-card-todo", "task-card-subtasks"]) {
       const rule = flat(hostByTestId(tree.root, id).props.style);
       expect(rule.borderTopWidth).toBe(0.5);
@@ -5728,13 +5728,13 @@ describe("TaskCardView chrome", () => {
       }
       const running = sample("sample-running");
       await act(async () => tree.update(cardElement(running, { subtasksExpanded: true, current: true })));
-      expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${tokens.card.border}` });
+      expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderWidth: 0, boxShadow: `inset 0 0.5px 0 0 ${tokens.card.buttonBorder}` });
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
     const running = sample("sample-running");
     await act(async () => tree.update(cardElement(running, { subtasksExpanded: true, current: true })));
-    expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderTopWidth: 0.5, borderTopColor: tokens.card.border });
+    expect(flat(hostByTestId(tree.root, "task-card-subtasks").props.style)).toMatchObject({ borderTopWidth: 0.5, borderTopColor: tokens.card.buttonBorder });
   });
 
   it("caps a long reason at three lines on the card", async () => {

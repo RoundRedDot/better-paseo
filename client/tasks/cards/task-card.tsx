@@ -970,7 +970,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     fontWeight: weight,
   });
   const muted = tokens.foregroundMuted;
-  const sectionBorder = tokens.isDark ? look.buttonBorder : look.border;
+  const sectionBorder = look.buttonBorder;
   const block: ViewStyle = {
     marginTop: m.rowGap,
     paddingTop: m.rowGap,
