@@ -4,7 +4,7 @@ import "./helpers/quiet-renderer";
 import TestRenderer, { act } from "react-test-renderer";
 import type { TaskCard } from "../../client/tasks/model";
 import { BoardProjectIcons, useCardIconRequest, ProjectIcon } from "../../client/tasks/cards/project-icon";
-import { BrandMark, brandTint } from "../../client/tasks/cards/brand-mark";
+import { agentPillColors, BrandMark, brandTint, contrastRatio, neutralPillColors, tintedPillColors } from "../../client/tasks/cards/brand-mark";
 import { ProviderLogo } from "../../client/components/provider-logo";
 import { Image } from "react-native";
 import { seedMarkBitmaps } from "../../client/components/marks";
@@ -41,7 +41,7 @@ it("uses the board host for local details and the card host for remote projects"
   act(() => node.unmount());
 });
 
-const tokens = { foreground: "#111" } as TaskTokens;
+const tokens = { foreground: "#111", isDark: false, card: { background: "#ffffff" } } as TaskTokens;
 
 it.each(["acme-model", "codex-work", "acme-pi", "gemini-custom"])("keeps the remote icon for %s", (provider) => {
   let node!: ReturnType<typeof TestRenderer.create>;
@@ -50,7 +50,14 @@ it.each(["acme-model", "codex-work", "acme-pi", "gemini-custom"])("keeps the rem
   act(() => node.unmount());
 });
 
-it.each(["muse", "kiro", "kimi", "codex-work"])("uses the host logo in settings for %s", (provider) => {
+it("passes the theme foreground rather than slate grey to unknown host icons", () => {
+  let node!: ReturnType<typeof TestRenderer.create>;
+  act(() => { node = TestRenderer.create(<BrandMark provider="acme-model" size={14} hostId="remote" tokens={tokens} />); });
+  expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props).toMatchObject({ provider: "acme-model", color: "#111" });
+  act(() => node.unmount());
+});
+
+it.each(["muse", "kimi", "codex-work"])("uses the host logo in settings for %s", (provider) => {
   let node!: ReturnType<typeof TestRenderer.create>;
   act(() => { node = TestRenderer.create(<ProviderLogo provider={provider} size={20} color="#345" byId />); });
   expect(node.root.findByType(Reflect.get(ui, "ProviderIcon")).props).toMatchObject({ provider, size: 20, color: "#345" });
@@ -63,6 +70,8 @@ it.each([
   ["minimax", "lobe:minimax", undefined],
   ["minimax-code", "lobe:minimax", undefined],
   ["deepseek", "lobe:deepseek", undefined],
+  ["kiro", "provider:kiro", "#9046FF"],
+  ["copilot", "lobe:copilot", "#111"],
   ["ollama", "lobe:ollama", "#111"],
   ["paseo", "provider:paseo", "#111"],
 ] as const)("keeps the bundled mark and tint for %s", (provider, id, tint) => {
@@ -89,10 +98,40 @@ it("keeps the Oh My Pi gradient distinct from Pi and its cached monochrome mark"
   const cyan = pixels[79 * 96 + 63]!;
   expect(pink[0]).toBeGreaterThan(pink[1]);
   expect(cyan[1]).toBeGreaterThan(cyan[0]);
-  expect(brandTint("omp")).toBeNull();
+  expect(brandTint("omp")).toBe("#9362F4");
   act(() => { node.update(<BrandMark provider="omp" size={16} tokens={tokens} mono="#abc" />); });
   expect(node.root.findByType(Image).props.style.tintColor).toBe("#abc");
   act(() => node.unmount());
+});
+
+it("tints every coloured agent pill from its icon hue and keeps monochrome ones neutral", () => {
+  const darkTokens = { foreground: "#ededef", isDark: true, card: { background: "#18181b" } } as TaskTokens;
+  for (const [provider, hue] of [
+    ["claude", "#D97757"],
+    ["omp", "#9362F4"],
+    ["oh-my-pi", "#9362F4"],
+    ["pi", "#E39586"],
+    ["gemini", "#4285F4"],
+    ["antigravity", "#3186FF"],
+    ["minimax", "#F13E5A"],
+    ["minimax-code", "#F13E5A"],
+    ["deepseek", "#4D6BFE"],
+    ["kiro", "#9046FF"],
+  ] as const) {
+    expect(brandTint(provider)).toBe(hue);
+    for (const palette of [tokens, darkTokens]) {
+      const pill = agentPillColors(palette, provider);
+      expect(pill).toEqual(tintedPillColors(palette, hue));
+      expect(pill.icon).toBe(hue);
+      expect(contrastRatio(pill.text, pill.background)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  for (const provider of ["codex", "copilot", "opencode", "grok", "cursor", "ollama", "paseo", "unknown-agent"]) {
+    expect(brandTint(provider)).toBeNull();
+    for (const palette of [tokens, darkTokens]) {
+      expect(agentPillColors(palette, provider)).toEqual(neutralPillColors(palette));
+    }
+  }
 });
 
 it.each(["#1a1a1e", "#eeeeee"])("draws OpenCode's frame and inset in the theme foreground %s", (foreground) => {

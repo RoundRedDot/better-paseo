@@ -46,19 +46,17 @@ export function PiMark(props: { size: number }) {
   );
 }
 
-/** A coloured brand tints its pill with its hue; a monochrome or multicolour mark's pill is neutral. */
+/** A coloured brand tints its pill with its hue; a monochrome mark's pill is neutral. */
 export function brandTint(provider: string): string | null {
-  const normalized = normalizeProvider(provider);
-  if (normalized === "pi" || normalized === "omp") return null;
   const brand = providerBrand(provider);
   return brand.monochrome ? null : brand.color;
 }
 
 /**
  * A provider's mark on a theme-following surface: Pi in its own three
- * colours; coloured brands keep their hue; monochrome marks (Codex, OpenCode,
- * Cursor, Grok, Ollama, Paseo) take the theme's foreground, where their
- * configured near-white or indigo would vanish or mislead. With `mono`,
+ * colours; coloured brands keep their hue; monochrome marks (Codex, Copilot,
+ * OpenCode, Cursor, Grok, Ollama, Paseo) take the theme's foreground, where
+ * their configured near-white or indigo would vanish or mislead. With `mono`,
  * every mark is a silhouette in that one colour.
  */
 export function BrandMark(props: { provider: string; size: number; tokens: TaskTokens; mono?: string; hostId?: string }) {
@@ -110,8 +108,8 @@ export function neutralPillColors(tokens: TaskTokens, icon: string = tokens.fore
 }
 
 /**
- * The model pill: a coloured brand's tinted pill; monochrome and
- * multicolour marks get the neutral one.
+ * The model pill: a coloured brand's tinted pill; monochrome marks get the
+ * neutral one.
  */
 export function agentPillColors(tokens: TaskTokens, provider: string): AgentPillColors {
   const brand = brandTint(provider);

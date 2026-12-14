@@ -386,6 +386,7 @@ const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   opencode: "OpenCode",
   minimax: "MiniMax",
   deepseek: "DeepSeek",
+  kiro: "Kiro",
   grok: "Grok",
   cursor: "Cursor",
   ollama: "Ollama",

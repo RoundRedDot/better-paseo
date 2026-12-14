@@ -13,7 +13,7 @@ import { cardStrings } from "./strings";
 import type { TasksLanguage } from "../i18n";
 import { ProjectIcon } from "./project-icon";
 import { StatusIcon } from "./status-icon";
-import { BrandMark, branchPillColors, hostPillColors, neutralPillColors } from "./brand-mark";
+import { agentPillColors, BrandMark, branchPillColors, hostPillColors, neutralPillColors } from "./brand-mark";
 import { taskTokens, type TaskTokens } from "./tokens";
 import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { useQuestionContext, type QuestionContext } from "../data/question-context";
@@ -196,7 +196,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
     strings.hint.pair(strings.hint.model, [card.providerLabel, card.modelLabel].filter(Boolean).join(" ")),
     card.thinkingLabel && strings.hint.pair(strings.hint.thinking, card.thinkingLabel),
   ) : undefined;
-  const neutral = neutralPillColors(tokens);
+  const agent = card ? agentPillColors(tokens, card.provider) : neutralPillColors(tokens);
   const branch = branchPillColors(tokens);
   const prose = { fontSize: F.base, lineHeight: HOST_LINE.base, color: colors.foreground };
   const meta = { fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: colors.foregroundMuted };
@@ -214,7 +214,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
                 {props.onOpen ? <HoverControl base={colors.surface0} foreground={colors.foreground} testID="task-question-open" accessibilityRole="button" accessibilityLabel={cardStrings(props.language).openTab} onPress={() => openOnHost(card.id, card, props.onOpen)} style={{ width: 28, height: 28, marginVertical: -OPEN_INSET, marginRight: -OPEN_INSET, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, borderColor: "transparent" }}><Icon name="ArrowUpRight" size={16} color={colors.foregroundMuted} /></HoverControl> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}><StatusIcon kind={card.status} size={16} height={HOST_LINE.base} theme={props.theme} animated={false} /><Text selectable {...selectionColorProps()} style={[prose, { flex: 1, fontWeight: "600" }]}>{card.title}</Text></View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><DialogPill tokens={tokens} language={props.language} copy={card.modelLabel ? { text: card.modelLabel, toast: "Copy model name" } : { text: card.providerLabel, toast: "Copy agent" }} tip={modelHint} testID="task-question-model" accessibilityLabel={[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" ")} style={{ backgroundColor: neutral.background }}><BrandMark hostId={card.host?.id} provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: neutral.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></DialogPill>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}><DialogPill tokens={tokens} language={props.language} copy={card.modelLabel ? { text: card.modelLabel, toast: "Copy model name" } : { text: card.providerLabel, toast: "Copy agent" }} tip={modelHint} testID="task-question-model" accessibilityLabel={[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" ")} style={{ backgroundColor: agent.background }}><BrandMark hostId={card.host?.id} provider={card.provider} size={14} tokens={tokens} /><Text style={[meta, { color: agent.text }]}>{[card.providerLabel, card.modelLabel, card.thinkingLabel].filter(Boolean).join(" · ")}</Text></DialogPill>
                 {card.location.branch ? <DialogPill tokens={tokens} language={props.language} copy={{ text: card.location.branch, toast: "Copy branch name" }} tip={branchHint(card.location, strings)} testID="task-question-branch" accessibilityLabel={card.location.branch} style={{ backgroundColor: branch.background }}><Icon name="GitBranch" size={14} color={branch.icon} /><Text style={[meta, { color: branch.text }]}>{card.location.branch}</Text></DialogPill> : null}
                 {card.host ? <QuestionHostPill host={card.host} tokens={tokens} meta={meta} strings={strings} language={props.language} /> : null}
               </View>

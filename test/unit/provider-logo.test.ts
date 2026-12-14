@@ -41,6 +41,7 @@ describe("Pi provider mark", () => {
     ["pi", "pi"], ["Pi", "pi"], ["pi-acp", "pi"],
     ["omp", "omp"], ["oh-my-pi", "omp"], ["Oh My Pi", "omp"],
     ["copilot", "copilot"], ["github-copilot", "copilot"],
+    ["kiro", "kiro"], ["kiro-acp", "kiro"],
   ])("normalizes %s to %s", (input, expected) => {
     expect(normalizeProvider(input)).toBe(expected);
   });

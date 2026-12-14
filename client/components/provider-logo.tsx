@@ -18,6 +18,7 @@ export type KnownProvider =
   | "opencode"
   | "minimax"
   | "deepseek"
+  | "kiro"
   | "grok"
   | "cursor"
   | "ollama"
@@ -55,6 +56,7 @@ export function normalizeProvider(provider: string): KnownProvider {
   if (p.includes("opencode")) return "opencode";
   if (p.includes("minimax")) return "minimax";
   if (p.includes("deepseek")) return "deepseek";
+  if (p.includes("kiro")) return "kiro";
   if (p.includes("grok") || p.includes("xai")) return "grok";
   if (p.includes("ollama")) return "ollama";
   return "generic";
@@ -74,6 +76,7 @@ export const LOCAL_MARKS: Partial<Record<KnownProvider | "omp-color", string>> =
   // OpenCode's square logo (https://opencode.ai/brand). The translucent inset follows the theme tint.
   opencode: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 0 300 300" fill="currentColor"><path opacity=".2" d="M180 240H60V120H180V240Z"/><path fill-rule="evenodd" d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z"/></svg>',
   pi: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 600 600"><path fill="currentColor" fill-rule="evenodd" d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"/><path fill="currentColor" d="M517.36 400 H634.72 V634.72 H517.36 Z"/></svg>',
+  kiro: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001zM12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z"/></svg>',
 };
 
 /**
@@ -148,6 +151,7 @@ export function ProviderLogo({ provider, byId, hostId, size = 14, showLabel = fa
 const MONOCHROME_PROVIDERS: ReadonlySet<KnownProvider> = new Set([
   "paseo",
   "codex",
+  "copilot",
   "opencode",
   "grok",
   "cursor",
@@ -178,13 +182,14 @@ const PROVIDER_CONFIGS: Record<KnownProvider, ProviderMeta> = {
   claude: { displayName: "Claude", brandColor: "#D97757" },
   codex: { displayName: "Codex", brandColor: "#000000", neutral: true },
   omp: { displayName: "Oh My Pi", brandColor: "#9362F4" },
-  pi: { displayName: "Pi", brandColor: "#818CF8" },
+  pi: { displayName: "Pi", brandColor: "#E39586" },
   gemini: { displayName: "Gemini", brandColor: "#4285F4" },
   antigravity: { displayName: "Antigravity", brandColor: "#3186FF" },
-  copilot: { displayName: "Copilot", brandColor: "#58A6FF" },
+  copilot: { displayName: "Copilot", brandColor: "#E5E7EB", neutral: true },
   opencode: { displayName: "OpenCode", brandColor: "#1F1F1F", neutral: true },
-  minimax: { displayName: "MiniMax", brandColor: "#E2167E" },
+  minimax: { displayName: "MiniMax", brandColor: "#F13E5A" },
   deepseek: { displayName: "DeepSeek", brandColor: "#4D6BFE" },
+  kiro: { displayName: "Kiro", brandColor: "#9046FF" },
   grok: { displayName: "Grok", brandColor: "#E5E7EB", neutral: true },
   cursor: { displayName: "Cursor", brandColor: "#E5E7EB", neutral: true },
   ollama: { displayName: "Ollama", brandColor: "#CBD5E1", neutral: true },

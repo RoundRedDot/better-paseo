@@ -46,7 +46,7 @@ import { permissionButtons, respondToPermission } from "../../client/tasks/actio
 import { previewSampleCards } from "../../client/tasks/sample-cards";
 import { createFakePaseo } from "./helpers/fake-paseo";
 import type { TaskCard, TaskHost } from "../../client/tasks/model";
-import { hostPillColors, neutralPillColors } from "../../client/tasks/cards/brand-mark";
+import { agentPillColors, hostPillColors, neutralPillColors } from "../../client/tasks/cards/brand-mark";
 import { taskTokens } from "../../client/tasks/cards/tokens";
 import { DEFAULT_HOST_BADGE } from "../../client/tasks/board/host-badges";
 import { InlineTranslation } from "../../client/translation/inline";
@@ -361,6 +361,18 @@ describe("task question dialog", () => {
     it("shows no host pill for a card without a host", async () => {
       await mount();
       expect(pill()).toHaveLength(0);
+    });
+    it("tints the dialog's model pill with the agent's brand colour and keeps monochrome agents neutral", async () => {
+      const tokens = taskTokens(theme as never);
+      for (const provider of ["omp", "pi", "claude", "kiro", "codex", "copilot"]) {
+        await mount({ ...card(), provider });
+        const expected = agentPillColors(tokens, provider);
+        expect(flat(host("task-question-model")).backgroundColor).toBe(expected.background);
+        const label = host("task-question-model").findByType("Text" as never);
+        expect(flat(label).color).toBe(expected.text);
+        await act(async () => tree!.unmount());
+        tree = undefined;
+      }
     });
   });
   it("closes after submitting an answer and prevents resubmission before snapshots catch up", async () => {
