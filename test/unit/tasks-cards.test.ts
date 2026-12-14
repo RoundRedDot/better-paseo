@@ -1021,6 +1021,24 @@ describe("TaskCardView rows", () => {
     }
   });
 
+  it.each([false, true])("keeps checklist rail aligned when typography scales (compact=%s)", async (compact) => {
+    const tokens = taskTokens(LIGHT);
+    const items = ["First scaled row", "Second scaled row"];
+    const tree = await render(React.createElement(TasksTypographyScale, {
+      factor: 1.5,
+      children: React.createElement(View, { testID: "todo-layout-scaled" }, items.map((text, index) =>
+        React.createElement(TodoRow, { key: text, item: { text, completed: false }, last: index === 1, compact, minHeight: compact ? 72 : 60, theme: LIGHT, tokens, background: tokens.card.background, animated: false }))),
+    }));
+    const root = hostByTestId(tree.root, "todo-layout-scaled");
+    const frames = measureHostTree(root, { width: 150, wrapText: true });
+    const rail = frames.get(root.find((node) => typeof node.type === "string" && node.props.testID === "todo-rail"))!;
+    const marks = root.findAll((node) => typeof node.type === "string" && node.props.testID === "todo-mark-mask");
+    const firstMark = frames.get(marks[0]!)!;
+    const nextMark = frames.get(marks[1]!)!;
+    expect(rail.top).toBeCloseTo(firstMark.top + firstMark.height / 2, 5);
+    expect(rail.top + rail.height).toBeCloseTo(nextMark.top + nextMark.height / 2, 5);
+  });
+
   it("toggles an uncontrolled plan and limits phone hitSlop vertically", async () => {
     const todo = { completed: 0, total: 1, items: [{ text: "Todo", completed: false }] };
     const tree = await render(cardElement(sample("sample-running"), { todo, compact: true, animated: false }));
@@ -1041,6 +1059,47 @@ describe("TaskCardView rows", () => {
     expect(color("completed")).toBe(tokens.foregroundMuted);
     expect(color("in_progress")).toBe(tokens.foreground);
     expect(color("pending")).toBe(mix(tokens.foreground, tokens.foregroundMuted, 0.55));
+  });
+
+  it.each([false, true])("scrolls expanded cards only beyond eight checklist items (compact=%s)", async (compact) => {
+    const card = sample("sample-running");
+    const items = Array.from({ length: 13 }, (_, i) => ({
+      id: `todo-${i}`,
+      text: i === 0 ? "Completed item" : i === 1 ? "In progress item" : `Pending item ${i}`,
+      completed: i === 0,
+      status: i === 0 ? "completed" as const : i === 1 ? "in_progress" as const : "pending" as const,
+    }));
+    const element = (count: number, factor = 1) => React.createElement(TasksTypographyScale, {
+      factor,
+      children: cardElement(card, {
+        todo: { completed: 1, total: count, items: items.slice(0, count) },
+        compact,
+        todoExpanded: true,
+        animated: false,
+      }),
+    });
+    const tree = await render(element(8));
+    const scrolls = () => hostByTestId(tree.root, "task-card-todo").findAll((node) => String(node.type) === "ScrollView");
+    expect(scrolls()).toHaveLength(0);
+    expect(flat(hostByTestId(tree.root, "task-card-todo-panel").props.style).marginRight).toBe(-6);
+    const heights = compact ? [[1, 52], [1.5, 72]] as const : [[1, 42], [1.5, 60]] as const;
+    for (const [factor, height] of heights) {
+      await act(async () => tree.update(element(13, factor)));
+      expect(scrolls()).toHaveLength(1);
+      const scroll = scrolls()[0]!;
+      expect(scroll.props).toMatchObject({ testID: "task-card-todo-scroll", nestedScrollEnabled: true, showsVerticalScrollIndicator: true });
+      const rightBleed = compact ? 13 : 11;
+      expect(flat(hostByTestId(tree.root, "task-card-todo-panel").props.style).marginRight).toBe(-rightBleed);
+      expect(flat(scroll.props.style)).toMatchObject({ maxHeight: 8 * height, marginLeft: -6, marginRight: -rightBleed });
+      expect(flat(scroll.props.contentContainerStyle)).toMatchObject({ paddingLeft: 6, paddingRight: rightBleed });
+      const rows = scroll.findAllByType(TodoRow);
+      expect(rows.map((row) => row.props.item.id)).toEqual(items.map((item) => item.id));
+      for (const row of rows) expect(flat(row.find((node) => typeof node.type === "string" && String(node.props.testID).startsWith("todo-row-")).props.style).minHeight).toBe(height);
+    }
+    await act(async () => tree.update(element(8)));
+    expect(scrolls()).toHaveLength(0);
+    expect(flat(hostByTestId(tree.root, "task-card-todo-panel").props.style).marginRight).toBe(-6);
+    expect(tree.root.findAllByType(TodoRow)).toHaveLength(8);
   });
 
   it.each([
@@ -1087,7 +1146,7 @@ describe("TaskCardView rows", () => {
     expect(taskKey(card)).not.toBe(card.id);
   });
 
-  it("uses board expansion for the checklist independently of subtasks", async () => {
+  it("keeps checklist and subtask capsules mutually exclusive on uncontrolled and controlled cards", async () => {
     const card = sample("sample-running");
     card.children = [{ id: "provider-child", title: "Design", status: "done", kind: "provider" }];
     const todo = { completed: 1, total: 3, items: [
@@ -1095,27 +1154,52 @@ describe("TaskCardView rows", () => {
       { text: "Working", completed: false, status: "in_progress" },
       { text: "Waiting", completed: false },
     ] };
-    const change = vi.fn();
+    // Uncontrolled card (e.g. standalone previews) collapses the other panel when opening either capsule.
+    const localTree = await render(cardElement(card, { todo, animated: false }));
+    await act(async () => hostByTestId(localTree.root, "pill-todo").props.onPress());
+    expect(hostByTestId(localTree.root, "pill-todo").props.accessibilityState).toEqual({ expanded: true });
+    expect(hostByTestId(localTree.root, "pill-subtasks").props.accessibilityState).toEqual({ expanded: false });
+    expect(localTree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo")).toHaveLength(1);
+    expect(localTree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks")).toHaveLength(0);
+    await act(async () => hostByTestId(localTree.root, "pill-subtasks").props.onPress());
+    expect(hostByTestId(localTree.root, "pill-todo").props.accessibilityState).toEqual({ expanded: false });
+    expect(hostByTestId(localTree.root, "pill-subtasks").props.accessibilityState).toEqual({ expanded: true });
+    expect(localTree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo")).toHaveLength(0);
+    expect(localTree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks")).toHaveLength(1);
+    await act(async () => hostByTestId(localTree.root, "pill-todo").props.onPress());
+    expect(hostByTestId(localTree.root, "pill-todo").props.accessibilityState).toEqual({ expanded: true });
+    expect(hostByTestId(localTree.root, "pill-subtasks").props.accessibilityState).toEqual({ expanded: false });
+    await act(async () => localTree.unmount());
+
+    // Controlled card notifies both handlers to collapse the other panel when opening a capsule.
+    const todoChange = vi.fn();
+    const subtasksChange = vi.fn();
     const open = vi.fn();
-    const props = { todo, todoExpanded: false, subtasksExpanded: true, onTodoExpandedChange: change, onOpen: open, animated: false };
+    const props = { todo, todoExpanded: false, subtasksExpanded: true, onTodoExpandedChange: todoChange, onSubtasksExpandedChange: subtasksChange, onOpen: open, animated: false };
     const tree = await render(cardElement(card, props));
     const capsule = hostByTestId(tree.root, "pill-todo");
     expect(capsule.props.accessibilityState).toEqual({ expanded: false });
     expect(capsule.props.accessibilityHint).toBe("1/3 项任务 · 点按展开清单");
     await act(async () => capsule.props.onPress());
-    expect(change).toHaveBeenCalledWith(card.id, true);
+    expect(todoChange).toHaveBeenCalledWith(card.id, true);
+    expect(subtasksChange).toHaveBeenCalledWith(card.id, false);
     expect(open).not.toHaveBeenCalled();
-    await act(async () => tree.update(cardElement(card, { ...props, todoExpanded: true })));
+    await act(async () => tree.update(cardElement(card, { ...props, todoExpanded: true, subtasksExpanded: false })));
     expect(hostByTestId(tree.root, "pill-todo").props.accessibilityState).toEqual({ expanded: true });
     expect(hostByTestId(tree.root, "pill-todo").props.accessibilityHint).toBe("1/3 项任务 · 点按收起");
-    expect(hostByTestId(tree.root, "task-card-subtasks")).toBeDefined();
+    expect(hostByTestId(tree.root, "pill-subtasks").props.accessibilityState).toEqual({ expanded: false });
     for (const [status, label] of [["completed", "Finished"], ["in_progress", "Working"], ["pending", "Waiting"]]) {
       const row = hostByTestId(tree.root, `todo-row-${status}`);
       expect(texts(row)).toContain(label);
       expect(row.find((node) => (node.type as unknown) === "Text").props.numberOfLines).toBe(2);
     }
     expect(hostByTestId(tree.root, "todo-pending-mark")).toBeDefined();
-    await act(async () => tree.update(cardElement(card, { ...props, todo: null, todoExpanded: true })));
+    todoChange.mockClear();
+    subtasksChange.mockClear();
+    await act(async () => hostByTestId(tree.root, "pill-subtasks").props.onPress());
+    expect(subtasksChange).toHaveBeenCalledWith(card.id, true);
+    expect(todoChange).toHaveBeenCalledWith(card.id, false);
+    await act(async () => tree.update(cardElement(card, { ...props, todo: null, todoExpanded: true, subtasksExpanded: false })));
     expect(tree.root.findAll((node) => node.props.testID === "pill-todo")).toHaveLength(0);
     expect(tree.root.findAll((node) => node.props.testID === "task-card-todo-panel")).toHaveLength(0);
   });

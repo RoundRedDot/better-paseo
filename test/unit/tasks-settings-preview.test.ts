@@ -128,6 +128,13 @@ describe("Tasks board preview", () => {
     expect(textOf(byTestID(renderer!.root, "pill-todo")[0]!)).toContain("2/5");
     act(() => byTestID(renderer!.root, "pill-todo")[0]!.props.onPress());
     expect(byTestID(renderer!.root, "task-card-todo")).toHaveLength(1);
+    expect(byTestID(renderer!.root, "task-card-subtasks")).toHaveLength(0);
+    act(() => byTestID(renderer!.root, "pill-subtasks")[0]!.props.onPress());
+    expect(byTestID(renderer!.root, "task-card-subtasks")).toHaveLength(1);
+    expect(byTestID(renderer!.root, "task-card-todo")).toHaveLength(0);
+    act(() => byTestID(renderer!.root, "pill-todo")[0]!.props.onPress());
+    expect(byTestID(renderer!.root, "task-card-todo")).toHaveLength(1);
+    expect(byTestID(renderer!.root, "task-card-subtasks")).toHaveLength(0);
     act(() => renderer!.update(React.createElement(FieldPreview, { ...props, values: setCardSetting(props.values, "plan", false) })));
     expect(byTestID(renderer!.root, "pill-todo")).toHaveLength(0);
     expect(byTestID(renderer!.root, "task-card-todo")).toHaveLength(0);

@@ -393,6 +393,7 @@ export function useBoard(
   const fields = fieldsRef.current;
 
   const [expandedTodo, setExpandedTodo] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedSubtasks, setExpandedSubtasks] = useState<ReadonlySet<string>>(() => new Set());
   const setTodoExpanded = useCallback((agentId: string, expanded: boolean) => {
     setExpandedTodo((current) => {
       if (current.has(agentId) === expanded) return current;
@@ -401,9 +402,16 @@ export function useBoard(
       else next.delete(agentId);
       return next;
     });
+    if (expanded) {
+      setExpandedSubtasks((current) => {
+        if (!current.has(agentId)) return current;
+        const next = new Set(current);
+        next.delete(agentId);
+        return next;
+      });
+    }
   }, []);
 
-  const [expandedSubtasks, setExpandedSubtasks] = useState<ReadonlySet<string>>(() => new Set());
   const setSubtasksExpanded = useCallback((agentId: string, expanded: boolean) => {
     setExpandedSubtasks((current) => {
       if (current.has(agentId) === expanded) return current;
@@ -412,6 +420,14 @@ export function useBoard(
       else next.delete(agentId);
       return next;
     });
+    if (expanded) {
+      setExpandedTodo((current) => {
+        if (!current.has(agentId)) return current;
+        const next = new Set(current);
+        next.delete(agentId);
+        return next;
+      });
+    }
   }, []);
 
   const clock = useBoardClock(visible);

@@ -519,6 +519,34 @@ describe("plan subscription", () => {
     act(() => renderer!.update(screen(false)));
     expect(todo.mock.calls.some((call) => call[2] === true)).toBe(true);
   });
+
+  it("allows only one of todo or subtasks capsule to stay expanded on the same card", () => {
+    const todo = vi.spyOn(todoSummary, "useTodoSummary").mockImplementation((_paseo, id) =>
+      id === "sample-running" ? { completed: 1, total: 2, items: [{ text: "Step 1", completed: true }, { text: "Step 2", completed: false }] } : null,
+    );
+    try {
+      act(() => { renderer = TestRenderer.create(screen(false)); });
+      layOut(1600);
+      const card = () => hostsById("task-card-sample-running")[0]!;
+      const todoPill = () => card().find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "pill-todo");
+      const subtasksPill = () => card().find((node) => (node.type as unknown) === "Pressable" && node.props.testID === "pill-subtasks");
+      act(() => todoPill().props.onPress());
+      expect(todoPill().props.accessibilityState).toEqual({ expanded: true });
+      expect(subtasksPill().props.accessibilityState).toEqual({ expanded: false });
+      expect(card().findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo")).toHaveLength(1);
+      expect(card().findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks")).toHaveLength(0);
+      act(() => subtasksPill().props.onPress());
+      expect(todoPill().props.accessibilityState).toEqual({ expanded: false });
+      expect(subtasksPill().props.accessibilityState).toEqual({ expanded: true });
+      expect(card().findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-subtasks")).toHaveLength(1);
+      act(() => todoPill().props.onPress());
+      expect(todoPill().props.accessibilityState).toEqual({ expanded: true });
+      expect(subtasksPill().props.accessibilityState).toEqual({ expanded: false });
+      expect(card().findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-todo")).toHaveLength(1);
+    } finally {
+      todo.mockRestore();
+    }
+  });
 });
 
 // A real Claude ExitPlanMode request (`helpers/plan-request`), on every surface

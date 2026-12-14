@@ -14,9 +14,9 @@ import type { TasksSettingsStrings } from "./strings";
 const noop = () => {};
 
 export function FieldPreview(props: { values: TasksSettings; titleLines: CardTitleLineCount; theme: PluginTheme; look: PageLook; language: TasksLanguage; strings: TasksSettingsStrings; hostId?: string }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState<"todo" | "subtasks" | null>(null);
   const [now] = useState(() => Date.now());
-  useEffect(() => { if (!props.values.card.plan) setExpanded(false); }, [props.values.card.plan]);
+  useEffect(() => { if (!props.values.card.plan) setExpanded((current) => current === "todo" ? null : current); }, [props.values.card.plan]);
   const samples = previewSampleCards(now);
   const card = samples.find((item) => item.id === "sample-running")!;
   const tokens = props.look.tokens;
@@ -30,7 +30,7 @@ export function FieldPreview(props: { values: TasksSettings; titleLines: CardTit
       </View>
       <View style={{ padding: 16, alignItems: "center", backgroundColor: tokens.v2.surface0 }}>
         <View testID="tasks-field-preview-card" style={{ width: "100%", maxWidth: 344 }}>
-          <TasksTypography theme={props.theme}><TaskCardView card={card} todo={previewTodoItems(props.language)[card.id]} todoExpanded={props.values.card.plan && expanded} onTodoExpandedChange={(_, next) => setExpanded(next)} fields={effectiveCard(props.values, false)} titleLines={props.titleLines === "all" ? null : Number(props.titleLines)} theme={props.theme} compact={false} language={props.language} permissionButtons={[]} stopPhase="idle" focused={false} highlighted={false} now={now} hostId={props.hostId} onReveal={noop} animated={false} copyable={false} /></TasksTypography>
+          <TasksTypography theme={props.theme}><TaskCardView card={card} todo={previewTodoItems(props.language)[card.id]} todoExpanded={props.values.card.plan && expanded === "todo"} onTodoExpandedChange={(_, next) => setExpanded((current) => next ? "todo" : current === "todo" ? null : current)} subtasksExpanded={expanded === "subtasks"} onSubtasksExpandedChange={(_, next) => setExpanded((current) => next ? "subtasks" : current === "subtasks" ? null : current)} fields={effectiveCard(props.values, false)} titleLines={props.titleLines === "all" ? null : Number(props.titleLines)} theme={props.theme} compact={false} language={props.language} permissionButtons={[]} stopPhase="idle" focused={false} highlighted={false} now={now} hostId={props.hostId} onReveal={noop} animated={false} copyable={false} /></TasksTypography>
         </View>
       </View>
     </View>

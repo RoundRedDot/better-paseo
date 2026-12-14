@@ -37,7 +37,7 @@ import { TitleLoading } from "./title-loading";
 import { TitleUndo } from "./title-undo";
 import { useRevealedTitle } from "./title-reveal";
 import type { TodoSummary } from "../data/todo-summary";
-import { TodoRow } from "./todo-row";
+import { scrollingTodoHeight, TodoRow } from "./todo-row";
 import { detailScrollProps } from "./detail-scrollbar";
 import { scrollingSubtaskHeight, SubtaskRow } from "./subtask-row";
 import { SubagentLabel } from "./subagent-label";
@@ -598,22 +598,24 @@ function ErrorDismissButton(props: { label: string; size: number; iconSize: numb
   );
 }
 
-const VISIBLE_SUBTASKS = 8;
+const VISIBLE_ROWS = 8;
 
-function CardSubtasks({ style, rowHeight, rightBleed, children }: {
+function CardListSection({ style, rowHeight, rightBleed, testID, scrollTestID, children }: {
   style: StyleProp<ViewStyle>;
   rowHeight?: number;
   rightBleed: number;
+  testID: string;
+  scrollTestID: string;
   children: ReactNode;
 }) {
   return (
-    <View style={style} testID="task-card-subtasks">
+    <View style={style} testID={testID}>
       {rowHeight ? (
         <ScrollView
-          testID="task-card-subtasks-scroll"
+          testID={scrollTestID}
           nestedScrollEnabled
           {...detailScrollProps("inset")}
-          style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight: rowHeight * VISIBLE_SUBTASKS }}
+          style={{ flexGrow: 0, marginLeft: -6, marginRight: -rightBleed, maxHeight: rowHeight * VISIBLE_ROWS }}
           contentContainerStyle={{ paddingLeft: 6, paddingRight: rightBleed }}
         >
           {children}
@@ -1317,6 +1319,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       if (!reducedMotion && props.animated !== false) prepareSubtaskToggle(next);
       if (props.onTodoExpandedChange) props.onTodoExpandedChange(taskKey(card), next);
       else setLocalTodoExpanded(next);
+      if (next && expanded) {
+        if (props.onSubtasksExpandedChange) props.onSubtasksExpandedChange(taskKey(card), false);
+        else setLocalExpanded(false);
+      }
     }} />);
   }
   if (layout.subtasks) {
@@ -1341,6 +1347,10 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           if (!reducedMotion && props.animated !== false) prepareSubtaskToggle(next);
           if (props.onSubtasksExpandedChange) props.onSubtasksExpandedChange(taskKey(card), next);
           else setLocalExpanded(next);
+          if (next && todoExpanded) {
+            if (props.onTodoExpandedChange) props.onTodoExpandedChange(taskKey(card), false);
+            else setLocalTodoExpanded(false);
+          }
         }}
       >
         {SUBTASK_ORDER.filter((kind) => counts.has(kind)).map((kind) => (
@@ -1675,22 +1685,23 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
       </View>
     ) : null;
 
+  // Extend the clip and scroller together, then restore the row inset inside the scroller.
+  const rightBleed = m.padH - 1;
+  const todoRowHeight = props.todo && props.todo.items.length > VISIBLE_ROWS ? scrollingTodoHeight(compact, scale, fontScale) : undefined;
   const todoList = fields.plan && props.todo?.items.length ? (
-    <SubtaskPanel expanded={todoExpanded} animated={props.animated} testID="task-card-todo-panel">
-      <View style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]} testID="task-card-todo">
-        {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
-      </View>
+    <SubtaskPanel expanded={todoExpanded} animated={props.animated} rightBleed={todoRowHeight ? rightBleed : undefined} testID="task-card-todo-panel">
+      <CardListSection testID="task-card-todo" scrollTestID="task-card-todo-scroll" rowHeight={todoRowHeight} rightBleed={rightBleed} style={[{ marginTop: 8, paddingTop: 4 }, topRule(sectionBorder)]}>
+        {props.todo.items.map((item, index) => <TodoRow key={item.id ?? index} item={item} last={index === props.todo!.items.length - 1} compact={compact} minHeight={todoRowHeight} theme={theme} tokens={tokens} background={background} animated={props.animated} />)}
+      </CardListSection>
     </SubtaskPanel>
   ) : null;
 
   const mixedChildren = card.children.some((child) => !subtaskFinished(child));
-  const rowHeight = card.children.length > VISIBLE_SUBTASKS ? scrollingSubtaskHeight(compact || TOUCH, scale, fontScale) : undefined;
-  // Extend the clip and scroller together, then restore the row inset inside the scroller.
-  const rightBleed = m.padH - 1;
+  const rowHeight = card.children.length > VISIBLE_ROWS ? scrollingSubtaskHeight(compact || TOUCH, scale, fontScale) : undefined;
   const subtaskList =
     layout.subtasks ? (
       <SubtaskPanel expanded={expanded} animated={props.animated} rightBleed={rowHeight ? rightBleed : undefined}>
-        <CardSubtasks rowHeight={rowHeight} rightBleed={rightBleed} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
+        <CardListSection testID="task-card-subtasks" scrollTestID="task-card-subtasks-scroll" rowHeight={rowHeight} rightBleed={rightBleed} style={[block, { paddingTop: m.rowGap - 4 }, topRule(failed ? look.failedBorder : sectionBorder)]}>
           {card.children.map((child) => (
             <SubtaskRow
               key={child.id}
@@ -1716,7 +1727,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
               onOpen={props.onOpen ? () => openOnHost(child.kind === "provider" ? card.id : child.id, card, props.onOpen) : undefined}
             />
           ))}
-        </CardSubtasks>
+        </CardListSection>
       </SubtaskPanel>
     ) : null;
 
