@@ -60,9 +60,17 @@ export const FaviconStack = memo(function FaviconStack({ hosts, tokens }: {
   hosts: readonly string[]; tokens: ExtendedThemeTokens;
 }) {
   if (hosts.length === 0) return null;
+  // Leave one point of separation outside the dark plate as well.
+  const edge = tokens.isDark ? -2 : -1;
   return (
     <View testID="web-favicon-stack" accessible={false} style={styles.stack}>
-      {hosts.slice(0, STACK_MAX).map((host) => <Favicon key={host} host={host} size={14} tokens={tokens} />)}
+      {hosts.slice(0, STACK_MAX).map((host, index) => (
+        <View key={host} style={index > 0 ? styles.overlap : undefined}>
+          {index > 0 ? <View style={{ position: "absolute", top: edge, bottom: edge, left: edge, right: edge,
+            borderRadius: 7 - edge, backgroundColor: tokens.surface0 }} /> : null}
+          <Favicon host={host} size={14} tokens={tokens} />
+        </View>
+      ))}
     </View>
   );
 });
@@ -146,7 +154,8 @@ export const WebResultRow = memo(function WebResultRow({ title, url, tokens, tit
 const styles = StyleSheet.create({
   tile: { alignItems: "center", justifyContent: "center" },
   under: { position: "absolute", left: 0, top: 0 },
-  stack: { flexDirection: "row", alignItems: "center", gap: 3, marginRight: 6 },
+  stack: { flexDirection: "row", alignItems: "center", marginRight: 6 },
+  overlap: { marginLeft: -4 },
   target: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
   // The weight a result row gives its domain, so both read as one style.
   host: { flexShrink: 0, maxWidth: "60%", fontWeight: "500" },

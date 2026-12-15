@@ -39,10 +39,11 @@ vi.mock("../../client/web", async (original) => ({
 import { BlockPlacementContext } from "../../client/details/contracts";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { ToolCallout } from "../../client/components/tool-callouts";
-import { Favicon } from "../../client/components/web-favicon";
+import { Favicon, FaviconStack } from "../../client/components/web-favicon";
 import { classifyTool } from "../../client/tools/classify";
 import { toolHasDetail } from "../../client/tools/detail";
-import { Linking, StyleSheet } from "./helpers/rn-mock";
+import { measureHostTree } from "./helpers/yoga-host-layout";
+import { Linking, StyleSheet, View } from "./helpers/rn-mock";
 import { DISCLOSURE_HEADER } from "../../client/ui/disclosure-header";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -137,6 +138,25 @@ describe("web search rows", () => {
       "https://docs.expo.dev/favicon.ico", "https://developer.apple.com/favicon.ico", "https://github.com/favicon.ico",
     ]);
   });
+
+  for (const count of [1, 2, 3]) {
+    it(`overlaps only adjacent sites in a stack of ${count}, including placeholders`, () => {
+      const hosts = ["a.example.com", "b.example.com", "c.example.com"].slice(0, count);
+      render(<View testID="row" style={{ flexDirection: "row" }}><FaviconStack hosts={hosts} tokens={tokens} /></View>);
+      const checkLayout = () => {
+        const frames = measureHostTree(byTest("row")[0]!, { width: 120 });
+        expect(frames.get(byTest("web-favicon-stack")[0]!)).toMatchObject({ width: 14 + 10 * (count - 1), height: 14 });
+        const icons = byTest("web-favicon-image");
+        expect(icons).toHaveLength(count);
+        icons.forEach((icon, index) => {
+          expect(frames.get(icon)).toMatchObject({ left: 10 * index, width: 14, height: 14 });
+        });
+      };
+      checkLayout();
+      act(() => byTest("web-favicon-image").forEach((icon) => icon.props.onLoad()));
+      checkLayout();
+    });
+  }
 
   it("lists each result with its site and opens it on press", () => {
     const open = vi.spyOn(Linking, "openURL");
