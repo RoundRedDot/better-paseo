@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { opendir, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PaseoApi } from "./paseo-types";
@@ -20,6 +21,103 @@ export interface WorkspaceSearchLimits {
   maxDepth?: number;
   maxDirs?: number;
   maxEntries?: number;
+  /** Set to false to skip the `git ls-files` lookup and only walk the directory tree. */
+  git?: boolean;
+}
+
+/** How deep below the workspace root nested repositories are looked for. */
+const GIT_REPO_SEARCH_DEPTH = 2;
+const GIT_REPO_MAX = 200;
+const GIT_LS_TIMEOUT_MS = 5_000;
+const GIT_LS_MAX_BUFFER = 16 * 1024 * 1024;
+
+function runGitLsFiles(dir: string, pathspec: string): Promise<string[] | null> {
+  return new Promise((done) => {
+    execFile(
+      "git",
+      ["-C", dir, "-c", "core.quotepath=off", "ls-files", "-z", "--recurse-submodules", "--", pathspec],
+      { timeout: GIT_LS_TIMEOUT_MS, maxBuffer: GIT_LS_MAX_BUFFER, encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
+      (error, stdout) => done(error ? null : stdout.split("\0").filter(Boolean)),
+    );
+  });
+}
+
+/** Repositories nested below `root` (not hidden, not dependency trees), up to `GIT_REPO_SEARCH_DEPTH` levels. */
+async function nestedRepos(root: string): Promise<string[]> {
+  const repos: string[] = [];
+  let level = [root];
+  for (let depth = 1; depth <= GIT_REPO_SEARCH_DEPTH && level.length > 0; depth += 1) {
+    const next: string[] = [];
+    for (const dir of level) {
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || WORKSPACE_SEARCH_SKIP_ANY_DEPTH[entry.name]) continue;
+        const full = join(dir, entry.name);
+        const isRepo = await stat(join(full, ".git")).then(() => true, () => false);
+        if (isRepo) {
+          repos.push(full);
+          if (repos.length >= GIT_REPO_MAX) return repos;
+        } else next.push(full);
+      }
+    }
+    level = next;
+  }
+  return repos;
+}
+
+function escapeGlob(segment: string): string {
+  return segment.replace(/[\\*?[\]]/g, "\\$&");
+}
+
+/**
+ * Tracked files (in the repository holding `searchRoot` and in repositories
+ * nested below it) whose path ends with the requested segments. Returns null
+ * when no tracked file matches, so the caller can still walk for untracked ones.
+ */
+async function findTrackedInRepos(
+  searchRoot: string,
+  realSearchRoot: string,
+  matchSegments: readonly string[],
+  requestedDirSegments: ReadonlySet<string>,
+): Promise<WorkspaceSearchResult | null> {
+  const icase = process.platform === "darwin" || process.platform === "win32";
+  // Only the file name goes to git: leading segments may name the repository's own folder,
+  // which is outside its index; the full suffix is checked against the workspace path below.
+  const pathspec = `:(glob${icase ? ",icase" : ""})**/${escapeGlob(matchSegments[matchSegments.length - 1]!)}`;
+  const repos = [searchRoot, ...(await nestedRepos(searchRoot))];
+  const listings = await Promise.all(repos.map(async (repo) => ({ repo, files: await runGitLsFiles(repo, pathspec) })));
+  const suffix = `/${matchSegments.join("/")}`;
+  const matches = new Set<string>();
+  for (const { repo, files } of listings) {
+    for (const file of files ?? []) {
+      const full = join(repo, file);
+      const rel = relative(searchRoot, full).replace(/\\/g, "/");
+      if (!rel || rel.startsWith("../") || isAbsolute(rel)) continue;
+      const parts = rel.split("/");
+      // The same exclusions as the walk: dependency/VCS trees, unnamed hidden folders, top-level build output.
+      const excluded = parts.slice(0, -1).some((part, index) => {
+        const named = requestedDirSegments.has(normalizeSegmentForMatch(part));
+        if (named) return false;
+        return Boolean(WORKSPACE_SEARCH_SKIP_ANY_DEPTH[part]) || part.startsWith(".") || (index === 0 && Boolean(WORKSPACE_SEARCH_SKIP_TOP_LEVEL[part]));
+      });
+      if (excluded) continue;
+      const candidateRel = normalizeSegmentForMatch(rel);
+      if (candidateRel !== matchSegments.join("/") && !`/${candidateRel}`.endsWith(suffix)) continue;
+      // A tracked path may be deleted in the working tree, or a symlink leaving the workspace.
+      const real = await realpath(full).catch(() => null);
+      if (!real || !isWithinNormalizedDir(realSearchRoot, real)) continue;
+      if (!(await stat(real).then((info) => info.isFile(), () => false))) continue;
+      matches.add(full);
+    }
+  }
+  if (matches.size === 0) return null;
+  if (matches.size > 1) return { kind: "ambiguous" };
+  return { kind: "found", path: [...matches][0]! };
 }
 const WORKSPACE_SEARCH_SKIP_ANY_DEPTH: Record<string, true> = {
   ".git": true, ".hg": true, ".svn": true, ".worktrees": true, ".next": true, ".nuxt": true,
@@ -210,6 +308,13 @@ export async function findInWorkspace(
     realSearchRoot = await realpath(searchRoot);
   } catch {
     return { kind: "none" };
+  }
+
+  // Tracked files first: a multi-repo parent folder is far beyond the walk's caps,
+  // while each repository's index answers in milliseconds.
+  if (limits?.git !== false) {
+    const tracked = await findTrackedInRepos(searchRoot, realSearchRoot, matchSegments, requestedDirSegments);
+    if (tracked) return tracked;
   }
 
   let match: string | null = null;

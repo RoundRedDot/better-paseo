@@ -934,6 +934,46 @@ describe("automatic file.image and file.stat stay within the current workspace",
     }
   });
 
+  it("finds tracked files in a multi-repo workspace beyond the walk's caps", async () => {
+    const { execFileSync } = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    const ws = await realpath(await mkdtemp(join(tmpdir(), "bp-ws-repos-")));
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
+    try {
+      const deep = join(ws, "server", "src", "main", "java", "com", "acme", "job", "ShippingTask.java");
+      const grouped = join(ws, "group", "client", "lib", "Widget.kt");
+      const dupA = join(ws, "server", "src", "Config.java");
+      const dupB = join(ws, "group", "client", "Config.java");
+      const deleted = join(ws, "server", "src", "Gone.java");
+      const untracked = join(ws, "server", "notes", "Untracked.java");
+      const worktreeCopy = join(ws, "server", ".worktrees", "hotfix", "ShippingTask.java");
+      for (const file of [deep, grouped, dupA, dupB, deleted, untracked, worktreeCopy]) {
+        await mkdir(join(file, ".."), { recursive: true });
+        await writeFile(file, "class X {}\n");
+      }
+      git(join(ws, "server"), "init", "-q");
+      git(join(ws, "server"), "add", "src");
+      git(join(ws, "group", "client"), "init", "-q");
+      git(join(ws, "group", "client"), "add", ".");
+      await rm(deleted);
+      const tight = { maxDirs: 1 };
+      // Repositories below the workspace answer from their index, so the walk's caps do not apply.
+      await expect(findInWorkspace(join(ws, "ShippingTask.java"), ws, "/nonexistent-home", ws, tight)).resolves.toEqual({ kind: "found", path: deep });
+      await expect(findInWorkspace(join(ws, "Widget.kt"), ws, "/nonexistent-home", ws, tight)).resolves.toEqual({ kind: "found", path: grouped });
+      await expect(findInWorkspace(join(ws, "job", "ShippingTask.java"), ws, "/nonexistent-home", ws, tight)).resolves.toEqual({ kind: "found", path: deep });
+      // The walk alone gives up on the same workspace.
+      await expect(findInWorkspace(join(ws, "ShippingTask.java"), ws, "/nonexistent-home", ws, { ...tight, git: false })).resolves.toEqual({ kind: "none" });
+      // The same name tracked in two repositories is a guess, not a match.
+      await expect(findInWorkspace(join(ws, "Config.java"), ws, "/nonexistent-home", ws, tight)).resolves.toEqual({ kind: "ambiguous" });
+      await expect(findInWorkspace(join(ws, "client", "Config.java"), ws, "/nonexistent-home", ws, tight)).resolves.toEqual({ kind: "found", path: dupB });
+      // A tracked file deleted from the working tree is not a match.
+      await expect(findInWorkspace(join(ws, "Gone.java"), ws, "/nonexistent-home", ws)).resolves.toEqual({ kind: "none" });
+      // Untracked files still come from the walk.
+      await expect(findInWorkspace(join(ws, "Untracked.java"), ws, "/nonexistent-home", ws)).resolves.toEqual({ kind: "found", path: untracked });
+    } finally {
+      await rm(ws, { recursive: true, force: true });
+    }
+  });
+
   it("handles file.pdf for both workspace locate and outside-workspace base64 preview", async () => {
     const readPdf = await revealHandler("file.pdf");
     const ws = await mkdtemp(join(tmpdir(), "bp-pdf-"));
