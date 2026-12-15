@@ -113,7 +113,7 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     const cwd = path.join(daemon.home, "work");
     fs.mkdirSync(cwd, { recursive: true });
     connection = await connect(daemon.host, "better-paseo-table-sticky");
-    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "table sticky", prompt: "table:60" });
+    const agent = await connection.api.agents.create({ config: { provider: `${PROVIDER}/footer` }, cwd, title: "table sticky", prompt: "table:60-wide" });
     await settle(agent.id);
     // Enough after the table for the timeline to scroll its end up to the top.
     await connection.api.agents.ref(agent.id).send("table:30");
@@ -136,6 +136,28 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     await daemon?.dispose();
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }, 120_000);
+
+  it("keeps a linked hash and long prose on one line in a scrolling table", async () => {
+    const frame = page.getByTestId("markdown-table-frame").first();
+    const dimensions = await frame.evaluate((element) => {
+      const cells = Array.from(element.querySelectorAll<HTMLElement>('[data-table-cell-column="1"]'));
+      let scroll = element.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(scroll).overflowX)) scroll = scroll.parentElement!;
+      scroll.scrollLeft = scroll.scrollWidth;
+      const offset = scroll.scrollLeft;
+      scroll.scrollLeft = 0;
+      return {
+        offset,
+        hash: element.querySelectorAll<HTMLElement>('[data-table-cell-column="0"]').item(cells.length - 1).innerText,
+        heights: cells.slice(1).map((cell) => cell.offsetHeight),
+        widths: cells.map((cell) => cell.offsetWidth),
+      };
+    });
+    expect(dimensions.hash).toContain("4b4e47e584");
+    expect(dimensions.offset).toBeGreaterThan(0);
+    expect(new Set(dimensions.widths).size).toBe(1);
+    expect(Math.max(...dimensions.heights)).toBeLessThanOrEqual(dimensions.heights[0]! + 2);
+  });
 
   it("stays at the table's corner while the table's top is in view", async () => {
     const start = (await place(page))!;

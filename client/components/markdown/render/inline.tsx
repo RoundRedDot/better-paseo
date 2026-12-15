@@ -19,7 +19,7 @@ import { mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from ".
 import { InlineFollowup } from "./codex-cards";
 import { parseWebLink } from "../../../tools/web-link";
 import { publicHost } from "../../../../shared/public-host";
-import { InlineFavicon } from "../../inline-favicon";
+import { InlineFavicon, INLINE_FAVICON_GAP } from "../../inline-favicon";
 
 import { LINK_HREF_ATTRIBUTE, LINK_PANE_ATTRIBUTE } from "../../link-card-model";
 import { dashKey, ensureLinkHoverStyle, linkHoverProps } from "./link-hover";
@@ -206,6 +206,10 @@ export function linkFaviconSize(bodySize: number): number {
   return Math.max(12, Math.round(bodySize * 0.875));
 }
 
+function faviconSite(web: ReturnType<typeof parseWebLink>) {
+  return Platform.OS === "ios" || !web || !publicHost(new URL(web.origin).hostname) ? null : web.origin;
+}
+
 const PRESSED: TextStyle = { opacity: 0.6 };
 
 /**
@@ -232,7 +236,7 @@ function WebLink({ href, context, children, spacing }: {
   const web = parseWebLink(href);
   // A favicon is asked of a public site only: a link to this machine or the
   // local network (a dev server, a router) is never requested by drawing it.
-  const site = Platform.OS === "ios" || !web || !publicHost(new URL(web.origin).hostname) ? null : web.origin;
+  const site = faviconSite(web);
   const favicon = site
     ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
@@ -289,15 +293,19 @@ export function textWidth(text: string, size: number, ratio: number): number {
  * the code face is wider than the UI face and the chip carries padding of its
  * own, so code is measured on its own terms.
  */
-export function inlineWidth(tokens: readonly Token[] | undefined, size: number, ratio: number): number {
+export function inlineWidth(tokens: readonly Token[] | undefined, size: number, ratio: number, bodySize = size): number {
   if (!tokens) return 0;
   let width = 0;
   for (const token of tokens) {
     switch (token.type) {
       case "text":
         width += token.tokens
-          ? inlineWidth(token.tokens, size, ratio)
+          ? inlineWidth(token.tokens, size, ratio, bodySize)
           : textWidth(softBreaks(decodeEntities(token.text)), size, ratio);
+        break;
+      case "link":
+        if (faviconSite(parseWebLink(token.href))) width += linkFaviconSize(bodySize) + INLINE_FAVICON_GAP;
+        width += inlineWidth(token.tokens, size, ratio, bodySize);
         break;
       case "codespan":
         width += textWidth(token.text, size, CHAR_RATIO_MONO) + CODE_CHIP_PADDING * 2;
@@ -312,7 +320,7 @@ export function inlineWidth(tokens: readonly Token[] | undefined, size: number, 
       default: {
         const children = (token as Tokens.Generic).tokens;
         width += children
-          ? inlineWidth(children, size, ratio)
+          ? inlineWidth(children, size, ratio, bodySize)
           : textWidth(token.raw ?? "", size, ratio);
       }
     }

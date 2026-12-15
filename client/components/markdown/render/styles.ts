@@ -44,7 +44,6 @@ export interface VariantMetrics {
   codeSize: number;
   tableGap: number;
   columnMin: number;
-  columnMax: number;
   glyphSize: number;
   codeCompact: boolean;
   /** Line numbers on fenced code of at least this many lines; 0 for never. */
@@ -98,7 +97,6 @@ export function variantMetrics(
       codeSize: scale.small.size,
       tableGap: space.lg,
       columnMin: 64,
-      columnMax: 320,
       glyphSize: 14,
       codeCompact: false,
       codeLineNumbersFrom: 4,
@@ -122,7 +120,6 @@ export function variantMetrics(
       codeSize: scale.small.size,
       tableGap: space.md,
       columnMin: 48,
-      columnMax: 240,
       glyphSize: 12,
       codeCompact: true,
       codeLineNumbersFrom: 0,
@@ -147,7 +144,6 @@ export function variantMetrics(
       codeSize: size - 1,
       tableGap: space.md,
       columnMin: 52,
-      columnMax: 280,
       glyphSize: 12,
       codeCompact: false,
       codeLineNumbersFrom: 0,

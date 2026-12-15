@@ -49,8 +49,11 @@ const failedCommand = (id: string) => ({
 });
 
 /** A paragraph, a table of `rows` rows, and a paragraph. */
-function tableReply(rows: number): string {
+function tableReply(rows: number, wide: boolean): string {
   const body = Array.from({ length: rows }, (_, row) => `| row ${row + 1} | value ${row + 1} |`);
+  if (wide) {
+    body.push("| [4b4e47e584](https://example.com/commit) | " + "Wide text ".repeat(24) + "|");
+  }
   return ["Before the table.", "", "| Name | Value |", "| --- | --- |", ...body, "", "After the table."].join("\n");
 }
 
@@ -101,7 +104,7 @@ async function prompt(input: Extract<ProviderInput, { type: "session.prompt" }>,
       emit({ type: "timeline.item", sessionId, item: { ...call, status: "completed", detail: { type: "shell", command: "npx vitest run", output: "ok", exitCode: 0 } } });
     } else if (step.startsWith("table:")) {
       replied = true;
-      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(Number(step.slice(6))) } });
+      emit({ type: "timeline.item", sessionId, item: { type: "assistant_message", id, text: tableReply(parseInt(step.slice(6), 10), step.endsWith("-wide")) } });
     } else if (step === "sentprompt") {
       emit({ type: "timeline.item", sessionId, item: { type: "tool_call", id, callId: id, name: "mcp__paseo__send_agent_prompt",
         status: "completed", error: null, detail: { type: "unknown", input: { agentId: "reviewer", prompt: "Review" }, output: { success: true } } } });

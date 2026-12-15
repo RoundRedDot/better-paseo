@@ -94,6 +94,15 @@ describe("text width estimate", () => {
     expect(content).toBeGreaterThanOrEqual(Math.ceil((52 / 15) * metrics.cellSize) + 2);
   });
 
+  it("reserves the icon and gap next to a commit hash", () => {
+    const metrics = variantMetrics("document", 15, false);
+    const width = (label: string) => columnWidths(lexBlock(`| Commit |\n| --- |\n| ${label} |`)[0] as Tokens.Table, metrics)[0]!;
+    vi.stubGlobal("__rnMockOS", "web");
+    const extra = width("[4b4e47e584](https://example.com/commit)") - width("4b4e47e584");
+    vi.unstubAllGlobals();
+    expect(extra).toBeGreaterThanOrEqual(18);
+  });
+
   it("gives a Chinese column room for its longest cell", () => {
     const [table] = lexBlock("| | Offhand |\n| --- | --- |\n| 两边都跑的 14 个任务 | 成功率 280/280 |");
     const metrics = variantMetrics("document", 15, false);

@@ -30,7 +30,7 @@ import { selectionColorProps } from "../../text-selection";
 
 /**
  * React Native offers no synchronous text measurement, so a column's width is
- * estimated from its longest cell and clamped to the variant's range, then
+ * estimated from its longest cell and given a minimum, then
  * widened by the column gap, which every cell splits around its edges, and by
  * the divider on its left. Only the header and the first `rows` body rows
  * are measured.
@@ -42,53 +42,18 @@ export function columnWidths(token: Tokens.Table, metrics: VariantMetrics, rows 
   for (let column = 0; column < token.header.length; column++) {
     // The header is bold, which the average advance does not cover, so it is
     // measured a shade wider than a body cell of the same length.
-    let longest = inlineWidth(token.header[column]?.tokens, cellSize, ratio) * 1.06;
+    let longest = inlineWidth(token.header[column]?.tokens, cellSize, ratio, metrics.bodySize) * 1.06;
     for (let index = 0; index < rows; index++) {
       const cell = token.rows[index]?.[column];
       if (cell === undefined) continue;
-      const width = inlineWidth(cell.tokens, cellSize, ratio);
+      const width = inlineWidth(cell.tokens, cellSize, ratio, metrics.bodySize);
       if (width > longest) longest = width;
     }
     const estimate = Math.ceil(longest) + TABLE_CELL_PADDING * 2 + 2;
     const extra = metrics.tableGap + (column === 0 ? 0 : TABLE_DIVIDER_WIDTH);
-    widths.push(Math.min(metrics.columnMax, Math.max(metrics.columnMin, estimate)) + extra);
+    widths.push(Math.max(metrics.columnMin, estimate) + extra);
   }
   return widths;
-}
-
-/**
- * Proportionally shrinks columns wider than their minimum so tables that fit
- * within the measured chat column do not clip on macOS (where overlay
- * scrollbars hide when idle). Columns narrower than their floor are never
- * stretched, and tables whose minimum widths still exceed the container keep
- * their floors and scroll horizontally.
- */
-export function fitColumnWidths(natural: readonly number[], containerWidth: number, metrics: VariantMetrics): number[] {
-  if (containerWidth <= 0 || natural.length === 0) return [...natural];
-  const budget = Math.floor(containerWidth - CORNER_ROOM - TABLE_DIVIDER_WIDTH * 2);
-  const total = natural.reduce((sum, width) => sum + width, 0);
-  if (budget <= 0 || total <= budget) return [...natural];
-  const floors = natural.map((width, column) =>
-    Math.min(width, metrics.columnMin + metrics.tableGap + (column === 0 ? 0 : TABLE_DIVIDER_WIDTH)),
-  );
-  const reducible = natural.map((width, column) => Math.max(0, width - floors[column]!));
-  const totalReducible = reducible.reduce((sum, amount) => sum + amount, 0);
-  if (totalReducible <= 0) return [...natural];
-  const excess = Math.min(total - budget, totalReducible);
-  const exactCuts = reducible.map((amount) => (amount / totalReducible) * excess);
-  const cuts = exactCuts.map((cut) => Math.floor(cut));
-  let remainder = Math.round(excess - cuts.reduce((sum, cut) => sum + cut, 0));
-  const order = exactCuts
-    .map((cut, column) => ({ column, frac: cut - cuts[column]! }))
-    .sort((a, b) => b.frac - a.frac);
-  for (const { column } of order) {
-    if (remainder <= 0) break;
-    if (cuts[column]! < reducible[column]!) {
-      cuts[column]! += 1;
-      remainder -= 1;
-    }
-  }
-  return natural.map((width, column) => Math.max(floors[column]!, width - cuts[column]!));
 }
 
 /**
@@ -147,8 +112,17 @@ export function MdTable({
   const [resized, setResized] = useState<Record<number, number>>({});
   const [containerWidth, setContainerWidth] = useState(0);
   const [scrollX, setScrollX] = useState(0);
-  const naturalWidths = columnWidths(token, metrics, measuredRows(token, open));
-  const widths = fitColumnWidths(naturalWidths, containerWidth, metrics).map((width, column) => resized[column] ?? width);
+  const [measured, setMeasured] = useState<Record<number, number>>({});
+  const completeRows = measuredRows(token, open);
+  const widths = columnWidths(token, metrics, completeRows).map((width, column) =>
+    resized[column] ?? Math.max(width, measured[column] ?? 0));
+  // A proportional font or an inline attachment can exceed the estimate.
+  // Let the cell grow in the horizontal scroller, then align the whole column.
+  const measure = (column: number, event: LayoutChangeEvent) => {
+    const width = Math.ceil(event.nativeEvent.layout.width);
+    if (width <= widths[column]!) return;
+    setMeasured((current) => width <= (current[column] ?? 0) ? current : { ...current, [column]: width });
+  };
   const totalTableWidth = widths.reduce((sum, width) => sum + width, 0) + CORNER_ROOM + TABLE_DIVIDER_WIDTH * 2;
   const maxScroll = containerWidth > 0 ? Math.max(0, totalTableWidth - containerWidth) : 0;
   const showOverflowHint = maxScroll > 2 && scrollX < maxScroll - 2;
@@ -187,9 +161,9 @@ export function MdTable({
   // the row it grew and no other.
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open);
-  const columns = `${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
+  const columns = `${Object.keys(resized).join(",")}|${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
   const rowSource = (row: number, cells: readonly Tokens.TableCell[], last: boolean) =>
-    `${columns}|${last ? 1 : 0}|${rowSpan(ranges, row)}|${JSON.stringify(cells.map((cell) => cell.text))}`;
+    `${columns}|${row <= completeRows}|${last ? 1 : 0}|${rowSpan(ranges, row)}|${JSON.stringify(cells.map((cell) => cell.text))}`;
   const cellTokens = (cells: readonly Tokens.TableCell[]) => () => cells.map((cell) => cell.tokens);
   const drawRow = (
     key: string | undefined,
@@ -212,6 +186,7 @@ export function MdTable({
             <LocalImage path={image} context={context} />
           </View>;
         }
+        const automatic = row <= completeRows && resized[column] === undefined;
         // One Text per cell: on iOS and Android the frame takes the touches
         // and finds the cell from its rows and column starts.
         return (
@@ -220,6 +195,7 @@ export function MdTable({
             testID={TABLE_CELL_TEST_ID}
             // On iOS and Android a held cell starts a range, which the
             // platform's own text selection would take over.
+            onLayout={automatic ? (event) => measure(column, event) : undefined}
             selectable={Platform.OS === "web" || cellText} {...selectionColorProps()}
             {...contentTextProps()}
             {...(Platform.OS === "web" ? { dataSet: {
@@ -229,6 +205,9 @@ export function MdTable({
               cellStyle,
               align(column),
               ...frame(column),
+              automatic && (Platform.OS === "web"
+                ? { minWidth: "max-content", whiteSpace: "pre" } as unknown as TextStyle
+                : { width: "auto", minWidth: widths[column], flexShrink: 0 }),
               contentTextStyle(),
               selected && { backgroundColor: context.tokens.textSelection },
             ]}

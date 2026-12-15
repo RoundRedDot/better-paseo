@@ -125,7 +125,7 @@ describe("Markdown table copy", () => {
   /** A point inside cell `index` of a two-column table, counted across rows from the header. */
   const inside = (index: number) => {
     const column = index % 2;
-    const left = 1 + (column === 0 ? 0 : StyleSheet.flatten(cell(0).props.style).width as number);
+    const left = 1 + (column === 0 ? 0 : StyleSheet.flatten(cell(0).props.style).minWidth as number);
     return { x: left + 5, y: 100 + Math.floor(index / 2) * 30 + 10 };
   };
   const touchAt = (index: number, timestamp: number, dx = 0, dy = 0) =>
@@ -671,7 +671,7 @@ describe("Markdown table copy", () => {
       const headers = view.root.findAll((node) => String(node.type) === "Text"
         && node.children[0] === "Same header");
       expect(headers).toHaveLength(2);
-      expect(headers.map((node) => StyleSheet.flatten(node.props.style).width)).toEqual(widths);
+      expect(headers.map((node) => StyleSheet.flatten(node.props.style).minWidth)).toEqual(widths);
       const headerRow = (node: (typeof headers)[number]) => {
         let parent = node.parent!;
         while (String(parent.type) !== "View") parent = parent.parent!;
