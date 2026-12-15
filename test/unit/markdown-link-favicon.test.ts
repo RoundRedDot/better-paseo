@@ -56,10 +56,11 @@ const favicons = (node: { findAll(test: (node: Found) => boolean): unknown[] }) 
   node.findAll((child) => typeof child.type === "string" && child.props.testID === "inline-favicon");
 
 describe("prose web links", () => {
-  it("marks only local HTML links for the arrow without changing their text", async () => {
+  it("marks HTML files and loopback previews without changing their text", async () => {
     os.__rnMockOS = "web";
-    const renderer = await render("[查看对比](file:///tmp/page.html) [notes](./notes.md) [site](https://example.com/page.html)");
-    expect(links(renderer).map(node => node.props.dataSet.bchtmllink)).toEqual(["", undefined, undefined]);
+    const renderer = await render("[查看前后对比](file:///tmp/page.html) · [Better Design 设计稿](http://127.0.0.1:8080/d/demo/) [preview](https://localhost:3000/) [notes](./notes.md) [site](https://example.com/page.html)");
+    expect(links(renderer).map(node => node.props.dataSet.bchtmllink)).toEqual(["", "", "", undefined, undefined]);
+    expect(favicons(links(renderer)[1]!)).toHaveLength(0);
     expect(JSON.stringify(renderer.toJSON())).not.toContain("↗");
     await act(async () => renderer.unmount());
   });

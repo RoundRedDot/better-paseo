@@ -237,6 +237,7 @@ function WebLink({ href, context, children, spacing }: {
   // A favicon is asked of a public site only: a link to this machine or the
   // local network (a dev server, a router) is never requested by drawing it.
   const site = faviconSite(web);
+  const localPreview = web && ["127.0.0.1", "localhost", "[::1]"].includes(web.host);
   const favicon = site
     ? <InlineFavicon key="favicon" site={site} size={linkFaviconSize(context.metrics.bodySize)} tokens={context.tokens} lookup={lookup} />
     : null;
@@ -249,12 +250,15 @@ function WebLink({ href, context, children, spacing }: {
       {...(isWeb
         // The page's link card reads the address from the link's own element;
         // only an http(s) link has a card (a mailto: link has none).
-        ? { dataSet: web && context.links ? {
+        ? { dataSet: {
           ...linkHoverProps.dataSet,
           bcdash: dashKey(context.tokens.link),
-          [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
-          [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
-        } : { ...linkHoverProps.dataSet, bcdash: dashKey(context.tokens.link) } }
+          ...(localPreview && { bchtmllink: "" }),
+          ...(web && context.links && {
+            [LINK_HREF_ATTRIBUTE.slice("data-".length)]: href,
+            [LINK_PANE_ATTRIBUTE.slice("data-".length)]: context.links.pane,
+          }),
+        } }
         : {
           onLongPress: () => void copy(href, { feedback: "toast", label: "Copy link" }),
           onPressIn: () => setPressed(true),
