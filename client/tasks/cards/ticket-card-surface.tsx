@@ -6,7 +6,7 @@ import { CutCardSurface } from "./cut-card-surface";
 /** The hole's radius: a half circle cut into each side of a scheduled task's card. */
 export const TICKET_NOTCH = 5;
 /** The rule between the notches: dashes this long with gaps this wide, this thick, starting this far past each notch. */
-export const TICKET_RULE = { dash: 3, gap: 2, width: 1, inset: 2 } as const;
+export const TICKET_RULE = { dash: 3, gap: 2, width: 0.5, inset: 2 } as const;
 /** Room for the card's hover shadow outside each clipped section, as `CutCardSurface` keeps. */
 const GUTTER = 12;
 
@@ -166,7 +166,9 @@ function TicketBand(props: { look: TicketLook; style: ViewStyle }) {
         right: reach + TICKET_RULE.inset,
         // From the centre down, so the line starts on a device pixel.
         top: reach,
-        height: TICKET_RULE.width,
+        // Chrome draws any box under 1 px as a whole pixel (and one at a
+        // fractional top not at all), so the web scales a 1 px box down.
+        ...(WEB ? { height: 1, transform: [{ scaleY: TICKET_RULE.width }], transformOrigin: "top" } : { height: TICKET_RULE.width }),
         ...dashedRule(look.rule),
       }} />
     </View>

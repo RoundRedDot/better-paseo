@@ -237,7 +237,7 @@ function cardTokens(colors: PluginTheme["colors"], isDark: boolean, danger: stri
     buttonShadowHover: CARD_SHADOW[isDark ? "dark" : "light"].hover,
     pillBorder: mixBorder(colors.border, fg, isDark ? 0.08 : 0.05),
     buttonBorder: mixBorder(colors.border, fg, isDark ? 0.2 : 0.05),
-    ticketRule: mix(background, fg, 0.36),
+    ticketRule: mix(background, fg, 0.2),
     pillFill: mix(background, fg, isDark ? 0.06 : 0.035),
     controlHover: mix(background, fg, isDark ? 0.1 : 0.07),
     segmentOn: mix(background, fg, isDark ? 0.14 : 0.09),
