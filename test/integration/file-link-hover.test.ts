@@ -45,6 +45,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     fs.copyFileSync(path.resolve(__dirname, "../../assets/editor-marks/vscode.png"), path.join(cwd, nextImage));
     // Workspace files go straight to the host file panel, regardless of size.
     const html = path.join(daemon.home, "report page.html");
+    const preview = path.join(daemon.home, "preview.html");
+    fs.writeFileSync(preview, "<!doctype html><input value='ab'><p>Preview body</p>");
     const configDirectory = path.join(cwd, ".config");
     fs.mkdirSync(configDirectory);
     const homeConfig = `~/${path.relative(homedir(), configDirectory)}/config`;
@@ -58,7 +60,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://github.com/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。配置位于\`${homeConfig}\`。`,
+      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://github.com/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。[Preview](${encodeURI(preview)})。配置位于\`${homeConfig}\`。`,
     });
 
     browser = await launchChrome();
@@ -182,6 +184,24 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await reply.getByRole("link", { name: path.join(directory, "notes.md"), exact: true }).click();
     await panel.getByText("Sidebar report", { exact: true }).waitFor();
     await panel.getByRole("button", { name: "Close details" }).click();
+    const previewLink = reply.getByRole("link", { name: preview, exact: true });
+    for (const inside of [false, true]) {
+      for (const key of ["Escape", "Backspace"]) {
+        await previewLink.click();
+        const frame = panel.frameLocator("iframe");
+        await frame.getByText("Preview body").waitFor();
+        if (inside) {
+          const field = frame.locator("input");
+          await field.press("End");
+          await field.press("Backspace");
+          expect(await field.inputValue()).toBe("a");
+          await frame.getByText("Preview body").click();
+        }
+        await page.keyboard.press(key);
+        await panel.waitFor({ state: "hidden", timeout: 3000 });
+        await previewLink.waitFor();
+      }
+    }
     const report = reply.getByRole("link", { name: html, exact: true });
     await report.hover();
     await page.getByRole("dialog", { name: path.basename(html), exact: true }).waitFor();

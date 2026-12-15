@@ -8,11 +8,11 @@ import { KEY_OWNER } from "../../client/ui/key-owner";
 
 type Listener = (event: KeyboardEvent) => void;
 
-function setup(options: { os?: string; shown?: boolean; focus?: "body" | "board" | "elsewhere"; menu?: boolean; hoverPreview?: boolean } = {}) {
+function setup(options: { os?: string; shown?: boolean; focus?: "body" | "board" | "elsewhere"; editing?: boolean; menu?: boolean; hoverPreview?: boolean } = {}) {
   (globalThis as { __rnMockOS?: string }).__rnMockOS = options.os ?? "web";
   const listeners: Array<{ listener: Listener; capture: boolean }> = [];
   const body = { id: "body" };
-  const inBoard = { id: "card" };
+  const inBoard = { id: "card", isContentEditable: options.editing };
   const elsewhere = { id: "composer" };
   const preview = { matches: (selector: string) => selector === ":popover-open" && options.hoverPreview === true, getClientRects: () => [] };
   const doc = {
@@ -52,12 +52,12 @@ function setup(options: { os?: string; shown?: boolean; focus?: "body" | "board"
 describe("sidebar file Escape", () => {
   afterEach(() => { (globalThis as { __rnMockOS?: string }).__rnMockOS = undefined; });
 
-  it("closes the shown file on Escape, ahead of the board, and stops the key there", () => {
+  it.each(["Escape", "Backspace"])("closes the shown file on %s before the board handles it", (key) => {
     const { close, press, listeners } = setup({ focus: "board" });
     expect(listeners).toHaveLength(1);
     // Caught on the way down, so the board's bubbling Escape sees it handled and keeps the task.
     expect(listeners[0]!.capture).toBe(true);
-    const event = press();
+    const event = press(key);
     expect(close).toHaveBeenCalledOnce();
     expect(event.preventDefault).toHaveBeenCalled();
     expect(event.stopPropagation).toHaveBeenCalled();
@@ -70,6 +70,8 @@ describe("sidebar file Escape", () => {
   });
 
   it.each([
+    ["editing", { focus: "board" as const, editing: true }, "Backspace", {}],
+    ["held key", {}, "Backspace", { repeat: true }],
     ["another key", {}, "Enter", {}],
     ["a hidden pane", { shown: false }, "Escape", {}],
     ["focus in another surface", { focus: "elsewhere" as const }, "Escape", {}],

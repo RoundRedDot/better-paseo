@@ -189,7 +189,7 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
         <DetailsBodyScrolledContext.Provider value={bodyScrolled}>
           <TextZoomContext.Provider value={textZoom}>
             <NoComposerContext.Provider value>
-              <FilePreview {...file} />
+              <FilePreview {...file} onSidebarBack={web ? close : undefined} />
             </NoComposerContext.Provider>
           </TextZoomContext.Provider>
         </DetailsBodyScrolledContext.Provider>
@@ -199,7 +199,7 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
 }
 
 /**
- * Web: Escape puts the sidebar's file away and returns to the task, before
+ * Web: Escape or Backspace puts the sidebar's file away and returns to the task, before
  * the board's own Escape would clear the selection (the board listens on
  * the way up and skips a handled key). The key is the panel's only while it
  * is shown (Paseo keeps hidden panes mounted), focus is in its board or
@@ -212,12 +212,14 @@ export function bindSidebarFileEscape(node: unknown, close: () => void): () => v
   const doc = panel?.ownerDocument;
   if (!panel || !doc) return () => {};
   const keydown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    if (event.key !== "Escape" && event.key !== "Backspace") return;
+    if (event.repeat || event.isComposing || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (typeof panel.getClientRects !== "function" || panel.getClientRects().length === 0) return;
     const scope = panel.closest?.(KEY_OWNER) ?? panel;
-    const active = doc.activeElement;
+    const active = doc.activeElement as HTMLElement | null;
     if (active && active !== doc.body && !scope.contains(active)) return;
+    if (active?.isContentEditable || active?.closest?.('input, textarea, select, [role="textbox"]')) return;
     if (scope.querySelector?.('[data-testid="task-card-menu"]')) return;
     // The toolbar's "⋯" menu or a fullscreen image viewer takes Escape for itself.
     if (doc.querySelector?.('[data-testid="details-copy-menu"]')) return;
@@ -508,7 +510,23 @@ function folderOf(path: string): string {
   return cut > 0 ? path.slice(0, cut) : cut === 0 ? "/" : "";
 }
 
-const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle, remoteHostId }: { remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
+// Key events inside the sandbox do not bubble to the board. Only the sidebar
+// listens for this message, and the page can only dismiss its own preview.
+const SIDEBAR_BACK = "better-paseo:sidebar-file-back";
+const sidebarBackScript = `<script>
+window.addEventListener("keydown", function (event) {
+  if (event.key !== "Escape" && event.key !== "Backspace") return;
+  if (event.defaultPrevented || event.repeat || event.isComposing) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const active = document.activeElement;
+  if (active && (active.isContentEditable || active.closest('input, textarea, select, [role="textbox"]'))) return;
+  if (document.querySelector("dialog[open]")) return;
+  event.preventDefault();
+  window.parent.postMessage("${SIDEBAR_BACK}", "*");
+});
+</script>`;
+
+const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, reveal, bundle, remoteHostId, onSidebarBack }: { onSidebarBack?: () => void; remoteHostId?: string; agentId?: string; at?: number; bundle?: boolean; path: string; context: FilePreviewContext; reveal: ((path: string) => void) | undefined }) {
   const { tokens, metrics, variant } = context;
   const { language } = useEnhancerPreferences();
   // Opening reveals the file on the daemon's machine, which a phone cannot see: as the image viewer, no button there.
@@ -563,7 +581,11 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
       <View testID="file-html-preview" style={{ flex: 1, minHeight: 360 }}>
-        <HtmlFrame html={htmlSource} fill scrollEnabled testID="file-html-frame" />
+        <HtmlFrame
+          html={onSidebarBack && html ? htmlSource + sidebarBackScript : htmlSource}
+          onMessage={onSidebarBack && html ? (value) => { if (value === SIDEBAR_BACK) onSidebarBack(); } : undefined}
+          fill scrollEnabled testID="file-html-frame"
+        />
       </View>
     );
   } else if (text !== null) {

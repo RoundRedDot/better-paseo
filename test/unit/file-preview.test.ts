@@ -217,7 +217,15 @@ describe("file links in the timeline", () => {
     expect(state.remote).not.toHaveBeenCalled();
     await press(path, 0);
     expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path });
-    expect(renderer!.root.findByProps({ testID: "file-html-frame" }).props.html).toBe("<h1>Remote</h1>");
+    const frame = renderer!.root.findByProps({ testID: "file-html-frame" });
+    if (os === "web") {
+      expect(frame.props.html).toMatch(/^<h1>Remote<\/h1><script>/);
+      act(() => frame.props.onMessage("unrelated"));
+      expect(renderer!.root.findByProps({ testID: "file-html-frame" })).toBe(frame);
+    } else {
+      expect(frame.props.html).toBe("<h1>Remote</h1>");
+      expect(frame.props.onMessage).toBeUndefined();
+    }
     expect(getTextFile(path)?.text).toBe("local");
     expect(getTextFile("/resolved/page.html")).toBeNull();
     expect(renderer!.root.findAllByProps({ accessibilityLabel: "Open in browser" })).toHaveLength(0);
