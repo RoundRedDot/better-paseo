@@ -39,7 +39,7 @@ import { useCopy } from "../../ui/use-copy";
 import { formatFullStamp } from "../../ui/time";
 import type { TasksLanguage } from "../i18n";
 import type { SessionTokens } from "../../../shared/tasks-rpc";
-import { archivable, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
+import { archivable, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, openParent as openParentOf, parentOpensInPaseo, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, turnRunning, type TaskHost, type PermissionKind, type TaskCard, type TaskChild } from "../model";
 import type { PermissionButton, StopPhase } from "../actions";
 import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import type { TodoSummary } from "../data/todo-summary";
@@ -331,9 +331,9 @@ export function TaskDetailCards(props: TaskDetailCardsProps) {
       })
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
   }, []);
-  // Another host's file is on that host: this plugin's server would open the same path on its own machine. Its links copy the path.
-  const remote = remoteCard(props.card);
-  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: remote ? undefined : onRevealPath, foreign: remote }), [cwd, home, mode, onRevealPath, remote]);
+  // Remote HTML reads target the task host. Never reveal its paths on this machine.
+  const remoteHostId = hostKeyOf(props.card) ?? undefined;
+  const paths = useMemo(() => ({ roots: pathRootsFor({ cwd }), cwd, home, mode, reveal: remoteHostId ? undefined : onRevealPath, foreign: remoteHostId !== undefined, remoteHostId }), [cwd, home, mode, onRevealPath, remoteHostId]);
   return <NoComposerContext.Provider value><PathContext.Provider value={paths}><TaskDetailContent {...props} /></PathContext.Provider></NoComposerContext.Provider>;
 }
 

@@ -20,7 +20,11 @@ export interface TextFileReply {
 /** Files kept after their panel moved on; a file can run to 1 MB. */
 const KEEP = 8;
 
-// Connection-local: Paseo evaluates the client bundle once per server and plugin.
+// Local entries keep their path keys. A remote read and its resolved alias belong to one host.
+function fileKey(path: string, hostId?: string): string {
+  return hostId === undefined ? path : JSON.stringify([hostId, path]);
+}
+
 const files = new Map<string, TextFileState>();
 const requests = new Map<string, number>();
 const listeners = new Map<string, Set<() => void>>();
@@ -47,21 +51,22 @@ function notify(path: string): void {
  * Reads `path` again, so a press always shows the file as it is now. A reply
  * that a later read has overtaken is dropped.
  */
-export function loadTextFile(path: string, read: (path: string) => Promise<TextFileReply>): Promise<SettledTextFileState | null> {
+export function loadTextFile(path: string, read: (path: string) => Promise<TextFileReply>, hostId?: string): Promise<SettledTextFileState | null> {
+  const key = fileKey(path, hostId);
   const id = ++sequence;
-  requests.set(path, id);
-  const previous = files.get(path);
-  set(path, { status: "loading", text: previous?.text ?? null });
+  requests.set(key, id);
+  const previous = files.get(key);
+  set(key, { status: "loading", text: previous?.text ?? null });
   return read(path).then(
     (reply): SettledTextFileState => reply && reply.text !== null
       ? { status: "ready", text: reply.text, bytes: reply.bytes ?? reply.text.length, path: reply.path, inWorkspace: reply.inWorkspace }
       : { status: "error", text: null, path: reply?.path, error: reply?.error ?? "Could not read the file", errorKind: reply?.errorKind ?? null, bytes: reply?.bytes ?? null },
     (error: unknown): SettledTextFileState => ({ status: "error", text: null, error: error instanceof Error ? error.message : String(error), errorKind: null, bytes: null }),
   ).then((state) => {
-    if (requests.get(path) !== id) return null;
-    requests.delete(path);
-    set(path, state);
-    if (state.status === "ready" && state.path && state.path !== path) set(state.path, state);
+    if (requests.get(key) !== id) return null;
+    requests.delete(key);
+    set(key, state);
+    if (state.status === "ready" && state.path && state.path !== path) set(fileKey(state.path, hostId), state);
     return state;
   });
 }
@@ -80,9 +85,10 @@ function subscribe(path: string, listener: () => void): () => void {
   };
 }
 
-export function useTextFile(path: string): TextFileState | null {
-  const listen = useCallback((listener: () => void) => subscribe(path, listener), [path]);
-  const read = useCallback(() => getTextFile(path), [path]);
+export function useTextFile(path: string, hostId?: string): TextFileState | null {
+  const key = fileKey(path, hostId);
+  const listen = useCallback((listener: () => void) => subscribe(key, listener), [key]);
+  const read = useCallback(() => getTextFile(key), [key]);
   return useSyncExternalStore(listen, read, read);
 }
 

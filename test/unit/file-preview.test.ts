@@ -11,6 +11,8 @@ vi.mock("react-native", () => import("./helpers/rn-mock"));
 const state = vi.hoisted(() => ({
   read: vi.fn(async (input: { cwd: string; path: string; workspaceDirectory?: string; skipContentInWorkspace?: boolean }): Promise<TextFileReply & { path: string; bytes: number }> =>
     ({ path: input.path, text: input.skipContentInWorkspace && input.workspaceDirectory ? null : "# Plan\n\nBody text", bytes: 18, error: null, inWorkspace: Boolean(input.workspaceDirectory) })),
+  hostRpc: true,
+  remote: vi.fn(),
   readPdf: vi.fn(async (input: { cwd: string; path: string; workspaceDirectory?: string; skipContentInWorkspace?: boolean }) =>
     ({ path: input.path, base64: input.skipContentInWorkspace && input.workspaceDirectory ? null : "JVBERi0xLjQK", bytes: 9, error: null, inWorkspace: Boolean(input.workspaceDirectory) })),
   browser: vi.fn(async () => ({ error: null })),
@@ -46,6 +48,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
   useWorkspace: (id: string, select: (workspace: { directory: string }) => unknown) => id ? select({ directory: "/repo" }) : undefined,
   useWorkspaceLayout: (id: string) => state.layout ? { open: (target: unknown, options?: unknown) => state.open(id, target, options) } : null,
   get useFileUrl() { return state.documentFrame ? () => ({ status: "ready", url: "blob:test" }) : undefined; },
+  useHostRpc: (rpc: { name: string }) => state.hostRpc && rpc.name === "file.text" ? state.remote : undefined,
   useRpc: (rpc?: { name?: string }) => {
     if (rpc?.name === "file.reveal") return state.browser;
     if (rpc?.name === "file.home") return readHome;
@@ -166,6 +169,8 @@ describe("file links in the timeline", () => {
       ({ path: input.path, text: input.skipContentInWorkspace && input.workspaceDirectory ? null : "# Plan\n\nBody text", bytes: 18, error: null, inWorkspace: Boolean(input.workspaceDirectory) }));
     state.readPdf.mockReset().mockImplementation(async (input) =>
       ({ path: input.path, base64: input.skipContentInWorkspace && input.workspaceDirectory ? null : "JVBERi0xLjQK", bytes: 9, error: null, inWorkspace: Boolean(input.workspaceDirectory) }));
+    state.hostRpc = true;
+    state.remote.mockReset();
     state.copy.mockClear();
     state.browser.mockClear();
     state.open.mockClear();
@@ -190,6 +195,71 @@ describe("file links in the timeline", () => {
     await act(async () => { link.props.onPress(); });
   };
   const texts = (node: TestRenderer.ReactTestInstance): string => node.children.map((child) => typeof child === "string" ? child : texts(child)).join("");
+
+  const remoteSidebar = (host: string) => React.createElement(SidebarFilePanel, { taskId: host },
+    React.createElement(PathContext.Provider, { value: { roots: [], cwd: "/repo", mode: "relative", foreign: true, remoteHostId: host } },
+      React.createElement(MarkdownView, { text: "[Page](file:///repo/page.html) [Notes](/repo/notes.md)", tokens, variant: "document" })));
+
+  it.each(["web", "ios", "android"])("previews only HTML on its task host on %s", async (os) => {
+    platform.__rnMockOS = os;
+    state.hover = os === "web";
+    const path = "/repo/page.html";
+    await loadTextFile(path, async () => ({ path, text: "local", bytes: 5, error: null }));
+    state.remote.mockResolvedValue({ path: "/resolved/page.html", text: "<h1>Remote</h1>", error: null });
+    act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
+    const press = async (path: string, index: number) => {
+      if (os !== "ios") return pressLink(path);
+      const native = renderer!.root.findAll((node) => typeof node.props.onLinkPress === "function")[0]!;
+      await act(async () => native.props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } }));
+    };
+    await press("/repo/notes.md", 1);
+    expect(state.copy).toHaveBeenCalledWith("/repo/notes.md");
+    expect(state.remote).not.toHaveBeenCalled();
+    await press(path, 0);
+    expect(state.remote).toHaveBeenCalledWith("secondary", { cwd: "/repo", path });
+    expect(renderer!.root.findByProps({ testID: "file-html-frame" }).props.html).toBe("<h1>Remote</h1>");
+    expect(getTextFile(path)?.text).toBe("local");
+    expect(getTextFile("/resolved/page.html")).toBeNull();
+    expect(renderer!.root.findAllByProps({ accessibilityLabel: "Open in browser" })).toHaveLength(0);
+    expect(state.read).not.toHaveBeenCalled();
+    if (os === "web") {
+      const press = (label: string) => act(() => renderer!.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0]!.props.onPress());
+      press("View source");
+      expect(renderer!.root.findAllByProps({ testID: "file-html-frame" })).toHaveLength(0);
+      press("Back");
+      expect(renderer!.root.findAllByProps({ testID: "sidebar-file-panel" })).toHaveLength(0);
+    }
+  });
+
+  it("keeps copying remote HTML paths on hosts without targeted RPCs", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    state.hostRpc = false;
+    act(() => { renderer = TestRenderer.create(remoteSidebar("secondary")); });
+    await pressLink("/repo/page.html");
+    expect(state.copy).toHaveBeenCalledWith("/repo/page.html");
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.browser).not.toHaveBeenCalled();
+  });
+
+  it("shows remote errors without opening a local file or retaining another host's page", async () => {
+    platform.__rnMockOS = "web";
+    state.hover = true;
+    state.remote.mockResolvedValueOnce({ text: "first", error: null })
+      .mockRejectedValueOnce(new Error("Host disconnected"))
+      .mockResolvedValueOnce({ text: null, error: "missing", errorKind: "missing" });
+    act(() => { renderer = TestRenderer.create(remoteSidebar("first")); });
+    await pressLink("/repo/page.html");
+    act(() => renderer!.update(remoteSidebar("second")));
+    await pressLink("/repo/page.html");
+    expect(texts(renderer!.root)).toContain("Host disconnected");
+    expect(renderer!.root.findAllByProps({ testID: "file-html-frame" })).toHaveLength(0);
+    await pressLink("/repo/page.html");
+    expect(texts(renderer!.root)).toMatch(/does not exist|没有这个文件/);
+    expect(state.copy).not.toHaveBeenCalled();
+    expect(state.read).not.toHaveBeenCalled();
+    expect(state.browser).not.toHaveBeenCalled();
+  });
 
   it("opens sidebar files in place and discards the preview on a task switch", async () => {
     platform.__rnMockOS = "web";

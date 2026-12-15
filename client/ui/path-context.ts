@@ -16,9 +16,10 @@ export interface PathContextValue {
   /**
    * The paths are another machine's (another host's task on the all-hosts
    * board): this plugin's server would read, open or reveal the same path on
-   * its own machine, so nothing does. Links copy the path; images show it.
+   * its own machine. Only a host-targeted read may preview these files.
    */
   foreign?: boolean;
+  remoteHostId?: string;
 }
 
 const NO_ROOTS: PathContextValue = { roots: [], mode: "relative" };
