@@ -231,6 +231,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
         });
         await page.getByTestId("lane-review").getByTestId(`task-card-${history.id}`).getByTestId("task-card-title").click();
         await page.getByTestId("detail-title").filter({ hasText: "Long history" }).waitFor();
+        await page.getByTestId("detail-prompt-more").waitFor({ timeout: 8000 });
         await page.getByTestId("detail-message-more").filter({ hasText: "Show less" }).waitFor({ timeout: 8000 });
         const messages = page.getByTestId("detail-tab-messages-scroll");
         await messages.evaluate((node) => { node.scrollTop = node.scrollHeight; });
@@ -306,11 +307,15 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await page.getByTestId("detail-chat-open").click({ timeout: 10000 });
       const scroll = page.getByTestId("detail-chat").getByTestId("agent-chat-scroll");
       const title = scroll.getByText("2. Build the queue", { exact: true });
+      const checklist = scroll.getByText("Tasks", { exact: true });
+      await checklist.click({ timeout: 15_000 });
       await title.waitFor({ timeout: 15_000 });
       await expect.poll(() => scroll.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
       const bounds = (await scroll.boundingBox())!;
       const row = (await title.boundingBox())!;
       expect(bounds.x + bounds.width - row.x - row.width).toBeCloseTo(16, 0);
+      await checklist.click();
+      await title.waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await client.close();
@@ -401,6 +406,46 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("conversation preview on the
       await expect.poll(top).toBe(await limit());
       await page.setViewportSize({ width: 1490, height: 780 });
       await expect.poll(top).toBe(await limit());
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+      await page.close();
+    }
+  });
+
+  it("only folds Markdown that actually overflows the message preview", async () => {
+    const { page, serverId, errors } = await connectPage(browser, web.url, daemon.host, { width: 1600, height: 1050 });
+    const client = await connect(daemon.host);
+    try {
+      const create = (title: string, prompt: string) => client.api.agents.create({ config: { provider: "bp-lanes/lanes" }, cwd, title, prompt });
+      const short = await create("Soft breaks", Array.from({ length: 11 }, (_, i) => `Line ${i}`).join("\n"));
+      const wrapped = await create("Wrapped text", "自动换行的消息。".repeat(70));
+      await page.getByText(/^Skip setup$/).click({ timeout: 10_000 }).catch(() => {});
+      await allowPlugin(page, 60_000);
+      await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);
+      await allowPlugin(page, 10_000);
+      const select = async (agentId: string) => {
+        await page.getByTestId(`task-card-${agentId}`).click({ timeout: 20_000 });
+        await page.getByTestId("detail-tab-messages").click();
+      };
+      const body = page.getByTestId("detail-prompt-text");
+      const more = page.getByTestId("detail-prompt-more");
+      const height = () => body.evaluate((node) => node.getBoundingClientRect().height);
+      await select(short.id);
+      await body.getByText(/Line 10/).waitFor();
+      await expect.poll(() => more.count()).toBe(0);
+      expect(await page.getByTestId("detail-prompt-fade").count()).toBe(0);
+
+      await select(wrapped.id);
+      await body.getByText(/自动换行/).waitFor();
+      await more.waitFor({ timeout: 5000 });
+      const folded = await height();
+      const full = (await page.getByTestId("detail-prompt-measure").boundingBox())!.height;
+      expect(full).toBeGreaterThan(folded);
+      await more.click();
+      await expect.poll(height).toBe(full);
+      await more.click();
+      await expect.poll(height).toBe(folded);
       expect(errors).toEqual([]);
     } finally {
       await client.close();

@@ -2113,8 +2113,6 @@ function TimelineTextBody(props: Inner & {
   const translated = inlineTranslationText(props.translation);
   const text = translated ?? prompt.text;
   const translationStreaming = inlineTranslationStreaming(props.translation);
-  const lines = errorLines(text);
-  const long = lines.length > PROMPT_LINES || text.length > 600;
   const markdown = <PathContext.Provider value={imagePaths}>
     <MarkdownView text={text} codexDirectives={codex} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
   </PathContext.Provider>;
@@ -2130,8 +2128,6 @@ function TimelineTextBody(props: Inner & {
           tokens={tokens}
           line={line}
           limit={PROMPT_LINES}
-          total={lines.length}
-          long={long}
           expanded={expanded}
           fadeColor={tokens.card.background}
           touch={props.touch}

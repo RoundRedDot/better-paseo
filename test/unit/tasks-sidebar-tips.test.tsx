@@ -445,6 +445,8 @@ describe("sidebar action tips", () => {
     expect(tip(host(root, "detail-subtasks-more"))).toBe(words.details.subtasksShowAll(12));
     await act(async () => host(root, "detail-subtasks-more").props.onPress());
     expect(tip(host(root, "detail-subtasks-more"))).toBe(words.showFewer);
+    const limit = host(root, "detail-prompt-text").props.style.maxHeight;
+    await act(async () => host(root, "detail-prompt-measure").props.onLayout({ nativeEvent: { layout: { height: limit * 1.1 } } }));
     expect(tip(host(root, "detail-prompt-more"))).toBe(words.details.showAll(11));
     await act(async () => host(root, "detail-prompt-more").props.onPress());
     expect(tip(host(root, "detail-prompt-more"))).toBe(words.details.showLess);

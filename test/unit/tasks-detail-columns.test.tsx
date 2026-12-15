@@ -691,6 +691,9 @@ describe("details columns", () => {
     }
     await act(async () => { renderer = TestRenderer.create(<LiveDetails />); });
     expect(host(renderer!.root, "detail-prompt-text").props.style).toMatchObject({ overflow: "scroll" });
+    for (const id of ["detail-prompt", "detail-human", "detail-message"]) {
+      await act(async () => host(renderer!.root, `${id}-measure`).props.onLayout({ nativeEvent: { layout: { height: 1000 } } }));
+    }
     expect(host(renderer!.root, "detail-prompt-more").props.accessibilityState.expanded).toBe(false);
     for (const id of ["detail-human", "detail-message"]) {
       expect(host(renderer!.root, `${id}-text`).props.style).toBeNull();
@@ -780,21 +783,40 @@ describe("detail message typography", () => {
   });
 
   it.each([
-    ["10 lines", Array(10).fill("line").join("\n"), false],
-    ["11 lines", Array(11).fill("line").join("\n"), true],
-    ["600 code units", "a".repeat(600), false],
-    ["601 code units", "a".repeat(601), true],
-    ["trailing blank lines", Array(10).fill("line").join("\n") + "\n\n", false],
-  ])("uses the long-message threshold for all three messages: %s", async (_name, text, long) => {
-    const message = (suffix: string) => ({ prompt: { state: "ready" as const, text, timestamp: suffix }, load() {} });
+    ["soft breaks", Array(11).fill("line").join("\n")],
+    ["wrapped text", "word ".repeat(90)],
+    ["long source", "word ".repeat(125)],
+  ])("updates all three folds after layout changes for %s", async (_name, text) => {
+    motion.reduced = true;
+    const message = (timestamp: string) => ({ prompt: { state: "ready" as const, text, timestamp }, load() {} });
     await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...props(false)} columns={false}
       firstPrompt={message("2026-10-20T08:00:00Z")} humanMessage={message("2026-10-20T08:01:00Z")} lastMessage={message("2026-10-20T08:02:00Z")} />); });
     for (const id of ["detail-prompt", "detail-human", "detail-message"]) {
-      expect(renderer!.root.findAll((node) => typeof node.type === "string" && node.props.testID === `${id}-more`)).toHaveLength(long ? 1 : 0);
+      const root = renderer!.root;
+      const body = host(root, `${id}-text`);
+      const line = variantMetrics("document", body.findByType(MarkdownView).props.size, true).bodyLineHeight;
+      const measure = (lines: number) => act(async () => host(root, `${id}-measure`).props.onLayout({ nativeEvent: { layout: { height: lines * line } } }));
+      const toggle = () => act(async () => host(root, `${id}-more`).props.onPress());
+      for (const lines of [2, 10, 14, 9]) {
+        await measure(lines);
+        if (lines <= 10) {
+          expect(body.props.style).toBeNull();
+          expect(root.findAllByProps({ testID: `${id}-more` })).toHaveLength(0);
+          expect(root.findAllByProps({ testID: `${id}-fade` })).toHaveLength(0);
+          continue;
+        }
+        expect(texts(host(root, `${id}-more`))).toEqual(["Show all · 14 lines"]);
+        expect(body.props.style.maxHeight).toBe(10 * line);
+        await toggle();
+        expect(body.props.style).toBeNull();
+        await toggle();
+        expect(body.props.style.maxHeight).toBe(10 * line);
+      }
     }
   });
 
   it.each(["web", "ios", "android"])("follows Paseo's body size for all three messages on %s", async (os) => {
+    motion.reduced = true;
     vi.stubGlobal("__rnMockOS", os);
     const message = (text: string) => ({ prompt: { state: "ready" as const, text: text.repeat(80) }, load() {} });
     const detailProps: TaskDetailCardsProps = {
@@ -814,6 +836,7 @@ describe("detail message typography", () => {
         expect(section.findByType(MarkdownView).props.size).toBe(size);
         expect(section.findByType(MarkdownView).props).toMatchObject({ variant: "document", compact: detailProps.touch });
         expect(host(section, `${id}-text`).props.style).toMatchObject({ maxHeight: 10 * variantMetrics("document", size, detailProps.touch).bodyLineHeight });
+        await act(async () => host(section, `${id}-measure`).props.onLayout({ nativeEvent: { layout: { height: 1000 } } }));
         const more = host(section, `${id}-more`);
         expect(more.findByType(Icon).props.name).toBe("ChevronsDown");
         expect(more.props.accessibilityState.expanded).toBe(false);
