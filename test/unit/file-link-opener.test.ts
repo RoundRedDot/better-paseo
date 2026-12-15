@@ -19,13 +19,12 @@ vi.mock("../../client/components/link-card", () => ({
 }));
 await import("./helpers/quiet-renderer");
 const { act, create } = await import("react-test-renderer");
-const { seedMarkBitmaps } = await import("../../client/components/marks");
+const { FILE_OPEN_ICONS } = await import("../../client/components/file-open-icons");
 const { updateEnhancerPreferences } = await import("../../client/preferences");
 const { useLinkServices } = await import("../../client/components/use-link-card");
 
 it("only offers the selected file opener on the local daemon and opens the original path", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  seedMarkBitmaps({ "editor:system-file": "system.png", "editor:vscode": "code.png" });
   updateEnhancerPreferences({ language: "zh", fileOpenApp: "system" });
   const tokens = {} as LinkCardConfig["tokens"];
   function View() {
@@ -38,9 +37,9 @@ it("only offers the selected file opener on the local daemon and opens the origi
   expect(opener()).toBeUndefined();
   host.local = true;
   act(() => tree.update(React.createElement(View)));
-  expect(opener()).toMatchObject({ icon: "system.png", tip: "用系统应用打开" });
+  expect(opener()).toMatchObject({ icon: FILE_OPEN_ICONS.system, tip: "用系统应用打开" });
   act(() => updateEnhancerPreferences({ fileOpenApp: "vscode" }));
-  expect(opener()).toMatchObject({ icon: "code.png", tip: "用 VS Code 打开" });
+  expect(opener()).toMatchObject({ icon: FILE_OPEN_ICONS.vscode, tip: "用 VS Code 打开" });
   opener()!.open("/tmp/report.html", "/tmp");
   expect(host.reveal).toHaveBeenCalledWith({ path: "/tmp/report.html", cwd: "/tmp", expectedApp: "vscode" });
   act(() => tree.unmount());

@@ -11,7 +11,7 @@ import { useEnhancerPreferences } from "../preferences";
 import { resolveLanguage } from "../i18n/settings-strings";
 import type { ExtendedThemeTokens } from "./theme-tokens";
 import { paneIdFor, retainLinkPane, updateLinkPane, type LinkCardConfig } from "./link-card";
-import { fileOpenMark, useMarkBitmap } from "./marks";
+import { FILE_OPEN_ICONS } from "./file-open-icons";
 import { fileOpenTip, type TitleLookup } from "./link-card-model";
 import { useGoogleFaviconLookup } from "./use-favicon-lookup";
 import type { FaviconLookup } from "./favicon-cache";
@@ -43,7 +43,6 @@ export interface LinkServices {
 export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const { linkTitles, googleFavicons, language, fileOpenApp } = useEnhancerPreferences();
   const local = useIsLocalDaemon();
-  const appIcon = useMarkBitmap(local ? fileOpenMark(fileOpenApp) : undefined);
   const favicon = useGoogleFaviconLookup(googleFavicons);
   const ask = useRpc(linkTitleRpc);
   const reveal = useRpc(revealPathRpc);
@@ -56,8 +55,8 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const zh = resolveLanguage(language) === "zh";
   const config = useMemo<LinkCardConfig>(() => ({
     tokens, zh, openBrowserBeside, googleAllowed: googleFavicons,
-    opener: appIcon ? {
-      icon: appIcon,
+    opener: local ? {
+      icon: FILE_OPEN_ICONS[fileOpenApp],
       tip: fileOpenTip(fileOpenApp, zh),
       open: (path, cwd) => revealWithSetting(reveal, toast, cwd, path),
     } : undefined,
@@ -77,7 +76,7 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
     lookup: linkTitles
       ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false, maxAgeMs: result?.maxAgeMs }))
       : null,
-  }), [tokens, zh, appIcon, fileOpenApp, openBrowserBeside, googleFavicons, linkTitles, ask, reveal, stat, toast]);
+  }), [tokens, zh, local, fileOpenApp, openBrowserBeside, googleFavicons, linkTitles, ask, reveal, stat, toast]);
   // Held while the view is mounted (keyed by pane alone), and updated on its
   // own: a settings change never releases the pane, so an open card stays.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- registered once per pane; the effect below keeps it current
