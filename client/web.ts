@@ -607,8 +607,8 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
   if (Platform.OS !== "web") return () => {};
   const panel = node as HTMLElement;
   const row = anchor as HTMLElement;
-  const content = row.closest<HTMLElement>(`[${PLUGIN_ROOT_ATTRIBUTE}]`)!;
-  const viewport = options.maximized ? row.closest<HTMLElement>("[data-window-content]")! : null;
+  const content = row.closest<HTMLElement>(`[${PLUGIN_ROOT_ATTRIBUTE}]`);
+  const viewport = options.maximized ? row.closest<HTMLElement>("[data-window-content]") : null;
   const view = panel.ownerDocument.defaultView!;
   panel.setAttribute("popover", "manual");
   panel.style.position = "fixed";
@@ -657,13 +657,13 @@ export function openPreviewLayer(node: unknown, anchor: unknown, close: () => vo
       applyFrame(frame);
       return;
     }
-    const contentRect = content.getBoundingClientRect();
+    const contentRect = content?.getBoundingClientRect() ?? { left: 0, right: view.innerWidth };
     const left = Math.max(8, contentRect.left);
     const right = Math.min(view.innerWidth - 8, contentRect.right);
     panel.style.width = `${Math.max(0, right - left)}px`;
     panel.style.left = `${left}px`;
     if (options.maximized) {
-      const viewportRect = viewport!.getBoundingClientRect();
+      const viewportRect = viewport?.getBoundingClientRect() ?? { top: 0, bottom: view.innerHeight };
       const { margin, maximizedGap } = PREVIEW_LIMIT;
       const top = Math.max(margin, viewportRect.top) + maximizedGap;
       const bottom = Math.min(view.innerHeight - margin, viewportRect.bottom) - maximizedGap;

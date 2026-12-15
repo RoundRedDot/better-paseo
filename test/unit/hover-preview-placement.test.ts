@@ -154,7 +154,7 @@ function layer(contentLeft: number, contentWidth: number, viewportWidth = 1600, 
   const content = { getBoundingClientRect: () => ({ left: contentLeft, right: contentLeft + contentWidth }) };
   const viewport = { top: 64, bottom: 800 };
   const anchor = {
-    closest: vi.fn((selector: string) => selector === "[data-window-content]"
+    closest: vi.fn((selector: string): typeof content | { getBoundingClientRect: () => typeof viewport } | null => selector === "[data-window-content]"
       ? { getBoundingClientRect: () => viewport } : content),
     getBoundingClientRect: () => ({ left: contentLeft - 8, right: contentLeft - 8 + anchorWidth, top: anchorTop, bottom: anchorTop + 26 }),
   };
@@ -394,6 +394,20 @@ describe("hover preview entrance", () => {
 });
 
 describe("maximizing a hover preview", () => {
+  it.each([true, false])("maximizes without a window marker (plugin root present: %s)", (root) => {
+    const { panel, anchor, close, release } = layer(200, 700);
+    release();
+    const content = anchor.closest("[data-bcroot]");
+    anchor.closest.mockImplementation((selector) => selector === "[data-bcroot]" && root ? content : null);
+    const dispose = openPreviewLayer(panel, anchor, close, { maximized: true });
+    expect(panel.style.top).toBe("24px");
+    expect(panel.style.height).toBe("852px");
+    expect(panel.style.left).toBe(root ? "200px" : "8px");
+    expect(panel.style.width).toBe(root ? "700px" : "1584px");
+    dispose();
+    expect(panel.hidePopover).toHaveBeenCalledTimes(2);
+  });
+
   /** Hovers, then maximizes the same panel, as the preview's re-render does. */
   function maximize() {
     const hover = layer(200, 700);
