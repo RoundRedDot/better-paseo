@@ -83,6 +83,23 @@ const makeContext = (): RenderContext => {
   };
 };
 
+function mountTable(table: Tokens.Table) {
+  const context = makeContext();
+  const natural = columnWidths(table, context.metrics);
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  act(() => {
+    renderer = TestRenderer.create(React.createElement(MdTable, { token: table, context, open: false, keyPrefix: "fit" }));
+  });
+  const outer = renderer.root.find((node) => typeof node.props.onLayout === "function");
+  const layout = (width: number) => act(() => outer.props.onLayout({ nativeEvent: { layout: { width, height: 120 } } }));
+  const widths = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID)
+    .map((cell) => {
+      const style = Object.assign({}, ...cell.props.style);
+      return style.width === "auto" ? style.minWidth : style.width;
+    });
+  return { renderer, natural, layout, widths };
+}
+
 describe("Markdown table width fitting (#56)", () => {
   const metrics = variantMetrics("document", tokens.typography.content.size);
 
@@ -94,19 +111,7 @@ describe("Markdown table width fitting (#56)", () => {
   it("wraps the longest column first as the chat narrows", () => {
     const table = parseTable(["| Task | Status | Summary |", "| --- | --- | --- |",
       "| **ABC-123** | `In Progress` | " + "说明与行内代码 `LongIdentifier` ".repeat(10) + "|"].join("\n"));
-    const context = makeContext();
-    const natural = columnWidths(table, context.metrics);
-    let renderer!: ReturnType<typeof TestRenderer.create>;
-    act(() => {
-      renderer = TestRenderer.create(React.createElement(MdTable, { token: table, context, open: false, keyPrefix: "fit" }));
-    });
-    const outer = renderer.root.find((node) => typeof node.props.onLayout === "function");
-    const layout = (width: number) => act(() => outer.props.onLayout({ nativeEvent: { layout: { width, height: 120 } } }));
-    const widths = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID)
-      .map((cell) => {
-        const style = Object.assign({}, ...cell.props.style);
-        return style.minWidth ?? style.width;
-      });
+    const { renderer, natural, layout, widths } = mountTable(table);
     layout(800);
     expect(widths().slice(0, 2)).toEqual(natural.slice(0, 2));
     expect(widths()[2]).toBeLessThan(natural[2]!);
@@ -117,6 +122,44 @@ describe("Markdown table width fitting (#56)", () => {
     layout(4000);
     expect(widths().slice(0, 3)).toEqual(natural);
     act(() => renderer.unmount());
+  });
+
+  it.each(["ios", "android", "web"])("fits four long columns on %s across viewport changes", (platform) => {
+    const os = globalThis as { __rnMockOS?: string };
+    const previousOS = os.__rnMockOS;
+    os.__rnMockOS = platform;
+    const table = parseTable([
+      "| Stage | Branch | Implementation | Checks |",
+      "| --- | --- | --- | --- |",
+      "| **Slice 2** 键盘接入与词库更新阶段的回归测试 | `origin/feature/keyboard-integration` | " +
+        "只读映射与校验失败回退 ".repeat(10) + "| `scripts/keyboard/run_tests.py` 84/84 通过 |",
+    ].join("\n"));
+    const { renderer, natural, layout, widths } = mountTable(table);
+    const overflow = () => renderer.root.findAllByProps({ testID: "markdown-table-overflow-hint" }).length > 0;
+    try {
+      for (const width of [360, 320, 1200, 360]) {
+        layout(width);
+        const columns = widths().slice(0, 4);
+        expect(widths().slice(4)).toEqual(columns);
+        if (platform === "web" && width === 320) {
+          expect(columns).toEqual(natural);
+          expect(overflow()).toBe(true);
+          continue;
+        }
+        if (width === 1200 || platform === "web") {
+          expect(overflow()).toBe(false);
+          expect(columns.reduce((sum, value) => sum + value, 0)).toBeLessThan(width);
+          continue;
+        }
+        expect(Math.min(...columns)).toBeGreaterThanOrEqual(180);
+        expect(Math.max(...columns)).toBeLessThanOrEqual(240);
+        expect(columns[2]).toBeLessThan(natural[2]!);
+        expect(overflow()).toBe(true);
+      }
+    } finally {
+      act(() => renderer.unmount());
+      os.__rnMockOS = previousOS;
+    }
   });
 
   it("keeps natural widths and shows a right-edge overflow fade until scrolled", () => {
@@ -136,7 +179,7 @@ describe("Markdown table width fitting (#56)", () => {
     const cells = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID);
     const width = (index: number) => {
       const style = Object.assign({}, ...cells()[index]!.props.style);
-      return style.minWidth ?? style.width;
+      return style.width === "auto" ? style.minWidth : style.width;
     };
     act(() => outer.props.onLayout({ nativeEvent: { layout: { width: 360, height: 120 } } }));
     expect(width(0)).toBe(columnWidths(table, context.metrics)[0]);

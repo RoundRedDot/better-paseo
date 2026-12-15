@@ -92,16 +92,26 @@ const NO_RANGES: readonly CellRange[] = [];
 // Half the control sits outside the table; the scroll content also has right padding.
 const CORNER_ROOM = FLOAT.control / 2;
 const TABLE_INSETS = CORNER_ROOM + TABLE_DIVIDER_WIDTH * 2 + space.xs;
+const NATIVE_LONG_COLUMN = 200;
 
 // Keep short columns intact and share the remaining space among longer ones.
-// When even minimum widths cannot fit, keep the horizontally scrollable layout.
+// On native, scroll cramped tables but still wrap long prose within each column.
 function columnLimit(natural: number[], containerWidth: number, minimum: number): number {
   let remaining = containerWidth - TABLE_INSETS;
-  if (remaining < minimum * natural.length) return Infinity;
+  const tooNarrow = remaining < minimum * natural.length;
+  if (remaining <= 0 || (tooNarrow && Platform.OS === "web")) return Infinity;
   const sorted = [...natural].sort((a, b) => a - b);
+  // One long description can wrap beside short labels. Several long columns
+  // need room to read even when their minimum cell frames technically fit.
+  const multipleLong = (sorted[sorted.length - 2] ?? 0) >= NATIVE_LONG_COLUMN;
+  const scrollWidth = Math.min(remaining, NATIVE_LONG_COLUMN);
+  if (tooNarrow) return sorted[sorted.length - 1]! > scrollWidth ? scrollWidth : Infinity;
   for (const [index, width] of sorted.entries()) {
     const share = Math.floor(remaining / (sorted.length - index));
-    if (width > share) return share;
+    if (width > share) {
+      if (Platform.OS !== "web" && multipleLong && share < scrollWidth) return scrollWidth;
+      return share;
+    }
     remaining -= width;
   }
   return Infinity;
