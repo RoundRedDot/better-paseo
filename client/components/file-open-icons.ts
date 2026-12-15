@@ -41,7 +41,7 @@ export const FILE_OPEN_ICONS: Record<FileOpenApp, readonly string[]> = {
     "M6.5 13V6.5h11 M17.5 11v6.5h-11",
   ],
   sublime: ["M4 7 20 2v5l-8 2.5 8 2.5v5L4 22v-5l8-2.5L4 12Z M4 12l8-2.5 M12 14.5l8-2.5"],
-  vim: ["M3 5h7 M6.5 5v11.5h2L18 5 M15 5h6", "M3.5 10 1.5 12 12 22.5 22.5 12l-3-3 M10 4l2-2 2 2"],
+  vim: ["M3 5h8v3H9v7l7-7h-2V5h8v3h-2L9 21H6V8H3Z M3 11l-2 2 3 3 M12 3l1-1 1 1 M19 13l3 2-7 7-2-2"],
   nvim: ["M3 17V7l5-5 8 12V2l5 5v10l-5 5L8 10v12Z M8 2v8 M16 14v8"],
   xcode: [
     "M13.5 8.2 2.8 18.4a1.9 1.9 0 0 0 2.8 2.8L15.8 10.5",
