@@ -17,7 +17,7 @@ export interface TextFileReply {
   errorKind?: TextFileErrorKind;
 }
 
-/** Files kept after their panel moved on; a file can run to 1 MB. */
+/** Files kept after their panel moved on. */
 const KEEP = 8;
 
 // Local entries keep their path keys. A remote read and its resolved alias belong to one host.

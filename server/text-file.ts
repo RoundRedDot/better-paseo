@@ -1,4 +1,5 @@
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
+import { isHtmlPath } from "../shared/file-rpc";
 import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/text-file-rpc";
 
 /**
@@ -7,6 +8,8 @@ import { isPdfPath, previewsAsText, type TextFileErrorKind } from "../shared/tex
  * away for anything larger.
  */
 export const MAX_TEXT_BYTES = 1024 * 1024;
+// Self-contained HTML previews often embed images as data URLs.
+export const MAX_HTML_BYTES = 10 * 1024 * 1024;
 /** Cap for base64-encoded PDF payloads sent over RPC for outside-workspace preview. */
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -65,7 +68,7 @@ export async function readTextFile(target: string, limit = MAX_TEXT_BYTES): Prom
  * judged by the link and by the file it resolves to, so a `notes.md` that
  * links to a key file is refused.
  */
-export async function previewTextFile(target: string, limit = MAX_TEXT_BYTES): Promise<TextFileResult> {
+export async function previewTextFile(target: string, limit = isHtmlPath(target) ? MAX_HTML_BYTES : MAX_TEXT_BYTES): Promise<TextFileResult> {
   if (!previewsAsText(target)) return { error: "Not a text file type", errorKind: "unsupported" };
   let real: string;
   try {

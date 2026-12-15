@@ -47,6 +47,7 @@ const FILE_ERRORS: Record<TextFileErrorKind, { en: string; zh: string }> = {
 };
 
 const STRINGS = {
+  htmlTooLarge: { en: "The HTML file is larger than 10 MB", zh: "HTML 文件超过 10 MB" },
   loading: { en: "Loading…", zh: "正在读取…" },
 };
 
@@ -55,7 +56,8 @@ function say(text: { en: string; zh: string }, language = getEnhancerPreferences
 }
 
 /** The panel's message for a failed read. */
-export function fileErrorText(errorKind: TextFileErrorKind | null, error: string, language = getEnhancerPreferences().language): string {
+export function fileErrorText(errorKind: TextFileErrorKind | null, error: string, language = getEnhancerPreferences().language, path = ""): string {
+  if (errorKind === "too_large" && isHtmlPath(path)) return say(STRINGS.htmlTooLarge, language);
   if (!errorKind) return error;
   const message = say(FILE_ERRORS[errorKind], language);
   return errorKind === "read_failed" ? `${message}: ${error}` : message;
@@ -406,7 +408,7 @@ export function useFilePreview(context: FilePreviewContext, knownPath?: string):
       const language = getEnhancerPreferences().language;
       const message = pdf && errorKind === "too_large"
         ? (resolveLanguage(language) === "zh" ? "PDF 超过 10 MB，请用外部应用打开" : "The PDF is larger than 10 MB; open it externally")
-        : fileErrorText(errorKind, error, language);
+        : fileErrorText(errorKind, error, language, resolvedPath ?? absolutePath);
       const separator = resolveLanguage(language) === "zh" ? "：" : ": ";
       toast.error(errorKind === "missing" || errorKind === "ambiguous" ? message + separator + shortenHome(resolvedPath ?? absolutePath, home) : message);
     };
@@ -591,7 +593,7 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   } else if (text !== null) {
     body = <PreviewLines text={text} lines={lines} tokens={tokens} style={mono} />;
   } else {
-    const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language) : say(STRINGS.loading, language);
+    const message = file?.status === "error" ? fileErrorText(file.errorKind, file.error, language, file.path ?? shownPath) : say(STRINGS.loading, language);
     body = <View style={{ paddingVertical: space.md }}>
       <Text style={{ color: tokens.foregroundMuted, fontFamily: tokens.fontUi,
         fontSize: TYPE.label.size, lineHeight: TYPE.label.lineHeight }}>{message}</Text>

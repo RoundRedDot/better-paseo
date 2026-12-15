@@ -46,15 +46,15 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     // Workspace files go straight to the host file panel, regardless of size.
     const html = path.join(daemon.home, "report page.html");
     const preview = path.join(daemon.home, "preview.html");
-    fs.writeFileSync(preview, "<!doctype html><input value='ab'><p>Preview body</p>");
+    fs.writeFileSync(preview, "<!doctype html>" + " ".repeat(2 * 1024 * 1024) + "<input value='ab'><p>Preview body</p>");
     const configDirectory = path.join(cwd, ".config");
     fs.mkdirSync(configDirectory);
     const homeConfig = `~/${path.relative(homedir(), configDirectory)}/config`;
     fs.writeFileSync(path.join(configDirectory, "config"), Buffer.alloc(1024));
     fs.mkdirSync(path.join(directory, "verification.xcresult"));
     fs.writeFileSync(path.join(directory, "notes.md"), "# Sidebar report");
-    // Small HTML files now open in HtmlFrame. Exercise the external browser path on both hosts.
-    fs.writeFileSync(html, "<title>Report</title>" + " ".repeat(2 * 1024 * 1024));
+    // Above 10 MB, desktop links still open in the external browser.
+    fs.writeFileSync(html, "<title>Report</title>" + " ".repeat(10 * 1024 * 1024));
     fs.writeFileSync(file, "");
     fs.truncateSync(file, 198 * 1024 * 1024);
     connection = await connect(daemon.host, "better-paseo-file-link");
