@@ -80,6 +80,7 @@ export interface CardTokens {
    * matches the card and a half-pixel line in it disappears.
    */
   buttonBorder: string;
+  ticketRule: string;
   /** A neutral pill's fill (branch, folder, path, PR, a label without colour). */
   pillFill: string;
   /** Foreground at 7% (10% dark). Kept for contrast and subtask rows; buttons do not paint it on hover or press. */
@@ -236,6 +237,7 @@ function cardTokens(colors: PluginTheme["colors"], isDark: boolean, danger: stri
     buttonShadowHover: CARD_SHADOW[isDark ? "dark" : "light"].hover,
     pillBorder: mixBorder(colors.border, fg, isDark ? 0.08 : 0.05),
     buttonBorder: mixBorder(colors.border, fg, isDark ? 0.2 : 0.05),
+    ticketRule: mix(background, fg, 0.36),
     pillFill: mix(background, fg, isDark ? 0.06 : 0.035),
     controlHover: mix(background, fg, isDark ? 0.1 : 0.07),
     segmentOn: mix(background, fg, isDark ? 0.14 : 0.09),

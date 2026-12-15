@@ -150,7 +150,7 @@ describe("scheduled task card: surface", () => {
       expect(styleOf(tree.root, `task-card-ticket-notch-${side}`)).toMatchObject({ width: REACH, height: REACH * 2, overflow: "hidden" });
     }
     const rule = styleOf(tree.root, "task-card-ticket-rule");
-    expect(rule).toMatchObject({ height: TICKET_RULE.width, ...dashedRule(tokens.card.buttonBorder) });
+    expect(rule).toMatchObject({ height: 1, ...dashedRule(theme === DARK ? "#6d6d72" : "#adadae") });
     expect(String(rule.experimental_backgroundImage)).toContain(`${TICKET_RULE.dash}px, transparent ${TICKET_RULE.dash}px, transparent ${TICKET_RULE.dash + TICKET_RULE.gap}px`);
     expect(rule).toMatchObject({ experimental_backgroundSize: `${TICKET_RULE.dash + TICKET_RULE.gap}px 100%`, experimental_backgroundRepeat: "repeat-x" });
     // Neither the surface nor its parts take a touch or a screen reader's focus.
@@ -220,7 +220,7 @@ describe("scheduled task card: surface", () => {
     expect(styleOf(tree.root, "task-card-ticket-stub")).toEqual({ height: 10 });
     expect(styleOf(tree.root, `task-card-${card.id}`)).toMatchObject({ backgroundColor: "transparent", borderColor: "transparent", boxShadow: "none" });
     expect(styleOf(tree.root, "task-card-ticket-tail-surface")).toMatchObject({ backgroundColor: tokens.card.background, borderColor: tokens.card.border, boxShadow: tokens.card.shadow });
-    expect(styleOf(tree.root, "task-card-ticket-rule")).toMatchObject(dashedRule(tokens.card.buttonBorder));
+    expect(styleOf(tree.root, "task-card-ticket-rule")).toMatchObject(dashedRule(theme === DARK ? "#6d6d72" : "#adadae"));
     // A row below the title takes the stub's place; the same rows stay mounted either way.
     await act(async () => tree.update(element(card, { theme: theme as never })));
     expect(all(tree.root, "task-card-ticket-stub")).toHaveLength(0);
@@ -306,10 +306,9 @@ describe("scheduled task card: where the notches land", () => {
     const rule = at(frames, "task-card-ticket-rule");
     expect(rule.left).toBeCloseTo(root.left + REACH + TICKET_RULE.inset);
     expect(rule.left + rule.width).toBeCloseTo(root.left + root.width - REACH - TICKET_RULE.inset);
-    // Its half point runs from the band's centre down, starting on a device pixel.
+    // Its stroke runs from the band's centre down, starting on a device pixel.
     expect(rule.top).toBeCloseTo(centre);
-    // Fabric rounds the half point to a 3x screen's pixel grid: one or two device pixels.
-    expect(Math.abs(rule.height - TICKET_RULE.width)).toBeLessThanOrEqual(1 / 3 / 2 + 0.01);
+    expect(rule.height).toBeCloseTo(1);
   });
 
   const FOLDED = { availability: { issue: { code: "workspace_unavailable", detail: null }, blocked: {} } as TaskCard["availability"] };

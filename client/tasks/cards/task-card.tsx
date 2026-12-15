@@ -1915,8 +1915,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     dashed,
     shadow,
     notchFocus: focusRing ? `inset ${focusRing}` : undefined,
-    // The theme border all but vanishes on a dark card; a chosen, highlighted or failed card's rule takes its tinted border.
-    rule: props.highlighted || props.current || failed ? borderColor : look.buttonBorder,
+    rule: props.highlighted || props.current || failed ? borderColor : look.ticketRule,
   };
   // A ticket's sections paint its surface; the card itself only lays the rows out.
   const rootStyle = scheduled ? [cardStyle, { backgroundColor: "transparent", borderColor: "transparent", boxShadow: "none" } as ViewStyle] : cardStyle;
