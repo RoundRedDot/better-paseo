@@ -211,17 +211,15 @@ describe("Markdown code window", () => {
     expect(buttons("Open Markdown in a window")).toHaveLength(1);
   });
 
-  it.each([
-    [false, false], [true, false], [false, true], [true, true],
-  ])("uses preview settings for raw text (numbers: %s, stripes: %s)", (previewLineNumbers, previewStripes) => {
+  it.each([false, true])("always shades raw text (numbers: %s)", (previewLineNumbers) => {
     platform.__rnMockOS = "web";
-    updateEnhancerPreferences({ previewLineNumbers, previewStripes, previewWrap: false });
+    updateEnhancerPreferences({ previewLineNumbers, previewWrap: false });
     const text = "# Heading\n\n**raw** &amp;\n";
     render("markdown", text);
     press("Open Markdown in a window");
     press("Show raw text");
     expect(hosts("preview-line-numbers")).toHaveLength(previewLineNumbers ? 1 : 0);
-    expect(hosts("preview-line-stripes")).toHaveLength(previewStripes ? 1 : 0);
+    expect(hosts("preview-line-stripes")).toHaveLength(1);
     const body = hosts("hover-preview")[0]!;
     const raw = body.findByType(PreviewLines);
     expect(raw.props.text).toBe(text);
@@ -232,9 +230,9 @@ describe("Markdown code window", () => {
     expect(wrap.props.disabled).toBe(false);
     act(() => wrap.props.onPress());
     expect(header.find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Do not wrap lines").props.disabled).toBe(false);
-    act(() => updateEnhancerPreferences({ previewLineNumbers: !previewLineNumbers, previewStripes: !previewStripes }));
+    act(() => updateEnhancerPreferences({ previewLineNumbers: !previewLineNumbers }));
     expect(hosts("preview-line-numbers")).toHaveLength(previewLineNumbers ? 0 : 1);
-    expect(hosts("preview-line-stripes")).toHaveLength(previewStripes ? 0 : 1);
+    expect(hosts("preview-line-stripes")).toHaveLength(1);
   });
 
   it("keeps other languages and unfinished fences without the window button", () => {

@@ -1397,20 +1397,6 @@ export function BetterPaseoSettingsPage({ theme, layout, host }: PluginSurfacePr
           look={look}
           disabled={!previews}
         />
-        <SettingRow
-          title={t.previewStripesTitle}
-          description={t.previewStripesDescription}
-          control={
-            <Toggle
-              value={preferences.previewStripes}
-              onChange={(previewStripes) => updateEnhancerPreferences({ previewStripes })}
-              label={t.previewStripesTitle}
-              look={look}
-            />
-          }
-          look={look}
-          disabled={!previews}
-        />
       </Section>
 
       <ResetButton look={look} />

@@ -93,7 +93,7 @@ describe("full hover preview content", () => {
     const data = classifyTool({ name: "Write", status: "completed", detail: {
       type: "write", filePath: `/w/notes.${extension}`, content,
     } });
-    updateEnhancerPreferences({ previewLineNumbers: true, previewStripes: true });
+    updateEnhancerPreferences({ previewLineNumbers: true });
     try {
       await exercisePreview(React.createElement(ToolCallout, { data, tokens }), async (body) => {
         expect(body.root.findByType(MarkdownView).props.text).toBe(content);
@@ -599,10 +599,10 @@ describe("preview line numbers and shading", () => {
   });
 
   it("numbers a partial read from the line it starts at, in a column beside the text", () => {
-    updateEnhancerPreferences({ previewLineNumbers: true, previewStripes: false });
+    updateEnhancerPreferences({ previewLineNumbers: true });
     const data = classifyTool({ name: "Read", status: "completed", detail: { type: "read", filePath: "/w/a.ts", content: "ten\neleven", offset: 10, limit: 2 } });
     expect(previewLines(React.createElement(ToolCallout, { data, tokens }))).toEqual({
-      placed: true, content: "ten\neleven", numbers: [["10", 0], ["11", line]], stripes: null,
+      placed: true, content: "ten\neleven", numbers: [["10", 0], ["11", line]], stripes: [[line, line]],
     });
   });
 
@@ -703,14 +703,14 @@ describe("preview line numbers and shading", () => {
     act(() => view.unmount());
   });
 
-  it("draws the content as one text, with nothing placed, when both are off", () => {
-    updateEnhancerPreferences({ previewLineNumbers: false, previewStripes: false });
+  it("keeps file and shell output shaded without line numbers", () => {
+    updateEnhancerPreferences({ previewLineNumbers: false });
     const read = classifyTool({ name: "Read", status: "completed", detail: { type: "read", filePath: "/w/a.ts", content: "one\ntwo" } });
     const shell = classifyTool({ name: "Bash", status: "completed", detail: { type: "shell", command: "make", output: "PASS a\nFAIL b\n" } });
     for (const data of [read, shell]) {
       const drawn = previewLines(React.createElement(ToolCallout, { data, tokens }));
-      expect(drawn.placed).toBe(false);
-      expect(drawn.text).toMatch(/one\ntwo|PASS a\nFAIL b/);
+      expect(drawn).toMatchObject({ numbers: null, stripes: [[line, line]] });
+      expect(drawn.placed && drawn.content).toMatch(/one\ntwo|PASS a\nFAIL b/);
     }
   });
 });
@@ -746,8 +746,8 @@ describe("Git diff output rendering", () => {
   beforeEach(() => resetEnhancerPreferences());
   const patch = "diff --cc x.ts\nindex 1,2..3\n--- a/x.ts\n+++ b/x.ts\n@@@ -10,2 -20,2 +30,2 @@@\n  const keep = 1;\n--const old = 2;\n++const next = 3;";
 
-  it("renders combined markers, file line numbers and change fills with stripes disabled", async () => {
-    updateEnhancerPreferences({ previewLineNumbers: true, previewStripes: false });
+  it("renders combined markers, file line numbers and change fills over alternating shading", async () => {
+    updateEnhancerPreferences({ previewLineNumbers: true });
     const data = classifyTool({ name: "Bash", status: "completed", detail: {
       type: "shell", command: "git diff --cc; wc -l x.ts", output: `${patch}\n  99 x.ts`,
     } });

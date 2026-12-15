@@ -15,7 +15,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => ({
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { SyntaxHighlightBlock, TerminalOutput } from "../../client/components/syntax-highlight";
 import { DiffPreview } from "../../client/components/tool-output";
-import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
+import { resetEnhancerPreferences } from "../../client/preferences";
 import { HoverPreviewBody, PreviewActionsContext } from "../../client/ui/hover-preview";
 import { PreviewLines } from "../../client/ui/preview-lines";
 import { TextZoomContext } from "../../client/ui/text-zoom";
@@ -94,7 +94,6 @@ describe.each(["ios", "android"])("large native previews on %s", (os) => {
   });
 
   it("keeps diff file numbers and semantic fills across chunk boundaries", () => {
-    updateEnhancerPreferences({ previewStripes: false });
     const lines = ["@@ -900,400 +1000,400 @@", ...Array.from({ length: 400 }, (_, index) => index === 80 ? "-old" : index === 81 ? "+new" : ` context-${index}`)];
     const { renderer, scroll } = render(React.createElement(HoverPreviewBody, null,
       React.createElement(DiffPreview, { text: lines.join("\n"), filename: "x.ts", tokens, style: {}, running: true })));

@@ -209,8 +209,6 @@ const en = {
     "Wrap supported text in previews and details. The toolbar can toggle the current panel; some content always wraps.",
   previewLineNumbersTitle: "Line numbers",
   previewLineNumbersDescription: "Show line numbers in file, diff, command and raw code previews. Diffs use file line numbers.",
-  previewStripesTitle: "Alternating line shading",
-  previewStripesDescription: "Shades every other line, so a wrapped line is easy to follow.",
 
   agentIssues: {
     diagnostic_failed: "The host's provider diagnostic request failed. Retry the check.",
@@ -482,8 +480,6 @@ const zh: SettingsStrings = {
   previewWrapDescription: "预览和详情中支持换行的文本自动换行，可在工具栏临时切换；部分内容始终换行。",
   previewLineNumbersTitle: "显示行号",
   previewLineNumbersDescription: "在文件、diff、命令输出和代码原文预览中显示行号；diff 使用文件行号。",
-  previewStripesTitle: "奇偶行底色",
-  previewStripesDescription: "隔行加一层底色，长行折行后也容易分清是哪一行。",
 
   agentIssues: {
     diagnostic_failed: "主机的 provider 诊断请求失败，请重新检查。",

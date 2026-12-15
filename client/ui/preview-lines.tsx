@@ -115,7 +115,7 @@ export function measureWebTops(root: HTMLElement, lineHeight: number, count: num
 }
 
 interface PreviewLinesProps {
-  /** The content as one text, drawn as is when there is nothing to place. */
+  /** Full text used to determine whether to chunk native previews. */
   text: string;
   lines: readonly string[];
   /** The text's own style (font, size, colour). */
@@ -284,7 +284,7 @@ const PreviewChunk = memo(function PreviewChunk({ props, chunk, numbers, gutter 
   });
 });
 
-function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, renderLine, diff = false, lineBackgrounds, firstLine = 1, numbered = true,
+function PreviewLinesBody({ lines, style: given, tokens: rowTokens, renderLine, diff = false, lineBackgrounds, firstLine = 1, numbered = true,
   lineNumbers, stripeOffset = 0, gutterWidth, selectionLines = lines }: PreviewLinesProps & {
   lineNumbers?: readonly (number | null)[];
   stripeOffset?: number;
@@ -297,10 +297,9 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
   const tokens = zoomTokens(rowTokens, zoom);
   const ownZoom = isZoomed(rowTokens) ? 0 : zoom;
   const style = useMemo(() => zoomTextStyle(given, ownZoom), [given, ownZoom]);
-  const { previewLineNumbers, previewStripes } = useEnhancerPreferences();
+  const { previewLineNumbers } = useEnhancerPreferences();
   const wraps = usePreviewWraps();
   const lineHeight = tokens.typography.mono.lineHeight;
-  const placed = previewLineNumbers || previewStripes || Boolean(lineBackgrounds);
   const numbers = useMemo(
     () => (!previewLineNumbers || !numbered ? null : lineNumbers ?? (diff ? diffLineNumbers(lines) : lines.map((_, index) => firstLine + index))),
     [previewLineNumbers, numbered, diff, lines, firstLine, lineNumbers],
@@ -310,7 +309,7 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
   const drawn = useRef<{ renderLine: PreviewLinesProps["renderLine"]; lines: readonly string[]; nodes: ReactNode[] } | null>(null);
   const content = useMemo(
     () => {
-      if (!renderLine) return placed ? lines.join("\n") : text;
+      if (!renderLine) return lines.join("\n");
       const before = drawn.current?.renderLine === renderLine ? drawn.current : null;
       const nodes = lines.map((line, index) => {
         const last = index === lines.length - 1;
@@ -322,7 +321,7 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
       drawn.current = { renderLine, lines, nodes };
       return nodes;
     },
-    [renderLine, lines, placed, text],
+    [renderLine, lines],
   );
 
   // Lines the text has not laid out yet each take one line below the last it
@@ -356,7 +355,7 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
     setHeight(next);
   }, [lineHeight]);
   useLayoutEffect(() => {
-    if (!placed || Platform.OS !== "web") return;
+    if (Platform.OS !== "web") return;
     const root = contentRef.current as unknown as HTMLElement | null;
     if (!root?.ownerDocument?.defaultView) return;
     const measure = () => place(measureWebTops(root, lineHeight, lines.length), null);
@@ -365,7 +364,7 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
     const observer = new root.ownerDocument.defaultView.ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [placed, place, lineHeight, lines.length, content]);
+  }, [place, lineHeight, lines.length, content]);
   // A commit that only moves the numbers or the shading keeps this element,
   // so the text, hundreds of lines in one view, is not laid out again.
   const textStyle = useMemo(() => [style, styles.clear], [style]);
@@ -374,9 +373,6 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
     [textStyle, onTextLayout, content],
   );
 
-  if (!placed) {
-    return <SelectableText {...selectionCodeText} style={style}>{content}</SelectableText>;
-  }
   const gutter = numbers ? gutterWidth ?? lineNumberWidth(numbers.reduce<number>((max, n) => Math.max(max, n ?? 0), 0), tokens.typography.mono.size) : 0;
   return (
     <View testID="preview-lines" style={styles.row}>
@@ -406,18 +402,16 @@ function PreviewLinesBody({ text, lines, style: given, tokens: rowTokens, render
       <View ref={contentRef} onLayout={Platform.OS === "web" ? onLayout : undefined}
         onTouchStart={Platform.OS !== "web" ? selection.dismiss : undefined}
         style={wraps ? styles.wrapped : styles.unwrapped}>
-        {previewStripes || lineBackgrounds ? (
-          <View testID="preview-line-stripes" pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {tops.map((top, index) => {
-              const backgroundColor = lineBackgrounds?.[index] ?? (previewStripes && (index + stripeOffset) % 2 === 1 ? tokens.v2.surface1 : undefined);
-              return backgroundColor ? <View key={index} style={[styles.stripe, {
-                top,
-                height: (tops[index + 1] ?? bottom) - top,
-                backgroundColor,
-              }]} /> : null;
-            })}
-          </View>
-        ) : null}
+        <View testID="preview-line-stripes" pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {tops.map((top, index) => {
+            const backgroundColor = lineBackgrounds?.[index] ?? ((index + stripeOffset) % 2 === 1 ? tokens.v2.surface1 : undefined);
+            return backgroundColor ? <View key={index} style={[styles.stripe, {
+              top,
+              height: (tops[index + 1] ?? bottom) - top,
+              backgroundColor,
+            }]} /> : null;
+          })}
+        </View>
         {selection.selectionStyle ? (
           <View testID="preview-line-selection" pointerEvents="none" style={[
             styles.stripe, selection.selectionStyle, { backgroundColor: tokens.textSelection },

@@ -127,8 +127,6 @@ export interface EnhancerPreferences {
   blockDetails: boolean;
   /** Number the lines of a file, diff or command output in a preview panel. */
   previewLineNumbers: boolean;
-  /** Shade every other line of a file, diff or command output in a preview panel. */
-  previewStripes: boolean;
   /** Draw the chat with the plugin. Off leaves every chat row to Paseo; the Tasks board does not depend on it. */
   chatEnabled: boolean;
   timelineLevel: TimelineLevel;
@@ -246,7 +244,6 @@ export const DEFAULT_PREFERENCES: Readonly<EnhancerPreferences> = {
   detailsFontSize: DETAILS_FONT_SIZE_DEFAULT,
   blockDetails: true,
   previewLineNumbers: true,
-  previewStripes: true,
   chatEnabled: true,
   timelineLevel: "standard",
   selectionActions: true,

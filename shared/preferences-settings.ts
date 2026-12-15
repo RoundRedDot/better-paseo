@@ -157,7 +157,6 @@ export const preferencesSchema = z.preprocess((raw) => migrateHoverDelay(migrate
   // A stored `rowClick` (what a pointer click on a row did) is dropped like any unknown key.
   blockDetails: flag(true),
   previewLineNumbers: flag(true),
-  previewStripes: flag(true),
   chatEnabled: flag(true),
   timelineLevel: z.enum(TIMELINE_LEVELS).catch("standard"),
   selectionActions: flag(true),

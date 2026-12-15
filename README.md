@@ -650,8 +650,8 @@ Choose **Copy as image** from the selection menu to copy the selected rows with 
 ### Hover previews
 
 On desktop and web, resting the pointer on a collapsed tool row, thought row, image or path opens
-a scrollable preview after a delay you set (0–10 s). It can wrap lines, show line numbers and
-alternating shading, and can be moved, resized or maximized. A checklist can open its live list in a
+a scrollable preview after a delay you set (0–10 s). It shades every other line. You can wrap lines,
+show line numbers, move, resize or maximize the preview. A checklist can open its live list in a
 floating window, and a Markdown code block can open its own maximized preview. When a preview is
 following live output, it glides along as the content grows. With block details on, the preview's
 header gains **Open in panel**. With block details off, long-press a collapsed row on a phone or
@@ -994,7 +994,6 @@ and hides Agent steps and the Tool calls, Spacing, Messages and Hover previews g
 | Hover previews | Delay | 1 s | 0–10 s, saved to tenths of a second, before the desktop preview opens. Web and desktop only. |
 | Hover previews | Wrap lines | On | Wrap long lines in preview panels, including raw text in maximized code previews; turn off to scroll horizontally. |
 | Hover previews | Line numbers | On | Show line numbers beside files, diffs and command output; diffs use the file's own line numbers. |
-| Hover previews | Alternating line shading | On | Shade every other line in preview panels. |
 
 The Translation group on the same tab is described under [Translation](#translation); it has its own
 reset, as Automatic titles does on the Tasks tab.
