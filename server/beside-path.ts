@@ -35,7 +35,9 @@ function runGitLsFiles(dir: string, pathspec: string): Promise<string[] | null> 
   return new Promise((done) => {
     execFile(
       "git",
-      ["-C", dir, "-c", "core.quotepath=off", "ls-files", "-z", "--recurse-submodules", "--", pathspec],
+      // fsmonitor off: a stuck fsmonitor daemon (seen with core.fsmonitor=true set globally)
+      // blocks ls-files until the timeout; the index alone answers this query.
+      ["-C", dir, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "ls-files", "-z", "--recurse-submodules", "--", pathspec],
       { timeout: GIT_LS_TIMEOUT_MS, maxBuffer: GIT_LS_MAX_BUFFER, encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
       (error, stdout) => done(error ? null : stdout.split("\0").filter(Boolean)),
     );
