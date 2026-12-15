@@ -4,6 +4,7 @@ import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } fr
 import { useAgent, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRevealedText } from "./ui/use-revealed-text";
+import { ChatBrowserContext } from "./components/use-link-card";
 import { ChatComposerContext, type ComposerTimelineItemProps as PluginTimelineItemProps } from "./ui/chat-composer";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { radiusV2, useThemeTokens } from "./components/theme-tokens";
@@ -1330,15 +1331,21 @@ function SenderlessAgentMessage(props: PluginTimelineItemProps<LiveToolCallPaylo
   return <ToolCallMemo {...rest} item={item} />;
 }
 
+function ChatActions({ source, children }: { source: PluginTimelineItemProps; children: React.ReactNode }) {
+  return <ChatBrowserContext.Provider value={source.openBrowserBeside}>
+    <ChatComposerContext.Provider value={source.composer}>{children}</ChatComposerContext.Provider>
+  </ChatBrowserContext.Provider>;
+}
+
 export function LiveToolCallRenderer(props: PluginTimelineItemProps<LiveToolCallPayload>) {
   const held = useHeldRow({ compact: props.layout.compact, window: true });
   if (held) return held;
   const data = props.item.data;
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="tool">
-    <ChatComposerContext.Provider value={props.composer}>
+    <ChatActions source={props}>
       {data.name === "agent_message" && !data.agentMessage && data.callId
         ? <SenderlessAgentMessage {...props} callId={data.callId} /> : <ToolCallMemo {...props} />}
-    </ChatComposerContext.Provider>
+    </ChatActions>
   </BlockPlacement>;
 }
 
@@ -1346,7 +1353,7 @@ export function LiveReasoningRenderer(props: PluginTimelineItemProps<LiveReasoni
   const held = useHeldRow({ compact: props.layout.compact, window: true });
   if (held) return held;
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="thought">
-    <ChatComposerContext.Provider value={props.composer}><ReasoningMemo {...props} /></ChatComposerContext.Provider>
+    <ChatActions source={props}><ReasoningMemo {...props} /></ChatActions>
   </BlockPlacement>;
 }
 
@@ -1354,7 +1361,7 @@ export function LiveTodoRenderer(props: PluginTimelineItemProps<LiveTodoPayload>
   const held = useHeldRow({ compact: props.layout.compact, window: true });
   if (held) return held;
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="todo">
-    <ChatComposerContext.Provider value={props.composer}><TodoMemo {...props} /></ChatComposerContext.Provider>
+    <ChatActions source={props}><TodoMemo {...props} /></ChatActions>
   </BlockPlacement>;
 }
 
@@ -1369,7 +1376,7 @@ export function LiveAssistantRenderer(props: PluginTimelineItemProps<LiveAssista
   // code) resolves to the file it names and can open in the details panel.
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="activity">
     <AgentPaths agentId={props.agentId}>
-      <ChatComposerContext.Provider value={props.composer}><AssistantMemo {...props} /></ChatComposerContext.Provider>
+      <ChatActions source={props}><AssistantMemo {...props} /></ChatActions>
     </AgentPaths>
   </BlockPlacement>;
 }
@@ -1378,7 +1385,7 @@ export function LiveNoticeRenderer(props: PluginTimelineItemProps<LiveNoticePayl
   const held = useHeldRow({ compact: props.layout.compact, window: true });
   if (held) return held;
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="activity">
-    <ChatComposerContext.Provider value={props.composer}><NoticeMemo {...props} /></ChatComposerContext.Provider>
+    <ChatActions source={props}><NoticeMemo {...props} /></ChatActions>
   </BlockPlacement>;
 }
 
@@ -1386,6 +1393,6 @@ export function LiveUserMessageRenderer(props: PluginTimelineItemProps<LiveUserM
   const held = useHeldRow({ compact: props.layout.compact });
   if (held) return held;
   return <BlockPlacement agentId={props.agentId} timestamp={props.timestamp} kind="activity">
-    <ChatComposerContext.Provider value={props.composer}><UserMessageMemo {...props} /></ChatComposerContext.Provider>
+    <ChatActions source={props}><UserMessageMemo {...props} /></ChatActions>
   </BlockPlacement>;
 }

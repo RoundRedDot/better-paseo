@@ -37,6 +37,7 @@ import {
  */
 
 export interface LinkCardConfig {
+  openBrowserBeside?: (url: string) => void;
   tokens: ExtendedThemeTokens;
   /** The pane's daemon title reader, or null when titles are turned off. */
   lookup: TitleLookup | null;
@@ -368,21 +369,23 @@ function createCard(): Card {
    * ends a text selection inside the card (copying the title) does not.
    */
   const opens = (element: HTMLElement, target: string) => {
+    const activate = () => {
+      if (!stillShowing(target)) return;
+      const openBrowserBeside = current?.config.openBrowserBeside;
+      hide();
+      openLink(target, openBrowserBeside);
+    };
     element.setAttribute("role", "link");
     element.tabIndex = 0;
     element.addEventListener("click", () => {
       const selected = (box.getRootNode() as ShadowRoot & { getSelection?(): Selection | null }).getSelection?.() ?? window.getSelection();
       if (selected && !selected.isCollapsed && selected.toString().trim()) return;
-      if (!stillShowing(target)) return;
-      hide();
-      openLink(target);
+      activate();
     });
     element.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
-      if (!stillShowing(target)) return;
-      hide();
-      openLink(target);
+      activate();
     });
   };
 

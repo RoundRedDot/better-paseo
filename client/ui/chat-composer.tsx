@@ -10,6 +10,7 @@ export interface ChatComposer {
 // until the SDK release includes it; a host without it exposes no add action.
 export type ComposerTimelineItemProps<Data = unknown> = SdkTimelineItemProps<Data> & {
   composer?: ChatComposer;
+  openBrowserBeside?: (url: string) => void;
 };
 
 export const ChatComposerContext = createContext<ChatComposer | undefined>(undefined);

@@ -323,7 +323,7 @@ function FileRow({ token, context, first, layout, pointer }: {
   const copyLabel = target === "url" ? pick(zh, "复制链接", "Copy link") : pick(zh, "复制路径", "Copy path");
   const copyPath = () => void copy(absolute ?? raw, { feedback: "toast", label: copyLabel });
   const open = () => {
-    if (target === "url") return openLink(raw);
+    if (target === "url") return openLink(raw, context.links?.openBrowserBeside);
     if (absolute === null || missing) return;
     if (preview?.(absolute)) return;
     if (!pointer || !reveal) copyPath();

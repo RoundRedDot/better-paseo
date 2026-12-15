@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { Platform } from "react-native";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -17,12 +17,15 @@ import type { FaviconLookup } from "./favicon-cache";
 /** The pane of links rendered outside any host pane (no `usePaseo()`). */
 const NO_PANE = {};
 
+export const ChatBrowserContext = createContext<((url: string) => void) | undefined>(undefined);
+
 /** What a reply's web links need from their pane: handed down in the render context, not read per link. */
 export interface LinkServices {
   /** Google's favicon service through the daemon, or null when off. */
   favicon: FaviconLookup | null;
   /** The pane a link names on its element, so the link card asks this pane's daemon. */
   pane: string;
+  openBrowserBeside?: (url: string) => void;
 }
 
 /**
@@ -37,10 +40,13 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   const reveal = useRpc(revealPathRpc);
   const stat = useRpc(fileStatRpc);
   const toast = useToast();
-  const pane = paneIdFor((usePaseo() as object | null) ?? NO_PANE);
+  const client = usePaseo();
+  const openBrowserBeside = useContext(ChatBrowserContext);
+  // A daemon client can serve multiple tabs. Keep each card bound to its source.
+  const pane = paneIdFor(openBrowserBeside ?? client ?? NO_PANE);
   const zh = resolveLanguage(language) === "zh";
   const config = useMemo<LinkCardConfig>(() => ({
-    tokens, zh, googleAllowed: googleFavicons,
+    tokens, zh, openBrowserBeside, googleAllowed: googleFavicons,
     async openFolder(path, directory) {
       try {
         const result = await reveal({ cwd: directory, path, reveal: true });
@@ -57,7 +63,7 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
     lookup: linkTitles
       ? (url) => ask({ url }).then((result) => ({ title: result?.title ?? null, retry: result?.retry ?? false, maxAgeMs: result?.maxAgeMs }))
       : null,
-  }), [tokens, zh, googleFavicons, linkTitles, ask, reveal, stat, toast]);
+  }), [tokens, zh, openBrowserBeside, googleFavicons, linkTitles, ask, reveal, stat, toast]);
   // Held while the view is mounted (keyed by pane alone), and updated on its
   // own: a settings change never releases the pane, so an open card stays.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- registered once per pane; the effect below keeps it current
@@ -65,5 +71,5 @@ export function useLinkServices(tokens: ExtendedThemeTokens): LinkServices {
   useEffect(() => {
     if (Platform.OS === "web") updateLinkPane(pane, config);
   }, [pane, config]);
-  return useMemo(() => ({ favicon, pane }), [favicon, pane]);
+  return useMemo(() => ({ favicon, pane, openBrowserBeside }), [favicon, pane, openBrowserBeside]);
 }

@@ -60,7 +60,7 @@ export function renderInline(
         const chip = { backgroundColor: context.tokens.v2.surface1, color: context.tokens.foregroundMuted };
         if (citation.target === "url") {
           const url = citation.attrs.path!;
-          out.push(<ProseSpan key={key} accessibilityRole="link" onPress={() => openLink(url)} style={context.styles.link}>
+          out.push(<ProseSpan key={key} accessibilityRole="link" onPress={() => openLink(url, context.links?.openBrowserBeside)} style={context.styles.link}>
             <ProseSpan style={chip}>{label}</ProseSpan></ProseSpan>);
           return;
         }
@@ -240,7 +240,7 @@ function WebLink({ href, context, children, spacing }: {
     <ProseSpan
       selectable
       accessibilityRole="link"
-      onPress={() => openLink(href)}
+      onPress={() => openLink(href, context.links?.openBrowserBeside)}
       // Web dims on `:active` through the page rule; native has no rule.
       {...(isWeb
         // The page's link card reads the address from the link's own element;

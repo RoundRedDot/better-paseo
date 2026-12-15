@@ -56,6 +56,30 @@ const favicons = (node: { findAll(test: (node: Found) => boolean): unknown[] }) 
   node.findAll((child) => typeof child.type === "string" && child.props.testID === "inline-favicon");
 
 describe("prose web links", () => {
+  it("opens a desktop chat link beside its source and keeps explicit external opens separate", async () => {
+    os.__rnMockOS = "web";
+    const openUrl = vi.fn();
+    const openBrowserBeside = vi.fn();
+    vi.stubGlobal("paseoDesktop", { opener: { openUrl } });
+    const url = "https://github.com/example/project/pull/42#discussion";
+    const desktop = { ...context, links: { ...context.links, openBrowserBeside } };
+    const renderer = await render(`[Review](${url}) [Mail](mailto:name@example.com)`, undefined, desktop);
+    try {
+      const { openLink } = await import("../../client/components/open-link");
+      links(renderer)[0]!.props.onPress();
+      expect(openBrowserBeside).toHaveBeenCalledExactlyOnceWith(url);
+      expect(openUrl).not.toHaveBeenCalled();
+      links(renderer)[1]!.props.onPress();
+      openLink(url);
+      openLink("javascript:void(0)", openBrowserBeside);
+      expect(openUrl.mock.calls).toEqual([["mailto:name@example.com"], [url]]);
+      expect(openBrowserBeside).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      await act(async () => renderer.unmount());
+    }
+  });
+
   for (const platform of ["web", "android"]) {
     it(`leads a web link with its site's favicon on ${platform}, not a mail or file link`, async () => {
       os.__rnMockOS = platform;
