@@ -145,11 +145,11 @@ describe("web search rows", () => {
       render(<View testID="row" style={{ flexDirection: "row" }}><FaviconStack hosts={hosts} tokens={tokens} /></View>);
       const checkLayout = () => {
         const frames = measureHostTree(byTest("row")[0]!, { width: 120 });
-        expect(frames.get(byTest("web-favicon-stack")[0]!)).toMatchObject({ width: 14 + 10 * (count - 1), height: 14 });
+        expect(frames.get(byTest("web-favicon-stack")[0]!)).toMatchObject({ width: 14 + 9 * (count - 1), height: 14 });
         const icons = byTest("web-favicon-image");
         expect(icons).toHaveLength(count);
         icons.forEach((icon, index) => {
-          expect(frames.get(icon)).toMatchObject({ left: 10 * index, width: 14, height: 14 });
+          expect(frames.get(icon)).toMatchObject({ left: 9 * index, width: 14, height: 14 });
         });
       };
       checkLayout();

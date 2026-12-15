@@ -235,9 +235,9 @@ as the radius (50% in CSS). Keep the icon box, text gap and hit area unchanged.
 - Link preview headers and individual search results use 16 pt icons. Web tool
   headers and search source stacks use 14 pt icons.
 - Show up to three distinct search sources in result order. Each successive
-  icon sits on top of the previous one with 4 pt of overlap and a 1 pt
-  surface-coloured separator. One, two and three sources occupy 14, 24 and
-  34 pt respectively, followed by the same 6 pt gap to the label.
+  icon sits on top of the previous one with 5 pt of overlap and a 1 pt
+  surface-coloured separator. One, two and three sources occupy 14, 23 and
+  32 pt respectively, followed by the same 6 pt gap to the label.
 - Where a dark-theme backing is present, keep it circular and extend it 1 pt
   beyond the icon on every side. Keep the existing link and globe placeholders
   during loading and on failure. Project icons retain their own shape.

@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   tile: { alignItems: "center", justifyContent: "center" },
   under: { position: "absolute", left: 0, top: 0 },
   stack: { flexDirection: "row", alignItems: "center", marginRight: 6 },
-  overlap: { marginLeft: -4 },
+  overlap: { marginLeft: -5 },
   target: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
   // The weight a result row gives its domain, so both read as one style.
   host: { flexShrink: 0, maxWidth: "60%", fontWeight: "500" },
