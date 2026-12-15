@@ -23,6 +23,7 @@ import {
 import { formatTokens } from "./format";
 import { cardStrings } from "./strings";
 import type { TaskTokens } from "./tokens";
+import { formatFullStamp } from "../../ui/time";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
 import { tipProps } from "./card-hints";
@@ -422,6 +423,7 @@ export function TimelineChart(props: { timeline: Timeline; liveColor: string; to
         ))}
         {line.points.map((point, index) => {
           const last = index === lastIndex;
+          const hint = tipProps(formatFullStamp(new Date(point.at)));
           const color = last && line.live ? props.liveColor : null;
           const edge = index === 0 ? "start" : last ? "end" : "middle";
           const labelLeft = edge === "start" ? 0 : edge === "end" ? width - LABEL_WIDTH : at[index]! * width - LABEL_WIDTH / 2;
@@ -430,6 +432,7 @@ export function TimelineChart(props: { timeline: Timeline; liveColor: string; to
               {last && props.endMark ? (
                 <View
                   testID="detail-timeline-end-mark"
+                  {...hint}
                   style={{
                     position: "absolute",
                     top: 21 - END_MARK / 2,
@@ -446,6 +449,7 @@ export function TimelineChart(props: { timeline: Timeline; liveColor: string; to
                 </View>
               ) : (
                 <View
+                  {...hint}
                   style={{
                     position: "absolute",
                     top: 17,

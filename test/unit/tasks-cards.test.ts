@@ -1,3 +1,4 @@
+import { formatFullStamp } from "../../client/ui/time";
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { actionIconOnly } from "../../client/tasks/cards/action-row";
 import { nativeProseText } from "./helpers/native-prose-text";
@@ -4338,6 +4339,20 @@ describe("TaskDetailCards", () => {
     expect(figures).toHaveLength(2);
     for (const node of figures) {
       expect(flat(node.props.style).fontFamily).toBe(TASK_MONO);
+    }
+  });
+
+  it("shows each activity marker's local timestamp on hover, including the status icon", async () => {
+    vi.stubGlobal("__rnMockOS", "web");
+    try {
+      const tree = await render(details(sample("sample-running")));
+      const chart = hostByTestId(tree.root, "detail-timeline");
+      const markers = chart.findAll((node) => typeof node.type === "string" && node.props.dataSet?.bctip);
+      expect(markers.map((node) => node.props.dataSet.bctip)).toEqual(
+        [90, 20, 12.5, 0].map((minutes) => formatFullStamp(new Date(NOW - minutes * 60_000))),
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
