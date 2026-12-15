@@ -160,9 +160,9 @@ describe("web search rows", () => {
         act(() => byTest("web-favicon-image")[0]!.props.onLoad());
         expect(byTest("favicon-plate")).toHaveLength(isDark ? 1 : 0);
         if (isDark) expect(StyleSheet.flatten(byTest("favicon-plate")[0]!.props.style)).toMatchObject({
-          backgroundColor: "#B4B8BD", borderRadius: 4, width: size + 2, height: size + 2,
+          backgroundColor: "#B4B8BD", borderRadius: (size + 2) / 2, width: size + 2, height: size + 2,
         });
-        expect(byTest("web-favicon-image")[0]!.props.style).toMatchObject({ width: size, height: size });
+        expect(byTest("web-favicon-image")[0]!.props.style).toMatchObject({ width: size, height: size, borderRadius: size / 2 });
         act(() => renderer!.unmount());
       }
     });

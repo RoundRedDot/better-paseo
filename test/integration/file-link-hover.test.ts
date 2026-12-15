@@ -223,9 +223,9 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
       await inline.hover();
       const style = await favicon.evaluate((image) => {
         const css = getComputedStyle(image);
-        return [css.backgroundColor, css.width, css.height];
+        return [css.backgroundColor, css.width, css.height, css.borderRadius];
       });
-      expect(style).toEqual([dark ? "rgb(180, 184, 189)" : "rgba(0, 0, 0, 0)", "16px", "16px"]);
+      expect(style).toEqual([dark ? "rgb(180, 184, 189)" : "rgba(0, 0, 0, 0)", "16px", "16px", "50%"]);
     }
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(`${web.url}/h/${serverId}/plugin/better-paseo/surface/tasks`);

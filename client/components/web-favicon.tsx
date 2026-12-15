@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
-import { projectIconRadius } from "../tasks/cards/project-icon";
 import { faviconUrl, parseWebLink } from "../tools/web-link";
 import { truncateMiddle } from "../paths/truncate-middle";
 import { DISCLOSURE_HEADER, RowIcon, RowText } from "../ui/disclosure-header";
@@ -34,7 +33,6 @@ export const Favicon = memo(function Favicon({ host, size, tokens }: {
     settleFavicon(host, true);
     setLoaded(true);
   }, [host]);
-  const radius = projectIconRadius(size);
   const frame = { width: size, height: size };
   // A host that is not a public name is never asked, so it ends where a site
   // without a favicon ends: the globe on its own, in the row's own flow.
@@ -50,7 +48,7 @@ export const Favicon = memo(function Favicon({ host, size, tokens }: {
       {loaded ? null : globe}
       {tokens.isDark && loaded ? <FaviconPlate size={size} /> : null}
       <Image testID="web-favicon-image" accessible={false} source={{ uri: faviconUrl(host) }} onError={onError} onLoad={onLoad}
-        resizeMode="contain" style={{ width: size, height: size, borderRadius: radius, opacity: loaded ? 1 : 0 }} />
+        resizeMode="contain" style={{ width: size, height: size, borderRadius: size / 2, opacity: loaded ? 1 : 0 }} />
     </View>
   );
 });

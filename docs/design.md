@@ -224,6 +224,20 @@ is distinct from task-status marks, notification counts and other semantic indic
 
 ## Icons
 
+### Website favicons
+
+Clip every website favicon to a circle in both themes. Use half the rendered diameter
+as the radius (50% in CSS). Keep the icon box, text gap and hit area unchanged.
+
+- Inline links, including table cells, use `linkFaviconSize` (87.5% of body text size,
+  rounded to the nearest point, minimum 12 pt). In iOS native prose, set the diameter
+  with `inlineImage.size` and the radius with `image.borderRadius`.
+- Link preview headers and individual search results use 16 pt icons. Web tool
+  headers and search source stacks use 14 pt icons.
+- Where a dark-theme backing is present, keep it circular and extend it 1 pt
+  beyond the icon on every side. Keep the existing link and globe placeholders
+  during loading and on failure. Project icons retain their own shape.
+
 ### Icon and label consistency
 
 These rules apply to the named controls across desktop, tablet and phone, web and native, in light and dark themes. Other surfaces remain subject to their existing rules until audited. Touch targets and icon sizes may vary by platform. All values are logical points at the default text size; fixed gaps do not scale with larger text.

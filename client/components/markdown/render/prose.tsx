@@ -187,6 +187,7 @@ export function NativeProseGroup({ context, tokens, inQuote = false }: {
 function nativeStyle(style: TextProps["style"], context: RenderContext, gap = 0, unordered = false) {
   const base = StyleSheet.flatten(style) ?? {};
   const { styles, tokens, metrics } = context;
+  const faviconSize = linkFaviconSize(metrics.bodySize);
   const color = (value: TextStyle["color"]) => processColor(value ?? base.color ?? tokens.foreground);
   return {
     paragraph: {
@@ -201,7 +202,9 @@ function nativeStyle(style: TextProps["style"], context: RenderContext, gap = 0,
     link: { color: color(styles.link.color), underline: false, backgroundColor: processColor("transparent") },
     linkVariants: [{ pattern: `^${PROSE_CODE_PATH_PREFIX}`, color: color(tokens.codePath),
       underline: false, backgroundColor: processColor("transparent") }],
-    inlineImage: { size: linkFaviconSize(metrics.bodySize) },
+    // Only favicons become images in native prose. iOS clips them with the shared image radius.
+    inlineImage: { size: faviconSize },
+    image: { borderRadius: faviconSize / 2 },
     code: { fontFamily: styles.codeSpan.fontFamily, fontSize: styles.codeSpan.fontSize,
       color: color(styles.codeSpan.color), backgroundColor: processColor("transparent"), borderColor: processColor("transparent") },
     list: { fontFamily: base.fontFamily ?? tokens.fontUi ?? "System", fontSize: base.fontSize ?? metrics.bodySize,

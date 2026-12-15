@@ -296,6 +296,7 @@ describe("iOS Markdown prose", () => {
     expect(props.markdown).toBe("\u2060![](https://loads.example.com/favicon.ico)\u00a0[**a**](bc-prose://0) and [**b**](bc-prose://1)");
     expect(props.markdownStyle.link).toMatchObject({ underline: false, color: tokens.link });
     expect(props.markdownStyle.inlineImage).toEqual({ size: 14 });
+    expect(props.markdownStyle.image).toMatchObject({ borderRadius: 7 });
     await act(async () => renderer.unmount());
   });
   it("copies the label of a local Markdown link with spaces in the destination", async () => {

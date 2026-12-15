@@ -48,7 +48,7 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
           <Icon icon={LINK_PLACEHOLDER_ICON} size={size} color={tokens.link} />
         </View>
       )}
-      {tokens.isDark && loaded && uri !== null ? <FaviconPlate size={size} round /> : null}
+      {tokens.isDark && loaded && uri !== null ? <FaviconPlate size={size} /> : null}
       {uri === null ? null : (
         <Image key={uri} testID="inline-favicon-image" accessible={false} source={{ uri }}
           onError={() => (fallback ? dropGoogleFavicon(host, uri) : settleFavicon(host, false))}

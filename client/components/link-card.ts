@@ -60,7 +60,7 @@ const CSS = `
 /* The hover preview's header and toolbar buttons (ui/preview-panel-dom.ts). */
 ${previewPanelCss({ head: ".head", button: ".btn" })}
 /* As far from the site as a preview's title glyph from its name, in a button's box. */
-.icon { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; border-radius: 4px; object-fit: contain;
+.icon { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; border-radius: 50%; object-fit: contain;
   background-color: var(--favicon-plate); box-shadow: 0 0 0 1px var(--favicon-plate); }
 .globe { flex: none; width: 16px; height: 16px; margin-right: ${(FLOAT.item - 16) / 2}px; color: var(--muted); }
 .host { flex: 1; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted);
