@@ -84,6 +84,20 @@ function singleTildeTokenizer(src: string): Token | undefined {
   return undefined;
 }
 
+const HTML_BREAK_RE = /^<br\s*\/?>/i;
+
+/**
+ * HTML line breaks (`<br>`, `<br/>`, `<br />`, case-insensitive) inside inline
+ * prose — especially GFM table cells, where raw newlines cannot appear inside
+ * a cell. Other HTML tags stay literal text, matching Paseo's native Markdown
+ * renderer.
+ */
+export function htmlBreakTokenizer(src: string): Token | undefined {
+  const match = HTML_BREAK_RE.exec(src);
+  if (match === null) return undefined;
+  return { type: "br", raw: match[0] } as Token;
+}
+
 /**
  * The options every lexer in the engine uses. Extensions are given in the
  * shape `marked.use` would build, so no global marked instance is touched.
@@ -94,7 +108,7 @@ export const LEXER_OPTIONS: MarkedOptions = {
     renderers: {},
     childTokens: {},
     block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, codexBlockTokenizer as never, mentionBlockTokenizer as never],
-    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, htmlBreakTokenizer as never, codexInlineTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [mathStart, insightStart, detailsStart, codexBlockStart],
     startInline: [codexInlineStart, mentionInlineStart],
   },
@@ -105,7 +119,7 @@ const LITERAL_OPTIONS: MarkedOptions = {
   extensions: {
     renderers: {}, childTokens: {},
     block: [mathTokenizer as never, insightTokenizer, detailsTokenizer as never, mentionBlockTokenizer as never],
-    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, mentionInlineTokenizer as never],
+    inline: [bareUrlTokenizer as never, singleTildeTokenizer as never, htmlBreakTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [mathStart, insightStart, detailsStart],
     startInline: [mentionInlineStart],
   },

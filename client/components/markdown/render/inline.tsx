@@ -190,13 +190,13 @@ function CodePath({ path, context, style }: { path: string; context: RenderConte
 
 function inlineLinkSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {
   if (Platform.OS !== "web") return;
-  const left = before && /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2));
+  const left = before && before.type !== "br" && /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2));
   const right = after && /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)) && after.type !== "br" && after.type !== "link";
   if (left || right) return { marginLeft: left ? bodySize / 4 : 0, marginRight: right ? bodySize / 4 : 0 };
 }
 function inlineMentionSpacing(before: Token | undefined, after: Token | undefined, bodySize: number): TextStyle | undefined {
   if (Platform.OS !== "web") return;
-  const left = before && (before.type === "mention" || /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2)));
+  const left = before && before.type !== "br" && (before.type === "mention" || /[\p{L}\p{N}\p{P}]$/u.test(before.raw.slice(-2)));
   const right = after && after.type !== "br" && (after.type === "mention" || /^[\p{L}\p{N}\p{P}]/u.test(after.raw.slice(0, 2)));
   if (left || right) return { marginLeft: left ? Math.round(bodySize / 4) : 0, marginRight: right ? Math.round(bodySize / 4) : 0 };
 }
@@ -289,41 +289,47 @@ export function textWidth(text: string, size: number, ratio: number): number {
 }
 
 /**
- * Estimated width of an inline run. A chip is wider than the text it holds:
+ * Estimate the widest line, including breaks nested inside formatting. A chip is wider than the text it holds:
  * the code face is wider than the UI face and the chip carries padding of its
  * own, so code is measured on its own terms.
  */
 export function inlineWidth(tokens: readonly Token[] | undefined, size: number, ratio: number, bodySize = size): number {
   if (!tokens) return 0;
-  let width = 0;
-  for (const token of tokens) {
-    switch (token.type) {
-      case "text":
-        width += token.tokens
-          ? inlineWidth(token.tokens, size, ratio, bodySize)
-          : textWidth(softBreaks(decodeEntities(token.text)), size, ratio);
-        break;
-      case "link":
-        if (faviconSite(parseWebLink(token.href))) width += linkFaviconSize(bodySize) + INLINE_FAVICON_GAP;
-        width += inlineWidth(token.tokens, size, ratio, bodySize);
-        break;
-      case "codespan":
-        width += textWidth(token.text, size, CHAR_RATIO_MONO) + CODE_CHIP_PADDING * 2;
-        break;
-      case "mention":
-        width += textWidth(mentionLabel(token as unknown as MentionToken), size, ratio) + MENTION_CHIP_PADDING * 2;
-        break;
-      case "escape":
-      case "image":
-        width += textWidth(token.text, size, ratio);
-        break;
-      default: {
-        const children = (token as Tokens.Generic).tokens;
-        width += children
-          ? inlineWidth(children, size, ratio, bodySize)
-          : textWidth(token.raw ?? "", size, ratio);
+  let longest = 0;
+  let current = 0;
+  const walk = (runs: readonly Token[]) => {
+    for (const token of runs) {
+      switch (token.type) {
+        case "br":
+          if (current > longest) longest = current;
+          current = 0;
+          break;
+        case "text":
+          if (token.tokens) walk(token.tokens);
+          else current += textWidth(softBreaks(decodeEntities(token.text)), size, ratio);
+          break;
+        case "link":
+          if (faviconSite(parseWebLink(token.href))) current += linkFaviconSize(bodySize) + INLINE_FAVICON_GAP;
+          if (token.tokens) walk(token.tokens);
+          break;
+        case "codespan":
+          current += textWidth(token.text, size, CHAR_RATIO_MONO) + CODE_CHIP_PADDING * 2;
+          break;
+        case "mention":
+          current += textWidth(mentionLabel(token as unknown as MentionToken), size, ratio) + MENTION_CHIP_PADDING * 2;
+          break;
+        case "escape":
+        case "image":
+          current += textWidth(token.text, size, ratio);
+          break;
+        default: {
+          const children = (token as Tokens.Generic).tokens;
+          if (children) walk(children);
+          else current += textWidth(token.raw ?? "", size, ratio);
+        }
       }
     }
-  }
-  return width;
+  };
+  walk(tokens);
+  return Math.max(longest, current);
 }

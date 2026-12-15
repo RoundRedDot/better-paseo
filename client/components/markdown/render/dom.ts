@@ -1,6 +1,7 @@
 import { Lexer, type Token, type Tokens } from "../../../vendor/marked";
 import { openLink } from "../../open-link";
 import { decodeEntities } from "./text";
+import { htmlBreakTokenizer } from "../lex";
 import { mentionBlockTokenizer, mentionInlineStart, mentionInlineTokenizer, mentionLabel, normalizeMentionInlineBreaks, type MentionToken } from "../mention";
 
 const DOM_LEXER_OPTIONS = {
@@ -9,7 +10,7 @@ const DOM_LEXER_OPTIONS = {
     renderers: {},
     childTokens: {},
     block: [mentionBlockTokenizer as never],
-    inline: [mentionInlineTokenizer as never],
+    inline: [htmlBreakTokenizer as never, mentionInlineTokenizer as never],
     startBlock: [],
     startInline: [mentionInlineStart],
   },
