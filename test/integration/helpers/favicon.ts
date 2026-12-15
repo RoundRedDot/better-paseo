@@ -30,10 +30,19 @@ export async function expectDarkFavicon(link: Locator) {
     const image = node.parentElement!.querySelector('[data-testid="inline-favicon-image"]')!;
     const frame = image.getBoundingClientRect();
     const box = node.getBoundingClientRect();
-    return [css.backgroundColor, css.borderRadius, box.width - frame.width, box.height - frame.height, getComputedStyle(image).opacity];
+    const icon = getComputedStyle(image);
+    return {
+      background: css.backgroundColor, opacity: icon.opacity,
+      plateRadius: parseFloat(css.borderRadius), plateWidth: box.width,
+      iconRadius: parseFloat(icon.borderRadius), iconWidth: frame.width,
+      extraHeight: box.height - frame.height,
+    };
   });
-  expect(look).toEqual(["rgb(180, 184, 189)", "4px", 2, 2, "1"]);
-  // A loaded but unpainted image leaves the same DOM and a solid grey square.
+  expect(look).toMatchObject({ background: "rgb(180, 184, 189)", opacity: "1", extraHeight: 2 });
+  expect(look.plateWidth).toBe(look.iconWidth + 2);
+  expect(look.plateRadius).toBe(look.plateWidth / 2);
+  expect(look.iconRadius).toBe(look.iconWidth / 2);
+  // A loaded but unpainted image leaves the same DOM and a solid grey circle.
   const pixels = await plate.screenshot({ animations: "disabled" });
   const [center, edge] = await plate.evaluate(async (_, png) => {
     const image = new Image();

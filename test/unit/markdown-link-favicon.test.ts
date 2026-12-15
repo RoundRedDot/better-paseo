@@ -239,9 +239,9 @@ describe("favicon cache", () => {
         await act(async () => image.props.onLoad());
         expect(plates()).toHaveLength(isDark ? 1 : 0);
         if (isDark) expect(flat(plates()[0]!.props.style)).toMatchObject({
-          backgroundColor: "#B4B8BD", borderRadius: 4, position: "absolute", left: -1, top: -1, width: 16, height: 16,
+          backgroundColor: "#B4B8BD", borderRadius: 8, position: "absolute", left: -1, top: -1, width: 16, height: 16,
         });
-        expect(flat(image.props.style)).toMatchObject({ width: 14, height: 14, opacity: 1 });
+        expect(flat(image.props.style)).toMatchObject({ width: 14, height: 14, borderRadius: 7, opacity: 1 });
         expect(flat(hostNodes(renderer, "inline-favicon")[0]!.props.style)).toMatchObject({ width: 19, height: 14 });
         await act(async () => renderer.unmount());
       }
