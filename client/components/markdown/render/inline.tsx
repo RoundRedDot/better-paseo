@@ -142,7 +142,7 @@ export function renderInline(
         const spacing = inlineLinkSpacing(runs[index - 1], runs[index + 1], context.metrics.bodySize);
         out.push(
           local !== null ? (
-            <LocalLink key={key} path={local} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
+            <LocalLink key={key} markdownLink path={local} label={inlineText(token.tokens, context.literalCodex)} context={context} spacing={spacing}>
               {children}
             </LocalLink>
           ) : (

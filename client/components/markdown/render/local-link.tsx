@@ -29,12 +29,14 @@ export function LocalLink({
   context,
   children,
   spacing,
+  markdownLink,
 }: {
   path: string;
   label?: string;
   context: RenderContext;
   children: ReactNode;
   spacing?: TextStyle;
+  markdownLink?: boolean;
 }) {
   const pathContext = useContext(PathContext);
   const capabilities = useInputCapabilities();
@@ -48,7 +50,8 @@ export function LocalLink({
   const web = Platform.OS === "web";
   const openPath = useRpc(revealPathRpc);
   const toast = useToast();
-  const htmlLink = !foreign && web && capabilities.hover && isHtmlPath(absolutePath);
+  const html = isHtmlPath(absolutePath);
+  const htmlLink = !foreign && web && capabilities.hover && html;
   // On older Paseo hosts without HtmlFrame, desktop HTML links keep opening in the default browser.
   const preferBrowser = htmlLink && hostHtmlFrame() === null;
   if (web) ensureLinkHoverStyle(context.tokens.link);
@@ -84,6 +87,7 @@ export function LocalLink({
       }}
       {...(web ? { dataSet: {
         ...linkHoverProps.dataSet,
+        ...(markdownLink && html && { bchtmllink: "" }),
         bcdash: dashKey(context.tokens.link),
         ...(context.links && !foreign && fileLinkCardData(absolutePath, pathContext.home, context.links.pane)),
       } } : null)}

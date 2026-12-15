@@ -121,7 +121,10 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await configCard.getByRole("button", { name: "Copy path" }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(homeConfig);
     await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: html, exact: true }).click();
+    const htmlLink = page.getByRole("link", { name: html, exact: true });
+    expect(await htmlLink.evaluate(element => getComputedStyle(element, "::after").maskImage)).toContain("image/svg+xml");
+    expect(await htmlLink.textContent()).toBe("Report");
+    await htmlLink.click();
     await expect.poll(() => fs.readFileSync(opened, "utf8").trimEnd().split("\n")).toEqual([
       "-a", expect.stringMatching(/\.app$/), pathToFileURL(html).href,
     ]);
