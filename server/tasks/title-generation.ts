@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { PaseoAgentTimelineEvent, PaseoAgentTimelineHandle, PaseoApi } from "../paseo-types";
 import type { PluginHookEvents, PluginServerContext, PluginSettings } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { DEFAULT_TITLE_PROMPT, TITLE_GENERATION_SETTINGS, TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE, titleGenerationSettingsSchema, titleLanguageRpc, titleModelsRpc, titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../shared/title-generation";
+import { TITLE_GENERATION_SETTINGS, TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE, titleGenerationSettingsSchema, titleLanguageRpc, titleModelsRpc, titleUndoRpc, titleUpdateRpc, type TitleUpdateState } from "../../shared/title-generation";
 import { resolveHelperRestrictions, restrictedHelperConfig, runRestrictedHelper } from "../helper-restrictions";
 import { pluginDataDir } from "../plugin-data";
 import { taskIssueError, taskUpdateIssue } from "./availability";
@@ -112,7 +112,6 @@ export function createTitleGenerator(deps: Dependencies) {
   const attempted = new Set<string>();
   /** Agents whose first-prompt poll already ran to completion without finding a prompt. */
   const pollExhausted = new Set<string>();
-  let language: "en" | "zh" | undefined;
 
   async function generate(agentId: string, paseo: PaseoApi, stream: (update: { text?: string; helperId: string }) => void, mode: "apply" | "preview", keepTitle?: string, firstPrompt?: string): Promise<{ title: string; previousTitle?: string }> {
     if (!deps.canRename()) throw new Error("This host cannot update agent titles.");
@@ -197,10 +196,7 @@ export function createTitleGenerator(deps: Dependencies) {
       } catch {
         // Without a live timeline the title lands whole when the turn ends.
       }
-      const prompt = language && config.prompt === DEFAULT_TITLE_PROMPT
-        ? config.prompt.replace("Use the language of the first user message.", `Prefer ${language === "zh" ? "Chinese" : "English"}, the user's interface language.`)
-        : language ? `Prefer ${language === "zh" ? "Chinese" : "English"}, the user's interface language, unless the following custom instructions specify a language.\n\n${config.prompt}` : config.prompt;
-      const helperPrompt = `${prompt}\n\n${JSON.stringify({ messages })}`;
+      const helperPrompt = `${config.prompt}\n\n${JSON.stringify({ messages })}`;
       const result = restrictions
         ? await runRestrictedHelper(helper, helperPrompt, 60_000)
         : await helper.run(helperPrompt, { timeoutMs: 60_000 });
@@ -266,7 +262,6 @@ export function createTitleGenerator(deps: Dependencies) {
   }
 
   return {
-    setLanguage(next: "en" | "zh") { language = next; },
     async undo(input: { agentId: string; title: string; previousTitle: string }, paseo: PaseoApi) {
       const current = await paseo.agents.ref(input.agentId).refresh();
       const issue = await taskUpdateIssue(current, paseo);
@@ -335,7 +330,8 @@ export function createTitleGenerator(deps: Dependencies) {
 export function registerTitleGeneration(server: PluginServerContext, rename: Dependencies["rename"], canRename: Dependencies["canRename"], deleteHelper: Dependencies["deleteHelper"]) {
   const settings = server.registerSettings(TITLE_GENERATION_SETTINGS);
   const generator = createTitleGenerator({ settings, rename, canRename, deleteHelper, directory: join(pluginDataDir(), "title-helper") });
-  server.handle(titleLanguageRpc, ({ language }) => { generator.setLanguage(language); return { ok: true as const }; });
+  // Older clients still report their UI locale. It must not override other sessions.
+  server.handle(titleLanguageRpc, () => ({ ok: true as const }));
   server.handle(titleUpdateRpc, (input, { paseo }) => generator.request(input, paseo));
   server.handle(titleUndoRpc, (input, { paseo }) => generator.undo(input, paseo));
   // Not awaited: the title takes longer than the host's 30-second hook limit.

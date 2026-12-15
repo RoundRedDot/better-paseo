@@ -2,7 +2,6 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import { settingsRpc } from "@getpaseo/plugin";
 import { TASKS_SETTINGS, tasksSettingsSchema } from "../../shared/tasks-settings";
-import { titleLanguageRpc } from "../../shared/title-generation";
 import { subscribeEnhancerPreferences } from "../preferences";
 import {
   setTasksBoardOpener,
@@ -66,11 +65,6 @@ export function contributeTasks(client: PluginClientContext): () => void {
   const unsubscribeChunk = subscribeChunk(startData);
   startData();
   let language = resolveTasksLanguage();
-  const syncLanguage = () => {
-    const current = language;
-    void Promise.resolve().then(() => client.rpc(titleLanguageRpc, { language: current })).catch((error: unknown) => console.error("Could not sync title language", error));
-  };
-  syncLanguage();
 
   // The pinned SDK predates the host's action registry.
   type OpenContext = Pick<PluginClientContext, "openScreen">;
@@ -163,7 +157,6 @@ export function contributeTasks(client: PluginClientContext): () => void {
     const next = resolveTasksLanguage();
     if (!live || next === language) return;
     language = next;
-    syncLanguage();
     if (removeBoard) {
       removeBoard();
       removeBoard = registerBoard();

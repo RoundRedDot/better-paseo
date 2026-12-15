@@ -297,7 +297,7 @@ describe("Tasks board screen, opt-in", () => {
     });
     expect(textOf(renderer!.root)).toContain("The Tasks board is off");
     expect(textOf(renderer!.root)).toContain("Tasks board in Better Paseo's settings");
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledTimes(1);
     expect(host.settingsHooks).toBe(0);
     expect(fake.openSubscriptions()).toBe(0);
   });
@@ -471,7 +471,7 @@ describe("Tasks registrations, opt-in", () => {
       const plugin = client(offRecord);
       contributeTasks(plugin.value as never);
       await flush();
-      expect(plugin.value.rpc).toHaveBeenCalledTimes(2);
+      expect(plugin.value.rpc).toHaveBeenCalledTimes(1);
       expect(plugin.kinds()).toEqual(["screen"]);
       expect(tasksEnabled()).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
@@ -535,7 +535,7 @@ describe("Tasks registrations, opt-in", () => {
     const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
     contributeTasks(plugin.value as never);
     await flush();
-    expect(plugin.value.rpc).toHaveBeenCalledWith(titleLanguageRpc, { language: "zh" });
+    expect(plugin.value.rpc).not.toHaveBeenCalledWith(titleLanguageRpc, expect.anything());
     expect(Object.fromEntries(plugin.active.map((entry) => [entry.kind, typeof entry.title === "function" ? entry.title() : entry.title]))).toEqual({
       screen: "任务",
       sidebar: "任务",
@@ -544,7 +544,7 @@ describe("Tasks registrations, opt-in", () => {
     updateEnhancerPreferences({ language: "en" });
     resolveTasksLanguage();
     await flush();
-    expect(plugin.value.rpc).toHaveBeenCalledWith(titleLanguageRpc, { language: "en" });
+    expect(plugin.value.rpc).not.toHaveBeenCalledWith(titleLanguageRpc, expect.anything());
     expect(Object.fromEntries(plugin.active.map((entry) => [entry.kind, typeof entry.title === "function" ? entry.title() : entry.title]))).toEqual({
       screen: "Tasks",
       sidebar: "Tasks",
