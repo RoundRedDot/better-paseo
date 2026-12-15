@@ -89,10 +89,24 @@ export function measuredRows(token: Tokens.Table, open: boolean): number {
 
 const NO_RANGES: readonly CellRange[] = [];
 
-/**
- * A table keeps its own columns and scrolls sideways when the widest row beats
- * the card. Its indicator appears only during scrolling.
- */
+// Half the control sits outside the table; the scroll content also has right padding.
+const CORNER_ROOM = FLOAT.control / 2;
+const TABLE_INSETS = CORNER_ROOM + TABLE_DIVIDER_WIDTH * 2 + space.xs;
+
+// Keep short columns intact and share the remaining space among longer ones.
+// When even minimum widths cannot fit, keep the horizontally scrollable layout.
+function columnLimit(natural: number[], containerWidth: number, minimum: number): number {
+  let remaining = containerWidth - TABLE_INSETS;
+  if (remaining < minimum * natural.length) return Infinity;
+  const sorted = [...natural].sort((a, b) => a - b);
+  for (const [index, width] of sorted.entries()) {
+    const share = Math.floor(remaining / (sorted.length - index));
+    if (width > share) return share;
+    remaining -= width;
+  }
+  return Infinity;
+}
+
 export function MdTable({
   token,
   context,
@@ -114,8 +128,10 @@ export function MdTable({
   const [scrollX, setScrollX] = useState(0);
   const [measured, setMeasured] = useState<Record<number, number>>({});
   const completeRows = measuredRows(token, open);
-  const widths = columnWidths(token, metrics, completeRows).map((width, column) =>
-    resized[column] ?? Math.max(width, measured[column] ?? 0));
+  const natural = columnWidths(token, metrics, completeRows).map((width, column) =>
+    Math.max(width, measured[column] ?? 0));
+  const limit = columnLimit(natural, containerWidth, metrics.columnMin + metrics.tableGap);
+  const widths = natural.map((width, column) => resized[column] ?? Math.min(width, limit));
   // A proportional font or an inline attachment can exceed the estimate.
   // Let the cell grow in the horizontal scroller, then align the whole column.
   const measure = (column: number, event: LayoutChangeEvent) => {
@@ -123,7 +139,7 @@ export function MdTable({
     if (width <= widths[column]!) return;
     setMeasured((current) => width <= (current[column] ?? 0) ? current : { ...current, [column]: width });
   };
-  const totalTableWidth = widths.reduce((sum, width) => sum + width, 0) + CORNER_ROOM + TABLE_DIVIDER_WIDTH * 2;
+  const totalTableWidth = widths.reduce((sum, width) => sum + width, 0) + TABLE_INSETS;
   const maxScroll = containerWidth > 0 ? Math.max(0, totalTableWidth - containerWidth) : 0;
   const showOverflowHint = maxScroll > 2 && scrollX < maxScroll - 2;
   const frameRef = useRef<View>(null);
@@ -161,7 +177,7 @@ export function MdTable({
   // the row it grew and no other.
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open);
-  const columns = `${Object.keys(resized).join(",")}|${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
+  const columns = `${limit}|${Object.keys(resized).join(",")}|${widths.join(",")}|${aligns.join(",")}|${cellText ? 1 : 0}`;
   const rowSource = (row: number, cells: readonly Tokens.TableCell[], last: boolean) =>
     `${columns}|${row <= completeRows}|${last ? 1 : 0}|${rowSpan(ranges, row)}|${JSON.stringify(cells.map((cell) => cell.text))}`;
   const cellTokens = (cells: readonly Tokens.TableCell[]) => () => cells.map((cell) => cell.tokens);
@@ -186,7 +202,7 @@ export function MdTable({
             <LocalImage path={image} context={context} />
           </View>;
         }
-        const automatic = row <= completeRows && resized[column] === undefined;
+        const automatic = row <= completeRows && resized[column] === undefined && limit === Infinity;
         // One Text per cell: on iOS and Android the frame takes the touches
         // and finds the cell from its rows and column starts.
         return (
@@ -357,9 +373,6 @@ export function tableFirstLineCenter(cellLineHeight: number): number {
   return CORNER_ROOM + TABLE_DIVIDER_WIDTH + TABLE_CELL_PADDING_Y + cellLineHeight / 2;
 }
 
-// Room for the corner control outside the columns: half its side, so its
-// centre sits on the table's corner.
-const CORNER_ROOM = FLOAT.control / 2;
 const OVERFLOW_FADE_WIDTH = 24;
 const OVERFLOW_FADE_ALPHAS = [0.15, 0.4, 0.7, 0.92] as const;
 

@@ -91,6 +91,34 @@ describe("Markdown table width fitting (#56)", () => {
     expect(columnWidths(table, metrics)[2]).toBeGreaterThan(600);
   });
 
+  it("wraps the longest column first as the chat narrows", () => {
+    const table = parseTable(["| Task | Status | Summary |", "| --- | --- | --- |",
+      "| **ABC-123** | `In Progress` | " + "说明与行内代码 `LongIdentifier` ".repeat(10) + "|"].join("\n"));
+    const context = makeContext();
+    const natural = columnWidths(table, context.metrics);
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    act(() => {
+      renderer = TestRenderer.create(React.createElement(MdTable, { token: table, context, open: false, keyPrefix: "fit" }));
+    });
+    const outer = renderer.root.find((node) => typeof node.props.onLayout === "function");
+    const layout = (width: number) => act(() => outer.props.onLayout({ nativeEvent: { layout: { width, height: 120 } } }));
+    const widths = () => renderer.root.findAll((node) => typeof node.type === "string" && node.props.testID === TABLE_CELL_TEST_ID)
+      .map((cell) => {
+        const style = Object.assign({}, ...cell.props.style);
+        return style.minWidth ?? style.width;
+      });
+    layout(800);
+    expect(widths().slice(0, 2)).toEqual(natural.slice(0, 2));
+    expect(widths()[2]).toBeLessThan(natural[2]!);
+    expect(widths().slice(3)).toEqual(widths().slice(0, 3));
+    layout(360);
+    expect(widths().slice(0, 3).reduce((sum, width) => sum + width, 0)).toBeLessThan(360);
+    expect(renderer.root.findAllByProps({ testID: "markdown-table-overflow-hint" })).toHaveLength(0);
+    layout(4000);
+    expect(widths().slice(0, 3)).toEqual(natural);
+    act(() => renderer.unmount());
+  });
+
   it("keeps natural widths and shows a right-edge overflow fade until scrolled", () => {
     const table = parseTable(WIDE_TABLE);
     const context = makeContext();

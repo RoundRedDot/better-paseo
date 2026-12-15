@@ -137,7 +137,7 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
     if (plugin) fs.rmSync(plugin, { recursive: true, force: true });
   }, 120_000);
 
-  it("keeps a linked hash and long prose on one line in a scrolling table", async () => {
+  it("wraps long prose beside a linked hash without horizontal scrolling", async () => {
     const frame = page.getByTestId("markdown-table-frame").first();
     const dimensions = await frame.evaluate((element) => {
       const cells = Array.from(element.querySelectorAll<HTMLElement>('[data-table-cell-column="1"]'));
@@ -154,9 +154,9 @@ describe.skipIf(!runnable)("a table's copy control pinned in the real web client
       };
     });
     expect(dimensions.hash).toContain("4b4e47e584");
-    expect(dimensions.offset).toBeGreaterThan(0);
+    expect(dimensions.offset).toBe(0);
     expect(new Set(dimensions.widths).size).toBe(1);
-    expect(Math.max(...dimensions.heights)).toBeLessThanOrEqual(dimensions.heights[0]! + 2);
+    expect(Math.max(...dimensions.heights)).toBeGreaterThan(dimensions.heights[0]! + 2);
   });
 
   it("stays at the table's corner while the table's top is in view", async () => {
