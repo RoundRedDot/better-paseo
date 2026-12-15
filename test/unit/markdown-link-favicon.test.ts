@@ -230,22 +230,28 @@ describe("prose web links", () => {
     await act(async () => labelledLink.unmount());
   });
 
-  it("replaces a hover rule an older build left, and keeps one rule per link colour", () => {
-    const style = { id: "", textContent: "[data-bclinklabel] [data-pmono] { background-image: linear-gradient(blue, blue); }",
-      attrs: { "data-version": "3" } as Record<string, string>,
-      getAttribute(name: string) { return this.attrs[name] ?? null; }, setAttribute(name: string, value: string) { this.attrs[name] = value; } };
-    const head = { appendChild: vi.fn() };
-    vi.stubGlobal("document", { head, getElementById: (id: string) => (id === "better-paseo-link-hover" ? style : null), createElement: vi.fn() });
-    ensureLinkHoverStyle("#2F5FB3");
-    expect(style.textContent).not.toContain("[data-bclinklabel] [data-pmono]");
-    expect(style.textContent).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
-    expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
-    // A second theme on the page adds its own rule; the first one stays.
-    ensureLinkHoverStyle("#7AA7F5");
-    expect(style.textContent).toContain(linkHoverRule("#2F5FB3"));
-    expect(style.textContent).toContain(linkHoverRule("#7AA7F5"));
-    expect(head.appendChild).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
+  it("keeps preview arrows and both theme rules when an older host rewrites its stylesheet", () => {
+    const legacyId = "better-paseo-link-hover";
+    const legacy = { id: legacyId, textContent: "" };
+    const styles = new Map<string, { id: string; textContent: string }>([[legacyId, legacy]]);
+    vi.stubGlobal("document", {
+      head: { appendChild: (style: typeof legacy) => styles.set(style.id, style) },
+      getElementById: (id: string) => styles.get(id),
+      createElement: () => ({ ...legacy, id: "" }),
+    });
+    try {
+      ensureLinkHoverStyle("#2F5FB3");
+      ensureLinkHoverStyle("#7AA7F5");
+      legacy.textContent = "[data-bclink] { cursor: pointer; }";
+      ensureLinkHoverStyle("#2F5FB3");
+      const css = [...styles.values()].map(style => style.textContent).join(" ");
+      expect(css).toContain("[data-bclink][data-bchtmllink]::after");
+      expect(css).toContain("[data-bcpathhover] { background-image: linear-gradient(to right, currentColor 0px, currentColor 3px, transparent 3px, transparent 5px); background-size: 5px 0.5px;");
+      for (const color of ["#2F5FB3", "#7AA7F5"]) expect(css.split(linkHoverRule(color))).toHaveLength(2);
+      expect(styles.size).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the iOS plain-text fallback free of views inside the run", async () => {

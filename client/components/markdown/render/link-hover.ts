@@ -4,7 +4,9 @@
  * hover events. File paths already track pointer hover for their toolbar.
  */
 
-const STYLE_ELEMENT_ID = "better-paseo-link-hover";
+// Hosts can run different plugin builds in one document. Older builds overwrite
+// the unversioned style node, even after this bundle has cached both colours.
+const STYLE_ELEMENT_ID = "better-paseo-link-hover-v8";
 
 /** The hover rule's dashes, sized as the task card's divider draws them (`TICKET_RULE`). */
 export const LINK_RULE = { dash: 3, gap: 2, height: 0.5 } as const;
@@ -16,7 +18,7 @@ export function dashKey(color: string): string {
 
 // A word joiner keeps the HTML arrow with the last character without adding it to copied text.
 export const LINK_BASE_RULE = "[data-bclink] { cursor: pointer; } [data-bclink]:active { opacity: 0.6; } " +
-  '[data-bchtmllink]::after { content: "\\2060"; padding-right: 0.67em; background: currentColor; ' +
+  '[data-bclink][data-bchtmllink]::after { content: "\\2060"; padding-right: 0.67em; background: currentColor; ' +
   `mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 7 7 1M1.8 1H7v5.2' stroke='black' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") right calc(50% - 0.07em) / 0.53em 0.53em no-repeat; } ` +
   `[data-bcpathhover] { ${dashBackground("currentColor")} }`;
 
@@ -47,15 +49,11 @@ export const linkHoverProps = { dataSet: { bclink: "" } } as const;
 /** The span around a link's label (web only): the hover dashes are drawn on it. */
 export const linkLabelProps = { dataSet: { bclinklabel: "" } } as const;
 
-/** Marks this build's rules on the page's style element; an older build's are replaced. */
-const RULES_VERSION = "7";
 const added = new Set<string>();
 
 /**
  * Adds the hover rules for a link colour to the page once (`tokens.link`, not
- * `currentColor`: a code span inside a link has its own grey). A plugin update
- * swaps the bundle without reloading the page, so the `<style>` an older
- * build left is taken over and rewritten.
+ * `currentColor`: a code span inside a link has its own grey).
  */
 export function ensureLinkHoverStyle(color: string): void {
   // Checked once per colour and copy of this module: links call it as they render.
@@ -65,11 +63,8 @@ export function ensureLinkHoverStyle(color: string): void {
   if (!style) {
     style = document.createElement("style");
     style.id = STYLE_ELEMENT_ID;
-    document.head.appendChild(style);
-  }
-  if (style.getAttribute("data-version") !== RULES_VERSION) {
-    style.setAttribute("data-version", RULES_VERSION);
     style.textContent = LINK_BASE_RULE;
+    document.head.appendChild(style);
   }
   const rule = linkHoverRule(color);
   if (!(style.textContent ?? "").includes(rule)) style.textContent = `${style.textContent ?? ""} ${rule}`;
