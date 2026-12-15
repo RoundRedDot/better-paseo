@@ -311,7 +311,7 @@ function fakeElement(testID?: string): unknown {
     getBoundingClientRect: () => ({ top: 100, bottom: 850, height: 750, left: web.pane!.left, right: web.pane!.right }),
   };
   const column = { ownerDocument: null as unknown, parentElement: scroller, matches: () => false, getBoundingClientRect: () => ({ right: web.pane!.contentRight }) };
-  const content = { ownerDocument: null as unknown, style: {
+  const content = { ownerDocument: null as unknown, closest: () => null, style: {
     getPropertyValue: () => "16px", getPropertyPriority: () => "",
     setProperty: (_name: string, value: string) => { web.timelinePadding = value; },
     removeProperty: () => { web.timelinePadding = ""; },
