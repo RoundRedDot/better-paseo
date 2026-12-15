@@ -1,7 +1,7 @@
 import React from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { FILE_OPEN_APPS, FILE_OPEN_LABELS, type FileOpenApp } from "../shared/file-open-apps";
-import { useMarkBitmap } from "./components/marks";
+import { fileOpenMark, useMarkBitmap } from "./components/marks";
 import { ChoiceMenuSelect, type MenuChoice } from "./settings-choice-menu";
 import type { PageLook } from "./settings-controls";
 
@@ -20,7 +20,7 @@ function visibleApps(available: readonly FileOpenApp[] | null, value: FileOpenAp
 }
 
 function EditorLogo({ app }: { app: FileOpenApp }) {
-  const uri = useMarkBitmap(app === "system" ? "editor:system-file" : `editor:${app}`);
+  const uri = useMarkBitmap(fileOpenMark(app));
   if (!uri) return <View style={styles.logo} />;
   return <Image accessible={false} source={{ uri }} resizeMode="contain" style={styles.logo} />;
 }

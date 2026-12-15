@@ -104,6 +104,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await card.getByText("198 MB", { exact: true }).waitFor();
     const displayPath = `~/${path.relative(homedir(), file)}`;
     expect(await card.getByText(displayPath, { exact: true }).isVisible()).toBe(true);
+    // A browser has no desktop daemon, even over a loopback connection.
+    expect(await card.getByRole("button").count()).toBe(2);
     const copy = card.getByRole("button", { name: "Copy path" });
     await copy.hover();
     // Crossing the gap must cancel the close timer, even if the reader pauses.

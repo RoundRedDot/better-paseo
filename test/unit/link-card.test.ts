@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shortenHome } from "../../client/paths/format-path";
-import { cardTitle, forgetPaneTitles, LINK_CARD, fileLinkCardTarget, fileLinkCardText, linkCardText, linkFragmentIndex, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
+import { fileOpenMark } from "../../client/components/marks";
+import { fileOpenTip, cardTitle, forgetPaneTitles, LINK_CARD, fileLinkCardTarget, fileLinkCardText, linkCardText, linkFragmentIndex, onCardTitle, placeLinkCard, titleKey } from "../../client/components/link-card-model";
 
 // Each test asks for titles in its own pane, so no cache carries over.
 let serial = 0;
@@ -8,6 +9,14 @@ let pane = `pane-test-${serial}`;
 afterEach(() => { pane = `pane-test-${++serial}`; });
 const view = { width: 1280, height: 800 };
 const card = { width: 340, height: 96 };
+
+it("uses the settings icon and localized name for the file opener", () => {
+  expect(fileOpenMark("system")).toBe("editor:system-file");
+  expect(fileOpenTip("system", true)).toBe("用系统应用打开");
+  expect(fileOpenMark("vscode")).toBe("editor:vscode");
+  expect(fileOpenTip("vscode", true)).toBe("用 VS Code 打开");
+  expect(fileOpenTip("vscode", false)).toBe("Open with VS Code");
+});
 
 describe("link card placement", () => {
   it("anchors to the hovered fragment of a wrapped link and the first for keyboard focus", () => {

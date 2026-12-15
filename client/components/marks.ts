@@ -1,4 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { FileOpenApp } from "../../shared/file-open-apps";
+
+export function fileOpenMark(app: FileOpenApp): string {
+  return app === "system" ? "editor:system-file" : `editor:${app}`;
+}
 
 /**
  * Every brand mark the daemon can serve (server/mark-bitmaps.ts). The ids stay

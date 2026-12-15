@@ -34,3 +34,5 @@ export function resolveLanguage(preference: SettingsLanguagePreference, locale?:
 
 /** The settings screen's title, which the host lists before the page itself loads. */
 export const SETTINGS_SCREEN_TITLES: Readonly<Record<SettingsLanguage, string>> = { en: "Settings", zh: "设置" };
+
+export const SYSTEM_APP_NAMES = { en: "System app", zh: "系统应用" };

@@ -1,5 +1,13 @@
 import { normalizePath } from "../paths/format-path";
 import { parseWebLink } from "../tools/web-link";
+import { FILE_OPEN_LABELS, type FileOpenApp } from "../../shared/file-open-apps";
+import { SYSTEM_APP_NAMES } from "../i18n/settings-strings";
+
+export function fileOpenTip(app: FileOpenApp, zh: boolean): string {
+  const name = app === "system" ? SYSTEM_APP_NAMES[zh ? "zh" : "en"] : FILE_OPEN_LABELS[app];
+  if (!zh) return `Open with ${name}`;
+  return app === "system" ? `用${name}打开` : `用 ${name} 打开`;
+}
 
 /** The link card's layout, as the design canvas draws it. */
 export const LINK_CARD = {

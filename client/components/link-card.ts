@@ -44,6 +44,7 @@ export interface LinkCardConfig {
   zh: boolean;
   /** Whether the card may show a favicon Google supplied. */
   googleAllowed: boolean;
+  opener?: { icon: string; tip: string; open(path: string, cwd: string): void };
   openFolder(path: string, directory: string): Promise<void>;
   fileBytes(path: string, cwd: string): Promise<number | null>;
 }
@@ -73,6 +74,7 @@ ${previewPanelCss({ head: ".head", button: ".btn" })}
 .btn:focus { outline: none; }
 .btn:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 .btn svg { flex: none; }
+.btn img { width: 16px; height: 16px; object-fit: contain; filter: grayscale(1); }
 .btn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 1;
   padding: 4px 6px; border: 0; border-radius: 4px; background: var(--bg); color: var(--fg);
   box-shadow: var(--tip-shadow); font-size: 11.5px; line-height: 16px; font-weight: 400; white-space: nowrap;
@@ -353,13 +355,13 @@ function createCard(): Card {
     return false;
   };
 
-  const button = (english: string, paths: readonly string[], onPress: () => void) => {
+  const button = (english: string, icon: readonly string[] | HTMLImageElement, onPress: () => void) => {
     const element = document.createElement("button");
     element.type = "button";
     element.className = "btn";
     element.setAttribute("aria-label", english);
     element.dataset.tip = label(english);
-    element.appendChild(svg([...paths], ""));
+    element.appendChild(icon instanceof HTMLImageElement ? icon : svg([...icon], ""));
     element.addEventListener("click", onPress);
     return element;
   };
@@ -471,6 +473,16 @@ function createCard(): Card {
     folder.dataset.slot = "open";
     const displayPath = shortenHome(file.path, anchor?.dataset.bcfilehome);
     actions.append(copyButton("Copy path", displayPath, target), folder);
+    if (config.opener) {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = config.opener.icon;
+      const open = button(config.opener.tip, image, () => {
+        if (stillShowing(target)) current?.config.opener?.open(file.path, file.directory);
+      });
+      open.dataset.slot = "app";
+      actions.append(open);
+    }
     const size = document.createElement("span");
     size.className = "file-size";
     size.hidden = true;
@@ -861,7 +873,7 @@ function themeKey(config: LinkCardConfig): string {
 
 /** What the card shows differently under another config; another lookup function alone changes nothing on screen. */
 function visibleKey(config: LinkCardConfig): string {
-  return [themeKey(config), config.zh, Boolean(config.lookup), config.googleAllowed].join("|");
+  return [themeKey(config), config.zh, Boolean(config.lookup), config.googleAllowed, config.opener?.tip].join("|");
 }
 
 /**

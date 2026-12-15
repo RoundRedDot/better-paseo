@@ -3,7 +3,7 @@
  * preview read it (both in the Tasks chunk); the language and the screen's
  * title are in `settings-strings.ts`.
  */
-import { SETTINGS_SCREEN_TITLES, type SettingsLanguage } from "./settings-strings";
+import { SYSTEM_APP_NAMES, SETTINGS_SCREEN_TITLES, type SettingsLanguage } from "./settings-strings";
 
 const en = {
   /** The screen's title: Paseo's plugin menu item and the page header. */
@@ -141,7 +141,7 @@ const en = {
   toolDetailDescription: "On, a failed call opens to show its error. A call you opened or closed yourself keeps your choice.",
   fileOpenTitle: "Open files with",
   fileOpenDescription: "Opens files on this host with the selected editor. The menu lists the editors installed there. System app opens files on macOS; on Windows and Linux it shows their location.",
-  fileOpenSystem: "System app",
+  fileOpenSystem: SYSTEM_APP_NAMES.en,
   fileOpenUnavailable: "File open setting unavailable until settings are restored.",
   pathsTitle: "File paths",
   pathsDescription:
@@ -424,7 +424,7 @@ const zh: SettingsStrings = {
   toolDetailDescription: "开启后，失败的调用会自动展开并显示错误；你手动展开或折叠过的调用保持原样。",
   fileOpenTitle: "文件打开方式",
   fileOpenDescription: "在此主机使用所选编辑器打开文件。菜单只列出此主机上已安装的编辑器。“系统应用”在 macOS 打开文件，在 Windows 和 Linux 显示文件位置。",
-  fileOpenSystem: "系统应用",
+  fileOpenSystem: SYSTEM_APP_NAMES.zh,
   fileOpenUnavailable: "设置恢复前，文件打开方式不可用。",
   pathsTitle: "文件路径",
   pathsDescription: "相对路径从工作区算起，worktree 的主仓库以名称显示。复制时总是得到绝对路径。",
