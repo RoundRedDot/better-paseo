@@ -2704,7 +2704,7 @@ function createStore(api: PaseoApi): TaskStore {
     clearConfirmRetry(id);
     const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
     if (delay === undefined) {
-      requiredConfirms.delete(id);
+      if (!confirmAgain.has(id)) requiredConfirms.delete(id);
       return;
     }
     // Even a resend settles the failure without ticking the record clock.

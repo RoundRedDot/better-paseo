@@ -5440,6 +5440,39 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("retries a required read queued while the last confirm retry was out", async () => {
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(1_000) });
+      const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
+      const board = await mountTasks(fake, "24h", false);
+      const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+      vi.useFakeTimers();
+      try {
+        fake.failRefreshes(new Error("read failed"));
+        await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+        expect(reads()).toBe(3);
+        expect(board.current.byId.has("a")).toBe(false);
+        fake.failRefreshes(null);
+        const release = fake.holdRefreshes();
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        // A different older copy needs a read of its own, after the last retry.
+        await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(60_000) } as never); });
+        expect(reads()).toBe(4);
+        fake.failRefreshes(new Error("queued read failed"));
+        await act(async () => { release(new Error("last retry failed")); });
+        expect(reads()).toBe(5);
+        expect(board.current.error).toBe("queued read failed");
+        fake.failRefreshes(null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(reads()).toBe(6);
+        expect(board.current.error).toBeNull();
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+      } finally {
+        board.unmount();
+        vi.useRealTimers();
+      }
+    });
+
     it("checks a buffered status remove after the waiting list set an older idle copy aside", async () => {
       const runner = activeAgent("a", { status: "running", updatedAt: recentIso(1_000) });
       const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });

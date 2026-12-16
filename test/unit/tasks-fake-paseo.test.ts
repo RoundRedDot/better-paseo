@@ -93,23 +93,28 @@ describe("fake PaseoApi", () => {
     expect(fake.openSubscriptions()).toBe(0);
   });
 
-  it("settles held labels and discards pre-reconnect updates before replay", async () => {
+  it("waits for the fresh label snapshot on reconnect and discards old updates before replay", async () => {
     const fake = createFakePaseo({ withLabelsAndIcons: true });
     const workspaces = fake.paseo.workspaces as unknown as {
-      listLabels(options: { subscribe: {} }): Promise<{ subscription: {
+      listLabels(options: { subscribe: {} }): Promise<{ labels: unknown[]; subscription: {
         ready: Promise<unknown>;
         subscribe(observer: { snapshot(value: unknown): void; update(value: unknown): void }): void;
         release(): Promise<void>;
       } }>;
     };
     const release = fake.holdReady();
-    const { subscription } = await workspaces.listLabels({ subscribe: {} });
+    const pending = workspaces.listLabels({ subscribe: {} });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await Promise.race([pending, Promise.resolve("still pending")])).toBe("still pending");
     const labels = [{ name: "fresh", color: "red" }];
     fake.setLabels(labels);
     fake.reconnectSubscriptions();
-    const answer = await Promise.race([subscription.ready, Promise.resolve("still pending")]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const answer = await Promise.race([pending, Promise.resolve("still pending")]);
     release();
     expect(answer).toMatchObject({ labels });
+    const { subscription } = await pending;
+    expect(await subscription.ready).toMatchObject({ labels });
     fake.setLabels([]);
     fake.setLabels(labels);
     fake.reconnectSubscriptions();

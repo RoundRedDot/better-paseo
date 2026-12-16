@@ -658,11 +658,8 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         released: false,
       };
       labelSubs.add(sub);
-      return {
-        ...result,
-        subscriptionId: sub.id,
-        subscription: makeSubscription(sub, () => ({ requestId: result.requestId, labels: [...labels] }), () => labelSubs.delete(sub)),
-      };
+      const subscription = makeSubscription(sub, () => ({ requestId: result.requestId, labels: [...labels] }), () => labelSubs.delete(sub));
+      return { ...(await subscription.ready), subscription };
     };
     projectActions.icon = async (projectId: string) => {
       calls.push({ method: "projects.icon", input: { projectId } });
