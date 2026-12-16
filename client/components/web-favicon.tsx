@@ -1,12 +1,12 @@
 import React, { memo, useCallback, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { withAlpha, type ExtendedThemeTokens } from "./theme-tokens";
-import { faviconUrl, parseWebLink } from "../tools/web-link";
+import { parseWebLink } from "../tools/web-link";
 import { truncateMiddle } from "../paths/truncate-middle";
 import { DISCLOSURE_HEADER, RowIcon, RowText } from "../ui/disclosure-header";
 import { openLink } from "./open-link";
 import { unselectable } from "./selection";
-import { faviconFailed, faviconLoaded, settleFavicon } from "./favicon-cache";
+import { faviconFailed, faviconLoaded, settleFavicon, siteFaviconUrl } from "./favicon-cache";
 import { publicHost } from "../../shared/public-host";
 import { FaviconPlate } from "./favicon-plate";
 
@@ -47,7 +47,7 @@ export const Favicon = memo(function Favicon({ host, size, tokens }: {
     <View accessible={false} style={frame}>
       {loaded ? null : globe}
       {tokens.isDark && loaded ? <FaviconPlate size={size} /> : null}
-      <Image testID="web-favicon-image" accessible={false} source={{ uri: faviconUrl(host) }} onError={onError} onLoad={onLoad}
+      <Image testID="web-favicon-image" accessible={false} source={{ uri: siteFaviconUrl(host) }} onError={onError} onLoad={onLoad}
         resizeMode="contain" style={{ width: size, height: size, borderRadius: size / 2, opacity: loaded ? 1 : 0 }} />
     </View>
   );

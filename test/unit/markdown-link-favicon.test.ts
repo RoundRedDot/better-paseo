@@ -92,11 +92,11 @@ describe("prose web links", () => {
   for (const platform of ["web", "android"]) {
     it(`leads a web link with its site's favicon on ${platform}, not a mail or file link`, async () => {
       os.__rnMockOS = platform;
-      const renderer = await render("已将 [RRD-16851 容器 OOM](https://linear.app/rrd/issue/RRD-16851) 和 [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
+      const renderer = await render("已将 [RRD-16851 容器 OOM](https://tracker.example.org/rrd/issue/RRD-16851) 和 [mail](mailto:a@example.com) [file](file:///tmp/a.md)");
       const [web, mail, file] = links(renderer);
       expect(favicons(web!)).toHaveLength(1);
       expect(web!.findAll((node) => typeof node.type === "string" && node.props.testID === "inline-favicon-image")[0]!.props.source)
-        .toEqual({ uri: "https://linear.app/favicon.ico" });
+        .toEqual({ uri: "https://tracker.example.org/favicon.ico" });
       expect(favicons(mail!)).toHaveLength(0);
       expect(favicons(file!)).toHaveLength(0);
       const placeholder = web!.findAllByType("Icon" as React.ElementType);
@@ -299,12 +299,34 @@ describe("favicon cache", () => {
     await act(async () => { first.unmount(); later.unmount(); });
   });
 
+  for (const platform of ["web", "android"]) {
+    it(`draws a shipped favicon at once on ${platform}, asking the site nothing`, async () => {
+      os.__rnMockOS = platform;
+      const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch");
+      const lookup = vi.fn(async () => ({ dataUri: null, retry: false }));
+      // app.notion.com/favicon.ico is a 404: before, this link kept the placeholder.
+      const renderer = await render("[Notion 发帖流程](https://app.notion.com/p/abc)", undefined,
+        { ...context, links: { favicon: lookup, pane: "pane-test" } } as unknown as typeof context);
+      const [image] = hostNodes(renderer, "inline-favicon-image");
+      expect(image!.props.source.uri).toMatch(/^data:image\/png;base64,/);
+      expect(flat(image!.props.style).opacity).toBe(1);
+      expect(hostNodes(renderer, "inline-favicon-placeholder")).toHaveLength(0);
+      // A load error of the shipped icon changes nothing and asks nobody.
+      await act(async () => { image!.props.onError(); });
+      expect(hostNodes(renderer, "inline-favicon-image")[0]!.props.source.uri).toBe(image!.props.source.uri);
+      cache.prefetchFavicon("https://app.notion.com");
+      expect(prefetch).not.toHaveBeenCalled();
+      expect(lookup).not.toHaveBeenCalled();
+      await act(async () => renderer.unmount());
+    });
+  }
+
   it("draws a loaded host's favicon at once, without the link placeholder", async () => {
     os.__rnMockOS = "android";
-    const first = await render("[a](https://linear.app/a)");
+    const first = await render("[a](https://tracker.example.org/a)");
     expect(hostNodes(first, "inline-favicon-placeholder")).toHaveLength(1);
     await act(async () => { hostNodes(first, "inline-favicon-image")[0]!.props.onLoad(); });
-    const later = await render("[b](https://linear.app/b)");
+    const later = await render("[b](https://tracker.example.org/b)");
     expect(hostNodes(later, "inline-favicon-placeholder")).toHaveLength(0);
     expect(flat(hostNodes(later, "inline-favicon-image")[0]!.props.style).opacity).toBe(1);
     await act(async () => { first.unmount(); later.unmount(); });
@@ -314,12 +336,12 @@ describe("favicon cache", () => {
     let finish!: (ok: boolean) => void;
     const prefetch = vi.spyOn(Image as unknown as { prefetch(uri: string): Promise<boolean> }, "prefetch")
       .mockImplementation(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    cache.prefetchFavicon("github.com");
-    cache.prefetchFavicon("github.com");
+    cache.prefetchFavicon("code.example.org");
+    cache.prefetchFavicon("code.example.org");
     expect(prefetch).toHaveBeenCalledTimes(1);
     await act(async () => { finish(true); });
-    expect(cache.faviconLoaded("github.com")).toBe(true);
-    cache.prefetchFavicon("github.com");
+    expect(cache.faviconLoaded("code.example.org")).toBe(true);
+    cache.prefetchFavicon("code.example.org");
     expect(prefetch).toHaveBeenCalledTimes(1);
   });
 });
@@ -371,11 +393,11 @@ describe("favicon updates reach only what shows that site", () => {
   });
 
   it("shows a Google icon in the card only while Google is allowed", async () => {
-    cache.settleFavicon("https://notion.so", false);
-    cache.faviconSource("https://notion.so", async () => ({ dataUri: "data:image/png;base64,AAAA", retry: false }));
+    cache.settleFavicon("https://wiki.example.org", false);
+    cache.faviconSource("https://wiki.example.org", async () => ({ dataUri: "data:image/png;base64,AAAA", retry: false }));
     await Promise.resolve(); await Promise.resolve();
-    expect(cache.knownFavicon("https://notion.so", true)).toBe("data:image/png;base64,AAAA");
-    expect(cache.knownFavicon("https://notion.so", false)).toBeNull();
+    expect(cache.knownFavicon("https://wiki.example.org", true)).toBe("data:image/png;base64,AAAA");
+    expect(cache.knownFavicon("https://wiki.example.org", false)).toBeNull();
   });
 
   it("asks the favicon of the server the link names, www and port kept", async () => {

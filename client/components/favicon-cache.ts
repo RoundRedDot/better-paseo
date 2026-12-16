@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { Image } from "react-native";
 import { faviconUrl } from "../tools/web-link";
+import { builtinFavicon } from "./favicon-builtin";
 
 /**
  * What this session knows about each site's favicon, shared by every row and
@@ -12,6 +13,9 @@ import { faviconUrl } from "../tools/web-link";
  * - pending: a prefetch already in flight is not sent again;
  * - Google's answer, when the user allows it and the site's own failed
  *   (`googleFavicons`): asked once per site through the daemon.
+ *
+ * A site whose favicon ships with the plugin (`favicon-builtin.ts`) is
+ * always loaded: it draws the shipped icon and nothing is asked for it.
  *
  * A site is the link's origin (`https://www.example.com:8443`), so the
  * favicon is asked of the server the link points at; a tool row may key by
@@ -85,9 +89,12 @@ function notify(site: string): void {
   for (const listener of listeners.get(site) ?? []) listener();
 }
 
-/** The favicon's address for a site: `<origin>/favicon.ico`, or by host for a key without a scheme. */
+/**
+ * The favicon's address for a site: the shipped icon when there is one, else
+ * `<origin>/favicon.ico`, or by host for a key without a scheme.
+ */
 export function siteFaviconUrl(site: string): string {
-  return /^https?:\/\//.test(site) ? `${site}/favicon.ico` : faviconUrl(site);
+  return builtinFavicon(site) ?? (/^https?:\/\//.test(site) ? `${site}/favicon.ico` : faviconUrl(site));
 }
 
 /**
@@ -105,6 +112,7 @@ function siteHost(site: string): string {
 }
 
 export function faviconFailed(site: string): boolean {
+  if (builtinFavicon(site) !== null) return false;
   const at = failed.get(site);
   if (at === undefined) return false;
   if (Date.now() - at < FAILED_TTL_MS) return true;
@@ -115,7 +123,7 @@ export function faviconFailed(site: string): boolean {
 
 /** Whether the site's favicon has drawn this session. */
 export function faviconLoaded(site: string): boolean {
-  return loaded.has(site);
+  return loaded.has(site) || builtinFavicon(site) !== null;
 }
 
 /** Records the first outcome for a site; later reports change nothing. */
@@ -311,7 +319,7 @@ export function useFaviconSites(sites: readonly string[] = NONE): string {
  * empty box, so it only places favicons already known to load.
  */
 export function prefetchFavicon(site: string): void {
-  if (loaded.has(site) || faviconFailed(site) || pending.has(site)) return;
+  if (builtinFavicon(site) !== null || loaded.has(site) || faviconFailed(site) || pending.has(site)) return;
   pending.add(site);
   Image.prefetch(siteFaviconUrl(site)).then(
     (ok) => settleFavicon(site, ok !== false),

@@ -1,0 +1,259 @@
+# Sites whose favicon ships inside the plugin (`client/components/favicon-builtin-data.ts`),
+# so a link to them draws its icon at once and asks the site nothing.
+#
+# One site per line: `<domain> [flag] [icon source]`.
+#   no flag  the domain, `www.` and `m.` in front of it
+#   *        the domain and every name under it
+#   -        this exact name only
+# The icon source is the host whose favicon is taken (the domain by default).
+# Regenerate with `node scripts/build-builtin-favicons.mjs` (see its header).
+
+## The most visited websites (Tranco list, infrastructure and CDN names left out)
+google.com
+cloudflare.com
+facebook.com
+youtube.com
+microsoft.com
+apple.com
+instagram.com
+linkedin.com
+azure.com
+twitter.com
+mail.ru
+amazon.com
+github.com *
+office.com
+dzen.ru
+wikipedia.org *
+live.com
+netflix.com
+x.com
+bing.com
+youtu.be
+pinterest.com
+zoom.us
+whatsapp.com
+icloud.com
+tiktok.com
+wordpress.org
+adobe.com
+yahoo.com
+skype.com
+spotify.com
+opera.com
+roblox.com
+vimeo.com
+baidu.com
+qq.com
+epicgames.com
+nginx.org
+mozilla.org
+blogspot.com
+t.me
+intuit.com
+wordpress.com
+yandex.ru
+chatgpt.com *
+europa.eu
+sentry.io
+msn.com
+reddit.com *
+webex.com
+openai.com *
+samsung.com
+t-online.de
+nih.gov
+android.com
+dropbox.com
+apache.org
+archive.ph
+outlook.com
+shopify.com
+archive.org
+windows.com
+cnn.com
+tumblr.com
+nytimes.com
+vk.com
+ubuntu.com
+telegram.org
+discord.com
+paypal.com
+snapchat.com
+flickr.com
+theguardian.com
+soundcloud.com
+ebay.com
+kaspersky.com
+medium.com
+bbc.com
+oracle.com
+weather.com
+forbes.com
+stripe.com
+cisco.com
+xiaomi.com
+twitch.tv
+namecheap.com
+bbc.co.uk
+researchgate.net
+sourceforge.net
+who.int
+canva.com
+brave.com
+anthropic.com *
+imdb.com
+zendesk.com
+hubspot.com
+salesforce.com
+ibm.com
+nature.com
+slack.com
+
+## Coding and agent sites
+githubusercontent.com * github.com
+gitlab.com *
+bitbucket.org *
+gitee.com *
+stackoverflow.com *
+stackexchange.com *
+superuser.com
+serverfault.com
+npmjs.com * www.npmjs.com
+pypi.org *
+crates.io *
+docs.rs *
+go.dev *
+rust-lang.org *
+python.org *
+nodejs.org *
+deno.com *
+bun.sh *
+developer.mozilla.org - developer.mozilla.org
+react.dev *
+reactnative.dev *
+nextjs.org *
+vuejs.org *
+svelte.dev *
+vite.dev *
+vitejs.dev *
+vitest.dev *
+tailwindcss.com *
+typescriptlang.org *
+expo.dev *
+swift.org *
+kotlinlang.org *
+developer.apple.com - developer.apple.com
+developer.android.com - developer.android.com
+vercel.com *
+netlify.com *
+supabase.com *
+firebase.google.com - firebase.google.com
+render.com *
+fly.io *
+railway.com *
+heroku.com *
+docker.com *
+kubernetes.io *
+huggingface.co *
+kaggle.com *
+arxiv.org *
+paperswithcode.com *
+jetbrains.com *
+code.visualstudio.com - code.visualstudio.com
+marketplace.visualstudio.com - marketplace.visualstudio.com
+learn.microsoft.com - learn.microsoft.com
+aws.amazon.com - aws.amazon.com
+docs.aws.amazon.com - aws.amazon.com
+amazonaws.com * aws.amazon.com
+cloud.google.com - cloud.google.com
+postgresql.org *
+dev.mysql.com - dev.mysql.com
+sqlite.org *
+redis.io *
+mongodb.com *
+figma.com *
+linear.app *
+atlassian.net * www.atlassian.com
+atlassian.com *
+jira.com *
+codesandbox.io *
+replit.com *
+jsdelivr.com *
+claude.ai *
+claude.com * claude.ai
+cursor.com *
+windsurf.com *
+gemini.google.com - gemini.google.com
+ai.google.dev - ai.google.dev
+aistudio.google.com - aistudio.google.com
+deepmind.google *
+x.ai *
+grok.com *
+mistral.ai *
+perplexity.ai *
+openrouter.ai *
+ollama.com *
+langchain.com *
+modelcontextprotocol.io *
+deepseek.com *
+moonshot.cn *
+kimi.com *
+bigmodel.cn *
+z.ai *
+qwen.ai *
+volcengine.com *
+doubao.com *
+minimaxi.com *
+siliconflow.cn *
+opencode.ai *
+aider.chat *
+cline.bot *
+continue.dev *
+zed.dev *
+warp.dev *
+ghostty.org *
+paseo.sh *
+juejin.cn *
+csdn.net *
+segmentfault.com *
+v2ex.com *
+zhihu.com *
+cnblogs.com *
+feishu.cn * www.feishu.cn
+larkoffice.com * www.larkoffice.com
+larksuite.com * www.larksuite.com
+notion.so * app.notion.com
+notion.com * app.notion.com
+
+## Sites whose /favicon.ico is not an image
+nsh.dev *
+manual.nssurge.com - manual.nssurge.com
+nssurge.com *
+alipay.com * b.alipay.com
+support.google.com - support.google.com
+blog.google *
+weixin.qq.com - weixin.qq.com
+mp.weixin.qq.com - weixin.qq.com
+docs.qq.com - docs.qq.com
+bee-link.com *
+netbird.io *
+lowendtalk.com *
+minisforum.com *
+wiki.metacubex.one - wiki.metacubex.one
+regard.ru *
+www.safe.gov.cn - www.safe.gov.cn
+beian.miit.gov.cn - beian.miit.gov.cn
+gss.mof.gov.cn - gss.mof.gov.cn
+gpui-kit.com *
+heypocket.com *
+hysteria.network *
+llm-frontier.catalystneuro.com - llm-frontier.catalystneuro.com
+racknerd.com * my.racknerd.com
+assemblyai.com * support.assemblyai.com
+amd.com *
+ankercloud.com *
+cr.gov.hk * www.cr.gov.hk
+edtpartners.com *
+dissolve.rselmi.com - dissolve.rselmi.com
+newsound.cn *

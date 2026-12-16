@@ -30,9 +30,10 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
   // Re-renders when this site's favicon settles, not when any other one does.
   useFaviconSites(useMemo(() => [host], [host]));
   const uri = faviconSource(host, lookup);
-  const fallback = uri !== null && uri.startsWith("data:");
-  // A data URI draws at once; the site's own waits for its first load.
-  const loaded = fallback || faviconLoaded(host);
+  // A data URI (shipped with the plugin, or Google's) draws at once; the
+  // site's own waits for its first load.
+  const inline = uri !== null && uri.startsWith("data:");
+  const loaded = inline || faviconLoaded(host);
   const frame = { width: size, height: size };
   // The gap to the label is part of the view's own width: Android lays an
   // inline view out by its size alone and drops its margins.
@@ -51,8 +52,8 @@ export const InlineFavicon = memo(function InlineFavicon({ site: host, size, tok
       {tokens.isDark && loaded && uri !== null ? <FaviconPlate size={size} /> : null}
       {uri === null ? null : (
         <Image key={uri} testID="inline-favicon-image" accessible={false} source={{ uri }}
-          onError={() => (fallback ? dropGoogleFavicon(host, uri) : settleFavicon(host, false))}
-          onLoad={fallback ? undefined : () => settleFavicon(host, true)} resizeMode="contain"
+          onError={() => (inline ? dropGoogleFavicon(host, uri) : settleFavicon(host, false))}
+          onLoad={inline ? undefined : () => settleFavicon(host, true)} resizeMode="contain"
           style={[frame, { borderRadius: size / 2, opacity: loaded ? 1 : 0 }]} />
       )}
     </View>

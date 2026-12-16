@@ -16,20 +16,20 @@ describe("Google favicon lookup on the daemon", () => {
     for (const host of ["localhost", "192.0.2.10", "build-host", "wiki.corp", "printer.local", "a.example"]) {
       expect(publicHost(host)).toBe(false);
     }
-    for (const host of ["notion.so", "docs.qq.com", "bytedance.larkoffice.com"]) expect(publicHost(host)).toBe(true);
-    expect(googleFaviconUrl("notion.so")).toContain("url=https%3A%2F%2Fnotion.so");
+    for (const host of ["wiki.example.org", "docs.qq.com", "bytedance.larkoffice.com"]) expect(publicHost(host)).toBe(true);
+    expect(googleFaviconUrl("wiki.example.org")).toContain("url=https%3A%2F%2Fwiki.example.org");
   });
 
   it("returns the icon as a data URI, and none for Google's 404 globe, each cached", async () => {
     let now = 0;
-    const fetch = vi.fn(async (url: URL) => (url.href.includes("notion.so") ? png() : png(404)));
+    const fetch = vi.fn(async (url: URL) => (url.href.includes("wiki.example.org") ? png() : png(404)));
     const lookup = createFaviconLookup({ get: fetch, verdict: async () => "public", now: () => now });
-    expect(await lookup("Notion.so")).toEqual(found("data:image/png;base64,iVBORw=="));
+    expect(await lookup("Wiki.example.org")).toEqual(found("data:image/png;base64,iVBORw=="));
     expect(await lookup("missing-site.com")).toEqual(none);
     expect(fetch).toHaveBeenCalledTimes(2);
     // Cached: a found icon for a day, a miss for an hour.
     now = 59 * 60 * 1000;
-    await lookup("notion.so");
+    await lookup("wiki.example.org");
     await lookup("missing-site.com");
     expect(fetch).toHaveBeenCalledTimes(2);
     now = 61 * 60 * 1000;
@@ -72,22 +72,22 @@ describe("Google favicon lookup on the daemon", () => {
 describe("Google favicons on the client", () => {
   it("stays with the site's own favicon until it fails, and asks nothing when off", () => {
     const lookup = vi.fn(async () => found("data:image/png;base64,AAAA"));
-    expect(cache.faviconSource("notion.so", lookup)).toBe("https://notion.so/favicon.ico");
-    cache.settleFavicon("notion.so", false);
-    expect(cache.faviconSource("notion.so", null)).toBeNull();
+    expect(cache.faviconSource("wiki.example.org", lookup)).toBe("https://wiki.example.org/favicon.ico");
+    cache.settleFavicon("wiki.example.org", false);
+    expect(cache.faviconSource("wiki.example.org", null)).toBeNull();
     expect(lookup).not.toHaveBeenCalled();
   });
 
   it("asks Google once after the site's own fails, then draws its icon", async () => {
     const lookup = vi.fn(async () => found("data:image/png;base64,AAAA"));
-    cache.settleFavicon("notion.so", false);
-    expect(cache.faviconSource("notion.so", lookup)).toBeNull();
-    expect(cache.faviconSource("notion.so", lookup)).toBeNull();
+    cache.settleFavicon("wiki.example.org", false);
+    expect(cache.faviconSource("wiki.example.org", lookup)).toBeNull();
+    expect(cache.faviconSource("wiki.example.org", lookup)).toBeNull();
     await Promise.resolve();
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(cache.faviconSource("notion.so", lookup)).toBe("data:image/png;base64,AAAA");
-    cache.dropGoogleFavicon("notion.so", "data:image/png;base64,AAAA");
-    expect(cache.faviconSource("notion.so", lookup)).toBeNull();
+    expect(cache.faviconSource("wiki.example.org", lookup)).toBe("data:image/png;base64,AAAA");
+    cache.dropGoogleFavicon("wiki.example.org", "data:image/png;base64,AAAA");
+    expect(cache.faviconSource("wiki.example.org", lookup)).toBeNull();
     expect(lookup).toHaveBeenCalledTimes(1);
   });
 
@@ -182,10 +182,10 @@ describe("Google itself busy or unreachable", () => {
     ];
     const fetch = vi.fn(() => replies.shift()!());
     const lookup = createFaviconLookup({ get: fetch, verdict: async () => "public", now: () => 0 });
-    expect(await lookup("notion.so")).toEqual(retry);
-    expect(await lookup("notion.so")).toEqual(retry);
-    expect(await lookup("notion.so")).toEqual(retry);
-    expect(await lookup("notion.so")).toEqual(found("data:image/png;base64,iVBORw=="));
+    expect(await lookup("wiki.example.org")).toEqual(retry);
+    expect(await lookup("wiki.example.org")).toEqual(retry);
+    expect(await lookup("wiki.example.org")).toEqual(retry);
+    expect(await lookup("wiki.example.org")).toEqual(found("data:image/png;base64,iVBORw=="));
   });
 });
 
