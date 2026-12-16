@@ -1467,7 +1467,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** The running turns' starts, by agent, so the update that ends one can time it. */
   const workingSince = new Map<string, number | null>();
   /** Agents whose closing is being checked for a delete (`checkGone`). */
-  const goneChecks = new Set<string>();
+  const goneChecks = new Map<string, symbol>();
   /** The newest `updatedAt` applied for each agent, kept after its record goes, so a late update is known stale. */
   const latestUpdates = new Map<string, number>();
   // A list remove can precede the initializing snapshot of an already idle session.
@@ -1488,6 +1488,14 @@ function createStore(api: PaseoApi): TaskStore {
    * its failure is reported and retried as one of a shown card's.
    */
   const requiredConfirms = new Set<string>();
+  /**
+   * A settled copy the waiting list set aside (its `updatedAt`): a list whose
+   * snapshot was taken after it may still send the remove that copy caused
+   * (removes carry no time, so the daemon's bootstrap flush keeps them).
+   */
+  const settledAside = new Map<string, number>();
+  /** A failed read's retry, by agent: any accepted state of the agent (even a resend) revokes it. */
+  const confirmRetries = new Map<string, ReturnType<typeof setTimeout>>();
   /** A starting agent's snapshot held for its first turn (`START_INIT_HOLD_MS`, `START_IDLE_HOLD_MS`). */
   const startIdles = new Map<string, {
     sourceKey: string;
@@ -1541,6 +1549,8 @@ function createStore(api: PaseoApi): TaskStore {
   let recoveryAttempts = 0;
   /** The lists left with no live subscription (a first request, or a reconnect's re-subscribe, failed). */
   const listsToRecover = new Set<string>();
+  /** A live subscription still owes its missing pages. */
+  const incompleteAgentLists = new Set<string>();
   /**
    * Lists served without background workspaces because the host gate refused
    * the inclusive one. The board keeps this subscription, and still owes the
@@ -2220,6 +2230,7 @@ function createStore(api: PaseoApi): TaskStore {
     clearPageError(`read:${id}`);
     const existed = entries.has(id);
     if (!existed) return;
+    settledAside.delete(id);
     entries.delete(id);
     turnTokenLookups.delete(id);
     const oldParent = replaceParentLink(id, null);
@@ -2345,12 +2356,20 @@ function createStore(api: PaseoApi): TaskStore {
       // waits is caught above.
       if (sourceKey === WAITING_KEY && !belongsToActiveList(WAITING_KEY, agent) && !waitingSpeaksOf(agent.id)) {
         const seen = epoch(agent.updatedAt);
+        settledAside.set(agent.id, seen);
         if (seen > (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(agent.id, seen);
         return;
       }
       // News of the agent, newer than any it had: what a read by id asked
       // for an older copy had to set right, this sets, and a failed one's
       // error no longer says anything of what is shown.
+      settledAside.delete(agent.id);
+      confirmRetries.delete(agent.id);
+      // A remove also scheduled a deletion check. A new turn or wait settles it.
+      if (agent.status === "running" || belongsToActiveList(WAITING_KEY, agent)) {
+        goneChecks.delete(agent.id);
+        clearPageError(`gone:${agent.id}`);
+      }
       requiredConfirms.delete(agent.id);
       clearPageError(`read:${agent.id}`);
       // A read elsewhere waits for the archive that may follow it only where a
@@ -2485,7 +2504,16 @@ function createStore(api: PaseoApi): TaskStore {
       if (wasMember && memberSetsContaining(payload.agentId).length === 0 && doneConsumers > 0) {
         confirmRemovedAgent(payload.agentId);
       } else if (wasMember) {
-        dropIfUnreferenced(payload.agentId);
+        const id = payload.agentId;
+        const settled = settledAside.get(id);
+        const shown = entries.get(id)?.agent;
+        dropIfUnreferenced(id);
+        // A buffered remove survived the daemon's bootstrap timestamp check.
+        // Ask after the drop so the drop itself cannot invalidate the read.
+        if (settled !== undefined && shown && epoch(shown.updatedAt) > settled && !entries.has(id)) {
+          requiredConfirms.add(id);
+          confirmAgent(id);
+        }
       }
       if (entries.has(payload.agentId)) checkGone(payload.agentId);
     }
@@ -2503,6 +2531,7 @@ function createStore(api: PaseoApi): TaskStore {
       // Still starting: the held idle decides, after its wait.
       if (result && startIdles.has(id) && startingHold(result.agent) !== null) return;
       // Newer than what any read asked before it took: it sets the agent right.
+      confirmRetries.delete(id);
       requiredConfirms.delete(id);
       if (!result || (isArchived(result.agent) && !keepsArchived(result.agent))) {
         dropHeldSnapshot(id);
@@ -2520,12 +2549,7 @@ function createStore(api: PaseoApi): TaskStore {
       // Unconfirmed, the card stays as it was: say so, and read it again
       // (with the board's other reads by id, which retry and settle it).
       pageError(`read:${id}`, caught);
-      const delay = CONFIRM_RETRY_DELAYS_MS[0];
-      if (delay !== undefined) {
-        setTimeout(() => {
-          if (run === generation && entries.has(id)) confirmAgent(id, 1);
-        }, delay);
-      }
+      retryConfirm(id, asked, 0);
     });
   }
 
@@ -2542,10 +2566,10 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function checkGone(id: string, attempt = 0, failures = 0) {
     if (goneChecks.has(id)) return;
-    goneChecks.add(id);
-    const run = generation;
+    const check = Symbol();
+    goneChecks.set(id, check);
     setTimeout(() => {
-      if (run !== generation) return;
+      if (goneChecks.get(id) !== check) return;
       if (!entries.has(id)) {
         goneChecks.delete(id);
         // Already taken off (a snapshot no longer had it): nothing is left to check.
@@ -2554,7 +2578,7 @@ function createStore(api: PaseoApi): TaskStore {
       }
       const asked = recordClock;
       void api.agents.ref(id).refresh().then((result) => {
-        if (run !== generation) return;
+        if (goneChecks.get(id) !== check) return;
         goneChecks.delete(id);
         clearPageError(`gone:${id}`);
         // Restored, prompted or archived again meanwhile: the newer state
@@ -2577,7 +2601,7 @@ function createStore(api: PaseoApi): TaskStore {
         for (const members of sourceMembers.values()) members.delete(id);
         removeRecord(id);
       }).catch((caught: unknown) => {
-        if (run !== generation) return;
+        if (goneChecks.get(id) !== check) return;
         goneChecks.delete(id);
         // Taken off meanwhile: nothing is left to report.
         if (!entries.has(id)) return;
@@ -2592,8 +2616,11 @@ function createStore(api: PaseoApi): TaskStore {
         pageError(`gone:${id}`, caught);
         const delay = CONFIRM_RETRY_DELAYS_MS[failures];
         if (delay !== undefined) {
+          goneChecks.set(id, check);
           setTimeout(() => {
-            if (run === generation) checkGone(id, attempt, failures + 1);
+            if (goneChecks.get(id) !== check) return;
+            goneChecks.delete(id);
+            checkGone(id, attempt, failures + 1);
           }, delay);
         }
       });
@@ -2610,6 +2637,8 @@ function createStore(api: PaseoApi): TaskStore {
    * and lists follow what it is now.
    */
   function applyConfirmedAgent(id: string, agent: PaseoAgent | null, placement: AgentPlacement) {
+    settledAside.delete(id);
+    confirmRetries.delete(id);
     requiredConfirms.delete(id);
     if (!agent || (isArchived(agent) && !keepsArchived(agent))) {
       dropHeldSnapshot(id);
@@ -2642,6 +2671,22 @@ function createStore(api: PaseoApi): TaskStore {
   function readLanded(id: string, run: number) {
     chasedReads.delete(id);
     if (chasesOwed.delete(id) && run === generation) confirmAgent(id);
+  }
+
+  function retryConfirm(id: string, asked: number, attempt: number) {
+    const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      requiredConfirms.delete(id);
+      return;
+    }
+    // Even a resend settles the failure without ticking the record clock.
+    const timer = setTimeout(() => {
+      if (confirmRetries.get(id) !== timer) return;
+      confirmRetries.delete(id);
+      if (!requiredConfirms.has(id) && (changedSince(id, asked) || !entries.has(id))) return;
+      confirmAgent(id, attempt + 1);
+    }, delay);
+    confirmRetries.set(id, timer);
   }
 
   function confirmAgent(id: string, attempt = 0) {
@@ -2685,17 +2730,7 @@ function createStore(api: PaseoApi): TaskStore {
       // The card may be left as it was (a hold's wait ended on this read):
       // say so, and read it again a little later.
       pageError(`read:${id}`, caught);
-      const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
-      if (delay !== undefined) {
-        setTimeout(() => {
-          // A newer state landed meanwhile (no read it must set right left): nothing to retry.
-          if (run !== generation || (changedSince(id, asked) && !requiredConfirms.has(id))) return;
-          confirmAgent(id, attempt + 1);
-        }, delay);
-      } else {
-        // Out of retries: the error stays said; a later update or list reads it again.
-        requiredConfirms.delete(id);
-      }
+      retryConfirm(id, asked, attempt);
     }).finally(again);
   }
 
@@ -2953,6 +2988,13 @@ function createStore(api: PaseoApi): TaskStore {
     else scheduleListRecovery(key);
   }
 
+  function agentListComplete(key: string) {
+    if (incompleteAgentLists.delete(key) && !backgroundFallbacks.has(key) && subscriptions.has(key)) {
+      listsToRecover.delete(key);
+    }
+    clearPageError(key);
+  }
+
   function scheduleListRecovery(key?: string) {
     if (key !== undefined) listsToRecover.add(key);
     if (recoveryTimer !== null) return;
@@ -2961,6 +3003,10 @@ function createStore(api: PaseoApi): TaskStore {
     recoveryTimer = setTimeout(() => {
       recoveryTimer = null;
       if (run !== generation || consumers === 0) return;
+      if (listsToRecover.size === 0) {
+        recoveryAttempts = 0;
+        return;
+      }
       const epoch = ++recoveryEpoch;
       recoveryRunning = true;
       void refresh()
@@ -2979,7 +3025,7 @@ function createStore(api: PaseoApi): TaskStore {
               backgroundFallbacks.delete(listKey);
               continue;
             }
-            if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey)) listsToRecover.delete(listKey);
+            if (subscriptions.has(listKey) && !backgroundFallbacks.has(listKey) && !incompleteAgentLists.has(listKey)) listsToRecover.delete(listKey);
           }
           if (listsToRecover.size === 0) {
             recoveryAttempts = 0;
@@ -3769,7 +3815,7 @@ function createStore(api: PaseoApi): TaskStore {
           // a later page is not dropped for a moment.
           if (key === DONE_SUBSCRIPTION || !list.pageInfo?.hasMore || (key === WAITING_KEY && list.entries.some(({ agent }) => pastWaiting(agent)))) {
             land(list);
-            clearPageError(key);
+            agentListComplete(key);
             return;
           }
           const liveIds = new Set<string>();
@@ -3795,10 +3841,12 @@ function createStore(api: PaseoApi): TaskStore {
             land({ ...list, entries, pageInfo: { ...list.pageInfo, nextCursor: null, hasMore: false } }, liveIds);
             landed(read.kind === "failed" ? "failed" : "landed");
             if (read.kind === "failed") {
+              incompleteAgentLists.add(key);
+              oweList(key);
               pageError(key, read.error);
               return "failed";
             }
-            clearPageError(key);
+            agentListComplete(key);
             return "landed";
           });
         },
@@ -4557,6 +4605,9 @@ function createStore(api: PaseoApi): TaskStore {
   function stopAttention() {
     attentionRun += 1;
     stopSubscription(ATTENTION_KEY);
+    listsToRecover.delete(ATTENTION_KEY);
+    incompleteAgentLists.delete(ATTENTION_KEY);
+    clearPageError(ATTENTION_KEY);
     sourceMembers.delete(ATTENTION_KEY);
     attentionReady = false;
     batchUpdates(() => {
@@ -4605,6 +4656,7 @@ function createStore(api: PaseoApi): TaskStore {
     recoveryAttempts = 0;
     recoveryRunning = false;
     recoveryEpoch += 1;
+    incompleteAgentLists.clear();
     listsToRecover.clear();
     backgroundFallbacks.clear();
     backgroundProven = false;
@@ -4652,6 +4704,8 @@ function createStore(api: PaseoApi): TaskStore {
     confirmChecks.clear();
     confirmAgain.clear();
     staleChecked.clear();
+    settledAside.clear();
+    confirmRetries.clear();
     requiredConfirms.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
@@ -5238,8 +5292,9 @@ function createStore(api: PaseoApi): TaskStore {
     if (consumers === 0) return Promise.resolve("superseded");
     if (refreshing) return refreshing.promise;
     if (error !== null) {
-      error = null;
-      pageErrors.clear();
+      // Starting a refresh does not yet complete a list whose later page failed.
+      for (const key of pageErrors.keys()) if (!incompleteAgentLists.has(key)) pageErrors.delete(key);
+      error = pageErrors.values().next().value ?? null;
       notify();
     }
     let signalCancellation!: () => void;

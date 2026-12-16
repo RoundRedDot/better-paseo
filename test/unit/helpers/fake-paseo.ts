@@ -388,7 +388,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   /** Holds the ready of subscriptions opened while it is set (`holdReady`); their snapshot is still taken when asked. */
   let readyGate: Promise<void> | null = null;
   /** `holdSnapshotAnswers`: agent lists take their snapshot at once and answer when this opens. */
-  let answerGate_: Promise<void> | null = null;
+  let answerGate_: { gate: Promise<void>; match: (options: PaseoAgentListOptions) => boolean } | null = null;
   /** `agents.list` calls to reject, first match first (`failNextAgentList`). */
   const listFailures: Array<{ match: (options: PaseoAgentListOptions) => boolean; message: string }> = [];
 
@@ -436,7 +436,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     let answered: (T & { subscriptionId: string }) | null = null;
     sub.answered = false;
     // Under `holdSnapshotAnswers`, an agent list's snapshot is taken now and answered later, as the daemon does.
-    const bootstrap = "members" in sub ? answerGate_ : null;
+    const bootstrap = "members" in sub && answerGate_?.match(sub.options) ? answerGate_.gate : null;
     const taken = bootstrap ? snapshot() : null;
     if (bootstrap) sub.bootstrapping = new Map();
     const ready = options.stalled ? new Promise<never>(() => {}) : (bootstrap ?? readyGate ?? Promise.resolve()).then(() => {
@@ -732,17 +732,17 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       };
     },
     /**
-     * Take the snapshot of every agent list subscribed to from now on at once,
+     * Take the snapshot of each matching agent list subscribed to from now on at once,
      * and answer it when the returned function runs, as the daemon does
      * between reading a list and sending it: each agent's last update
      * meanwhile follows the answer (`flushBootstrapped`).
      */
-    holdSnapshotAnswers(): () => void {
+    holdSnapshotAnswers(match: (options: PaseoAgentListOptions) => boolean = () => true): () => void {
       let open!: () => void;
       const gate = new Promise<void>((resolve) => { open = resolve; });
-      answerGate_ = gate;
+      answerGate_ = { gate, match };
       return () => {
-        if (answerGate_ === gate) answerGate_ = null;
+        if (answerGate_?.gate === gate) answerGate_ = null;
         open();
       };
     },

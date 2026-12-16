@@ -5440,6 +5440,87 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("checks a buffered status remove after the waiting list set an older idle copy aside", async () => {
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(1_000) });
+      const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
+      const lists = vi.spyOn(fake.paseo.agents, "list");
+      const release = fake.holdSnapshotAnswers((options) => Boolean(options.filter?.statuses?.includes("running")));
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        const waiting = lists.mock.calls.findIndex(([options]) => options && waitingList(options));
+        expect(lists.mock.settledResults[waiting]?.type).toBe("fulfilled");
+        await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(60_000) } as never); });
+        await settle();
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(0);
+        release();
+        await settle();
+        expect(counts.current).toMatchObject({ ready: true, running: 1 });
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it.each(["resent", "running again"] as const)("cancels a failed read retry when the task is %s", async (change) => {
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(30_000) });
+      const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
+      const board = await mountTasks(fake);
+      await settle();
+      vi.useFakeTimers();
+      try {
+        fake.failRefreshes(new Error("read failed"));
+        await act(async () => {
+          if (change === "resent") fake.pushAgentSnapshot({ ...runner, updatedAt: recentIso(60_000) });
+          else fake.removeFromStatusSubscription(runner.id);
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(board.current.error).toBe("read failed");
+        await act(async () => {
+          fake.upsertAgent(change === "resent" ? runner : { ...runner, updatedAt: recentIso(1_000) });
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(board.current.error).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+        expect(board.current.error).toBeNull();
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+        board.unmount();
+      }
+    });
+
+    it.each([1, 2])("recovers a failed second waiting page without a manual refresh after %i failures", async (failures) => {
+      const waiting = Array.from({ length: 201 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
+      const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
+      for (let attempt = 0; attempt < failures; attempt += 1) {
+        fake.failNextAgentList((options) => waitingList(options) && Boolean(options.page?.cursor), "waiting page failed");
+      }
+      vi.useFakeTimers();
+      const counts = await mountCounts(fake);
+      const board = await mountTasks(fake, "24h", false);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        const open = fake.openSubscriptions();
+        for (let attempt = 0; attempt < failures; attempt += 1) {
+          expect(counts.current.running).toBe(200);
+          expect(board.current.error).toBe("waiting page failed");
+          expect(fake.openSubscriptions()).toBe(open);
+          expect(waitingCalls(fake)).toHaveLength(2 * (attempt + 1));
+          await act(async () => { await vi.advanceTimersByTimeAsync(LIST_RECOVERY_DELAYS_MS[attempt]!); });
+        }
+        expect(counts.current.running).toBe(201);
+        expect(board.current.error).toBeNull();
+        expect(fake.openSubscriptions()).toBe(open);
+        expect(waitingCalls(fake)).toHaveLength(2 * (failures + 1));
+      } finally {
+        board.unmount();
+        counts.unmount();
+        vi.useRealTimers();
+      }
+    });
+
     it("reads a task it holds nothing of a bounded number of times while it streams on, the status list lost and the waiting list paged", async () => {
       // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
       const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
@@ -5466,7 +5547,10 @@ describe("Tasks data store", () => {
         }
         releases.at(-1)!();
         await settle();
-        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(5);
+        expect(counts.current.running).toBe(1);
+        const reads = fake.calls.filter((call) => call.method === "agents.ref.refresh").length;
+        expect(reads).toBeGreaterThan(0);
+        expect(reads).toBeLessThanOrEqual(5);
       } finally {
         for (const release of releases) release();
         counts.unmount();
