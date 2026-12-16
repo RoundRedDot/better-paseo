@@ -256,16 +256,26 @@ describe("task question dialog", () => {
     await act(async () => host("task-question-submit").props.onPress());
     expect(fake.permissionResponses).toEqual([{ agentId: "asking", requestId: "original-request", response: { behavior: "allow", updatedInput: { answers: { "Original header": "Reject", Second: "Second answer" } } } }]);
   });
-  it("shows the compact pager above the task card and keeps question drafts while paging", async () => {
+  it("ends the compact tab row with the answer count instead of a second pager and keeps question drafts while switching", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "ios";
     const current = card({ questions: [question, { ...question, header: "Second" }] });
+    const second = { ...card(), id: "another", title: "Another task", permission: { ...card().permission!, requestId: "another-request" } };
     const store = createQuestionDialogStore();
-    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={async () => {}} theme={theme} language="zh" compact />); });
-    expect(host("task-question-pager")).toBeDefined();
+    await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cards={[current, second]} cardById={(id) => [current, second].find((item) => item.id === id)} submit={async () => {}} theme={theme} language="zh" compact />); });
+    expect(host("task-question-card-pager")).toBeDefined();
+    expect(tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-pager")).toHaveLength(0);
+    const count = host("task-question-answer-count");
+    // The count shares its row with the tabs: the nearest host view above it holds the tablist too.
+    let row = count.parent;
+    while (row && typeof row.type !== "string") row = row.parent;
+    expect(row!.props.style).toMatchObject({ flexDirection: "row" });
+    expect(row!.findAll((node) => node.props.accessibilityRole === "tablist")).not.toHaveLength(0);
+    expect(host("task-question-actions").findAll((node) => node.props.testID === "task-question-answer-count")).toHaveLength(0);
+    expect(JSON.stringify(count.props.children)).toContain("已回答 0 / 2");
     await act(async () => host("task-question-input-0").props.onChangeText("First"));
-    const next = tree!.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "下一个");
-    await act(async () => next.props.onPress());
+    await act(async () => host("task-question-tab-1").props.onPress());
     expect(host("task-question-input-1")).toBeDefined();
+    expect(JSON.stringify(host("task-question-answer-count").props.children)).toContain("已回答 1 / 2");
     await act(async () => host("task-question-tab-0").props.onPress());
     expect(host("task-question-input-0").props.value).toBe("First");
   });
