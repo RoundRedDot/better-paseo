@@ -1023,7 +1023,8 @@ export function withUnreadMark(card: TaskCard, unreadAt: number | undefined, rea
  */
 export function withActiveSubtasks(card: TaskCard): TaskCard {
   if ((card.lane !== "review" && card.lane !== "done") || card.status === "failed") return card;
-  const waiting = (card.waitingOn ?? 0) > 0;
+  // A failure (marked read, it is done) stays where it is: what it waits on does not make it run.
+  const waiting = (card.waitingOn ?? 0) > 0 && !card.error;
   if (!waiting && !card.children.some((child) => child.status === "running" || child.status === "needs_input")) return card;
   return { ...card, lane: "running", status: "running", readable: false, waitingOnSubtasks: true };
 }
@@ -2208,7 +2209,8 @@ function createStore(api: PaseoApi): TaskStore {
   function belongsToActiveList(key: string, agent: PaseoAgent): boolean | undefined {
     if (key === STATUS_KEY) return !isArchived(agent) && ["running", "initializing", "error"].includes(agent.status);
     if (key === ATTENTION_KEY) return !isArchived(agent) && Boolean(agent.requiresAttention);
-    if (key === WAITING_KEY) return !isArchived(agent) && waitsOnWork(agent);
+    // A failure asks for review first (`withActiveSubtasks`), read or not.
+    if (key === WAITING_KEY) return !isArchived(agent) && !agent.lastError && waitsOnWork(agent);
     return undefined;
   }
 
@@ -2274,8 +2276,15 @@ function createStore(api: PaseoApi): TaskStore {
       }
       // The waiting list carries every settled agent: past the check above (an
       // older copy of an agent the board applied), it speaks only of one that
-      // waits, or that it held as waiting (its wait ended). The other lists say the rest.
-      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(agent.id) && !belongsToActiveList(WAITING_KEY, agent)) return;
+      // waits, or that it held as waiting (its wait ended). The other lists
+      // say the rest. One set aside still counts as seen, so an older copy
+      // that waits is caught above; and one with a read by id out is applied,
+      // so that read (asked before this) does not set an older state back.
+      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(agent.id) && !belongsToActiveList(WAITING_KEY, agent) && !confirmChecks.has(agent.id)) {
+        const seen = epoch(agent.updatedAt);
+        if (seen > (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(agent.id, seen);
+        return;
+      }
       const hold = released ? null : startingHold(agent);
       const held = startIdles.get(agent.id);
       if (held && (!released || epoch(agent.updatedAt) > held.updatedAt)) {
@@ -4449,6 +4458,7 @@ function createStore(api: PaseoApi): TaskStore {
     latestUpdates.clear();
     settledWithoutPrompt.clear();
     confirmChecks.clear();
+    confirmAgain.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
     if (subagentTimer !== null) clearTimeout(subagentTimer);
@@ -4601,7 +4611,7 @@ function createStore(api: PaseoApi): TaskStore {
       workspaces: workspaceOptions,
       providers: [...providersById].map(([id, label]) => ({ id, label })).sort((a, b) => compareText(a.label, b.label)),
       labels: [...labelsByName.values()].sort((a, b) => compareText(a.name, b.name)),
-      ready: statusReady && attentionReady && workspacesReady,
+      ready: statusReady && waitingReady && attentionReady && workspacesReady,
       error,
       historyBlocked: doneReloading || doneRefreshRun === doneRun,
       historyError,
@@ -4677,7 +4687,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (hidden && isBackground(hidden)) knownById.set(hidden.id, hidden);
       }
     }
-    const snapshot: CountLanesSnapshot = { lanes, knownIds: new Set(knownById.keys()), providerParents, reviewKnown, ready: statusReady && workspacesReady };
+    const snapshot: CountLanesSnapshot = { lanes, knownIds: new Set(knownById.keys()), providerParents, reviewKnown, ready: statusReady && waitingReady && workspacesReady };
     countLanesCaches.push({ key: cacheKey, snapshot });
     return snapshot;
   }

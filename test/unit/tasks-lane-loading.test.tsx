@@ -151,7 +151,8 @@ describe("history lane loading", () => {
     const fake = createFakePaseo();
     const original = fake.paseo.agents.list.bind(fake.paseo.agents);
     let land!: () => void;
-    vi.spyOn(fake.paseo.agents, "list").mockImplementation((options) => options?.subscribe && options.filter?.statuses?.includes("idle")
+    // The done list only: the waiting list (Paseo's status order) is part of the active board.
+    vi.spyOn(fake.paseo.agents, "list").mockImplementation((options) => options?.subscribe && options.filter?.statuses?.includes("idle") && options.sort?.[0]?.key !== "status_priority"
       ? new Promise((resolve) => { land = () => { void original(options).then(resolve); }; })
       : original(options));
     const mounted = await mount(fake, compact, "done", { doneWindow: "all", includeDone: true });

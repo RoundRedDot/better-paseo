@@ -5280,8 +5280,91 @@ describe("Tasks data store", () => {
       try {
         await settle();
         expect(counts.current).toMatchObject({ running: 1, review: 0 });
-        // Read elsewhere as its wait ends: one update, a remove to the attention list and an upsert to the waiting list.
-        await act(async () => { const done = { ...waiting, requiresAttention: false, attentionReason: null, waitingOn: 0, updatedAt: recentIso(1_000) }; fake.upsertAgent(done); });
+        // Read elsewhere as its wait ends: one update, the attention list's remove ahead of the waiting list's upsert.
+        const done = { ...waiting, requiresAttention: false, attentionReason: null, waitingOn: 0, updatedAt: recentIso(1_000) };
+        fake.setAgentSilently(done);
+        await act(async () => {
+          fake.pushRemoveTo("a", (options) => options.filter?.requiresAttention === true);
+          fake.pushUpsertTo(done as never, waitingList);
+        });
+        await settle();
+        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("does not bring back an ended wait with an older waiting copy, after an update it set aside", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        await act(async () => { const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) }; fake.upsertAgent(ended); });
+        // A later plain update, set aside by the waiting list (no other list of the sidebar takes it).
+        const latest = { ...waiting, waitingOn: 0, updatedAt: recentIso(1_000), title: "Later" };
+        await act(async () => { fake.upsertAgent(latest); });
+        await settle();
+        expect(counts.current.running).toBe(0);
+        // Then a copy older than that one, still waiting.
+        await act(async () => { const older = { ...waiting, updatedAt: recentIso(10_000) }; fake.pushAgentSnapshot(older as never); });
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("does not let a read by id asked before a wait ended bring it back", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        releases.push(fake.holdRefreshes());
+        // An older running copy: checked by id, and the waiting list's remove asks for a second read.
+        await act(async () => { const older = { ...waiting, status: "running" as const, waitingOn: 0, updatedAt: recentIso(60_000) }; fake.pushAgentSnapshot(older as never); });
+        await settle();
+        releases.push(fake.holdRefreshes());
+        releases[0]!();
+        await settle();
+        // The second read is out, answered with the waiting state; then the wait ends.
+        await act(async () => { const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(1_000) }; fake.upsertAgent(ended); });
+        releases[1]!();
+        await settle();
+        expect(counts.current.running).toBe(0);
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(3);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
+    it("is not ready until the waiting list's later pages land", async () => {
+      const waiting = Array.from({ length: 250 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
+      const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
+      const release = fake.holdPages();
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.ready).toBe(false);
+        release();
+        await settle();
+        expect(counts.current).toMatchObject({ ready: true, running: 250 });
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it("leaves a read failure that waits on work out of the counts, as before it waited", async () => {
+      const failure = { ...activeAgent("failed", { status: "idle", lastError: "API error", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [failure], workspaces: [workspace()] });
+      const counts = await mountCounts(fake, true);
+      try {
         await settle();
         expect(counts.current).toMatchObject({ running: 0, review: 0 });
       } finally {
@@ -6526,6 +6609,9 @@ describe("Tasks data store", () => {
       expect(withActiveSubtasks(failed)).toBe(failed);
       const working = { ...doneParent([child("running")]), lane: "running" as const, status: "running" as const };
       expect(withActiveSubtasks(working)).toBe(working);
+      // A failure marked read is done, its reason kept: what it waits on does not make it run.
+      const readFailure = { ...doneParent([]), error: "API error", waitingOn: 1 };
+      expect(withActiveSubtasks(readFailure)).toBe(readFailure);
     });
 
     it("times a waiting parent by its subtasks' work: from the earliest one still at work", () => {
@@ -7072,6 +7158,7 @@ describe("Tasks data store, archived lane", () => {
       await act(async () => { result = await mounted.current.refresh(); });
       expect(fake.calls.filter((call) => waitingList(call.input as PaseoAgentListOptions)).length).toBe(before + 1);
       expect(result).toBe(outcome === "lands" ? "done" : "failed");
+      if (outcome === "fails") expect(mounted.current.error).toContain("waiting list failed");
       // A failed refresh leaves the old list live.
       expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
     } finally {
