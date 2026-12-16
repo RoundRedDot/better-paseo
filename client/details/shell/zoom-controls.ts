@@ -1,7 +1,7 @@
 /**
- * The native details body's text size controls, for the toolbar above it.
+ * The details body's native text size or page percentage, for the toolbar above it.
  *
- * The body owns the pinch (`pinch-zoom.ts`): its coalesced steps, the size
+ * Native text owns the pinch (`pinch-zoom.ts`): its coalesced steps, the size
  * still waiting to be laid out and the iOS text limit. The toolbar is drawn
  * beside the body, not inside it, so the body publishes those controls here
  * and the toolbar reads them. A block switch mounts the next body before the
@@ -18,7 +18,7 @@ export interface ZoomControlsState {
 export interface ZoomControls extends ZoomControlsState {
   step(direction: -1 | 1): void;
   reset(): void;
-  /** Brings up the body's text size badge, with its − / + and Reset. */
+  /** Brings up the body's zoom badge, with its − / + and Reset. */
   showBadge(): void;
 }
 

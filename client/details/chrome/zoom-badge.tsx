@@ -1,6 +1,5 @@
 /**
- * The drawer's text size while a pinch sets it (`pinch-zoom.ts`), over the
- * top of the body: "Text size 18", step buttons and an always available reset.
+ * The current text size or page percentage, step buttons and reset above the body.
  * Touching anywhere on the pill keeps it up until the interaction ends.
  */
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,8 +12,8 @@ import { useEnhancerPreferences } from "../../preferences";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { Glyph } from "../../components/glyph";
 
-export function ZoomBadge({ size, onReset, onStep, onInteraction, canDecrease, canIncrease, tokens }: {
-  /** The body size drawn now. */
+export function ZoomBadge({ page = false, size, onReset, onStep, onInteraction, canDecrease, canIncrease, tokens }: {
+  page?: boolean;
   size: number;
   onReset(): void;
   onStep(direction: -1 | 1): void;
@@ -25,7 +24,7 @@ export function ZoomBadge({ size, onReset, onStep, onInteraction, canDecrease, c
 }) {
   const { language } = useEnhancerPreferences();
   const mobile = Platform.OS !== "web";
-  const label = `${toolbarLabel("Text size", language)} ${size}`;
+  const label = page ? `${size}%` : `${toolbarLabel("Text size", language)} ${size}`;
   const reset = toolbarLabel("Reset", language);
   return (
     <View pointerEvents="box-none" style={styles.slot}>
@@ -41,7 +40,7 @@ export function ZoomBadge({ size, onReset, onStep, onInteraction, canDecrease, c
           ...floatEdge(edgeTone(tokens.v2.border, tokens.foreground, tokens.isDark), floatShadow(tokens)),
         }]}>
         <Pressable testID="details-zoom-decrease" accessibilityRole="button"
-          accessibilityLabel={toolbarLabel("Decrease text size", language)}
+          accessibilityLabel={toolbarLabel(page ? "Zoom out" : "Decrease text size", language)}
           accessibilityState={{ disabled: !canDecrease }} disabled={!canDecrease} onPress={() => onStep(-1)}
           style={({ pressed }) => [styles.step, mobile && styles.mobileStep, Platform.OS === "web" && styles.pointer, (!canDecrease || pressed) && { opacity: 0.4 }]}>
           <Glyph name="Minus" size={mobile ? 18 : 16} color={tokens.foreground} />
@@ -53,7 +52,7 @@ export function ZoomBadge({ size, onReset, onStep, onInteraction, canDecrease, c
           </Text>
         </View>
         <Pressable testID="details-zoom-increase" accessibilityRole="button"
-          accessibilityLabel={toolbarLabel("Increase text size", language)}
+          accessibilityLabel={toolbarLabel(page ? "Zoom in" : "Increase text size", language)}
           accessibilityState={{ disabled: !canIncrease }} disabled={!canIncrease} onPress={() => onStep(1)}
           style={({ pressed }) => [styles.step, mobile && styles.mobileStep, Platform.OS === "web" && styles.pointer, (!canIncrease || pressed) && { opacity: 0.4 }]}>
           <Glyph name="Plus" size={mobile ? 18 : 16} color={tokens.foreground} />

@@ -10,6 +10,7 @@ import { PreviewLines } from "../../../ui/preview-lines";
 import { BlockPlacementContext, type BlockEntry } from "../../../details/contracts";
 import { registerBlock, type BlockRegistration } from "../../../details/block-registry";
 import { detailsApi } from "../../../details/details-store";
+import { PageFrame } from "../../../details/page-frame";
 import { hostHtmlFrame, wrapSvgHtml, type HostHtmlFrameComponent } from "../../../details/host-frames";
 import { useEnhancerPreferences } from "../../../preferences";
 import { useInputCapabilities } from "../../../ui/use-input-capabilities";
@@ -91,7 +92,6 @@ function HtmlCodePreviewCard({
         tokens={tokens}
         icon="Code"
         streaming={!closed}
-        // The rendered page scales itself: the text size controls size nothing there.
         textSize={panelRaw}
       >
         {/* One child: the header takes only its first child as the toolbar's right-hand group. */}
@@ -107,12 +107,12 @@ function HtmlCodePreviewCard({
           <ToolbarCopyButton timelineAction text={code} label="Copy code" tokens={tokens} />
         </>
       </HoverPreviewHeader>
-      <HoverPreviewBody key={panelRaw ? "raw" : "rendered"}>
+      <HoverPreviewBody fillContent={!panelRaw} key={panelRaw ? "raw" : "rendered"}>
         {panelRaw ? (
           <PreviewLines text={code} lines={lines} tokens={tokens} style={monoStyle} />
         ) : (
           <View testID="html-code-panel-frame" style={{ flex: 1, minHeight: 360 }}>
-            <HtmlFrame html={htmlDoc} fill scrollEnabled testID="html-code-panel-iframe" />
+            <PageFrame Frame={HtmlFrame} tokens={tokens} html={htmlDoc} frameId="html-code-panel-iframe" />
           </View>
         )}
       </HoverPreviewBody>

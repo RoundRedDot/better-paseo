@@ -7,6 +7,8 @@ import { isHtmlPath, revealPathRpc } from "../../shared/file-rpc";
 import { isMarkdownPath, isPdfPath, isSvgPath, pdfFileRpc, previewsAsText, textFileRpc, type TextFileErrorKind } from "../../shared/text-file-rpc";
 import { copyOpenerFallback, fileOpenError } from "../i18n/file-open-error";
 import { BlockPlacementContext, DETAILS_FONT_SIZE_REFERENCE, DetailsShellContext, type BlockEntry, type DetailsShellValue, type DetailsZoom } from "./contracts";
+import { createZoomControls } from "./shell/zoom-controls";
+import { PageFrame } from "./page-frame";
 import { registerBlock } from "./block-registry";
 import { beginDetailsOpen, detailsApi } from "./details-store";
 import { getTextFile, loadTextFile, useTextFile, type TextFileReply } from "./text-file-store";
@@ -176,10 +178,11 @@ function SidebarFileShell({ file, close }: { file: SidebarFile; close(): void })
     navigable: false, hasBody: true, mounted: true, title, titleMono: true, compactTitle: true, subtitle: [],
     icon: "FileText", readsImage: false, render: () => null, copies: () => [],
   }), [file.path, title]);
+  const [zoomControls] = useState(createZoomControls);
   const shell = useMemo<DetailsShellValue>(() => ({
     agentId: SIDEBAR_FILE_AGENT, entry, form: "side", detent: "full", fullscreen: false,
-    pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom,
-  }), [entry, capabilities.hover, close, zoom]);
+    pointer: capabilities.hover, index: 0, count: 0, canStep: NO_STEP, step: noop, close, back: close, zoom, zoomControls,
+  }), [entry, capabilities.hover, close, zoom, zoomControls]);
   const [bodyScrolled, setBodyScrolled] = useState(false);
   const actions = useMemo<PreviewActions>(() => ({
     maximizable: false, maximized: false, maximize: noop, close, fill: true,
@@ -583,10 +586,10 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
     const htmlSource = svg ? wrapSvgHtml(text, tokens.isDark) : text;
     body = (
       <View testID="file-html-preview" style={{ flex: 1, minHeight: 360 }}>
-        <HtmlFrame
+        <PageFrame Frame={HtmlFrame} tokens={tokens}
           html={onSidebarBack && html ? htmlSource + sidebarBackScript : htmlSource}
           onMessage={onSidebarBack && html ? (value) => { if (value === SIDEBAR_BACK) onSidebarBack(); } : undefined}
-          fill scrollEnabled testID="file-html-frame"
+          frameId="file-html-frame"
         />
       </View>
     );
@@ -605,7 +608,6 @@ const FilePreview = memo(function FilePreview({ agentId, at = 0, path, context, 
   const toggle = renderable && text !== null ? { icon: raw ? "Eye" : "Code", label: toggleLabel, onPress: () => setRaw((value) => !value) } : null;
   // A page's render / source toggle sits with its actions on the right; Markdown keeps it beside the wrap toggle.
   const pageToggle = toggle !== null && !markdown;
-  // The rendered page scales itself: the text size controls size nothing there.
   return <>
     <HoverPreviewHeader tokens={tokens} icon="FileText" iconLabel={agentId ? undefined : shownPath.split(/[\\/]/).pop()}
       textSize={!htmlShown}

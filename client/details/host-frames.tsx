@@ -5,7 +5,12 @@ import * as pluginUi from "@getpaseo/plugin/client/ui";
 import { space } from "../components/theme-tokens";
 import { TYPE } from "../ui/tokens/typography";
 
+export interface HostHtmlFrameHandle {
+  postMessage(message: unknown): void;
+}
+
 export interface HostHtmlFrameProps {
+  ref?: React.Ref<HostHtmlFrameHandle>;
   html: string;
   autoHeight?: boolean | { min?: number; max?: number };
   height?: number;

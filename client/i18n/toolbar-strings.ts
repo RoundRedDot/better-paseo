@@ -82,6 +82,7 @@ const ZH: Readonly<Record<string, string>> = {
   "Expand in timeline": "在时间线中展开",
   "Collapse in timeline": "在时间线中收起",
   "View image": "查看图片",
+  "Zoom": "缩放",
   "Zoom in": "放大",
   "Zoom out": "缩小",
   "Reset zoom": "复原缩放",

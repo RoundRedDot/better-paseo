@@ -884,8 +884,8 @@ export function HoverPreviewBody({ children, streaming = false, follow, fullBlee
   // scrolls the body up itself. Scrolled down, it is a scroller like any other.
   const shell = useContext(DetailsShellContext);
   const pulls = Boolean(report) && Platform.OS !== "web" && shell !== null && shell.form !== "side";
-  // The phone drawer's pinch sets its text size.
-  const zoom = report && Platform.OS !== "web" ? shell?.zoom : undefined;
+  // Embedded pages own their pinch inside the frame.
+  const zoom = !fillContent && report && Platform.OS !== "web" ? shell?.zoom : undefined;
   const pinch = usePinchZoom(zoom, report ? scroller.value : null);
   const [bodyTop, setBodyTop] = useState(true);
   const bodyTopRef = useRef(true);

@@ -191,7 +191,7 @@ export interface DetailsShellValue {
   headerHandlers?: Record<string, unknown>;
   /** Details text zoom, set by native pinch or desktop toolbar controls. */
   zoom?: DetailsZoom;
-  /** The native body's text size controls, published for the toolbar (`zoom-controls.ts`). */
+  /** Native text size or rendered page zoom, published for the toolbar (`zoom-controls.ts`). */
   zoomControls?: DetailsZoomControls;
 }
 export const DetailsShellContext = createContext<DetailsShellValue | null>(null);

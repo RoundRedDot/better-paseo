@@ -417,6 +417,8 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
       toggleWrap: () => keys.current.toggleWrap(),
       toggleFullscreen: () => keys.current.toggleFullscreen(),
       changeFontSize: (change) => {
+        const page = zoomControls.read();
+        if (page) return change === 0 ? page.reset() : page.step(change);
         const zoom = keys.current.zoom;
         zoom.commit(change === 0 ? zoom.base : clampDetailsFontSize(zoom.current() + change));
       },
@@ -430,7 +432,7 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
       unbind();
       unregister();
     };
-  }, [agentId, leaving]);
+  }, [agentId, leaving, zoomControls]);
   const bodyAtTop = useCallback(() => (Platform.OS === "web" ? webBodyAtTop(layerRef.current) : bodyScroll.atTop()), [bodyScroll]);
 
   const shellValue = useMemo<DetailsShellValue>(() => ({
