@@ -1529,6 +1529,8 @@ function createStore(api: PaseoApi): TaskStore {
   const chasedReads = new Map<string, number>();
   /** When the latest read by id of an agent was asked (`recordClock`), for `chasedReads`. */
   const readsAskedAt = new Map<string, number>();
+  /** Removes past `READ_CHASES` came while a read was out: once one lands, it is read once more (`readLanded`). */
+  const chasesOwed = new Set<string>();
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -2347,8 +2349,10 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       // News of the agent, newer than any it had: what a read by id asked
-      // for an older copy had to set right, this sets.
+      // for an older copy had to set right, this sets, and a failed one's
+      // error no longer says anything of what is shown.
       requiredConfirms.delete(agent.id);
+      clearPageError(`read:${agent.id}`);
       // A read elsewhere waits for the archive that may follow it only where a
       // settled task shows: with the done list closed, it is applied at once.
       const clearUnseen = sourceKey === WAITING_KEY && doneConsumers === 0 && clearsOnlyAttention(agent);
@@ -2429,6 +2433,10 @@ function createStore(api: PaseoApi): TaskStore {
           chasedReads.set(payload.agentId, chased + 1);
           recordStamps.set(payload.agentId, ++recordClock);
           if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
+        } else {
+          // The read out lands, but this remove may be the task's last word
+          // (archived, deleted): once it lands, one more read sees.
+          chasesOwed.add(payload.agentId);
         }
       }
       // Only one it held as waiting is news; but with the done list lost (its
@@ -2630,6 +2638,12 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
+  /** A read by id of the agent landed: the chases start over, and one owed is read now. */
+  function readLanded(id: string, run: number) {
+    chasedReads.delete(id);
+    if (chasesOwed.delete(id) && run === generation) confirmAgent(id);
+  }
+
   function confirmAgent(id: string, attempt = 0) {
     // One read at a time; one asked for meanwhile runs once that answers, so
     // it sees the state of after it was asked, not the earlier read's.
@@ -2656,8 +2670,8 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       requiredConfirms.delete(id);
-      chasedReads.delete(id);
       applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
+      readLanded(id, run);
     }).catch((caught: unknown) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
@@ -2674,7 +2688,9 @@ function createStore(api: PaseoApi): TaskStore {
       const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
       if (delay !== undefined) {
         setTimeout(() => {
-          if (run === generation) confirmAgent(id, attempt + 1);
+          // A newer state landed meanwhile (no read it must set right left): nothing to retry.
+          if (run !== generation || (changedSince(id, asked) && !requiredConfirms.has(id))) return;
+          confirmAgent(id, attempt + 1);
         }, delay);
       } else {
         // Out of retries: the error stays said; a later update or list reads it again.
@@ -3632,7 +3648,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (!entries.has(id)) subagentParentsAsked.delete(id);
         return;
       }
-      chasedReads.delete(id);
+      readLanded(id, run);
       const members = sourceMembers.get(SUBAGENT_KEY);
       if (!result || !holdsSubagentParent(result.agent)) {
         if (members?.delete(id)) dropIfUnreferenced(id);
@@ -4648,6 +4664,7 @@ function createStore(api: PaseoApi): TaskStore {
     parentReadsOut.clear();
     chasedReads.clear();
     readsAskedAt.clear();
+    chasesOwed.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -5071,9 +5088,9 @@ function createStore(api: PaseoApi): TaskStore {
       // a remove while this read was out). With no record, what it is now is
       // read again.
       if (changedSince(id, asked)) return entries.has(id) ? archived : refreshParent(id);
-      chasedReads.delete(id);
       resolvedParents.set(id, { title: result.agent.title?.trim() || null, archived });
       if (!archived && hasActiveBackgroundChildren(id)) updateRecord(result.agent, result.project ?? null);
+      readLanded(id, run);
       for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
       notify();
       return archived;

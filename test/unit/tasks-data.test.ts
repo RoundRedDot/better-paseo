@@ -961,6 +961,40 @@ describe("Tasks data store refresh", () => {
       }
     });
 
+    it("drops a failed read's retry once a newer state of the task lands, and says nothing more of it", async () => {
+      const waiting = { ...activeAgent("waiting", { status: "idle", requiresAttention: false, updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const mounted = await mountTasks(fake, "24h");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
+        // An older copy: a read by id, which fails.
+        fake.failRefreshes(new Error("connection lost"));
+        await act(async () => {
+          fake.pushAgentSnapshot({ ...waiting, waitingOn: 0, updatedAt: recentIso(120_000) } as never);
+          await flush(16);
+        });
+        expect(mounted.current.error).toBe("connection lost");
+        // A newer state of it comes before the retry; reads still fail.
+        await act(async () => {
+          fake.upsertAgent({ ...waiting, waitingOn: 2, updatedAt: recentIso(30_000) } as never);
+          await flush(16);
+        });
+        const reads = fake.calls.filter((call) => call.method === "agents.ref.refresh").length;
+        await act(async () => {
+          vi.advanceTimersByTime(20_000);
+          await flush(16);
+        });
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBe(reads);
+        expect(mounted.current.error).toBeNull();
+        expect(mounted.current.byId.get("waiting")?.lane).toBe("running");
+      } finally {
+        fake.failRefreshes(null);
+        vi.useRealTimers();
+        mounted.unmount();
+      }
+    });
+
     it("keeps a running task, says so and reads again when an older snapshot takes it off every list and the reads fail", async () => {
       const runner = activeAgent("runner", { status: "running", updatedAt: recentIso(1_000), lastUserMessageAt: recentIso(1_000) });
       const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
@@ -5490,6 +5524,43 @@ describe("Tasks data store", () => {
         expect(board.current.byId.get("a")?.lane).not.toBe("done");
       } finally {
         board.unmount();
+      }
+    });
+
+    it.each(["archived", "deleted"] as const)("takes a streaming task off once it is %s while the last read it may chase is out, the status list lost", async (end) => {
+      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
+      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
+      const counts = await mountCounts(fake);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        releases.push(fake.holdRefreshes());
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await settle();
+        // Two updates, each setting the read out aside: the chases are spent.
+        for (let round = 0; round < 2; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent({ ...running, updatedAt: recentIso(50_000 - round * 1_000), title: `step ${round}` }); });
+          releases[releases.length - 2]!();
+          await settle();
+        }
+        // The read out took it running; then it goes.
+        await act(async () => {
+          if (end === "deleted") fake.removeAgent("a");
+          else fake.upsertAgent({ ...running, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) } as never);
+        });
+        releases.at(-1)!();
+        await settle();
+        expect(counts.current.running).toBe(0);
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(5);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
       }
     });
 

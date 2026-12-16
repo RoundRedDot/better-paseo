@@ -113,6 +113,25 @@ describe("fake PaseoApi", () => {
     await result.subscription.release();
   });
 
+  it("drops a held update older than the snapshot's copy, and keeps one of the same time", async () => {
+    const same = { ...makeAgent({ id: "same", status: "idle", updatedAt: at(10) }), waitingOn: 0 };
+    const fake = createFakePaseo({ agents: [makeAgent({ id: "older", status: "idle", updatedAt: at(10) }), same] });
+    const release = fake.holdSnapshotAnswers();
+    const listed = fake.paseo.agents.list({ filter: { statuses: ["idle"] }, subscribe: {} });
+    for (let index = 0; index < 8; index += 1) await Promise.resolve();
+    const messages: unknown[] = [];
+    // Taken before the snapshot: an older copy, sent late. Then a wait that began, same update time.
+    fake.pushAgentSnapshot(makeAgent({ id: "older", status: "idle", updatedAt: at(9) }));
+    fake.upsertAgent({ ...makeAgent({ id: "same", status: "idle", updatedAt: at(10) }), waitingOn: 1 } as never);
+    release();
+    const result = await listed;
+    result.subscription.subscribe({ snapshot() {}, update: (message) => messages.push(message) });
+    expect(messages).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ kind: "upsert", agent: expect.objectContaining({ id: "same", waitingOn: 1 }) }) }),
+    ]);
+    await result.subscription.release();
+  });
+
   it("sends every remove to a subscription whose snapshot had more pages", async () => {
     const fake = createFakePaseo({ agents: [makeAgent({ id: "a", status: "running" }), makeAgent({ id: "b", status: "running" })] });
     const result = await fake.paseo.agents.list({ filter: { statuses: ["running"] }, page: { limit: 1 }, subscribe: {} });
