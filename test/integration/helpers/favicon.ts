@@ -1,11 +1,16 @@
 import type { Locator, Page } from "playwright-core";
 import { expect } from "vitest";
 
+/**
+ * A site whose favicon the plugin does not ship, so the page asks for it and
+ * the fixture below can stand in (a shipped icon is drawn without a request).
+ */
+export const FIXTURE_FAVICON_SITE = "https://git.fixture-forge.dev";
+
 export async function installFaviconFixture(page: Page) {
   const fixture = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="5"/></svg>');
   // RN Web loads through Image.src and paints through a separate CSS background.
-  await page.addInitScript((fixture) => {
-    const url = "https://github.com/favicon.ico";
+  await page.addInitScript(({ fixture, url }) => {
     const proto = HTMLImageElement.prototype;
     const src = Object.getOwnPropertyDescriptor(proto, "src")!;
     Object.defineProperty(proto, "src", {
@@ -19,7 +24,7 @@ export async function installFaviconFixture(page: Page) {
       style.textContent = `[data-testid="inline-favicon-image"] [style*="${url}"] { background-image: url("${fixture}") !important; }`;
       document.head.appendChild(style);
     });
-  }, fixture);
+  }, { fixture, url: `${FIXTURE_FAVICON_SITE}/favicon.ico` });
 }
 
 export async function expectDarkFavicon(link: Locator) {

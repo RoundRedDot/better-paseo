@@ -42,7 +42,7 @@ describe.skipIf(!paseoBin() || !webHostAvailable())("the question dialog's task 
     const setup = await connect(a.host, "better-paseo-question-card");
     try {
       await setup.api.workspaces.open({ cwd });
-      agentId = (await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "Asks a question", prompt: "note:https://github.com/example/project question" })).id;
+      agentId = (await setup.api.agents.create({ config: { provider: `${PROVIDER}/lanes` }, cwd, title: "Asks a question", prompt: "note:https://git.fixture-forge.dev/example/project question" })).id;
     } finally {
       await setup.close();
     }

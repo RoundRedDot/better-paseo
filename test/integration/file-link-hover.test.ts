@@ -60,7 +60,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     connection = await connect(daemon.host, "better-paseo-file-link");
     const agent = await connection.api.agents.create({
       config: { provider: "bp-footer/footer" }, cwd, title: "File card",
-      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://github.com/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。[Preview](${encodeURI(preview)})。配置位于\`${homeConfig}\`。`,
+      prompt: `reply:打开[插件首页预览](build%20output/app%20release.apk)，请在[我的工单](https://example.com/)查看_[Report](${encodeURI(html)})_已提交至[\`abcdef0\`](https://git.fixture-forge.dev/example/project/commit/abcdef0)。[Results](build%20output/verification.xcresult)，[Notes](build%20output/notes.md)。[Preview](${encodeURI(preview)})。配置位于\`${homeConfig}\`。`,
     });
 
     browser = await launchChrome();
@@ -221,7 +221,7 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     await webCard.waitFor({ state: "hidden" });
     const commit = reply.getByRole("link", { name: "abcdef0" });
     await commit.hover();
-    await page.getByRole("dialog", { name: "github.com", exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "git.fixture-forge.dev", exact: true }).waitFor();
     const underline = await commit.evaluate((element) => {
       const label = element.querySelector("[data-bclinklabel]")!;
       const chip = label.querySelector("[data-pmono]")!;
@@ -234,8 +234,8 @@ it.skipIf(!runnable)("shows a Markdown file card with its size and runs its acti
     });
     expect(underline.chipBackground).toBe("none");
     expect(underline.gap).toBeGreaterThanOrEqual(2);
-    const github = page.getByRole("dialog", { name: "github.com", exact: true });
-    const favicon = github.locator("img.icon");
+    const forge = page.getByRole("dialog", { name: "git.fixture-forge.dev", exact: true });
+    const favicon = forge.locator("img.icon");
     const inline = page.getByRole("link", { name: "abcdef0" });
     for (const colorScheme of ["dark", "light"] as const) {
       await page.mouse.move(0, 0);
