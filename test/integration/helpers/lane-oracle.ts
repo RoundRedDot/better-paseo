@@ -32,7 +32,12 @@ export interface OracleCard {
 }
 
 const PARENT_LABEL = "paseo.parent-agent-id";
-type RawAgent = PaseoAgent & { lastError?: string | null; activeTurn?: unknown };
+type RawAgent = PaseoAgent & {
+  lastError?: string | null;
+  activeTurn?: unknown;
+  waitingOn?: number;
+  backgroundWork?: { count: number; runningCount?: number } | null;
+};
 
 function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previouslySettled: boolean): Omit<OracleCard, "id" | "settledAt" | "historyAt" | "hidden" | "parentId"> {
   const workspace = agent.workspaceId ? workspaces.get(agent.workspaceId) : undefined;
@@ -48,6 +53,12 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
   if (agent.lastError && (agent.status === "idle" || agent.status === "closed" || restoring)) {
     return { lane: "review", failed: true, reason: "settled with lastError" };
   }
+  // Paseo's `waiting` bucket outranks an unread finish: work it waits on wakes it again.
+  // Only a settled agent without a turn: one starting or restoring keeps its own lane.
+  const waitingOn = agent.waitingOn ?? agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
+  if ((agent.status === "idle" || agent.status === "closed") && !agent.activeTurn && waitingOn > 0) {
+    return { lane: "running", failed: false, reason: `waiting on ${waitingOn}` };
+  }
   if (agent.requiresAttention) return { lane: "review", failed: false, reason: "requiresAttention" };
   if (agent.status === "initializing" && !restoring) {
     return { lane: "running", failed: false, reason: "initializing a new agent" };
@@ -59,7 +70,8 @@ function ownLane(agent: RawAgent, workspaces: Map<string, PaseoWorkspace>, previ
  * An unlinked dispatched worker has a card even in the background.
  * Plugin helpers and other background agents have no standalone card.
  * A parent that settled while a child still runs
- * or waits for input stays running (`withActiveSubtasks`).
+ * or waits for input stays running (`withActiveSubtasks`), as does an
+ * agent the daemon counts as waiting on work (`waitingOn`).
  */
 export function oracleLanes(agents: readonly PaseoAgent[], workspaceList: readonly PaseoWorkspace[], settledBefore?: ReadonlySet<string>): Map<string, OracleCard> {
   const workspaces = new Map(workspaceList.map((workspace) => [workspace.id, workspace]));

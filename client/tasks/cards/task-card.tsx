@@ -3013,7 +3013,9 @@ function StopTreeGlyph(props: { tokens: TaskTokens; color?: string }) {
  */
 function TimerText(props: TimeSource & { card: TaskCard; language: TasksLanguage; style: StyleProp<TextStyle> }) {
   const { card, language } = props;
-  const value = useTime(props, (now) => cardTimer(card, now, language)?.text ?? "");
+  // What it still waits on leads, as the details' status line draws it ("等待 1 项完成 · 9 分钟前").
+  const waiting = waitingHint(card, cardStrings(language));
+  const value = useTime(props, (now) => [waiting, cardTimer(card, now, language)?.text].filter(Boolean).join(" \u00b7 "));
   return <Text style={props.style}>{value}</Text>;
 }
 

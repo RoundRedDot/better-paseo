@@ -995,10 +995,17 @@ export function withUnreadMark(card: TaskCard, unreadAt: number | undefined, rea
  * (`waitingOnSubtasks`), so Stop targets its active Paseo descendants, and its
  * timer counts its subtasks' work instead of a turn. A failed parent stays in review: its
  * failure needs a person first.
+ *
+ * The daemon's `waitingOn` counts the same way, as Paseo's own `waiting`
+ * bucket does: background work the agent started (a background shell, a
+ * provider fork) or agents it awaits, which wake it again when they end. A
+ * task that handed its work to another agent and waits on it is not done
+ * either, though none of that work is a subtask listed on its card.
  */
 export function withActiveSubtasks(card: TaskCard): TaskCard {
   if ((card.lane !== "review" && card.lane !== "done") || card.status === "failed") return card;
-  if (!card.children.some((child) => child.status === "running" || child.status === "needs_input")) return card;
+  const waiting = (card.waitingOn ?? 0) > 0;
+  if (!waiting && !card.children.some((child) => child.status === "running" || child.status === "needs_input")) return card;
   return { ...card, lane: "running", status: "running", readable: false, waitingOnSubtasks: true };
 }
 

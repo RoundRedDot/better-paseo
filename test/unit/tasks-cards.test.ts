@@ -3534,6 +3534,8 @@ describe("TaskDetailCards", () => {
     const card: TaskCard = { ...sample("sample-done"), lane: "running", status: "running", waitingOnSubtasks: true, children: sample("sample-running").children, waitingOn };
     const tree = await render(cardElement(card, { language, compact: true }));
     expect(hostByTestId(tree.root, `task-card-${card.id}`).props.accessibilityHint).toBe(expected);
+    // The card's footer says it too, before its timer, as the details' status line does: a phone has no hover.
+    expect(texts(hostByTestId(tree.root, "task-card-timer"))).toEqual([`${expected} · 5m 12s`]);
     await act(async () => tree.update(details(card, { touch: true }, language)));
     expect(texts(hostByTestId(tree.root, "detail-status-row"))).toEqual([cardStrings(language).status.running, `${expected} · 5m 12s`]);
   });

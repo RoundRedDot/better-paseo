@@ -117,8 +117,9 @@ async function mountTasks(fake: Fake, doneWindow: "24h" | "7d" | "all" = "24h", 
   return { get current() { return current; }, renderer, unmount: () => act(() => renderer.unmount()) };
 }
 
-it("projects the daemon's waiting count without making idle agents running or stoppable", async () => {
+it("keeps an idle agent the daemon counts as waiting in the running lane, without a Stop of its own", async () => {
   const waiting = { ...activeAgent("waiting"), waitingOn: 3, backgroundWork: { count: 5, runningCount: 2 } };
+  const unread = { ...activeAgent("unread", { requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 };
   const agents = [
     waiting,
     { ...activeAgent("split"), backgroundWork: { count: 5, runningCount: 2 } },
@@ -126,25 +127,34 @@ it("projects the daemon's waiting count without making idle agents running or st
     { ...activeAgent("legacy"), backgroundWork: { count: 4 } },
     { ...activeAgent("stored", { status: "closed" }), waitingOn: 1 },
     { ...activeAgent("active", { activeTurn: { turnId: "turn", startedAt: null } }), waitingOn: 1 },
-    { ...activeAgent("unread", { requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 },
+    unread,
+    { ...activeAgent("failed", { status: "error", lastError: "boom", requiresAttention: true, attentionReason: "error" }), waitingOn: 1 },
   ];
   const fake = createFakePaseo({ agents, workspaces: [workspace()] });
   const mounted = await mountTasks(fake, "all");
   try {
     const card = (id: string) => mounted.current.byId.get(id)!;
-    expect(card("waiting")).toMatchObject({ waitingOn: 3, lane: "done", status: "done", stoppable: false });
-    expect(card("waiting").waitingOnSubtasks).toBeUndefined();
-    expect(card("split").waitingOn).toBe(2);
+    // Paseo's own `waiting` bucket: the work it waits on wakes it again, so the task is not done.
+    expect(card("waiting")).toMatchObject({ waitingOn: 3, lane: "running", status: "running", waitingOnSubtasks: true, readable: false, stoppable: false });
+    expect(card("split")).toMatchObject({ waitingOn: 2, lane: "running" });
     expect(card("heartbeat").waitingOn).toBeUndefined();
-    expect(card("legacy").waitingOn).toBe(4);
-    expect(card("stored")).toMatchObject({ waitingOn: 1, closed: true, stoppable: false });
+    expect(card("heartbeat").lane).toBe("done");
+    expect(card("legacy")).toMatchObject({ waitingOn: 4, lane: "running" });
+    expect(card("stored")).toMatchObject({ waitingOn: 1, closed: true, stoppable: false, lane: "running" });
     expect(card("active").waitingOn).toBeUndefined();
-    expect(card("unread")).toMatchObject({ waitingOn: 1, lane: "review", readable: true });
+    // Finished and unread, yet still waiting: the waiting outranks the unread, as in Paseo's sidebar.
+    expect(card("unread")).toMatchObject({ waitingOn: 1, lane: "running", status: "running", readable: false, waitingOnSubtasks: true });
+    // A failure needs a person first.
+    expect(card("failed")).toMatchObject({ lane: "review", status: "failed" });
     // A count can change without the timestamp or lifecycle changing.
     const settled = { ...waiting, waitingOn: 0 };
     await act(async () => fake.upsertAgent(settled));
     expect(card("waiting").waitingOn).toBeUndefined();
     expect(card("waiting").lane).toBe("done");
+    expect(card("waiting").waitingOnSubtasks).toBeUndefined();
+    const read = { ...unread, waitingOn: 0 };
+    await act(async () => fake.upsertAgent(read));
+    expect(card("unread")).toMatchObject({ lane: "review", status: "unread", readable: true });
   } finally {
     mounted.unmount();
   }
@@ -6244,6 +6254,45 @@ describe("Tasks data store", () => {
         expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "done", status: "done" });
         expect(mounted.current.byId.get("parent")?.waitingOnSubtasks).toBeUndefined();
         expect(mounted.current.byId.get("child")).toMatchObject({ lane: "done", status: "done" });
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it("moves a finished parent to the running lane while the daemon counts work it waits on", () => {
+      const waiting = { ...doneParent([]), lane: "review" as const, status: "unread" as const, readable: true, waitingOn: 1 };
+      expect(withActiveSubtasks(waiting)).toMatchObject({ lane: "running", status: "running", readable: false, waitingOnSubtasks: true, waitingOn: 1 });
+      const none = { ...doneParent([]), waitingOn: 0 };
+      expect(withActiveSubtasks(none)).toBe(none);
+      const failed = { ...waiting, status: "failed" as const, error: "API error" };
+      expect(withActiveSubtasks(failed)).toBe(failed);
+      // Its timer keeps the last turn's: the work it waits on has no start the board knows.
+      const card = withActiveSubtasks(waiting);
+      const now = Date.parse(card.timing.updatedAt) + 60_000;
+      expect(cardTimer(card, now, "en")?.text).toBe(cardTimer({ ...card, lane: "done" }, now, "en")?.text);
+    });
+
+    it("keeps a parent running while its child waits on work the daemon counts", async () => {
+      const child = activeAgent("child", { status: "idle", updatedAt: recentIso(60_000), labels: { "paseo.parent-agent-id": "parent" } });
+      const waitingChild = { ...child, waitingOn: 1 };
+      const settledChild = { ...child, waitingOn: 0 };
+      const fake = createFakePaseo({
+        agents: [
+          activeAgent("parent", { status: "idle", updatedAt: recentIso(120_000) }),
+          waitingChild,
+        ],
+        workspaces: [workspace()],
+      });
+      const mounted = await mountTasks(fake);
+      try {
+        expect(mounted.current.lanes.running.cards.map((card) => card.id).sort()).toEqual(["child", "parent"]);
+        expect(mounted.current.byId.get("parent")?.children).toEqual([expect.objectContaining({ id: "child", status: "running", lane: "running", waitingOnSubtasks: true })]);
+        await act(async () => {
+          fake.upsertAgent(settledChild);
+          await Promise.resolve();
+        });
+        expect(mounted.current.lanes.running.cards).toEqual([]);
+        expect(mounted.current.byId.get("parent")).toMatchObject({ lane: "done", status: "done" });
       } finally {
         mounted.unmount();
       }
