@@ -1403,7 +1403,21 @@ function createStore(api: PaseoApi): TaskStore {
   /** Which workspace's read or record put each agent in the waiting list. */
   const waitingWorkspaceOf = new Map<string, string>();
   /** Per workspace: the read in flight, and whether a newer one is owed. */
-  type WaitingRead = { seq: number; inFlight: boolean; again: boolean; retry: ReturnType<typeof setTimeout> | null; askedAt: number };
+  /**
+   * One workspace's waiting read: the latest asked for (`seq`, `askedAt` on
+   * the record clock), whether one is out and another wanted after it, a
+   * retry after a failure, and how the latest ended (null while it runs), for
+   * a refresh that waits on it (`waiters`).
+   */
+  type WaitingRead = {
+    seq: number;
+    inFlight: boolean;
+    again: boolean;
+    retry: ReturnType<typeof setTimeout> | null;
+    askedAt: number;
+    outcome: Landing | null;
+    waiters: Array<(outcome: Landing) => void>;
+  };
   const waitingReads = new Map<string, WaitingRead>();
   /** Per workspace: the waiting state its last read was asked for. */
   const waitingAsked = new Map<string, string>();
@@ -2351,6 +2365,7 @@ function createStore(api: PaseoApi): TaskStore {
       // A list that held the agent let it go (archived, read, running): a read
       // by id asked before this would set its memberships back.
       if (wasMember) recordStamps.set(payload.agentId, ++recordClock);
+      if (wasMember) recheckWaiting(payload.agentId);
       // Held for provider subagents, it stays; read it again after the list lets it go.
       if (sourceMembers.get(SUBAGENT_KEY)?.has(payload.agentId)) fetchSubagentParent(payload.agentId, generation);
       if (wasMember && memberSetsContaining(payload.agentId).length === 0 && doneConsumers > 0) {
@@ -4120,6 +4135,8 @@ function createStore(api: PaseoApi): TaskStore {
         read.again = false;
         if (read.retry !== null) clearTimeout(read.retry);
         read.retry = null;
+        // One out ends when it answers; a failure retried no more says nothing now.
+        if (!read.inFlight) endWaitingRead(read, "stale");
       }
       clearPageError(`${WAITING_KEY}:${workspace.id}`);
       return;
@@ -4132,6 +4149,7 @@ function createStore(api: PaseoApi): TaskStore {
     waitingAsked.delete(workspaceId);
     const read = waitingReads.get(workspaceId);
     if (read?.retry) clearTimeout(read.retry);
+    if (read) endWaitingRead(read, "stale");
     waitingReads.delete(workspaceId);
     clearPageError(`${WAITING_KEY}:${workspaceId}`);
     const members = sourceMembers.get(WAITING_KEY);
@@ -4147,7 +4165,7 @@ function createStore(api: PaseoApi): TaskStore {
   function requestWaitingRead(workspaceId: string) {
     let read = waitingReads.get(workspaceId);
     if (!read) {
-      read = { seq: 0, inFlight: false, again: false, retry: null, askedAt: 0 };
+      read = { seq: 0, inFlight: false, again: false, retry: null, askedAt: 0, outcome: null, waiters: [] };
       waitingReads.set(workspaceId, read);
     }
     if (read.retry !== null) {
@@ -4156,6 +4174,7 @@ function createStore(api: PaseoApi): TaskStore {
     }
     read.seq += 1;
     read.askedAt = ++recordClock;
+    read.outcome = null;
     if (read.inFlight) {
       read.again = true;
       return;
@@ -4212,14 +4231,24 @@ function createStore(api: PaseoApi): TaskStore {
       failed = caught;
     }
     read.inFlight = false;
-    if (run !== generation || waitingReads.get(workspaceId) !== read) return;
-    if (stale || read.seq !== seq || read.again) {
-      read.again = false;
-      if (read.seq !== seq || stale) void readWaiting(workspaceId, read, read.seq);
+    if (run !== generation || waitingReads.get(workspaceId) !== read) {
+      endWaitingRead(read, "stale");
+      return;
+    }
+    if (stale || read.seq !== seq) {
+      // Replaced by a read asked for meanwhile, which runs now; or let go
+      // (nothing waits there any more), and nothing more is read.
+      if (read.again) {
+        read.again = false;
+        void readWaiting(workspaceId, read, read.seq);
+      } else {
+        endWaitingRead(read, "stale");
+      }
       return;
     }
     if (failed !== null) {
       pageError(errorKey, failed);
+      endWaitingRead(read, "failed");
       read.retry = setTimeout(() => {
         read.retry = null;
         if (run !== generation || waitingReads.get(workspaceId) !== read) return;
@@ -4238,9 +4267,10 @@ function createStore(api: PaseoApi): TaskStore {
       for (const entry of found) {
         const id = entry.agent.id;
         if (changedSince(id, asked)) {
+          // Its own record says, as long as it is still of this workspace.
           const current = entries.get(id)?.agent;
           if (!current) owed = true;
-          else if (waitsOnWork(current)) next.add(id);
+          else if (current.workspaceId === workspaceId && waitsOnWork(current)) next.add(id);
           continue;
         }
         next.add(id);
@@ -4249,7 +4279,7 @@ function createStore(api: PaseoApi): TaskStore {
       for (const id of previous) {
         if (next.has(id) || !changedSince(id, asked)) continue;
         const current = entries.get(id)?.agent;
-        if (current && waitsOnWork(current)) next.add(id);
+        if (current && current.workspaceId === workspaceId && waitsOnWork(current)) next.add(id);
       }
       for (const id of next) {
         members.add(id);
@@ -4265,7 +4295,40 @@ function createStore(api: PaseoApi): TaskStore {
       clearPageError(errorKey);
       notify();
     });
+    endWaitingRead(read, "landed");
     if (owed) requestWaitingRead(workspaceId);
+  }
+
+  function endWaitingRead(read: WaitingRead, outcome: Landing) {
+    read.outcome = outcome;
+    const waiters = read.waiters.splice(0);
+    for (const wake of waiters) wake(outcome);
+  }
+
+  function waitingOutcome(read: WaitingRead): Promise<Landing> {
+    const outcome = read.outcome;
+    if (outcome !== null) return Promise.resolve(outcome);
+    return new Promise<Landing>((resolve) => { read.waiters.push(resolve); });
+  }
+
+  /** How each waiting read asked for after `since` ended, waiting for those still out. */
+  function waitForWaitingReads(since: number): Promise<Landing[]> {
+    const asked = [...waitingReads.values()].filter((read) => read.askedAt > since);
+    return Promise.all(asked.map(waitingOutcome));
+  }
+
+  /**
+   * A list let an agent go: a remove says nothing of its state, and the
+   * daemon sends no new one to a list it left. If it waited there, or its
+   * workspace counts work waited on, its workspace's waiting read runs again
+   * (asked after the remove, it sees the state that caused it).
+   */
+  function recheckWaiting(id: string) {
+    const workspaceId = waitingWorkspaceOf.get(id) ?? entries.get(id)?.agent.workspaceId;
+    const workspace = workspaceId ? workspaces.get(workspaceId) : undefined;
+    if (!workspaceId || !workspace) return;
+    if (!waitingWorkspaceOf.has(id) && ((workspace as PaseoWorkspace & { waitingOn?: number }).waitingOn ?? 0) === 0) return;
+    requestWaitingRead(workspaceId);
   }
 
   /** Sorted ahead of a waiting agent by Paseo: a request, or an unread failure. */
@@ -4571,7 +4634,10 @@ function createStore(api: PaseoApi): TaskStore {
     enabledProviders.clear();
     for (const key of [...sourceMembers.keys()]) sourceMembers.delete(key);
     waitingWorkspaceOf.clear();
-    for (const read of waitingReads.values()) if (read.retry !== null) clearTimeout(read.retry);
+    for (const read of waitingReads.values()) {
+      if (read.retry !== null) clearTimeout(read.retry);
+      endWaitingRead(read, "stale");
+    }
     waitingReads.clear();
     waitingAsked.clear();
     pendingHistoryRemovals.clear();
@@ -5193,6 +5259,7 @@ function createStore(api: PaseoApi): TaskStore {
       },
     };
     refreshing = active;
+    const refreshAsked = recordClock;
     const landings: Array<Promise<Landing>> = [];
     // A list lost before its first landing (a reconnect's re-subscribe failed
     // while its first pages were out) has nothing loading it any more: read it too.
@@ -5248,7 +5315,10 @@ function createStore(api: PaseoApi): TaskStore {
         results.push(result);
         break;
       }
-      if (token.cancelled) return;
+      // The waiting reads its workspace list asked for (and any since) are part of it too.
+      const waiting = await Promise.race([waitForWaitingReads(refreshAsked), token.cancelledSignal.then(() => null)]);
+      if (token.cancelled || waiting === null) return;
+      results.push(...waiting);
       active.end(results.includes("failed") ? "failed" : results.length > 0 && results.every((result) => result === "stale") ? "superseded" : "done");
     });
     return promise;

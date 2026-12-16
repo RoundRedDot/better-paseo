@@ -211,6 +211,8 @@ export interface FakePaseoOptions {
    * cursor to the rest.
    */
   workspacePageSize?: number;
+  /** A daemon from before Paseo 0.21: its workspaces carry no `waitingOn`. */
+  noWorkspaceWaiting?: boolean;
 }
 
 /**
@@ -347,7 +349,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   };
   /** The workspace with its count brought up to date; null when it did not change. */
   const withWaiting = (workspaceId: string | undefined): PaseoWorkspace | null => {
-    const workspace = workspaceId ? workspaces.get(workspaceId) : undefined;
+    const workspace = workspaceId && !options.noWorkspaceWaiting ? workspaces.get(workspaceId) : undefined;
     if (!workspace) return null;
     const current = (workspace as PaseoWorkspace & { waitingOn?: number }).waitingOn;
     const next = workspaceWaiting(workspace.id);
