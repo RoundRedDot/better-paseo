@@ -1527,6 +1527,8 @@ function createStore(api: PaseoApi): TaskStore {
    * paged list sends one per update of a task that streams).
    */
   const chasedReads = new Map<string, number>();
+  /** When the latest read by id of an agent was asked (`recordClock`), for `chasedReads`. */
+  const readsAskedAt = new Map<string, number>();
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -2344,6 +2346,9 @@ function createStore(api: PaseoApi): TaskStore {
         if (seen > (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(agent.id, seen);
         return;
       }
+      // News of the agent, newer than any it had: what a read by id asked
+      // for an older copy had to set right, this sets.
+      requiredConfirms.delete(agent.id);
       // A read elsewhere waits for the archive that may follow it only where a
       // settled task shows: with the done list closed, it is applied at once.
       const clearUnseen = sourceKey === WAITING_KEY && doneConsumers === 0 && clearsOnlyAttention(agent);
@@ -2414,15 +2419,29 @@ function createStore(api: PaseoApi): TaskStore {
         // A task that streams on, with no list that holds it to say so (a
         // status list lost), sends a paged list one remove per update: the
         // reads would chase it. A few are set aside; then one lands.
+        // The reads set aside count, not the removes: one update sends one
+        // from each paged list, and the read they set aside is the same.
         const chased = chasedReads.get(payload.agentId) ?? 0;
-        if (chased < READ_CHASES) {
+        const askedAt = readsAskedAt.get(payload.agentId);
+        if (askedAt !== undefined && changedSince(payload.agentId, askedAt)) {
+          recordStamps.set(payload.agentId, ++recordClock);
+        } else if (chased < READ_CHASES) {
           chasedReads.set(payload.agentId, chased + 1);
           recordStamps.set(payload.agentId, ++recordClock);
           if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
         }
       }
-      // Only one it held as waiting is news.
-      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(payload.agentId)) return;
+      // Only one it held as waiting is news; but with the done list lost (its
+      // loaded pages kept), it is the one list left to hear that a settled
+      // task the board shows went (archived, deleted): read it by id.
+      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(payload.agentId)) {
+        const shown = entries.get(payload.agentId)?.agent;
+        if (shown && doneConsumers > 0 && !servingList(DONE_SUBSCRIPTION) && shown.status !== "running" && shown.status !== "initializing"
+          && !sourceMembers.get(STATUS_KEY)?.has(payload.agentId) && !sourceMembers.get(ATTENTION_KEY)?.has(payload.agentId)) {
+          confirmAgent(payload.agentId);
+        }
+        return;
+      }
       // The daemon sends a remove to every list that told of the agent and no
       // longer matches it; only the done list's means it left done (archived,
       // running, deleted).
@@ -2475,6 +2494,8 @@ function createStore(api: PaseoApi): TaskStore {
       if (changedSince(id, asked)) return;
       // Still starting: the held idle decides, after its wait.
       if (result && startIdles.has(id) && startingHold(result.agent) !== null) return;
+      // Newer than what any read asked before it took: it sets the agent right.
+      requiredConfirms.delete(id);
       if (!result || (isArchived(result.agent) && !keepsArchived(result.agent))) {
         dropHeldSnapshot(id);
         dropIfUnreferenced(id);
@@ -2581,6 +2602,7 @@ function createStore(api: PaseoApi): TaskStore {
    * and lists follow what it is now.
    */
   function applyConfirmedAgent(id: string, agent: PaseoAgent | null, placement: AgentPlacement) {
+    requiredConfirms.delete(id);
     if (!agent || (isArchived(agent) && !keepsArchived(agent))) {
       dropHeldSnapshot(id);
       if (!agent) {
@@ -2618,16 +2640,22 @@ function createStore(api: PaseoApi): TaskStore {
     confirmChecks.add(id);
     const run = generation;
     const asked = recordClock;
+    readsAskedAt.set(id, asked);
     const again = () => {
       if (run === generation && confirmAgain.delete(id)) confirmAgent(id);
     };
     void api.agents.ref(id).refresh().then((result) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
-      requiredConfirms.delete(id);
       clearPageError(`read:${id}`);
       // A newer state landed while the read was out: it is the one to keep.
-      if (changedSince(id, asked)) return;
+      // A read asked again meanwhile (a remove set this one aside) takes on
+      // what this one had to set right.
+      if (changedSince(id, asked)) {
+        if (!confirmAgain.has(id)) requiredConfirms.delete(id);
+        return;
+      }
+      requiredConfirms.delete(id);
       chasedReads.delete(id);
       applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
     }).catch((caught: unknown) => {
@@ -2637,7 +2665,7 @@ function createStore(api: PaseoApi): TaskStore {
       // the board holds no card for it (and no list's landing waits on it):
       // this read no longer decides anything shown, so its failure says nothing.
       if (changedSince(id, asked) || (!entries.has(id) && !requiredConfirms.has(id))) {
-        requiredConfirms.delete(id);
+        if (!confirmAgain.has(id)) requiredConfirms.delete(id);
         return;
       }
       // The card may be left as it was (a hold's wait ended on this read):
@@ -3595,6 +3623,7 @@ function createStore(api: PaseoApi): TaskStore {
     }
     subagentParentReads.set(id, false);
     const asked = recordClock;
+    readsAskedAt.set(id, asked);
     void api.agents.ref(id).refresh().then((result) => {
       if (run !== generation) return;
       // Its record changed (archived and taken off, prompted) while the read was out: that state stands.
@@ -4618,6 +4647,7 @@ function createStore(api: PaseoApi): TaskStore {
     subagentParentReads.clear();
     parentReadsOut.clear();
     chasedReads.clear();
+    readsAskedAt.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -5020,6 +5050,7 @@ function createStore(api: PaseoApi): TaskStore {
     if (!resolvedParents.has(id)) resolvedParents.set(id, { title: null, archived: null });
     const run = generation;
     const asked = recordClock;
+    readsAskedAt.set(id, asked);
     const read = (parentReadSeqs.get(id) ?? 0) + 1;
     parentReadSeqs.set(id, read);
     parentReadsOut.set(id, (parentReadsOut.get(id) ?? 0) + 1);

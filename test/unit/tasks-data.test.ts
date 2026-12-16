@@ -5439,6 +5439,94 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("counts a waiting task again when the second read by id, asked for an older copy's removes, fails", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      await settle();
+      const micro = async () => act(async () => { for (let index = 0; index < 32; index += 1) await Promise.resolve(); });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const releases: Array<(error?: Error) => void> = [];
+      try {
+        expect(counts.current.running).toBe(1);
+        releases.push(fake.holdRefreshes());
+        // An older running copy: the status list takes it (a read by id), the waiting list lets it go (one more).
+        await act(async () => { fake.pushAgentSnapshot({ ...waiting, status: "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never); });
+        await micro();
+        releases.push(fake.holdRefreshes());
+        releases[0]!();
+        await micro();
+        // The second read fails; reads answer again later.
+        releases[1]!(new Error("read timed out"));
+        await micro();
+        await act(async () => {
+          vi.advanceTimersByTime(20_000);
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+        expect(counts.current.running).toBe(1);
+      } finally {
+        for (const release of releases) release();
+        vi.useRealTimers();
+        counts.unmount();
+      }
+    });
+
+    it("takes a task off done when it is archived after its wait ended, the done list lost", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", requiresAttention: false, updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const board = await mountTasks(fake, "all");
+      try {
+        await settle();
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+        await act(async () => { fake.failAgentResubscribeWhere(isDoneList); });
+        await settle();
+        const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) };
+        await act(async () => { fake.upsertAgent(ended); });
+        await settle();
+        expect(board.current.byId.get("a")?.lane).toBe("done");
+        // Archived elsewhere: of the lists left, only the waiting list says so, with a remove.
+        await act(async () => { fake.upsertAgent({ ...ended, archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) }); });
+        await settle();
+        expect(board.current.byId.get("a")?.lane).not.toBe("done");
+      } finally {
+        board.unmount();
+      }
+    });
+
+    it("lets one update's removes from two paged lists set aside a read by id once, so an archive after it still counts", async () => {
+      // Over a page of unread tasks: the waiting and attention lists are both paged, and each sends every remove.
+      const unreadOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`unread-${index}`, { status: "idle", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running, ...unreadOnes], workspaces: [workspace()] });
+      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
+      const counts = await mountCounts(fake, true);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        // An older idle copy: the status list lets it go, the waiting list's stale upsert asks for a read by id.
+        releases.push(fake.holdRefreshes());
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await settle();
+        // One update: a remove from each paged list. The read out is set aside, once.
+        await act(async () => { fake.upsertAgent({ ...running, updatedAt: recentIso(50_000), title: "step" }); });
+        releases.push(fake.holdRefreshes());
+        releases[0]!();
+        await settle();
+        // The read asked again is out when the task stops and is archived.
+        const archived = { ...running, status: "idle", archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) };
+        await act(async () => { fake.upsertAgent(archived as never); });
+        releases[1]!();
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
     it("reads again, and counts, a first-page waiting task whose read by id on landing failed", async () => {
       vi.useFakeTimers();
       try {
