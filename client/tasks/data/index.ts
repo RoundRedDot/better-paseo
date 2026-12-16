@@ -1471,6 +1471,12 @@ function createStore(api: PaseoApi): TaskStore {
   const confirmChecks = new Set<string>();
   /** Reads by id asked for while one was out: each runs once that one answers. */
   const confirmAgain = new Set<string>();
+  /**
+   * The older copy each read by id was asked for (its updatedAt): the daemon
+   * sends one snapshot to every list it matches, and the same older copy
+   * from another list needs no second read.
+   */
+  const staleChecked = new Map<string, number>();
   /** A starting agent's snapshot held for its first turn (`START_INIT_HOLD_MS`, `START_IDLE_HOLD_MS`). */
   const startIdles = new Map<string, {
     sourceKey: string;
@@ -2223,13 +2229,12 @@ function createStore(api: PaseoApi): TaskStore {
 
   /**
    * A waiting-list update of a settled agent that does not wait is the
-   * board's to apply: one it held as waiting, one a read by id is out for,
-   * and, while the done list (which carries the same update) is closed, any
-   * it holds a record or a list of.
+   * board's to apply when it holds the agent (a record, a list, a read by id
+   * out): an open done list carries the same update, but may not have landed
+   * yet, or may fail or close before it does.
    */
   function waitingSpeaksOf(id: string): boolean {
-    if (sourceMembers.get(WAITING_KEY)?.has(id) || readOut(id)) return true;
-    return doneConsumers === 0 && (entries.has(id) || memberSetsContaining(id).length > 0);
+    return readOut(id) || entries.has(id) || memberSetsContaining(id).length > 0;
   }
 
   function reconcileActiveMembers(agent: PaseoAgent) {
@@ -2288,15 +2293,18 @@ function createStore(api: PaseoApi): TaskStore {
     if (payload.kind === "upsert" && payload.agent) {
       const agent = payload.agent;
       if (epoch(agent.updatedAt) < (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) {
-        // The done list, while open, carries the same settled copy and checks it.
-        if (sourceKey !== WAITING_KEY || (doneConsumers === 0 && !confirmChecks.has(agent.id))) confirmAgent(agent.id);
+        // The same older copy from another list (the waiting and done lists
+        // both carry a settled one) is checked by the read already out.
+        if (confirmChecks.has(agent.id) && staleChecked.get(agent.id) === epoch(agent.updatedAt)) return;
+        staleChecked.set(agent.id, epoch(agent.updatedAt));
+        confirmAgent(agent.id);
         return;
       }
       // The waiting list carries every settled agent: past the check above (an
       // older copy of an agent the board applied), it speaks of one that
       // waits, or that it held as waiting (its wait ended). Of the rest it
-      // speaks only of what the board holds: while the done list is closed it
-      // is the one list that hears a task settle, and the daemon sends no
+      // speaks only of what the board holds: with no done list serving it is
+      // the one list that hears a task settle, and the daemon sends no
       // remove from a list it never told of the task (a status list that
       // removed it for an older copy, which a read by id then set right, says
       // nothing when the turn really ends). One with a read by id out is
@@ -2364,12 +2372,15 @@ function createStore(api: PaseoApi): TaskStore {
       return;
     }
     if (payload.kind === "remove" && payload.agentId) {
-      // A list the board holds no record of the agent from let it go (one
-      // that took an older copy of it, set aside for a read by id): it changed
-      // since that read was asked, perhaps archived or deleted, and no list
-      // that holds it may say so (the daemon removes only what it told of).
-      // That read must not land; one by id is asked again.
-      if (!sourceMembers.get(sourceKey)?.has(payload.agentId) && readOut(payload.agentId)) {
+      // A list let go of an agent the board holds nothing of (no record, no
+      // list) while a read by id of it is out (one that took an older copy of
+      // it, set aside for that read): it changed since that read was asked,
+      // perhaps archived or deleted, and no list that holds it may say so
+      // (the daemon removes only what it told of). That read must not land;
+      // one by id is asked again. An agent the board holds hears of its
+      // changes from its own lists (a paged list sends every remove, one per
+      // update of a running task: each must not ask for a read).
+      if (readOut(payload.agentId) && !entries.has(payload.agentId) && memberSetsContaining(payload.agentId).length === 0) {
         recordStamps.set(payload.agentId, ++recordClock);
         if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
       }
@@ -4500,6 +4511,7 @@ function createStore(api: PaseoApi): TaskStore {
     settledWithoutPrompt.clear();
     confirmChecks.clear();
     confirmAgain.clear();
+    staleChecked.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
     if (subagentTimer !== null) clearTimeout(subagentTimer);

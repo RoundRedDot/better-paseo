@@ -2721,6 +2721,24 @@ describe("Tasks data store", () => {
     }
   });
 
+  it("reads a task by id once for an older settled copy the done and waiting lists both carry", async () => {
+    const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+    const fake = createFakePaseo({ agents: [running] });
+    const mounted = await mountTasks(fake);
+    try {
+      await act(async () => {
+        fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never);
+        for (let index = 0; index < 16; index += 1) await Promise.resolve();
+      });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(mounted.current.byId.get("a")?.lane).toBe("running");
+      // One read for the older copy (both lists carry it), one for the status list letting it go.
+      expect(fake.calls.filter((call) => call.method === "agents.ref.refresh")).toHaveLength(2);
+    } finally {
+      mounted.unmount();
+    }
+  });
+
   it("keeps a running task out of the done lane when the daemon sends its idle snapshot late", async () => {
     const fake = createFakePaseo();
     const mounted = await mountTasks(fake, "24h", true);
@@ -5206,6 +5224,62 @@ describe("Tasks data store", () => {
       }
     });
 
+    it.each(["not answered yet", "failing"] as const)("lets a running task go when its turn ends while a board's done list is %s, after an older settled copy was set right", async (done) => {
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      let release = () => {};
+      try {
+        await settle();
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        expect(counts.current.running).toBe(1);
+        // A board opens; its done list does not land (yet), and the board closes again.
+        if (done === "failing") fake.failNextReady(isDoneList, "done list failed");
+        else release = fake.holdReady();
+        const board = await mountTasks(fake);
+        await act(async () => { fake.upsertAgent({ ...running, status: "idle", updatedAt: recentIso(1_000) }); });
+        await settle();
+        board.unmount();
+        release();
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it("reads a task by id a bounded number of times while it keeps running, its older copy checked, on a paged waiting list", async () => {
+      // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
+      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        releases.push(fake.holdRefreshes());
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        // It streams on: each update reaches the status list, and a remove the waiting list. Each read answers a round later.
+        for (let round = 0; round < 6; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent({ ...running, updatedAt: recentIso(50_000 - round * 1_000), title: `step ${round}` }); });
+          releases[releases.length - 2]!();
+          await settle();
+        }
+        releases.at(-1)!();
+        await settle();
+        expect(counts.current.running).toBe(1);
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(2);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
     it.each(["deleted", "archived"] as const)("does not let a second read by id bring back a waiting task %s while it is out", async (end) => {
       const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
       const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
@@ -5456,7 +5530,8 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("does not bring back an ended wait with an attention clear it held", async () => {
+    // With the done list closed the clear is applied at once (no hold); the hold itself is covered with the done list open.
+    it("does not bring back an ended wait after an attention clear, with the done list closed", async () => {
       vi.useFakeTimers();
       try {
         const unread = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(60_000), requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 };
@@ -5464,7 +5539,7 @@ describe("Tasks data store", () => {
         const counts = await mountCounts(fake, true);
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         expect(counts.current).toMatchObject({ running: 1, review: 0 });
-        // Marked read elsewhere, same update time: held as an attention clear.
+        // Marked read elsewhere, same update time: an attention clear.
         const read = { ...unread, requiresAttention: false, attentionReason: null };
         await act(async () => { fake.upsertAgent(read); await vi.advanceTimersByTimeAsync(0); });
         // Its wait ends within the hold.
