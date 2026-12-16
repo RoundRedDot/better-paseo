@@ -378,17 +378,15 @@ function OpenShell({ agentId, tokens, entry, openId, detent, fullscreen, storeFo
   const bodyScroll = useMemo(() => createBodyScroll(), []);
   const zoomControls = useMemo(() => createZoomControls(), []);
 
-  // Phones keep the timeline's body size; tablets use a denser 7/8 ratio.
-  // The saved pinch value scales either relative to the host's content size.
+  // Use the same timeline-relative zoom on phones and tablets.
   const { detailsFontSize } = useEnhancerPreferences();
   const [liveZoom, setLiveZoom] = useState<number | null>(null);
   const zooms = Platform.OS !== "web";
   const window = useWindowDimensions();
-  const proseScale = Math.min(window.width, window.height) < DETAILS_BREAKPOINTS.drawerEnter ? 1 : 7 / 8;
   const textSize = liveZoom ?? detailsFontSize;
-  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * proseScale * textSize / DETAILS_FONT_SIZE_REFERENCE)
+  const textZoom = useMemo(() => zooms ? Math.round(tokens.typography.content.size * textSize / DETAILS_FONT_SIZE_REFERENCE)
     : textSize === DETAILS_FONT_SIZE_REFERENCE ? 0 : { scale: textSize / DETAILS_FONT_SIZE_REFERENCE },
-  [zooms, tokens.typography.content.size, proseScale, textSize]);
+  [zooms, tokens.typography.content.size, textSize]);
   const zoomRef = useRef(textSize);
   zoomRef.current = textSize;
   const zoom = useMemo<DetailsZoom>(() => ({
