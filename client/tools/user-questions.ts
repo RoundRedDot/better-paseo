@@ -128,23 +128,30 @@ function antigravityEntryAnswers(rows: unknown[], optionIds: ReadonlyMap<string,
   return any ? answers : undefined;
 }
 
+/** Tools whose answered calls Paseo records as plain question/answer text. */
+const ANSWER_TEXT_TOOLS = new Set(["ask", "ask_user", "askuserquestion"]);
+
 /**
- * OMP's answered ask as Paseo records it: plain text whose label is the
- * first question and whose text is one `question\nanswer` block per
- * question, the answer being the chosen option's text. The options it did
- * not choose are not recorded, so each question shows the one it chose.
+ * An answered ask as Paseo records it for OMP and, since 0.21, Claude's
+ * AskUserQuestion: plain text whose label is the first question and whose
+ * text is one `question\nanswer` block per question, the answer being the
+ * chosen option's text (Claude joins a multi-select's options with ", ").
+ * The options it did not choose are not recorded, so each question shows
+ * the one it chose. The label marks where the first question ends, so it
+ * may span lines.
  */
-function readOmpAnswerText(call: ToolCallView): UserQuestionData | undefined {
-  const name = call.name?.toLowerCase();
-  if (call.tool !== "plain_text" || (name !== "ask" && name !== "ask_user") || call.status === "running") return undefined;
+function readAnswerText(call: ToolCallView): UserQuestionData | undefined {
+  const name = call.name?.toLowerCase() ?? "";
+  if (call.tool !== "plain_text" || !ANSWER_TEXT_TOOLS.has(name) || call.status === "running") return undefined;
   const label = text(call.label)?.trim();
-  const body = text(call.text);
-  if (!label || !body) return undefined;
-  const blocks = body.trim().split(/\n\s*\n/).map((block) => {
-    const [question = "", ...rest] = block.split("\n");
-    return { question: question.trim(), answer: rest.join("\n").trim() };
-  });
-  if (blocks[0]?.question !== label || blocks.some((block) => !block.question || !block.answer)) return undefined;
+  const body = text(call.text)?.trim();
+  if (!label || !body?.startsWith(`${label}\n`)) return undefined;
+  const [first = "", ...rest] = body.slice(label.length + 1).split(/\n\s*\n/);
+  const blocks = [{ question: label, answer: first.trim() }, ...rest.map((block) => {
+    const [question = "", ...lines] = block.split("\n");
+    return { question: question.trim(), answer: lines.join("\n").trim() };
+  })];
+  if (blocks.some((block) => !block.question || !block.answer)) return undefined;
   return {
     questions: blocks.map(({ question, answer }) => answer === "No selection"
       ? { question, multiSelect: false, options: [] }
@@ -157,7 +164,7 @@ function readOmpAnswerText(call: ToolCallView): UserQuestionData | undefined {
 export function readUserQuestions(call: ToolCallView): UserQuestionData | undefined {
   if (!call.questionData && !QUESTION_TOOLS.has(call.name?.toLowerCase() ?? "")) return undefined;
   const input = call.questionData ?? record(jsonValue(call.input));
-  if (!Array.isArray(input?.questions) || input.questions.length === 0) return call.questionData ? undefined : readOmpAnswerText(call);
+  if (!Array.isArray(input?.questions) || input.questions.length === 0) return call.questionData ? undefined : readAnswerText(call);
   const questions: UserQuestion[] = [];
   const optionIds = new Map<string, string>();
   for (const value of input.questions) {

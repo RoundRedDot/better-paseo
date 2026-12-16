@@ -449,3 +449,42 @@ describe("OMP ask as Paseo records it", () => {
     expect(readUserQuestions(omp(detail, status))).toBeUndefined();
   });
 });
+
+describe("Claude's AskUserQuestion as Paseo 0.21 records it", () => {
+  // Paseo 0.21 rebuilds an answered AskUserQuestion from Claude's tool result as plain text, like OMP's ask.
+  const question = "正在跑的 CN #507 / US #385（2001403，hotfix e3e02cd3d）已经是两区 App Store 公测包，可直接用于提审，hotfix 之后没有新提交。等它们打完后还要再打一组吗？";
+  const claude = (label: string, body: string, status = "completed") => classifyTool({ name: "AskUserQuestion", callId: "toolu_01",
+    status, detail: { type: "plain_text", label, text: body } });
+
+  it("reads the screenshot's question and answer", () => {
+    const data = readUserQuestions(claude(question, `${question}\n等完成后用 2001404 再打一组`))!;
+    expect(data.questions.map((q) => [q.question, q.answer, q.selected])).toEqual([
+      [question, "等完成后用 2001404 再打一组", ["等完成后用 2001404 再打一组"]],
+    ]);
+  });
+
+  it("reads every question, a multi-select answer and a question that spans lines", () => {
+    const first = "Which build?\nThe CN one is still running.";
+    const data = readUserQuestions(claude(first, `${first}\n2001404 (Recommended)\n\nWhich lanes to clean?\nStop fsmonitor (Recommended), Stop opencode serve`))!;
+    expect(data.questions.map((q) => [q.question, q.answer])).toEqual([
+      [first, "2001404 (Recommended)"],
+      ["Which lanes to clean?", "Stop fsmonitor (Recommended), Stop opencode serve"],
+    ]);
+  });
+
+  it("titles the row with the question from its start and draws the card in the opened row", () => {
+    updateEnhancerPreferences({ language: "en" });
+    let view!: ReturnType<typeof TestRenderer.create>;
+    act(() => { view = TestRenderer.create(React.createElement(ToolCallout, {
+      data: claude(question, `${question}\n等完成后用 2001404 再打一组`), tokens, defaultExpanded: true })); });
+    try {
+      const title = view.root.findAll((node) => (node.type as unknown) === "Text" &&
+        typeof node.props.children === "string" && node.props.children.startsWith("正在跑的 CN #507"))[0]!;
+      expect(title.props.children).toBe(question);
+      expect(title.props.ellipsizeMode).toBe("tail");
+      const options = view.root.findAll((node) => (node.type as unknown) === "View" && node.props.testID === "user-question-option");
+      expect(options.map((node) => node.props.accessibilityState.selected)).toEqual([true]);
+      expect(text(view.root)).toContain("等完成后用 2001404 再打一组");
+    } finally { act(() => view.unmount()); resetEnhancerPreferences(); }
+  });
+});
