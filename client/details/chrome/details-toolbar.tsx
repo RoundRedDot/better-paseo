@@ -213,7 +213,7 @@ export function DetailsToolbar({ shell, tokens, wrap, left, translate, children,
                     onPress={() => controls.step(-1)} tokens={tokens} iconSize={metrics.icon}>
                     <Icon {...(page ? { name: "ZoomOut" } : { icon: TEXT_SMALLER })} size={metrics.icon} color={tokens.foregroundMuted} />
                   </ToolbarItem>
-                  <ToolbarItem label="Reset zoom" buttonStyle={page && { width: PAGE_PERCENT_WIDTH }} onPress={() => controls.reset()} tokens={tokens}>
+                  <ToolbarItem label="Reset zoom" insetFillWidth={page ? PAGE_PERCENT_WIDTH : undefined} onPress={() => controls.reset()} tokens={tokens}>
                     <ToolbarNumber tokens={tokens}>{page ? `${controls.size}%` : controls.size}</ToolbarNumber>
                   </ToolbarItem>
                   <ToolbarItem label={page ? "Zoom in" : "Increase text size"} disabled={!controls.canIncrease}

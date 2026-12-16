@@ -453,6 +453,16 @@ describe("file links in the timeline", () => {
     expect(renderer!.root.findAll((node) => String(node.type) === "HostHtmlFrame")).toHaveLength(1);
     expect(labels("details-toolbar-end")[0]).toBe("View source");
     expect(labels("details-toolbar-start")).toEqual(["Do not wrap lines", "Zoom out", "Reset zoom", "Zoom in"]);
+    const reset = group("details-toolbar-start").find((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Reset zoom");
+    expect(StyleSheet.flatten(reset.props.style).width).toBe(48);
+    const fill = reset.findByProps({ testID: "toolbar-icon-fill" });
+    act(() => reset.props.onHoverIn());
+    expect(fill.props.style).toMatchObject({ width: 48, height: 24 });
+    expect(fill.props.style.backgroundColor).not.toBe("transparent");
+    const pressed = reset.parent!.props.children({ pressed: true });
+    expect(pressed.props.style).toMatchObject({ width: 48, height: 24 });
+    expect(pressed.props.style.backgroundColor).not.toBe(fill.props.style.backgroundColor);
+    act(() => reset.props.onHoverOut());
     // The source is text: the size controls come back, the toggle stays where it was.
     const toggle = group("details-toolbar-end").findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "View source")[0]!;
     act(() => toggle.props.onPress());
