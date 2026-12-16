@@ -27,7 +27,8 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
   let storedId: string;
 
   beforeAll(async () => {
-    daemon = await createPrivateDaemon();
+    // Its agent tools let a task hand work off to another and wait on it (the provider's `spawn`).
+    daemon = await createPrivateDaemon({ config: { daemon: { mcp: { injectIntoAgents: true } } } });
     await daemon.start();
     await installDirectoryPlugin(daemon, providerDir, PROVIDER);
     cwd = path.join(daemon.home, "work");
@@ -189,6 +190,29 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
     await lane(child.id, "review");
     await lane(parent.id, "review");
     expect(path_(child.id)).toEqual(["running", "review"]);
+  });
+
+  it("keeps a task running while it waits on a task it handed off, and reviews it once the wait ends", async () => {
+    // The task starts another through Paseo's agent tools, asks to hear when it finishes, and ends its
+    // turn: idle and unread, with nothing on the board linking the two but the daemon's `waitingOn`.
+    const task = await start("spawn");
+    const spawnedTitle = `spawned by lanes ${count}: spawn`;
+    const spawnedCard = () => board.current.lanes.running.cards.find((candidate) => candidate.title === spawnedTitle);
+    await board.until(() => expect(spawnedCard()).toBeDefined(), 30_000);
+    const spawned = spawnedCard()!;
+    await board.until(() => expect(card(task.id)).toMatchObject({ lane: "running", waitingOn: 1, parent: null }), 30_000);
+    expect(card(spawned.id)?.parent).toBeNull();
+    const [raw] = (await listAllAgents(other.api, {})).filter(({ id }) => id === task.id);
+    expect(raw).toMatchObject({ status: "idle", requiresAttention: true, waitingOn: 1 });
+    const expected = oracleLanes([raw!], await listAllWorkspaces(other.api));
+    expect(compareWithOracle(new Map([[task.id, card(task.id)!]]), expected, 86_400_000)).toEqual([]);
+    // It stays: the daemon sends nothing more until the handed-off task settles.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(card(task.id)?.lane).toBe("running");
+    await other.daemon.cancelAgent(spawned.id);
+    await lane(task.id, "review");
+    expect(card(task.id)?.waitingOn ?? 0).toBe(0);
+    expect(path_(task.id)).toEqual(["running", "review"]);
   });
 
   it("never shows a background agent, and keeps its parent running while it runs", async () => {

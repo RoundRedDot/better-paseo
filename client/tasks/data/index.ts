@@ -1497,6 +1497,13 @@ function createStore(api: PaseoApi): TaskStore {
   const subagentParentsAsked = new Set<string>();
   /** One read per parent, with a follow-up if a list removes it meanwhile. */
   const subagentParentReads = new Map<string, boolean>();
+  /** Parents being read by id for their children's cards (`refreshParent`), with how many reads are out. */
+  const parentReadsOut = new Map<string, number>();
+  /**
+   * A read by id of this agent is out: what it answers was taken before any
+   * update the board hears meanwhile, and lands unless its record changed.
+   */
+  const readOut = (id: string) => confirmChecks.has(id) || parentReadsOut.has(id) || subagentParentReads.has(id);
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -1645,8 +1652,8 @@ function createStore(api: PaseoApi): TaskStore {
    * page read before it may still carry the agent (archived, or running
    * again) though the board never held it, so no record changed: such a page
    * leaves it out. Only the done list's removes count (the daemon removes an
-   * agent from every list it stops matching, so a status or attention remove
-   * says nothing about done), and only the done pages ask.
+   * agent from every list that held it and it stops matching, so a status or
+   * attention remove says nothing about done), and only the done pages ask.
    */
   const removeStamps = new Map<string, number>();
   function removedSince(id: string, asked: number): boolean {
@@ -2214,6 +2221,17 @@ function createStore(api: PaseoApi): TaskStore {
     return undefined;
   }
 
+  /**
+   * A waiting-list update of a settled agent that does not wait is the
+   * board's to apply: one it held as waiting, one a read by id is out for,
+   * and, while the done list (which carries the same update) is closed, any
+   * it holds a record or a list of.
+   */
+  function waitingSpeaksOf(id: string): boolean {
+    if (sourceMembers.get(WAITING_KEY)?.has(id) || readOut(id)) return true;
+    return doneConsumers === 0 && (entries.has(id) || memberSetsContaining(id).length > 0);
+  }
+
   function reconcileActiveMembers(agent: PaseoAgent) {
     if (isArchived(agent)) {
       for (const key of [STATUS_KEY, ATTENTION_KEY]) sourceMembers.get(key)?.delete(agent.id);
@@ -2275,17 +2293,25 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       // The waiting list carries every settled agent: past the check above (an
-      // older copy of an agent the board applied), it speaks only of one that
-      // waits, or that it held as waiting (its wait ended). The other lists
-      // say the rest. One set aside still counts as seen, so an older copy
-      // that waits is caught above; and one with a read by id out is applied,
-      // so that read (asked before this) does not set an older state back.
-      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(agent.id) && !belongsToActiveList(WAITING_KEY, agent) && !confirmChecks.has(agent.id)) {
+      // older copy of an agent the board applied), it speaks of one that
+      // waits, or that it held as waiting (its wait ended). Of the rest it
+      // speaks only of what the board holds: while the done list is closed it
+      // is the one list that hears a task settle, and the daemon sends no
+      // remove from a list it never told of the task (a status list that
+      // removed it for an older copy, which a read by id then set right, says
+      // nothing when the turn really ends). One with a read by id out is
+      // applied too, so that read (asked before this) does not set an older
+      // state back. One set aside still counts as seen, so an older copy that
+      // waits is caught above.
+      if (sourceKey === WAITING_KEY && !belongsToActiveList(WAITING_KEY, agent) && !waitingSpeaksOf(agent.id)) {
         const seen = epoch(agent.updatedAt);
         if (seen > (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(agent.id, seen);
         return;
       }
-      const hold = released ? null : startingHold(agent);
+      // A read elsewhere waits for the archive that may follow it only where a
+      // settled task shows: with the done list closed, it is applied at once.
+      const clearUnseen = sourceKey === WAITING_KEY && doneConsumers === 0 && clearsOnlyAttention(agent);
+      const hold = released || clearUnseen ? null : startingHold(agent);
       const held = startIdles.get(agent.id);
       if (held && (!released || epoch(agent.updatedAt) > held.updatedAt)) {
         // A newer update (its first turn, or the idle after its start) replaces the held one.
@@ -2331,16 +2357,27 @@ function createStore(api: PaseoApi): TaskStore {
         }
       }
       updateRecord(agent, payload.project ?? null);
-      // Its wait ended: held by no other list, it goes.
-      if (sourceKey === WAITING_KEY) dropIfUnreferenced(agent.id);
+      // Held by no other list, it goes; while the done list is open it carries
+      // the same update and takes the task (it goes there, not off the board and back).
+      if (sourceKey === WAITING_KEY && doneConsumers === 0) dropIfUnreferenced(agent.id);
       if (agent.status === "closed" && (sourceKey !== WAITING_KEY || entries.has(agent.id))) checkGone(agent.id);
       return;
     }
     if (payload.kind === "remove" && payload.agentId) {
-      // Sent for every agent that is not settled: only one it held as waiting is news.
+      // A list the board holds no record of the agent from let it go (one
+      // that took an older copy of it, set aside for a read by id): it changed
+      // since that read was asked, perhaps archived or deleted, and no list
+      // that holds it may say so (the daemon removes only what it told of).
+      // That read must not land; one by id is asked again.
+      if (!sourceMembers.get(sourceKey)?.has(payload.agentId) && readOut(payload.agentId)) {
+        recordStamps.set(payload.agentId, ++recordClock);
+        if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
+      }
+      // Only one it held as waiting is news.
       if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(payload.agentId)) return;
-      // The daemon sends a remove to every list the agent no longer matches;
-      // only the done list's means it left done (archived, running, deleted).
+      // The daemon sends a remove to every list that told of the agent and no
+      // longer matches it; only the done list's means it left done (archived,
+      // running, deleted).
       if (sourceKey === DONE_SUBSCRIPTION) {
         removeStamps.set(payload.agentId, ++recordClock);
         pendingHistoryRemovals.add(payload.agentId);
@@ -3467,7 +3504,11 @@ function createStore(api: PaseoApi): TaskStore {
     void api.agents.ref(id).refresh().then((result) => {
       if (run !== generation) return;
       // Its record changed (archived and taken off, prompted) while the read was out: that state stands.
-      if (changedSince(id, asked)) return;
+      // With no record left (news of it came, and nothing kept it), the next poll asks again.
+      if (changedSince(id, asked)) {
+        if (!entries.has(id)) subagentParentsAsked.delete(id);
+        return;
+      }
       const members = sourceMembers.get(SUBAGENT_KEY);
       if (!result || !holdsSubagentParent(result.agent)) {
         if (members?.delete(id)) dropIfUnreferenced(id);
@@ -4467,6 +4508,7 @@ function createStore(api: PaseoApi): TaskStore {
     subagentsByParent.clear();
     subagentParentsAsked.clear();
     subagentParentReads.clear();
+    parentReadsOut.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -4871,17 +4913,32 @@ function createStore(api: PaseoApi): TaskStore {
     const asked = recordClock;
     const read = (parentReadSeqs.get(id) ?? 0) + 1;
     parentReadSeqs.set(id, read);
+    parentReadsOut.set(id, (parentReadsOut.get(id) ?? 0) + 1);
+    const answered = () => {
+      if (run !== generation) return;
+      const left = (parentReadsOut.get(id) ?? 1) - 1;
+      if (left > 0) parentReadsOut.set(id, left);
+      else parentReadsOut.delete(id);
+    };
     return api.agents.ref(id).refresh().then((result) => {
+      answered();
       const archived = result ? isArchived(result.agent) : null;
       if (run !== generation || !result) return archived;
-      // A later read of the parent, or a change to its record since (archived
-      // and taken off by a gone check), outranks this answer.
-      if (parentReadSeqs.get(id) !== read || changedSince(id, asked)) return archived;
+      // A later read of the parent outranks this answer.
+      if (parentReadSeqs.get(id) !== read) return archived;
+      // So does a change since: to its record (archived and taken off by a
+      // gone check), or news of it the board kept no record of (an update or
+      // a remove while this read was out). With no record, what it is now is
+      // read again.
+      if (changedSince(id, asked)) return entries.has(id) ? archived : refreshParent(id);
       resolvedParents.set(id, { title: result.agent.title?.trim() || null, archived });
       if (!archived && hasActiveBackgroundChildren(id)) updateRecord(result.agent, result.project ?? null);
       for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
       notify();
       return archived;
+    }, (caught: unknown) => {
+      answered();
+      throw caught;
     });
   }
 

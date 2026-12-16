@@ -2712,6 +2712,8 @@ describe("Tasks data store", () => {
       expect(mounted.current.byId.get("moving")?.lane).toBe("running");
       await act(async () => { await Promise.resolve(); });
       expect(mounted.current.byId.get("moving")?.lane).toBe("done");
+      // The done update the daemon sent with that remove: the done list now holds it, and hears of its delete.
+      await act(async () => fake.upsertAgent(done));
       await act(async () => fake.removeAgent("moving"));
       expect(mounted.current.byId.has("moving")).toBe(false);
     } finally {
@@ -5180,6 +5182,88 @@ describe("Tasks data store", () => {
         await settle();
         expect(counts.current.running).toBe(2);
       } finally {
+        counts.unmount();
+      }
+    });
+
+    it("lets a running task go when its turn ends, after an older settled copy of it was set right", async () => {
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        // An older idle copy: the status list removes it (and the daemon forgets it there), the waiting list carries it.
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        expect(counts.current.running).toBe(1);
+        // Its turn really ends: the status list, which no longer holds it, sends nothing; only the waiting list speaks.
+        await act(async () => { fake.upsertAgent({ ...running, status: "idle", updatedAt: recentIso(1_000) }); });
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it.each(["deleted", "archived"] as const)("does not let a second read by id bring back a waiting task %s while it is out", async (end) => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        releases.push(fake.holdRefreshes());
+        // An older running copy: the status list takes it (checked by id), the waiting list lets it go (a second read).
+        await act(async () => { fake.pushAgentSnapshot({ ...waiting, status: "running", waitingOn: 0, updatedAt: recentIso(60_000) } as never); });
+        await settle();
+        releases.push(fake.holdRefreshes());
+        releases[0]!();
+        await settle();
+        // The second read is out, answered with the waiting state; then the task goes.
+        await act(async () => {
+          if (end === "deleted") fake.removeAgent("a");
+          else fake.upsertAgent({ ...waiting, archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) });
+        });
+        releases[1]!();
+        await settle();
+        expect(counts.current.running).toBe(0);
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(4);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
+    it.each(["a later", "the same"] as const)("does not let a parent's read asked before its wait ended bring the wait back (%s updatedAt)", async (stamp) => {
+      // Two hundred tasks waiting since later than the parent: it is on the waiting list's second page.
+      const fillers = Array.from({ length: 205 }, (_, index) => ({ ...activeAgent(`fill-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
+      const parent = { ...activeAgent("parent", { status: "idle", updatedAt: recentIso(3_600_000) }), waitingOn: 1 };
+      const child = activeAgent("child", { status: "running", background: true, labels: { "paseo.parent-agent-id": "parent" }, updatedAt: recentIso(30_000) });
+      const fake = createFakePaseo({ agents: [...fillers, parent, child], workspaces: [workspace()] });
+      const releasePages = fake.holdPages();
+      const releaseReads = fake.holdRefreshes();
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(fake.calls).toContainEqual({ method: "agents.ref.refresh", input: { agentId: "parent" } });
+        // The parent's wait ends while its read is out and its page is still to come. Its workspace's
+        // count stays the same (another task there starts waiting at once), so the daemon sends no workspace update.
+        const ended = { ...parent, waitingOn: 0, updatedAt: stamp === "the same" ? parent.updatedAt : recentIso(20_000) };
+        fake.setAgentSilently(ended);
+        await act(async () => { fake.pushAgentSnapshot(ended as never); });
+        releasePages();
+        await settle();
+        releaseReads();
+        await settle();
+        // Its background child ends: nothing keeps the parent running.
+        await act(async () => { fake.upsertAgent({ ...child, status: "idle", updatedAt: recentIso(1_000) }); });
+        await settle();
+        expect(counts.current.running).toBe(205);
+      } finally {
+        releasePages();
+        releaseReads();
         counts.unmount();
       }
     });

@@ -10432,7 +10432,8 @@ describe("Tasks board, new tasks", () => {
     expect(outlined("fresh")).toBe(true);
     expect(outlined("a")).toBe(false);
     // It breathes twice and goes; scrolled away and back, it does not breathe again.
-    await act(async () => { await vi.advanceTimersByTimeAsync(FLASH_AFTER_SCROLL_MS + 2800 + 50); });
+    // Seen within a second of coming, it waits out its entrance first.
+    await act(async () => { await vi.advanceTimersByTimeAsync(FLASH_AFTER_ENTER_MS + 2800 + 50); });
     expect(outlined("fresh")).toBe(false);
     onScreen("running", ["a"]);
     onScreen("running", ["a", "b", "fresh"]);

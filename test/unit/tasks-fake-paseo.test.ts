@@ -17,8 +17,8 @@ describe("fake PaseoApi", () => {
     try {
       expect(inclusiveList.entries.map(({ agent }) => agent.id)).toEqual(["child"]);
       fake.upsertAgent({ ...agent, updatedAt: at(11) });
+      // The default list never told of it, so it sends no remove either.
       expect(messages).toEqual([
-        expect.objectContaining({ payload: expect.objectContaining({ kind: "remove", agentId: "child" }) }),
         expect.objectContaining({ payload: expect.objectContaining({ kind: "upsert", agent: expect.objectContaining({ id: "child" }) }) }),
       ]);
     } finally {
@@ -72,7 +72,7 @@ describe("fake PaseoApi", () => {
     expect(second.pageInfo.hasMore).toBe(false);
   });
 
-  it("pushes an upsert while an agent matches and a remove for every non-match", async () => {
+  it("pushes an upsert while an agent matches and a remove only for one it told of, as the daemon", async () => {
     const fake = createFakePaseo({ agents: [makeAgent({ id: "a", status: "running" })] });
     const result = await fake.paseo.agents.list({ filter: { statuses: ["running"] }, subscribe: {} });
     const messages: unknown[] = [];
@@ -83,10 +83,25 @@ describe("fake PaseoApi", () => {
     expect(messages).toEqual([
       expect.objectContaining({ type: "agent_update", payload: expect.objectContaining({ kind: "upsert", agent: expect.objectContaining({ id: "b" }) }) }),
       expect.objectContaining({ type: "agent_update", payload: expect.objectContaining({ kind: "remove", agentId: "a" }) }),
+    ]);
+    // Told of once, removed once: a second remove is not sent either.
+    fake.upsertAgent(makeAgent({ id: "a", status: "closed" }));
+    expect(messages).toHaveLength(2);
+    await result.subscription.release();
+    expect(fake.openSubscriptions()).toBe(0);
+  });
+
+  it("sends every remove to a subscription whose snapshot had more pages", async () => {
+    const fake = createFakePaseo({ agents: [makeAgent({ id: "a", status: "running" }), makeAgent({ id: "b", status: "running" })] });
+    const result = await fake.paseo.agents.list({ filter: { statuses: ["running"] }, page: { limit: 1 }, subscribe: {} });
+    expect(result.pageInfo.hasMore).toBe(true);
+    const messages: unknown[] = [];
+    result.subscription.subscribe({ snapshot() {}, update: (message) => messages.push(message) });
+    fake.upsertAgent(makeAgent({ id: "c", status: "idle" }));
+    expect(messages).toEqual([
       expect.objectContaining({ type: "agent_update", payload: expect.objectContaining({ kind: "remove", agentId: "c" }) }),
     ]);
     await result.subscription.release();
-    expect(fake.openSubscriptions()).toBe(0);
   });
 
   it("replays a replacement snapshot after reconnect", async () => {

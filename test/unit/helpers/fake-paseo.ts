@@ -67,6 +67,13 @@ interface AgentSubscription {
   options: PaseoAgentListOptions;
   observers: Set<Observer>;
   members: Set<string>;
+  /**
+   * As the daemon's `includedAgentIds`: the agents this subscription told the
+   * client of (its snapshot, then each upsert). A remove goes only to a
+   * subscription that holds the agent here; null (a snapshot with more pages)
+   * sends every remove.
+   */
+  included?: Set<string> | null;
   snapshot: () => unknown;
   released: boolean;
   /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
@@ -419,6 +426,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       sub.answered = true;
       sub.buffered = [];
       answered = { ...snapshot(), subscriptionId: sub.id };
+      if ("members" in sub) sub.included = includedOf(answered);
       for (const observer of sub.observers) observer.snapshot(answered);
       return answered;
     });
@@ -451,16 +459,26 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     drop();
   }
 
+  /** What a subscription's snapshot tells the client of, as the daemon reads it (`resolveAgentSubscriptionSnapshotIds`). */
+  function includedOf(snapshot: unknown): Set<string> | null {
+    const list = snapshot as { entries?: Array<{ agent: { id: string } }>; pageInfo?: { hasMore?: boolean } };
+    if (list.pageInfo?.hasMore) return null;
+    return new Set((list.entries ?? []).map((entry) => entry.agent.id));
+  }
+
   function pushAgent(agent: Agent | null, removedId: string | null) {
     for (const sub of agentSubs) {
       const id = agent?.id ?? removedId!;
       const inNow = agent !== null && matchesAgent(agent, sub.options);
       if (inNow) {
         sub.members.add(id);
+        sub.included?.add(id);
         const message = { type: "agent_update", payload: { subscriptionId: sub.id, kind: "upsert", agent, project: placementOf(agent!) } };
         deliverUpdate(sub, message);
       } else {
         sub.members.delete(id);
+        // The daemon never sends a remove for an agent it did not tell this subscription of (`emitLiveUpdate`).
+        if (sub.included && !sub.included.delete(id)) continue;
         const message = { type: "agent_update", payload: { subscriptionId: sub.id, kind: "remove", agentId: id } };
         deliverUpdate(sub, message);
       }
@@ -692,6 +710,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       for (const sub of agentSubs) {
         if (!sub.options.filter?.statuses?.includes("running")) continue;
         sub.members.delete(agentId);
+        sub.included?.delete(agentId);
         const message = { type: "agent_update", payload: { subscriptionId: sub.id, kind: "remove", agentId } };
         deliverUpdate(sub, message);
       }
@@ -699,6 +718,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     removeFromAgentSubscriptions(agentId: string) {
       for (const sub of agentSubs) {
         if (!sub.members.delete(agentId)) continue;
+        sub.included?.delete(agentId);
         const message = { type: "agent_update", payload: { subscriptionId: sub.id, kind: "remove", agentId } };
         deliverUpdate(sub, message);
       }
@@ -739,6 +759,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       for (const sub of agentSubs) {
         if (!("members" in sub) || !match((sub as AgentSubscription).options)) continue;
         (sub as AgentSubscription).members.add(agent.id);
+        (sub as AgentSubscription).included?.add(agent.id);
         deliverUpdate(sub, { type: "agent_update", payload: { subscriptionId: sub.id, kind: "upsert", agent, project: placementOf(agent) } });
       }
     },
@@ -856,6 +877,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       if (!sub) return;
       sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
       const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
+      sub.included = includedOf(snapshot);
       for (const observer of sub.observers) observer.snapshot(snapshot);
     },
     /** Send a fresh snapshot to the oldest agent subscription whose options match, as its own reconnect would. */
@@ -864,6 +886,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       if (!sub) throw new Error("no matching agent subscription");
       sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
       const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
+      sub.included = includedOf(snapshot);
       for (const observer of sub.observers) observer.snapshot(snapshot);
     },
     /**
@@ -888,6 +911,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       }
       for (const sub of [...agentSubs, ...workspaceSubs, ...labelSubs]) {
         const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
+        if ("members" in sub) (sub as AgentSubscription).included = includedOf(snapshot);
         for (const observer of sub.observers) observer.snapshot(snapshot);
       }
     },
