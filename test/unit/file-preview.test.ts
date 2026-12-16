@@ -406,10 +406,16 @@ describe("file links in the timeline", () => {
     expect(button("Zoom in")).toBeDefined();
     const listeners: Record<string, (event: unknown) => void> = {};
     const parent = { postMessage: (data: unknown) => frame.props.onMessage(data) };
-    const window = { parent, addEventListener(name: string, fn: (event: unknown) => void) { listeners[name] = fn; }, scrollTo() {}, scrollX: 0, scrollY: 0, innerWidth: 360, innerHeight: 640 };
+    // Like the DOM, one event may have several listeners (the pinch's and the top report's).
+    const listen = (name: string, fn: (event: unknown) => void) => {
+      const before = listeners[name];
+      listeners[name] = before ? (event) => { before(event); fn(event); } : fn;
+    };
+    const window = { parent, addEventListener: listen, scrollTo() {}, scrollX: 0, scrollY: 0, innerWidth: 360, innerHeight: 640 };
     const style = { textContent: "" };
     runInNewContext(html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>")), {
-      window, document: { createElement: () => style, head: { appendChild() {} } },
+      window, document: { createElement: () => style, head: { appendChild() {} }, addEventListener() {},
+        body: { nodeType: 1, scrollTop: 0, parentElement: null } },
     });
     state.post.mockImplementation((data) => listeners.message!({ source: parent, data }));
     const tap = (label: string) => act(() => button(label).props.onPress());

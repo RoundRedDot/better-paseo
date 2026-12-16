@@ -219,6 +219,7 @@ import { useDetailsBodyScroll, type DetailsBodyReport } from "../../client/detai
 import { claimContentTouch, contentOwnsTouch, resetContentTouches } from "../../client/details/touch-claim";
 import { CONTENT_HOLD_MS } from "../../client/details/shell/gestures";
 import { HoverPreviewBody, HoverPreviewHeader } from "../../client/ui/hover-preview";
+import { PageFrame } from "../../client/details/page-frame";
 import { ProseRedrawContext } from "../../client/ui/prose-text";
 import { useLineSelection } from "../../client/ui/line-selection";
 import { MarkdownView } from "../../client/components/markdown/markdown-view";
@@ -2040,6 +2041,38 @@ describe("content gestures in the drawer", () => {
     expect(pull(panel, 40)).toBe(false);
     // A tap clears the selection.
     press(80);
+    expect(pull(panel, 40)).toBe(true);
+  });
+
+  /** An embedded page that scrolls itself fills the body; the fake host frame hands its messages here. */
+  const page = { send: null as ((value: unknown) => void) | null, load: null as (() => void) | null };
+  function FakeFrame(props: { onMessage?(value: unknown): void; onLoad?(): void }) {
+    page.send = props.onMessage ?? null;
+    page.load = props.onLoad ?? null;
+    return createElement("View", { testID: "page-frame" });
+  }
+  const PageBlock = () => createElement(HoverPreviewBody, { fillContent: true, children: [
+    createElement(PageFrame, { key: "page", Frame: FakeFrame as never, html: "<p>page</p>", tokens, frameId: "page" }),
+    createElement(Probe, { key: "probe", id: "a" }),
+  ] });
+
+  it("leaves a pull down to a page scrolled down, and takes it once the page is back at its top", () => {
+    fake.box.blocks = [block("a", 1, { render: () => createElement(PageBlock) })];
+    const renderer = atTop();
+    const panel = panelOf(renderer);
+    act(() => page.send!({ type: "bp-page-top", top: false }));
+    expect(pull(panel, 40)).toBe(false);
+    expect(pull(panel, 120, 1100)).toBe(false);
+    act(() => page.send!({ type: "bp-page-top", top: true }));
+    expect(pull(panel, 40)).toBe(true);
+  });
+
+  it("takes a pull down on a page that loaded a new document", () => {
+    fake.box.blocks = [block("a", 1, { render: () => createElement(PageBlock) })];
+    const renderer = atTop();
+    const panel = panelOf(renderer);
+    act(() => page.send!({ type: "bp-page-top", top: false }));
+    act(() => page.load!());
     expect(pull(panel, 40)).toBe(true);
   });
 
