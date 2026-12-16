@@ -227,6 +227,17 @@ describe("details columns", () => {
     ]);
   });
 
+  it("translates only the user's words of a Feishu bridge message", async () => {
+    const base = props(false);
+    const bridged = "把绑定清掉\n\n---\n飞书桥接规则：\n- 生产写入先只读核对。";
+    const messages = {
+      firstPrompt: { prompt: { state: "ready" as const, text: bridged }, load() {} },
+      lastMessage: { prompt: { state: "ready" as const, text: "[完成] 好的" }, load() {} },
+    };
+    await act(async () => { renderer = TestRenderer.create(<TaskDetailCards {...base} {...messages} translationAgentId="session-1" columns={false} tabs />); });
+    expect(renderer!.root.findAllByType(InlineTranslation).map((node) => node.props.text)).toEqual(["把绑定清掉", "[完成] 好的"]);
+  });
+
   it.each([["zh", "基本信息", "消息"], ["en", "Info", "Messages"]] as const)("keeps %s tab labels unchanged when search matches both pages", async (language, info, messages) => {
     const base = props(false);
     await act(async () => {
