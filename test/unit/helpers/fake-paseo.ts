@@ -62,12 +62,22 @@ interface Observer {
   error?(error: unknown): void;
 }
 
-interface AgentSubscription {
+interface ListSubscription {
   id: string;
-  options: PaseoAgentListOptions;
   /** A reconnect answers the pending list on the new connection, or rejects it. */
   reconnect?: (error?: Error) => void;
   observers: Set<Observer>;
+  released: boolean;
+  /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
+  buffered?: unknown[];
+  /** Each agent's last update since its snapshot was taken, until the daemon answers (`holdSnapshotAnswers`). */
+  bootstrapping?: Map<string, unknown>;
+  /** False until the daemon answered the list (`ready`). */
+  answered?: boolean;
+}
+
+interface AgentSubscription extends ListSubscription {
+  options: PaseoAgentListOptions;
   members: Set<string>;
   /**
    * As the daemon's `includedAgentIds`: the agents this subscription told the
@@ -76,34 +86,17 @@ interface AgentSubscription {
    * sends every remove.
    */
   included?: Set<string> | null;
-  released: boolean;
-  /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
-  buffered?: unknown[];
-  /** Each agent's last update since its snapshot was taken, until the daemon answers (`holdSnapshotAnswers`). */
-  bootstrapping?: Map<string, unknown>;
-  /** False until the daemon answered the list (`ready`). */
-  answered?: boolean;
 }
 
-interface PlainSubscription {
-  id: string;
-  reconnect?: (error?: Error) => void;
-  observers: Set<Observer>;
-  released: boolean;
+interface PlainSubscription extends ListSubscription {
   workspaceFilter?: PaseoWorkspaceListOptions["filter"];
-  /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
-  buffered?: unknown[];
-  /** Each agent's last update since its snapshot was taken, until the daemon answers (`holdSnapshotAnswers`). */
-  bootstrapping?: Map<string, unknown>;
-  /** False until the daemon answered the list (`ready`). */
-  answered?: boolean;
 }
 
 /**
  * Send an update to a subscription's observers, or keep it for the first one
  * (`OwnedSubscriptions.observe` buffers what arrives before `subscribe`).
  */
-function deliverUpdate(sub: { observers: Set<Observer>; released: boolean; buffered?: unknown[]; answered?: boolean; bootstrapping?: Map<string, unknown> }, message: unknown) {
+function deliverUpdate(sub: ListSubscription, message: unknown) {
   if (sub.released) return;
   // Its snapshot already taken, the daemon keeps each agent's last update until it answers (`bufferOrEmit`).
   if (sub.bootstrapping) {
@@ -426,6 +419,10 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     };
   }
 
+  function matchingAgentIds(options: PaseoAgentListOptions) {
+    return new Set([...agents.values()].filter((agent) => matchesAgent(agent, options)).map((agent) => agent.id));
+  }
+
   function makeSubscription<T>(sub: PlainSubscription | AgentSubscription, snapshot: () => T, onRelease: () => void) {
     // As the SDK (`OwnedSubscriptions.observe`): the snapshot is the daemon's
     // answer, taken when it answers (one socket, so it comes after everything
@@ -455,7 +452,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         // OwnedSubscriptions drops the old connection's snapshot and updates.
         sub.bootstrapping = undefined;
         if (error) return reject(error);
-        if ("members" in sub) sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
+        if ("members" in sub) sub.members = matchingAgentIds(sub.options);
         answer(snapshot());
       };
       if (options.stalled) return;
@@ -484,7 +481,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     };
   }
 
-  function failResubscribe(sub: PlainSubscription | AgentSubscription, message: string, drop: () => void) {
+  function failResubscribe(sub: ListSubscription, message: string, drop: () => void) {
     const error = new Error(message);
     sub.reconnect!(error);
     for (const observer of [...sub.observers]) observer.error?.(error);
@@ -521,15 +518,17 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     return new Set((list.entries ?? []).map((entry) => entry.agent.id));
   }
 
+  function sendUpsert(sub: AgentSubscription, agent: Agent) {
+    sub.members.add(agent.id);
+    sub.included?.add(agent.id);
+    deliverUpdate(sub, { type: "agent_update", payload: { subscriptionId: sub.id, kind: "upsert", agent, project: placementOf(agent) } });
+  }
+
   function pushAgent(agent: Agent | null, removedId: string | null) {
     for (const sub of agentSubs) {
       const id = agent?.id ?? removedId!;
-      const inNow = agent !== null && matchesAgent(agent, sub.options);
-      if (inNow) {
-        sub.members.add(id);
-        sub.included?.add(id);
-        const message = { type: "agent_update", payload: { subscriptionId: sub.id, kind: "upsert", agent, project: placementOf(agent!) } };
-        deliverUpdate(sub, message);
+      if (agent && matchesAgent(agent, sub.options)) {
+        sendUpsert(sub, agent);
       } else {
         sub.members.delete(id);
         // The daemon never sends a remove for an agent it did not tell this subscription of (`emitLiveUpdate`).
@@ -554,7 +553,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         id: `sub-${nextId++}`,
         options: listOptions,
         observers: new Set(),
-        members: new Set([...agents.values()].filter((agent) => matchesAgent(agent, listOptions)).map((agent) => agent.id)),
+        members: matchingAgentIds(listOptions),
         released: false,
       };
       agentSubs.add(sub);
@@ -821,10 +820,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     /** Send an upsert of this agent to the agent subscriptions whose options match, without changing the table. */
     pushUpsertTo(agent: Agent, match: (options: PaseoAgentListOptions) => boolean) {
       for (const sub of agentSubs) {
-        if (!("members" in sub) || !match((sub as AgentSubscription).options)) continue;
-        (sub as AgentSubscription).members.add(agent.id);
-        (sub as AgentSubscription).included?.add(agent.id);
-        deliverUpdate(sub, { type: "agent_update", payload: { subscriptionId: sub.id, kind: "upsert", agent, project: placementOf(agent) } });
+        if (match(sub.options)) sendUpsert(sub, agent);
       }
     },
     /** Delete an agent from the table without telling any subscription: a read by id then finds nothing. */
@@ -837,7 +833,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
      */
     pushRemoveTo(agentId: string, match: (options: PaseoAgentListOptions) => boolean) {
       for (const sub of agentSubs) {
-        if (!("members" in sub) || !match((sub as AgentSubscription).options)) continue;
+        if (!match(sub.options)) continue;
         deliverUpdate(sub, { type: "agent_update", payload: { subscriptionId: sub.id, kind: "remove", agentId } });
       }
     },
@@ -942,7 +938,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     },
     /** Send a fresh snapshot to the oldest agent subscription whose options match, as its own reconnect would. */
     reconnectAgentSubscriptionWhere(match: (options: PaseoAgentListOptions) => boolean) {
-      const sub = [...agentSubs].find((candidate) => "members" in candidate && match((candidate as AgentSubscription).options)) as AgentSubscription | undefined;
+      const sub = [...agentSubs].find((candidate) => match(candidate.options));
       if (!sub) throw new Error("no matching agent subscription");
       sub.reconnect!();
     },
@@ -952,7 +948,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
      * observer's `error`, then the subscription is let go (no more messages).
      */
     failAgentResubscribeWhere(match: (options: PaseoAgentListOptions) => boolean, message = "resubscribe failed") {
-      const sub = [...agentSubs].find((candidate) => "members" in candidate && match((candidate as AgentSubscription).options)) as AgentSubscription | undefined;
+      const sub = [...agentSubs].find((candidate) => match(candidate.options));
       if (!sub) throw new Error("no matching agent subscription");
       failResubscribe(sub, message, () => agentSubs.delete(sub));
     },

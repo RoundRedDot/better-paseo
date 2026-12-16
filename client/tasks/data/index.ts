@@ -1494,9 +1494,8 @@ function createStore(api: PaseoApi): TaskStore {
    * (removes carry no time, so the daemon's bootstrap flush keeps them).
    */
   const settledAside = new Map<string, number>();
-  /** A failed read's retry, by agent: any accepted state of the agent (even a resend) revokes it. */
-  const confirmRetries = new Map<string, ReturnType<typeof setTimeout>>();
-  const parentRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Retry timers use the same distinct keys as their read errors. */
+  const readRetries = new Map<string, ReturnType<typeof setTimeout>>();
   /** A starting agent's snapshot held for its first turn (`START_INIT_HOLD_MS`, `START_IDLE_HOLD_MS`). */
   const startIdles = new Map<string, {
     sourceKey: string;
@@ -1523,21 +1522,15 @@ function createStore(api: PaseoApi): TaskStore {
   const subagentParentsAsked = new Set<string>();
   /** One read per parent, with a follow-up if a list removes it meanwhile. */
   const subagentParentReads = new Map<string, { asked: number; again: boolean }>();
-  /** When the latest parent read was asked. A superseded read cannot land. */
-  const parentReadsOut = new Map<string, number>();
+  /** Identity supersedes older answers and retries even after the latest read finishes. */
+  const latestParentReads = new Map<string, { asked: number; pending: boolean }>();
   /**
    * A read by id of this agent is out: what it answers was taken before any
    * update the board hears meanwhile, and lands unless its record changed.
    */
-  const readOut = (id: string) => confirmChecks.has(id) || parentReadsOut.has(id) || subagentParentReads.has(id);
-  /**
-   * Reads by id of an agent the board holds nothing of, set aside for a
-   * list's remove since the last read of it landed (`READ_CHASES` at most: a
-   * paged list sends one per update of a task that streams).
-   */
-  const chasedReads = new Map<string, number>();
-  /** Removes past `READ_CHASES` came while a read was out: once one lands, it is read once more (`resetChases`). */
-  const chasesOwed = new Set<string>();
+  const readOut = (id: string) => confirmChecks.has(id) || latestParentReads.get(id)?.pending || subagentParentReads.has(id);
+  /** Per agent, reads invalidated by removes and whether a final check is owed. */
+  const chases = new Map<string, { count: number; owed: boolean }>();
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -1632,8 +1625,6 @@ function createStore(api: PaseoApi): TaskStore {
    */
   let recordClock = 0;
   const recordStamps = new Map<string, number>();
-  /** Each parent's latest read: an older answer does not overwrite a newer one. */
-  const parentReadSeqs = new Map<string, number>();
   /** How many times the done list started over from its first page: a later page belongs to one of them. */
   let doneSnapshots = 0;
   /**
@@ -2133,11 +2124,7 @@ function createStore(api: PaseoApi): TaskStore {
       sourceMembers.get(historyScanKey)?.delete(agent.id);
     }
     // Whatever list brought it, its own state says whether the waiting list holds it, as for the status list.
-    const waitingMembers = sourceMembers.get(WAITING_KEY);
-    if (waitingMembers) {
-      if (belongsToActiveList(WAITING_KEY, agent)) waitingMembers.add(agent.id);
-      else waitingMembers.delete(agent.id);
-    }
+    reconcileMember(WAITING_KEY, agent);
     if (pendingHistoryScan !== null && isDone(agent) && (!isArchived(agent) || archivedAsked)) {
       const pending = sourceMembers.get(historyPendingKey) ?? new Set<string>();
       pending.add(agent.id);
@@ -2276,17 +2263,16 @@ function createStore(api: PaseoApi): TaskStore {
     return shown !== undefined && Boolean(belongsToActiveList(WAITING_KEY, shown));
   }
 
-  function reconcileActiveMembers(agent: PaseoAgent) {
-    if (isArchived(agent)) {
-      for (const key of [STATUS_KEY, ATTENTION_KEY]) sourceMembers.get(key)?.delete(agent.id);
-      return;
-    }
-    const statusMatches = ["running", "initializing", "error"].includes(agent.status);
-    const attentionMatches = Boolean(agent.requiresAttention);
-    if (statusMatches) sourceMembers.get(STATUS_KEY)?.add(agent.id);
-    else sourceMembers.get(STATUS_KEY)?.delete(agent.id);
-    if (attentionMatches) sourceMembers.get(ATTENTION_KEY)?.add(agent.id);
-    else sourceMembers.get(ATTENTION_KEY)?.delete(agent.id);
+  function reconcileMember(key: string, agent: PaseoAgent) {
+    const members = sourceMembers.get(key);
+    if (!members) return;
+    if (belongsToActiveList(key, agent)) members.add(agent.id);
+    else members.delete(agent.id);
+  }
+
+  function reconcileStatusAndAttention(agent: PaseoAgent) {
+    reconcileMember(STATUS_KEY, agent);
+    reconcileMember(ATTENTION_KEY, agent);
   }
 
   /**
@@ -2331,16 +2317,17 @@ function createStore(api: PaseoApi): TaskStore {
     const payload = update.payload;
     if (payload.kind === "upsert" && payload.agent) {
       const agent = payload.agent;
-      if (epoch(agent.updatedAt) < (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) {
+      const seen = epoch(agent.updatedAt);
+      const latest = latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY;
+      if (seen < latest) {
         // The same older copy from another list (the waiting and done lists
         // both carry a settled one) is checked by the read already out.
-        if (confirmChecks.has(agent.id) && staleChecked.get(agent.id) === epoch(agent.updatedAt)) return;
-        staleChecked.set(agent.id, epoch(agent.updatedAt));
+        if (confirmChecks.has(agent.id) && staleChecked.get(agent.id) === seen) return;
+        staleChecked.set(agent.id, seen);
         // It sets right what the older copy's removes took (a status list that
         // let a running task go, and no done list to read it back): its
         // failure is said and retried even with no record left.
-        requiredConfirms.add(agent.id);
-        confirmAgent(agent.id);
+        requireConfirm(agent.id);
         return;
       }
       // The waiting list carries every settled agent: past the check above (an
@@ -2355,9 +2342,8 @@ function createStore(api: PaseoApi): TaskStore {
       // state back. One set aside still counts as seen, so an older copy that
       // waits is caught above.
       if (sourceKey === WAITING_KEY && !belongsToActiveList(WAITING_KEY, agent) && !waitingSpeaksOf(agent.id)) {
-        const seen = epoch(agent.updatedAt);
         settledAside.set(agent.id, seen);
-        if (seen > (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(agent.id, seen);
+        if (seen > latest) latestUpdates.set(agent.id, seen);
         return;
       }
       // News of the agent, newer than any it had: what a read by id asked
@@ -2365,7 +2351,7 @@ function createStore(api: PaseoApi): TaskStore {
       // error no longer says anything of what is shown.
       resetChases(agent.id);
       settledAside.delete(agent.id);
-      clearConfirmRetry(agent.id);
+      cancelReadRetry(`read:${agent.id}`);
       clearParentRetry(`parent:${agent.id}`);
       clearParentRetry(`provider-parent:${agent.id}`);
       // A remove also scheduled a deletion check. A new turn or wait settles it.
@@ -2413,12 +2399,12 @@ function createStore(api: PaseoApi): TaskStore {
       if (sourceKey === DONE_SUBSCRIPTION) {
         if (isDone(agent) && (!isArchived(agent) || keepsArchived(agent))) {
           sourceMembers.get(DONE_SUBSCRIPTION)?.add(agent.id);
-          reconcileActiveMembers(agent);
+          reconcileStatusAndAttention(agent);
         } else {
           sourceMembers.get(DONE_SUBSCRIPTION)?.delete(agent.id);
         }
       } else {
-        reconcileActiveMembers(agent);
+        reconcileStatusAndAttention(agent);
         if (!isDone(agent)) {
           for (const key of sourceMembers.keys()) if (key.startsWith("done-page-") || key === DONE_SUBSCRIPTION) sourceMembers.get(key)?.delete(agent.id);
         }
@@ -2433,39 +2419,7 @@ function createStore(api: PaseoApi): TaskStore {
       return;
     }
     if (payload.kind === "remove" && payload.agentId) {
-      // A list let go of an agent the board holds nothing of (no record, no
-      // list) while a read by id of it is out (one that took an older copy of
-      // it, set aside for that read): it changed since that read was asked,
-      // perhaps archived or deleted, and no list that holds it may say so
-      // (the daemon removes only what it told of). That read must not land;
-      // one by id is asked again. An agent the board holds hears of its
-      // changes from its own lists (a paged list sends every remove, one per
-      // update of a running task: each must not ask for a read).
-      if (readOut(payload.agentId) && !entries.has(payload.agentId) && memberSetsContaining(payload.agentId).length === 0) {
-        // A task that streams on, with no list that holds it to say so (a
-        // status list lost), sends a paged list one remove per update: the
-        // reads would chase it. A few are set aside; then one lands.
-        // The reads set aside count, not the removes: one update sends one
-        // from each paged list, and the read they set aside is the same.
-        const chased = chasedReads.get(payload.agentId) ?? 0;
-        // A faster read may already have landed. Count only reads still out.
-        const askedAt = Math.max(
-          confirmChecks.get(payload.agentId) ?? 0,
-          parentReadsOut.get(payload.agentId) ?? 0,
-          subagentParentReads.get(payload.agentId)?.asked ?? 0,
-        );
-        if (changedSince(payload.agentId, askedAt)) {
-          recordStamps.set(payload.agentId, ++recordClock);
-        } else if (chased < READ_CHASES) {
-          chasedReads.set(payload.agentId, chased + 1);
-          recordStamps.set(payload.agentId, ++recordClock);
-          if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
-        } else {
-          // The read out lands, but this remove may be the task's last word
-          // (archived, deleted): once it lands, one more read sees.
-          chasesOwed.add(payload.agentId);
-        }
-      }
+      chaseUnheldRead(payload.agentId);
       // Only one it held as waiting is news; but with the done list lost (its
       // loaded pages kept), it is the one list left to hear that a settled
       // task the board shows went (archived, deleted): read it by id.
@@ -2519,8 +2473,7 @@ function createStore(api: PaseoApi): TaskStore {
         // A buffered remove survived the daemon's bootstrap timestamp check.
         // Ask after the drop so the drop itself cannot invalidate the read.
         if (settled !== undefined && shown && epoch(shown.updatedAt) > settled && !entries.has(id)) {
-          requiredConfirms.add(id);
-          confirmAgent(id);
+          requireConfirm(id);
         }
       }
       if (entries.has(payload.agentId)) checkGone(payload.agentId);
@@ -2539,7 +2492,7 @@ function createStore(api: PaseoApi): TaskStore {
       // Still starting: the held idle decides, after its wait.
       if (result && startIdles.has(id) && startingHold(result.agent) !== null) return;
       // Newer than what any read asked before it took: it sets the agent right.
-      clearConfirmRetry(id);
+      cancelReadRetry(`read:${id}`);
       requiredConfirms.delete(id);
       if (!result || (isArchived(result.agent) && !keepsArchived(result.agent))) {
         dropHeldSnapshot(id);
@@ -2547,7 +2500,7 @@ function createStore(api: PaseoApi): TaskStore {
         return;
       }
       batchUpdates(() => {
-        reconcileActiveMembers(result.agent);
+        reconcileStatusAndAttention(result.agent);
         if (isDone(result.agent)) sourceMembers.get(DONE_SUBSCRIPTION)?.add(id);
         updateRecord(result.agent, result.project ?? null);
         dropIfUnreferenced(id);
@@ -2652,7 +2605,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function applyConfirmedAgent(id: string, agent: PaseoAgent | null, placement: AgentPlacement) {
     settledAside.delete(id);
-    clearConfirmRetry(id);
+    cancelReadRetry(`read:${id}`);
     requiredConfirms.delete(id);
     if (!agent || (isArchived(agent) && !keepsArchived(agent))) {
       dropHeldSnapshot(id);
@@ -2671,7 +2624,7 @@ function createStore(api: PaseoApi): TaskStore {
     if (isArchived(agent)) dropHeldSnapshot(id);
     else if (waitsForHeldClear(agent)) return;
     batchUpdates(() => {
-      reconcileActiveMembers(agent);
+      reconcileStatusAndAttention(agent);
       for (const [key, members] of sourceMembers) {
         if (key === DONE_SUBSCRIPTION && isDone(agent)) members.add(agent.id);
         else if (key.startsWith("done-page-") || key === DONE_SUBSCRIPTION) members.delete(agent.id);
@@ -2681,27 +2634,56 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
+  // With no record or list holding this agent, a remove may be the only
+  // news of an archive or deletion since the outstanding read was taken.
+  function chaseUnheldRead(id: string) {
+    if (!readOut(id) || entries.has(id) || memberSetsContaining(id).length > 0) return;
+    const parent = latestParentReads.get(id);
+    const asked = Math.max(
+      confirmChecks.get(id) ?? 0,
+      parent?.pending ? parent.asked : 0,
+      subagentParentReads.get(id)?.asked ?? 0,
+    );
+    // Several paged lists can remove the same agent on each streaming update.
+    // Only the first invalidation of a read spends its budget.
+    const firstRemove = !changedSince(id, asked);
+    if (firstRemove) {
+      const chase = chases.get(id) ?? { count: 0, owed: false };
+      chases.set(id, chase);
+      if (chase.count >= READ_CHASES) {
+        // Let this read land, then check for a final archive or deletion.
+        chase.owed = true;
+        return;
+      }
+      chase.count++;
+    }
+    recordStamps.set(id, ++recordClock);
+    if (firstRemove && confirmChecks.has(id)) confirmAgain.add(id);
+  }
+
   /** Start fresh. A landing reader takes on any follow-up owed by the old chain. */
   function resetChases(id: string): boolean {
-    chasedReads.delete(id);
-    return chasesOwed.delete(id);
+    const chase = chases.get(id);
+    chases.delete(id);
+    return chase?.owed ?? false;
   }
 
   /** A read abandoned without a successor must not spend the next chain's budget. */
   function endChasesIfIdle(id: string) {
-    if (!chasedReads.has(id) || readOut(id) || confirmAgain.has(id) || confirmRetries.has(id)) return;
-    if (parentRetries.has(`parent:${id}`) || parentRetries.has(`provider-parent:${id}`)) return;
+    if (!chases.has(id) || readOut(id) || confirmAgain.has(id) || readRetries.has(`read:${id}`)) return;
+    if (readRetries.has(`parent:${id}`) || readRetries.has(`provider-parent:${id}`)) return;
     resetChases(id);
   }
 
-  function clearConfirmRetry(id: string) {
-    const timer = confirmRetries.get(id);
+  function cancelReadRetry(key: string) {
+    const timer = readRetries.get(key);
     if (timer !== undefined) clearTimeout(timer);
-    confirmRetries.delete(id);
+    readRetries.delete(key);
   }
 
   function retryConfirm(id: string, asked: number, attempt: number) {
-    clearConfirmRetry(id);
+    const key = `read:${id}`;
+    cancelReadRetry(key);
     const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
     if (delay === undefined) {
       if (!confirmAgain.has(id)) requiredConfirms.delete(id);
@@ -2709,12 +2691,17 @@ function createStore(api: PaseoApi): TaskStore {
     }
     // Even a resend settles the failure without ticking the record clock.
     const timer = setTimeout(() => {
-      if (confirmRetries.get(id) !== timer) return;
-      confirmRetries.delete(id);
+      if (readRetries.get(key) !== timer) return;
+      readRetries.delete(key);
       if (!requiredConfirms.has(id) && (changedSince(id, asked) || !entries.has(id))) return endChasesIfIdle(id);
       confirmAgent(id, attempt + 1);
     }, delay);
-    confirmRetries.set(id, timer);
+    readRetries.set(key, timer);
+  }
+
+  function requireConfirm(id: string) {
+    requiredConfirms.add(id);
+    confirmAgent(id);
   }
 
   function confirmAgent(id: string, attempt = 0) {
@@ -2743,13 +2730,9 @@ function createStore(api: PaseoApi): TaskStore {
         if (!confirmAgain.has(id)) requiredConfirms.delete(id);
         return;
       }
-      requiredConfirms.delete(id);
       const owed = resetChases(id);
       applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
-      if (owed) {
-        requiredConfirms.add(id);
-        confirmAgent(id);
-      }
+      if (owed) requireConfirm(id);
     }).catch((caught: unknown) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
@@ -2831,8 +2814,7 @@ function createStore(api: PaseoApi): TaskStore {
           // is now, and the waiting list sets an older settled copy aside.
           // The agent is read by id; the read decides whether a list holds it.
           if (epoch(entry.agent.updatedAt) > (latestUpdates.get(entry.agent.id) ?? Number.NEGATIVE_INFINITY) && !confirmChecks.has(entry.agent.id)) {
-            requiredConfirms.add(entry.agent.id);
-            confirmAgent(entry.agent.id);
+            requireConfirm(entry.agent.id);
           }
           continue;
         }
@@ -2892,13 +2874,10 @@ function createStore(api: PaseoApi): TaskStore {
           if (nextMembers.has(id) || liveIds?.has(id)) continue;
           const shown = entries.get(id)?.agent;
           if (!shown || !belongsToActiveList(WAITING_KEY, shown)) continue;
-          requiredConfirms.add(id);
-          confirmAgent(id);
+          requireConfirm(id);
         }
       }
-      if (sourceKey === STATUS_KEY) statusReady = true;
-      if (sourceKey === WAITING_KEY) waitingReady = true;
-      if (sourceKey === ATTENTION_KEY) attentionReady = true;
+      markActiveListReady(sourceKey);
       if (sourceKey === DONE_SUBSCRIPTION) {
         if (!pagesKept) {
           doneCursor = snapshot.pageInfo.nextCursor;
@@ -3099,13 +3078,18 @@ function createStore(api: PaseoApi): TaskStore {
     }
   }
 
-  function firstListFailed(key: string) {
+  function markActiveListReady(key: string): boolean {
     if (key === STATUS_KEY && !statusReady) statusReady = true;
     else if (key === WAITING_KEY && !waitingReady) waitingReady = true;
     else if (key === ATTENTION_KEY && !attentionReady) attentionReady = true;
-    else if (key === DONE_SUBSCRIPTION) doneListLanded();
+    else return false;
+    return true;
+  }
+
+  function firstListFailed(key: string) {
+    if (key === DONE_SUBSCRIPTION) doneListLanded();
     else if (key === "workspaces" && !workspacesReady) workspacesReady = true;
-    else return;
+    else if (!markActiveListReady(key)) return;
     notify();
   }
 
@@ -3795,7 +3779,6 @@ function createStore(api: PaseoApi): TaskStore {
     return { filter: WAITING_FILTER, sort: WAITING_SORT, subscribe: {} };
   }
 
-
   /**
    * A one-shot agent read. A subscribe is opened by `openAgentSubscription`,
    * which keeps the inclusive list owed. Here the host gate is asked once
@@ -3920,9 +3903,7 @@ function createStore(api: PaseoApi): TaskStore {
           // The store keeps the last inclusive list until one lands again: a
           // list without the flag would drop the background children and move
           // their parents. Not loading any more, and owed to recovery.
-          if (key === STATUS_KEY) statusReady = true;
-          if (key === WAITING_KEY) waitingReady = true;
-          if (key === ATTENTION_KEY) attentionReady = true;
+          markActiveListReady(key);
           if (key === DONE_SUBSCRIPTION) doneListLanded();
           notify();
           oweList(key);
@@ -3933,9 +3914,7 @@ function createStore(api: PaseoApi): TaskStore {
         return landing;
       }
       // A failed list must not hold the board on its skeleton.
-      if (key === STATUS_KEY) statusReady = true;
-      if (key === WAITING_KEY) waitingReady = true;
-      if (key === ATTENTION_KEY) attentionReady = true;
+      markActiveListReady(key);
       if (key === DONE_SUBSCRIPTION) doneListLanded();
       subscriptionError(caught);
       // A refresh's failure leaves the old list live; a first list's leaves none.
@@ -4756,9 +4735,8 @@ function createStore(api: PaseoApi): TaskStore {
     confirmAgain.clear();
     staleChecked.clear();
     settledAside.clear();
-    for (const id of confirmRetries.keys()) clearConfirmRetry(id);
-    for (const timer of parentRetries.values()) clearTimeout(timer);
-    parentRetries.clear();
+    for (const timer of readRetries.values()) clearTimeout(timer);
+    readRetries.clear();
     requiredConfirms.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
@@ -4768,9 +4746,8 @@ function createStore(api: PaseoApi): TaskStore {
     subagentsByParent.clear();
     subagentParentsAsked.clear();
     subagentParentReads.clear();
-    parentReadsOut.clear();
-    chasedReads.clear();
-    chasesOwed.clear();
+    latestParentReads.clear();
+    chases.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -5170,9 +5147,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   function clearParentRetry(key: string) {
-    const timer = parentRetries.get(key);
-    if (timer !== undefined) clearTimeout(timer);
-    parentRetries.delete(key);
+    cancelReadRetry(key);
     clearPageError(key);
   }
 
@@ -5181,10 +5156,9 @@ function createStore(api: PaseoApi): TaskStore {
     pageError(key, caught);
     const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
     if (delay === undefined) return endChasesIfIdle(id);
-    const previous = parentRetries.get(key);
-    if (previous !== undefined) clearTimeout(previous);
-    parentRetries.set(key, setTimeout(() => {
-      parentRetries.delete(key);
+    cancelReadRetry(key);
+    readRetries.set(key, setTimeout(() => {
+      readRetries.delete(key);
       retry();
       endChasesIfIdle(id);
     }, delay));
@@ -5194,18 +5168,14 @@ function createStore(api: PaseoApi): TaskStore {
     if (!resolvedParents.has(id)) resolvedParents.set(id, { title: null, archived: null });
     const run = generation;
     const asked = recordClock;
-    parentReadsOut.set(id, asked);
-    const read = (parentReadSeqs.get(id) ?? 0) + 1;
-    parentReadSeqs.set(id, read);
-    const answered = () => {
-      if (run === generation && parentReadSeqs.get(id) === read) parentReadsOut.delete(id);
-    };
+    const read = { asked, pending: true };
+    latestParentReads.set(id, read);
     return api.agents.ref(id).refresh().then((result) => {
-      answered();
+      read.pending = false;
       const archived = result ? isArchived(result.agent) : null;
       if (run !== generation) return archived;
       // A later read of the parent outranks this answer.
-      if (parentReadSeqs.get(id) !== read) return archived;
+      if (latestParentReads.get(id) !== read) return archived;
       // So does a change since: to its record (archived and taken off by a
       // gone check), or news of it the board kept no record of (an update or
       // a remove while this read was out). With no record, what it is now is
@@ -5232,19 +5202,19 @@ function createStore(api: PaseoApi): TaskStore {
       if (owed) void refreshParent(id, 0).catch(subscriptionError);
       return archived;
     }, (caught: unknown) => {
-      answered();
+      read.pending = false;
       if (owedAttempt === undefined) {
         if (run === generation) endChasesIfIdle(id);
         throw caught;
       }
-      if (run !== generation || parentReadSeqs.get(id) !== read) return null;
+      if (run !== generation || latestParentReads.get(id) !== read) return null;
       if (changedSince(id, asked)) {
         if (!entries.has(id)) return refreshParent(id, owedAttempt);
         endChasesIfIdle(id);
         return null;
       }
       retryParentRead(id, `parent:${id}`, caught, owedAttempt, () => {
-        if (parentReadSeqs.get(id) === read && !changedSince(id, asked)) void refreshParent(id, owedAttempt + 1).catch(subscriptionError);
+        if (latestParentReads.get(id) === read && !changedSince(id, asked)) void refreshParent(id, owedAttempt + 1).catch(subscriptionError);
       });
       return null;
     });

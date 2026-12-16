@@ -83,9 +83,17 @@ function workspace(labels: string[] = []) {
   });
 }
 
+function isStatusList(options: PaseoAgentListOptions): boolean {
+  return Boolean(options.filter?.statuses?.includes("running"));
+}
+
+function isWaitingList(options: PaseoAgentListOptions): boolean {
+  return options.sort?.[0]?.key === "status_priority";
+}
+
 /** The done list (settled agents by time), not the waiting list (settled agents in Paseo's status order). */
 function isDoneList(options: PaseoAgentListOptions): boolean {
-  return options.filter?.statuses?.includes("idle") === true && options.sort?.[0]?.key !== "status_priority";
+  return options.filter?.statuses?.includes("idle") === true && !isWaitingList(options);
 }
 
 /**
@@ -96,6 +104,11 @@ function isDoneList(options: PaseoAgentListOptions): boolean {
 function activeAgent(id: string, overrides: Partial<ReturnType<typeof makeAgent>> = {}) {
   const prompted = overrides.updatedAt !== undefined && !("lastUserMessageAt" in overrides) ? { lastUserMessageAt: overrides.updatedAt } : null;
   return makeAgent({ id, workspaceId: "ws", ...prompted, ...overrides });
+}
+
+/** Force a paged waiting subscription, which receives every remove. */
+function settledPageOverflow() {
+  return Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
 }
 
 /** Let a queued read of the whole workspace list (a timer, then its pages) run and land. */
@@ -5150,9 +5163,7 @@ describe("Tasks data store", () => {
       return { get current() { return current; }, get renders() { return renders; }, unmount: () => act(() => renderer.unmount()) };
     }
 
-    /** The waiting list: settled agents in Paseo's status order, its subscription and any later page. */
-    const waitingList = (options: PaseoAgentListOptions) => options.sort?.[0]?.key === "status_priority";
-    const waitingCalls = (fake: Fake) => fake.calls.filter((call) => call.method === "agents.list" && waitingList(call.input as PaseoAgentListOptions));
+    const waitingCalls = (fake: Fake) => fake.calls.filter((call) => call.method === "agents.list" && isWaitingList(call.input as PaseoAgentListOptions));
     const settle = async () => {
       for (let round = 0; round < 4; round += 1) {
         await act(async () => {
@@ -5306,7 +5317,7 @@ describe("Tasks data store", () => {
 
     it("reads a task by id a bounded number of times while it keeps running, its older copy checked, on a paged waiting list", async () => {
       // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
-      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settledOnes = settledPageOverflow();
       const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
@@ -5405,7 +5416,7 @@ describe("Tasks data store", () => {
         fake.setAgentSilently({ ...waiting, waitingOn: 0 } as never);
         await act(async () => {
           fake.failAgentResubscribeWhere(isDoneList);
-          fake.reconnectAgentSubscriptionWhere(waitingList);
+          fake.reconnectAgentSubscriptionWhere(isWaitingList);
         });
         await settle();
         expect(board.current.byId.get("a")?.lane).not.toBe("running");
@@ -5477,11 +5488,11 @@ describe("Tasks data store", () => {
       const runner = activeAgent("a", { status: "running", updatedAt: recentIso(1_000) });
       const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
       const lists = vi.spyOn(fake.paseo.agents, "list");
-      const release = fake.holdSnapshotAnswers((options) => Boolean(options.filter?.statuses?.includes("running")));
+      const release = fake.holdSnapshotAnswers(isStatusList);
       const counts = await mountCounts(fake);
       try {
         await settle();
-        const waiting = lists.mock.calls.findIndex(([options]) => options && waitingList(options));
+        const waiting = lists.mock.calls.findIndex(([options]) => options && isWaitingList(options));
         expect(lists.mock.settledResults[waiting]?.type).toBe("fulfilled");
         await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(60_000) } as never); });
         await settle();
@@ -5549,7 +5560,7 @@ describe("Tasks data store", () => {
       const waiting = Array.from({ length: 201 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
       const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
       for (let attempt = 0; attempt < failures; attempt += 1) {
-        fake.failNextAgentList((options) => waitingList(options) && Boolean(options.page?.cursor), "waiting page failed");
+        fake.failNextAgentList((options) => isWaitingList(options) && Boolean(options.page?.cursor), "waiting page failed");
       }
       vi.useFakeTimers();
       const counts = await mountCounts(fake);
@@ -5577,10 +5588,9 @@ describe("Tasks data store", () => {
 
     it("reads a task it holds nothing of a bounded number of times while it streams on, the status list lost and the waiting list paged", async () => {
       // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
-      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settledOnes = settledPageOverflow();
       const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
-      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
       const counts = await mountCounts(fake);
       const releases: Array<() => void> = [];
       try {
@@ -5591,7 +5601,7 @@ describe("Tasks data store", () => {
         await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
         await settle();
         // The status list is lost: of the task's updates the board hears only the waiting list's removes.
-        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         await settle();
         for (let round = 0; round < 8; round += 1) {
           releases.push(fake.holdRefreshes());
@@ -5666,10 +5676,9 @@ describe("Tasks data store", () => {
     });
 
     it.each(["archived", "deleted"] as const)("takes a streaming task off once it is %s while the last read it may chase is out, the status list lost", async (end) => {
-      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settledOnes = settledPageOverflow();
       const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
-      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
       const counts = await mountCounts(fake);
       const releases: Array<() => void> = [];
       try {
@@ -5678,7 +5687,7 @@ describe("Tasks data store", () => {
         releases.push(fake.holdRefreshes());
         await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
         await settle();
-        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         await settle();
         // Two updates, each setting the read out aside: the chases are spent.
         for (let round = 0; round < 2; round += 1) {
@@ -5703,7 +5712,7 @@ describe("Tasks data store", () => {
     });
 
     it("starts a fresh chase after a failed read and an accepted wait", async () => {
-      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settled = settledPageOverflow();
       const runner = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const stale = { ...runner, status: "idle" as const, updatedAt: recentIso(90_000) };
       const fake = createFakePaseo({ agents: [runner, ...settled], workspaces: [workspace()] });
@@ -5711,7 +5720,7 @@ describe("Tasks data store", () => {
       const releases = [fake.holdRefreshes()];
       try {
         await act(async () => { fake.pushAgentSnapshot(stale); });
-        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         for (let round = 0; round < 2; round += 1) {
           releases.push(fake.holdRefreshes());
           await act(async () => { fake.upsertAgent({ ...runner, updatedAt: recentIso(50_000 - round * 1_000) }); });
@@ -5739,7 +5748,7 @@ describe("Tasks data store", () => {
     });
 
     it("charges only the outstanding parent read after a faster confirm lands", async () => {
-      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settled = settledPageOverflow();
       const parent = activeAgent("p", { status: "idle", title: "old", updatedAt: recentIso(60_000) });
       const child = activeAgent("child", { status: "running", labels: { "paseo.parent-agent-id": "p" }, updatedAt: recentIso(1_000) });
       const fake = createFakePaseo({ agents: [child, parent, ...settled], workspaces: [workspace()] });
@@ -5748,7 +5757,7 @@ describe("Tasks data store", () => {
       const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
       try {
         expect(reads()).toBe(1);
-        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         await act(async () => { fake.upsertAgent({ ...parent, archivedAt: recentIso(50_000), updatedAt: recentIso(50_000) }); });
         fake.passNewRefreshes();
         await act(async () => { fake.pushAgentSnapshot({ ...parent, updatedAt: recentIso(90_000) }); });
@@ -5773,14 +5782,14 @@ describe("Tasks data store", () => {
     });
 
     it.each(["archived", "deleted", "archived after a failed read", "deleted with an active child"] as const)("rechecks a background task's parent on its sibling's card when it is %s past the chase limit", async (end) => {
-      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settled = settledPageOverflow();
       const active = end === "deleted with an active child";
       const child = activeAgent("child", { status: active ? "running" : "idle", requiresAttention: active, background: true, labels: { "paseo.parent-agent-id": "p" }, updatedAt: recentIso(1_000) });
       const parent = activeAgent("p", { status: "running", updatedAt: recentIso(60_000) });
       // The background child's card is hidden once its parent goes. Its sibling still names the parent.
       const sibling = activeAgent("sibling", { status: "idle", labels: child.labels, updatedAt: recentIso(2_000) });
       const fake = createFakePaseo({ agents: [child, sibling, parent, ...settled], workspaces: [workspace()] });
-      fake.failNextAgentList((options) => Boolean(options.filter?.statuses?.includes("running")));
+      fake.failNextAgentList(isStatusList);
       const older = fake.holdRefreshes();
       const board = await mountTasks(fake);
       const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
@@ -5824,7 +5833,7 @@ describe("Tasks data store", () => {
     });
 
     it("retries an owed confirm that failed with no record left", async () => {
-      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settled = settledPageOverflow();
       const runner = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [runner, ...settled], workspaces: [workspace()] });
       const board = await mountTasks(fake, "24h", false);
@@ -5833,7 +5842,7 @@ describe("Tasks data store", () => {
       const releases = [fake.holdRefreshes()];
       try {
         await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(90_000) } as never); });
-        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         for (const agent of [runner, { ...runner, status: "idle" as const, archivedAt: recentIso(10_000) }]) {
           releases.push(fake.holdRefreshes());
           await act(async () => { fake.upsertAgent(agent); });
@@ -5862,7 +5871,6 @@ describe("Tasks data store", () => {
       const unreadOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`unread-${index}`, { status: "idle", requiresAttention: true, attentionReason: "finished", updatedAt: recentIso(3_600_000 + index * 1_000) }));
       const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [running, ...unreadOnes], workspaces: [workspace()] });
-      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
       const counts = await mountCounts(fake, true);
       const releases: Array<() => void> = [];
       try {
@@ -5872,7 +5880,7 @@ describe("Tasks data store", () => {
         releases.push(fake.holdRefreshes());
         await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
         await settle();
-        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await act(async () => { fake.failAgentResubscribeWhere(isStatusList); });
         await settle();
         // One update: a remove from each paged list. The read out is set aside, once.
         await act(async () => { fake.upsertAgent({ ...running, updatedAt: recentIso(50_000), title: "step" }); });
@@ -5924,11 +5932,11 @@ describe("Tasks data store", () => {
         fake.setAgentSilently({ ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) } as never);
         await act(async () => {
           if (order === "waiting first") {
-            fake.reconnectAgentSubscriptionWhere(waitingList);
+            fake.reconnectAgentSubscriptionWhere(isWaitingList);
             fake.failAgentResubscribeWhere(isDoneList);
           } else {
             fake.failAgentResubscribeWhere(isDoneList);
-            fake.reconnectAgentSubscriptionWhere(waitingList);
+            fake.reconnectAgentSubscriptionWhere(isWaitingList);
           }
         });
         await settle();
@@ -6101,7 +6109,7 @@ describe("Tasks data store", () => {
         fake.setAgentSilently(done);
         await act(async () => {
           fake.pushRemoveTo("a", (options) => options.filter?.requiresAttention === true);
-          fake.pushUpsertTo(done as never, waitingList);
+          fake.pushUpsertTo(done as never, isWaitingList);
         });
         await settle();
         expect(counts.current).toMatchObject({ running: 0, review: 0 });
@@ -6216,7 +6224,7 @@ describe("Tasks data store", () => {
       try {
         const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
         const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
-        fake.failNextAgentList(waitingList, "waiting list failed");
+        fake.failNextAgentList(isWaitingList, "waiting list failed");
         const counts = await mountCounts(fake);
         await act(async () => { await vi.advanceTimersByTimeAsync(0); });
         expect(counts.current.running).toBe(0);
@@ -7227,10 +7235,10 @@ describe("Tasks data store", () => {
     });
 
     it("retries a provider parent's owed read after the last chase took it archived", async () => {
-      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const settled = settledPageOverflow();
       const parent = activeAgent("parent", { status: "running", updatedAt: recentIso(60_000) });
       const fake = createFakePaseo({ agents: [parent, ...settled], workspaces: [workspace()] });
-      fake.failNextAgentList((options) => Boolean(options.filter?.statuses?.includes("running")));
+      fake.failNextAgentList(isStatusList);
       setSubagentLoader(async () => ({ version: "1", subagents: [subagent("a", { status: "running" })] }));
       vi.useFakeTimers();
       const releases = [fake.holdRefreshes()];
@@ -8002,17 +8010,16 @@ describe("Tasks data store, archived lane", () => {
   });
 
   it.each(["lands", "fails"] as const)("reads the waiting list again in a refresh, and ends with it (%s)", async (outcome) => {
-    const waitingList = (options: PaseoAgentListOptions) => options.sort?.[0]?.key === "status_priority";
     const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
     const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
     const mounted = await mountArchived(fake, false);
     try {
       await vi.waitFor(() => expect(mounted.current.byId.get("waiting")?.lane).toBe("running"));
-      const before = fake.calls.filter((call) => waitingList(call.input as PaseoAgentListOptions)).length;
-      if (outcome === "fails") fake.failNextAgentList(waitingList, "waiting list failed");
+      const before = fake.calls.filter((call) => isWaitingList(call.input as PaseoAgentListOptions)).length;
+      if (outcome === "fails") fake.failNextAgentList(isWaitingList, "waiting list failed");
       let result: string | undefined;
       await act(async () => { result = await mounted.current.refresh(); });
-      expect(fake.calls.filter((call) => waitingList(call.input as PaseoAgentListOptions)).length).toBe(before + 1);
+      expect(fake.calls.filter((call) => isWaitingList(call.input as PaseoAgentListOptions)).length).toBe(before + 1);
       expect(result).toBe(outcome === "lands" ? "done" : "failed");
       if (outcome === "fails") expect(mounted.current.error).toContain("waiting list failed");
       // A failed refresh leaves the old list live.
