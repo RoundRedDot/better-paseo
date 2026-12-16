@@ -15,7 +15,7 @@ import { useTableCellSelection } from "./table-touch-selection";
 import { rangeHas, rangeText, rowSpan, type CellRange } from "./table-range";
 import { FLOAT } from "../../../ui/tokens/float";
 import { ScrollStickyContext, pinnedTranslate } from "../../../ui/scroll-sticky";
-import { space, withAlpha } from "../../theme-tokens";
+import { space } from "../../theme-tokens";
 import { TableResizeHandle } from "./table-resize";
 import {
   ALIGN_KEYS,
@@ -24,6 +24,8 @@ import {
   TABLE_CELL_PADDING,
   TABLE_CELL_PADDING_Y,
   TABLE_DIVIDER_WIDTH,
+  TABLE_SCROLL_GUTTER,
+  TABLE_SCROLL_PULL,
   type VariantMetrics,
 } from "./styles";
 import { selectionColorProps } from "../../text-selection";
@@ -301,7 +303,7 @@ export function MdTable({
       </ScrollView>
       {showOverflowHint ? (
         <View testID="markdown-table-overflow-hint" pointerEvents="none"
-          style={[copyStyles.overflowFade, overflowFadePaint(context.tokens.surface0)]} />
+          style={[copyStyles.overflowShadow, overflowShadowPaint(context.tokens.isDark)]} />
       ) : null}
       {Platform.OS === "web" ? null : corner.motion ? (
         <Animated.View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.nativeCorner, corner.motion]}>{menu}</Animated.View>
@@ -380,16 +382,18 @@ export function tableFirstLineCenter(cellLineHeight: number): number {
   return CORNER_ROOM + TABLE_DIVIDER_WIDTH + TABLE_CELL_PADDING_Y + cellLineHeight / 2;
 }
 
-const OVERFLOW_FADE_WIDTH = 24;
+const OVERFLOW_SHADOW_WIDTH = space.lg;
 
 /**
- * One continuous gradient from the surface's own clear stop to the surface.
- * Stepped strips read as bands on a phone, most of all over selected cells.
- * Native interpolates `transparent` (clear black) unpremultiplied, which
- * would paint a grey band, so the clear stop is the surface at alpha 0.
+ * An inner shadow on the scroller's right edge: the table runs on under it.
+ * Black at alpha 0 for the clear stop, since native interpolates
+ * `transparent` unpremultiplied; the stops ease in like a blurred shadow
+ * instead of a straight ramp.
  */
-function overflowFadePaint(surface: string): ViewStyle {
-  const image = `linear-gradient(to right, ${withAlpha(surface, 0)}, ${surface})`;
+function overflowShadowPaint(isDark: boolean): ViewStyle {
+  const peak = isDark ? 0.45 : 0.12;
+  const stop = (share: number, at: number) => `rgba(0, 0, 0, ${+(peak * share).toFixed(3)}) ${at}%`;
+  const image = `linear-gradient(to right, ${stop(0, 0)}, ${stop(0.2, 45)}, ${stop(0.55, 75)}, ${stop(1, 100)})`;
   return (Platform.OS === "web" ? { backgroundImage: image } : { experimental_backgroundImage: image }) as ViewStyle;
 }
 
@@ -398,12 +402,14 @@ const copyStyles = StyleSheet.create({
   webCorner: { position: "sticky", height: FLOAT.control, zIndex: 1 } as unknown as ViewStyle,
   underWebCorner: { marginTop: -FLOAT.control },
   nativeCorner: { position: "absolute", top: 0, left: 0, right: 0, height: FLOAT.control },
-  overflowFade: {
+  // From the frame's top to its bottom: the scroller's gutter, less the
+  // pull of its negative bottom margin, stays clear.
+  overflowShadow: {
     position: "absolute",
     top: CORNER_ROOM,
     right: 0,
-    bottom: 0,
-    width: OVERFLOW_FADE_WIDTH,
+    bottom: TABLE_SCROLL_GUTTER - TABLE_SCROLL_PULL,
+    width: OVERFLOW_SHADOW_WIDTH,
   },
   content: {
     paddingTop: CORNER_ROOM,

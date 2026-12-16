@@ -198,6 +198,8 @@ export const TABLE_DIVIDER_WIDTH = 1;
  * remainder keeps the indicator clear of the table border.
  */
 export const TABLE_SCROLL_GUTTER = space.lg;
+/** How far the table's scroller pulls the next block up into that gutter. */
+export const TABLE_SCROLL_PULL = space.sm;
 
 /** Every style the renderer draws with, so callers never infer it from the builder. */
 export interface MarkdownStyles {
@@ -527,7 +529,7 @@ export function buildStyles(
     },
     tableScroll: {
       alignSelf: "stretch",
-      marginBottom: -space.sm,
+      marginBottom: -TABLE_SCROLL_PULL,
     },
     tableContent: {
       paddingRight: space.xs,
