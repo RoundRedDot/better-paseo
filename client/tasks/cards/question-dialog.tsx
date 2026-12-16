@@ -1,7 +1,7 @@
 import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetFooterStyle } from "../../ui/tokens/sheet";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { questionRequestKey, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
@@ -25,6 +25,7 @@ import { branchHint, hintLines, hostHint } from "./pill-hints";
 import { liftStyle, scaleStyle, surfaceLift } from "./surface-lift";
 import { webTransition } from "./action-style";
 import { useHover } from "../../ui/use-hover";
+import { hoverFill } from "../hover-fill";
 import { useCopy } from "../../ui/use-copy";
 import { toolbarLabel } from "../../i18n/toolbar-strings";
 import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
@@ -54,22 +55,24 @@ export function TaskQuestionDialog(props: {
   const state = props.store.get();
   const cards = props.cards ?? [];
   const index = cards.findIndex((card) => card.id === state?.agentId && sameHost(card, state) && (card.subagent ? (card.parent?.id ?? "") : null) === (state?.subagentParentId ?? null));
+  const paged = cards.length > 1 && index >= 0;
   return <Modal title={cardStrings(props.language).questions.title} open onOpenChange={(open) => { if (!open) props.store.close(); }}>
     <Modal.Content scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0, padding: 0, gap: 0 }}>
-      {cards.length > 1 && index >= 0 ? <View {...pluginRoot} testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 8 }}>
+      {/* The pager keeps 8 pt to the header's line above and, with the content's top trimmed to match, 8 pt to the task card below. */}
+      {paged ? <View {...pluginRoot} testID="task-question-card-pager" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 8, paddingTop: 8 }}>
         <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} testID="task-question-previous-card" accessibilityRole="button" accessibilityLabel={props.language === "zh" ? "上一个任务" : "Previous task"} disabled={index === 0 || state?.pending} onPress={() => props.store.open(cards[index - 1]!)}><Icon name="ChevronLeft" size={18} color={props.theme.colors.foregroundMuted} /></HoverControl>
         <Text style={{ color: props.theme.colors.foregroundMuted }}>{props.language === "zh" ? `任务 ${index + 1} / ${cards.length}` : `Task ${index + 1} / ${cards.length}`}</Text>
         <HoverControl base={props.theme.colors.surface0} foreground={props.theme.colors.foreground} testID="task-question-next-card" accessibilityRole="button" accessibilityLabel={props.language === "zh" ? "下一个任务" : "Next task"} disabled={index === cards.length - 1 || state?.pending} onPress={() => props.store.open(cards[index + 1]!)}><Icon name="ChevronRight" size={18} color={props.theme.colors.foregroundMuted} /></HoverControl>
       </View> : null}
       <TranslationSettingsParentCloseContext.Provider value={props.store.close}>
         <PreferenceSyncSlot />
-        <QuestionDialogContent key={key} {...props} requestKey={key} />
+        <QuestionDialogContent key={key} {...props} requestKey={key} paged={paged} />
       </TranslationSettingsParentCloseContext.Provider>
     </Modal.Content>
   </Modal>;
 }
 
-function QuestionDialogContent(props: Parameters<typeof TaskQuestionDialog>[0] & { requestKey: string }) {
+function QuestionDialogContent(props: Parameters<typeof TaskQuestionDialog>[0] & { requestKey: string; paged: boolean }) {
   const state = useSyncExternalStore(props.store.subscribe, props.store.get, props.store.get);
   if (!state || state.key !== props.requestKey) return null;
   return <QuestionDialogBody {...props} state={state} />;
@@ -159,7 +162,7 @@ function QuestionHostPill(props: { host: TaskHost; tokens: TaskTokens; meta: { f
   );
 }
 
-function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
+function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { state: QuestionDialogState; inline?: boolean; paged?: boolean; context?: { context: QuestionContext; retry(): void } | null }) {
   const state = props.state;
   // A same-id card of another host or a different real/subagent identity is not this question's: no title, translation or Open from it.
   const targetSubParent = state.subagentParentId ?? null;
@@ -219,9 +222,12 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
             </View> : null}
             {note ? <QuestionContextNote read={note} theme={props.theme} language={props.language} compact={props.compact} translationAgentId={translationAgentId} provider={card?.provider} foreign={hostKeyOf(state) !== null} agentId={state.agentId} cwd={state.cwd ?? card?.location.cwd} /> : null}
             {/* Tabs switch questions; on a phone the footer has no room for the count, so it ends the tab row instead. */}
-            {multiple ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexShrink: 1 }}><View accessibilityRole="tablist" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}>
-              {questions!.map((q, i) => <HoverControl base={colors.surface0} foreground={colors.foreground} key={i} testID={`task-question-tab-${i}`} accessibilityRole="tab" accessibilityState={{ selected: i === index }} onPress={() => selectQuestion(i)} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 12, borderBottomWidth: 2, borderBottomColor: i === index ? colors.accent : "transparent" }}><Text style={[meta, { color: i === index ? colors.foreground : colors.foregroundMuted, fontWeight: "600" }]}>{words.question(i + 1)}{answered[i] ? " ✓" : ""}</Text></HoverControl>)}
-            </View></ScrollView>
+            {multiple ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexShrink: 1 }}>
+              {/* The details' segmented track (`detail-cards.tsx` `DetailTabBar`): an outlined pill, the picked tab filled. */}
+              <View accessibilityRole="tablist" testID="task-question-tabs" style={{ flexDirection: "row", padding: 2, gap: 2, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.card.pillBorder }}>
+                {questions!.map((_, i) => <QuestionTab key={i} index={i} selected={i === index} answered={answered[i] === true} label={words.question(i + 1)} tokens={tokens} touch={Platform.OS !== "web"} onPress={() => selectQuestion(i)} />)}
+              </View>
+            </ScrollView>
               {props.compact ? <Text testID="task-question-answer-count" numberOfLines={1} style={[meta, { marginLeft: "auto", flexShrink: 0 }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
             </View> : null}
             {questions ? <TranslationGroup key={state.key} agentId={translationAgentId} fields={questionTranslationFields(questions)}>{(translations) => {
@@ -273,7 +279,7 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
           </>;
   return <TasksTypography theme={props.theme}>
         <View {...pluginRoot} ref={tipRoot} testID="task-question-dialog" style={props.inline ? undefined : { flex: 1, minHeight: 0 }}>
-          {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
+          {props.inline ? <View style={{ padding: 16, gap: 20 }}>{content}</View> : <ScrollView ref={scroll} onLayout={() => { if (inputFocused) revealInput(); }} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 16, paddingHorizontal: SHEET_EDGE, paddingTop: props.paged ? 8 : 16, gap: 20 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>}
           <View testID="task-question-actions" style={sheet ? { ...sheetFooterStyle(colors.surface2), flexWrap: "wrap", paddingBottom: 16 } : { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
             {multiple && !props.compact ? <Text testID="task-question-answer-count" style={[meta, { alignSelf: "center", marginRight: "auto" }]}>{words.answered(answered.filter(Boolean).length, answered.length)}</Text> : null}
             <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2} {...tipProps(state.submitted ? words.close : cardStrings(props.language).cancelTitle)} testID="task-question-close" accessibilityRole="button" disabled={state.pending} onPress={props.inline ? props.store.reset : props.store.close}
@@ -290,6 +296,29 @@ function QuestionDialogBody(props: Parameters<typeof TaskQuestionDialog>[0] & { 
           {props.inline ? null : <BoardTips root={tipRoot} theme={props.theme} color={colors.foreground} />}
         </View>
       </TasksTypography>;
+}
+
+/** One question's tab, drawn as the details' tabs (`detail-cards.tsx` `DetailTab`); an answered question carries a check. */
+function QuestionTab(props: { index: number; selected: boolean; answered: boolean; label: string; tokens: TaskTokens; touch: boolean; onPress(): void }) {
+  const scale = useTasksFontScale();
+  const { hovered, hoverProps } = useHover();
+  const color = props.selected ? props.tokens.foreground : props.tokens.foregroundMuted;
+  return (
+    <Pressable
+      {...hoverProps}
+      testID={`task-question-tab-${props.index}`}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      style={({ pressed }) => {
+        const base = props.selected ? props.tokens.card.segmentOn : props.tokens.card.background;
+        return { height: taskControlHeight(props.touch ? 30 : 28, scale), minWidth: 64, paddingHorizontal: 12, borderRadius: 999, backgroundColor: hoverFill(base, props.tokens.foreground, hovered, pressed, props.selected ? base : "transparent"), flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 };
+      }}
+    >
+      <Text numberOfLines={1} style={{ fontSize: props.touch ? F.sm : F.base, fontWeight: props.selected ? "600" : "500", color }}>{props.label}</Text>
+      {props.answered ? <Icon name="Check" size={props.touch ? 12 : 14} color={color} /> : null}
+    </Pressable>
+  );
 }
 
 /** Every question's prose, one request each, so a translation stays tied to its field; answers keep the original labels. */

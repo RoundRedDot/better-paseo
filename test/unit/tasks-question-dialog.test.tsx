@@ -229,6 +229,7 @@ describe("task question dialog", () => {
     const modal = tree!.root.findByType("ModalContent" as never);
     expect(modal.props.scrollable).toBe(false);
     const scroll = tree!.root.findAllByType("ScrollView" as never).find((node) => node.props.keyboardShouldPersistTaps === "handled")!;
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 16 });
     expect(scroll.findAll((node) => node === host("task-question-actions"))).toHaveLength(0);
     expect(scroll.findAll((node) => node === host("task-question-field"))).toHaveLength(1);
   });
@@ -264,6 +265,12 @@ describe("task question dialog", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cards={[current, second]} cardById={(id) => [current, second].find((item) => item.id === id)} submit={async () => {}} theme={theme} language="zh" compact />); });
     expect(host("task-question-card-pager")).toBeDefined();
     expect(tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-pager")).toHaveLength(0);
+    // 8 pt from the task pager to the task card: the pager adds no bottom padding and the content's top shrinks to 8.
+    expect(host("task-question-card-pager").props.style).toMatchObject({ paddingTop: 8 });
+    expect(host("task-question-card-pager").props.style.padding).toBeUndefined();
+    expect(host("task-question-card-pager").props.style.paddingBottom).toBeUndefined();
+    const scroll = tree!.root.findAll((node) => node.props.keyboardShouldPersistTaps === "handled")[0]!;
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 8 });
     const count = host("task-question-answer-count");
     // The count shares its row with the tabs: the nearest host view above it holds the tablist too.
     let row = count.parent;
@@ -276,6 +283,15 @@ describe("task question dialog", () => {
     await act(async () => host("task-question-tab-1").props.onPress());
     expect(host("task-question-input-1")).toBeDefined();
     expect(JSON.stringify(host("task-question-answer-count").props.children)).toContain("已回答 1 / 2");
+    // Better Paseo's segmented track, not an underlined tab strip: outlined pill, the picked tab filled, a check on the answered one.
+    const tokens = taskTokens(theme as never);
+    expect(host("task-question-tabs").props.style).toMatchObject({ borderRadius: 999, borderColor: tokens.card.pillBorder });
+    const tabStyle = (i: number) => { const style = host(`task-question-tab-${i}`).props.style; return Object.assign({}, ...[typeof style === "function" ? style({ pressed: false }) : style].flat(4).filter(Boolean)) as Record<string, unknown>; };
+    expect(tabStyle(1)).toMatchObject({ backgroundColor: tokens.card.segmentOn, borderRadius: 999 });
+    expect(tabStyle(1).borderBottomWidth).toBeUndefined();
+    expect(tabStyle(0).backgroundColor).toBe("transparent");
+    expect(host("task-question-tab-0").findAllByType("Icon" as never).map((node) => node.props.name)).toEqual(["Check"]);
+    expect(host("task-question-tab-1").findAllByType("Icon" as never)).toHaveLength(0);
     await act(async () => host("task-question-tab-0").props.onPress());
     expect(host("task-question-input-0").props.value).toBe("First");
   });
