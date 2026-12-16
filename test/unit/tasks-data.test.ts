@@ -83,6 +83,11 @@ function workspace(labels: string[] = []) {
   });
 }
 
+/** The done list (settled agents by time), not the waiting list (settled agents in Paseo's status order). */
+function isDoneList(options: PaseoAgentListOptions): boolean {
+  return options.filter?.statuses?.includes("idle") === true && options.sort?.[0]?.key !== "status_priority";
+}
+
 /**
  * An agent in the test workspace. One given only `updatedAt` was prompted
  * then too: the done lane times a card by its turn, not by the daemon's
@@ -619,7 +624,7 @@ describe("Tasks data store refresh", () => {
         fake.setAgentSilently(cleared as never);
         // The done list hears of the read first, then the attention list, which held the task, lets it go.
         await act(async () => {
-          fake.pushUpsertTo(cleared as never, (options) => options.filter?.statuses?.includes("idle") === true);
+          fake.pushUpsertTo(cleared as never, isDoneList);
           await flush(4);
         });
         lanesOf.push(mounted.current.byId.get("unread")?.lane ?? "none");
@@ -685,7 +690,7 @@ describe("Tasks data store refresh", () => {
         const cleared = { ...unread, requiresAttention: false, attentionReason: null, attentionTimestamp: null };
         fake.setAgentSilently(cleared as never);
         await act(async () => {
-          fake.pushUpsertTo(cleared as never, (options) => options.filter?.statuses?.includes("idle") === true);
+          fake.pushUpsertTo(cleared as never, isDoneList);
           await flush(4);
           fake.pushRemoveTo("unread", (options) => options.filter?.requiresAttention === true);
           await flush(4);
@@ -724,7 +729,7 @@ describe("Tasks data store refresh", () => {
         // The daemon sends both in one go: no read by id answers in between.
         await act(async () => {
           fake.pushRemoveTo("u-55", (options) => options.filter?.requiresAttention === true);
-          fake.pushUpsertTo(cleared as never, (options) => options.filter?.statuses?.includes("idle") === true);
+          fake.pushUpsertTo(cleared as never, isDoneList);
           await flush(4);
         });
         // Archived within the wait, the archived lane off: every list only removes it.
@@ -760,7 +765,7 @@ describe("Tasks data store refresh", () => {
         lanesOf.push(mounted.current.byId.get("unread")?.lane ?? "none");
         // The done list reconnects within the wait; its snapshot carries the same read state.
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         lanesOf.push(mounted.current.byId.get("unread")?.lane ?? "none");
@@ -789,7 +794,7 @@ describe("Tasks data store refresh", () => {
         // Archived, but its removes never reached the board; the done list then reconnects without it.
         fake.setAgentSilently({ ...cleared, archivedAt: recentIso(0), updatedAt: recentIso(0) } as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         await act(async () => {
@@ -817,7 +822,7 @@ describe("Tasks data store refresh", () => {
         fake.setAgentSilently(cleared as never);
         // The done list's read state is held; the attention list then reconnects without the task.
         await act(async () => {
-          fake.pushUpsertTo(cleared as never, (options) => options.filter?.statuses?.includes("idle") === true);
+          fake.pushUpsertTo(cleared as never, isDoneList);
           await flush(4);
         });
         await act(async () => {
@@ -847,7 +852,7 @@ describe("Tasks data store refresh", () => {
         });
         fake.setAgentSilently({ ...cleared, pendingPermissions: [{ id: "perm-1", provider: "claude", name: "Bash", kind: "tool", title: "Run" }] } as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         expect(mounted.current.byId.get("unread")?.lane).toBe("needs_input");
@@ -995,7 +1000,7 @@ describe("Tasks data store refresh", () => {
         const cleared = { ...unread, requiresAttention: false, attentionReason: null, attentionTimestamp: null };
         fake.setAgentSilently(cleared as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(16);
         });
         expect(mounted.current.byId.get("unread")?.lane).toBe("review");
@@ -1026,7 +1031,7 @@ describe("Tasks data store refresh", () => {
         const cleared = { ...unread, requiresAttention: false, attentionReason: null, attentionTimestamp: null };
         fake.setAgentSilently(cleared as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(16);
         });
         await act(async () => {
@@ -1217,7 +1222,7 @@ describe("Tasks data store refresh", () => {
         await push(starting("idle", new Date(created + 1).toISOString()));
         // The done list reconnects within the wait; its snapshot has the same idle.
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         lanesOf.push(mounted.current.byId.get("fresh")?.lane ?? "none");
@@ -1388,8 +1393,8 @@ describe("Tasks data store refresh", () => {
       await flush();
     });
     expect(second).toBe(first);
-    // One status, attention and done list each, plus the history scan.
-    expect(listCalls(fake).length - listsBefore).toBe(4);
+    // One status, waiting, attention and done list each, plus the history scan.
+    expect(listCalls(fake).length - listsBefore).toBe(5);
     mounted.unmount();
     release();
     await act(async () => { await flush(); });
@@ -2004,7 +2009,7 @@ describe("Tasks data store", () => {
         git: { dirty: true, ahead: 2, behind: 1 },
         pullRequest: { number: 42, title: "Tasks board" },
       });
-      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+      expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(5);
       expect(filterLanes(mounted.current.lanes, {
         query: "feature/tasks",
         workspaceIds: [],
@@ -3759,7 +3764,7 @@ describe("Tasks data store", () => {
         const target = fake.paseo.agents.ref("g-55").current()!;
         fake.setAgentSilently({ ...target, archivedAt: recentIso(0), updatedAt: recentIso(0) } as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         await act(async () => {
@@ -3838,7 +3843,7 @@ describe("Tasks data store", () => {
         // r-new is archived with nothing sent, and the done list starts over from its first page.
         fake.setAgentSilently({ ...fresh, archivedAt: recentIso(0), updatedAt: recentIso(0) } as never);
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         await act(async () => {
@@ -3912,7 +3917,7 @@ describe("Tasks data store", () => {
             void mounted.current.refresh();
             for (let index = 0; index < delay; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
             fake.setAgentSilently(activeAgent("k-top", { status: "idle", requiresAttention: false, updatedAt: recentIso(1_000) }));
-            fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+            fake.reconnectAgentSubscriptionWhere(isDoneList);
             await flush(16);
           });
           await act(async () => {
@@ -4066,7 +4071,7 @@ describe("Tasks data store", () => {
         expect(mounted.current.error).toBe("gone-check read failed");
         // The done list starts over without it: the card leaves with the second page.
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(16);
         });
         expect(mounted.current.byId.has("gs-55")).toBe(false);
@@ -4105,7 +4110,7 @@ describe("Tasks data store", () => {
         });
         // A newer first page lands; any further page of the old chain would fail.
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         fake.failNextAgentList((options) => options.page?.cursor !== undefined, "obsolete page failed");
@@ -4150,7 +4155,7 @@ describe("Tasks data store", () => {
         }
         expect(mounted.current.error).toBe("read failed");
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(16);
         });
         expect(mounted.current.byId.has("ge-55")).toBe(false);
@@ -4175,7 +4180,7 @@ describe("Tasks data store", () => {
           await flush(8);
         });
         await act(async () => {
-          fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+          fake.reconnectAgentSubscriptionWhere(isDoneList);
           await flush(8);
         });
         fake.failNextAgentList((options) => options.page?.cursor !== undefined, "obsolete request failed");
@@ -5068,8 +5073,8 @@ describe("Tasks data store", () => {
     });
     expect(ready).toBe(true);
     expect(counts.running).toBe(1);
-    expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
-    expect(fake.openSubscriptions()).toBe(5);
+    expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(5);
+    expect(fake.openSubscriptions()).toBe(6);
     act(() => renderer.unmount());
     expect(fake.openSubscriptions()).toBe(0);
   });
@@ -5125,18 +5130,55 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("opens no waiting list while nothing the daemon counts waits", async () => {
-      const fake = createFakePaseo({ agents: [activeAgent("run", { status: "running" }), activeAgent("idle", { status: "idle" })], workspaces: [workspace()] });
-      const counts = await mountCounts(fake, true);
+    it("counts a read parent whose background child alone waits on work, which its workspace's count leaves out", async () => {
+      const parent = activeAgent("parent", { status: "idle", updatedAt: recentIso(3 * 86_400_000) });
+      const child = { ...activeAgent("child", { status: "idle", background: true, labels: { "paseo.parent-agent-id": "parent" }, updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [parent, child], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
       try {
         await settle();
-        expect(waitingCalls(fake)).toHaveLength(0);
-        // An agent that starts to wait on work (its turn still running) opens it, once.
-        await act(async () => { const busy = { ...activeAgent("run", { status: "running" }), waitingOn: 1 }; fake.upsertAgent(busy); });
+        // Paseo counts no background agent in a workspace's waitingOn.
+        expect((fake.workspace("ws") as { waitingOn?: number }).waitingOn ?? 0).toBe(0);
+        expect(counts.current.running).toBe(1);
+        await act(async () => { const ended = { ...child, waitingOn: 0, updatedAt: recentIso(1_000) }; fake.upsertAgent(ended); });
         await settle();
-        await act(async () => { const busier = { ...activeAgent("run", { status: "running", updatedAt: recentIso(500) }), waitingOn: 2 }; fake.upsertAgent(busier); });
+        expect(counts.current.running).toBe(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("keeps a waiting task when an older running copy of it comes late, on the sidebar's lists alone", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(1_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
         await settle();
-        expect(waitingCalls(fake)).toHaveLength(1);
+        expect(counts.current.running).toBe(1);
+        // The daemon sends a running snapshot older than the one applied: an upsert to the status list, a remove to the waiting list, in one go.
+        const older = { ...waiting, status: "running" as const, updatedAt: recentIso(60_000), waitingOn: 0 };
+        await act(async () => { fake.pushAgentSnapshot(older as never); });
+        await settle();
+        expect(counts.current.running).toBe(1);
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeGreaterThan(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("keeps a running task when an older settled copy of it comes late, on the sidebar's lists alone", async () => {
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(1_000) });
+      const other = { ...activeAgent("other", { status: "idle", updatedAt: recentIso(90_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [running, other], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.running).toBe(2);
+        // An idle snapshot older than the running one: a remove to the status list, an upsert to the waiting list.
+        const older = { ...running, status: "idle" as const, updatedAt: recentIso(60_000) };
+        await act(async () => { fake.pushAgentSnapshot(older as never); });
+        await settle();
+        expect(counts.current.running).toBe(2);
       } finally {
         counts.unmount();
       }
@@ -5301,7 +5343,7 @@ describe("Tasks data store", () => {
       }
     });
 
-    it("opens the waiting list again after the sidebar closes and reopens", async () => {
+    it("counts the waiting tasks as they are when the sidebar opens again", async () => {
       const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
       const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
       const counts = await mountCounts(fake);
@@ -5315,11 +5357,9 @@ describe("Tasks data store", () => {
       try {
         await settle();
         expect(reopened.current.running).toBe(0);
-        expect(waitingCalls(fake)).toHaveLength(1);
         await act(async () => { const again = { ...ended, waitingOn: 1, updatedAt: recentIso(500) }; fake.upsertAgent(again); });
         await settle();
         expect(reopened.current.running).toBe(1);
-        expect(waitingCalls(fake)).toHaveLength(2);
       } finally {
         reopened.unmount();
       }
@@ -5374,9 +5414,10 @@ describe("Tasks data store", () => {
       const counts = await mountCounts(fake);
       try {
         expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 0, ready: true });
-        expect(fake.calls.map((call) => call.method)).toEqual(["agents.list", "workspaces.list"]);
+        expect(fake.calls.map((call) => call.method)).toEqual(["agents.list", "agents.list", "workspaces.list"]);
         expect(fake.calls[0]?.input).toEqual({ filter: { statuses: ["running", "initializing", "error"], includeBackground: true }, subscribe: {} });
-        expect(fake.openSubscriptions()).toBe(2);
+        expect(fake.calls[1]?.input).toEqual({ filter: { statuses: ["idle", "closed"], includeBackground: true }, sort: [{ key: "status_priority", direction: "asc" }, { key: "updated_at", direction: "desc" }], subscribe: {} });
+        expect(fake.openSubscriptions()).toBe(3);
       } finally {
         counts.unmount();
       }
@@ -5487,9 +5528,9 @@ describe("Tasks data store", () => {
         expect(board.current.byId.get("running")?.location.branch).toBe("feature/tasks");
         // The board's attention subscription lists an old daemon's permission wait and the unread agent; the counts follow it.
         expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 1, ready: true });
-        expect(fake.openSubscriptions()).toBe(5);
+        expect(fake.openSubscriptions()).toBe(6);
         board.unmount();
-        expect(fake.openSubscriptions()).toBe(2);
+        expect(fake.openSubscriptions()).toBe(3);
         expect(counts.current).toEqual({ needsInput: 0, running: 1, review: 0, ready: true });
         await act(async () => {
           fake.upsertAgent(activeAgent("second", { status: "running" }));
@@ -5528,17 +5569,18 @@ describe("Tasks data store", () => {
         expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 2, ready: true });
         expect(fake.calls.map((call) => call.input)).toEqual([
           { filter: { statuses: ["running", "initializing", "error"], includeBackground: true }, subscribe: {} },
+          { filter: { statuses: ["idle", "closed"], includeBackground: true }, sort: [{ key: "status_priority", direction: "asc" }, { key: "updated_at", direction: "desc" }], subscribe: {} },
           { filter: { includeBackground: true }, subscribe: {} },
           { filter: { requiresAttention: true, includeBackground: true }, subscribe: {} },
         ]);
-        expect(fake.calls.map((call) => call.method)).toEqual(["agents.list", "workspaces.list", "agents.list"]);
-        expect(fake.openSubscriptions()).toBe(3);
+        expect(fake.calls.map((call) => call.method)).toEqual(["agents.list", "agents.list", "workspaces.list", "agents.list"]);
+        expect(fake.openSubscriptions()).toBe(4);
         const board = await mountTasks(fake);
         expect(board.current.ready).toBe(true);
-        expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(4);
+        expect(fake.calls.filter((call) => call.method === "agents.list")).toHaveLength(5);
         expect(fake.calls.filter((call) => call.method === "workspaces.list")).toHaveLength(1);
         board.unmount();
-        expect(fake.openSubscriptions()).toBe(3);
+        expect(fake.openSubscriptions()).toBe(4);
         expect(counts.current).toEqual({ needsInput: 1, running: 1, review: 2, ready: true });
         await act(async () => {
           fake.upsertAgent(activeAgent("unread", { status: "idle", requiresAttention: false }));
@@ -6685,7 +6727,7 @@ describe("Tasks data store, archived lane", () => {
       fake.setAgentSilently({ ...agent, updatedAt: iso(now - 10_000), archivedAt: iso(now - 10_000) });
       await act(async () => {
         if (reason === "refresh") await mounted.current.refresh();
-        else fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        else fake.reconnectAgentSubscriptionWhere(isDoneList);
       });
       await settleWorkspaceCheck();
       expect(mounted.current.byId.get("task")?.lane).toBe("archived");
@@ -7194,7 +7236,7 @@ describe("Tasks data store, archived lane", () => {
       act(() => { holdTasks(fake.paseo, "linger", null); board.unmount(); });
       fake.deleteAgentSilently(target.id);
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       expect(counts.review).toBe(0);
@@ -7221,7 +7263,7 @@ describe("Tasks data store, archived lane", () => {
       act(() => { holdTasks(fake.paseo, "linger", null); board.unmount(); });
       fake.deleteAgentSilently(target.id);
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       expect(counts.review).toBe(0);
@@ -7250,7 +7292,7 @@ describe("Tasks data store, archived lane", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
       fake.forgetAgent(target.id);
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       expect(counts.review).toBe(0);
@@ -7731,7 +7773,7 @@ describe("Tasks data store, archived lane", () => {
     try {
       fake.forgetAgent(target.id);
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       await act(async () => {
@@ -7756,7 +7798,7 @@ describe("Tasks data store, archived lane", () => {
     try {
       const before = fake.calls.length;
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 32; index += 1) await Promise.resolve();
       });
       await act(async () => {
@@ -8008,7 +8050,7 @@ describe("Tasks data store, archived lane", () => {
       expect(mounted.current.byId.get(target.id)?.lane).toBe("archived");
       fake.setAgentSilently({ ...target, archivedAt: null });
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 32; index += 1) await Promise.resolve();
       });
       expect(mounted.current.byId.has(target.id)).toBe(false);
@@ -8036,7 +8078,7 @@ describe("Tasks data store, archived lane", () => {
       fake.passNewPageAnswers();
       fake.setAgentSilently({ ...target, title: "After reconnect" });
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 48; index += 1) await Promise.resolve();
       });
       expect(result).toBe("done");
@@ -8070,7 +8112,7 @@ describe("Tasks data store, archived lane", () => {
       pages = fake.holdPageAnswers();
       fake.setAgentSilently({ ...target, title: "After reconnect" });
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 64; index += 1) await Promise.resolve();
       });
       await act(async () => {
@@ -8145,7 +8187,7 @@ describe("Tasks data store, archived lane", () => {
       pages = fake.holdPageAnswers();
       fake.setAgentSilently({ ...target, title: "After reconnect" });
       await act(async () => {
-        fake.reconnectAgentSubscriptionWhere((options) => options.filter?.statuses?.includes("idle") === true);
+        fake.reconnectAgentSubscriptionWhere(isDoneList);
         for (let index = 0; index < 32; index += 1) await Promise.resolve();
       });
       await act(async () => {
@@ -8295,7 +8337,7 @@ describe("Tasks data store, archived lane", () => {
       expect(off.current.byId.has("archived")).toBe(false);
       expect(off.current.byId.has("stale")).toBe(false);
       // Off, the done list asks for no archived agent.
-      const doneLists = fake.calls.filter((call) => call.method === "agents.list" && (call.input as { subscribe?: unknown }).subscribe !== undefined && (call.input as { filter?: { statuses?: string[] } }).filter?.statuses?.includes("idle"));
+      const doneLists = fake.calls.filter((call) => call.method === "agents.list" && (call.input as { subscribe?: unknown }).subscribe !== undefined && (call.input as { filter?: { statuses?: string[] } }).filter?.statuses?.includes("idle") && isDoneList(call.input as PaseoAgentListOptions));
       expect(doneLists.map((call) => (call.input as { filter: { includeArchived?: boolean } }).filter.includeArchived)).toEqual([undefined]);
 
       await off.setArchived(true);

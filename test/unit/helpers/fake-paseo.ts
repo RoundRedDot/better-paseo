@@ -369,8 +369,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   let nextId = 1;
   /** Holds the ready of subscriptions opened while it is set (`holdReady`); their snapshot is still taken when asked. */
   let readyGate: Promise<void> | null = null;
-  /** Set by `holdAgentListsWhere`: a matching list without a subscription is read when asked, answered once released. */
-  const listHolds = new Set<{ match: (options: PaseoAgentListOptions) => boolean; gate: Promise<void> }>();
   /** `agents.list` calls to reject, first match first (`failNextAgentList`). */
   const listFailures: Array<{ match: (options: PaseoAgentListOptions) => boolean; message: string }> = [];
 
@@ -478,7 +476,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       const result = { requestId: `req-${nextId++}`, ...page(listOptions) };
       // Read now, answered later: a held page carries the state of when it was asked.
       if (listOptions.page?.cursor && answerGate) await answerGate;
-      for (const held of [...listHolds]) if (!listOptions.subscribe && held.match(listOptions)) await held.gate;
       if (!listOptions.subscribe) return result;
       const sub: AgentSubscription = {
         id: `sub-${nextId++}`,
@@ -678,20 +675,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     /** Open subscriptions without the hold again; those opened under it stay held until its release. */
     stopHolding() {
       readyGate = null;
-    },
-    /**
-     * Hold the answers of matching `agents.list` calls without a subscription
-     * (each read when asked, as the daemon answers with the state of then)
-     * until the returned release runs.
-     */
-    holdAgentListsWhere(match: (options: PaseoAgentListOptions) => boolean): () => void {
-      let open!: () => void;
-      const held = { match, gate: new Promise<void>((resolve) => { open = resolve; }) };
-      listHolds.add(held);
-      return () => {
-        listHolds.delete(held);
-        open();
-      };
     },
     /** The workspace as the fake holds it now (with its derived `waitingOn`). */
     workspace(id: string): PaseoWorkspace | undefined {

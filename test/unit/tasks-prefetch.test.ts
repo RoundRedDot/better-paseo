@@ -76,10 +76,10 @@ const theme = {
   },
 } as never;
 const hostProps = { theme, host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
-/** The status and attention lists and the workspaces the sidebar's default counts keep: the only ones with the board closed. */
-const COUNTS_ONLY = 3;
-/** Status, attention and done agent lists, workspaces, projects. */
-const BOARD_OPEN = 5;
+/** The status, waiting and attention lists and the workspaces the sidebar's default counts keep: the only ones with the board closed. */
+const COUNTS_ONLY = 4;
+/** Status, waiting, attention and done agent lists, workspaces, projects. */
+const BOARD_OPEN = 6;
 
 let fake: ReturnType<typeof createFakePaseo>;
 let sidebarRenderer: ReturnType<typeof TestRenderer.create> | undefined;
@@ -188,9 +188,9 @@ afterEach(async () => {
 describe("Tasks board prefetch", () => {
   it("opens nothing beyond the counts until the user shows intent", async () => {
     await mountSidebar();
-    expect(boardCalls()).toEqual(["agents.list", "workspaces.list", "agents.list"]);
+    expect(boardCalls()).toEqual(["agents.list", "agents.list", "workspaces.list", "agents.list"]);
     await advance(60_000);
-    expect(boardCalls()).toEqual(["agents.list", "workspaces.list", "agents.list"]);
+    expect(boardCalls()).toEqual(["agents.list", "agents.list", "workspaces.list", "agents.list"]);
     expect(fake.openSubscriptions()).toBe(COUNTS_ONLY);
   });
 

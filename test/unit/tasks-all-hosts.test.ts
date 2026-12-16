@@ -1819,11 +1819,13 @@ describe("useAllHostsCounts", () => {
       expect(current.needsInput).toBe(1);
       expect(current.questions?.map((card) => [card.id, card.host?.id])).toEqual([["studio-q", "studio"]]);
       // Sidebar uses lightweight demand only — no done/history or board-only (projects/labels/providers) subscriptions on remote.
+      // The waiting list (settled agents in Paseo's status order) is the counts' own.
       const remoteAgentLists = remote.calls.filter((call) => call.method === "agents.list");
       expect(remoteAgentLists.length).toBeGreaterThan(0);
       expect(remoteAgentLists.every((call) => {
-        const filter = (call.input as { filter?: { statuses?: string[]; requiresAttention?: boolean } } | undefined)?.filter;
-        return Boolean(filter?.statuses?.includes("running") || filter?.requiresAttention === true);
+        const input = call.input as { filter?: { statuses?: string[]; requiresAttention?: boolean }; sort?: Array<{ key: string }> } | undefined;
+        const filter = input?.filter;
+        return Boolean(filter?.statuses?.includes("running") || filter?.requiresAttention === true || input?.sort?.[0]?.key === "status_priority");
       })).toBe(true);
       expect(remote.calls.some((call) => call.method === "projects.list" || call.method === "workspaces.listLabels" || call.method === "providers.snapshot")).toBe(false);
       await act(async () => { remote.upsertAgent(runningAgent("studio-3")); });

@@ -1547,8 +1547,6 @@ function createStore(api: PaseoApi): TaskStore {
   let statusReady = false;
   /** The waiting list landed (or failed) once: a refresh reads it again. */
   let waitingReady = false;
-  /** The waiting list is open (`openWaitingList`). */
-  let waitingOpen = false;
   let attentionReady = false;
   let workspacesReady = false;
   /**
@@ -2090,7 +2088,6 @@ function createStore(api: PaseoApi): TaskStore {
     } else {
       sourceMembers.get(historyScanKey)?.delete(agent.id);
     }
-    if (waitingCount(agent) > 0) openWaitingList();
     // Whatever list brought it, its own state says whether the waiting list holds it, as for the status list.
     const waitingMembers = sourceMembers.get(WAITING_KEY);
     if (waitingMembers) {
@@ -2270,14 +2267,15 @@ function createStore(api: PaseoApi): TaskStore {
     const payload = update.payload;
     if (payload.kind === "upsert" && payload.agent) {
       const agent = payload.agent;
-      // The waiting list carries every settled agent: it speaks only of one
-      // that waits, or that it held as waiting (its wait ended). The other
-      // lists say the rest.
-      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(agent.id) && !belongsToActiveList(WAITING_KEY, agent)) return;
       if (epoch(agent.updatedAt) < (latestUpdates.get(agent.id) ?? Number.NEGATIVE_INFINITY)) {
-        confirmAgent(agent.id);
+        // The done list, while open, carries the same settled copy and checks it.
+        if (sourceKey !== WAITING_KEY || (doneConsumers === 0 && !confirmChecks.has(agent.id))) confirmAgent(agent.id);
         return;
       }
+      // The waiting list carries every settled agent: past the check above (an
+      // older copy of an agent the board applied), it speaks only of one that
+      // waits, or that it held as waiting (its wait ended). The other lists say the rest.
+      if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(agent.id) && !belongsToActiveList(WAITING_KEY, agent)) return;
       const hold = released ? null : startingHold(agent);
       const held = startIdles.get(agent.id);
       if (held && (!released || epoch(agent.updatedAt) > held.updatedAt)) {
@@ -2358,6 +2356,9 @@ function createStore(api: PaseoApi): TaskStore {
       // A list that held the agent let it go (archived, read, running): a read
       // by id asked before this would set its memberships back.
       if (wasMember) recordStamps.set(payload.agentId, ++recordClock);
+      // A read by id already out (an older snapshot's check) would now be set
+      // aside for this remove, which says nothing of the agent's state: read it once more.
+      if (wasMember && confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
       // Held for provider subagents, it stays; read it again after the list lets it go.
       if (sourceMembers.get(SUBAGENT_KEY)?.has(payload.agentId)) fetchSubagentParent(payload.agentId, generation);
       if (wasMember && memberSetsContaining(payload.agentId).length === 0 && doneConsumers > 0) {
@@ -2810,8 +2811,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** Whether the board still wants this list (its tier has consumers). */
   function listWanted(key: string): boolean {
     if (consumers === 0) return false;
-    if (key === STATUS_KEY || key === "workspaces") return true;
-    if (key === WAITING_KEY) return waitingOpen;
+    if (key === STATUS_KEY || key === WAITING_KEY || key === "workspaces") return true;
     if (key === ATTENTION_KEY) return attentionConsumers > 0;
     if (key === DONE_SUBSCRIPTION) return doneConsumers > 0;
     return false;
@@ -3508,19 +3508,6 @@ function createStore(api: PaseoApi): TaskStore {
     return { filter: WAITING_FILTER, sort: WAITING_SORT, subscribe: {} };
   }
 
-  /**
-   * The daemon counts work something waits on (an agent's count, or a
-   * workspace's): open the waiting list, once, for as long as the store's
-   * lists are open. A daemon that counts none (before Paseo 0.21, or nothing
-   * has waited yet) never needs it.
-   */
-  function openWaitingList() {
-    if (waitingOpen || consumers === 0) return;
-    waitingOpen = true;
-    waitingReady = false;
-    if (!sourceMembers.has(WAITING_KEY)) sourceMembers.set(WAITING_KEY, new Set());
-    void openAgentSubscription(WAITING_KEY, waitingOptions(), { generation, tier: "waiting", tierRun: ++waitingRun });
-  }
 
   /**
    * A one-shot agent read. A subscribe is opened by `openAgentSubscription`,
@@ -3677,7 +3664,6 @@ function createStore(api: PaseoApi): TaskStore {
   function updateWorkspace(workspace: PaseoWorkspace) {
     const previous = workspaces.get(workspace.id);
     workspaces.set(workspace.id, workspace);
-    if (((workspace as PaseoWorkspace & { waitingOn?: number }).waitingOn ?? 0) > 0) openWaitingList();
     knownGoneWorkspaces.delete(workspace.id);
     workspaceStamps.set(workspace.id, ++recordClock);
     if (workspace.archivingAt) workspaceArchiveTimes.set(workspace.id, workspace.archivingAt);
@@ -4048,8 +4034,9 @@ function createStore(api: PaseoApi): TaskStore {
     workspaceCheckRun = null;
     sourceMembers.set(STATUS_KEY, new Set());
     void openAgentSubscription(STATUS_KEY, activeOptions(STATUS_FILTER), run);
-    waitingOpen = false;
     waitingReady = false;
+    sourceMembers.set(WAITING_KEY, new Set());
+    void openAgentSubscription(WAITING_KEY, waitingOptions(), { generation, tier: "waiting", tierRun: ++waitingRun });
     void startWorkspaceSubscription({ generation, tier: "workspaces", tierRun: ++workspaceRun });
     scheduleSubagents(0);
   }
@@ -4086,7 +4073,7 @@ function createStore(api: PaseoApi): TaskStore {
   function historyCandidate(agent: PaseoAgent, windows: readonly DoneWindow[], archived: boolean): boolean {
     if (!isDone(agent)) return false;
     // Outside the done window and on no live list, a settled failure still asks
-    // for review and a task still waiting on work still runs: the scan keeps both.
+    // for review: the scan keeps it. A task still waiting on work is the waiting list's.
     if (!isArchived(agent)) return Boolean(agent.lastError);
     if (!archived) return false;
     const now = Date.now();
@@ -4476,7 +4463,6 @@ function createStore(api: PaseoApi): TaskStore {
     readMarks.clear();
     unreadMarks.clear();
     statusReady = false;
-    waitingOpen = false;
     waitingReady = false;
     attentionReady = false;
     workspacesReady = false;
