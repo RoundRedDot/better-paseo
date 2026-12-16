@@ -5091,6 +5091,164 @@ describe("Tasks data store", () => {
       return { get current() { return current; }, get renders() { return renders; }, unmount: () => act(() => renderer.unmount()) };
     }
 
+    /** The waiting read: one workspace's settled agents, in Paseo's status order. */
+    const waitingRead = (options: PaseoAgentListOptions) => !options.subscribe && options.sort?.[0]?.key === "status_priority" && (options.filter as { workspaceId?: string } | undefined)?.workspaceId !== undefined;
+    const settle = async () => {
+      for (let round = 0; round < 4; round += 1) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+      }
+    };
+
+    it("counts a read task that waits on work as running, though no live list of the sidebar carries it", async () => {
+      // Read, settled long ago, and waiting: on neither the status nor the attention list.
+      const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(3 * 86_400_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({
+        agents: [waiting, ...Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "closed", updatedAt: recentIso(4 * 86_400_000 + index) }))],
+        workspaces: [workspace()],
+      });
+      const counts = await mountCounts(fake, true);
+      try {
+        await settle();
+        expect(counts.current).toMatchObject({ running: 1, review: 0 });
+        // One page in Paseo's order: the waiting agent first, and the read stops at the first that does not wait.
+        expect(fake.calls.filter((call) => call.method === "agents.list" && waitingRead(call.input as PaseoAgentListOptions))).toHaveLength(1);
+        // The wait ends without a turn: the workspace's count falls, and the task leaves.
+        await act(async () => { const ended = { ...waiting, waitingOn: 0 }; fake.upsertAgent(ended); });
+        await settle();
+        expect(counts.current).toMatchObject({ running: 0, review: 0 });
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it.each(["agent first", "workspace first"] as const)("keeps counting a task whose turn ended into a wait (%s)", async (order) => {
+      const running = activeAgent("turn", { status: "running", updatedAt: recentIso(60_000) });
+      const settled = { ...activeAgent("turn", { status: "idle", updatedAt: recentIso(1_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [running], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        expect(counts.current.running).toBe(1);
+        fake.setAgentSilently(settled);
+        const counted = fake.workspace("ws")!;
+        // The daemon sends both in one go; which reaches the board first is not promised.
+        await act(async () => {
+          if (order === "agent first") {
+            fake.pushAgentSnapshot(settled as never);
+            fake.upsertWorkspace(counted);
+          } else {
+            fake.upsertWorkspace(counted);
+            fake.pushAgentSnapshot(settled as never);
+          }
+        });
+        await settle();
+        expect(counts.current.running).toBe(1);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("reads again when the status list's remove lands while the waiting read is out", async () => {
+      const running = activeAgent("turn", { status: "running", updatedAt: recentIso(60_000) });
+      const settled = { ...activeAgent("turn", { status: "idle", updatedAt: recentIso(1_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [running], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      const release = fake.holdAgentListsWhere(waitingRead);
+      try {
+        fake.setAgentSilently(settled);
+        await act(async () => { fake.upsertWorkspace(fake.workspace("ws")!); });
+        await settle();
+        // The read was asked (and answered by the daemon) before the remove; it lands after it.
+        await act(async () => { fake.pushAgentSnapshot(settled as never); });
+        expect(counts.current.running).toBe(0);
+        const asked = fake.calls.filter((call) => waitingRead(call.input as PaseoAgentListOptions)).length;
+        release();
+        await settle();
+        expect(fake.calls.filter((call) => waitingRead(call.input as PaseoAgentListOptions)).length).toBe(asked + 1);
+        expect(counts.current.running).toBe(1);
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it("keeps a newer state that landed while the waiting read was out", async () => {
+      const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000), requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const release = fake.holdAgentListsWhere(waitingRead);
+      const counts = await mountCounts(fake, true);
+      try {
+        await settle();
+        expect(counts.current).toMatchObject({ running: 1, review: 0 });
+        // The wait ends with an unread finish, after the read was answered with the waiting copy.
+        const finished = { ...waiting, updatedAt: recentIso(1_000), waitingOn: 0 };
+        await act(async () => { fake.upsertAgent(finished); });
+        release();
+        await settle();
+        expect(counts.current).toMatchObject({ running: 0, review: 1 });
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it("keeps what it counted when a waiting read fails, and reads again", async () => {
+      vi.useFakeTimers();
+      try {
+        const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+        const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+        const counts = await mountCounts(fake);
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(counts.current.running).toBe(1);
+        fake.failNextAgentList(waitingRead, "waiting read failed");
+        // Another agent starts to wait there: the workspace's count changes and the read is asked again.
+        const second = { ...activeAgent("second", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 2 };
+        await act(async () => { fake.upsertAgent(second); await vi.advanceTimersByTimeAsync(0); });
+        expect(counts.current.running).toBe(1);
+        await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+        expect(counts.current.running).toBe(2);
+        counts.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("drops the waiting tasks of a workspace that leaves the list", async () => {
+      const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        await act(async () => { fake.removeWorkspace("ws"); });
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("lands no waiting read once the sidebar closes", async () => {
+      const waiting = { ...activeAgent("waiting", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const release = fake.holdAgentListsWhere(waitingRead);
+      const counts = await mountCounts(fake);
+      await settle();
+      counts.unmount();
+      const reopened = await mountCounts(fake);
+      try {
+        release();
+        await settle();
+        // The reopened sidebar's own read counts it once; the closed one's answer lands nothing twice.
+        expect(reopened.current.running).toBe(1);
+      } finally {
+        release();
+        reopened.unmount();
+      }
+    });
+
     it("lands nothing from a refresh's list once the board that asked for it closes", async () => {
       const fake = createFakePaseo({
         agents: Array.from({ length: 230 }, (_, index) =>

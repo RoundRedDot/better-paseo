@@ -228,12 +228,31 @@ function pageLimit(limit: number | undefined): number {
   return limit ?? DAEMON_PAGE_LIMIT;
 }
 
-const STATUS_PRIORITY: Record<string, number> = { running: 2, initializing: 3, error: 1, idle: 4, closed: 4 };
+/** What an agent waits on, as the daemon counts it (`getAgentWaitingOn`). */
+function waitingOnOf(agent: Agent): number {
+  const described = agent as Agent & { waitingOn?: number; backgroundWork?: { count: number; runningCount?: number } | null };
+  return described.waitingOn ?? described.backgroundWork?.runningCount ?? described.backgroundWork?.count ?? 0;
+}
+
+/**
+ * The daemon's `status_priority` (`getAgentStatusPriority`, Paseo 0.21): a
+ * request, an unread failure, a busy agent (a turn, or work it waits on), one
+ * starting, then the rest.
+ */
+function statusPriority(agent: Agent): number {
+  if ((agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission") return 0;
+  if (agent.requiresAttention && agent.attentionReason === "error") return 1;
+  if (agent.status === "running" || waitingOnOf(agent) > 0) return 2;
+  if (agent.status === "initializing") return 3;
+  return 4;
+}
 
 function matches(agent: Agent, options: PaseoAgentListOptions): boolean {
   const filter = options.filter;
   if (!filter?.includeArchived && agent.archivedAt) return false;
   if (filter?.statuses && !filter.statuses.includes(agent.status)) return false;
+  const workspaceId = (filter as { workspaceId?: string } | undefined)?.workspaceId;
+  if (workspaceId !== undefined && agent.workspaceId !== workspaceId) return false;
   if (filter?.requiresAttention !== undefined && Boolean(agent.requiresAttention) !== filter.requiresAttention) {
     return false;
   }
@@ -255,7 +274,13 @@ function compareWorkspaces(left: Pick<PaseoWorkspace, "activityAt" | "id">, righ
 
 /** The cursor of a page that ends on this agent: its sort key, so the next page starts after it. */
 export function keysetCursor(agent: Agent): string {
-  return `key:${JSON.stringify({ id: agent.id, updatedAt: agent.updatedAt, createdAt: agent.createdAt, title: agent.title, status: agent.status })}`;
+  const described = agent as Agent & { waitingOn?: number; backgroundWork?: unknown };
+  return `key:${JSON.stringify({
+    id: agent.id, updatedAt: agent.updatedAt, createdAt: agent.createdAt, title: agent.title, status: agent.status,
+    // What `status_priority` reads, so a later page starts after this key.
+    pendingPermissions: agent.pendingPermissions, attentionReason: agent.attentionReason, requiresAttention: agent.requiresAttention,
+    waitingOn: described.waitingOn, backgroundWork: described.backgroundWork,
+  })}`;
 }
 
 function compare(left: Agent, right: Agent, options: PaseoAgentListOptions): number {
@@ -265,7 +290,7 @@ function compare(left: Agent, right: Agent, options: PaseoAgentListOptions): num
     if (key === "updated_at") delta = Date.parse(left.updatedAt) - Date.parse(right.updatedAt);
     else if (key === "created_at") delta = Date.parse(left.createdAt) - Date.parse(right.createdAt);
     else if (key === "title") delta = (left.title ?? "").localeCompare(right.title ?? "");
-    else if (key === "status_priority") delta = (STATUS_PRIORITY[left.status] ?? 9) - (STATUS_PRIORITY[right.status] ?? 9);
+    else if (key === "status_priority") delta = statusPriority(left) - statusPriority(right);
     if (delta !== 0) return sign * delta;
   }
   return left.id.localeCompare(right.id);
@@ -307,6 +332,32 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     return workspace;
   };
   for (const agent of agents.values()) ensureWorkspace(agent);
+  /**
+   * The daemon's workspace `waitingOn`: the sum over its agents that are not
+   * background or archived (Paseo 0.21). Absent until one of them waits, as
+   * a fixture's workspace leaves it out.
+   */
+  const workspaceWaiting = (workspaceId: string): number => {
+    let sum = 0;
+    for (const agent of agents.values()) {
+      if (agent.workspaceId !== workspaceId || agent.background || agent.archivedAt) continue;
+      sum += waitingOnOf(agent);
+    }
+    return sum;
+  };
+  /** The workspace with its count brought up to date; null when it did not change. */
+  const withWaiting = (workspaceId: string | undefined): PaseoWorkspace | null => {
+    const workspace = workspaceId ? workspaces.get(workspaceId) : undefined;
+    if (!workspace) return null;
+    const current = (workspace as PaseoWorkspace & { waitingOn?: number }).waitingOn;
+    const next = workspaceWaiting(workspace.id);
+    if ((current ?? 0) === next) return null;
+    return { ...workspace, waitingOn: next } as PaseoWorkspace;
+  };
+  for (const workspace of [...workspaces.values()]) {
+    const counted = withWaiting(workspace.id);
+    if (counted) workspaces.set(counted.id, counted);
+  }
   /** Archived workspaces: their records are kept, so their agents are still listed, but the workspace list leaves them out. */
   const archivedWorkspaceIds = new Set<string>(options.archivedWorkspaceIds ?? []);
   let projects = [...(options.projects ?? [])];
@@ -320,6 +371,8 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   let nextId = 1;
   /** Holds the ready of subscriptions opened while it is set (`holdReady`); their snapshot is still taken when asked. */
   let readyGate: Promise<void> | null = null;
+  /** Set by `holdAgentListsWhere`: a matching list without a subscription is read when asked, answered once released. */
+  const listHolds = new Set<{ match: (options: PaseoAgentListOptions) => boolean; gate: Promise<void> }>();
   /** `agents.list` calls to reject, first match first (`failNextAgentList`). */
   const listFailures: Array<{ match: (options: PaseoAgentListOptions) => boolean; message: string }> = [];
 
@@ -427,6 +480,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       const result = { requestId: `req-${nextId++}`, ...page(listOptions) };
       // Read now, answered later: a held page carries the state of when it was asked.
       if (listOptions.page?.cursor && answerGate) await answerGate;
+      for (const held of [...listHolds]) if (!listOptions.subscribe && held.match(listOptions)) await held.gate;
       if (!listOptions.subscribe) return result;
       const sub: AgentSubscription = {
         id: `sub-${nextId++}`,
@@ -592,13 +646,22 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     upsertAgent(agent: Agent, placement?: Placement) {
       const workspace = ensureWorkspace(agent);
       if (workspace) this.upsertWorkspace(workspace);
+      const before = agents.get(agent.id)?.workspaceId;
       agents.set(agent.id, agent);
       if (placement) placements.set(agent.id, placement);
       pushAgent(agent, null);
+      // As the daemon: the agent's update, then its workspace's, whose count changed.
+      for (const id of new Set([before, agent.workspaceId])) {
+        const counted = withWaiting(id);
+        if (counted) this.upsertWorkspace(counted);
+      }
     },
     removeAgent(agentId: string) {
+      const before = agents.get(agentId)?.workspaceId;
       agents.delete(agentId);
       pushAgent(null, agentId);
+      const counted = withWaiting(before);
+      if (counted) this.upsertWorkspace(counted);
     },
     /** Drop an agent without telling any subscription, as a delete made by another client looks to this one. */
     forgetAgent(agentId: string) {
@@ -617,6 +680,24 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     /** Open subscriptions without the hold again; those opened under it stay held until its release. */
     stopHolding() {
       readyGate = null;
+    },
+    /**
+     * Hold the answers of matching `agents.list` calls without a subscription
+     * (each read when asked, as the daemon answers with the state of then)
+     * until the returned release runs.
+     */
+    holdAgentListsWhere(match: (options: PaseoAgentListOptions) => boolean): () => void {
+      let open!: () => void;
+      const held = { match, gate: new Promise<void>((resolve) => { open = resolve; }) };
+      listHolds.add(held);
+      return () => {
+        listHolds.delete(held);
+        open();
+      };
+    },
+    /** The workspace as the fake holds it now (with its derived `waitingOn`). */
+    workspace(id: string): PaseoWorkspace | undefined {
+      return workspaces.get(id);
     },
     /** Reject the next `agents.list` whose options match. */
     failNextAgentList(match: (options: PaseoAgentListOptions) => boolean = () => true, message = "agents.list failed") {
@@ -645,6 +726,8 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       ensureWorkspace(agent);
       agents.set(agent.id, agent);
       if (placement) placements.set(agent.id, placement);
+      const counted = withWaiting(agent.workspaceId);
+      if (counted) workspaces.set(counted.id, counted);
     },
     upsertWorkspace(workspace: PaseoWorkspace) {
       workspaces.set(workspace.id, workspace);

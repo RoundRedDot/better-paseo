@@ -356,6 +356,15 @@ const LIST_PAGE_SIZE = 200;
 /** Pages read after the first before a list counts as unread (40 000 entries). */
 const LIST_PAGE_LIMIT = 200;
 const DONE_SORT: PaseoAgentListOptions["sort"] = [{ key: "updated_at", direction: "desc" }];
+/**
+ * Paseo's own status order (`getAgentStatusPriority`): a request first, an
+ * unread failure, then busy agents (a turn, or work they wait on), then the
+ * rest. A settled agent that waits on work sorts ahead of every one that
+ * does not, so a workspace's waiting agents are its list's first entries.
+ */
+const WAITING_SORT: PaseoAgentListOptions["sort"] = [{ key: "status_priority", direction: "asc" }, { key: "updated_at", direction: "desc" }];
+/** A workspace's waiting agents read again this long after a read failed, while it still waits. */
+const WAITING_RETRY_MS = 5_000;
 /** A refresh still waiting this long (a dropped connection holds a list's ready) ends as failed, so it can be asked again. */
 const REFRESH_TIMEOUT_MS = 30_000;
 /**
@@ -1384,6 +1393,20 @@ function createStore(api: PaseoApi): TaskStore {
   const sourceMembers = new Map<string, Set<string>>();
   const historyScanKey = "history-scan";
   const historyPendingKey = "history-scan-pending";
+  /**
+   * Settled agents that wait on work (`waitsOnWork`): their cards run, yet no
+   * live list but the done lane's carries them, and only a board has that
+   * one. Each one's workspace counts what its agents wait on (`waitingOn`);
+   * while it counts any, its waiting agents are read (`readWaiting`).
+   */
+  const WAITING_KEY = "waiting-work";
+  /** Which workspace's read or record put each agent in the waiting list. */
+  const waitingWorkspaceOf = new Map<string, string>();
+  /** Per workspace: the read in flight, and whether a newer one is owed. */
+  type WaitingRead = { seq: number; inFlight: boolean; again: boolean; retry: ReturnType<typeof setTimeout> | null; askedAt: number };
+  const waitingReads = new Map<string, WaitingRead>();
+  /** Per workspace: the waiting state its last read was asked for. */
+  const waitingAsked = new Map<string, string>();
   const historyWindows = new Map<object, DoneWindow>();
   let retainedHistoryWindows: DoneWindow[] = ["7d"];
   /** Done-list removes must not be undone from a retained, unconfirmed record. */
@@ -2066,6 +2089,15 @@ function createStore(api: PaseoApi): TaskStore {
       sourceMembers.set(historyScanKey, members);
     } else {
       sourceMembers.get(historyScanKey)?.delete(agent.id);
+    }
+    // Its own snapshot decides whether it waits, whichever list brought it.
+    if (waitsOnWork(agent) && !isArchived(agent)) {
+      const members = sourceMembers.get(WAITING_KEY) ?? new Set<string>();
+      members.add(agent.id);
+      sourceMembers.set(WAITING_KEY, members);
+      if (agent.workspaceId) waitingWorkspaceOf.set(agent.id, agent.workspaceId);
+    } else if (sourceMembers.get(WAITING_KEY)?.delete(agent.id)) {
+      waitingWorkspaceOf.delete(agent.id);
     }
     if (pendingHistoryScan !== null && isDone(agent) && (!isArchived(agent) || archivedAsked)) {
       const pending = sourceMembers.get(historyPendingKey) ?? new Set<string>();
@@ -3598,6 +3630,7 @@ function createStore(api: PaseoApi): TaskStore {
   function updateWorkspace(workspace: PaseoWorkspace) {
     const previous = workspaces.get(workspace.id);
     workspaces.set(workspace.id, workspace);
+    noteWorkspaceWaiting(workspace);
     knownGoneWorkspaces.delete(workspace.id);
     workspaceStamps.set(workspace.id, ++recordClock);
     if (workspace.archivingAt) workspaceArchiveTimes.set(workspace.id, workspace.archivingAt);
@@ -3655,7 +3688,16 @@ function createStore(api: PaseoApi): TaskStore {
       }
       for (const id of next) knownGoneWorkspaces.delete(id);
       const removedIds = new Set([...workspaces.keys()].filter((id) => !next.has(id)));
-      for (const id of removedIds) workspaces.delete(id);
+      for (const id of removedIds) {
+        workspaces.delete(id);
+        forgetWorkspaceWaiting(id);
+      }
+      // A whole list (a first one, a refresh, a reconnect): what each workspace waits on is read anew,
+      // unless a read was asked for after this list (that one is the newer).
+      for (const id of next) {
+        const workspace = workspaces.get(id);
+        if (workspace && (waitingReads.get(id)?.askedAt ?? 0) <= asked) noteWorkspaceWaiting(workspace, true);
+      }
       // Gone from the list, or never in it: archived, and its cards leave.
       for (const [id, entry] of entries) {
         if (!entry.agent.workspaceId || next.has(entry.agent.workspaceId)) continue;
@@ -3742,6 +3784,7 @@ function createStore(api: PaseoApi): TaskStore {
         } else if (envelope.payload.kind === "remove" && envelope.payload.id) {
           for (const liveUpdates of workspaceListUpdates) liveUpdates.set(envelope.payload.id, "remove");
           workspaces.delete(envelope.payload.id);
+          forgetWorkspaceWaiting(envelope.payload.id);
           knownGoneWorkspaces.add(envelope.payload.id);
           workspaceStamps.set(envelope.payload.id, ++recordClock);
           for (const [id, entry] of entries) {
@@ -4048,6 +4091,188 @@ function createStore(api: PaseoApi): TaskStore {
     if (members.size > 0) sourceMembers.set(historyScanKey, members);
   }
 
+  /** What a workspace says its agents wait on; a read is owed when it changes. */
+  function waitingStateOf(workspace: PaseoWorkspace): string {
+    const described = workspace as PaseoWorkspace & { waitingOn?: number; status?: string; statusEnteredAt?: string | null };
+    return JSON.stringify([described.waitingOn ?? 0, described.status ?? null, described.statusEnteredAt ?? null]);
+  }
+
+  function waitingMembersOf(workspaceId: string): string[] {
+    return [...sourceMembers.get(WAITING_KEY) ?? []].filter((id) => waitingWorkspaceOf.get(id) === workspaceId);
+  }
+
+  /**
+   * A workspace's waiting state changed (or a whole list asked again,
+   * `force`): read its waiting agents while it counts any, or while the
+   * board still holds some of its agents as waiting (the count fell to 0).
+   * A daemon from before `waitingOn` sends none, and nothing is read.
+   */
+  function noteWorkspaceWaiting(workspace: PaseoWorkspace, force = false) {
+    const state = waitingStateOf(workspace);
+    if (!force && waitingAsked.get(workspace.id) === state) return;
+    waitingAsked.set(workspace.id, state);
+    const counted = ((workspace as PaseoWorkspace & { waitingOn?: number }).waitingOn ?? 0) > 0;
+    if (!counted && waitingMembersOf(workspace.id).length === 0) {
+      const read = waitingReads.get(workspace.id);
+      // Nothing waits there any more: a read still out says nothing new.
+      if (read) {
+        read.seq += 1;
+        read.again = false;
+        if (read.retry !== null) clearTimeout(read.retry);
+        read.retry = null;
+      }
+      clearPageError(`${WAITING_KEY}:${workspace.id}`);
+      return;
+    }
+    requestWaitingRead(workspace.id);
+  }
+
+  /** The workspace left the list (archived, or gone): its agents no longer wait on the board's behalf. */
+  function forgetWorkspaceWaiting(workspaceId: string) {
+    waitingAsked.delete(workspaceId);
+    const read = waitingReads.get(workspaceId);
+    if (read?.retry) clearTimeout(read.retry);
+    waitingReads.delete(workspaceId);
+    clearPageError(`${WAITING_KEY}:${workspaceId}`);
+    const members = sourceMembers.get(WAITING_KEY);
+    const left = waitingMembersOf(workspaceId);
+    for (const id of left) {
+      members?.delete(id);
+      waitingWorkspaceOf.delete(id);
+    }
+    for (const id of left) dropIfUnreferenced(id);
+  }
+
+  /** One read per workspace at a time; one asked for meanwhile replaces it, and runs once it answers. */
+  function requestWaitingRead(workspaceId: string) {
+    let read = waitingReads.get(workspaceId);
+    if (!read) {
+      read = { seq: 0, inFlight: false, again: false, retry: null, askedAt: 0 };
+      waitingReads.set(workspaceId, read);
+    }
+    if (read.retry !== null) {
+      clearTimeout(read.retry);
+      read.retry = null;
+    }
+    read.seq += 1;
+    read.askedAt = ++recordClock;
+    if (read.inFlight) {
+      read.again = true;
+      return;
+    }
+    void readWaiting(workspaceId, read, read.seq);
+  }
+
+  /**
+   * The settled agents of one workspace that wait on work, from the top of
+   * its list in Paseo's status order: a request or an unread failure ahead
+   * of them is passed over, and the first agent that neither waits nor asks
+   * ends the read. Then, in one step: an agent whose record changed since it
+   * was asked keeps what that record says; one the read found is landed; one
+   * the board held as waiting there and the read did not find leaves the
+   * waiting list (and the board, unless another list holds it). A record
+   * removed meanwhile (a list's `remove` says nothing of waiting) owes
+   * another read. A failed read keeps what the board had, and tries again.
+   */
+  async function readWaiting(workspaceId: string, read: WaitingRead, seq: number) {
+    read.inFlight = true;
+    const run = generation;
+    const asked = recordClock;
+    const alive = () => run === generation && waitingReads.get(workspaceId) === read && read.seq === seq;
+    const errorKey = `${WAITING_KEY}:${workspaceId}`;
+    const found: PaseoAgentListResult["entries"] = [];
+    let failed: unknown = null;
+    let stale = false;
+    try {
+      let cursor: string | null = null;
+      for (let page = 0; ; page++) {
+        if (page >= LIST_PAGE_LIMIT) throw new Error(`The list has more than ${LIST_PAGE_LIMIT} pages`);
+        if (!alive()) { stale = true; break; }
+        // `workspaceId` is the daemon's agent filter (Paseo 0.4+); the 0.16 SDK types leave it out.
+        const filter = { workspaceId, statuses: ["idle", "closed"], includeBackground: true } as NonNullable<PaseoAgentListOptions["filter"]>;
+        const result = await listAgents({
+          filter,
+          sort: WAITING_SORT,
+          page: { limit: LIST_PAGE_SIZE, ...(cursor ? { cursor } : null) },
+        });
+        if (!alive()) { stale = true; break; }
+        let ended = false;
+        for (const entry of result.entries) {
+          if (entry.agent.workspaceId !== workspaceId) continue;
+          if (waitsOnWork(entry.agent)) found.push(entry);
+          else if (!asksAheadOfWaiting(entry.agent)) {
+            ended = true;
+            break;
+          }
+        }
+        cursor = !ended && result.pageInfo?.hasMore ? result.pageInfo.nextCursor ?? null : null;
+        if (!cursor) break;
+      }
+    } catch (caught) {
+      failed = caught;
+    }
+    read.inFlight = false;
+    if (run !== generation || waitingReads.get(workspaceId) !== read) return;
+    if (stale || read.seq !== seq || read.again) {
+      read.again = false;
+      if (read.seq !== seq || stale) void readWaiting(workspaceId, read, read.seq);
+      return;
+    }
+    if (failed !== null) {
+      pageError(errorKey, failed);
+      read.retry = setTimeout(() => {
+        read.retry = null;
+        if (run !== generation || waitingReads.get(workspaceId) !== read) return;
+        const workspace = workspaces.get(workspaceId);
+        if (workspace) noteWorkspaceWaiting(workspace, true);
+      }, WAITING_RETRY_MS);
+      return;
+    }
+    let owed = false;
+    batchUpdates(() => {
+      const members = sourceMembers.get(WAITING_KEY) ?? new Set<string>();
+      sourceMembers.set(WAITING_KEY, members);
+      const previous = new Set(waitingMembersOf(workspaceId));
+      const next = new Set<string>();
+      const land: PaseoAgentListResult["entries"] = [];
+      for (const entry of found) {
+        const id = entry.agent.id;
+        if (changedSince(id, asked)) {
+          const current = entries.get(id)?.agent;
+          if (!current) owed = true;
+          else if (waitsOnWork(current)) next.add(id);
+          continue;
+        }
+        next.add(id);
+        if (!waitsForHeldClear(entry.agent)) land.push(entry);
+      }
+      for (const id of previous) {
+        if (next.has(id) || !changedSince(id, asked)) continue;
+        const current = entries.get(id)?.agent;
+        if (current && waitsOnWork(current)) next.add(id);
+      }
+      for (const id of next) {
+        members.add(id);
+        waitingWorkspaceOf.set(id, workspaceId);
+      }
+      const left = [...previous].filter((id) => !next.has(id));
+      for (const id of left) {
+        members.delete(id);
+        waitingWorkspaceOf.delete(id);
+      }
+      for (const entry of land) landListed(WAITING_KEY, entry);
+      for (const id of left) dropIfUnreferenced(id);
+      clearPageError(errorKey);
+      notify();
+    });
+    if (owed) requestWaitingRead(workspaceId);
+  }
+
+  /** Sorted ahead of a waiting agent by Paseo: a request, or an unread failure. */
+  function asksAheadOfWaiting(agent: PaseoAgent): boolean {
+    return (agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission" || (Boolean(agent.requiresAttention) && agent.attentionReason === "error");
+  }
+
   /** Read the old tail too: archive time and a settled failure are independent of updatedAt. */
   async function scanHistory(refresh?: RefreshToken, verifyAttention = false): Promise<Landing> {
     const sequence = ++historyScanSequence;
@@ -4345,6 +4570,10 @@ function createStore(api: PaseoApi): TaskStore {
     for (const unsubscribe of providerUnsubscribes.splice(0)) unsubscribe();
     enabledProviders.clear();
     for (const key of [...sourceMembers.keys()]) sourceMembers.delete(key);
+    waitingWorkspaceOf.clear();
+    for (const read of waitingReads.values()) if (read.retry !== null) clearTimeout(read.retry);
+    waitingReads.clear();
+    waitingAsked.clear();
     pendingHistoryRemovals.clear();
     entries.clear();
     agentSeenAt.clear();
