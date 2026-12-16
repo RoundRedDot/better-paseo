@@ -15,6 +15,7 @@ import { MarkdownView } from "../../client/components/markdown/markdown-view";
 import { turnPhaseTag } from "../../client/components/markdown/turn-phase";
 import { buildThemeTokens } from "../../client/components/theme-tokens";
 import { updateEnhancerPreferences } from "../../client/preferences";
+import { hostChildren, measureHostTree } from "./helpers/yoga-host-layout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tokens = buildThemeTokens({
@@ -72,6 +73,21 @@ describe("turn phase chip in a reply", () => {
     expect(drawn()).toContain("第二段");
     // The body sits close under the chip instead of a whole block gap below it.
     expect(chips()[0]!.props.style.marginBottom).toBeLessThan(0);
+  });
+
+  it.each(["ios", "android", "web"])("lays the body out below the chip, not over it, on %s", (os) => {
+    // On phones the block selection wraps the chip and the body in a View
+    // without the root's gap; the chip's pull-up then sank the body into it.
+    platform.__rnMockOS = os;
+    render("[完成]\n好的，就保留已合进远程的完整版。");
+    const root = hostChildren(renderer.root)[0]!;
+    const frames = measureHostTree(root, { width: 360 });
+    const chip = frames.get(chips()[0]!)!;
+    let column = chips()[0]!.parent!;
+    while (typeof column.type !== "string") column = column.parent!;
+    const body = hostChildren(column).find((node) => node !== chips()[0]!)!;
+    expect(body).toBeDefined();
+    expect(frames.get(body)!.top - (chip.top + chip.height)).toBe(6);
   });
 
   it.each([

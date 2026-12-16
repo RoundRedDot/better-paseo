@@ -56,9 +56,14 @@ function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
   const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, source));
   const body = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
-  // Siblings of the body, so the root's block gap still spaces the body's own blocks.
+  // The chip and the body share a column of their own with the block gap, so
+  // the chip's pull-up holds inside any wrapper (block selection, the reply
+  // translate frame) that has no gap of its own.
   const nodes = phase
-    ? [<TurnPhaseChip key={`${id}-phase`} phase={phase.phase} context={context} tight={body.length > 0} />, ...body]
+    ? [<View key={`${id}-phase`} style={{ gap: context.metrics.blockGap }}>
+      <TurnPhaseChip phase={phase.phase} context={context} tight={body.length > 0} />
+      {body}
+    </View>]
     : body;
   const gutter = context.replyGutter ?? 0;
   const bleed = context.replyGutter !== undefined && !openingRuleMargin && tokens.some((token) =>
