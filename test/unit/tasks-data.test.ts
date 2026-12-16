@@ -5337,6 +5337,69 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("keeps a task whose wait ended out of running when an older waiting copy of it comes after the waiting list's snapshot", async () => {
+      // Its wait ended before the sidebar opened: the waiting list's snapshot carries it, not waiting.
+      const ended = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 0 };
+      const fake = createFakePaseo({ agents: [ended], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        expect(counts.current.running).toBe(0);
+        await act(async () => { fake.pushAgentSnapshot({ ...ended, waitingOn: 1, updatedAt: recentIso(60_000) } as never); });
+        await settle();
+        expect(counts.current.running).toBe(0);
+      } finally {
+        counts.unmount();
+      }
+    });
+
+    it("reads again, and counts, a first-page waiting task whose read by id on landing failed", async () => {
+      vi.useFakeTimers();
+      try {
+        const waiting = Array.from({ length: 201 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
+        const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
+        const release = fake.holdPages();
+        const counts = await mountCounts(fake);
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => { fake.pushAgentSnapshot({ ...waiting[0]!, waitingOn: 0, updatedAt: recentIso(120_000) } as never); });
+        fake.failRefreshes(new Error("read failed"));
+        release();
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        fake.failRefreshes(null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+        expect(counts.current).toMatchObject({ ready: true, running: 201 });
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(3);
+        counts.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each(["waiting first", "done first"] as const)("follows a wait that ended while disconnected when the done list cannot subscribe again (%s)", async (order) => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      const board = await mountTasks(fake);
+      try {
+        await settle();
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+        // Ended while disconnected: no update reached the board.
+        fake.setAgentSilently({ ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) } as never);
+        await act(async () => {
+          if (order === "waiting first") {
+            fake.reconnectAgentSubscriptionWhere(waitingList);
+            fake.failAgentResubscribeWhere(isDoneList);
+          } else {
+            fake.failAgentResubscribeWhere(isDoneList);
+            fake.reconnectAgentSubscriptionWhere(waitingList);
+          }
+        });
+        await settle();
+        expect(board.current.byId.get("a")?.lane).not.toBe("running");
+      } finally {
+        board.unmount();
+      }
+    });
+
     it.each(["deleted", "archived"] as const)("does not let a second read by id bring back a waiting task %s while it is out", async (end) => {
       const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(30_000) }), waitingOn: 1 };
       const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });

@@ -1477,6 +1477,12 @@ function createStore(api: PaseoApi): TaskStore {
    * from another list needs no second read.
    */
   const staleChecked = new Map<string, number>();
+  /**
+   * Reads by id a list's landing asked for in place of its copy (`liveIds`):
+   * with no record yet, the read alone decides whether the agent shows, so
+   * its failure is reported and retried as one of a shown card's.
+   */
+  const requiredConfirms = new Set<string>();
   /** A starting agent's snapshot held for its first turn (`START_INIT_HOLD_MS`, `START_IDLE_HOLD_MS`). */
   const startIdles = new Map<string, {
     sourceKey: string;
@@ -2237,6 +2243,13 @@ function createStore(api: PaseoApi): TaskStore {
     return readOut(id) || entries.has(id) || memberSetsContaining(id).length > 0;
   }
 
+  /** The board counts the agent as active (its record waits, or the status or attention list holds it), or reads it by id. */
+  function heldActive(id: string): boolean {
+    if (readOut(id) || sourceMembers.get(STATUS_KEY)?.has(id) || sourceMembers.get(ATTENTION_KEY)?.has(id)) return true;
+    const shown = entries.get(id)?.agent;
+    return shown !== undefined && Boolean(belongsToActiveList(WAITING_KEY, shown));
+  }
+
   function reconcileActiveMembers(agent: PaseoAgent) {
     if (isArchived(agent)) {
       for (const key of [STATUS_KEY, ATTENTION_KEY]) sourceMembers.get(key)?.delete(agent.id);
@@ -2589,6 +2602,7 @@ function createStore(api: PaseoApi): TaskStore {
     void api.agents.ref(id).refresh().then((result) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
+      requiredConfirms.delete(id);
       clearPageError(`read:${id}`);
       // A newer state landed while the read was out: it is the one to keep.
       if (changedSince(id, asked)) return;
@@ -2597,9 +2611,12 @@ function createStore(api: PaseoApi): TaskStore {
       if (run !== generation) return;
       confirmChecks.delete(id);
       // Its record changed since (archived and taken off, a newer update), or
-      // the board holds no card for it: this read no longer decides anything
-      // shown, so its failure says nothing.
-      if (changedSince(id, asked) || !entries.has(id)) return;
+      // the board holds no card for it (and no list's landing waits on it):
+      // this read no longer decides anything shown, so its failure says nothing.
+      if (changedSince(id, asked) || (!entries.has(id) && !requiredConfirms.has(id))) {
+        requiredConfirms.delete(id);
+        return;
+      }
       // The card may be left as it was (a hold's wait ended on this read):
       // say so, and read it again a little later.
       pageError(`read:${id}`, caught);
@@ -2608,6 +2625,9 @@ function createStore(api: PaseoApi): TaskStore {
         setTimeout(() => {
           if (run === generation) confirmAgent(id, attempt + 1);
         }, delay);
+      } else {
+        // Out of retries: the error stays said; a later update or list reads it again.
+        requiredConfirms.delete(id);
       }
     }).finally(again);
   }
@@ -2668,14 +2688,30 @@ function createStore(api: PaseoApi): TaskStore {
       const listed = new Set<string>();
       for (const entry of matchingEntries(snapshot)) {
         // The waiting list's snapshot runs on past its waiting agents (to the first that does not wait).
-        if (sourceKey === WAITING_KEY && !belongsToActiveList(WAITING_KEY, entry.agent)) continue;
-        listed.add(entry.agent.id);
+        const waits = sourceKey !== WAITING_KEY || belongsToActiveList(WAITING_KEY, entry.agent);
+        if (waits) listed.add(entry.agent.id);
         if (liveIds?.has(entry.agent.id)) {
           // What came live while the pages loaded was older than this copy
           // (a snapshot sent late), or a remove: neither says what the agent
           // is now, and the waiting list sets an older settled copy aside.
-          // The agent is read by id.
-          if (epoch(entry.agent.updatedAt) > (latestUpdates.get(entry.agent.id) ?? Number.NEGATIVE_INFINITY) && !confirmChecks.has(entry.agent.id)) confirmAgent(entry.agent.id);
+          // The agent is read by id; the read decides whether a list holds it.
+          if (epoch(entry.agent.updatedAt) > (latestUpdates.get(entry.agent.id) ?? Number.NEGATIVE_INFINITY) && !confirmChecks.has(entry.agent.id)) {
+            requiredConfirms.add(entry.agent.id);
+            confirmAgent(entry.agent.id);
+          }
+          continue;
+        }
+        if (!waits) {
+          // A copy that does not wait is seen, so an older copy later is
+          // checked; and it is applied where the board's record of the agent
+          // still counts as active (waiting, or held by the status or
+          // attention list: its wait or turn ended while the list was away,
+          // and no list that holds it may say so) or a read by id of it is
+          // out. A settled record of the done lane is the done list's: its
+          // pages swap in at once.
+          const seen = epoch(entry.agent.updatedAt);
+          if (seen > (latestUpdates.get(entry.agent.id) ?? Number.NEGATIVE_INFINITY)) latestUpdates.set(entry.agent.id, seen);
+          if (heldActive(entry.agent.id)) landListed(sourceKey, entry);
           continue;
         }
         // A held attention clear decides when the read lands.
@@ -4533,6 +4569,7 @@ function createStore(api: PaseoApi): TaskStore {
     confirmChecks.clear();
     confirmAgain.clear();
     staleChecked.clear();
+    requiredConfirms.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
     if (subagentTimer !== null) clearTimeout(subagentTimer);
