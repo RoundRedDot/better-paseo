@@ -324,6 +324,11 @@ function withoutBackground<T extends { includeBackground?: boolean }>(filter: T)
 
 const DONE_SUBSCRIPTION = "done-first";
 const PAGE_SIZE = 50;
+/**
+ * How many reads by id in a row a list's remove may set aside, for an agent
+ * the board holds nothing of; the next one lands, an update older at most.
+ */
+const READ_CHASES = 2;
 /** The old first page's members a refreshed one pushed out, held as a done page until the rereads land (`done-page-` so they replace it). */
 const DONE_PAGE_CARRY = "done-page-carry";
 /** Whether a snapshot whose pages were read may land: now, or once a newer one on the other subscription lands or goes. */
@@ -1516,6 +1521,12 @@ function createStore(api: PaseoApi): TaskStore {
    * update the board hears meanwhile, and lands unless its record changed.
    */
   const readOut = (id: string) => confirmChecks.has(id) || parentReadsOut.has(id) || subagentParentReads.has(id);
+  /**
+   * Reads by id of an agent the board holds nothing of, set aside for a
+   * list's remove since the last read of it landed (`READ_CHASES` at most: a
+   * paged list sends one per update of a task that streams).
+   */
+  const chasedReads = new Map<string, number>();
   const subscriptions = new Map<string, StoreSubscription>();
   /** A refresh's lists, by key, until they land and take the place of `subscriptions`' (`observeOwned`). */
   const replacements = new Map<string, StoreSubscription>();
@@ -2310,6 +2321,10 @@ function createStore(api: PaseoApi): TaskStore {
         // both carry a settled one) is checked by the read already out.
         if (confirmChecks.has(agent.id) && staleChecked.get(agent.id) === epoch(agent.updatedAt)) return;
         staleChecked.set(agent.id, epoch(agent.updatedAt));
+        // It sets right what the older copy's removes took (a status list that
+        // let a running task go, and no done list to read it back): its
+        // failure is said and retried even with no record left.
+        requiredConfirms.add(agent.id);
         confirmAgent(agent.id);
         return;
       }
@@ -2396,8 +2411,15 @@ function createStore(api: PaseoApi): TaskStore {
       // changes from its own lists (a paged list sends every remove, one per
       // update of a running task: each must not ask for a read).
       if (readOut(payload.agentId) && !entries.has(payload.agentId) && memberSetsContaining(payload.agentId).length === 0) {
-        recordStamps.set(payload.agentId, ++recordClock);
-        if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
+        // A task that streams on, with no list that holds it to say so (a
+        // status list lost), sends a paged list one remove per update: the
+        // reads would chase it. A few are set aside; then one lands.
+        const chased = chasedReads.get(payload.agentId) ?? 0;
+        if (chased < READ_CHASES) {
+          chasedReads.set(payload.agentId, chased + 1);
+          recordStamps.set(payload.agentId, ++recordClock);
+          if (confirmChecks.has(payload.agentId)) confirmAgain.add(payload.agentId);
+        }
       }
       // Only one it held as waiting is news.
       if (sourceKey === WAITING_KEY && !sourceMembers.get(WAITING_KEY)?.has(payload.agentId)) return;
@@ -2606,6 +2628,7 @@ function createStore(api: PaseoApi): TaskStore {
       clearPageError(`read:${id}`);
       // A newer state landed while the read was out: it is the one to keep.
       if (changedSince(id, asked)) return;
+      chasedReads.delete(id);
       applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
     }).catch((caught: unknown) => {
       if (run !== generation) return;
@@ -2747,6 +2770,20 @@ function createStore(api: PaseoApi): TaskStore {
         for (const key of [...sourceMembers.keys()]) if (key.startsWith("done-page-")) sourceMembers.delete(key);
       }
       for (const id of [...entries.keys()]) if (!nextMembers.has(id) && memberSetsContaining(id).length === 0) dropIfUnreferenced(id);
+      // A task it held as waiting that its new snapshot no longer reaches (its
+      // wait ended or it was archived while the list was away, and it ranks
+      // past the pages read), kept by another list (a loaded done page whose
+      // list could not come back): its record still waits, and no list may
+      // say otherwise. It is read by id.
+      if (sourceKey === WAITING_KEY) {
+        for (const id of current ?? []) {
+          if (nextMembers.has(id) || liveIds?.has(id)) continue;
+          const shown = entries.get(id)?.agent;
+          if (!shown || !belongsToActiveList(WAITING_KEY, shown)) continue;
+          requiredConfirms.add(id);
+          confirmAgent(id);
+        }
+      }
       if (sourceKey === STATUS_KEY) statusReady = true;
       if (sourceKey === WAITING_KEY) waitingReady = true;
       if (sourceKey === ATTENTION_KEY) attentionReady = true;
@@ -3566,6 +3603,7 @@ function createStore(api: PaseoApi): TaskStore {
         if (!entries.has(id)) subagentParentsAsked.delete(id);
         return;
       }
+      chasedReads.delete(id);
       const members = sourceMembers.get(SUBAGENT_KEY);
       if (!result || !holdsSubagentParent(result.agent)) {
         if (members?.delete(id)) dropIfUnreferenced(id);
@@ -4579,6 +4617,7 @@ function createStore(api: PaseoApi): TaskStore {
     subagentParentsAsked.clear();
     subagentParentReads.clear();
     parentReadsOut.clear();
+    chasedReads.clear();
     subagentVersion = undefined;
     serverOrigins.clear();
     originsVersion = undefined;
@@ -5001,6 +5040,7 @@ function createStore(api: PaseoApi): TaskStore {
       // a remove while this read was out). With no record, what it is now is
       // read again.
       if (changedSince(id, asked)) return entries.has(id) ? archived : refreshParent(id);
+      chasedReads.delete(id);
       resolvedParents.set(id, { title: result.agent.title?.trim() || null, archived });
       if (!archived && hasActiveBackgroundChildren(id)) updateRecord(result.agent, result.project ?? null);
       for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);

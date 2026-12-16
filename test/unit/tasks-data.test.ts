@@ -5353,6 +5353,92 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("follows a wait that ended while disconnected, of a task a loaded done page holds and the waiting list's new snapshot no longer reaches", async () => {
+      // Over a page of settled tasks newer than it: once its wait ends, it ranks past the waiting list's first page.
+      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", requiresAttention: false, updatedAt: recentIso(60_000 + index * 1_000) }));
+      const waiting = { ...activeAgent("a", { status: "idle", requiresAttention: false, updatedAt: recentIso(600_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [...settledOnes, waiting], workspaces: [workspace()] });
+      const board = await mountTasks(fake, "all");
+      try {
+        await settle();
+        // Five done pages: the task is on one of them as well.
+        for (let page = 0; page < 5; page += 1) {
+          await act(async () => { board.current.loadMoreDone(); });
+          await settle();
+        }
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+        // Ended while disconnected (same update time): no update reached the board.
+        fake.setAgentSilently({ ...waiting, waitingOn: 0 } as never);
+        await act(async () => {
+          fake.failAgentResubscribeWhere(isDoneList);
+          fake.reconnectAgentSubscriptionWhere(waitingList);
+        });
+        await settle();
+        expect(board.current.byId.get("a")?.lane).not.toBe("running");
+      } finally {
+        board.unmount();
+      }
+    });
+
+    it("counts a running task again when an older copy takes it off the status list and its read by id fails", async () => {
+      const runner = activeAgent("runner", { status: "running", updatedAt: recentIso(1_000), lastUserMessageAt: recentIso(1_000) });
+      const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      await settle();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        expect(counts.current.running).toBe(1);
+        // An older idle copy: the status list removes it, the waiting list gets the stale upsert; the read by id fails.
+        fake.failRefreshes(new Error("connection lost"));
+        await act(async () => {
+          fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(60_000) } as never);
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+        fake.failRefreshes(null);
+        await act(async () => {
+          vi.advanceTimersByTime(20_000);
+          for (let index = 0; index < 32; index += 1) await Promise.resolve();
+        });
+        expect(counts.current.running).toBe(1);
+      } finally {
+        vi.useRealTimers();
+        counts.unmount();
+      }
+    });
+
+    it("reads a task it holds nothing of a bounded number of times while it streams on, the status list lost and the waiting list paged", async () => {
+      // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
+      const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const running = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [running, ...settledOnes], workspaces: [workspace()] });
+      const statusList = (options: PaseoAgentListOptions) => Boolean(options.filter?.statuses?.includes("running"));
+      const counts = await mountCounts(fake);
+      const releases: Array<() => void> = [];
+      try {
+        await settle();
+        expect(counts.current.running).toBe(1);
+        // An older idle copy: the status list lets it go, the waiting list's stale upsert asks for a read by id.
+        releases.push(fake.holdRefreshes());
+        await act(async () => { fake.pushAgentSnapshot({ ...running, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await settle();
+        // The status list is lost: of the task's updates the board hears only the waiting list's removes.
+        await act(async () => { fake.failAgentResubscribeWhere(statusList); });
+        await settle();
+        for (let round = 0; round < 8; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent({ ...running, updatedAt: recentIso(50_000 - round * 1_000), title: `step ${round}` }); });
+          releases[releases.length - 2]!();
+          await settle();
+        }
+        releases.at(-1)!();
+        await settle();
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(5);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
     it("reads again, and counts, a first-page waiting task whose read by id on landing failed", async () => {
       vi.useFakeTimers();
       try {
