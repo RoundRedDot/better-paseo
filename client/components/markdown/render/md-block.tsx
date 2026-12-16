@@ -9,6 +9,8 @@ import { nextReuse, type NodeReuse } from "./reuse";
 import type { RenderContext } from "./context";
 import { BlockSelection, blockSelectionPlatform, selectableBlock } from "./block-selection";
 import { bleedsReplyGutter, firstLinePosition, replyTranslationCard } from "./first-line";
+import { turnPhaseTag } from "../turn-phase";
+import { TurnPhaseChip } from "./turn-phase-chip";
 
 export interface MdBlockProps {
   /** The block's source; for the streaming tail, already repaired. */
@@ -42,13 +44,20 @@ function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction
     finishedBefore.current = !open;
   });
 
-  const tokens = lexBlock(raw, open, context.codexDirectives === true);
+  // A Feishu turn phase tag opens the reply only: its first block, in an assistant reply.
+  const phase = first && context.codexDirectives === true ? turnPhaseTag(raw) : null;
+  const source = phase ? phase.rest : raw;
+  const tokens = lexBlock(source, open, context.codexDirectives === true);
   // While the block is the open tail, the parts a chunk left alone keep what
   // was drawn for them. A link definition or a footnote changes how text
   // before it reads, so a block holding one is drawn whole every time.
   const drawn = useRef<{ context: RenderContext; nodes: NodeReuse["next"] } | null>(null);
-  const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, raw));
-  const nodes = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
+  const reuse = nextReuse(drawn, context, open && !hasReferences(tokens, source));
+  const body = renderBlocks(tokens, context, id, { first, open, reuse, openingRuleMargin });
+  // Siblings of the body, so the root's block gap still spaces the body's own blocks.
+  const nodes = phase
+    ? [<TurnPhaseChip key={`${id}-phase`} phase={phase.phase} context={context} tight={body.length > 0} />, ...body]
+    : body;
   const gutter = context.replyGutter ?? 0;
   const bleed = context.replyGutter !== undefined && !openingRuleMargin && tokens.some((token) =>
     replyTranslationCard(token) === "card" || (!leading && !replyAction && bleedsReplyGutter(token)));
