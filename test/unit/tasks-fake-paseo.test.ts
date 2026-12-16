@@ -47,6 +47,34 @@ describe("fake PaseoApi", () => {
     expect(fake.openSubscriptions()).toBe(0);
   });
 
+  it.each(["index", "predicate", "all", "failure"] as const)("supersedes a held bootstrap on reconnect by %s", async (how) => {
+    const agent = makeAgent({ id: "a", title: "first" });
+    const fake = createFakePaseo({ agents: [agent] });
+    const release = fake.holdSnapshotAnswers();
+    const pending = fake.paseo.agents.list({ subscribe: {} });
+    const answer = pending.then((list) => list.entries[0]?.agent.title, (error: Error) => error.message);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    fake.upsertAgent({ ...agent, title: "buffered" });
+    fake.setAgentSilently({ ...agent, title: "fresh" });
+    if (how === "failure") fake.failAgentResubscribeWhere(() => true);
+    if (how === "index") fake.reconnectAgentSubscription();
+    if (how === "predicate") fake.reconnectAgentSubscriptionWhere(() => true);
+    if (how === "all") fake.reconnectSubscriptions();
+    fake.upsertAgent({ ...agent, title: "live" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const beforeRelease = await Promise.race([answer, Promise.resolve("still pending")]);
+    release();
+    expect(beforeRelease).toBe(how === "failure" ? "resubscribe failed" : "fresh");
+    if (how !== "failure") {
+      const { subscription } = await pending;
+      const messages: unknown[] = [];
+      subscription.subscribe({ snapshot: (snapshot) => messages.push(snapshot), update: (update) => messages.push(update) });
+      expect(messages).toMatchObject([{ entries: [{ agent: { title: "fresh" } }] }, { payload: { agent: { title: "live" } } }]);
+      await subscription.release();
+    }
+    expect(fake.openSubscriptions()).toBe(0);
+  });
+
   it("filters, sorts and pages agents", async () => {
     const fake = createFakePaseo({
       agents: [

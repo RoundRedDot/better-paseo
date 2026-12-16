@@ -1467,7 +1467,7 @@ function createStore(api: PaseoApi): TaskStore {
   /** The running turns' starts, by agent, so the update that ends one can time it. */
   const workingSince = new Map<string, number | null>();
   /** Agents whose closing is being checked for a delete (`checkGone`). */
-  const goneChecks = new Map<string, symbol>();
+  const goneChecks = new Map<string, { timer?: ReturnType<typeof setTimeout> }>();
   /** The newest `updatedAt` applied for each agent, kept after its record goes, so a late update is known stale. */
   const latestUpdates = new Map<string, number>();
   // A list remove can precede the initializing snapshot of an already idle session.
@@ -1496,6 +1496,7 @@ function createStore(api: PaseoApi): TaskStore {
   const settledAside = new Map<string, number>();
   /** A failed read's retry, by agent: any accepted state of the agent (even a resend) revokes it. */
   const confirmRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  const parentRetries = new Map<string, ReturnType<typeof setTimeout>>();
   /** A starting agent's snapshot held for its first turn (`START_INIT_HOLD_MS`, `START_IDLE_HOLD_MS`). */
   const startIdles = new Map<string, {
     sourceKey: string;
@@ -2364,10 +2365,12 @@ function createStore(api: PaseoApi): TaskStore {
       // for an older copy had to set right, this sets, and a failed one's
       // error no longer says anything of what is shown.
       settledAside.delete(agent.id);
-      confirmRetries.delete(agent.id);
+      clearConfirmRetry(agent.id);
+      clearParentRetry(`parent:${agent.id}`);
+      clearParentRetry(`provider-parent:${agent.id}`);
       // A remove also scheduled a deletion check. A new turn or wait settles it.
       if (agent.status === "running" || belongsToActiveList(WAITING_KEY, agent)) {
-        goneChecks.delete(agent.id);
+        clearGoneCheck(agent.id);
         clearPageError(`gone:${agent.id}`);
       }
       requiredConfirms.delete(agent.id);
@@ -2531,7 +2534,7 @@ function createStore(api: PaseoApi): TaskStore {
       // Still starting: the held idle decides, after its wait.
       if (result && startIdles.has(id) && startingHold(result.agent) !== null) return;
       // Newer than what any read asked before it took: it sets the agent right.
-      confirmRetries.delete(id);
+      clearConfirmRetry(id);
       requiredConfirms.delete(id);
       if (!result || (isArchived(result.agent) && !keepsArchived(result.agent))) {
         dropHeldSnapshot(id);
@@ -2553,6 +2556,12 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
+  function clearGoneCheck(id: string) {
+    const check = goneChecks.get(id);
+    if (check?.timer !== undefined) clearTimeout(check.timer);
+    goneChecks.delete(id);
+  }
+
   /**
    * A delete reaches only the client that made it: every other client sees
    * the agent close and hears nothing more (Paseo 0.12, `deleteAgent` in the
@@ -2566,9 +2575,9 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function checkGone(id: string, attempt = 0, failures = 0) {
     if (goneChecks.has(id)) return;
-    const check = Symbol();
+    const check: { timer?: ReturnType<typeof setTimeout> } = {};
     goneChecks.set(id, check);
-    setTimeout(() => {
+    check.timer = setTimeout(() => {
       if (goneChecks.get(id) !== check) return;
       if (!entries.has(id)) {
         goneChecks.delete(id);
@@ -2617,7 +2626,7 @@ function createStore(api: PaseoApi): TaskStore {
         const delay = CONFIRM_RETRY_DELAYS_MS[failures];
         if (delay !== undefined) {
           goneChecks.set(id, check);
-          setTimeout(() => {
+          check.timer = setTimeout(() => {
             if (goneChecks.get(id) !== check) return;
             goneChecks.delete(id);
             checkGone(id, attempt, failures + 1);
@@ -2638,7 +2647,7 @@ function createStore(api: PaseoApi): TaskStore {
    */
   function applyConfirmedAgent(id: string, agent: PaseoAgent | null, placement: AgentPlacement) {
     settledAside.delete(id);
-    confirmRetries.delete(id);
+    clearConfirmRetry(id);
     requiredConfirms.delete(id);
     if (!agent || (isArchived(agent) && !keepsArchived(agent))) {
       dropHeldSnapshot(id);
@@ -2667,13 +2676,20 @@ function createStore(api: PaseoApi): TaskStore {
     });
   }
 
-  /** A read by id of the agent landed: the chases start over, and one owed is read now. */
-  function readLanded(id: string, run: number) {
+  /** Only the reader that landed knows which state its follow-up must set right. */
+  function readLanded(id: string): boolean {
     chasedReads.delete(id);
-    if (chasesOwed.delete(id) && run === generation) confirmAgent(id);
+    return chasesOwed.delete(id);
+  }
+
+  function clearConfirmRetry(id: string) {
+    const timer = confirmRetries.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    confirmRetries.delete(id);
   }
 
   function retryConfirm(id: string, asked: number, attempt: number) {
+    clearConfirmRetry(id);
     const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
     if (delay === undefined) {
       requiredConfirms.delete(id);
@@ -2716,7 +2732,10 @@ function createStore(api: PaseoApi): TaskStore {
       }
       requiredConfirms.delete(id);
       applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
-      readLanded(id, run);
+      if (readLanded(id)) {
+        requiredConfirms.add(id);
+        confirmAgent(id);
+      }
     }).catch((caught: unknown) => {
       if (run !== generation) return;
       confirmChecks.delete(id);
@@ -3678,7 +3697,7 @@ function createStore(api: PaseoApi): TaskStore {
   }
 
   /** Keep the refreshed parent only while its current subagents need it. */
-  function fetchSubagentParent(id: string, run: number) {
+  function fetchSubagentParent(id: string, run: number, owedAttempt?: number) {
     if (subagentParentReads.has(id)) {
       subagentParentReads.set(id, true);
       return;
@@ -3692,25 +3711,41 @@ function createStore(api: PaseoApi): TaskStore {
       // With no record left (news of it came, and nothing kept it), the next poll asks again.
       if (changedSince(id, asked)) {
         if (!entries.has(id)) subagentParentsAsked.delete(id);
+        finish();
         return;
       }
-      readLanded(id, run);
+      clearParentRetry(`provider-parent:${id}`);
       const members = sourceMembers.get(SUBAGENT_KEY);
       if (!result || !holdsSubagentParent(result.agent)) {
         if (members?.delete(id)) dropIfUnreferenced(id);
+      } else {
+        members?.add(id);
+        updateRecord(result.agent, result.project ?? null);
+      }
+      if (readLanded(id)) {
+        subagentParentReads.delete(id);
+        fetchSubagentParent(id, run, 0);
         return;
       }
-      members?.add(id);
-      updateRecord(result.agent, result.project ?? null);
-    }).catch(() => {
-      // Retry at the next poll even if the server's list still has the same version.
-      if (run === generation) subagentParentsAsked.delete(id);
-    }).finally(() => {
+      finish();
+    }, (caught: unknown) => {
       if (run !== generation) return;
+      // A poll skips a parent the previous read already put on the board.
+      finish();
+      if (owedAttempt !== undefined && !changedSince(id, asked)) {
+        retryParentRead(`provider-parent:${id}`, caught, owedAttempt, () => {
+          if (!changedSince(id, asked) && subagentsByParent.has(id)) fetchSubagentParent(id, run, owedAttempt + 1);
+        });
+        return;
+      }
+      subagentParentsAsked.delete(id);
+    });
+
+    function finish() {
       const reread = subagentParentReads.get(id);
       subagentParentReads.delete(id);
       if (reread && changedSince(id, asked) && sourceMembers.get(SUBAGENT_KEY)?.has(id)) fetchSubagentParent(id, run);
-    });
+    }
   }
 
   function requestModelCatalog(provider: string, run: number) {
@@ -4698,14 +4733,16 @@ function createStore(api: PaseoApi): TaskStore {
     lastTurnAsked.clear();
     lastTurnQueue = new Set();
     workingSince.clear();
-    goneChecks.clear();
+    for (const id of goneChecks.keys()) clearGoneCheck(id);
     latestUpdates.clear();
     settledWithoutPrompt.clear();
     confirmChecks.clear();
     confirmAgain.clear();
     staleChecked.clear();
     settledAside.clear();
-    confirmRetries.clear();
+    for (const id of confirmRetries.keys()) clearConfirmRetry(id);
+    for (const timer of parentRetries.values()) clearTimeout(timer);
+    parentRetries.clear();
     requiredConfirms.clear();
     for (const held of startIdles.values()) clearTimeout(held.timer);
     startIdles.clear();
@@ -5117,7 +5154,27 @@ function createStore(api: PaseoApi): TaskStore {
     void Promise.resolve().then(() => clearer([id])).then(settle, settle);
   }
 
-  function refreshParent(id: string): Promise<boolean | null> {
+  function clearParentRetry(key: string) {
+    const timer = parentRetries.get(key);
+    if (timer !== undefined) clearTimeout(timer);
+    parentRetries.delete(key);
+    clearPageError(key);
+  }
+
+  /** A failed follow-up may be the only news of a parent no list holds. */
+  function retryParentRead(key: string, caught: unknown, attempt: number, retry: () => void) {
+    pageError(key, caught);
+    const delay = CONFIRM_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return;
+    const previous = parentRetries.get(key);
+    if (previous !== undefined) clearTimeout(previous);
+    parentRetries.set(key, setTimeout(() => {
+      parentRetries.delete(key);
+      retry();
+    }, delay));
+  }
+
+  function refreshParent(id: string, owedAttempt?: number): Promise<boolean | null> {
     if (!resolvedParents.has(id)) resolvedParents.set(id, { title: null, archived: null });
     const run = generation;
     const asked = recordClock;
@@ -5134,23 +5191,38 @@ function createStore(api: PaseoApi): TaskStore {
     return api.agents.ref(id).refresh().then((result) => {
       answered();
       const archived = result ? isArchived(result.agent) : null;
-      if (run !== generation || !result) return archived;
+      if (run !== generation) return archived;
       // A later read of the parent outranks this answer.
       if (parentReadSeqs.get(id) !== read) return archived;
       // So does a change since: to its record (archived and taken off by a
       // gone check), or news of it the board kept no record of (an update or
       // a remove while this read was out). With no record, what it is now is
       // read again.
-      if (changedSince(id, asked)) return entries.has(id) ? archived : refreshParent(id);
-      resolvedParents.set(id, { title: result.agent.title?.trim() || null, archived });
-      if (!archived && hasActiveBackgroundChildren(id)) updateRecord(result.agent, result.project ?? null);
-      readLanded(id, run);
-      for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
-      notify();
+      if (changedSince(id, asked)) return entries.has(id) ? archived : refreshParent(id, owedAttempt);
+      clearParentRetry(`parent:${id}`);
+      if (result || owedAttempt !== undefined) {
+        resolvedParents.set(id, { title: result?.agent.title?.trim() || null, archived });
+        if (result && !archived && hasActiveBackgroundChildren(id)) updateRecord(result.agent, result.project ?? null);
+        // An active background child may have kept the previous read's record.
+        if (owedAttempt !== undefined && (!result || archived) && entries.has(id)) {
+          applyConfirmedAgent(id, result?.agent ?? null, result?.project ?? null);
+        }
+        for (const childId of linkedChildrenOf(id)) refreshFinalCard(childId);
+        // Refreshing an active child queued its missing parent. This read just found it gone.
+        if (!result) parentReads.delete(id);
+        notify();
+      }
+      if (readLanded(id)) void refreshParent(id, 0).catch(subscriptionError);
       return archived;
     }, (caught: unknown) => {
       answered();
-      throw caught;
+      if (owedAttempt === undefined) throw caught;
+      if (run !== generation || parentReadSeqs.get(id) !== read) return null;
+      if (changedSince(id, asked)) return entries.has(id) ? null : refreshParent(id, owedAttempt);
+      retryParentRead(`parent:${id}`, caught, owedAttempt, () => {
+        if (parentReadSeqs.get(id) === read && !changedSince(id, asked)) void refreshParent(id, owedAttempt + 1).catch(subscriptionError);
+      });
+      return null;
     });
   }
 

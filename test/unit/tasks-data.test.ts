@@ -5491,6 +5491,27 @@ describe("Tasks data store", () => {
       }
     });
 
+    it.each(["upsert", "unmount"] as const)("clears the pending removal timers on %s", async (end) => {
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(30_000) });
+      const fake = createFakePaseo({ agents: [runner], workspaces: [workspace()] });
+      const board = await mountTasks(fake);
+      await settle();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fake.failRefreshes(new Error("read failed"));
+        await act(async () => { fake.removeFromStatusSubscription(runner.id); });
+        // Both the confirm and the deletion check have a retry outstanding.
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+        expect(vi.getTimerCount()).toBe(2);
+        if (end === "upsert") await act(async () => { fake.upsertAgent(runner); });
+        else board.unmount();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        if (end === "upsert") board.unmount();
+        vi.useRealTimers();
+      }
+    });
+
     it.each([1, 2])("recovers a failed second waiting page without a manual refresh after %i failures", async (failures) => {
       const waiting = Array.from({ length: 201 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
       const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
@@ -5645,6 +5666,91 @@ describe("Tasks data store", () => {
       } finally {
         for (const release of releases) release();
         counts.unmount();
+      }
+    });
+
+    it.each(["archived", "deleted", "archived after a failed read", "deleted with an active child"] as const)("rechecks a background task's parent on its sibling's card when it is %s past the chase limit", async (end) => {
+      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const active = end === "deleted with an active child";
+      const child = activeAgent("child", { status: active ? "running" : "idle", requiresAttention: active, background: true, labels: { "paseo.parent-agent-id": "p" }, updatedAt: recentIso(1_000) });
+      const parent = activeAgent("p", { status: "running", updatedAt: recentIso(60_000) });
+      // The background child's card is hidden once its parent goes. Its sibling still names the parent.
+      const sibling = activeAgent("sibling", { status: "idle", labels: child.labels, updatedAt: recentIso(2_000) });
+      const fake = createFakePaseo({ agents: [child, sibling, parent, ...settled], workspaces: [workspace()] });
+      fake.failNextAgentList((options) => Boolean(options.filter?.statuses?.includes("running")));
+      const older = fake.holdRefreshes();
+      const board = await mountTasks(fake);
+      const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+      vi.useFakeTimers();
+      const releases = [older, fake.holdRefreshes()];
+      const ready = fake.holdReady();
+      try {
+        await act(async () => {
+          void board.current.refreshParent("p");
+        });
+        const initial = reads();
+        expect(initial).toBeGreaterThanOrEqual(2);
+        // The older read stays out. Both paged lists send a remove for each update.
+        for (let round = 0; round < 2; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent({ ...parent, title: `step ${round}`, updatedAt: recentIso(50_000 - round * 1_000) }); });
+          await act(async () => { releases[round + 1]!(); });
+          expect(reads()).toBe(initial + round + 1);
+        }
+        await act(async () => {
+          if (end.startsWith("deleted")) fake.removeAgent("p");
+          else fake.upsertAgent({ ...parent, status: "idle", archivedAt: recentIso(0), updatedAt: recentIso(0) });
+        });
+        if (end === "archived after a failed read") fake.failRefreshes(new Error("parent read failed"));
+        await act(async () => { releases.at(-1)!(); });
+        if (end === "archived after a failed read") {
+          expect(board.current.error).toBe("parent read failed");
+          fake.failRefreshes(null);
+          await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+          expect(board.current.error).toBeNull();
+        }
+        await act(async () => { older(); });
+        expect(board.current.byId.get("sibling")?.parent).toMatchObject({ id: "p", missing: true, archived: end.startsWith("deleted") ? null : true });
+        expect(reads()).toBe(initial + (end === "archived after a failed read" ? 4 : 3));
+      } finally {
+        for (const release of releases) release();
+        ready();
+        board.unmount();
+        vi.useRealTimers();
+      }
+    });
+
+    it("retries an owed confirm that failed with no record left", async () => {
+      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [runner, ...settled], workspaces: [workspace()] });
+      const board = await mountTasks(fake, "24h", false);
+      vi.useFakeTimers();
+      const ready = fake.holdReady();
+      const releases = [fake.holdRefreshes()];
+      try {
+        await act(async () => { fake.pushAgentSnapshot({ ...runner, status: "idle", updatedAt: recentIso(90_000) } as never); });
+        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        for (const agent of [runner, { ...runner, status: "idle" as const, archivedAt: recentIso(10_000) }]) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent(agent); });
+          await act(async () => { releases.at(-2)!(); });
+        }
+        // The third read took the archive. Restored and running, it sends one more remove.
+        await act(async () => { fake.upsertAgent({ ...runner, updatedAt: recentIso(0) }); });
+        fake.failRefreshes(new Error("owed read failed"));
+        await act(async () => { releases.at(-1)!(); });
+        expect(board.current.error).toBe("owed read failed");
+        fake.failRefreshes(null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+        expect(board.current.error).toBeNull();
+        expect(fake.calls.filter(({ method }) => method === "agents.ref.refresh")).toHaveLength(5);
+      } finally {
+        for (const release of releases) release();
+        ready();
+        board.unmount();
+        vi.useRealTimers();
       }
     });
 
@@ -7014,6 +7120,45 @@ describe("Tasks data store", () => {
       } finally {
         act(() => renderer.unmount());
         setSubagentLoader(null);
+      }
+    });
+
+    it("retries a provider parent's owed read after the last chase took it archived", async () => {
+      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const parent = activeAgent("parent", { status: "running", updatedAt: recentIso(60_000) });
+      const fake = createFakePaseo({ agents: [parent, ...settled], workspaces: [workspace()] });
+      fake.failNextAgentList((options) => Boolean(options.filter?.statuses?.includes("running")));
+      setSubagentLoader(async () => ({ version: "1", subagents: [subagent("a", { status: "running" })] }));
+      vi.useFakeTimers();
+      const releases = [fake.holdRefreshes()];
+      const board = await mountTasks(fake, "24h", false);
+      const ready = fake.holdReady();
+      const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(reads()).toBe(1);
+        for (const agent of [parent, { ...parent, status: "idle" as const, archivedAt: recentIso(10_000) }]) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent(agent); });
+          await act(async () => { releases.at(-2)!(); });
+          await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+          expect(reads()).toBe(releases.length);
+        }
+        await act(async () => { fake.upsertAgent({ ...parent, updatedAt: recentIso(0) }); });
+        fake.failRefreshes(new Error("provider parent read failed"));
+        await act(async () => { releases.at(-1)!(); });
+        expect(board.current.error).toBe("provider parent read failed");
+        fake.failRefreshes(null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+        expect(board.current.byId.get("parent")?.children.map(({ id }) => id)).toEqual(["a"]);
+        expect(board.current.error).toBeNull();
+        expect(reads()).toBe(5);
+      } finally {
+        for (const release of releases) release();
+        ready();
+        board.unmount();
+        setSubagentLoader(null);
+        vi.useRealTimers();
       }
     });
 

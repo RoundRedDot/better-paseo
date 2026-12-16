@@ -65,6 +65,8 @@ interface Observer {
 interface AgentSubscription {
   id: string;
   options: PaseoAgentListOptions;
+  /** A reconnect answers the pending list on the new connection, or rejects it. */
+  reconnect?: (error?: Error) => void;
   observers: Set<Observer>;
   members: Set<string>;
   /**
@@ -439,16 +441,29 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     const bootstrap = "members" in sub && answerGate_?.match(sub.options) ? answerGate_.gate : null;
     const taken = bootstrap ? snapshot() : null;
     if (bootstrap) sub.bootstrapping = new Map();
-    const ready = options.stalled ? new Promise<never>(() => {}) : (bootstrap ?? readyGate ?? Promise.resolve()).then(() => {
-      sub.answered = true;
-      sub.buffered = [];
-      answered = { ...(taken ?? snapshot()), subscriptionId: sub.id };
-      if ("members" in sub) sub.included = includedOf(answered);
-      for (const observer of sub.observers) observer.snapshot(answered);
-      const pending = sub.bootstrapping;
-      sub.bootstrapping = undefined;
-      if (pending) flushBootstrapped(sub as AgentSubscription, answered, pending);
-      return answered;
+    const ready = new Promise<T & { subscriptionId: string }>((resolve, reject) => {
+      const answer = (list: T) => {
+        sub.answered = true;
+        sub.buffered = [];
+        answered = { ...list, subscriptionId: sub.id };
+        if ("members" in sub) sub.included = includedOf(answered);
+        for (const observer of sub.observers) observer.snapshot(answered);
+        const pending = sub.bootstrapping;
+        sub.bootstrapping = undefined;
+        if (pending) flushBootstrapped(sub as AgentSubscription, answered, pending);
+        resolve(answered);
+      };
+      if ("members" in sub) sub.reconnect = (error) => {
+        // OwnedSubscriptions drops the old connection's snapshot and updates.
+        sub.bootstrapping = undefined;
+        if (error) return reject(error);
+        sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
+        answer(snapshot());
+      };
+      if (options.stalled) return;
+      void (bootstrap ?? readyGate ?? Promise.resolve()).then(() => {
+        if (!sub.answered && !sub.released) answer(taken ?? snapshot());
+      }).catch(reject);
     });
     return {
       get subscriptionId() {
@@ -473,6 +488,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
 
   function failResubscribe(sub: PlainSubscription | AgentSubscription, message: string, drop: () => void) {
     const error = new Error(message);
+    if ("members" in sub) sub.reconnect?.(error);
     for (const observer of [...sub.observers]) observer.error?.(error);
     sub.released = true;
     sub.observers.clear();
@@ -931,19 +947,13 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     reconnectAgentSubscription(index = 0) {
       const sub = [...agentSubs][index];
       if (!sub) return;
-      sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
-      const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
-      sub.included = includedOf(snapshot);
-      for (const observer of sub.observers) observer.snapshot(snapshot);
+      sub.reconnect!();
     },
     /** Send a fresh snapshot to the oldest agent subscription whose options match, as its own reconnect would. */
     reconnectAgentSubscriptionWhere(match: (options: PaseoAgentListOptions) => boolean) {
       const sub = [...agentSubs].find((candidate) => "members" in candidate && match((candidate as AgentSubscription).options)) as AgentSubscription | undefined;
       if (!sub) throw new Error("no matching agent subscription");
-      sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
-      const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
-      sub.included = includedOf(snapshot);
-      for (const observer of sub.observers) observer.snapshot(snapshot);
+      sub.reconnect!();
     },
     /**
      * The reconnect's re-subscribe of the oldest agent subscription whose
@@ -962,12 +972,9 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       failResubscribe(sub, message, () => workspaceSubs.delete(sub));
     },
     reconnectSubscriptions() {
-      for (const sub of agentSubs) {
-        if ("members" in sub) sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
-      }
-      for (const sub of [...agentSubs, ...workspaceSubs, ...labelSubs]) {
+      for (const sub of agentSubs) sub.reconnect!();
+      for (const sub of [...workspaceSubs, ...labelSubs]) {
         const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
-        if ("members" in sub) (sub as AgentSubscription).included = includedOf(snapshot);
         for (const observer of sub.observers) observer.snapshot(snapshot);
       }
     },
