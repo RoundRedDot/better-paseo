@@ -5250,6 +5250,26 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("takes an archived task off an open board whose done list failed, after its wait ended", async () => {
+      const waiting = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+      const fake = createFakePaseo({ agents: [waiting], workspaces: [workspace()] });
+      fake.failNextReady(isDoneList, "done list failed");
+      const board = await mountTasks(fake);
+      try {
+        await settle();
+        expect(board.current.byId.get("a")?.lane).toBe("running");
+        const ended = { ...waiting, waitingOn: 0, updatedAt: recentIso(30_000) };
+        await act(async () => { fake.upsertAgent(ended); });
+        await settle();
+        const archived = { ...ended, archivedAt: recentIso(1_000), updatedAt: recentIso(1_000) };
+        await act(async () => { fake.upsertAgent(archived); });
+        await settle();
+        expect(board.current.byId.has("a")).toBe(false);
+      } finally {
+        board.unmount();
+      }
+    });
+
     it("reads a task by id a bounded number of times while it keeps running, its older copy checked, on a paged waiting list", async () => {
       // Over a page of settled tasks: the daemon sends the waiting list every remove, as for a task that runs.
       const settledOnes = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
@@ -5276,6 +5296,43 @@ describe("Tasks data store", () => {
         expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(2);
       } finally {
         for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
+    it.each(["ends", "begins"] as const)("follows a wait that %s, same update time, between the waiting list's snapshot and its answer", async (change) => {
+      const a = { ...activeAgent("a", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: change === "ends" ? 1 : 0 };
+      const fake = createFakePaseo({ agents: [a], workspaces: [workspace()] });
+      const release = fake.holdSnapshotAnswers();
+      const counts = await mountCounts(fake);
+      try {
+        // Taken, not answered yet: the daemon keeps the update and sends it after the answer.
+        const changed = { ...a, waitingOn: change === "ends" ? 0 : 1 };
+        await act(async () => { fake.upsertAgent(changed); });
+        release();
+        await settle();
+        expect(counts.current).toMatchObject({ ready: true, running: change === "ends" ? 0 : 1 });
+      } finally {
+        release();
+        counts.unmount();
+      }
+    });
+
+    it("keeps a waiting task of the first page when an older copy of it comes while later pages load", async () => {
+      const waiting = Array.from({ length: 201 }, (_, index) => ({ ...activeAgent(`wait-${index}`, { status: "idle", updatedAt: recentIso(60_000 + index * 1_000) }), waitingOn: 1 }));
+      const fake = createFakePaseo({ agents: waiting, workspaces: [workspace()] });
+      const release = fake.holdPages();
+      const counts = await mountCounts(fake);
+      try {
+        await settle();
+        // An older copy of a first-page task, from before its wait began: the paged list carries it.
+        await act(async () => { fake.pushAgentSnapshot({ ...waiting[0]!, waitingOn: 0, updatedAt: recentIso(120_000) } as never); });
+        release();
+        await settle();
+        expect(counts.current).toMatchObject({ ready: true, running: 201 });
+        expect(fake.calls.filter((call) => call.method === "agents.ref.refresh").length).toBeLessThanOrEqual(1);
+      } finally {
+        release();
         counts.unmount();
       }
     });

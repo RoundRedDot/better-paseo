@@ -91,6 +91,28 @@ describe("fake PaseoApi", () => {
     expect(fake.openSubscriptions()).toBe(0);
   });
 
+  it("answers a held snapshot as it was taken, then each agent's last update, dropping one older than its copy", async () => {
+    const fake = createFakePaseo({ agents: [makeAgent({ id: "a", status: "running", updatedAt: at(10) })] });
+    const release = fake.holdSnapshotAnswers();
+    const listed = fake.paseo.agents.list({ filter: { statuses: ["running"] }, subscribe: {} });
+    // The daemon took the request: its snapshot is read.
+    for (let index = 0; index < 8; index += 1) await Promise.resolve();
+    const messages: unknown[] = [];
+    fake.upsertAgent(makeAgent({ id: "a", status: "running", updatedAt: at(11), title: "first" }));
+    fake.upsertAgent(makeAgent({ id: "a", status: "running", updatedAt: at(12), title: "last" }));
+    fake.pushAgentSnapshot(makeAgent({ id: "b", status: "running", updatedAt: at(1) }));
+    fake.upsertAgent(makeAgent({ id: "c", status: "idle" }));
+    release();
+    const result = await listed;
+    result.subscription.subscribe({ snapshot() {}, update: (message) => messages.push(message) });
+    expect(result.entries.map(({ agent }) => agent.updatedAt)).toEqual([at(10)]);
+    expect(messages).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ kind: "upsert", agent: expect.objectContaining({ id: "a", title: "last" }) }) }),
+      expect.objectContaining({ payload: expect.objectContaining({ kind: "upsert", agent: expect.objectContaining({ id: "b" }) }) }),
+    ]);
+    await result.subscription.release();
+  });
+
   it("sends every remove to a subscription whose snapshot had more pages", async () => {
     const fake = createFakePaseo({ agents: [makeAgent({ id: "a", status: "running" }), makeAgent({ id: "b", status: "running" })] });
     const result = await fake.paseo.agents.list({ filter: { statuses: ["running"] }, page: { limit: 1 }, subscribe: {} });

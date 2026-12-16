@@ -78,6 +78,8 @@ interface AgentSubscription {
   released: boolean;
   /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
   buffered?: unknown[];
+  /** Each agent's last update since its snapshot was taken, until the daemon answers (`holdSnapshotAnswers`). */
+  bootstrapping?: Map<string, unknown>;
   /** False until the daemon answered the list (`ready`). */
   answered?: boolean;
 }
@@ -90,6 +92,8 @@ interface PlainSubscription {
   workspaceFilter?: PaseoWorkspaceListOptions["filter"];
   /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
   buffered?: unknown[];
+  /** Each agent's last update since its snapshot was taken, until the daemon answers (`holdSnapshotAnswers`). */
+  bootstrapping?: Map<string, unknown>;
   /** False until the daemon answered the list (`ready`). */
   answered?: boolean;
 }
@@ -98,9 +102,16 @@ interface PlainSubscription {
  * Send an update to a subscription's observers, or keep it for the first one
  * (`OwnedSubscriptions.observe` buffers what arrives before `subscribe`).
  */
-function deliverUpdate(sub: { observers: Set<Observer>; released: boolean; buffered?: unknown[]; answered?: boolean }, message: unknown) {
+function deliverUpdate(sub: { observers: Set<Observer>; released: boolean; buffered?: unknown[]; answered?: boolean; bootstrapping?: Map<string, unknown> }, message: unknown) {
+  if (sub.released) return;
+  // Its snapshot already taken, the daemon keeps each agent's last update until it answers (`bufferOrEmit`).
+  if (sub.bootstrapping) {
+    const payload = (message as { payload?: { agent?: { id: string }; agentId?: string } }).payload;
+    sub.bootstrapping.set(payload?.agent?.id ?? payload?.agentId ?? String(sub.bootstrapping.size), message);
+    return;
+  }
   // Before the daemon answers, its snapshot (taken when it answers) already holds this.
-  if (sub.released || sub.answered === false) return;
+  if (sub.answered === false) return;
   if (sub.observers.size === 0) {
     (sub.buffered ??= []).push(message);
     return;
@@ -376,6 +387,8 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   let nextId = 1;
   /** Holds the ready of subscriptions opened while it is set (`holdReady`); their snapshot is still taken when asked. */
   let readyGate: Promise<void> | null = null;
+  /** `holdSnapshotAnswers`: agent lists take their snapshot at once and answer when this opens. */
+  let answerGate_: Promise<void> | null = null;
   /** `agents.list` calls to reject, first match first (`failNextAgentList`). */
   const listFailures: Array<{ match: (options: PaseoAgentListOptions) => boolean; message: string }> = [];
 
@@ -422,12 +435,19 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     // object `ready` resolves with.
     let answered: (T & { subscriptionId: string }) | null = null;
     sub.answered = false;
-    const ready = options.stalled ? new Promise<never>(() => {}) : (readyGate ?? Promise.resolve()).then(() => {
+    // Under `holdSnapshotAnswers`, an agent list's snapshot is taken now and answered later, as the daemon does.
+    const bootstrap = "members" in sub ? answerGate_ : null;
+    const taken = bootstrap ? snapshot() : null;
+    if (bootstrap) sub.bootstrapping = new Map();
+    const ready = options.stalled ? new Promise<never>(() => {}) : (bootstrap ?? readyGate ?? Promise.resolve()).then(() => {
       sub.answered = true;
       sub.buffered = [];
-      answered = { ...snapshot(), subscriptionId: sub.id };
+      answered = { ...(taken ?? snapshot()), subscriptionId: sub.id };
       if ("members" in sub) sub.included = includedOf(answered);
       for (const observer of sub.observers) observer.snapshot(answered);
+      const pending = sub.bootstrapping;
+      sub.bootstrapping = undefined;
+      if (pending) flushBootstrapped(sub as AgentSubscription, answered, pending);
       return answered;
     });
     return {
@@ -457,6 +477,27 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     sub.released = true;
     sub.observers.clear();
     drop();
+  }
+
+  /**
+   * The updates kept while a snapshot waited for its answer, sent after it as
+   * the daemon's `flushBootstrapped` does: an upsert older than the
+   * snapshot's copy is dropped, and a remove goes only for an agent the
+   * snapshot told of (unless it had more pages).
+   */
+  function flushBootstrapped(sub: AgentSubscription, snapshot: unknown, pending: Map<string, unknown>) {
+    const copies = new Map(((snapshot as { entries?: Array<{ agent: Agent }> }).entries ?? []).map((entry) => [entry.agent.id, entry.agent]));
+    for (const message of pending.values()) {
+      const payload = (message as { payload: { kind: string; agent?: Agent; agentId?: string } }).payload;
+      if (payload.kind === "upsert" && payload.agent) {
+        const copy = copies.get(payload.agent.id);
+        if (copy && Date.parse(payload.agent.updatedAt) < Date.parse(copy.updatedAt)) continue;
+        sub.included?.add(payload.agent.id);
+      } else if (payload.agentId && sub.included && !sub.included.delete(payload.agentId)) {
+        continue;
+      }
+      deliverUpdate(sub, message);
+    }
   }
 
   /** What a subscription's snapshot tells the client of, as the daemon reads it (`resolveAgentSubscriptionSnapshotIds`). */
@@ -687,6 +728,21 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       readyGate = gate;
       return () => {
         if (readyGate === gate) readyGate = null;
+        open();
+      };
+    },
+    /**
+     * Take the snapshot of every agent list subscribed to from now on at once,
+     * and answer it when the returned function runs, as the daemon does
+     * between reading a list and sending it: each agent's last update
+     * meanwhile follows the answer (`flushBootstrapped`).
+     */
+    holdSnapshotAnswers(): () => void {
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      answerGate_ = gate;
+      return () => {
+        if (answerGate_ === gate) answerGate_ = null;
         open();
       };
     },

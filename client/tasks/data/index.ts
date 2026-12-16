@@ -2365,9 +2365,11 @@ function createStore(api: PaseoApi): TaskStore {
         }
       }
       updateRecord(agent, payload.project ?? null);
-      // Held by no other list, it goes; while the done list is open it carries
-      // the same update and takes the task (it goes there, not off the board and back).
-      if (sourceKey === WAITING_KEY && doneConsumers === 0) dropIfUnreferenced(agent.id);
+      // Held by no other list, it goes; a done list that serves (landed or
+      // still to answer) carries the same update and takes the task (it goes
+      // there, not off the board and back). One that fails or is lost lets
+      // such records go (`dropDoneOrphans`).
+      if (sourceKey === WAITING_KEY && !servingList(DONE_SUBSCRIPTION)) dropIfUnreferenced(agent.id);
       if (agent.status === "closed" && (sourceKey !== WAITING_KEY || entries.has(agent.id))) checkGone(agent.id);
       return;
     }
@@ -2668,7 +2670,14 @@ function createStore(api: PaseoApi): TaskStore {
         // The waiting list's snapshot runs on past its waiting agents (to the first that does not wait).
         if (sourceKey === WAITING_KEY && !belongsToActiveList(WAITING_KEY, entry.agent)) continue;
         listed.add(entry.agent.id);
-        if (liveIds?.has(entry.agent.id)) continue;
+        if (liveIds?.has(entry.agent.id)) {
+          // What came live while the pages loaded was older than this copy
+          // (a snapshot sent late), or a remove: neither says what the agent
+          // is now, and the waiting list sets an older settled copy aside.
+          // The agent is read by id.
+          if (epoch(entry.agent.updatedAt) > (latestUpdates.get(entry.agent.id) ?? Number.NEGATIVE_INFINITY) && !confirmChecks.has(entry.agent.id)) confirmAgent(entry.agent.id);
+          continue;
+        }
         // A held attention clear decides when the read lands.
         if (waitsForHeldClear(entry.agent)) {
           nextMembers.add(entry.agent.id);
@@ -2887,6 +2896,7 @@ function createStore(api: PaseoApi): TaskStore {
       own.stopObserver();
       own.stopped?.();
       forgetArrivals(key, own);
+      if (key === DONE_SUBSCRIPTION) dropDoneOrphans();
       scheduleListRecovery(key);
     } else if (replacements.get(key) === own) {
       dropReplacement(key, own);
@@ -4348,7 +4358,18 @@ function createStore(api: PaseoApi): TaskStore {
   function doneListLanded() {
     doneReady = true;
     doneReloading = false;
+    dropDoneOrphans();
     showArchivedLane(archivedAsked);
+  }
+
+  /**
+   * With no done list serving, records no list holds go: one the waiting
+   * list left for the done list to take (its wait ended) would stay with no
+   * list to say it was archived or deleted.
+   */
+  function dropDoneOrphans() {
+    if (servingList(DONE_SUBSCRIPTION)) return;
+    for (const id of [...entries.keys()]) if (memberSetsContaining(id).length === 0) dropIfUnreferenced(id);
   }
 
   /** Draw the archived lane or not: the cards of archived agents and archived workspaces come or go. */
