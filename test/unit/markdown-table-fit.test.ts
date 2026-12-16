@@ -187,6 +187,12 @@ describe("Markdown table width fitting (#56)", () => {
     expect(width(0)).toBe(179);
     expect(width(8)).toBe(179);
     expect(hints()).toHaveLength(1);
+    // One continuous gradient, not stepped strips that band on a phone.
+    const fade = hints()[0]!;
+    expect(fade.children).toHaveLength(0);
+    const paint = Object.assign({}, ...[fade.props.style].flat(Infinity));
+    expect(paint.backgroundColor).toBeUndefined();
+    expect(paint.experimental_backgroundImage ?? paint.backgroundImage).toMatch(/^linear-gradient\(to right, /);
 
     // Scrolling to the right edge dismisses the overflow fade.
     const scroller = renderer.root.find((node: ReactTestInstance) => typeof node.props.onScroll === "function");

@@ -300,11 +300,8 @@ export function MdTable({
         </View>
       </ScrollView>
       {showOverflowHint ? (
-        <View testID="markdown-table-overflow-hint" pointerEvents="none" style={copyStyles.overflowFade}>
-          {OVERFLOW_FADE_ALPHAS.map((alpha, step) => (
-            <View key={step} style={{ flex: 1, backgroundColor: withAlpha(context.tokens.surface0, alpha) }} />
-          ))}
-        </View>
+        <View testID="markdown-table-overflow-hint" pointerEvents="none"
+          style={[copyStyles.overflowFade, overflowFadePaint(context.tokens.surface0)]} />
       ) : null}
       {Platform.OS === "web" ? null : corner.motion ? (
         <Animated.View testID="table-sticky-corner" pointerEvents="box-none" style={[copyStyles.nativeCorner, corner.motion]}>{menu}</Animated.View>
@@ -384,7 +381,17 @@ export function tableFirstLineCenter(cellLineHeight: number): number {
 }
 
 const OVERFLOW_FADE_WIDTH = 24;
-const OVERFLOW_FADE_ALPHAS = [0.15, 0.4, 0.7, 0.92] as const;
+
+/**
+ * One continuous gradient from the surface's own clear stop to the surface.
+ * Stepped strips read as bands on a phone, most of all over selected cells.
+ * Native interpolates `transparent` (clear black) unpremultiplied, which
+ * would paint a grey band, so the clear stop is the surface at alpha 0.
+ */
+function overflowFadePaint(surface: string): ViewStyle {
+  const image = `linear-gradient(to right, ${withAlpha(surface, 0)}, ${surface})`;
+  return (Platform.OS === "web" ? { backgroundImage: image } : { experimental_backgroundImage: image }) as ViewStyle;
+}
 
 const copyStyles = StyleSheet.create({
   outer: { position: "relative" },
@@ -397,7 +404,6 @@ const copyStyles = StyleSheet.create({
     right: 0,
     bottom: 0,
     width: OVERFLOW_FADE_WIDTH,
-    flexDirection: "row",
   },
   content: {
     paddingTop: CORNER_ROOM,
