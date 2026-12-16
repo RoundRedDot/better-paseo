@@ -22,6 +22,11 @@ export interface RenderContext {
    */
   plainProse?: boolean;
   codexDirectives?: boolean;
+  /**
+   * An assistant reply, from any provider: the Feishu bridge's markup in it
+   * (an opening turn phase tag, a `feishu-decision` block) is drawn.
+   */
+  assistantReply?: boolean;
   literalCodex?: boolean;
   blockSelection?: boolean;
   /** Space outside this Markdown root for the reply's first-line translate button. */

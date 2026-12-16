@@ -30,10 +30,10 @@ afterEach(() => {
   act(() => updateEnhancerPreferences({ language: "system" }));
 });
 
-function render(text: string, options: { codexDirectives?: boolean; firstBlock?: boolean; streaming?: boolean } = {}) {
+function render(text: string, options: { assistantReply?: boolean; codexDirectives?: boolean; firstBlock?: boolean; streaming?: boolean } = {}) {
   act(() => {
     renderer = TestRenderer.create(React.createElement(MarkdownView, {
-      text, tokens, variant: "document", replyGutter: 28, codexDirectives: options.codexDirectives ?? true,
+      text, tokens, variant: "document", replyGutter: 28, assistantReply: options.assistantReply ?? true, codexDirectives: options.codexDirectives ?? false,
       firstBlock: options.firstBlock, streaming: options.streaming,
     }));
   });
@@ -115,7 +115,20 @@ describe("turn phase chip in a reply", () => {
     render("[完成] 续行", { firstBlock: false });
     expect(chips()).toHaveLength(0);
     act(() => renderer.unmount());
-    render("[完成] 用户消息", { codexDirectives: false });
+    render("[完成] 用户消息", { assistantReply: false });
     expect(chips()).toHaveLength(0);
+    act(() => renderer.unmount());
+    // Codex directives alone do not make prose a reply.
+    render("[完成] 用户消息", { assistantReply: false, codexDirectives: true });
+    expect(chips()).toHaveLength(0);
+  });
+
+  it.each([false, true])("draws the chip whatever the provider (Codex directives %s)", (codexDirectives) => {
+    // The Feishu bridge drives Claude, Grok and other providers, not only Codex.
+    act(() => updateEnhancerPreferences({ language: "zh" }));
+    render("[完成] 你的专用模拟器建好了。", { codexDirectives });
+    expect(chips()).toHaveLength(1);
+    expect(chips()[0]!.props.accessibilityLabel).toBe("已完成");
+    expect(drawn()).not.toContain("[完成]");
   });
 });

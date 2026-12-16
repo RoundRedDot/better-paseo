@@ -4882,6 +4882,36 @@ describe("TaskDetailCards", () => {
     expect(texts(hostByTestId(tree.root, "detail-message"))).toEqual(["最后回复消息", "任务暂无回复"]);
   });
 
+  it.each(["claude", "grok", "codex"])("draws a %s reply's Feishu turn phase tag as a chip, never a prompt's", async (provider) => {
+    const load = vi.fn();
+    const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
+    const card = { ...sample("sample-failed"), provider };
+    const tree = await render(details(card, { firstPrompt: read("[完成] 用户写的"), humanMessage: read("[进度] 追问"), lastMessage: read("[完成] 你的专用模拟器建好了。") }, "zh"));
+    const views = tree.root.findAllByType(MarkdownView);
+    expect(views.map((node) => node.props.assistantReply === true)).toEqual([false, false, true]);
+    const chips = (id: string) => hostByTestId(tree.root, id).findAll((node) => node.props.testID === "turn-phase-chip" && typeof node.type === "string");
+    expect(chips("detail-message")).toHaveLength(1);
+    expect(chips("detail-prompt")).toHaveLength(0);
+    expect(chips("detail-human")).toHaveLength(0);
+    expect(texts(hostByTestId(tree.root, "detail-message")).join("")).not.toContain("[完成]");
+  });
+
+  it.each(["claude", "grok", "codex"])("draws a %s reply's Feishu decision as a card, never a prompt's", async (provider) => {
+    const load = vi.fn();
+    const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
+    const decision = '```feishu-decision\n{"question":"清掉测试服绑定吗？","options":["清掉","先不要改"],"owner_only":false}\n```';
+    const card = { ...sample("sample-failed"), provider };
+    const tree = await render(details(card, { firstPrompt: read(decision), lastMessage: read(`[待确认]\n\n${decision}`) }, "zh"));
+    const message = texts(hostByTestId(tree.root, "detail-message")).join("|");
+    expect(message).toContain("Feishu · Single choice");
+    expect(message).toContain("清掉测试服绑定吗？");
+    expect(message).not.toContain("owner_only");
+    expect(hostByTestId(tree.root, "detail-message").findAll((node) => node.props.testID === "turn-phase-chip" && typeof node.type === "string")).toHaveLength(1);
+    const prompt = texts(hostByTestId(tree.root, "detail-prompt")).join("|");
+    expect(prompt).not.toContain("Feishu · Single choice");
+    expect(prompt).toContain("owner_only");
+  });
+
   it.each([false, true])("reads, opens and reveals nothing of another host's files on this machine (sidebar file panel %s)", async (panel) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     pointer.hover = true;

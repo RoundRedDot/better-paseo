@@ -629,7 +629,7 @@ describe("agent note above the question", () => {
     const store = createQuestionDialogStore();
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
     expect(shown()).toContain("Finished");
-    expect(tree!.root.findByType(MarkdownView).props).toMatchObject({ text: directive, codexDirectives: provider === "codex" });
+    expect(tree!.root.findByType(MarkdownView).props).toMatchObject({ text: directive, codexDirectives: provider === "codex", assistantReply: true });
     if (provider === "codex") expect(shown()).not.toContain("::browser-complete");
   });
 

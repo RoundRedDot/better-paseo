@@ -44,8 +44,10 @@ function MdBlockBody({ raw, open, first, leading, openingRuleMargin, replyAction
     finishedBefore.current = !open;
   });
 
-  // A Feishu turn phase tag opens the reply only: its first block, in an assistant reply.
-  const phase = first && context.codexDirectives === true ? turnPhaseTag(raw) : null;
+  // A Feishu turn phase tag opens the reply only: its first block, in an
+  // assistant reply from any provider (the bridge drives Claude, Grok and
+  // others, not only Codex).
+  const phase = first && context.assistantReply === true ? turnPhaseTag(raw) : null;
   const source = phase ? phase.rest : raw;
   const tokens = lexBlock(source, open, context.codexDirectives === true);
   // While the block is the open tail, the parts a chunk left alone keep what

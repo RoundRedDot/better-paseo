@@ -2114,7 +2114,7 @@ function TimelineTextBody(props: Inner & {
   const text = translated ?? prompt.text;
   const translationStreaming = inlineTranslationStreaming(props.translation);
   const markdown = <PathContext.Provider value={imagePaths}>
-    <MarkdownView text={text} codexDirectives={codex} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
+    <MarkdownView text={text} codexDirectives={codex} assistantReply={id === "detail-message"} streaming={streaming || translationStreaming} renderText={renderText} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={font} onRevealPath={paths.reveal} />
   </PathContext.Provider>;
   return (
     <View style={{ paddingHorizontal: 6, paddingTop: 4 }}>
