@@ -2,6 +2,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaseoAgentListOptions, PaseoProject, PaseoProviderModelsResult } from "@getpaseo/client";
+import { activeStopChildren, stopTargets } from "../../client/tasks/actions/stop-targets";
 import { ATTENTION_CLEAR_HOLD_MS, LIST_RECOVERY_DELAYS_MS, START_IDLE_HOLD_MS, START_INIT_HOLD_MS, filterLanes, holdTasks, releaseTasksHolds, setLabelDefinitionsLoader, setTasksArchivedLane, setLastTurnLoader, setParentOriginsLoader, setProjectIconsLoader, setReadMarksLoader, setSubagentLoader, useTaskCounts, useTasks, withActiveSubtasks, type CountScope, withLastTurn, withReadMark, withSubagentCards, withSubagents, withUnreadMark, setUnreadMarksLoader, setUnreadClearer, openedTask, planTitle, type LastTurnLoader, type TasksHandle } from "../../client/tasks/data";
 import type { ProviderSubagent } from "../../shared/tasks-rpc";
 import { EMPTY_FILTERS, LANE_ORDER, type LaneId, type LaneModel, type TaskCard, type TaskChild } from "../../client/tasks/model";
@@ -116,6 +117,51 @@ async function mountTasks(fake: Fake, doneWindow: "24h" | "7d" | "all" = "24h", 
   });
   return { get current() { return current; }, renderer, unmount: () => act(() => renderer.unmount()) };
 }
+
+it("does not let an older waiting snapshot keep a settled task running", async () => {
+  const settled = { ...activeAgent("late", { status: "idle", updatedAt: recentIso(1_000) }), waitingOn: 0 };
+  const older = { ...activeAgent("late", { status: "idle", updatedAt: recentIso(60_000) }), waitingOn: 1 };
+  const fake = createFakePaseo({ agents: [settled], workspaces: [workspace()] });
+  const mounted = await mountTasks(fake);
+  try {
+    expect(mounted.current.byId.get("late")?.lane).toBe("done");
+    await act(async () => {
+      fake.pushAgentSnapshot(older as never);
+      for (let index = 0; index < 16; index += 1) await Promise.resolve();
+    });
+    expect(mounted.current.byId.get("late")?.lane).toBe("done");
+    expect(mounted.current.byId.get("late")?.waitingOn).toBeUndefined();
+  } finally {
+    mounted.unmount();
+  }
+});
+
+it("applies an ended wait at once even while a read of the same task is held", async () => {
+  vi.useFakeTimers();
+  try {
+    const at = recentIso(60_000);
+    const unread = { ...activeAgent("held", { status: "idle", updatedAt: at, requiresAttention: true, attentionReason: "finished" }), waitingOn: 1 };
+    const read = { ...activeAgent("held", { status: "idle", updatedAt: at, requiresAttention: false, attentionReason: null }), waitingOn: 1 };
+    const readSettled = { ...read, waitingOn: 0 };
+    const fake = createFakePaseo({ agents: [unread], workspaces: [workspace()] });
+    const mounted = await mountTasks(fake);
+    try {
+      expect(mounted.current.byId.get("held")).toMatchObject({ lane: "running", waitingOn: 1 });
+      // A read elsewhere: held for the archive that may follow.
+      await act(async () => { fake.pushAgentSnapshot(read as never); await Promise.resolve(); });
+      // The same moment, the work it waited on ends: a different state, applied now.
+      await act(async () => { fake.pushAgentSnapshot(readSettled as never); await Promise.resolve(); });
+      expect(mounted.current.byId.get("held")).toMatchObject({ lane: "done", status: "done" });
+      await act(async () => { vi.advanceTimersByTime(ATTENTION_CLEAR_HOLD_MS + 50); await Promise.resolve(); });
+      expect(mounted.current.byId.get("held")).toMatchObject({ lane: "done", status: "done" });
+      expect(mounted.current.byId.get("held")?.waitingOn).toBeUndefined();
+    } finally {
+      mounted.unmount();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("keeps an idle agent the daemon counts as waiting in the running lane, without a Stop of its own", async () => {
   const waiting = { ...activeAgent("waiting"), waitingOn: 3, backgroundWork: { count: 5, runningCount: 2 } };
@@ -6272,6 +6318,33 @@ describe("Tasks data store", () => {
       expect(cardTimer(card, now, "en")?.text).toBe(cardTimer({ ...card, lane: "done" }, now, "en")?.text);
     });
 
+    it("offers no Stop through a child that only waits on work, and one through its running grandchild", async () => {
+      const child = { ...activeAgent("child", { status: "idle", updatedAt: recentIso(60_000), labels: { "paseo.parent-agent-id": "parent" } }), waitingOn: 1 };
+      const fake = createFakePaseo({
+        agents: [activeAgent("parent", { status: "idle", updatedAt: recentIso(120_000) }), child],
+        workspaces: [workspace()],
+      });
+      const mounted = await mountTasks(fake);
+      try {
+        const parent = () => mounted.current.byId.get("parent")!;
+        const byId = (id: string) => mounted.current.byId.get(id);
+        expect(parent()).toMatchObject({ lane: "running", stoppable: false });
+        expect(parent().children).toEqual([expect.objectContaining({ id: "child", status: "running", stopless: true })]);
+        expect(activeStopChildren(parent())).toEqual([]);
+        expect(stopTargets(parent(), true, byId)).toEqual([]);
+        // A grandchild starts a turn under the waiting child: Stop now reaches it.
+        await act(async () => {
+          fake.upsertAgent(activeAgent("grandchild", { status: "running", labels: { "paseo.parent-agent-id": "child" } }));
+          for (let index = 0; index < 8; index += 1) await Promise.resolve();
+        });
+        expect(parent().children[0]?.stopless).toBeUndefined();
+        expect(activeStopChildren(parent()).map((row) => row.id)).toEqual(["child"]);
+        expect(stopTargets(parent(), true, byId)).toEqual(["grandchild"]);
+      } finally {
+        mounted.unmount();
+      }
+    });
+
     it("keeps a parent running while its child waits on work the daemon counts", async () => {
       const child = activeAgent("child", { status: "idle", updatedAt: recentIso(60_000), labels: { "paseo.parent-agent-id": "parent" } });
       const waitingChild = { ...child, waitingOn: 1 };
@@ -6689,6 +6762,23 @@ describe("Tasks data store, archived lane", () => {
       expect(mounted.current.byId.get(target.id)?.lane).toBe("running");
     } finally {
       release();
+      mounted.unmount();
+    }
+  });
+
+  it("finds a read task still waiting on work beyond the done window and the first page, and lets it go once it settles", async () => {
+    const target = { ...activeAgent("old-waiting", { status: "idle", updatedAt: recentIso(3 * 86_400_000) }), waitingOn: 1 };
+    const settled = { ...target, waitingOn: 0 };
+    const fake = createFakePaseo({ agents: [target,
+      ...Array.from({ length: 201 }, (_, index) => activeAgent(`new-${index}`, { status: "idle", updatedAt: recentIso(1_000 + index) })),
+    ], workspaces: [workspace()] });
+    const mounted = await mountArchived(fake, false);
+    try {
+      await vi.waitFor(() => expect(mounted.current.byId.get("old-waiting")).toMatchObject({ lane: "running", waitingOn: 1, waitingOnSubtasks: true }));
+      await act(async () => fake.upsertAgent(settled));
+      expect(mounted.current.byId.get("old-waiting")).toBeUndefined();
+      expect(mounted.current.lanes.running.cards).toEqual([]);
+    } finally {
       mounted.unmount();
     }
   });

@@ -1,8 +1,17 @@
 import type { TaskCard } from "../model";
 
-/** Active direct Paseo children; provider subagents cannot be stopped independently. */
+/**
+ * Active direct Paseo children; provider subagents cannot be stopped
+ * independently, and a child through which Stop reaches no turn (`stopless`)
+ * is not a target either.
+ */
 export function activeStopChildren(card: TaskCard) {
-  return card.children.filter((child) => child.kind !== "provider" && (child.status === "running" || child.status === "needs_input"));
+  return card.children.filter((child) => child.kind !== "provider" && child.stopless !== true && (child.status === "running" || child.status === "needs_input"));
+}
+
+/** Stop on this card reaches a turn: its own, or one of a Paseo descendant's. */
+export function reachesStop(card: Pick<TaskCard, "stoppable" | "children">): boolean {
+  return card.stoppable || activeStopChildren(card as TaskCard).length > 0;
 }
 
 /** Resolve actual agents, traversing idle parents instead of stopping their aggregate running state. */

@@ -27,6 +27,7 @@ import { classifyAgent } from "../agent-state-bucket";
 import { resolveTasksLanguage } from "../i18n";
 import { fallbackLabelColor } from "../label-colors";
 import { subagentModel, subagentType } from "../subagent-type";
+import { reachesStop } from "../actions/stop-targets";
 import { matchesTaskSearch } from "./search";
 import { setRouteOwner } from "./route-owner";
 export { ownerApi } from "./route-owner";
@@ -1098,6 +1099,11 @@ function waitingCount(agent: { waitingOn?: number; backgroundWork?: { count: num
   return agent.waitingOn ?? agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0;
 }
 
+/** Settled, yet the daemon counts work it waits on: its card stays running (`withActiveSubtasks`). */
+function waitsOnWork(agent: PaseoAgent): boolean {
+  return isDone(agent) && !agent.activeTurn && waitingCount(agent) > 0;
+}
+
 function buildBaseCard(
   entry: AgentEntry,
   workspace: PaseoWorkspace | undefined,
@@ -1149,7 +1155,7 @@ function buildBaseCard(
   const pullRequest = workspace?.githubRuntime?.pullRequest;
   const permission = pendingPermissions[0];
   const plan = permission ? planText(permission) : null;
-  const waitingOn = isDone(agent) && !agent.activeTurn ? waitingCount(agent) : 0;
+  const waitingOn = waitsOnWork(agent) ? waitingCount(agent) : 0;
 
   return {
     id: agent.id,
@@ -1594,6 +1600,8 @@ function createStore(api: PaseoApi): TaskStore {
       agent.lastError ?? null,
       agent.archivedAt ?? null,
       agent.activeTurn ? agent.activeTurn.turnId : null,
+      // The work it waits on keeps a settled task running; the count can change without updatedAt.
+      waitingCount(agent),
       agent.updatedAt,
     ]);
   }
@@ -1980,6 +1988,7 @@ function createStore(api: PaseoApi): TaskStore {
                     lane: child.lane,
                     timing: child.timing,
                     ...(child.waitingOnSubtasks ? { waitingOnSubtasks: true } : null),
+                    ...((child.status === "running" || child.status === "needs_input") && !reachesStop(child) ? { stopless: true as const } : null),
                   }
                 : null;
             })
@@ -1994,7 +2003,7 @@ function createStore(api: PaseoApi): TaskStore {
     cards.set(id, next);
     // A parent's row and lane follow its children's status: a child that
     // starts or stops waiting on its own subtasks reaches up the chain.
-    if (liveParentId && (previous?.status !== next.status || previous?.lane !== next.lane) && !refreshingParents.has(liveParentId)) {
+    if (liveParentId && (previous?.status !== next.status || previous?.lane !== next.lane || (previous !== undefined && reachesStop(previous) !== reachesStop(next))) && !refreshingParents.has(liveParentId)) {
       refreshingParents.add(id);
       try {
         refreshFinalCard(liveParentId);
@@ -2198,6 +2207,8 @@ function createStore(api: PaseoApi): TaskStore {
     if (!shown?.requiresAttention || agent.requiresAttention || agent.attentionReason || agent.archivedAt || shown.archivedAt) return false;
     if ((agent.pendingPermissions ?? []).length > 0 || (shown.pendingPermissions ?? []).length > 0) return false;
     if (agent.activeTurn || (agent.lastError ?? null) !== (shown.lastError ?? null)) return false;
+    // Work it waits on that started or ended can move its lane: not only a read.
+    if (waitingCount(agent) !== waitingCount(shown)) return false;
     return epoch(agent.updatedAt) === epoch(shown.updatedAt) && agent.status === shown.status;
   }
 
@@ -3992,7 +4003,9 @@ function createStore(api: PaseoApi): TaskStore {
 
   function historyCandidate(agent: PaseoAgent, windows: readonly DoneWindow[], archived: boolean): boolean {
     if (!isDone(agent)) return false;
-    if (!isArchived(agent)) return Boolean(agent.lastError);
+    // Outside the done window and on no live list, a settled failure still asks
+    // for review and a task still waiting on work still runs: the scan keeps both.
+    if (!isArchived(agent)) return Boolean(agent.lastError) || waitsOnWork(agent);
     if (!archived) return false;
     const now = Date.now();
     const archiveAge = now - Date.parse(agent.archivedAt!);

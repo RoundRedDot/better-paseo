@@ -216,6 +216,12 @@ export interface TaskChild {
   timing?: TaskTiming;
   /** The child is idle but its own subtasks or awaited work still run (`TaskCard.waitingOnSubtasks`). */
   waitingOnSubtasks?: boolean;
+  /**
+   * Running or waiting for input, yet Stop reaches no turn through it: its own
+   * turn has ended and no Paseo descendant runs one (it waits on background
+   * work, or only on attention). Its parent's Stop leaves it out.
+   */
+  stopless?: true;
 }
 
 export interface TaskCard {
