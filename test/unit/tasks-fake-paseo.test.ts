@@ -75,6 +75,50 @@ describe("fake PaseoApi", () => {
     expect(fake.openSubscriptions()).toBe(0);
   });
 
+  it.each(["all", "oldest", "failure"] as const)("settles a held workspace list on reconnect by %s", async (how) => {
+    const fake = createFakePaseo();
+    const release = fake.holdReady();
+    const pending = fake.paseo.workspaces.list({ subscribe: {} });
+    const answer = pending.then((list) => list.entries[0]?.id, (error: Error) => error.message);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    fake.upsertWorkspace(makeWorkspace({ id: "fresh" }));
+    if (how === "failure") fake.failWorkspaceResubscribe();
+    if (how === "oldest") fake.reconnectOldestWorkspaceSubscription();
+    if (how === "all") fake.reconnectSubscriptions();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const beforeRelease = await Promise.race([answer, Promise.resolve("still pending")]);
+    release();
+    expect(beforeRelease).toBe(how === "failure" ? "resubscribe failed" : "fresh");
+    if (how !== "failure") await (await pending).subscription.release();
+    expect(fake.openSubscriptions()).toBe(0);
+  });
+
+  it("settles held labels and discards pre-reconnect updates before replay", async () => {
+    const fake = createFakePaseo({ withLabelsAndIcons: true });
+    const workspaces = fake.paseo.workspaces as unknown as {
+      listLabels(options: { subscribe: {} }): Promise<{ subscription: {
+        ready: Promise<unknown>;
+        subscribe(observer: { snapshot(value: unknown): void; update(value: unknown): void }): void;
+        release(): Promise<void>;
+      } }>;
+    };
+    const release = fake.holdReady();
+    const { subscription } = await workspaces.listLabels({ subscribe: {} });
+    const labels = [{ name: "fresh", color: "red" }];
+    fake.setLabels(labels);
+    fake.reconnectSubscriptions();
+    const answer = await Promise.race([subscription.ready, Promise.resolve("still pending")]);
+    release();
+    expect(answer).toMatchObject({ labels });
+    fake.setLabels([]);
+    fake.setLabels(labels);
+    fake.reconnectSubscriptions();
+    const messages: unknown[] = [];
+    subscription.subscribe({ snapshot: (value) => messages.push(value), update: (value) => messages.push(value) });
+    expect(messages).toMatchObject([{ labels }]);
+    await subscription.release();
+  });
+
   it("filters, sorts and pages agents", async () => {
     const fake = createFakePaseo({
       agents: [

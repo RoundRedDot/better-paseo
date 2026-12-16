@@ -76,7 +76,6 @@ interface AgentSubscription {
    * sends every remove.
    */
   included?: Set<string> | null;
-  snapshot: () => unknown;
   released: boolean;
   /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
   buffered?: unknown[];
@@ -88,8 +87,8 @@ interface AgentSubscription {
 
 interface PlainSubscription {
   id: string;
+  reconnect?: (error?: Error) => void;
   observers: Set<Observer>;
-  snapshot: () => unknown;
   released: boolean;
   workspaceFilter?: PaseoWorkspaceListOptions["filter"];
   /** Messages sent before anyone subscribed, replayed to the first observer as the SDK does. */
@@ -428,7 +427,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
   }
 
   function makeSubscription<T>(sub: PlainSubscription | AgentSubscription, snapshot: () => T, onRelease: () => void) {
-    sub.snapshot = snapshot;
     // As the SDK (`OwnedSubscriptions.observe`): the snapshot is the daemon's
     // answer, taken when it answers (one socket, so it comes after everything
     // the daemon sent before it and before everything after); messages sent
@@ -453,11 +451,11 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         if (pending) flushBootstrapped(sub as AgentSubscription, answered, pending);
         resolve(answered);
       };
-      if ("members" in sub) sub.reconnect = (error) => {
+      sub.reconnect = (error) => {
         // OwnedSubscriptions drops the old connection's snapshot and updates.
         sub.bootstrapping = undefined;
         if (error) return reject(error);
-        sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
+        if ("members" in sub) sub.members = new Set([...agents.values()].filter((agent) => matchesAgent(agent, sub.options)).map((agent) => agent.id));
         answer(snapshot());
       };
       if (options.stalled) return;
@@ -488,7 +486,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
 
   function failResubscribe(sub: PlainSubscription | AgentSubscription, message: string, drop: () => void) {
     const error = new Error(message);
-    if ("members" in sub) sub.reconnect?.(error);
+    sub.reconnect!(error);
     for (const observer of [...sub.observers]) observer.error?.(error);
     sub.released = true;
     sub.observers.clear();
@@ -557,7 +555,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         options: listOptions,
         observers: new Set(),
         members: new Set([...agents.values()].filter((agent) => matchesAgent(agent, listOptions)).map((agent) => agent.id)),
-        snapshot: () => ({ requestId: result.requestId, ...page(listOptions) }),
         released: false,
       };
       agentSubs.add(sub);
@@ -627,7 +624,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
         id: `sub-${nextId++}`,
         workspaceFilter: listOptions.filter,
         observers: new Set(),
-        snapshot: () => ({ requestId, ...page() }),
         released: false,
       };
       workspaceSubs.add(sub);
@@ -659,7 +655,6 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       const sub: PlainSubscription = {
         id: `sub-${nextId++}`,
         observers: new Set(),
-        snapshot: () => ({ requestId: result.requestId, labels: [...labels] }),
         released: false,
       };
       labelSubs.add(sub);
@@ -899,8 +894,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
     reconnectOldestWorkspaceSubscription() {
       const sub = [...workspaceSubs][0];
       if (!sub) throw new Error("no workspace subscription");
-      const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
-      for (const observer of sub.observers) observer.snapshot(snapshot);
+      sub.reconnect!();
     },
     /** Let later list calls through at once; the calls already held stay held until their release. */
     passNewPages() {
@@ -972,11 +966,7 @@ export function createFakePaseo(options: FakePaseoOptions = {}) {
       failResubscribe(sub, message, () => workspaceSubs.delete(sub));
     },
     reconnectSubscriptions() {
-      for (const sub of agentSubs) sub.reconnect!();
-      for (const sub of [...workspaceSubs, ...labelSubs]) {
-        const snapshot = { ...(sub.snapshot() as object), subscriptionId: sub.id };
-        for (const observer of sub.observers) observer.snapshot(snapshot);
-      }
+      for (const sub of [...agentSubs, ...workspaceSubs, ...labelSubs]) sub.reconnect!();
     },
   };
 }

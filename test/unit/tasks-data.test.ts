@@ -5669,6 +5669,76 @@ describe("Tasks data store", () => {
       }
     });
 
+    it("starts a fresh chase after a failed read and an accepted wait", async () => {
+      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const runner = activeAgent("a", { status: "running", updatedAt: recentIso(60_000) });
+      const stale = { ...runner, status: "idle" as const, updatedAt: recentIso(90_000) };
+      const fake = createFakePaseo({ agents: [runner, ...settled], workspaces: [workspace()] });
+      const counts = await mountCounts(fake);
+      const releases = [fake.holdRefreshes()];
+      try {
+        await act(async () => { fake.pushAgentSnapshot(stale); });
+        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        for (let round = 0; round < 2; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { fake.upsertAgent({ ...runner, updatedAt: recentIso(50_000 - round * 1_000) }); });
+          await act(async () => { releases[round]!(); });
+        }
+        await act(async () => { releases[2]!(new Error("read failed")); });
+        await act(async () => { fake.upsertAgent({ ...stale, waitingOn: 1, updatedAt: recentIso(30_000) } as never); });
+        expect(counts.current.running).toBe(1);
+        await act(async () => { fake.upsertAgent({ ...runner, updatedAt: recentIso(20_000) }); });
+        expect(counts.current.running).toBe(0);
+        // A new stale copy starts a new chain. Its first read must sit out the archive.
+        releases.push(fake.holdRefreshes());
+        await act(async () => { fake.pushAgentSnapshot(stale); });
+        await act(async () => { fake.upsertAgent({ ...stale, archivedAt: recentIso(0), updatedAt: recentIso(0) }); });
+        releases.push(fake.holdRefreshes());
+        await act(async () => { releases[3]!(); });
+        expect(counts.current.running).toBe(0);
+        await act(async () => { releases[4]!(); });
+        expect(counts.current.running).toBe(0);
+        expect(fake.calls.filter(({ method }) => method === "agents.ref.refresh")).toHaveLength(5);
+      } finally {
+        for (const release of releases) release();
+        counts.unmount();
+      }
+    });
+
+    it("charges only the outstanding parent read after a faster confirm lands", async () => {
+      const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
+      const parent = activeAgent("p", { status: "idle", title: "old", updatedAt: recentIso(60_000) });
+      const child = activeAgent("child", { status: "running", labels: { "paseo.parent-agent-id": "p" }, updatedAt: recentIso(1_000) });
+      const fake = createFakePaseo({ agents: [child, parent, ...settled], workspaces: [workspace()] });
+      const releases = [fake.holdRefreshes()];
+      const board = await mountTasks(fake, "24h", false);
+      const reads = () => fake.calls.filter(({ method }) => method === "agents.ref.refresh").length;
+      try {
+        expect(reads()).toBe(1);
+        await act(async () => { fake.failAgentResubscribeWhere((options) => Boolean(options.filter?.statuses?.includes("running"))); });
+        await act(async () => { fake.upsertAgent({ ...parent, archivedAt: recentIso(50_000), updatedAt: recentIso(50_000) }); });
+        fake.passNewRefreshes();
+        await act(async () => { fake.pushAgentSnapshot({ ...parent, updatedAt: recentIso(90_000) }); });
+        expect(reads()).toBe(2);
+        // The confirm found the archive. Only the already stale parent read is still out.
+        const running = { ...parent, status: "running" as const, title: "restored", updatedAt: recentIso(40_000) };
+        await act(async () => { fake.upsertAgent(running); });
+        for (let round = 0; round < 3; round += 1) {
+          releases.push(fake.holdRefreshes());
+          await act(async () => { releases[round]!(); });
+          expect(reads()).toBe(3 + round);
+          expect(board.current.byId.get("child")?.parent?.archived).toBeNull();
+          if (round < 2) await act(async () => { fake.upsertAgent({ ...running, title: `step ${round}`, updatedAt: recentIso(30_000 - round * 1_000) }); });
+        }
+        await act(async () => { releases[3]!(); });
+        expect(board.current.byId.get("child")?.parent?.title).toBe("step 1");
+        expect(reads()).toBe(5);
+      } finally {
+        for (const release of releases) release();
+        board.unmount();
+      }
+    });
+
     it.each(["archived", "deleted", "archived after a failed read", "deleted with an active child"] as const)("rechecks a background task's parent on its sibling's card when it is %s past the chase limit", async (end) => {
       const settled = Array.from({ length: 205 }, (_, index) => activeAgent(`old-${index}`, { status: "idle", updatedAt: recentIso(3_600_000 + index * 1_000) }));
       const active = end === "deleted with an active child";
