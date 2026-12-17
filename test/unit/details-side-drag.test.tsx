@@ -37,6 +37,8 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   const docListeners = new Map<string, Listener>();
   const doc = {
     defaultView: {
+      addEventListener: (name: string, handler: Listener) => docListeners.set(name, handler),
+      removeEventListener: (name: string) => docListeners.delete(name),
       requestAnimationFrame: (callback: () => void) => frames.push(callback),
       cancelAnimationFrame: (id: number) => { frames[id - 1] = () => {}; },
     },
@@ -45,12 +47,13 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   };
   const edgeListeners = new Map<string, Listener>();
   const panelStyle: Record<string, string> = {};
+  const toggleAttribute = vi.fn();
   const setAttribute = vi.fn();
   const removeAttribute = vi.fn();
   const createNodeMock = (element: React.ReactElement) => {
     const id = (element.props as { testID?: string }).testID;
     if (id === "details-side") return { style: Object.assign(panelStyle, { setProperty() {}, removeProperty() {} }) };
-    if (id === "details-side-edge") return { ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {}, setAttribute, removeAttribute };
+    if (id === "details-side-edge") return { parentElement: { toggleAttribute }, ownerDocument: doc, addEventListener: (name: string, handler: Listener) => edgeListeners.set(name, handler), removeEventListener() {}, setAttribute, removeAttribute };
     return null;
   };
   let renders = 0;
@@ -76,7 +79,13 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   expect(renderer!.root.findAll((node) => node.props.testID === "details-side-grabber")).toHaveLength(0);
   const before = renders;
   const event = (clientX: number) => ({ button: 0, clientX, preventDefault() {} });
+  act(() => edgeListeners.get("pointermove")!(event(1000)));
+  expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", true);
+  act(() => edgeListeners.get("pointerleave")!(event(990)));
+  expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", false);
   act(() => edgeListeners.get("pointerdown")!(event(1000)));
+  act(() => edgeListeners.get("pointerleave")!(event(990)));
+  expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", true);
   expect(setAttribute).not.toHaveBeenCalled();
   // Three moves in one frame: one write, the last.
   act(() => {
@@ -98,6 +107,7 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   // A move still waiting for its frame lands with the release, then the panel renders at that width.
   act(() => docListeners.get("pointermove")!(event(880)));
   act(() => docListeners.get("pointerup")!(event(880)));
+  expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", false);
   expect(removeAttribute).toHaveBeenCalledWith("data-bcresizing");
   expect(panelStyle.width).toBe(`${start + 120}px`);
   expect(drawnWidth()).toBe(start + 120);
@@ -114,6 +124,14 @@ it("writes a dragged width to the page once a frame and renders the panel once, 
   act(() => docListeners.get("pointermove")!(event(2000)));
   act(() => docListeners.get("pointerup")!(event(2000)));
   expect(drawnWidth()).toBe(360);
+  for (const name of ["pointercancel", "blur"]) {
+    act(() => edgeListeners.get("pointerdown")!(event(1000)));
+    act(() => docListeners.get(name)!(event(1000)));
+    expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", false);
+  }
+  act(() => edgeListeners.get("pointerdown")!(event(1000)));
+  act(() => renderer!.unmount());
+  expect(toggleAttribute).toHaveBeenLastCalledWith("data-bcresizepanel", false);
 });
 
 it.each(["ios", "android"])("moves only the %s tablet guide during a drag and commits the bounded width on release", (os) => {

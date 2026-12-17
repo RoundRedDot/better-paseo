@@ -36,6 +36,9 @@ function rules(foreground: string): string {
   const shown = `[data-bcresize]:hover [data-bcresizetrack], [data-bcresize][${RESIZING_ATTR}] [data-bcresizetrack]`;
   const moving = `[data-bcresize]:hover [data-bcresizeindicator], [data-bcresize][${RESIZING_ATTR}] [data-bcresizeindicator]`;
   return `
+[data-bcresizepanel] iframe {
+  pointer-events: none;
+}
 [data-bcresizetrack] {
   opacity: 0;
   -webkit-mask-image: ${ends};

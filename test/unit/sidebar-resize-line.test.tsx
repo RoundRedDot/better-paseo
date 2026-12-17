@@ -26,6 +26,7 @@ it("shows the shared line on hover and keeps it visible while resizing", () => {
   expect(style.textContent).toContain("[data-bcresize][data-bcresizing] [data-bcresizetrack]");
   expect(style.textContent).toContain("[data-bcresize]:hover [data-bcresizetrack]");
   expect(style.textContent).toContain("[data-bcresize]:hover [data-bcresizeindicator]");
+  expect(style.textContent).toContain('[data-bcresizepanel] iframe {\n  pointer-events: none;');
   expect(style.textContent).toContain("transition-delay: 100ms");
   expect(style.textContent).toContain("transition-delay: 0s");
   act(() => renderer!.unmount());

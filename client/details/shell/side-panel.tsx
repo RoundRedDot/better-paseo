@@ -271,6 +271,13 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
   let pending: number | null = null;
   let frame = 0;
   let moved = false;
+  // A fast first move can cross into the iframe before pointerdown paints.
+  // Release on pointerup even if the handle is still hovered.
+  const panel = element.parentElement;
+  const shield = () => panel?.toggleAttribute("data-bcresizepanel", true);
+  const unshield = () => {
+    if (!start) panel?.toggleAttribute("data-bcresizepanel", false);
+  };
   const flush = () => {
     frame = 0;
     if (pending === null) return;
@@ -295,6 +302,7 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
   const end = () => {
     if (!start) return;
     start = null;
+    unshield();
     setResizing(element, false);
     if (frame) view?.cancelAnimationFrame(frame);
     flush();
@@ -302,17 +310,22 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
     doc.removeEventListener("pointermove", move);
     doc.removeEventListener("pointerup", end);
     doc.removeEventListener("pointercancel", end);
+    view?.removeEventListener("blur", end);
   };
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return;
     event.preventDefault();
     moved = false;
+    shield();
     followPointer(element, indicator as HTMLElement | null, event.clientY);
     start = { x: event.clientX, width: read() };
     doc.addEventListener("pointermove", move);
     doc.addEventListener("pointerup", end);
     doc.addEventListener("pointercancel", end);
+    view?.addEventListener("blur", end);
   };
+  element.addEventListener("pointermove", shield);
+  element.addEventListener("pointerleave", unshield);
   element.addEventListener("pointerdown", down);
   return () => {
     if (frame) view?.cancelAnimationFrame(frame);
@@ -323,6 +336,10 @@ function bindEdgeDrag(node: unknown, indicator: unknown, read: () => number, beg
     doc.removeEventListener("pointermove", move);
     doc.removeEventListener("pointerup", end);
     doc.removeEventListener("pointercancel", end);
+    view?.removeEventListener("blur", end);
+    unshield();
+    element.removeEventListener("pointermove", shield);
+    element.removeEventListener("pointerleave", unshield);
     element.removeEventListener("pointerdown", down);
   };
 }
