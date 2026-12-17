@@ -5,7 +5,10 @@
 #   no flag  the domain, `www.` and `m.` in front of it
 #   *        the domain and every name under it
 #   -        this exact name only
-# The icon source is the host whose favicon is taken (the domain by default).
+# The icon source is the host whose favicon is taken from Google (the domain by
+# default), or an https address of the site's own icon (PNG, SVG or ICO) where
+# Google still serves an old one. Checked against each site's own icon on
+# 2026-12-17.
 # Regenerate with `node scripts/build-builtin-favicons.mjs` (see its header).
 
 ## The most visited websites (Tranco list, infrastructure and CDN names left out)
@@ -61,7 +64,7 @@ reddit.com *
 webex.com
 openai.com *
 samsung.com
-t-online.de
+t-online.de https://www.t-online.de/favicon-32x32.png
 nih.gov
 android.com
 dropbox.com
@@ -82,7 +85,7 @@ paypal.com
 snapchat.com
 flickr.com
 theguardian.com
-soundcloud.com
+soundcloud.com https://a-v2.sndcdn.com/assets/images/sc-icons/favicon-48x48-8466dd3758.png
 ebay.com
 kaspersky.com
 medium.com
@@ -106,7 +109,7 @@ imdb.com
 zendesk.com
 hubspot.com
 salesforce.com
-ibm.com
+ibm.com https://www.ibm.com/favicon.ico
 nature.com
 slack.com
 
@@ -115,7 +118,7 @@ githubusercontent.com * github.com
 gitlab.com *
 bitbucket.org *
 gitee.com *
-stackoverflow.com *
+stackoverflow.com * https://cdn.sstatic.net/Sites/stackoverflow/Img/favicon.ico
 stackexchange.com *
 superuser.com
 serverfault.com
@@ -163,9 +166,9 @@ jetbrains.com *
 code.visualstudio.com - code.visualstudio.com
 marketplace.visualstudio.com - marketplace.visualstudio.com
 learn.microsoft.com - learn.microsoft.com
-aws.amazon.com - aws.amazon.com
-docs.aws.amazon.com - aws.amazon.com
-amazonaws.com * aws.amazon.com
+aws.amazon.com - https://a0.awsstatic.com/libra-css/images/site/fav/favicon.ico
+docs.aws.amazon.com - https://a0.awsstatic.com/libra-css/images/site/fav/favicon.ico
+amazonaws.com * https://a0.awsstatic.com/libra-css/images/site/fav/favicon.ico
 cloud.google.com - cloud.google.com
 postgresql.org *
 dev.mysql.com - dev.mysql.com
@@ -218,7 +221,7 @@ juejin.cn *
 csdn.net *
 segmentfault.com *
 v2ex.com *
-zhihu.com *
+zhihu.com * https://static.zhihu.com/heifetz/favicon.ico
 cnblogs.com *
 feishu.cn * www.feishu.cn
 larkoffice.com * www.larkoffice.com
@@ -228,7 +231,7 @@ notion.com * app.notion.com
 
 ## Sites whose /favicon.ico is not an image
 nsh.dev *
-manual.nssurge.com - manual.nssurge.com
+manual.nssurge.com - https://manual.nssurge.com/assets/favicon.ico
 nssurge.com *
 alipay.com * b.alipay.com
 support.google.com - support.google.com
@@ -238,7 +241,7 @@ mp.weixin.qq.com - weixin.qq.com
 docs.qq.com - docs.qq.com
 bee-link.com *
 netbird.io *
-lowendtalk.com *
+lowendtalk.com * https://lowendtalk.com/uploads/LowEndTalk.ico
 minisforum.com *
 wiki.metacubex.one - wiki.metacubex.one
 regard.ru *
@@ -246,7 +249,7 @@ www.safe.gov.cn - www.safe.gov.cn
 beian.miit.gov.cn - beian.miit.gov.cn
 gss.mof.gov.cn - gss.mof.gov.cn
 gpui-kit.com *
-heypocket.com *
+heypocket.com * https://heypocket.com/cdn/shop/files/pocket-favicon-brand-guidelines.svg
 hysteria.network *
 llm-frontier.catalystneuro.com - llm-frontier.catalystneuro.com
 racknerd.com * my.racknerd.com

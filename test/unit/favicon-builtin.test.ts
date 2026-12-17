@@ -55,8 +55,9 @@ describe("the generated favicon data", () => {
     for (const raw of list.split("\n")) {
       const line = raw.replace(/#.*/, "").trim();
       if (!line) continue;
-      const [domain, flag = ""] = line.split(/\s+/);
-      listed.set(domain!, flag);
+      // `<domain> [flag] [icon source]`: the source may follow the domain directly.
+      const [domain, second = ""] = line.split(/\s+/);
+      listed.set(domain!, second === "*" || second === "-" ? second : "");
     }
     const used = new Set<number>();
     for (const rule of rules) {
